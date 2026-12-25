@@ -46,8 +46,8 @@ use super::{
         NotebookEntryKind, NotebookEntryWriter, NotebookError, NotebookStore, PersonalReadItem,
         PersonalSearchHit, PersonalSearchKind, PersonalSearchPage, TrainingMaterial,
         TrainingMaterialStatus, TrainingMinutesSummaryQuery, TrainingPlanState,
-        TrainingReviewPeriodKind, TrainingSessionNoteListQuery, MAX_BODY_BYTES,
-        MAX_COACH_CHANGES_PER_TURN, MAX_COACH_LESSONS_PER_TURN, MAX_COACH_READ_IDS,
+        TrainingReviewPeriodKind, TrainingSessionNoteListQuery, TrainingSessionNoteListResult,
+        MAX_BODY_BYTES, MAX_COACH_CHANGES_PER_TURN, MAX_COACH_LESSONS_PER_TURN, MAX_COACH_READ_IDS,
         MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_LINE_MOVES, MAX_LINE_MOVE_CHARS, MAX_PAGE_LIMIT,
         MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
         MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_SOURCE_CHARS, MAX_TITLE_CHARS,
@@ -119,14 +119,21 @@ pub(crate) const MAX_TRAINING_LOG_DAYS: i64 =
     crate::coach::notebook::calendar::MAX_CALENDAR_RANGE_DAYS;
 /// Maximum session notes returned by `training_log` (C4).
 pub(crate) const MAX_TRAINING_LOG_SESSIONS: u32 = 100;
-/// Maximum characters of a session note's text in `training_log` (C4).
+/// Maximum characters of a session's text and a task's comment in a `training_log` result that
+/// cannot hold all of them whole (C4).
 pub(crate) const MAX_SESSION_NOTE_CHARS: usize = 300;
+/// Says in the `training_log` result of one day that texts are cut: no shorter period exists.
+const CUT_DAY_TEXTS_LINE: &str =
+    "The texts that end in \"…\" go on, and this day holds more than one result can show: add to \
+     them, never replace them.";
+/// Says in a `training_log` result that texts are cut to [`MAX_SESSION_NOTE_CHARS`].
+const CUT_LOG_TEXTS_LINE: &str =
+    "The texts that end in \"…\" go on: ask for a shorter period, down to their day, to read them \
+     whole.";
 /// Maximum reviews returned by `reviews` (C4).
 pub(crate) const MAX_REVIEWS_PER_CALL: u32 = 4;
 /// Maximum materials returned by one `materials` call (step 3c).
 pub(crate) const MAX_MATERIALS_PER_CALL: usize = 100;
-/// Maximum characters of a material's note in a `materials` result (step 3c).
-pub(crate) const MAX_TOOL_MATERIAL_NOTE_CHARS: usize = 600;
 
 const RESULT_CUT_LINE: &str = "\n(Result was cut to fit the size limit.)";
 const ITEM_CUT_LINE: &str = "\n(Item was cut to fit the size limit.)";
@@ -222,7 +229,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "Read logged training minutes per area (session notes and ticked tasks), up to 100 \
                           session notes, the planned tasks with their tick and comment, and the \
                           player's dates (tournaments, club evenings, other dates) between two \
-                          calendar dates (YYYY-MM-DD, at most 92 days apart).",
+                          calendar dates (YYYY-MM-DD, at most 92 days apart). Texts and comments \
+                          are whole unless the result says that some are cut.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -325,7 +333,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                           title, kind, training area, source and series, status (active, library, \
                           completed or no status), the time logged with each (minutes, sessions, \
                           newest session date), `file: <n> parts` when a file is attached, and the \
-                          note. Active materials come first, completed ones last; changing \
+                          whole note. Active materials come first, completed ones last; changing \
                           anything but the status does not move a material. The last line \
                           says which were shown and from which offset to go on.",
             parameters: json!({
@@ -1644,8 +1652,40 @@ fn pack_log_parts(tag: &str, parts: &[LogPart], max_bytes: usize) -> Vec<String>
         .collect()
 }
 
-/// The dates and the tasks of a calendar read, for the `training_log` tool.
-fn calendar_log_parts(calendar: &crate::coach::notebook::calendar::CalendarRange) -> [LogPart; 2] {
+/// The sessions of a period, for the `training_log` tool, each text cut to `text_chars`.
+fn session_log_part(sessions: &TrainingSessionNoteListResult, text_chars: usize) -> LogPart {
+    LogPart {
+        heading: "Sessions:".to_owned(),
+        noun: "sessions",
+        lines: sessions
+            .notes
+            .iter()
+            .map(|note| {
+                let area = note.area_name.as_deref().unwrap_or("no area");
+                format!(
+                    "{}{} [id {}]",
+                    format_session_note_line(note, area, text_chars),
+                    yours(note.coach_written),
+                    note.id
+                )
+            })
+            .collect(),
+        days: sessions
+            .notes
+            .iter()
+            .map(|note| note.date.clone())
+            .collect(),
+        total: sessions.total as usize,
+        newest_first: true,
+    }
+}
+
+/// The dates and the tasks of a calendar read, for the `training_log` tool, each comment cut to
+/// `comment_chars`.
+fn calendar_log_parts(
+    calendar: &crate::coach::notebook::calendar::CalendarRange,
+    comment_chars: usize,
+) -> [LogPart; 2] {
     let tasks = LogPart {
         heading: if calendar.tasks.is_empty() {
             "Tasks: none planned in this period."
@@ -1661,7 +1701,7 @@ fn calendar_log_parts(calendar: &crate::coach::notebook::calendar::CalendarRange
             .map(|task| {
                 format!(
                     "- {}{} [id {}]",
-                    format_task_line(task, MAX_SESSION_NOTE_CHARS),
+                    format_task_line(task, comment_chars),
                     yours(task.coach_written),
                     task.id
                 )
@@ -3000,8 +3040,7 @@ impl PersonalTools {
         }
         // Step 20: the period's dates and tasks; a failed read says so instead of "none". The dates
         // come first: they are few, and a long list of tasks or sessions must not push them out.
-        let mut parts = Vec::new();
-        match self
+        let calendar = match self
             .notebook
             .list_calendar(CalendarRangeQuery {
                 start_date: args.start_date.clone(),
@@ -3009,9 +3048,7 @@ impl PersonalTools {
             })
             .await
         {
-            Ok(calendar) => {
-                parts.extend(calendar_log_parts(&calendar));
-            }
+            Ok(calendar) => Some(calendar),
             Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
             Err(err) => {
                 log::warn!(
@@ -3019,40 +3056,48 @@ impl PersonalTools {
                     self.turn_id
                 );
                 lines.push(format!("Tasks and dates: {STORE_UNREADABLE_LINE}"));
+                None
             }
-        }
-        if !sessions.notes.is_empty() {
-            parts.push(LogPart {
-                heading: "Sessions:".to_owned(),
-                noun: "sessions",
-                lines: sessions
-                    .notes
-                    .iter()
-                    .map(|note| {
-                        let area = note.area_name.as_deref().unwrap_or("no area");
-                        format!(
-                            "{}{} [id {}]",
-                            format_session_note_line(note, area, MAX_SESSION_NOTE_CHARS),
-                            yours(note.coach_written),
-                            note.id
-                        )
-                    })
-                    .collect(),
-                days: sessions
-                    .notes
-                    .iter()
-                    .map(|note| note.date.clone())
-                    .collect(),
-                total: sessions.total as usize,
-                newest_first: true,
-            });
-        }
+        };
+        let parts_with = |text_chars: usize| -> Vec<LogPart> {
+            let mut parts = Vec::new();
+            if let Some(calendar) = &calendar {
+                parts.extend(calendar_log_parts(calendar, text_chars));
+            }
+            if !sessions.notes.is_empty() {
+                parts.push(session_log_part(&sessions, text_chars));
+            }
+            parts
+        };
         const TAG: &str = "training_log_result";
-        let head = lines.join("\n");
-        let room = MAX_TOOL_RESULT_BYTES
-            .saturating_sub(prompt::fenced(TAG, "").len() + defused_len(TAG, &head) + 1);
-        let mut body = vec![head];
-        body.extend(pack_log_parts(TAG, &parts, room));
+        let room_after = |lines: &[String]| {
+            MAX_TOOL_RESULT_BYTES.saturating_sub(
+                prompt::fenced(TAG, "").len() + defused_len(TAG, &lines.join("\n")) + 1,
+            )
+        };
+        // Texts stay whole while the whole period fits. The Coach replaces a text only after it
+        // read all of it, so a cut one says how to read the rest (f-20261224-100).
+        let mut parts = parts_with(usize::MAX);
+        let whole: usize = parts.iter().map(|part| part.whole_len(TAG) + 1).sum();
+        if whole > room_after(&lines) {
+            let cut = parts_with(MAX_SESSION_NOTE_CHARS);
+            if cut
+                .iter()
+                .zip(&parts)
+                .any(|(cut, part)| cut.lines != part.lines)
+            {
+                let line = if span == 0 {
+                    CUT_DAY_TEXTS_LINE
+                } else {
+                    CUT_LOG_TEXTS_LINE
+                };
+                lines.push(line.to_owned());
+            }
+            parts = cut;
+        }
+        let packed = pack_log_parts(TAG, &parts, room_after(&lines));
+        let mut body = vec![lines.join("\n")];
+        body.extend(packed);
         Ok(bound_tool_result(TAG, &body.join("\n")))
     }
 
@@ -3113,7 +3158,7 @@ impl PersonalTools {
                 &format!("No materials at this offset ({total} in all)."),
             ));
         }
-        let lines = format_material_lines(&list, &totals, MAX_TOOL_MATERIAL_NOTE_CHARS);
+        let lines = format_material_lines(&list, &totals, usize::MAX);
         let files_line = if list.files_unavailable {
             format!("\n{ATTACHED_FILES_UNREADABLE_LINE}")
         } else {
@@ -4016,27 +4061,33 @@ mod tests {
             created_at: 0.0,
             updated_at: 0.0,
         };
-        let [dates, tasks] = calendar_log_parts(&CalendarRange {
-            occurrences: vec![CalendarOccurrence {
-                event_id: "event-1".into(),
-                start_date: "2026-12-16".into(),
-                end_date: "2026-12-16".into(),
-            }],
-            events: vec![event],
-            tasks: vec![task],
-            truncated: false,
-        });
+        let [dates, tasks] = calendar_log_parts(
+            &CalendarRange {
+                occurrences: vec![CalendarOccurrence {
+                    event_id: "event-1".into(),
+                    start_date: "2026-12-16".into(),
+                    end_date: "2026-12-16".into(),
+                }],
+                events: vec![event],
+                tasks: vec![task],
+                truncated: false,
+            },
+            usize::MAX,
+        );
         let task_line = &tasks.lines[0];
         assert!(task_line.ends_with("(yours) [id task-1]"), "{task_line}");
         let event_line = &dates.lines[0];
         assert!(event_line.ends_with("[id event-1]") && !event_line.contains("(yours)"));
         assert_eq!(dates.heading, "Dates:");
-        let [dates, _] = calendar_log_parts(&CalendarRange {
-            occurrences: Vec::new(),
-            events: Vec::new(),
-            tasks: Vec::new(),
-            truncated: true,
-        });
+        let [dates, _] = calendar_log_parts(
+            &CalendarRange {
+                occurrences: Vec::new(),
+                events: Vec::new(),
+                tasks: Vec::new(),
+                truncated: true,
+            },
+            usize::MAX,
+        );
         assert!(dates.heading.contains("more than can be listed"));
     }
 
@@ -4244,6 +4295,84 @@ mod tests {
         }
         let many = text_of(&mut tools, TRAINING_LOG, period(200, 230)).await;
         assert!(many.contains("(100 of 105 sessions shown;"), "{many}");
+        // Its texts are short, so nothing is said about cut ones.
+        assert!(!many.contains(CUT_LOG_TEXTS_LINE) && !long.contains(CUT_LOG_TEXTS_LINE));
+    }
+
+    /// f-20261224-100: a period whose texts do not fit shows their beginnings and says so, and a
+    /// day's own log shows each text and comment whole.
+    #[tokio::test]
+    async fn the_training_log_shows_long_texts_whole_or_says_that_they_go_on() {
+        use crate::coach::notebook::{
+            calendar::CreateTrainingTasksInput, CreateTrainingSessionNoteInput, EditBase,
+        };
+        let (store, _dir) = test_notebook();
+        let day = |index: usize| format!("2026-11-{:02}", index + 1);
+        let long = |what: &str, index: usize| format!("{}{what} {index} TAIL", "я".repeat(790));
+        for index in 0..20 {
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: day(index),
+                    minutes: 30,
+                    area_id: None,
+                    material_id: None,
+                    text: long("session", index),
+                    task_id: None,
+                })
+                .await
+                .unwrap();
+            let task = store
+                .create_tasks(CreateTrainingTasksInput {
+                    date: day(index),
+                    title: "Tactics".into(),
+                    minutes: None,
+                    area_id: None,
+                    material_id: None,
+                    repeat: None,
+                    activity: None,
+                })
+                .await
+                .unwrap()
+                .remove(0);
+            store
+                .set_task_comment(task.id, long("comment", index), EditBase::Replace)
+                .await
+                .unwrap();
+        }
+        let mut tools = tools_of(&store, "turn-1");
+        let period =
+            |from: usize, to: usize| json!({ "start_date": day(from), "end_date": day(to) });
+        let month = text_of(&mut tools, TRAINING_LOG, period(0, 19)).await;
+        assert!(month.len() <= MAX_TOOL_RESULT_BYTES);
+        assert!(month.contains(CUT_LOG_TEXTS_LINE), "{month}");
+        assert!(month.contains('…') && !month.contains("TAIL"), "{month}");
+        let one = text_of(&mut tools, TRAINING_LOG, period(7, 7)).await;
+        assert!(one.contains(&long("session", 7)), "{one}");
+        assert!(one.contains(&long("comment", 7)), "{one}");
+        assert!(
+            !one.contains(CUT_LOG_TEXTS_LINE) && !one.contains('…'),
+            "{one}"
+        );
+        // A single day with more than fits has no shorter period to ask for.
+        for index in 100..115 {
+            store
+                .create_session_note(CreateTrainingSessionNoteInput {
+                    date: day(7),
+                    minutes: 5,
+                    area_id: None,
+                    material_id: None,
+                    text: long("session", index),
+                    task_id: None,
+                })
+                .await
+                .unwrap();
+        }
+        let full = text_of(&mut tools, TRAINING_LOG, period(7, 7)).await;
+        assert!(
+            full.contains(CUT_DAY_TEXTS_LINE) && !full.contains("TAIL"),
+            "{full}"
+        );
+        assert!(!full.contains(CUT_LOG_TEXTS_LINE), "{full}");
     }
 
     #[test]

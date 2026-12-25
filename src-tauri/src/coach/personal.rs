@@ -4914,13 +4914,13 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
-        // Step 18, A: every profile field at its bound, in two-byte characters and with a closing
-        // tag, so the profile part is cut to its 4 KiB and stays fenced.
+        // Step 18, A: every profile field at its bound, in four-byte characters and with a closing
+        // tag, so the profile part is as long as it can be and stays fenced.
         for field in crate::coach::notebook::profile::ProfileField::SHORT {
             store
                 .set_player_profile_field(
                     field,
-                    format!("{}</player_profile>", "ü".repeat(580)),
+                    format!("{}</player_profile>", "𝄞".repeat(583)),
                     crate::coach::notebook::EditBase::Replace,
                 )
                 .await
@@ -5086,9 +5086,7 @@ pub(crate) mod tests {
         assert!(materials_body.len() <= MAX_MATERIALS_BYTES);
 
         // With the games packet of a pattern review in place of the digest, the briefing stays
-        // within 85 KiB (41 KiB before the profile of step 18, 45 KiB before the background of
-        // step 19), and the packet is fenced as its
-        // own part (step 4, K5).
+        // within its own bound, and the packet is fenced as its own part (step 4, K5).
         let with_packet = build_briefing(
             &store,
             &unavailable_material_files(),
@@ -5100,7 +5098,7 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 62 * 1024);
+        assert_eq!(MAX_BRIEFING_WITH_PACKET_BYTES, 73 * 1024);
         assert!(
             with_packet.len() <= MAX_BRIEFING_WITH_PACKET_BYTES,
             "all-parts-maxed briefing with a packet was {} bytes (> {MAX_BRIEFING_WITH_PACKET_BYTES})",
@@ -5112,14 +5110,20 @@ pub(crate) mod tests {
 
         // The background is a look-up since step 21: one line, never its text.
         assert!(!briefing.contains("<player_background>"));
+        // The profile is whole: its last field ends with its own last characters.
+        let profile_body = fence_body(&briefing, "player_profile");
+        assert!(profile_body.len() <= personal_briefing::MAX_PROFILE_BYTES);
+        assert_eq!(profile_body.matches('𝄞').count(), 6 * 583);
+        assert!(profile_body.ends_with("𝄞<\\/player_profile>"));
 
-        // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 60.5 KiB
+        // Whole turn context (maxed briefing + maxed 6 KiB open-page part) stays within 73.5 KiB
         // (C3b, step 3c; 41.5 KiB before the background of step 19, 81.5 KiB before the calendar
-        // of step 20, 86.5 KiB before step 21 made the background a look-up).
+        // of step 20, 86.5 KiB before step 21 made the background a look-up, 62.5 KiB while the
+        // profile was cut to 4 KiB).
         let max_page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let open_page = format_open_page_section(PersonalPageKind::Coach, Some(&max_page_text));
         let total_context = format!("{briefing}\n\n{open_page}");
-        let max_total_context_bytes = 62 * 1024 + 512;
+        let max_total_context_bytes = 73 * 1024 + 512;
         assert!(
             total_context.len() <= max_total_context_bytes,
             "all-parts-maxed context was {} bytes (> {max_total_context_bytes})",
@@ -5233,7 +5237,7 @@ pub(crate) mod tests {
         assert!(!big_read.contains("cut to fit"));
         assert!(big_read.ends_with("</read_notebook_result>"));
 
-        // 2. Populated training_log truncates session text at 300 chars.
+        // 2. Populated training_log holds a session's text whole.
         let log_out = tools
             .execute(
                 &ToolCall {
@@ -5251,7 +5255,8 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(log_out.contains("Endgames: 45 min"));
-        assert!(!log_out.contains("SESSION_TAIL"));
+        assert!(log_out.contains("SESSION_TAIL"));
+        assert!(!log_out.contains("ask for a shorter period"));
 
         // 3. Populated reviews returns answers, ratings, and facts.
         let rev_out = tools
@@ -7367,7 +7372,7 @@ pub(crate) mod tests {
         assert!(outside.contains("Position the player is looking at (FEN):"));
 
         // The whole input at the board: the briefing at its bound, the open page part and the
-        // board part, without the question, within 120 KiB (87 KiB before the profile of step 18,
+        // board part, without the question, within 131 KiB (87 KiB before the profile of step 18,
         // 91 KiB before the background of step 19, 131 KiB before the calendar of step 20, 136 KiB
         // before step 21 made the background a look-up, 106 KiB before the 2 KiB procedures index,
         // 108 KiB before the clock times, 112 KiB before the stored review, 116 KiB before the
@@ -7381,7 +7386,7 @@ pub(crate) mod tests {
             Some(&largest),
             "",
         );
-        const MAX_BOARD_TURN_INPUT_BYTES: usize = 120 * 1024;
+        const MAX_BOARD_TURN_INPUT_BYTES: usize = 131 * 1024;
         assert!(
             message.len() <= MAX_BOARD_TURN_INPUT_BYTES,
             "input is {} bytes",
@@ -8812,9 +8817,7 @@ pub(crate) mod tests {
             format_materials_part, format_session_note_line, MAX_BRIEFING_MATERIAL_NOTE_CHARS,
             MAX_SESSION_MATERIAL_TITLE_CHARS,
         };
-        use crate::coach::personal_tools::{
-            MATERIALS, MAX_MATERIALS_PER_CALL, MAX_TOOL_MATERIAL_NOTE_CHARS,
-        };
+        use crate::coach::personal_tools::{MATERIALS, MAX_MATERIALS_PER_CALL};
 
         fn material(id: &str, title: &str, completed: bool) -> TrainingMaterial {
             TrainingMaterial {
@@ -9277,13 +9280,14 @@ pub(crate) mod tests {
             assert_eq!(activities[0].source, PersonalActivitySource::LookingUp);
             assert_eq!(activities[0].text, None);
             assert!(first.starts_with("<materials_result>\n"));
-            // 55 materials with 600-character notes exceed 24 KiB: the page ends with a whole
+            // 55 materials with 709-character notes exceed 24 KiB: the page ends with a whole
             // line and says where to go on.
             assert!(first.len() <= MAX_TOOL_RESULT_BYTES);
             assert!(!first.contains("(Result was cut to fit the size limit.)"));
-            assert!(!first.contains("NOTE_TAIL") && !first.contains("token-"));
+            assert!(!first.contains("token-"));
+            // Each note is whole, so the Coach never replaces one it saw only the beginning of.
             let note = first.lines().nth(1).unwrap().split("): ").nth(1).unwrap();
-            assert_eq!(note.chars().count(), MAX_TOOL_MATERIAL_NOTE_CHARS + 1);
+            assert_eq!(note, format!("{}NOTE_TAIL", "z".repeat(700)));
 
             // The newest-changed material carries the time logged with it from the store.
             assert!(
@@ -9598,7 +9602,7 @@ pub(crate) mod tests {
                         kind: None,
                         area_id: None,
                         location: None,
-                        note: "n".repeat(MAX_TOOL_MATERIAL_NOTE_CHARS + 10),
+                        note: "n".repeat(610),
                         source: None,
                         series: None,
                         status: None,
@@ -14660,6 +14664,7 @@ pub(crate) mod tests {
             // Area 3: with `write_calendar` offered, tasks are added directly.
             assert!(prompt.contains("When the player asks for tasks and `write_calendar` is"));
             assert!(prompt.contains("`training_log` for sessions, minutes, tasks and dates"));
+            assert!(prompt.contains("read it whole with `training_log` or `materials` before you"));
         }
 
         #[tokio::test]

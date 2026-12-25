@@ -40,16 +40,16 @@ use super::{
     },
     ensure_as_left, fetch_all_mistake_categories, fetch_material_by_id, fetch_session_note_by_id,
     fetch_training_plan, insert_session_note_tx, maybe_run_daily_backup, parse_calendar_date,
-    puzzle_notes, record_coach_change, update_material_tx, update_session_note_tx,
-    validate_bounded_text, validate_id, validate_material_fields, validate_optional_short,
-    validate_review_answers, validate_review_ratings, validate_session_note_fields,
-    validate_training_plan_input, write_training_plan_tx, CoachChangeAction, CoachChangeKind,
-    MaterialFields, NewCoachChange, NotebookEntryWriter, NotebookError, NotebookStore, PuzzleNote,
-    SaveTrainingAreaInput, SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow,
-    TrainingMaterial, TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer,
-    TrainingReviewPeriodKind, TrainingReviewQuestion, TrainingReviewRatingLine,
-    TrainingSessionNote, UndoStop, AREA_LINK_TABLES, MATERIAL_LINK_TABLES,
-    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES, MAX_PLAN_NOTE_BYTES,
+    puzzle_notes, record_coach_change, update_material_tx, update_session_note_tx, validate_id,
+    validate_material_fields, validate_optional_short, validate_review_answers,
+    validate_review_ratings, validate_session_note_fields, validate_training_plan_input,
+    write_training_plan_tx, CoachChangeAction, CoachChangeKind, MaterialFields, NewCoachChange,
+    NotebookEntryWriter, NotebookError, NotebookStore, PuzzleNote, SaveTrainingAreaInput,
+    SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow, TrainingMaterial,
+    TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer, TrainingReviewPeriodKind,
+    TrainingReviewQuestion, TrainingReviewRatingLine, TrainingSessionNote, UndoStop,
+    AREA_LINK_TABLES, MATERIAL_LINK_TABLES, MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES,
+    MAX_PLAN_NOTE_BYTES, MAX_SESSION_TEXT_BYTES,
 };
 use crate::coach::{
     practice_sessions::{
@@ -825,13 +825,30 @@ pub(crate) enum CoachTextMode {
     Replace,
 }
 
+impl CoachTextMode {
+    /// What `stored` becomes when the Coach writes `text`: an addition is a new last line, and an
+    /// empty one leaves the stored text as it is.
+    pub(crate) fn written(self, stored: &str, text: String) -> String {
+        match self {
+            Self::Replace => text,
+            Self::Add if text.trim().is_empty() => stored.to_owned(),
+            Self::Add => add_text(stored, &text),
+        }
+    }
+
+    /// Whether the write takes stored text away.
+    fn loses(self, stored: &str) -> bool {
+        self == Self::Replace && !stored.trim().is_empty()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CoachSessionPatch {
     pub(crate) date: Option<String>,
     pub(crate) minutes: Option<u32>,
     pub(crate) area_id: Patch<String>,
     pub(crate) material_id: Patch<String>,
-    pub(crate) text: Option<String>,
+    pub(crate) text: Option<(String, CoachTextMode)>,
     pub(crate) task_id: Patch<String>,
 }
 
@@ -924,7 +941,8 @@ pub(crate) struct CoachAreaChange {
 pub(crate) struct CoachReviewAnswer {
     pub(crate) question: String,
     pub(crate) answer: String,
-    pub(crate) mode: CoachTextMode,
+    /// `None` fills an empty answer and is refused when another text is stored.
+    pub(crate) mode: Option<CoachTextMode>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1218,18 +1236,14 @@ impl NotebookStore {
             let Some(current) = fetch_task(tx, &id)? else {
                 return Ok(Err(CoachTrainingRefusal::NotFound));
             };
-            let replaces = mode == CoachTextMode::Replace && !current.comment.trim().is_empty();
-            let snapshot = match check_change(tx, OwnedTable::Tasks, &id, replaces, player_agreed)?
-            {
+            let loses = mode.loses(&current.comment);
+            let snapshot = match check_change(tx, OwnedTable::Tasks, &id, loses, player_agreed)? {
                 Ok(snapshot) => snapshot,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-            let comment = match mode {
-                CoachTextMode::Add => add_text(&current.comment, &text),
-                CoachTextMode::Replace => text,
-            };
-            if validate_bounded_text(&comment, MAX_TASK_COMMENT_BYTES).is_err() {
-                return Ok(Err(CoachTrainingRefusal::Invalid));
+            let comment = mode.written(&current.comment, text);
+            if comment.len() > MAX_TASK_COMMENT_BYTES {
+                return Ok(Err(CoachTrainingRefusal::Breaks(RULE_COMMENT)));
             }
             let item = match refusal_of(set_task_comment_tx(tx, &id, &comment, log.now))? {
                 Ok(item) => item,
@@ -1539,6 +1553,8 @@ impl NotebookStore {
         .await
     }
 
+    /// Changes a session. An addition to its text needs no agreement; every other change of a
+    /// session the player wrote does.
     pub(crate) async fn coach_change_session(
         self: &Arc<Self>,
         turn_id: String,
@@ -1548,13 +1564,27 @@ impl NotebookStore {
     ) -> Result<CoachTrainingOutcome<TrainingSessionNote>, NotebookError> {
         validate_id(&id)?;
         self.coach_training_write("coach_change_session", turn_id, move |tx, log, _cancel| {
-            let snapshot =
-                match check_change(tx, OwnedTable::SessionNotes, &id, true, player_agreed)? {
-                    Ok(snapshot) => snapshot,
-                    Err(refusal) => return Ok(Err(refusal)),
-                };
             let Some(current) = fetch_session_note_by_id(tx, &id)? else {
                 return Ok(Err(CoachTrainingRefusal::NotFound));
+            };
+            let needs_agreement = patch.date.is_some()
+                || patch.minutes.is_some()
+                || patch.area_id.is_some()
+                || patch.material_id.is_some()
+                || patch.task_id.is_some()
+                || patch
+                    .text
+                    .as_ref()
+                    .is_some_and(|(_, mode)| mode.loses(&current.text));
+            let snapshot = match check_change(
+                tx,
+                OwnedTable::SessionNotes,
+                &id,
+                needs_agreement,
+                player_agreed,
+            )? {
+                Ok(snapshot) => snapshot,
+                Err(refusal) => return Ok(Err(refusal)),
             };
             let date_changed = patch
                 .date
@@ -1567,12 +1597,19 @@ impl NotebookStore {
                 None if date_changed => None,
                 None => current.task_id,
             };
+            let text = match patch.text {
+                Some((text, mode)) => mode.written(&current.text, text),
+                None => current.text,
+            };
+            if text.len() > MAX_SESSION_TEXT_BYTES {
+                return Ok(Err(CoachTrainingRefusal::Breaks(RULE_SESSION_TEXT)));
+            }
             let Ok(fields) = validate_session_note_fields(
                 &patch.date.unwrap_or(current.date),
                 patch.minutes.unwrap_or(current.minutes),
                 &patch.area_id.unwrap_or(current.area_id),
                 &patch.material_id.unwrap_or(current.material_id),
-                &patch.text.unwrap_or(current.text),
+                &text,
                 &task_id,
             ) else {
                 return Ok(Err(CoachTrainingRefusal::Invalid));
@@ -1621,7 +1658,10 @@ impl NotebookStore {
                 || patch.area_id.is_some()
                 || patch.source.is_some()
                 || patch.series.is_some()
-                || matches!(patch.note, Some((_, CoachTextMode::Replace)))
+                || patch
+                    .note
+                    .as_ref()
+                    .is_some_and(|(_, mode)| mode.loses(&current.note))
                 || patch.text_replaced.is_some();
             let mut snapshot = match check_change(
                 tx,
@@ -1634,12 +1674,11 @@ impl NotebookStore {
                 Err(refusal) => return Ok(Err(refusal)),
             };
             let note = match patch.note {
-                Some((text, CoachTextMode::Add)) => add_text(&current.note, &text),
-                Some((text, CoachTextMode::Replace)) => text,
+                Some((text, mode)) => mode.written(&current.note, text),
                 None => current.note.clone(),
             };
-            if validate_bounded_text(&note, MAX_MATERIAL_NOTE_BYTES).is_err() {
-                return Ok(Err(CoachTrainingRefusal::Invalid));
+            if note.len() > MAX_MATERIAL_NOTE_BYTES {
+                return Ok(Err(CoachTrainingRefusal::Breaks(RULE_MATERIAL_NOTE)));
             }
             let Ok(fields) = validate_material_fields(MaterialFields {
                 title: patch.title.unwrap_or(current.title),
@@ -1921,24 +1960,30 @@ impl NotebookStore {
                     None => return Ok(Err(CoachTrainingRefusal::UnknownQuestion(questions))),
                 };
                 let again = !written.insert(index);
-                if again && write_answer.mode == CoachTextMode::Replace {
+                if again && write_answer.mode != Some(CoachTextMode::Add) {
                     return Ok(Err(CoachTrainingRefusal::Breaks(RULE_ANSWERED_TWICE)));
                 }
                 let slot = &mut answers[index];
+                if write_answer.mode.is_none() {
+                    // The stored text sent again changes nothing, not even whose answer it is.
+                    if slot.answer.trim() == write_answer.answer.trim() {
+                        continue;
+                    }
+                    if CoachTextMode::Replace.loses(&slot.answer) {
+                        return Ok(Err(CoachTrainingRefusal::Breaks(RULE_ANSWER_STORED)));
+                    }
+                }
+                let mode = write_answer.mode.unwrap_or(CoachTextMode::Replace);
                 let had_player_text =
                     slot.writer == NotebookEntryWriter::User && !slot.answer.trim().is_empty();
-                match write_answer.mode {
+                slot.answer = mode.written(&slot.answer, write_answer.answer.clone());
+                match mode {
                     // An addition to the player's own answer leaves it the player's: replacing it
                     // later still needs their agreement.
-                    CoachTextMode::Add => {
-                        slot.answer = add_text(&slot.answer, &write_answer.answer);
-                        if !had_player_text {
-                            slot.writer = NotebookEntryWriter::Coach;
-                        }
-                    }
+                    CoachTextMode::Add if had_player_text => {}
+                    CoachTextMode::Add => slot.writer = NotebookEntryWriter::Coach,
                     CoachTextMode::Replace => {
                         touches_player |= had_player_text;
-                        slot.answer = write_answer.answer.clone();
                         slot.writer = NotebookEntryWriter::Coach;
                     }
                 }
@@ -2061,11 +2106,14 @@ enum QuestionAt {
     New(String),
 }
 
-/// A `replace` of an answer this call has already written would silently lose that text.
+/// Unless it is added, a second answer of one call would silently take the place of the first.
 const RULE_ANSWERED_TWICE: BrokenRule =
     "Two answers of this call go to the same question: write them as one answer, or give each a \
      heading of its own when the plan asks no questions.";
 
+const RULE_ANSWER_STORED: BrokenRule =
+    "The review already holds another answer to this question: say with mode whether yours is \
+     added to it ('add') or takes its place ('replace', after you read it whole with reviews).";
 const RULE_RATED_TWICE: BrokenRule =
     "Two ratings of this call have the same label: give each label once.";
 
@@ -2138,6 +2186,12 @@ fn with_kept_area_ids(
     input
 }
 
+const RULE_COMMENT: BrokenRule =
+    "A task's comment is at most 2 KiB, what is stored included. Nothing was written.";
+const RULE_SESSION_TEXT: BrokenRule =
+    "A session's text is at most 2 KiB, what is stored included. Nothing was written.";
+const RULE_MATERIAL_NOTE: BrokenRule =
+    "A material's note is at most 2 KiB, what is stored included. Nothing was written.";
 const RULE_NOTE_TWICE: BrokenRule =
     "note replaces the plan's note and note_add adds to it: give only one of them.";
 const RULE_NOTE_ADDED_TOO_LONG: BrokenRule =
@@ -2626,7 +2680,7 @@ mod tests {
             answers: vec![CoachReviewAnswer {
                 question: question.into(),
                 answer: answer.into(),
-                mode,
+                mode: Some(mode),
             }],
             ratings: vec![],
         }
@@ -3812,7 +3866,7 @@ mod tests {
         let answer = |question: &str, mode| CoachReviewAnswer {
             question: question.into(),
             answer: "x".into(),
-            mode,
+            mode: Some(mode),
         };
         let write = |answers: Vec<CoachReviewAnswer>| {
             let mut review = week_answer("", "", CoachTextMode::Replace);

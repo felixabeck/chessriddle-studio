@@ -98,10 +98,10 @@ const CALENDAR_OP_FIELDS: [(&str, &[&[&str]]); 12] = [
     ("comment_task", &[ID, &["text", "mode"]]),
     ("delete_task", &[ID]),
     ("add_date", &[DATE_FIELDS]),
-    ("change_date", &[ID, DATE_FIELDS]),
+    ("change_date", &[ID, DATE_FIELDS, &["mode"]]),
     ("delete_date", &[ID]),
     ("log_session", &[SESSION_FIELDS]),
-    ("change_session", &[ID, SESSION_FIELDS]),
+    ("change_session", &[ID, SESSION_FIELDS, &["mode"]]),
     ("delete_session", &[ID]),
     ("set_auto_log", &[&["on"]]),
 ];
@@ -237,13 +237,13 @@ fn calendar_spec() -> ToolSpec {
                       operations per call. op: add_task (date, title, minutes?, area?, \
                       material_id?, activity?), change_task (id and the fields to change), \
                       tick_task (id, \
-                      done), comment_task (id, text, mode 'add' or 'replace'), delete_task (id), \
+                      done), comment_task (id, text, mode?), delete_task (id), \
                       add_date (kind, title, start_date, end_date?, start_time?, end_time?, \
                       location?, note?, repeat_weekly?, repeat_until?), change_date (id and the \
-                      fields to change), delete_date (id), log_session (date, minutes, area?, \
-                      material_id?, text?, task_id?), change_session (id and the fields to \
-                      change), delete_session (id), set_auto_log (on). A field its operation does \
-                      not take is refused. Ids come from training_log. A weekly date is one item \
+                      fields to change, mode? for note), delete_date (id), log_session \
+                      (date, minutes, area?, material_id?, text?, task_id?), change_session (id and the fields to \
+                      change, mode? for text), delete_session (id), set_auto_log (on). A field \
+                      its operation does not take is refused. Ids come from training_log. A weekly date is one item \
                       under one id: change_date and delete_date act on all its weeks, past and \
                       coming. A single week cannot be left out: when the player wants that, do \
                       not delete the date; tell them, and offer to end the series with \
@@ -283,7 +283,11 @@ fn calendar_spec() -> ToolSpec {
                             "material_id": { "type": "string" },
                             "done": { "type": "boolean" },
                             "text": { "type": "string" },
-                            "mode": { "type": "string", "enum": ["add", "replace"] },
+                            "mode": {
+                                "type": "string",
+                                "enum": ["add", "replace"],
+                                "description": "How comment_task and change_session write text and change_date writes note. add, the default: a new line after the stored text, which stays as it is. replace: takes the place of all of it, so read it whole in training_log first; '' then clears it. A date's note is not shown to you."
+                            },
                             "kind": { "type": "string", "enum": ["tournament", "club", "other"] },
                             "start_date": { "type": "string" },
                             "end_date": { "type": "string" },
@@ -324,7 +328,8 @@ fn review_spec() -> ToolSpec {
                       characters). A review holds up to 8 answers. Write only what the \
                       player said in this conversation, in their words, summarised; never an \
                       answer or a rating they did not give. mode 'add' adds to an answer, \
-                      'replace' replaces it (the player's own answer only with player_agreed). \
+                      'replace' replaces it (the player's own answer only with player_agreed); \
+                      an answer the review already holds needs one of them. \
                       Facts from the training log are added by Studio.",
         parameters: json!({
             "type": "object",
@@ -746,13 +751,17 @@ fn sort_groups(args: Vec<SortGroupArg>) -> Result<Vec<CoachMaterialSort>, String
     Ok(groups)
 }
 
-fn text_mode(raw: Option<&str>, default: CoachTextMode) -> Option<CoachTextMode> {
-    match raw.map(str::trim) {
-        None => Some(default),
-        Some("add") => Some(CoachTextMode::Add),
-        Some("replace") => Some(CoachTextMode::Replace),
-        Some(_) => None,
+fn text_mode(raw: &str) -> Option<CoachTextMode> {
+    match raw.trim() {
+        "add" => Some(CoachTextMode::Add),
+        "replace" => Some(CoachTextMode::Replace),
+        _ => None,
     }
+}
+
+/// [`text_mode`] of an optional field, which adds when it is left out.
+fn text_mode_or_add(raw: Option<&str>) -> Option<CoachTextMode> {
+    raw.map_or(Some(CoachTextMode::Add), text_mode)
 }
 
 /// An optional text the model clears with `''`.
@@ -912,6 +921,7 @@ fn deleted_value(deleted: &CoachDeletedItem) -> Value {
 fn changed_event(
     current: &CalendarEvent,
     kind: Option<CalendarEventKind>,
+    mode: CoachTextMode,
     op: CalendarOp,
 ) -> CalendarEventInput {
     let start_date = op.start_date.unwrap_or_else(|| current.start_date.clone());
@@ -943,7 +953,10 @@ fn changed_event(
         start_time,
         end_time,
         location: op.location.unwrap_or_else(|| current.location.clone()),
-        note: op.note.unwrap_or_else(|| current.note.clone()),
+        note: match op.note {
+            Some(note) => mode.written(&current.note, note),
+            None => current.note.clone(),
+        },
         repeat_weekly,
         repeat_until,
     }
@@ -1367,6 +1380,9 @@ impl TrainingWriteTools {
             },
         };
         let task_link = clearable(op.task_id.clone());
+        let Some(mode) = text_mode_or_add(op.mode.as_deref()) else {
+            return Ok(refused("mode is 'add' or 'replace'."));
+        };
         let need_id = || op.id.clone().filter(|id| !id.trim().is_empty());
         Ok(match op.op.as_str() {
             "add_task" => {
@@ -1416,9 +1432,6 @@ impl TrainingWriteTools {
             "comment_task" => {
                 let (Some(id), Some(text)) = (need_id(), op.text) else {
                     return Ok(refused("comment_task needs id and text."));
-                };
-                let Some(mode) = text_mode(op.mode.as_deref(), CoachTextMode::Add) else {
-                    return Ok(refused("mode is 'add' or 'replace'."));
                 };
                 outcome(
                     store
@@ -1475,7 +1488,7 @@ impl TrainingWriteTools {
                     Some(None) => return Ok(refused("kind is tournament, club or other.")),
                 };
                 let agreed = op.player_agreed;
-                let merge = move |current: &CalendarEvent| changed_event(current, kind, op);
+                let merge = move |current: &CalendarEvent| changed_event(current, kind, mode, op);
                 outcome(
                     store.coach_change_event(turn, id, merge, agreed).await,
                     event_value,
@@ -1509,7 +1522,7 @@ impl TrainingWriteTools {
                     minutes: op.minutes,
                     area_id: area,
                     material_id: material,
-                    text: op.text,
+                    text: op.text.map(|text| (text, mode)),
                     task_id: task_link,
                 };
                 outcome(
@@ -1557,13 +1570,14 @@ impl TrainingWriteTools {
         }
         let mut answers = Vec::with_capacity(args.answers.len());
         for answer in args.answers {
-            let Some(mode) = text_mode(answer.mode.as_deref(), CoachTextMode::Replace) else {
+            let mode = answer.mode.as_deref().map(text_mode);
+            if mode == Some(None) {
                 return Ok(error_result("mode is 'add' or 'replace'."));
-            };
+            }
             answers.push(CoachReviewAnswer {
                 question: answer.question,
                 answer: answer.answer,
-                mode,
+                mode: mode.flatten(),
             });
         }
         if answers.is_empty() && args.ratings.is_empty() {
@@ -1785,7 +1799,7 @@ impl TrainingWriteTools {
         let id = args.id.trim().to_owned();
         let note = match args.note {
             None => None,
-            Some(text) => match text_mode(args.note_mode.as_deref(), CoachTextMode::Add) {
+            Some(text) => match text_mode_or_add(args.note_mode.as_deref()) {
                 Some(mode) => Some((text, mode)),
                 None => return Ok(error_result("note_mode is 'add' or 'replace'.")),
             },
@@ -1973,6 +1987,7 @@ mod tests {
         game_note_tools::tests::parse_result,
         notebook::{
             calendar::CalendarRangeQuery, CoachUndoSelection, CreateTrainingMaterialInput,
+            CreateTrainingReviewInput, CreateTrainingSessionNoteInput, TrainingReviewAnswer,
             MAX_ENTRIES,
         },
     };
@@ -2545,6 +2560,198 @@ mod tests {
             .contains("note_add (it belongs to patch)"));
         let stored = fx.notebook.get_training_plan().await.unwrap().plan.unwrap();
         assert_eq!(stored.note, "Mondays off.\n\nFriday is free.");
+    }
+
+    /// f-20261224-100: what the Coach writes into a session's text, a task's comment or a date's
+    /// note goes after the stored text unless it asks to replace it, so the part it never saw stays.
+    #[tokio::test]
+    async fn a_text_written_without_a_mode_is_added_and_the_stored_one_stays() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let long = format!("{} and this is its end", "x".repeat(800));
+        let session = fx
+            .notebook
+            .create_session_note(CreateTrainingSessionNoteInput {
+                date: "2026-12-16".into(),
+                minutes: 45,
+                area_id: None,
+                material_id: None,
+                text: long.clone(),
+                task_id: None,
+            })
+            .await
+            .unwrap()
+            .id;
+        let change = |fields: Value| {
+            let mut op = json!({ "op": "change_session", "id": session });
+            for (field, value) in fields.as_object().unwrap() {
+                op[field] = value.clone();
+            }
+            op
+        };
+
+        // An addition to the player's text needs no agreement; the rest of a change does.
+        let added = write_one_op(&on, change(json!({ "text": "Also endgames." }))).await;
+        assert_eq!(added["outcome"], "done", "{added}");
+        let both = format!("{long}\nAlso endgames.");
+        assert_eq!(added["item"]["text"], both.as_str());
+        for (refused, reason) in [
+            (
+                json!({ "text": "Also x.", "minutes": 50 }),
+                "The player wrote this",
+            ),
+            (
+                json!({ "text": "Short.", "mode": "replace" }),
+                "The player wrote this",
+            ),
+            (
+                json!({ "text": "Short.", "mode": "append" }),
+                "mode is 'add' or 'replace'",
+            ),
+        ] {
+            let result = write_one_op(&on, change(refused)).await;
+            assert!(
+                result["reason"].as_str().unwrap().contains(reason),
+                "{result}"
+            );
+        }
+        let blank = write_one_op(&on, change(json!({ "text": " " }))).await;
+        assert_eq!(blank["outcome"], "unchanged", "{blank}");
+        let too_long = write_one_op(&on, change(json!({ "text": "y".repeat(1_500) }))).await;
+        assert!(
+            too_long["reason"]
+                .as_str()
+                .unwrap()
+                .contains("at most 2 KiB"),
+            "{too_long}"
+        );
+        let agreed = |fields: Value| {
+            let mut op = change(fields);
+            op["player_agreed"] = json!(true);
+            op
+        };
+        let moved = write_one_op(&on, agreed(json!({ "minutes": 50 }))).await;
+        assert_eq!(moved["item"]["text"], both.as_str());
+        let replaced =
+            write_one_op(&on, agreed(json!({ "text": "Short.", "mode": "replace" }))).await;
+        assert_eq!(replaced["item"]["text"], "Short.");
+        let cleared = write_one_op(&on, agreed(json!({ "text": "", "mode": "replace" }))).await;
+        assert_eq!(cleared["item"]["text"], "");
+        // Nothing is lost when no text is stored, so replacing needs no agreement.
+        let filled = write_one_op(&on, change(json!({ "text": "New.", "mode": "replace" }))).await;
+        assert_eq!(filled["item"]["text"], "New.", "{filled}");
+
+        let task = write_one_op(
+            &on,
+            json!({ "op": "add_task", "date": "2026-12-16", "title": "Tactics" }),
+        )
+        .await;
+        let task = task["item"]["id"].as_str().unwrap();
+        let comment = |text: String| json!({ "op": "comment_task", "id": task, "text": text });
+        write_one_op(&on, comment("Too fast.".into())).await;
+        let second = write_one_op(&on, comment("Better at the end.".into())).await;
+        assert_eq!(second["item"]["comment"], "Too fast.\nBetter at the end.");
+        let too_long = write_one_op(&on, comment("y".repeat(2_040))).await;
+        let reason = too_long["reason"].as_str().unwrap();
+        assert!(reason.contains("comment is at most 2 KiB"), "{too_long}");
+        // Text that breaks another rule is not told that it is too long.
+        let broken = write_one_op(&on, comment("a\0b".into())).await;
+        assert_eq!(broken["outcome"], "refused");
+        assert!(
+            !broken["reason"].as_str().unwrap().contains("2 KiB"),
+            "{broken}"
+        );
+
+        let id = add_materials(&fx, 1).await.remove(0);
+        let long_note = json!({ "id": id, "note": "y".repeat(2_049) });
+        let too_long = call(&on, EDIT_MATERIAL, long_note).await;
+        let reason = too_long["reason"].as_str().unwrap();
+        assert!(reason.contains("note is at most 2 KiB"), "{too_long}");
+        let short = |agreed: bool| json!({ "id": id, "note": "Short", "note_mode": "replace", "player_agreed": agreed });
+        let filled = call(&on, EDIT_MATERIAL, json!({ "id": id, "note": "Chapter 2" })).await;
+        assert_eq!(filled["outcome"], "done", "{filled}");
+        let unasked = call(&on, EDIT_MATERIAL, short(false)).await;
+        assert_eq!(unasked["outcome"], "refused", "{unasked}");
+        let replaced = call(&on, EDIT_MATERIAL, short(true)).await;
+        assert_eq!(replaced["item"]["note"], "Short", "{replaced}");
+
+        // The Coach never reads a date's note, so it cannot know that it would replace one.
+        let date = write_one_op(
+            &on,
+            json!({ "op": "add_date", "title": "Open", "start_date": "2026-12-19", "note": "Room 4" }),
+        )
+        .await;
+        let date = date["item"]["id"].as_str().unwrap();
+        let note = |mode: Option<&str>, text: &str| json!({ "op": "change_date", "id": date, "note": text, "mode": mode });
+        let stored_note = || async {
+            let day = CalendarRangeQuery {
+                start_date: "2026-12-19".into(),
+                end_date: "2026-12-19".into(),
+            };
+            let range = fx.notebook.list_calendar(day).await.unwrap();
+            range.events[0].note.clone()
+        };
+        write_one_op(&on, note(None, "Bring a clock")).await;
+        assert_eq!(stored_note().await, "Room 4\nBring a clock");
+        write_one_op(&on, note(Some("replace"), "Room 5")).await;
+        assert_eq!(stored_note().await, "Room 5");
+    }
+
+    /// f-20261224-100: a review's answer the briefing may have cut is not replaced by a write that
+    /// does not say so.
+    #[tokio::test]
+    async fn a_stored_review_answer_is_changed_only_with_a_mode() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let write = |answer: &str, mode: Option<&str>| {
+            json!({ "period": "week", "date": "2026-12-10",
+                    "answers": [{ "answer": answer, "mode": mode }] })
+        };
+        let first = call(&on, WRITE_REVIEW, write("A calm week.", None)).await;
+        assert_eq!(first["outcome"], "done", "{first}");
+        let unsaid = call(&on, WRITE_REVIEW, write("Two games lost.", None)).await;
+        let reason = unsaid["reason"].as_str().unwrap();
+        assert!(reason.contains("already holds another answer"), "{unsaid}");
+        let unknown = call(&on, WRITE_REVIEW, write("x", Some("append"))).await;
+        let error = unknown["error"].as_str().unwrap();
+        assert!(error.contains("mode is 'add' or 'replace'"), "{unknown}");
+        let twice = json!({ "period": "week", "date": "2026-12-01",
+                            "answers": [{ "answer": "One.", "mode": "add" }, { "answer": "Two." }] });
+        let twice = call(&on, WRITE_REVIEW, twice).await;
+        let reason = twice["reason"].as_str().unwrap();
+        assert!(reason.contains("go to the same question"), "{twice}");
+        let added = call(&on, WRITE_REVIEW, write("Two games lost.", Some("add"))).await;
+        let answer = |result: &Value| result["item"]["answers"][0]["answer"].clone();
+        assert_eq!(answer(&added), "A calm week.\nTwo games lost.");
+        let replaced = call(&on, WRITE_REVIEW, write("Short.", Some("replace"))).await;
+        assert_eq!(answer(&replaced), "Short.");
+
+        // The player's own answer sent back beside a new one stays the player's.
+        fx.notebook
+            .create_training_review(CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-16".into(),
+                end_date: "2026-11-22".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "Mood".into(),
+                    answer: "Good.".into(),
+                    writer: NotebookEntryWriter::User,
+                }],
+                ratings: vec![],
+                facts_json: None,
+            })
+            .await
+            .unwrap();
+        let both = json!({ "period": "week", "date": "2026-11-18",
+                           "answers": [{ "question": "Mood", "answer": "Good." },
+                                       { "question": "Next", "answer": "Endgames." }] });
+        let both = call(&on, WRITE_REVIEW, both).await;
+        assert_eq!(
+            both["item"]["answers"],
+            json!([{ "question": "Mood", "answer": "Good.", "written_by": "player" },
+                   { "question": "Next", "answer": "Endgames.", "written_by": "you" }]),
+            "{both}"
+        );
     }
 
     #[tokio::test]
@@ -3549,7 +3756,7 @@ mod tests {
 
         // Sorting leaves the answer its other training changes.
         let edited = call(&on, EDIT_MATERIAL, json!({ "id": ids[0], "note": "More" })).await;
-        assert_eq!(edited["outcome"], "done");
+        assert_eq!(edited["item"]["note"], "Endgames · 2h\nMore", "{edited}");
 
         // The player's change of one material stays; every other one is as before.
         let players = fx

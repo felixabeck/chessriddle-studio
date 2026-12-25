@@ -30,9 +30,12 @@ use super::{
 
 /// Combined byte budget for parts 1 (date/language) and 7 (notebook counts): 0.5 KiB.
 pub(crate) const MAX_META_AND_COUNTS_BYTES: usize = 512;
-/// Byte budget for the player's profile, the briefing's first part (step 18, A; first since step 21,
-/// when the background became a line after it): 4 KiB.
-pub(crate) const MAX_PROFILE_BYTES: usize = 4 * 1024;
+/// The most the player's profile takes, the briefing's first part (step 18, A; first since step 21,
+/// when the background became a line after it): six fields of 600 characters at four bytes each,
+/// with their labels. No budget to cut to: `update_profile` replaces a whole field, so the Coach
+/// always sees all of each (f-20261224-100).
+#[cfg(test)]
+pub(crate) const MAX_PROFILE_BYTES: usize = 15 * 1024;
 /// Byte budget for the notebook map (step 21, B): 2 KiB.
 pub(crate) const MAX_NOTEBOOK_MAP_BYTES: usize = 2 * 1024;
 /// Byte budget for the procedures index (title and when-to-use, newest change first).
@@ -102,12 +105,14 @@ const MORE_MATERIAL_GROUPS_LINE: &str =
 pub(crate) const MAX_BRIEFING_MATERIAL_NOTE_CHARS: usize = 160;
 /// Maximum characters of a material's title in a session note line.
 pub(crate) const MAX_SESSION_MATERIAL_TITLE_CHARS: usize = 80;
-/// Total ceiling for the entire briefing including headings and fences: 56 KiB (35 KiB before the
+/// Total ceiling for the entire briefing including headings and fences: 67 KiB (35 KiB before the
 /// profile of step 18, 39 KiB before the background of step 19, 79 KiB before the calendar of
 /// step 20, 84 KiB before step 21 replaced the 40 KiB background by one line and added 8 KiB of
-/// Coach's notes and the 2 KiB map, 54 KiB before the 2 KiB procedures index).
+/// Coach's notes and the 2 KiB map, 54 KiB before the 2 KiB procedures index, 56 KiB while the
+/// profile was cut to 4 KiB).
 #[cfg(test)]
-pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 31 * 1024
+pub(crate) const MAX_BRIEFING_TOTAL_BYTES: usize = 27 * 1024
+    + MAX_PROFILE_BYTES
     + MAX_COACH_NOTES_BYTES
     + MAX_CALENDAR_DATES_BYTES
     + MAX_CALENDAR_TASKS_BYTES
@@ -377,16 +382,9 @@ fn format_profile_part(
                 .max()
                 .map(|date| format!(" (updated {date})"))
                 .unwrap_or_default();
-            let lines = short(profile);
-            let cut = truncate_for_fence(
-                Some("player_profile"),
-                &lines.join("\n"),
-                MAX_PROFILE_BYTES,
-                "…",
-            );
             format!(
                 "{HEADING}{newest}:\n{}",
-                prompt::fenced("player_profile", &cut)
+                prompt::fenced("player_profile", &short(profile).join("\n"))
             )
         }
     }
@@ -1186,8 +1184,8 @@ impl BriefingParts {
 
 /// Builds the complete native briefing for one personal turn (C3).
 ///
-/// Parts and bounds (<= 54 KiB in all with headings and fences):
-/// 0. The player's profile in their own words (<= 4 KiB, step 18) and one line on the chess
+/// Parts and bounds (<= 67 KiB in all with headings and fences):
+/// 0. The player's profile in their own words (never cut, <= 15 KiB, step 18) and one line on the chess
 ///    background, which `read_background` reads (step 21; the 40 KiB background of step 19 left)
 /// 1. Today's date, weekday, interface language + 7. Notebook counts (<= 0.5 KiB combined)
 /// 2. Non-archived Coach's notes, newest first (<= 16 KiB since step 21)
@@ -1337,7 +1335,7 @@ pub(crate) async fn build_briefing_parts(
     let mut sections = Vec::with_capacity(6);
     let mut activity = Vec::with_capacity(4);
 
-    // The short fields of the profile (step 18, A; <= 4 KiB), then one line on the chess
+    // The short fields of the profile (step 18, A; never cut), then one line on the chess
     // background, which is a look-up since step 21.
     // Store timestamps are dated by the player's local day, like `today` (f-20261211-06).
     let local_day = notebook.local_day();
