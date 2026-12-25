@@ -39648,7 +39648,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Show me my game against X" can open another game and say "The game is shown"
 
-* **ID:** f-20261224-73 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-73 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/studio_tools.rs:483-560`; `src/utils/coach/studioTools.ts`; right in `src-tauri/src/coach/game_note_tools.rs:608`, `src-tauri/src/coach/game_comments.rs:505`, `src-tauri/src/coach/answer_games.rs:286-303`
@@ -39657,6 +39657,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** give the window the reviewed game (source, content id, row as a hint, move) and open it through `findReviewedGame`/`openReviewedGame`, which check and search; the position is then computed from the game found. The window has 20 seconds to answer. A smaller first step compares `analysis_key` in `open_target` with a refusal text of its own.
 * **Proof:** `src-tauri/src/coach/studio_tools_tests.rs`: a reviewed id with row 7 while row 7 holds another game: that row is not opened (red today). Control: row 7 holds the game.
 * **Prior art:** d-20261219-13 rejected a search per Coach tool because of batches of writes; opening is one game through an existing search.
+* **Fixed 2026-12-25:** 3c4d89f58. a reviewed game goes to the window as `StudioTarget::ReviewedGame`: the source's database, the game's identity (`PersonalGameLink`: content id, players, date, main line, the row as a hint) and the half-moves before the move named. The window finds it with `findReviewedGame`, as an answer's game link does: the row is checked, then the source is searched, and the position is computed from the game found. A game that is not found for certain opens nothing, is answered as `gameNotFound` and asks for a review pass; a move the game does not have opens nothing and is answered as `unknownMove`.
+* **Proof:** `studioTools.test.ts`: a reviewed game with row 7 while row 7 holds another game opens at row 12, before the move named; a game that is gone opens nothing (both red when the row is not checked). Control: row 7 holds the game, also after a comment edit, and nothing is searched. `studio_tools_tests.rs`: `a_reviewed_game_is_named_by_its_identity_and_not_by_its_row`.
+* **Rejected:** comparing `analysis_key` in `open_target` with a refusal of its own (the smaller first step): it stops the wrong game but leaves scenario (B), the game that only moved, unanswered. Opening through `openReviewedGame`: it opens nothing when the game's open tab lost the position, where this tool shows the game and says so.
+* **Limit:** a game whose players or date were corrected since its review is found again only after the next review pass, as for every game link of an answer.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"ba5345fe0168f407f44acfee46ea8c587fb83053c4b5bd9da992e0ea2180311b","header_sha256":"065c6903aa7f7ef587e28a63a0171bda341e2356f7ca5fc5adcb1a6673308f7b","header_status":"handled","input_sha256":"c7e03ac76d18e14baa2fc632198b409214b1cb7e3ba3f61b93dd8694b14034ed","kind":"mutation-receipt","operation":"a9323b950e42f8d92c40a372c960d8d38e694da12f350e749de3695648df82ad","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-73"],"target":"f-20261224-73","v":1} -->
 
 ### The Coach's additions to a game note lose the kind of mistake, and text that does not fit is cut without a word
 
