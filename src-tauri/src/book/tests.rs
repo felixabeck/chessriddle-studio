@@ -1577,6 +1577,27 @@ fn a_search_counts_the_pages_it_could_not_read_but_not_blank_ones() {
 }
 
 #[test]
+fn a_search_finds_a_heading_printed_filled_and_outlined_or_twice() {
+    let pdf = text_book(
+        &[
+            b"BT /F1 18 Tf 2 Tr 100 700 Td (King safety) Tj ET".to_vec(),
+            b"BT /F1 12 Tf 100 700 Td (King safety) Tj ET \
+              BT /F1 12 Tf 100.3 700 Td (King safety) Tj ET"
+                .to_vec(),
+        ],
+        false,
+    );
+    let pages: Vec<u32> = found(&pdf, "safety")
+        .hits
+        .iter()
+        .map(|hit| hit.page)
+        .collect();
+    assert_eq!(pages, [1, 2]);
+    // The doubled letters are gone.
+    assert!(found(&pdf, "ssaaffeettyy").hits.is_empty());
+}
+
+#[test]
 fn a_search_reads_a_page_set_in_columns_one_column_after_the_other() {
     let left = [
         "The defender gives up the rook end-",

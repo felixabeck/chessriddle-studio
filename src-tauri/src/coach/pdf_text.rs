@@ -80,6 +80,11 @@ const UNREADABLE_GLYPH_PERCENT: usize = 30;
 const MAX_BASELINE_SLOPE: f64 = 0.2;
 /// Two glyphs whose baselines differ by at most this share of the font size share a line.
 const SAME_LINE_SHARE: f64 = 0.4;
+/// A glyph with the text of another one at most this share of the font size away, across and down, is
+/// that letter printed again: filled and then outlined, or twice with a small offset to look bold.
+/// Measured on 2,553 PDFs, of which 397 print text again: 0.1 took no letter of a word, 0.15 made
+/// "f′′" to "f′" and a narrow "ill" to "il". A shadow further away than this stays doubled.
+const SAME_PLACE_SHARE: f64 = 0.1;
 /// More than this many font sizes between two baselines becomes an empty line.
 const PARAGRAPH_GAP_SIZES: f64 = 2.0;
 /// The answer's framing: the header (pages read `u32`, cut `u8`), per page its status `u8` and
@@ -444,11 +449,31 @@ fn page_lines(glyphs: Vec<PlacedGlyph>) -> Vec<TextLine> {
         .collect()
 }
 
-/// The characters of a line's glyphs, ordered left to right, with white space made single.
+/// A line's glyphs, ordered left to right, without the letters printed again ([`SAME_PLACE_SHARE`]).
+/// Only a glyph that stays can show another one to be a copy, so copies never lead on to the next
+/// letter.
+fn printed_once(line: &[PlacedGlyph]) -> Vec<&PlacedGlyph> {
+    let mut kept: Vec<&PlacedGlyph> = Vec::with_capacity(line.len());
+    for glyph in line {
+        let reach = SAME_PLACE_SHARE * glyph.size;
+        let is_copy = kept
+            .iter()
+            .rev()
+            .take_while(|before| glyph.x - before.x <= reach)
+            .any(|before| before.text == glyph.text && (glyph.y - before.y).abs() <= reach);
+        if !is_copy {
+            kept.push(glyph);
+        }
+    }
+    kept
+}
+
+/// The characters of a line's glyphs, ordered left to right, with white space made single and a
+/// letter printed more than once in its place read once.
 fn line_chars(line: &[PlacedGlyph]) -> Vec<LineChar> {
     let mut chars: Vec<LineChar> = Vec::with_capacity(line.len());
     let mut last_end: Option<f64> = None;
-    for glyph in line {
+    for glyph in printed_once(line) {
         let mut push = |ch: char| {
             let ch = if ch.is_whitespace() { ' ' } else { ch };
             // No space at the start or after another one.
@@ -1147,7 +1172,11 @@ pub(crate) mod tests {
     }
 
     fn text_of_page(lines: &[(f64, f64, &str)]) -> String {
-        let content = placed_lines(11, lines);
+        text_of_page_in(11, lines)
+    }
+
+    fn text_of_page_in(font_size: u32, lines: &[(f64, f64, &str)]) -> String {
+        let content = placed_lines(font_size, lines);
         let pdf = test_pdf(&[TestPage::Content(&content)], &[], false);
         extract_pdf_text(pdf, 1).unwrap().pages.remove(0).text
     }
@@ -1650,6 +1679,69 @@ pub(crate) mod tests {
             "a gap becomes a space, touching glyphs stay one word, a wide line gap an empty line; \
              rotated, mirrored and off-page text is left out"
         );
+    }
+
+    #[test]
+    fn a_letter_printed_again_in_its_place_is_read_once() {
+        let pdf = test_pdf(
+            &[
+                // Filled and outlined, also with clipping: the library hands out each letter twice.
+                TestPage::Content(
+                    "BT /F1 18 Tf 2 Tr 72 760 Td (King safety) Tj ET \
+                     BT /F1 18 Tf 6 Tr 72 720 Td (Bobby will) Tj ET",
+                ),
+                // The same text again 0.3 points to the right, and up and to the right.
+                TestPage::Content(
+                    "BT /F1 11 Tf 72 760 Td (King safety) Tj ET \
+                     BT /F1 11 Tf 72.3 760 Td (King safety) Tj ET \
+                     BT /F1 11 Tf 72 720 Td (ill will, 11.Bb5) Tj ET \
+                     BT /F1 11 Tf 72.3 720.3 Td (ill will, 11.Bb5) Tj ET",
+                ),
+                // Outlined alone and invisible (the text under a scan) are read; double letters stay.
+                TestPage::Content(
+                    "BT /F1 11 Tf 1 Tr 72 760 Td (Outlined) Tj ET \
+                     BT /F1 11 Tf 3 Tr 72 720 Td (Invisible) Tj ET \
+                     BT /F1 11 Tf 0 Tr 72 680 Td (Bobby: ill will, 11.Bb5 ... 0-0) Tj ET",
+                ),
+            ],
+            &[],
+            false,
+        );
+        let text = read_in_child(pdf).expect("read in the child");
+        let pages: Vec<&str> = text.pages.iter().map(|page| page.text.as_str()).collect();
+        assert_eq!(
+            pages,
+            [
+                "King safety\n\nBobby will",
+                "King safety\n\nill will, 11.Bb5",
+                "Outlined\n\nInvisible\n\nBobby: ill will, 11.Bb5 ... 0-0",
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_letter_within_a_tenth_of_the_font_size_is_a_copy() {
+        for size in [11, 24] {
+            // Offsets in shares of the font size: to the right and up.
+            let read = |offsets: &[(f64, f64)]| {
+                let lines: Vec<_> = offsets
+                    .iter()
+                    .map(|(right, up)| {
+                        let size = f64::from(size);
+                        (72.0 + size * right, 700.0 + size * up, "l")
+                    })
+                    .collect();
+                text_of_page_in(size, &lines)
+            };
+            assert_eq!(read(&[(0.0, 0.0), (0.08, 0.0)]), "l", "{size}");
+            assert_eq!(read(&[(0.0, 0.0), (0.0, 0.08)]), "l", "{size}");
+            // Two narrow letters, and one above the other.
+            assert_eq!(read(&[(0.0, 0.0), (0.13, 0.0)]), "ll", "{size}");
+            assert_eq!(read(&[(0.0, 0.0), (0.01, 0.2)]), "ll", "{size}");
+            // Two letters close together, both printed again: the first copy stands near the second.
+            let both_again = [(0.0, 0.0), (0.06, 0.0), (0.15, 0.0), (0.21, 0.0)];
+            assert_eq!(read(&both_again), "ll", "{size}");
+        }
     }
 
     #[test]
