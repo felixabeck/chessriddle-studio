@@ -40245,7 +40245,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The "Chance" in an opponent preparation adds up the player's own alternatives, so a position can show double its real chance and is trained too early
 
-* **ID:** f-20261225-12 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-12 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/utils/preparationGraph.ts:558-563`, `:646-652`; readers `src/utils/opponentPreparation.ts:427`, `:430`, `:445`, `src/utils/preparationRun.ts:94`, `:105`, `:187`
@@ -40254,6 +40254,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** at the player's turn take the best own move, at the opponent's turn the sum. This cannot be a maximum in the forward pass, because the ways often meet behind an opponent's move. A position with one incoming edge takes predecessor times share; only a position with several walks back over its ancestors (0.27 s in an extreme synthetic file; walking back from every position took over a second). Leave `computeReachWeights` in `src/utils/repertoire.ts` alone. Record what the figure means with several own moves.
 * **Proof:** `preparationLikelihood` with the Black example: 0.306 (red: 0.612); White with 1.d4 and 1.c4 into one position: 0.598 (red: 0.998). Controls: two moves of the opponent into one position still add; one own move everywhere keeps every figure; the cases in `src/utils/preparationGraph.test.ts` stay green.
 * **Prior art:** d-20261220-06 defines the chance "assuming the user plays the repertoire" and does not weigh own alternatives; it gets more exact.
+* **Handled:** 2026-12-25 in fffa2bdc5. `preparationLikelihood` walks back from each position over what leads there until all ways pass one position: at the player's turn the likeliest way counts, at the opponent's turn the ways add up. `computeReachWeights` is unchanged. d-20261225-17 records what the figure means.
+* **Proof:** `preparationGraph.test.ts`: own move orders that meet behind an own and behind an opponent's move, own first moves, and the opponent's ways that still add up. A throwaway comparison with a plain solver agreed to 12 digits on 86 and 96 positions; 3 ms on 1,963 positions whose lines part and meet again, about 70 ms on a synthetic file of 5,083 heavily interlinked ones.
+* **Rejected:** a maximum in one forward pass, wrong where the ways meet behind a move of the opponent.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"37b753b5c3fdde1bc218ae2d103f81ed3a99db0c659d95be814884351b6ba8b6","header_sha256":"b9b5b18657abcf3da3ec487a0edaef83cc8d616640299e9e3ac2e9925375b443","header_status":"handled","input_sha256":"0a67275c61209c069e2b3fb817bb4da0f4897d45221efd4416acbac3a1c04bd7","kind":"mutation-receipt","operation":"a89b4bb73dd12bfb56069d24d316bc6629bdfe6db3ef2d1adba4f2b5828515d8","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-12"],"target":"f-20261225-12","v":1} -->
 
 ### "Gaps in your repertoire" says there are none where the repertoire ends on the opponent's move without a reply
 
