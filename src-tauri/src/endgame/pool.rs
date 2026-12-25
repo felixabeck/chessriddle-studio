@@ -119,6 +119,7 @@ impl Pool {
         &self.counts
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.counts.iter().map(|&count| count as usize).sum()
     }

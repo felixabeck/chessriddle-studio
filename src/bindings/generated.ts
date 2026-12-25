@@ -157,9 +157,12 @@ async endgameCatalog() : Promise<Result<EndgameCatalog, ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
-async endgameNextExercise(selection: EndgameSelection) : Promise<Result<EndgameExerciseAnswer, ErrorPayload>> {
+/**
+ * `recent`: the positions shown last, oldest first, which are left out while others remain.
+ */
+async endgameNextExercise(selection: EndgameSelection, recent: EndgamePoolEntry[]) : Promise<Result<EndgameExerciseAnswer, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("endgame_next_exercise", { selection }) };
+    return { status: "ok", data: await TAURI_INVOKE("endgame_next_exercise", { selection, recent }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -4732,11 +4735,16 @@ export type EndgameCatalog = { families: EndgameFamilyEntry[] }
  * The colour the user asked to play.
  */
 export type EndgameColourChoice = "white" | "black" | "random"
-export type EndgameExerciseAnswer = { kind: "exercise"; fen: string; trainee: EndgameSide; technique: EndgameTechnique; level: number } | { kind: "tablesMissing"; tableSet: string }
+export type EndgameExerciseAnswer = { kind: "exercise"; fen: string; trainee: EndgameSide; technique: EndgameTechnique; level: number; index: number } | { kind: "tablesMissing"; tableSet: string }
 export type EndgameFamily = "kingPawnKing" | "queenPawn" | "rookPawn" | "bishopKnightMate" | "queenRook" | "rookPawnRook"
 export type EndgameFamilyEntry = { family: EndgameFamily; tableSet: string; tables: EndgameTablesState; techniques: EndgameTechniqueEntry[] }
 export type EndgameJudgeRequest = { startFen: string; role: EndgameRole; moves: string[] }
 export type EndgameJudgement = { kind: "thrown"; reason: EndgameThrownReason; correctMove: string | null } | { kind: "secured"; reason: EndgameSecuredReason; reply: string | null } | { kind: "continue"; reply: string } | { kind: "tablesMissing"; tableSet: string }
+/**
+ * A position's place in the pools. Mirroring and the colour flip change the position on the
+ * board but not this.
+ */
+export type EndgamePoolEntry = { technique: EndgameTechnique; index: number }
 export type EndgameRole = "attacker" | "defender"
 export type EndgameSecuredReason = "checkmate" | "materialChanged" | "stalemate" | "insufficientMaterial" | "repetition" | "fiftyMoves" | "noTestLeft" | "moveLimit"
 export type EndgameSelection = { family: EndgameFamily; role: EndgameRole; technique: EndgameTechnique | null; level: number | null; colour: EndgameColourChoice }
@@ -6475,7 +6483,7 @@ expected?: string | null;
  */
 moves: string[]; 
 /**
- * Wrong moves after the first one.
+ * Wrong moves after the first one; in the endgame trainer every wrong move.
  */
 retries: number; hint: boolean; solutionShown: boolean; 
 /**
@@ -6494,7 +6502,11 @@ puzzle?: PracticePuzzle | null;
  * The round of the coordinates trainer: always there on that surface, and on no other one but
  * in a training session.
  */
-round?: PracticeCoordinatesRound | null }
+round?: PracticeCoordinatesRound | null; 
+/**
+ * What `moves` leaves out, from the endgame trainer and the offline puzzles.
+ */
+line?: PracticePlayedLine | null }
 /**
  * What the player says about a puzzle they were judged on.
  */
@@ -6591,6 +6603,22 @@ export type PracticeFileDeckSource = { ordinal: number; generation: number; revi
 export type PracticeMigrationOutcome = { status: PracticeMigrationStatus; entries: number; positions: number; positionsDigest: string; entriesDigest: string }
 export type PracticeMigrationStatus = "migrated" | "alreadyMigrated" | "superseded"
 /**
+ * A move of an endgame exercise that threw its result away.
+ */
+export type PracticeMistake = { 
+/**
+ * The position the move was played in.
+ */
+fen: string; 
+/**
+ * The move, in SAN.
+ */
+played: string; 
+/**
+ * A move that keeps the result, in SAN, when the trainer named one.
+ */
+correct?: string | null; reason: EndgameThrownReason }
+/**
  * An opening blunder's opening. The attempt's position is the one after `selected_ply`, or after the
  * blunder (`game.ply`) when no move was named.
  */
@@ -6599,6 +6627,14 @@ export type PracticeOpening = { game: TrainingGame;
  * The half-move the player named as the blunder, from 1.
  */
 selectedPly: number | null }
+/**
+ * What the bounded moves of an attempt played over many moves leave out.
+ */
+export type PracticePlayedLine = { 
+/**
+ * Every own move of the line, the ones past the attempt's bound included.
+ */
+ownMoves: number; mistakes?: PracticeMistake[] }
 /**
  * A ChessRiddle puzzle as it was submitted and judged.
  */

@@ -13,9 +13,11 @@ use crate::{
     },
     coach::{
         backend::ToolCall,
+        played_line::PracticeMistake,
         puzzle_notes::{recorded_puzzle, tests::notebook},
         puzzle_records::PracticeAnnounced,
     },
+    endgame::EndgameThrownReason,
     infra::path_authority::AppDataDir,
 };
 
@@ -60,6 +62,7 @@ pub(crate) fn right(at: f64) -> PracticeAttemptInput {
         verdict: None,
         puzzle: None,
         round: None,
+        line: None,
     }
 }
 
@@ -79,6 +82,7 @@ fn wrong_reveal_retry(at: f64) -> PracticeAttemptInput {
         verdict: None,
         puzzle: None,
         round: None,
+        line: None,
     }
 }
 
@@ -103,6 +107,7 @@ pub(crate) fn puzzle(at: f64) -> PracticeAttemptInput {
         }),
         puzzle: None,
         round: None,
+        line: None,
     }
 }
 
@@ -779,6 +784,7 @@ pub(crate) fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
             opening: None,
         }),
         round: None,
+        line: None,
     }
 }
 
@@ -981,7 +987,8 @@ async fn a_store_from_before_the_records_keeps_its_sessions_and_takes_new_ones()
     connection
         .execute_batch(
             "ALTER TABLE PracticeAttempts DROP COLUMN Puzzle; \
-             ALTER TABLE PracticeAttempts DROP COLUMN Note;",
+             ALTER TABLE PracticeAttempts DROP COLUMN Note; \
+             ALTER TABLE PracticeAttempts DROP COLUMN Line;",
         )
         .unwrap();
     drop(connection);
@@ -1206,6 +1213,7 @@ pub(crate) fn finished_round(at: f64, score: u32) -> PracticeAttemptInput {
             mistakes: 1,
             missed: vec!["f6".into()],
         }),
+        line: None,
     }
 }
 
@@ -1602,4 +1610,79 @@ async fn an_offline_puzzle_and_an_endgame_read_back_with_their_exercise() {
             "{text}"
         );
     }
+}
+
+/// f-20261225-36: the wrong moves of an endgame, which the line on the board no longer holds, and a
+/// line longer than the kept moves.
+#[tokio::test]
+async fn an_endgame_reads_back_with_its_wrong_moves_and_what_was_cut() {
+    let (store, dir) = store();
+    let start = PracticeSessionStart {
+        id: "e1".into(),
+        surface: PracticeSurface::Endgames,
+        subject: "Endgame trainer".into(),
+    };
+    let mistake = |played: &str, correct: Option<&str>| PracticeMistake {
+        fen: START.into(),
+        played: played.into(),
+        correct: correct.map(Into::into),
+        reason: EndgameThrownReason::WinLost,
+    };
+    let solved = PracticeAttemptInput {
+        expected: None,
+        retries: 2,
+        line: Some(PracticePlayedLine {
+            own_moves: 1,
+            mistakes: vec![mistake("f3", Some("e4")), mistake("g4", None)],
+        }),
+        ..right(T0)
+    };
+    // The twelfth own move threw the win; only the first ten are kept.
+    let long = PracticeAttemptInput {
+        expected: None,
+        result: PracticeAttemptResult::Wrong,
+        moves: vec!["Kd2".into(); MAX_MOVES_PLAYED],
+        retries: 1,
+        line: Some(PracticePlayedLine {
+            own_moves: 12,
+            mistakes: vec![mistake("Kc3", Some("Kd3"))],
+        }),
+        ..right(T0 + 1000.0)
+    };
+    // As before the record: a first-try solve has none.
+    let first_try = PracticeAttemptInput {
+        expected: None,
+        ..right(T0 + 2000.0)
+    };
+    append_session(&store, start.clone(), vec![solved, long, first_try])
+        .await
+        .unwrap();
+    let text = run_tool(&tools(&store, &dir), json!({ "session": "e1" })).await;
+    assert!(
+        text.contains(&format!(
+            "; played e4; 2 wrong moves: f3 in FEN {START} gave up the win (e4 was correct), then \
+             g4 in FEN {START} gave up the win; response"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            " Kd2 (the first 10 of 12 own moves); 1 wrong move: Kc3 in FEN {START} gave up the win \
+             (Kd3 was correct); response"
+        )),
+        "{text}"
+    );
+    assert!(text.contains("; played e4; response"), "{text}");
+    // A record that does not hold together with its attempt is refused.
+    let uncounted = PracticeAttemptInput {
+        line: Some(PracticePlayedLine {
+            own_moves: 1,
+            mistakes: vec![mistake("f3", None)],
+        }),
+        ..right(T0 + 3000.0)
+    };
+    assert_eq!(
+        append_session(&store, start, vec![uncounted]).await,
+        Err(CoachError::InvalidInput)
+    );
 }

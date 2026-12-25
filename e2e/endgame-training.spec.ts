@@ -61,6 +61,7 @@ const exercise: EndgameExerciseAnswer = {
     trainee: "white",
     technique: "pawnWin",
     level: 2,
+    index: 0,
 };
 
 const judgements: EndgameJudgement[] = [
@@ -303,6 +304,7 @@ test("switching to an endgame whose tables are missing shows their download and 
         trainee: "white",
         technique: "lucena",
         level: 2,
+        index: 0,
     };
     await mockScenario({
         commands: {
@@ -371,7 +373,7 @@ test("show a correct move draws it and the position counts as not solved", async
     await expect(panel.locator("[data-endgame-shown-move]")).toHaveText(
         text["Endgames.ShownMoveNote"],
     );
-    await expect(page.locator("#left svg.cg-shapes g")).toHaveCount(1);
+    await expect(page.locator("#left svg.cg-shapes line")).toHaveCount(1);
     await playBoardMove(page, board, "e1", "d2");
     await expect(panel.locator('[data-verdict="secured"]')).toBeVisible();
     const results = panel.locator("[data-endgame-results] div");
@@ -502,6 +504,7 @@ test("a rook family whose tables are missing shows their download and starts aft
         trainee: "white",
         technique: "lucena",
         level: 2,
+        index: 0,
     };
     await mockScenario({
         commands: {

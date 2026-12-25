@@ -1,7 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
-import type { PracticeAttemptInput, PracticeSessionStart } from "@/bindings";
-import { createTabPracticeSessions, ownMovesSan } from "./tabPracticeSessions";
-import { MAX_RECORDED_MOVES, MAX_RECORDED_MS } from "./practiceSessionRecorder";
+import type { PracticeAttemptInput, PracticeMistake, PracticeSessionStart } from "@/bindings";
+import { createTabPracticeSessions, mistakeOf, ownMovesSan } from "./tabPracticeSessions";
+import {
+    MAX_RECORDED_MISTAKES,
+    MAX_RECORDED_MOVES,
+    MAX_RECORDED_MS,
+} from "./practiceSessionRecorder";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -91,8 +95,35 @@ describe("a tab's practice session", () => {
         expect(recorder.append.mock.calls[0][1]).toMatchObject({
             moves: Array.from({ length: MAX_RECORDED_MOVES }, () => "Kd2"),
             responseMs: MAX_RECORDED_MS,
+            line: { ownMoves: 30, mistakes: [] },
         });
-        expect(recorder.append.mock.calls[1][1]).toMatchObject({ responseMs: 0 });
+        // An attempt that lost nothing is stored without a line.
+        expect(recorder.append.mock.calls[1][1]).toEqual(attempt({ responseMs: 0 }));
+    });
+
+    test("a wrong move past the kept moves is named", () => {
+        const recorder = {
+            append: vi.fn(
+                async (_start: PracticeSessionStart, _attempt: PracticeAttemptInput) => 1,
+            ),
+            end: vi.fn(),
+        };
+        const sessions = createTabPracticeSessions("endgames", recorder, () => "s");
+        const twelfth: PracticeMistake = {
+            fen: START,
+            played: "e4",
+            correct: "d4",
+            reason: "winLost",
+        };
+        const moves = [...Array.from({ length: 11 }, () => "Kd2"), "e4"];
+        sessions.append("t", "A", attempt({ moves, retries: 1 }), [twelfth]);
+        expect(recorder.append.mock.calls[0][1]).toMatchObject({
+            moves: moves.slice(0, MAX_RECORDED_MOVES),
+            line: { ownMoves: 12, mistakes: [twelfth] },
+        });
+        const many = Array.from({ length: MAX_RECORDED_MISTAKES + 1 }, () => twelfth);
+        sessions.append("t", "A", attempt({ retries: many.length }), many);
+        expect(recorder.append.mock.calls[1][1].line?.mistakes).toHaveLength(MAX_RECORDED_MISTAKES);
     });
 });
 
@@ -101,5 +132,29 @@ describe("ownMovesSan", () => {
         expect(ownMovesSan(START, ["e2e4", "e7e5", "g1f3", "b8c6"])).toEqual(["e4", "Nf3"]);
         expect(ownMovesSan(START, ["e2e4", "e7e5", "e1e3", "b8c6"])).toEqual(["e4"]);
         expect(ownMovesSan("not a fen", ["e2e4"])).toEqual([]);
+    });
+});
+
+describe("mistakeOf", () => {
+    test("names the position before the last move, the move and the correct one", () => {
+        const promotion = "8/k1P5/2K5/8/8/8/8/8 w - - 0 1";
+        expect(mistakeOf(promotion, ["c7c8q"], "c7c8r", "winLost")).toEqual({
+            fen: promotion,
+            played: "c8=Q",
+            correct: "c8=R",
+            reason: "winLost",
+        });
+        expect(mistakeOf(START, ["e2e4", "e7e5", "f2f3"], null, "drawLost")).toEqual({
+            fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+            played: "f3",
+            correct: null,
+            reason: "drawLost",
+        });
+    });
+
+    test("a line that cannot be walked names nothing", () => {
+        expect(mistakeOf(START, ["e2e5"], null, "winLost")).toBeNull();
+        expect(mistakeOf(START, [], null, "winLost")).toBeNull();
+        expect(mistakeOf("not a fen", ["e2e4"], null, "winLost")).toBeNull();
     });
 });

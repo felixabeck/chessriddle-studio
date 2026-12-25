@@ -30,7 +30,7 @@ use catalogue::{EndgameFamily, EndgameRole, EndgameTechnique};
 use judge::{uci, JudgeError, Judgement};
 pub use judge::{EndgameSecuredReason, EndgameThrownReason};
 use pool::{embedded, Pool};
-pub use select::EndgameSelection;
+pub use select::{EndgamePoolEntry, EndgameSelection};
 use service::{is_missing_table, probe_error, Readiness};
 pub use service::{AppOwnedSetDirectory, EndgameTables};
 use std::sync::Arc;
@@ -98,6 +98,8 @@ pub enum EndgameExerciseAnswer {
         trainee: EndgameSide,
         technique: EndgameTechnique,
         level: u8,
+        /// Its place in the technique's pool, for the next request's `recent`.
+        index: u32,
     },
     // The family's table set is a download and is not installed: an expected state.
     TablesMissing {
@@ -201,6 +203,7 @@ fn ready_tables(
 pub fn next_exercise(
     service: &EndgameTables,
     selection: EndgameSelection,
+    recent: &[EndgamePoolEntry],
     random: &mut impl rand::Rng,
 ) -> Result<EndgameExerciseAnswer, Error> {
     // An impossible combination is invalid input whatever the tables' state.
@@ -210,12 +213,13 @@ pub fn next_exercise(
             table_set: id.to_owned(),
         });
     }
-    let exercise = select::pick(&selection, random)?;
+    let exercise = select::pick(&selection, recent, random)?;
     Ok(EndgameExerciseAnswer::Exercise {
         fen: fen(&exercise.position),
         trainee: exercise.position.turn().into(),
-        technique: exercise.technique,
+        technique: exercise.entry.technique,
         level: exercise.level,
+        index: exercise.entry.index,
     })
 }
 
@@ -328,15 +332,17 @@ pub async fn endgame_catalog(
     BLOCKING_GATEWAY.spawn(move || catalog(&service)).await
 }
 
+/// `recent`: the positions shown last, oldest first, which are left out while others remain.
 #[tauri::command]
 #[specta::specta]
 pub async fn endgame_next_exercise(
     service: State<'_, std::sync::Arc<EndgameTables>>,
     selection: EndgameSelection,
+    recent: Vec<EndgamePoolEntry>,
 ) -> Result<EndgameExerciseAnswer, Error> {
     let service = service.inner().clone();
     BLOCKING_GATEWAY
-        .spawn(move || next_exercise(&service, selection, &mut rand::thread_rng()))
+        .spawn(move || next_exercise(&service, selection, &recent, &mut rand::thread_rng()))
         .await
 }
 
@@ -417,6 +423,7 @@ mod tests {
                 level: None,
                 colour: EndgameColourChoice::Random,
             },
+            &[],
             &mut StdRng::seed_from_u64(2),
         )
         .unwrap();
@@ -452,6 +459,7 @@ mod tests {
                     level: None,
                     colour: EndgameColourChoice::White,
                 },
+                &[],
                 &mut StdRng::seed_from_u64(2),
             ),
             Err(Error::InvalidInput(_))
@@ -523,6 +531,7 @@ mod tests {
             next_exercise(
                 &service,
                 selection(EndgameFamily::BishopKnightMate),
+                &[],
                 &mut random
             ),
             Err(Error::EndgameTables(_))
@@ -530,6 +539,7 @@ mod tests {
         assert!(next_exercise(
             &service,
             selection(EndgameFamily::KingPawnKing),
+            &[],
             &mut random
         )
         .is_ok());
@@ -618,6 +628,7 @@ mod tests {
                 level: None,
                 colour: EndgameColourChoice::Black,
             },
+            &[],
             &mut random,
         )
         .unwrap();

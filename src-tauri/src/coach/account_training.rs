@@ -316,6 +316,7 @@ fn review_text(
         puzzle: None,
         note: None,
         round: None,
+        line: None,
     };
     let puzzle = PracticePuzzle {
         kind: review.kind,

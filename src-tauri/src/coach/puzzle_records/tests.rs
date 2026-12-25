@@ -507,6 +507,7 @@ pub(crate) async fn stored_in(root: &std::path::Path) -> Arc<PracticeSessionStor
         verdict: None,
         puzzle,
         round: None,
+        line: None,
     };
     append_session(
         &store,

@@ -38,6 +38,8 @@ export function isAnotherDaysTraining(last: number | null, at: number): boolean 
 
 /** The most moves one stored attempt keeps (`MAX_MOVES_PLAYED` in `practice_sessions.rs`). */
 export const MAX_RECORDED_MOVES = 10;
+/** The most wrong moves one stored attempt names (`MAX_MISTAKES` in `played_line.rs`). */
+export const MAX_RECORDED_MISTAKES = 5;
 /** The longest time one stored attempt names: a day. */
 export const MAX_RECORDED_MS = 86_400_000;
 /** The most plies of a shown line one stored attempt keeps (`MAX_SHOWN_PLIES` natively). */

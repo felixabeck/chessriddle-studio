@@ -87,6 +87,7 @@ fn row_to_note(row: &Row<'_>) -> rusqlite::Result<PuzzleNote> {
             moves: Vec::new(),
             retries: 0,
             round: None,
+            line: None,
         },
         updated_at: row.get(15)?,
         newest: row.get(16)?,

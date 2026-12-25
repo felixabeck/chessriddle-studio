@@ -12,6 +12,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Key } from "@lichess-org/chessground/types";
 import { makeSquare, makeUci, parseUci } from "chessops";
 import { EMPTY_BOARD_FEN } from "chessops/fen";
@@ -92,17 +93,8 @@ export default function EndgameTraining({ id }: { id: string }) {
   const atEnd = tree ? tree.position.length === moves.length : false;
   const canPlay = phase === "playing" && traineeToMove(moves) && atEnd;
   const lastMove = node && lastMoveSquares(node);
-  const arrow = session.arrow ? parseUci(session.arrow) : undefined;
   const arrowShapes =
-    arrow && "from" in arrow && atEnd
-      ? [
-          {
-            orig: makeSquare(arrow.from) as Key,
-            dest: makeSquare(arrow.to) as Key,
-            brush: "green",
-          },
-        ]
-      : [];
+    session.arrow && exercise && atEnd ? shownMoveShapes(session.arrow, exercise.trainee) : [];
 
   const family = catalog?.families.find((entry) => entry.family === selection?.family);
   const roleTechniques = family?.techniques.filter((entry) => entry.role === selection?.role) ?? [];
@@ -487,6 +479,19 @@ export default function EndgameTraining({ id }: { id: string }) {
       </Portal>
     </>
   );
+}
+
+/**
+ * The arrow of a shown correct move. A promotion also draws its piece on the target square: the
+ * arrow alone looks the same for the queen that was just refused (f-20261225-35).
+ */
+function shownMoveShapes(uci: string, trainee: "white" | "black"): DrawShape[] {
+  const move = parseUci(uci);
+  if (!move || !("from" in move)) return [];
+  const dest = makeSquare(move.to) as Key;
+  const arrow = { orig: makeSquare(move.from) as Key, dest, brush: "green" };
+  if (!move.promotion) return [arrow];
+  return [arrow, { orig: dest, piece: { role: move.promotion, color: trainee } }];
 }
 
 /** Whether the selection's family can set up a position now: its tables are on this machine. */

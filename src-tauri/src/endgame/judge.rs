@@ -1,8 +1,8 @@
 //! Judging one trainee move. Stateless: the start position and the whole move list are the input,
 //! so a take-back is just a shorter list.
 
-use serde::Serialize;
-use shakmaty::{CastlingMode, Chess, Color, Move, Position};
+use serde::{Deserialize, Serialize};
+use shakmaty::{CastlingMode, Chess, Color, Move, Position, Role};
 use shakmaty_syzygy::SyzygyError;
 use specta::Type;
 
@@ -18,7 +18,7 @@ const FIFTY_MOVE_PLIES: u32 = 100;
 /// 64: "a cap of about 40 of your moves").
 const DEFENDER_MOVE_LIMIT: usize = 40;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum EndgameThrownReason {
     // The attacker's move gives up the win.
@@ -142,6 +142,21 @@ fn draw_by_rule(position: &Chess, history: &History) -> Option<EndgameSecuredRea
     None
 }
 
+/// Ascending order is preference.
+type CorrectRank = (bool, u8, u32, bool, String);
+
+/// The place of a correct `chess_move` of `role`, whose way to the result has the rank `way`, among
+/// the moves the trainee may be shown. An underpromotion is a trick, shown only when it is needed:
+/// the attacker's comes after a move with an equal way, the defender's after every other move. Then
+/// UCI order decides.
+fn correct_rank(role: EndgameRole, way: (u8, u32), chess_move: &Move) -> CorrectRank {
+    let underpromotes = chess_move
+        .promotion()
+        .is_some_and(|piece| piece != Role::Queen);
+    let last_resort = underpromotes && role == EndgameRole::Defender;
+    (last_resort, way.0, way.1, underpromotes, uci(chess_move))
+}
+
 struct Judge<'t> {
     tables: &'t Tables,
     role: EndgameRole,
@@ -197,11 +212,11 @@ impl Judge<'_> {
         Ok(None)
     }
 
-    /// A move from `before` that is not itself thrown: the attacker's mate, then a material
-    /// change, then the shortest way to the next zeroing move; the defender's move that secures
-    /// the draw at once, then the first in UCI order.
+    /// The first move by [`correct_rank`] from `before` that is not itself thrown. The attacker's way
+    /// is mate, then a material change, then the shortest way to the next zeroing move; the
+    /// defender's is a move that secures the draw at once, then any other.
     fn correct_move(&self, before: &Chess, history: &History) -> Result<Option<Move>, JudgeError> {
-        let mut candidates: Vec<((u8, u32, String), Move)> = Vec::new();
+        let mut candidates: Vec<(CorrectRank, Move)> = Vec::new();
         for chess_move in before.legal_moves() {
             if self.thrown(before, &chess_move, history)?.is_some() {
                 continue;
@@ -229,7 +244,7 @@ impl Judge<'_> {
                     (u8::from(!secures), 0)
                 }
             };
-            candidates.push(((rank.0, rank.1, uci(&chess_move)), chess_move));
+            candidates.push((correct_rank(self.role, rank, &chess_move), chess_move));
         }
         candidates.sort_by(|left, right| left.0.cmp(&right.0));
         Ok(candidates
@@ -602,6 +617,52 @@ pub(crate) mod tests {
                 correct_move: Some(moves(&position(start), &["h4h5"])[0].clone()),
             }
         );
+    }
+
+    /// The move the judge shows in `fen`.
+    fn shown(fen: &str, role: EndgameRole) -> String {
+        let tables = built_in_tables().unwrap();
+        let start = position(fen);
+        let mut history = History::default();
+        history.push(&start, true);
+        let judge = Judge {
+            tables: &tables,
+            role,
+        };
+        uci(&judge
+            .correct_move(&start, &history)
+            .unwrap()
+            .expect("a correct move"))
+    }
+
+    #[test]
+    fn an_underpromotion_is_shown_only_when_it_is_needed() {
+        // c8=Q is stalemate, the rook wins.
+        assert_eq!(
+            shown("8/k1P5/2K5/8/8/8/8/8 w - - 0 1", EndgameRole::Attacker),
+            "c7c8r"
+        );
+        // A bishop on c1 holds against the rook as the queen does, and comes first in UCI order.
+        let bishop_holds = "8/8/8/8/8/6K1/2pk4/R7 b - - 0 1";
+        assert!(!matches!(
+            run(bishop_holds, EndgameRole::Defender, &["c2c1b"]).unwrap(),
+            Judgement::Thrown { .. }
+        ));
+        assert_eq!(shown(bishop_holds, EndgameRole::Defender), "c2c1q");
+    }
+
+    #[test]
+    fn an_underpromotion_ranks_after_its_equals_or_for_the_defender_after_every_move() {
+        let start = position("8/k1P5/2K5/8/8/8/8/8 w - - 0 1");
+        let of = |text: &str| moves(&start, &[text])[0].clone();
+        let rank = |role, way, text| correct_rank(role, way, &of(text));
+        let (attacker, defender) = (EndgameRole::Attacker, EndgameRole::Defender);
+        // The bishop comes before the queen in UCI order only.
+        assert!(rank(attacker, (1, 0), "c7c8q") < rank(attacker, (1, 0), "c7c8b"));
+        // The attacker's faster way counts more than the piece; the defender's does not.
+        assert!(rank(attacker, (1, 0), "c7c8r") < rank(attacker, (2, 4), "c6b5"));
+        assert!(rank(defender, (1, 0), "c6b5") < rank(defender, (0, 0), "c7c8n"));
+        assert!(rank(defender, (0, 0), "c7c8q") < rank(defender, (1, 0), "c6b5"));
     }
 
     #[test]

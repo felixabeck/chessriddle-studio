@@ -33,7 +33,7 @@
 //! `Note` holds the notes from before the notebook had them; it is only read to copy them
 //! ([`PracticeSessionStore::old_notes`]).
 //!
-//! `Puzzle`, `Note`, `Round` and the sessions' `Run` are nullable columns added when the store opens, without a schema version:
+//! `Puzzle`, `Note`, `Round`, `Line` and the sessions' `Run` are nullable columns added when the store opens, without a schema version:
 //! another version would recreate the file and lose every recorded session.
 //!
 //! Open policy, as the material files' store: a file of a newer schema or one that cannot be read
@@ -59,6 +59,7 @@ use super::{
     notebook::{NotebookEntryWriter, NotebookStore, OldPuzzleNote, MAX_CATEGORY_NAME_CHARS},
     personal::PersonalActivity,
     personal_tools::{bound_tool_result_with_tail, coded_error_result, MAX_TOOL_RESULT_BYTES},
+    played_line::{cut_text, mistakes_text, valid_line, PracticePlayedLine},
     puzzle_notes::{with_period_notes, with_session_notes, NotesCancelled},
     puzzle_records::{
         evaluation_text, facts_text, puzzle_id, puzzle_totals, reason_text, tree_text,
@@ -248,7 +249,7 @@ pub(crate) struct PracticeAttemptInput {
     pub expected: Option<String>,
     /// The moves the player played, in SAN, first one first.
     pub moves: Vec<String>,
-    /// Wrong moves after the first one.
+    /// Wrong moves after the first one; in the endgame trainer every wrong move.
     pub retries: u32,
     pub hint: bool,
     pub solution_shown: bool,
@@ -265,6 +266,9 @@ pub(crate) struct PracticeAttemptInput {
     /// in a training session.
     #[serde(default)]
     pub round: Option<PracticeCoordinatesRound>,
+    /// What `moves` leaves out, from the endgame trainer and the offline puzzles.
+    #[serde(default)]
+    pub line: Option<PracticePlayedLine>,
 }
 
 /// What the player says about a puzzle they were judged on.
@@ -412,6 +416,7 @@ pub(crate) struct AttemptRow {
     /// From the notebook; the store itself reads none (`puzzle_notes.rs`).
     pub note: Option<AttemptNote>,
     pub round: Option<PracticeCoordinatesRound>,
+    pub line: Option<PracticePlayedLine>,
 }
 
 impl AttemptRow {
@@ -443,11 +448,11 @@ fn plain_text(text: &str, max_bytes: usize) -> bool {
     !text.trim().is_empty() && text.len() <= max_bytes && !text.chars().any(char::is_control)
 }
 
-fn valid_san(san: &str) -> bool {
+pub(crate) fn valid_san(san: &str) -> bool {
     !san.is_empty() && san.len() <= MAX_SAN_BYTES && san.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
-fn valid_fen(fen: &str) -> bool {
+pub(crate) fn valid_fen(fen: &str) -> bool {
     fen.len() <= MAX_FEN_BYTES && shakmaty::fen::Fen::from_ascii(fen.as_bytes()).is_ok()
 }
 
@@ -505,6 +510,10 @@ fn validate_attempt(
             && verdict.incorrect_move.as_deref().is_none_or(valid_san)
             && verdict.correct_move.as_deref().is_none_or(valid_san)
     });
+    let line_ok = attempt
+        .line
+        .as_ref()
+        .is_none_or(|line| valid_line(line, surface, attempt.moves.len(), attempt.retries));
     let at = valid_renderer_time(attempt.at);
     if !plain_text(&attempt.exercise, MAX_EXERCISE_BYTES)
         || !valid_fen(&attempt.fen)
@@ -514,6 +523,7 @@ fn validate_attempt(
         || !verdict_ok
         || !puzzle_ok
         || !round_ok
+        || !line_ok
     {
         return Err(CoachError::InvalidInput);
     }
@@ -764,11 +774,11 @@ impl PracticeSessionStore {
                 if cancel.is_cancelled() {
                     return Err(StoreOpError::Cancelled);
                 }
-                let session: String = row.get(14)?;
+                let session: String = row.get(15)?;
                 let number: u32 = row.get(0)?;
                 let note = stored_json(
                     format_args!("note of attempt {number} of session {session}"),
-                    row.get(15)?,
+                    row.get(16)?,
                 );
                 match (attempt_row(row, &session)?, note) {
                     (Some(attempt), Some(note)) if attempt.takes_note() => {
@@ -1151,8 +1161,8 @@ fn append_in(
             .map(|verdict| json!(verdict).to_string());
         tx.execute(
             "INSERT INTO PracticeAttempts (SessionId, Ord, Exercise, Fen, Result, Expected, Moves, \
-             Retries, Hint, SolutionShown, ResponseMs, At, Verdict, Puzzle, Round) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+             Retries, Hint, SolutionShown, ResponseMs, At, Verdict, Puzzle, Round, Line) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 start.id,
                 count,
@@ -1169,6 +1179,7 @@ fn append_in(
                 verdict,
                 attempt.puzzle.as_ref().map(|puzzle| json!(puzzle).to_string()),
                 attempt.round.as_ref().map(|round| json!(round).to_string()),
+                attempt.line.as_ref().map(|line| json!(line).to_string()),
             ],
         )?;
         stored += 1;
@@ -1224,7 +1235,7 @@ fn read_in(
 
 /// The columns [`attempt_row`] reads, in its order.
 const ATTEMPT_COLUMNS: &str = "Ord, Exercise, Fen, Result, Expected, Moves, Retries, Hint, \
-                               SolutionShown, ResponseMs, At, Verdict, Puzzle, Round";
+                               SolutionShown, ResponseMs, At, Verdict, Puzzle, Round, Line";
 
 /// An attempt of session `id`; `None` for a row this version cannot read, which is left out rather
 /// than shown wrong.
@@ -1257,6 +1268,10 @@ fn attempt_row(row: &rusqlite::Row<'_>, id: &str) -> rusqlite::Result<Option<Att
         round: stored_json(
             format_args!("round of attempt {number} of session {id}"),
             row.get(13)?,
+        ),
+        line: stored_json(
+            format_args!("line of attempt {number} of session {id}"),
+            row.get(14)?,
         ),
     }))
 }
@@ -1316,8 +1331,8 @@ fn period_in(
         if cancel.is_cancelled() {
             return Err(StoreOpError::Cancelled);
         }
-        let session: String = row.get(14)?;
-        let surface: String = row.get(15)?;
+        let session: String = row.get(15)?;
+        let surface: String = row.get(16)?;
         if let (Some(surface), Some(attempt)) = (
             PracticeSurface::from_key(&surface),
             attempt_row(row, &session)?,
@@ -1325,7 +1340,7 @@ fn period_in(
             attempts.push(PeriodAttempt {
                 session,
                 surface,
-                active_ms: row.get(16)?,
+                active_ms: row.get(17)?,
                 row: attempt,
                 linked: true,
             });
@@ -1379,6 +1394,7 @@ fn open_or_recreate(
              Puzzle TEXT, \
              Note TEXT, \
              Round TEXT, \
+             Line TEXT, \
              PRIMARY KEY (SessionId, Ord) \
          ); \
          PRAGMA user_version = {SCHEMA_VERSION}; \
@@ -1395,11 +1411,12 @@ fn open_or_recreate(
             schema_sql: &schema,
         },
         |connection| {
-            // Files written before the puzzle records, the coordinates rounds or the training
-            // sessions' results lack these columns.
+            // Files written before the puzzle records, the coordinates rounds, the endgames'
+            // wrong moves or the training sessions' results lack these columns.
             add_missing_column(connection, "PracticeAttempts", "Puzzle", "TEXT")?;
             add_missing_column(connection, "PracticeAttempts", "Note", "TEXT")?;
             add_missing_column(connection, "PracticeAttempts", "Round", "TEXT")?;
+            add_missing_column(connection, "PracticeAttempts", "Line", "TEXT")?;
             add_missing_column(connection, "PracticeSessions", "Run", "TEXT")?;
             // No session of an earlier run can still be going on: each ends at its last attempt.
             connection
@@ -1677,8 +1694,17 @@ pub(crate) fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> St
         line.push_str("; no move played");
     } else {
         line.push_str(&format!("; played {}", attempt.moves.join(" ")));
+        if let Some(played) = &attempt.line {
+            line.push_str(&cut_text(played, attempt.moves.len()));
+        }
     }
-    if attempt.retries > 0 {
+    let mistakes = attempt
+        .line
+        .as_ref()
+        .and_then(|played| mistakes_text(played, attempt.retries));
+    if let Some(mistakes) = mistakes {
+        line.push_str(&format!("; {mistakes}"));
+    } else if attempt.retries > 0 {
         line.push_str(&format!(
             "; {} {}",
             attempt.retries,
@@ -1987,7 +2013,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                       for puzzles, their totals by the reason they failed for, newest first, 20 \
                       at a time. With session: that session in full, attempt by attempt — the \
                       position, the expected answer, the moves played, retries, hint and \
-                      solution used and the response time; for a ChessRiddle puzzle its type and \
+                      solution used and the response time; for an endgame the moves that threw \
+                      the result away, each with its position and a correct move; for a ChessRiddle puzzle its type and \
                       rating, the player's rating, every submission with all its side lines, or for \
                       an evaluation puzzle the estimate beside the engine's value, the moves a \
                       pre-moves puzzle announced, why \

@@ -3,19 +3,23 @@ import { z } from "zod";
 import type {
     EndgameCatalog,
     EndgameFamily,
+    EndgamePoolEntry,
     EndgameRole,
     EndgameSecuredReason,
     EndgameSelection,
     EndgameTechnique,
     EndgameThrownReason,
+    PracticeMistake,
 } from "@/bindings";
 import { normalizeError, type AppErrorCategory } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import {
     createTabPracticeSessions,
+    mistakeOf,
     ownMovesSan,
     type TabPracticeSessions,
 } from "@/utils/coach/tabPracticeSessions";
+import { MAX_RECORDED_MISTAKES } from "@/utils/coach/practiceSessionRecorder";
 import { playMoveSound } from "@/utils/moveSound";
 import { uciLineTree } from "@/utils/uciLine";
 import { registerTabDisposer } from "./atoms/tabFamilies";
@@ -154,6 +158,9 @@ export type EndgameSession = {
     arrow: string | null;
     tookBack: boolean;
     shownMove: boolean;
+    /** How many moves threw the result away, and the first of them for the Coach's record. */
+    wrongMoves: number;
+    mistakes: readonly PracticeMistake[];
     failure: EndgameFailure | null;
     results: EndgameResults;
     /** The notation of `moves`, rebuilt whenever they change; never stored. */
@@ -170,7 +177,12 @@ type Entry = {
     listeners: Set<() => void>;
     /** When the exercise on the board was shown (`timing.now`), for its stored time. */
     shownAt: number;
+    /** The positions this tab showed last, oldest first; the next request leaves them out. */
+    recent: readonly EndgamePoolEntry[];
 };
+
+/** The most positions a tab remembers (`MAX_RECENT` in `select.rs`, which refuses more). */
+export const MAX_RECENT_POSITIONS = 32;
 
 /** The practice session's subject: one session per tab, whatever endgames it holds. */
 const ENDGAME_SUBJECT = "Endgame trainer";
@@ -190,6 +202,8 @@ export function initialSession(): EndgameSession {
         arrow: null,
         tookBack: false,
         shownMove: false,
+        wrongMoves: 0,
+        mistakes: [],
         failure: null,
         results: { firstTry: 0, withTakeBacks: 0, notSolved: 0 },
         treeStore: null,
@@ -268,6 +282,7 @@ export function createEndgameSessions(
                 catalogRequest: null,
                 listeners: new Set(),
                 shownAt: 0,
+                recent: [],
             };
             entries.set(tabId, entry);
         }
@@ -301,22 +316,26 @@ export function createEndgameSessions(
         operation,
         category: category(cause),
     });
-    /** Stores how the exercise on the board went; `solved` with no move shown counts as right. */
+    /**
+     * Stores how the exercise on the board went, with the moves that threw its result away; `solved`
+     * with no move shown counts as right.
+     */
     const record = (tabId: string, entry: Entry, solved: boolean) => {
-        const { exercise, moves, tookBack, shownMove } = entry.state;
+        const { exercise, moves, shownMove, wrongMoves, mistakes } = entry.state;
         if (!exercise) return;
         const technique = exercise.technique ? `, ${exercise.technique}` : "";
-        records.append(tabId, ENDGAME_SUBJECT, {
+        const attempt = {
             exercise: `${exercise.family}, ${exercise.role}${technique}, level ${exercise.level}`,
             fen: exercise.fen,
-            result: solved && !shownMove ? "right" : "wrong",
+            result: solved && !shownMove ? ("right" as const) : ("wrong" as const),
             moves: ownMovesSan(exercise.fen, moves),
-            retries: tookBack ? 1 : 0,
+            retries: wrongMoves,
             hint: false,
             solutionShown: shownMove,
             responseMs: timing.now() - entry.shownAt,
             at: Date.now(),
-        });
+        };
+        records.append(tabId, ENDGAME_SUBJECT, attempt, mistakes);
     };
     /** An exercise left before it was solved counts as not solved once the trainee had started it. */
     const abandon = (tabId: string, entry: Entry) => {
@@ -392,7 +411,14 @@ export function createEndgameSessions(
                 return;
             }
             if (judgement.kind === "thrown") {
+                const { wrongMoves, mistakes } = entry.state;
+                const mistake =
+                    mistakes.length < MAX_RECORDED_MISTAKES
+                        ? mistakeOf(exercise.fen, moves, judgement.correctMove, judgement.reason)
+                        : null;
                 publish(entry, {
+                    wrongMoves: wrongMoves + 1,
+                    mistakes: mistake ? [...mistakes, mistake] : mistakes,
                     phase: "thrown",
                     thrown: { reason: judgement.reason, correctMove: judgement.correctMove },
                 });
@@ -462,11 +488,13 @@ export function createEndgameSessions(
                 arrow: null,
                 tookBack: false,
                 shownMove: false,
+                wrongMoves: 0,
+                mistakes: [],
                 failure: null,
                 treeStore: null,
             });
             try {
-                const answer = await api.endgameNextExercise(selection);
+                const answer = await api.endgameNextExercise(selection, [...entry.recent]);
                 if (!live(tabId, entry, identity)) return;
                 if (answer.kind === "tablesMissing") {
                     tablesMissing(tabId, entry);
@@ -481,6 +509,8 @@ export function createEndgameSessions(
                     level: answer.level,
                 };
                 entry.shownAt = timing.now();
+                const { technique, index } = answer;
+                entry.recent = [...entry.recent, { technique, index }].slice(-MAX_RECENT_POSITIONS);
                 publish(entry, {
                     phase: "playing",
                     exercise,
@@ -579,19 +609,19 @@ export function createEndgameSessions(
             });
         },
         /**
-         * After a family's table set was installed: reloads the catalogue (the service finds the
-         * set on that call) and, when the tab is still open, its selection is on that family and the
-         * family is now ready, asks for a position with the selection current at that moment, unless
-         * the trainee has started the exercise on the board and it is still running. A tab closed
-         * during the download is not brought back.
+         * After a family's table set was installed: reloads the catalogue of every open tab (the
+         * service finds the set on that call), because each tab asks only once whether the tables
+         * are here and the installing one may be closed. Then, when the installing tab is still
+         * open, its selection is on that family and the family is now ready, asks for a position
+         * with the selection current at that moment, unless the trainee has started the exercise on
+         * the board and it is still running. A tab closed during the download is not brought back.
          */
         async afterInstall(
             tabId: string,
             family: EndgameSelection["family"],
             currentSelection: (catalog: EndgameCatalog) => EndgameSelection | null,
         ) {
-            if (!entries.has(tabId)) return;
-            await loadCatalog(tabId);
+            await Promise.all([...entries.keys()].map(loadCatalog));
             const entry = entries.get(tabId);
             const catalog = entry?.state.catalog;
             if (!entry || !catalog || entry.state.catalogFailure) return;
@@ -623,7 +653,7 @@ export type EndgameSessions = ReturnType<typeof createEndgameSessions>;
 export const endgameSessions = createEndgameSessions(
     {
         endgameCatalog: () => tauri.endgameCatalog(),
-        endgameNextExercise: (selection) => tauri.endgameNextExercise(selection),
+        endgameNextExercise: (selection, recent) => tauri.endgameNextExercise(selection, recent),
         endgameJudgeMove: (request) => tauri.endgameJudgeMove(request),
     },
     { ...INSTANT_REPLIES, delay: currentReplyDelay },

@@ -5,8 +5,10 @@ import type {
     EndgameCatalog,
     EndgameExerciseAnswer,
     EndgameJudgement,
+    EndgamePoolEntry,
     EndgameSelection,
 } from "@/bindings";
+import { MAX_RECORDED_MISTAKES } from "@/utils/coach/practiceSessionRecorder";
 import { disposeTabAtoms } from "./atoms/tabFamilies";
 import {
     createEndgameSessions,
@@ -15,6 +17,7 @@ import {
     endgameSelectionSchema,
     initialSession,
     levelCounts,
+    MAX_RECENT_POSITIONS,
     asksToSwitch,
     replacesAtOnce,
     sameSelection,
@@ -81,6 +84,7 @@ const exercise: EndgameExerciseAnswer = {
     trainee: "white",
     technique: "pawnWin",
     level: 1,
+    index: 7,
 };
 
 function deferred<T>() {
@@ -96,7 +100,9 @@ function deferred<T>() {
 function api() {
     return {
         endgameCatalog: vi.fn(async () => catalog),
-        endgameNextExercise: vi.fn(async (_selection: EndgameSelection) => exercise),
+        endgameNextExercise: vi.fn(
+            async (_selection: EndgameSelection, _recent: EndgamePoolEntry[]) => exercise,
+        ),
         endgameJudgeMove: vi.fn(
             async (_request: { startFen: string; role: string; moves: string[] }) =>
                 ({ kind: "continue", reply: "e8d7" }) as EndgameJudgement,
@@ -250,6 +256,7 @@ describe("endgame sessions", () => {
                 hint: false,
                 solutionShown: false,
             }),
+            [],
         ]);
         // Solved after a take-back.
         await sessions.next("tab", selection);
@@ -286,6 +293,85 @@ describe("endgame sessions", () => {
         sessions.remove("tab");
         expect(stored(4)[2]).toMatchObject({ result: "wrong", moves: ["Kd2"] });
         expect(records.end).toHaveBeenCalledWith("tab");
+    });
+
+    test("every wrong move is stored with its position and the correct move", async () => {
+        const fake = api();
+        const thrown = (correctMove: string | null): EndgameJudgement => ({
+            kind: "thrown",
+            reason: "winLost",
+            correctMove,
+        });
+        const { sessions, records } = await started(fake);
+        const play = async (uci: string, judgement: EndgameJudgement, phase: string) => {
+            fake.endgameJudgeMove.mockResolvedValueOnce(judgement);
+            sessions.play("tab", uci);
+            await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe(phase));
+        };
+        const solve = { kind: "secured", reason: "checkmate", reply: null } as const;
+
+        // Two wrong moves, both taken back, then solved.
+        await play("e2e4", thrown("e1d2"), "thrown");
+        sessions.takeBack("tab");
+        await play("e1d2", { kind: "continue", reply: "e8d7" }, "playing");
+        await play("d2c3", thrown(null), "thrown");
+        sessions.takeBack("tab");
+        await play("d2d3", solve, "secured");
+        expect(records.append.mock.calls[0]!.slice(2)).toEqual([
+            expect.objectContaining({ result: "right", moves: ["Kd2", "Kd3"], retries: 2 }),
+            [
+                { fen: PAWN_WIN, played: "e4", correct: "Kd2", reason: "winLost" },
+                {
+                    fen: "8/3k4/8/8/8/8/3KP3/8 w - - 2 2",
+                    played: "Kc3",
+                    correct: null,
+                    reason: "winLost",
+                },
+            ],
+        ]);
+
+        // The next exercise starts without them; a take-back after a failed check is no wrong move.
+        await sessions.next("tab", selection);
+        fake.endgameJudgeMove.mockRejectedValueOnce(new Error("probe failed"));
+        sessions.play("tab", "e1d2");
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("failed"));
+        sessions.takeBack("tab");
+        await play("e1d2", solve, "secured");
+        expect(records.append.mock.calls[1]!.slice(2)).toEqual([
+            expect.objectContaining({ retries: 0 }),
+            [],
+        ]);
+
+        // Seven wrong moves count as seven; the first five are named.
+        await sessions.next("tab", selection);
+        for (let index = 0; index < 7; index++) {
+            await play("e2e4", thrown("e1d2"), "thrown");
+            sessions.takeBack("tab");
+        }
+        await sessions.next("tab", selection);
+        expect(records.append.mock.calls[2]![2]).toMatchObject({ result: "wrong", retries: 7 });
+        expect(records.append.mock.calls[2]![3]).toHaveLength(MAX_RECORDED_MISTAKES);
+    });
+
+    test("a request names the positions this tab showed last, up to the bound", async () => {
+        const fake = api();
+        let index = 0;
+        fake.endgameNextExercise.mockImplementation(async () => ({ ...exercise, index: index++ }));
+        const { sessions } = await started(fake);
+        const recent = () => fake.endgameNextExercise.mock.lastCall![1].map((entry) => entry.index);
+        expect(recent()).toEqual([]);
+        await sessions.next("tab", { ...selection, level: 2 });
+        expect(fake.endgameNextExercise.mock.lastCall![1]).toEqual([
+            { technique: "pawnWin", index: 0 },
+        ]);
+        for (let more = 0; more < MAX_RECENT_POSITIONS; more++)
+            await sessions.next("tab", selection);
+        expect(recent()).toEqual(
+            Array.from({ length: MAX_RECENT_POSITIONS }, (_, position) => position + 1),
+        );
+        // Another tab has a history of its own.
+        await sessions.next("other", selection);
+        expect(recent()).toEqual([]);
     });
 
     test("an exercise stores the time from its position shown to its end", async () => {
@@ -476,13 +562,13 @@ describe("endgame sessions", () => {
         await sessions.loadCatalog("tab");
         const changed = { ...rookSelection, colour: "black" } as const;
         await sessions.afterInstall("tab", "rookPawnRook", () => changed);
-        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(changed);
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(changed, expect.any(Array));
 
         // An exercise not yet started is replaced; a started one never is.
         await sessions.next("tab", selection);
         fake.endgameNextExercise.mockClear();
         await sessions.afterInstall("tab", "rookPawnRook", () => rookSelection);
-        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(rookSelection);
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(rookSelection, expect.any(Array));
         await sessions.next("tab", selection);
         sessions.play("tab", "e1d2");
         await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("playing"));
@@ -517,6 +603,43 @@ describe("endgame sessions", () => {
         expect(opened.get("tab")?.phase).toBe("playing");
     });
 
+    test("an install in one tab, closed since or not, reaches every open tab", async () => {
+        const withRook = (tables: "ready" | "missing"): EndgameCatalog => ({
+            families: [
+                ...catalog.families,
+                {
+                    family: "rookPawnRook",
+                    tableSet: "krpkr",
+                    tables,
+                    techniques: [{ technique: "lucena", role: "attacker", levels: [3, 2, 1] }],
+                },
+            ],
+        });
+        const rookSelection: EndgameSelection = { ...selection, family: "rookPawnRook" };
+        for (const closed of [false, true]) {
+            const fake = api();
+            fake.endgameCatalog.mockResolvedValue(withRook("missing"));
+            const sessions = createEndgameSessions(fake, undefined, undefined, fakeRecords());
+            await sessions.loadCatalog("installing");
+            await sessions.loadCatalog("other");
+            await sessions.loadCatalog("busy");
+            await sessions.next("busy", selection);
+            sessions.play("busy", "e1d2");
+            await vi.waitFor(() => expect(sessions.get("busy")?.phase).toBe("playing"));
+            fake.endgameCatalog.mockResolvedValue(withRook("ready"));
+            fake.endgameNextExercise.mockClear();
+            if (closed) sessions.remove("installing");
+            await sessions.afterInstall("installing", "rookPawnRook", () => rookSelection);
+            for (const tab of ["other", "busy"])
+                expect(sessions.get(tab)?.catalog).toEqual(withRook("ready"));
+            // Only the installing tab starts a position; a started exercise elsewhere stays.
+            expect(sessions.get("other")?.phase).toBe("idle");
+            expect(sessions.get("busy")?.moves).toEqual(["e1d2", "e8d7"]);
+            expect(fake.endgameNextExercise).toHaveBeenCalledTimes(closed ? 0 : 1);
+            expect(sessions.get("installing")?.phase).toBe(closed ? undefined : "playing");
+        }
+    });
+
     test("failed catalogue and next-exercise requests are retried as they were", async () => {
         const fake = api();
         fake.endgameCatalog.mockRejectedValueOnce(new Error("no"));
@@ -533,7 +656,10 @@ describe("endgame sessions", () => {
         await sessions.next("tab", { ...selection, level: 2 });
         expect(sessions.get("tab")?.failure?.operation).toBe("next");
         await sessions.retry("tab");
-        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith({ ...selection, level: 2 });
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(
+            { ...selection, level: 2 },
+            expect.any(Array),
+        );
         expect(sessions.get("tab")?.phase).toBe("playing");
     });
 });
@@ -724,7 +850,7 @@ describe("selection changes", () => {
         const { sessions, fake } = await started();
         const hard = { ...selection, level: 2 };
         await sessions.select("tab", hard, true);
-        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(hard);
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(hard, expect.any(Array));
         expect(sessions.get("tab")).toMatchObject({ requested: hard, offer: null });
         // The selection the exercise was asked with changes nothing.
         await sessions.select("tab", hard, true);
@@ -878,7 +1004,7 @@ describe("selection changes", () => {
         await sessions.next("tab", hard);
         expect(sessions.get("tab")).toMatchObject({ phase: "failed", requested: hard });
         await sessions.retry("tab");
-        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(hard);
+        expect(fake.endgameNextExercise).toHaveBeenLastCalledWith(hard, expect.any(Array));
         expect(sessions.get("tab")?.phase).toBe("playing");
         expect(sameSelection(hard, { ...hard })).toBe(true);
         expect(sameSelection(hard, selection)).toBe(false);

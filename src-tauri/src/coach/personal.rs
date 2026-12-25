@@ -8637,6 +8637,7 @@ pub(crate) mod tests {
                 verdict: None,
                 puzzle: None,
                 round: None,
+                line: None,
             }],
         )
         .await
