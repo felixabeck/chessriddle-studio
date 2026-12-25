@@ -36313,13 +36313,16 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The function that creates a PGN export exists twice, once for Windows and once for Unix
 
-* **ID:** f-20261222-20 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-20 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app. Two finders reported it independently.
 * **Where:** `src-tauri/src/infra/path_authority/workspace.rs:9` (Windows), `:142` (Unix)
 * **Defect:** about 110 of 125 lines are identical. Changes to creation or failure cleanup must be made twice, as in f-20260914-24.
 * **Fix direction:** one function using `entry_identity_at`, plus a small platform helper for the parent identity. One difference must survive: Unix accepts a symlinked parent folder, Windows refuses one. Low priority.
 * **Proof:** first pin that difference with one test per platform, then merge; the export tests stay green on both.
+* **Closed:** 2026-12-25 (drain e449eb89, taken along with f-20261224-101), commit `4e8dca1d7`. One `create_pgn_export_destination` with `entry_identity_at`; only `export_parent_identity` differs by platform.
+* **Proof:** Unix accepts a linked folder (`pgn_export_destination_through_symlinked_ancestor_is_stored_canonically`, from before), Windows refuses a junction (`pgn_export_refuses_a_junction_as_its_folder`, new, runs only in the CI job `rust-windows-test`), and a parent that is a file is refused on both.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"a8ecbde95bb5831628d87b4229141cfc0a2037a091475539518e03cc64697578","header_sha256":"726ea99682e9d9c82b5ebfc6b6e1af67101fab9aeed19130a1cdb4c99bf0fc3e","header_status":"handled","input_sha256":"700005c2da06ddfcacc96c205c486673ca3c62da830e68fe5a8757a16dbe1d73","kind":"mutation-receipt","operation":"3ba0a38d08448b6453fd587c22396e1a2753b5abce9e1f77395268c6432f3b7d","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-20"],"target":"f-20261222-20","v":1} -->
 
 ---
 
