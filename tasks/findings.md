@@ -39884,7 +39884,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Export as Markdown" leaves out the player's profile and chess background
 
-* **ID:** f-20261224-88 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-88 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/notebook/export.rs:1`, `:35-147`, `:851-990`; `src-tauri/src/coach/notebook/profile.rs:27-46`, `:345-376`; `src/components/assistant/topics/coach-notebook.md`; `docs/coach.md:222`
@@ -39893,6 +39893,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** read the profile in the same operation and add a section "Player profile", background first, with writer and date. The texts may hold their own headings and must not break the document (`indent_list_item_text`). Correct the Guide in every language and `docs/coach.md`. Name in the module comment what is left out on purpose.
 * **Proof:** a background "a, blank line, ## b" is in the export and adds no top-level heading (red today). Control: an empty profile adds no section.
 * **Prior art:** d-20261129-20 ("One file, one backup, one export"); f-20261211-07 added the helper for texts of several lines.
+* **Done:** the Markdown export starts with a section "Player profile" when a field holds text: the chess background first, then the short fields, each with its writer and local date. The profile is read in the same operation as the rest. Each text is an indented block of its own list item (`indent_list_item_text`), so its headings stay inside it. The Guide says in all 19 languages that the export also holds the profile, the training records and the puzzle notes. `docs/coach.md` names the whole content, and the module comment of `export.rs` names what is left out on purpose.
+* **Proof:** `export_markdown_holds_the_player_profile_and_no_section_for_an_empty_one` compares the whole document for a background "a, blank line, ## b"; an empty profile adds no section.
+* **Commit:** 49111b90b.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"cabe49ec3b499876ca32c6c035c7485db71749acaabb1240aa1997401099e3fc","header_sha256":"2fbc15402eb61addc69d7ca02beb8ec14f378339565cf1ed6d162fd558ec28bb","header_status":"handled","input_sha256":"1c77b36eb9b4f7783d147f20b3ea5181e1990e30d122e22a44a611f22d191f7e","kind":"mutation-receipt","operation":"8b3f7e2ef8adececcc1c5497ebf889c10b9c6083f48c5a269d9fc3cdf7a82b61","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-88"],"target":"f-20261224-88","v":1} -->
 
 ### Each new notebook version needs nine edits by hand, two of which repeat what the step table already says
 
