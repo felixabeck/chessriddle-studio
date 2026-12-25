@@ -38909,7 +38909,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The game report stops comparing with the repertoire at the first unknown position, so games that transpose back are misreported
 
-* **ID:** f-20261224-30 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-30 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen function in Node; not in the running app.
 * **Where:** `src/utils/gameReviewRepertoire.ts:196`; readers `src/hooks/useRepertoireNote.ts:76`, `src/utils/coach/reviewDocuments.ts:580`, `src/utils/coach/gameSheet.ts:199`, `src/state/personalCoachBoard.ts:91`, `src/utils/coach/insights.ts:323`, `src/utils/coach/gamesDigest.ts:227-235`
@@ -38918,6 +38918,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** go on at an unknown position instead of ending. Probed with only that change: all three orders name 4...Bb4, a game that never comes back stays "followed", an unrelated game stays without a note. Stored reviews keep their answer until the game is reviewed again, as in f-20261223-17; do not raise `REVIEW_RULES_VERSION` for this. The player's own other move order still counts as a deviation (d-20261212-09).
 * **Proof:** `src/utils/tests/gameReviewRepertoire.test.ts`: the three orders expect the deviation; the third with 4...Be7 expects "followed" at half-move 8. Controls: "ends cleanly as followed when the opponent leaves the repertoire files", "returns none when no user move matched".
 * **Prior art:** f-20261212-13 did the same for coverage, d-20261220-23 for preparation. The plan of 2026-11-27 ends the walk without mentioning transpositions; Felix asked there for the place where he left his repertoire.
+* **Done:** Claude Code (Opus 5.6), 2026-12-25, commit 9d9a65c51. `compareGameToRepertoire` passes over a position no file holds instead of ending there, so all three move orders name 4...Bb4 and the third with 4...Be7 is followed to half-move 8. The new tests fail with the old walk. Stored reviews keep their answer until the game is reviewed again; `REVIEW_RULES_VERSION` is unchanged. The player's own other move order still counts as a deviation (d-20261212-09). Not checked in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"538091b56b092a70b6e51aba619010265657cb4aeb306489849000115c87d3e4","header_sha256":"5471d805cb18a87d94844273162df75780daeffd57e5d991c941e44a1d822a76","header_status":"handled","input_sha256":"1330f3dd76223cf467ff1629bb3868c5af90ff31b1ba143ebea4c5d070c1b99e","kind":"mutation-receipt","operation":"f58778921ab0cd530cc3d20009458d3aece92a7e736e21b0a3322f24dfa9a654","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-30"],"target":"f-20261224-30","v":1} -->
 
 ---
 
