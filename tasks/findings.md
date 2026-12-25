@@ -40645,7 +40645,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach's record of an endgame leaves out the mistake
 
-* **ID:** f-20261225-36 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-36 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/state/endgameTraining.ts:305-325`, `:421`, `:545-581`; `src/utils/coach/tabPracticeSessions.ts:18-45`; `src/utils/coach/practiceSessionRecorder.ts:40`; `src-tauri/src/coach/practice_sessions.rs:93`, `:240-268`, `:1648-1701`; `src/components/assistant/topics/endgames.md`
@@ -40654,6 +40654,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** when a move is judged as thrown, add position, played move, correct move and reason to a list of the exercise (the first five and the number of all). Store it in a new optional field and column of the attempt, and print it in `attempt_line`, which both the tool and the overview use. `retries` counts the wrong moves; a take-back after a failed check is none. The bound of ten moves can then stay; say in the text when a line was cut.
 * **Proof:** extend "each exercise is stored for the Coach" in `endgameTraining.test.ts`: two wrong moves, two take-backs, solved: `retries: 2` and both mistakes (red: 1 and none); twelve moves, the twelfth wrong: it is named (red). Rust: a row without the new column still reads. Control: a first-try solve is stored as today.
 * **Prior art:** f-20261224-76 (handled) lists unsolved endgames for the Coach and thereby shows this gap; d-20261220-20 says nothing on the content. The privacy notice already names answers, retries and shown solutions.
+* **Closed (2026-12-25, drain session):** a move judged as thrown now goes into the exercise's list (position, move, correct move, reason; the first five) and counts in `retries`; a take-back after a failed check counts none. `tabPracticeSessions.append` sends the list and the number of own moves as the attempt's optional `line`, stored in the nullable column `PracticeAttempts.Line` (`src-tauri/src/coach/played_line.rs`), and `attempt_line` prints both, so `practice_sessions` and `training_overview` read them ("the first 10 of 12 own moves", "2 wrong moves: e4 in FEN … gave up the win (Kd2 was correct)"). A first-try solve is stored as before. Offline puzzles name a cut line the same way. No new privacy notice: the notice already names positions, answers, retries and shown solutions.
+* **Proof:** `endgameTraining.test.ts` "every wrong move is stored with its position and the correct move", `tabPracticeSessions.test.ts` "a wrong move past the kept moves is named", `practice_sessions/tests.rs` "an_endgame_reads_back_with_its_wrong_moves_and_what_was_cut", and the store from before the column still reads.
+* **Rejected:** raising the bound of ten moves (it would not keep a move that was taken back).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"61adc9af66c2ccc1a5c47e2086e0cf3487e48497dd8c9b84b292787a9d094aa6","header_sha256":"76317c86423ca51a13966bf69b01b3d0cbc0c8a5f4cfc5ae5d3c93de63ce3403","header_status":"handled","input_sha256":"885b0b68344073ec7334a51b8e00a91b15e6d8021fc36fd351de0384527b3962","kind":"mutation-receipt","operation":"7ff959e7dc667616d748a995ddc122791be71ac86c21421e9d2e5a566880aebd","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-36"],"target":"f-20261225-36","v":1} -->
 
 ### An Endgames tab opened while the rook tables download never offers a position, even after they are installed
 
