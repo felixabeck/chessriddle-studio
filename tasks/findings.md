@@ -40588,3 +40588,23 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected:** a `read_profile` tool (its description would go with every question of every player); showing the note of a date to the Coach (a new kind of data in the privacy notice).
 * **Left, nobody has hit them and nothing is lost:** a single day with more lines than one result holds still names a shorter period; a review over 24 KiB is cut in `reviews`.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"1b88b92b80d00ee6c701d01bb1cc24f6189ff8e469f8062136394372fe9a0ebe","header_sha256":"8ec14419b7fd8447a2982db6844b0a5b011b809e555f1638f41199cf3ed34b95","header_status":"handled","input_sha256":"a955c36fbfaa4bf73d4df11f9b68c8d71c0854c1e1b81dd6e69a070b99704123","kind":"mutation-receipt","operation":"408630a62366d4fbe87561d7790f8c0acbfee7d9130c9188e931728a425d95e8","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-100"],"target":"f-20261224-100","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### The first e2e shard has outgrown its 30-minute limit: a run whose tests all pass is cancelled while it uploads its artifact
+
+* **ID:** f-20261225-43 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** f9ff55cc-9ad5-4639-9b4f-7261cc8b3126
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, `pnpm ci:remote:check` before the push of f-20261224-100. Same kind as f-20261129-05.
+* **CI run:** 51750057518
+* **Repair owner:** f9ff55cc-9ad5-4639-9b4f-7261cc8b3126 on tuxedo-atlas, 2026-12-25T08:36:00Z
+* **First red:** `Test` run 51750057518 on `8bdf43ca8` (2026-12-25, a records and vendor commit), job `e2e (1/3)`; the last success of the job was 51740628449 on `abf420037`.
+* **Where:** `.github/workflows/test.yml` (job `e2e`, `timeout-minutes: 30`, `shard: [1, 2, 3]`); `scripts/check-gate-routing-tests.mjs`
+* **Defect:** all steps of the job succeeded and its 457 tests passed in 29.0 minutes, then the job limit ran out at the end of the upload. `e2e (1/3)` took 22.5, 20.7, 27.4 and over 30 minutes in four runs of one morning, the other two shards 14 to 22.
+* **Failure scenario:** every push on a slower runner turns `e2e (1/3)` red, and `ci:remote:check` then refuses every later push.
+* **Fix direction:** more shards, as d-20261129-36 chose over a longer limit.
+* **Proof:** the shards of the repair push end well below 30 minutes. Staged: `scripts/check-gate-routing-tests.mjs` refuses a matrix whose shards do not match `E2E_SHARD`.
+* **Prior art:** f-20261129-05, d-20261129-36.
