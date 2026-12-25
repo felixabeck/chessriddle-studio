@@ -6,9 +6,11 @@ import { boardLayoutFamily } from "@/state/layoutStorage";
 import {
   closingTabsAtom,
   activeTabAtom,
+  disposeTabAtoms,
   practiceRunRequestFamily,
   practiceRunSummaryFamily,
   practiceSegmentGateFamily,
+  practiceSegmentProgressAtom,
   practiceSessionEndAtom,
   tabFamily,
   tabsAtom,
@@ -971,6 +973,122 @@ test("cancel while opening after answers still puts the summary on the last segm
   // f-20261212-03: a cancelled run ends its stored session but never starts the feedback itself.
   expect(recording.end).toHaveBeenCalledWith(run?.id);
   expect(recording.auto).not.toHaveBeenCalled();
+});
+
+/** The running segment's answers so far, as the practice session leaves them at each answer. */
+async function answerSoFar(tabId: string, correct: number, incorrect: number) {
+  const request = store.get(practiceRunRequestFamily(tabId))!;
+  await act(async () => {
+    store.set(practiceSegmentProgressAtom, {
+      runId: request.runId,
+      segmentId: request.segmentId,
+      correct,
+      incorrect,
+    });
+  });
+}
+
+async function startRun(tabs: ReturnType<typeof fileTab>[] = []) {
+  harness.openFile.mockImplementation(async (file: FileMetadata) => {
+    const id = file.name.startsWith("a") ? "a" : "b";
+    admitOpenedTab(`tab-${id}`, id, tabs);
+    return `tab-${id}`;
+  });
+  await renderOwner();
+  await act(async () => {
+    store.set(timedRunLaunchAtom, launch());
+  });
+  await flush();
+}
+
+test.each(["another tab", "another panel", "unmount"])(
+  "leaving a run by %s counts the answers of the running segment",
+  async (way) => {
+    await startRun([fileTab("other", "z")]);
+    await answerSoFar("tab-a", 18, 2);
+    await act(async () => {
+      if (way === "another tab") store.set(activeTabAtom, "other");
+      else if (way === "another panel") store.set(tabFamily("tab-a"), "info");
+      else root.unmount();
+    });
+    await flush();
+    expect(store.get(timedRunAtom)).toMatchObject({
+      phase: "cancelled",
+      correct: 18,
+      incorrect: 2,
+    });
+    expect(store.get(practiceRunSummaryFamily("tab-a"))).toMatchObject({
+      positions: 20,
+      correct: 18,
+      incorrect: 2,
+    });
+    expect(store.get(practiceRunRequestFamily("tab-a"))).toBeNull();
+  },
+);
+
+test("a run left in its second segment adds that segment's answers to the first one's", async () => {
+  await startRun([fileTab("other", "z")]);
+  await answerSoFar("tab-a", 3, 1);
+  const first = store.get(practiceRunRequestFamily("tab-a"))!;
+  await act(async () => {
+    store.set(practiceSessionEndAtom, {
+      runId: first.runId,
+      segmentId: first.segmentId,
+      reason: "queue-exhausted",
+      correct: 3,
+      incorrect: 1,
+    });
+  });
+  await flush();
+  await answerSoFar("tab-b", 18, 2);
+  await act(async () => store.set(activeTabAtom, "other"));
+  await flush();
+  expect(store.get(practiceRunSummaryFamily("tab-b"))).toMatchObject({
+    positions: 24,
+    correct: 21,
+    incorrect: 3,
+  });
+});
+
+test.each([
+  ["another run", { runId: "run-old" }],
+  ["another segment", { segmentId: "seg-old" }],
+])("leaving a run does not count the answers of %s", async (_name, other) => {
+  await startRun([fileTab("other", "z")]);
+  const request = store.get(practiceRunRequestFamily("tab-a"))!;
+  store.set(practiceSegmentProgressAtom, {
+    runId: request.runId,
+    segmentId: request.segmentId,
+    correct: 9,
+    incorrect: 1,
+    ...other,
+  });
+  await act(async () => store.set(activeTabAtom, "other"));
+  await flush();
+  expect(store.get(timedRunAtom)).toMatchObject({ phase: "cancelled", correct: 0, incorrect: 0 });
+  expect(store.get(practiceRunSummaryFamily("tab-a"))).toBeNull();
+});
+
+test("Stop counts a segment once", async () => {
+  await startRun();
+  await answerSoFar("tab-a", 5, 0);
+  await endSegment("tab-a", "stop", 5);
+  expect(store.get(practiceRunSummaryFamily("tab-a"))).toMatchObject({ positions: 5, correct: 5 });
+});
+
+test("closing the run's tab writes nothing to that tab", async () => {
+  await startRun([fileTab("other", "z")]);
+  await answerSoFar("tab-a", 2, 0);
+  await act(async () => {
+    store.set(tabsAtom, [fileTab("other", "z")]);
+    disposeTabAtoms("tab-a");
+  });
+  await flush();
+  expect(store.get(timedRunAtom)?.phase).toBe("cancelled");
+  const kept = [practiceRunSummaryFamily, practiceRunRequestFamily].map((family) =>
+    [...family.getParams()].includes("tab-a"),
+  );
+  expect(kept).toEqual([false, false]);
 });
 
 function hangUntilAbort(signal?: AbortSignal) {

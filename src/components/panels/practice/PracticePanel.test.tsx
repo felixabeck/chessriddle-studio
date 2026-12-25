@@ -18,7 +18,6 @@ const fixtures = vi.hoisted(() => ({
     deck: Symbol("deck"),
     practiceGrading: Symbol("practice-grading"),
     moveNotation: Symbol("move-notation"),
-    practiceCardStartTime: Symbol("practice-card-start-time"),
     practiceCompletedSummary: Symbol("practice-completed-summary"),
     practiceMoveController: Symbol("practice-move-controller"),
     practiceSessionStats: Symbol("practice-session-stats"),
@@ -109,12 +108,12 @@ vi.mock("@/state/atoms", () => ({
   moveNotationTypeAtom: fixtures.atoms.moveNotation,
   practiceNewPerSessionAtom: Symbol("new-per-session"),
   activeTabAtom: Symbol("active-tab"),
-  practiceCardStartTimeFamily: () => fixtures.atoms.practiceCardStartTime,
   practiceCompletedSummaryFamily: () => fixtures.atoms.practiceCompletedSummary,
   practiceMoveControllerFamily: () => fixtures.atoms.practiceMoveController,
   practiceSessionStatsFamily: () => fixtures.atoms.practiceSessionStats,
   practiceStateFamily: () => fixtures.atoms.practiceState,
   practiceRunRequestFamily: () => fixtures.atoms.practiceRunRequest,
+  practiceSegmentProgressAtom: Symbol("segment-progress"),
   practiceSessionEndAtom: Symbol("session-end"),
   timedRunAtom: fixtures.atoms.timedRun,
   practiceRunSummaryFamily: () => fixtures.atoms.runSummary,
@@ -145,7 +144,6 @@ vi.mock("jotai", () => ({
     if (atom === fixtures.atoms.currentTab) return [fixtures.currentTab];
     if (atom === fixtures.atoms.practiceGrading) return fixtures.grading;
     if (atom === fixtures.atoms.moveNotation) return fixtures.moveNotation;
-    if (atom === fixtures.atoms.practiceCardStartTime) return 0;
     if (atom === fixtures.atoms.practiceRunRequest) return null;
     if (atom === fixtures.atoms.timedRun) return fixtures.timedRun;
     if (atom === fixtures.atoms.runSummary) return fixtures.runSummary;
@@ -887,6 +885,8 @@ test.each([
 ])(
   "renders the exact positions card label $expected",
   async ({ halfMoves, answer, expected, notation }) => {
+    // jsdom lays nothing out: the list's virtualiser reads `offsetHeight`.
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
     fixtures.moveNotation = notation;
     fixtures.node = { halfMoves, san: "e4" };
     fixtures.tree.headers = { orientation: halfMoves % 2 === 0 ? "white" : "black", start: [] };
@@ -903,6 +903,7 @@ test.each([
       .filter((element) => element.children.length === 0)
       .map((element) => element.textContent);
     expect(labels).toContain(expected);
+    height.mockRestore();
   },
 );
 

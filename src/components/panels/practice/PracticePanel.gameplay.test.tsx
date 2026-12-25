@@ -16,7 +16,6 @@ import {
   practiceCompletedSummaryFamily,
   practiceStateFamily,
   practiceSessionStatsFamily,
-  practiceCardStartTimeFamily,
   tabsAtom,
   moveNotationTypeAtom,
 } from "@/state/atoms";
@@ -30,6 +29,7 @@ import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { focusedDialogButton, press } from "@/tests/keyboard";
 import { defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
+import { practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { getTabFile } from "@/utils/tabs";
 import PracticePanel from "./PracticePanel";
@@ -82,6 +82,8 @@ vi.stubGlobal(
     disconnect() {}
   },
 );
+// jsdom lays nothing out: the positions list's virtualiser reads `offsetHeight`.
+vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
 const standard = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const cases = [
   {
@@ -553,31 +555,31 @@ test.each([false, true])(
   "a failed transposed presentation keeps its one rating and re-append after FEN-changing promotion, later edit=%s",
   async (editAfterRebind) => {
     await mountTransposedStudy();
+    const askedAt = Date.now();
     const before = atoms.get(practiceStateFamily(owner.value));
     const queue = [...stats().remainingPositionKeys];
     await answer("d5");
     expect(phase()).toBe("retry");
     expect(reviews.map(({ entry }) => JSON.parse(entry).rating)).toEqual([1]);
     expect(stats()).toMatchObject({ correct: 0, incorrect: 1 });
-    const startedAt = atoms.get(practiceCardStartTimeFamily(owner.value));
+    await tick(1_000);
 
     await act(async () => tree.getState().promoteVariation([1]));
     expect(phase()).toBe("retry");
-    expect(atoms.get(practiceCardStartTimeFamily(owner.value))).toBe(startedAt);
     expect(stats().remainingPositionKeys).toEqual(queue);
     if (editAfterRebind) {
       await tick(PRACTICE_REPLAY_STEP_MS);
       await act(async () => tree.getState().setComment("Keep this presentation"));
     }
     expect(phase()).toBe("retry");
-    expect(atoms.get(practiceCardStartTimeFamily(owner.value))).toBe(startedAt);
     await settleReplay();
     const after = atoms.get(practiceStateFamily(owner.value));
     expect(after.currentFen).not.toBe(before.currentFen);
     expect(after.positionKey).toBe(before.positionKey);
     expect(controller()?.canMove).toBe(true);
-    expect(atoms.get(practiceCardStartTimeFamily(owner.value))).toBe(startedAt);
     await answer("Bg7");
+    // Timed from when the card was asked, not from the promotion.
+    expect(atoms.get(practiceStateFamily(owner.value)).timeTaken).toBe(Date.now() - askedAt);
 
     expect(reviews.map(({ entry }) => JSON.parse(entry).rating)).toEqual([1]);
     expect(stats()).toMatchObject({ correct: 0, incorrect: 1 });
@@ -623,16 +625,18 @@ function expectCompletedTransposedPractice(
 test.each(["waiting", "retry", "revealed", "learning"] as const)(
   "promotion rebinds %s without resetting presentation progress and accepts the answer",
   async (initialPhase) => {
+    const append = vi.spyOn(practiceSessionRecorder, "append");
     await mountTransposedStudy({ unseen: initialPhase === "learning" });
+    const askedAt = Date.now();
     if (initialPhase === "retry" || initialPhase === "revealed") await answer("d5");
     if (initialPhase === "revealed") await answer("d5");
     const before = atoms.get(practiceStateFamily(owner.value));
     const progress = stats();
     const written = [...reviews];
     const hint = controller()?.hintSan;
-    const startedAt = atoms.get(practiceCardStartTimeFamily(owner.value));
     expect(before.phase).toBe(initialPhase);
     expect(progress.introducedPositionKeys).toEqual([]);
+    await tick(1_000);
 
     await act(async () => tree.getState().promoteVariation([1]));
 
@@ -645,9 +649,10 @@ test.each(["waiting", "retry", "revealed", "learning"] as const)(
     expect(controller()?.canMove).toBe(true);
     expect(tree.getState().position).toEqual([0, 0, 0, 0, 0]);
     expect(tree.getState().practicePath).toEqual([0, 0, 0, 0, 0]);
-    expect(atoms.get(practiceCardStartTimeFamily(owner.value))).toBe(startedAt);
     expect(host.textContent).not.toContain("Board.Practice.NotOnPosition");
     await answer("Bg7");
+    const answeredAfter = Date.now() - askedAt;
+    expect(answeredAfter).toBeGreaterThanOrEqual(1_000);
     expect(phase()).toBe(initialPhase === "learning" ? "advancing" : "correct");
     expect(controller()?.hintSan).toBeUndefined();
     expect(tree.getState().position).toEqual([0, 0, 0, 0, 0, 0]);
@@ -662,6 +667,12 @@ test.each(["waiting", "retry", "revealed", "learning"] as const)(
       initialPhase === "waiting" ? [3] : initialPhase === "learning" ? [] : [1],
     );
     await tick(300);
+    // The first move is timed from when the card was shown, not from the promotion; in the retry and
+    // revealed phases it was the wrong one, made at once.
+    expect(append.mock.calls[0][1].responseMs).toBe(
+      initialPhase === "waiting" || initialPhase === "learning" ? answeredAfter : 0,
+    );
+    append.mockRestore();
     await settleReplay();
     expect(phase()).toBe(initialPhase === "waiting" ? "idle" : "waiting");
     expect(stats().remainingPositionKeys).toEqual(
@@ -1205,9 +1216,53 @@ test.each([1, 2, 3, 4] as const)(
     });
     expect(reviews).toHaveLength(1);
     expect(JSON.parse(reviews[0].entry).rating).toBe(grade);
-    expect(phase()).toBe("idle");
+    // "Again" asks the card once more in this session.
+    await settleReplay();
+    expect(phase()).toBe(grade === 1 ? "waiting" : "idle");
   },
 );
+
+test("a card rated Again a second time ends the session", async () => {
+  const card = await mountStudy(cases[0], undefined, false, { grading: "manual" });
+  await answer(card.answer);
+  await click("Board.Practice.Again");
+  await settleReplay();
+  await answer(card.answer);
+  await click("Board.Practice.Again");
+  expect(grades()).toEqual([1, 1]);
+  expect(phase()).toBe("idle");
+  expect(atoms.get(practiceCompletedSummaryFamily(owner.value))).toMatchObject({
+    correct: 2,
+    incorrect: 0,
+  });
+});
+
+test("a right move graded Again by hand comes back once after the other cards", async () => {
+  const append = vi.spyOn(practiceSessionRecorder, "append");
+  await mountStudy(
+    { ...cases[0], moves: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"] },
+    undefined,
+    false,
+    { grading: "manual" },
+  );
+  const asked: string[] = [];
+  while (phase() !== "idle" && asked.length < 10) {
+    const move = tree.getState().currentNode().children[0].san!;
+    asked.push(move);
+    await answer(move);
+    await click(asked.length === 1 ? "Board.Practice.Again" : "Board.Practice.Good");
+    if (phase() !== "idle") await settleReplay();
+  }
+  expect(asked).toEqual(["Nf3", "Bb5", "Ba4", "Nf3"]);
+  // The Coach reads a right answer: the grade is the player's, not a wrong move.
+  expect(append.mock.calls.map(([, attempt]) => attempt.result)).toEqual([
+    "right",
+    "right",
+    "right",
+    "right",
+  ]);
+  append.mockRestore();
+});
 
 test.each(cases)(
   "first wrong $name answer rates Again once and the second reveals the hint",

@@ -863,14 +863,12 @@ function PracticePanel() {
         }}
         confirmLabel={t("Board.Practice.Repair")}
       />
-      {positionsOpen && (
-        <PositionsModal
-          open={positionsOpen}
-          setOpen={setPositionsOpen}
-          deck={deck}
-          repertoireColor={repertoireColor}
-        />
-      )}
+      <PositionsModal
+        open={positionsOpen}
+        setOpen={setPositionsOpen}
+        deck={deck}
+        repertoireColor={repertoireColor}
+      />
       <LogsModal
         open={logsOpen}
         setOpen={setLogsOpen}

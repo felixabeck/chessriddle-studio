@@ -14,6 +14,7 @@ import {
   practiceRunRequestFamily,
   practiceRunSummaryFamily,
   practiceSegmentGateFamily,
+  practiceSegmentProgressAtom,
   practiceSessionEndAtom,
   tabFamily,
   tabsAtom,
@@ -95,14 +96,22 @@ function finishRun(
 ) {
   const current = store.get(timedRunAtom);
   if (current?.id !== run.id || current.phase !== "running") return;
-  const tabId = run.currentSegment?.tabId ?? run.lastSegmentTabId;
+  const lastTabId = run.currentSegment?.tabId ?? run.lastSegmentTabId;
+  // A closed tab's atoms are gone: writing them would create them anew.
+  const tabId = store.get(tabsAtom).some((tab) => tab.value === lastTabId) ? lastTabId : null;
   if (tabId) store.set(practiceRunRequestFamily(tabId), null);
-  const answers = run.correct + run.incorrect;
+  // A segment left before its end report counts by the answers it had so far.
+  const progress = store.get(practiceSegmentProgressAtom);
+  const unreported =
+    progress?.runId === run.id && progress.segmentId === run.currentSegment?.id ? progress : null;
+  const correct = run.correct + (unreported?.correct ?? 0);
+  const incorrect = run.incorrect + (unreported?.incorrect ?? 0);
+  const answers = correct + incorrect;
   if (answers > 0 && tabId) {
     store.set(practiceRunSummaryFamily(tabId), {
       positions: answers,
-      correct: run.correct,
-      incorrect: run.incorrect,
+      correct,
+      incorrect,
       elapsedMs: Date.now() - run.startedAt,
       sessionId: run.id,
     });
@@ -116,7 +125,7 @@ function finishRun(
       return tree ? { documentId: tree.documentId, fen: tree.currentNode().fen } : null;
     });
   }
-  store.set(timedRunAtom, { ...run, phase });
+  store.set(timedRunAtom, { ...run, correct, incorrect, phase });
   const launch = store.get(timedRunLaunchAtom);
   if (launch?.id === run.id) store.set(timedRunLaunchAtom, null);
 }
@@ -408,9 +417,11 @@ async function driveRun(options: {
           (signal) => watchLeave(options.store, outcome.tabId, signal),
         ]);
         if (!owns()) return;
-        options.store.set(practiceRunRequestFamily(outcome.tabId), null);
         if (ended === "left") throw abortError();
+        options.store.set(practiceRunRequestFamily(outcome.tabId), null);
         const report = ended;
+        // Counted below from the report.
+        options.store.set(practiceSegmentProgressAtom, null);
 
         const presented = report.correct + report.incorrect;
         const nextCandidates =

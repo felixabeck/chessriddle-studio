@@ -13,7 +13,6 @@ import {
     compareUnseenByWeight,
     getAutomaticPracticeGrade,
     idlePracticeSession,
-    isPracticePhase,
     practiceSessionReducer,
     PRACTICE_REPLAY_STEP_MS,
     PRACTICE_SLOW_ANSWER_MS,
@@ -42,7 +41,7 @@ describe("practiceSessionReducer", () => {
             rebind: { type: "rebind", token, fen: "new-fen", answer: "Nf3" },
             learned: { type: "learned", token },
             correct: { type: "correct", token, answer: "Nf3", timeTaken: 100 },
-            wrong: { type: "wrong", token, answer: "Nf3", playedMove: "Bc4", timeTaken: 100 },
+            wrong: { type: "wrong", token, answer: "Nf3", timeTaken: 100 },
             reveal: { type: "reveal", token, answer: "Nf3" },
             advance: { type: "advance", token },
             end: { type: "end", token },
@@ -175,7 +174,6 @@ describe("practiceSessionReducer", () => {
                 currentFen: "card-fen",
                 positionKey: "card-key",
                 answer: "e4",
-                playedMove: "d4",
                 timeTaken: 42,
             };
             const before = structuredClone(state);
@@ -205,7 +203,6 @@ describe("practiceSessionReducer", () => {
             type: "wrong",
             token: 3,
             answer: "e4",
-            playedMove: "d4",
             timeTaken: 9,
         });
         expect(practiceSessionReducer(retry, { type: "advance", token: 3 })).toBe(retry);
@@ -218,7 +215,6 @@ describe("practiceSessionReducer", () => {
             type: "wrong",
             token: 1,
             answer: "e4",
-            playedMove: "d4",
             timeTaken: 42,
         });
         expect(retry.phase).toBe("retry");
@@ -226,7 +222,6 @@ describe("practiceSessionReducer", () => {
             type: "wrong",
             token: 1,
             answer: "e4",
-            playedMove: "c4",
             timeTaken: 43,
         });
         expect(revealed.phase).toBe("revealed");
@@ -235,7 +230,6 @@ describe("practiceSessionReducer", () => {
                 type: "wrong",
                 token: 1,
                 answer: "e4",
-                playedMove: "d4",
                 timeTaken: 44,
             }),
         ).toBe(revealed);
@@ -264,7 +258,6 @@ describe("practiceSessionReducer", () => {
                 type: "wrong",
                 token: 5,
                 answer: "Nf3",
-                playedMove: "Nc3",
                 timeTaken: 12,
             }),
         ).toEqual({
@@ -273,7 +266,6 @@ describe("practiceSessionReducer", () => {
             currentFen: "fen-a",
             positionKey: "board-a",
             answer: "Nf3",
-            playedMove: "Nc3",
             timeTaken: 12,
         });
     });
@@ -347,10 +339,6 @@ describe("practiceSessionReducer", () => {
             streak: 0,
             bestStreak: 0,
         });
-        expect(isPracticePhase("idle")).toBe(false);
-        expect(isPracticePhase("waiting")).toBe(true);
-        expect(isPracticePhase("correct")).toBe(true);
-        expect(isPracticePhase("retry")).toBe(true);
     });
 });
 
@@ -635,7 +623,6 @@ describe("line-training reducer phases", () => {
         type: "wrong",
         token: 5,
         answer: "Nf3",
-        playedMove: "Bc4",
         timeTaken: 100,
     };
 
@@ -668,7 +655,6 @@ describe("line-training reducer phases", () => {
                 ...replaying(),
                 phase,
                 answer: "Nf3",
-                playedMove: "d4",
                 timeTaken: 42,
             };
             expect(
@@ -744,10 +730,10 @@ describe("line-training reducer phases", () => {
 
     it("allows one retry, reveals on a second wrong answer and ignores further wrong answers", () => {
         const retry = practiceSessionReducer(waiting(), wrong);
-        expect(retry).toMatchObject({ phase: "retry", playedMove: "Bc4", timeTaken: 100 });
+        expect(retry).toMatchObject({ phase: "retry", timeTaken: 100 });
         expect(canSubmitPracticeMove(retry, "card-fen")).toBe(true);
-        const revealed = practiceSessionReducer(retry, { ...wrong, playedMove: "d4" });
-        expect(revealed).toMatchObject({ phase: "revealed", playedMove: "d4", answer: "Nf3" });
+        const revealed = practiceSessionReducer(retry, wrong);
+        expect(revealed).toMatchObject({ phase: "revealed", answer: "Nf3" });
         expect(canSubmitPracticeMove(revealed, "card-fen")).toBe(true);
         expect(practiceSessionReducer(revealed, wrong)).toBe(revealed);
         const correct = practiceSessionReducer(revealed, {
@@ -837,14 +823,13 @@ describe("line-training reducer phases", () => {
                 { type: "replay", token: 4, fen: "old", positionKey: "old" },
                 { type: "replayed", token: 4, learning: false },
                 { type: "learned", token: 4 },
-                { type: "wrong", token: 4, answer: "old", playedMove: "old", timeTaken: 0 },
+                { type: "wrong", token: 4, answer: "old", timeTaken: 0 },
                 { type: "correct", token: 4, answer: "old", timeTaken: 0 },
                 { type: "reveal", token: 4, answer: "old" },
                 { type: "advance", token: 4 },
                 { type: "end", token: 4 },
             ];
             for (const event of events) expect(practiceSessionReducer(state, event)).toBe(state);
-            expect(isPracticePhase(phase)).toBe(true);
             expect(canSubmitPracticeMove(state, "other-fen")).toBe(false);
             const ended = practiceSessionReducer(state, { type: "end", token: 5 });
             expect(ended).toEqual(idlePracticeSession(5));

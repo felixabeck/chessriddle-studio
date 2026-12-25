@@ -8,14 +8,18 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { buildFromTree } from "@/components/files/opening";
 import {
   activeTabAtom,
+  evalOpenFamily,
+  invisibleFamily,
   practiceGradingAtom,
   practiceMoveControllerFamily,
   practiceNewPerSessionAtom,
-  practiceCardStartTimeFamily,
   practiceCompletedSummaryFamily,
   practiceRunRequestFamily,
+  practiceRunSummaryFamily,
+  practiceSegmentProgressAtom,
   practiceSessionEndAtom,
   practiceStateFamily,
+  showCommentsFamily,
   tabsAtom,
 } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
@@ -125,6 +129,7 @@ async function mountSession(options?: {
   atoms.set(practiceGradingAtom, "auto");
   atoms.set(practiceNewPerSessionAtom, 10);
 
+  let deckIdentity = { file: "file-a", game: 0 };
   let latest!: ReturnType<typeof usePracticeSession>;
   function Harness({ store }: { store: TreeStore }) {
     const treeRoot = useStore(store, (s) => s.root);
@@ -137,7 +142,7 @@ async function mountSession(options?: {
       currentFen,
       deck,
       setDeck,
-      deckIdentity: { file: "file-a", game: 0 },
+      deckIdentity,
       currentTabId: tabId,
       currentTabTreeKey: "tree-a",
       clearSyncMessageTimer,
@@ -173,6 +178,11 @@ async function mountSession(options?: {
     clearSyncMessageTimer,
     getLatest: () => latest,
     renderTab,
+    /** The tab goes to another chapter, of its own file or another one. */
+    async showChapter(game: number, file = "file-a") {
+      deckIdentity = { file, game };
+      await renderTab(true);
+    },
     /** A new deck snapshot, as a rating written by `setDeck` produces. */
     async replaceDeck(positions: Position[]) {
       deck = { ...deck, positions, revision: deck.revision + 1 };
@@ -700,11 +710,16 @@ test.each([
 test("a wrong answer, a retry and the shown solution are stored as one attempt from the card's position", async () => {
   const session = await mountSession();
   const card = session.deck.positions[0];
-  await startAndWait(session);
+  await act(async () => session.getLatest().startPractice());
+  while (session.getLatest().practiceState.phase === "replaying") {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS);
+    });
+  }
+  const shownAt = Date.now();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1500);
   });
-  const shownAt = session.atoms.get(practiceCardStartTimeFamily(session.tabId));
   const responseMs = Date.now() - shownAt;
   expect(responseMs).toBeGreaterThanOrEqual(1500);
   await submit(session, "Ba6");
@@ -1073,3 +1088,108 @@ test("a timed run ended from outside gets the segment's open card before its end
   expect(recording.append).toHaveBeenCalledTimes(1);
   expect(recording.pending.has("run-left")).toBe(false);
 });
+
+// ---- f-20261225-08: a timed run's figures, and summaries that outlive their session ----
+
+const OLD_RUN_SUMMARY = {
+  positions: 12,
+  correct: 10,
+  incorrect: 2,
+  elapsedMs: 60_000,
+  sessionId: "run-old",
+};
+
+async function startRunSegment(session: Awaited<ReturnType<typeof mountSession>>) {
+  await act(async () => {
+    session.atoms.set(practiceRunRequestFamily(session.tabId), {
+      runId: "run-1",
+      segmentId: "seg-1",
+      positionKeys: [getBoardState(session.deck.positions[0].fen)],
+      deadline: Date.now() + 60_000,
+    });
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+}
+
+test.each([
+  ["Bb5", 1, 0],
+  ["Ba6", 0, 1],
+] as const)(
+  "a segment's answer %s is there for the run at once and stays after the session ended",
+  async (san, correct, incorrect) => {
+    const session = await mountSession({ syncedWithTreeAndScope: true });
+    session.atoms.set(practiceRunSummaryFamily(session.tabId), OLD_RUN_SUMMARY);
+    await startRunSegment(session);
+    expect(session.atoms.get(practiceRunSummaryFamily(session.tabId))).toBeNull();
+    expect(session.atoms.get(practiceSegmentProgressAtom)).toBeNull();
+    await submit(session, san);
+    const progress = { runId: "run-1", segmentId: "seg-1", correct, incorrect };
+    expect(session.atoms.get(practiceSegmentProgressAtom)).toEqual(progress);
+    await session.renderTab(false);
+    expect(session.atoms.get(practiceSegmentProgressAtom)).toEqual(progress);
+  },
+);
+
+test("an ordinary session clears an old run's summary and leaves no figures for a run", async () => {
+  const session = await mountSession();
+  session.atoms.set(practiceRunSummaryFamily(session.tabId), OLD_RUN_SUMMARY);
+  await startAndWait(session);
+  expect(session.atoms.get(practiceRunSummaryFamily(session.tabId))).toBeNull();
+  await submit(session, "Bb5");
+  expect(session.atoms.get(practiceSegmentProgressAtom)).toBeNull();
+});
+
+test("the summary belongs to its chapter, and so does the card in progress when the tab leaves it", async () => {
+  const session = await mountSession();
+  await startAndWait(session);
+  await submit(session, "Bb5");
+  await session.showChapter(1);
+  expect(recording.append.mock.calls[0][1].exercise).toBe(
+    `file-a#0#${getBoardState(session.deck.positions[0].fen)}`,
+  );
+  expect(session.getLatest().practiceState.phase).toBe("idle");
+  expect(session.getLatest().completedSummary).toBeNull();
+  await session.showChapter(0, "file-b");
+  expect(session.getLatest().completedSummary).toBeNull();
+  await session.showChapter(0);
+  expect(session.getLatest().completedSummary).toMatchObject({ correct: 1, incorrect: 0 });
+});
+
+// ---- f-20261225-10: what a card hides comes back as the player had it ----
+
+test.each([
+  ["Stop", true],
+  ["Stop", false],
+  ["leaving the panel", true],
+  ["a second start and Stop", true],
+] as const)(
+  "%s puts moves, comments and the evaluation bar back, the player's opposite of the defaults: %s",
+  async (end, opposite) => {
+    const session = await mountSession();
+    const { atoms, tabId } = session;
+    const view = () => ({
+      invisible: atoms.get(invisibleFamily(tabId)),
+      comments: atoms.get(showCommentsFamily(tabId)),
+      evalBar: atoms.get(evalOpenFamily(tabId)),
+    });
+    atoms.set(invisibleFamily(tabId), opposite);
+    atoms.set(showCommentsFamily(tabId), !opposite);
+    atoms.set(evalOpenFamily(tabId), !opposite);
+    const before = view();
+    await startAndWait(session);
+    expect(view()).toEqual({ invisible: true, comments: false, evalBar: false });
+    if (end === "leaving the panel") {
+      await session.renderTab(false);
+    } else {
+      if (end !== "Stop") {
+        // The switches work inside a session; its end still restores what was there before it.
+        await act(async () => atoms.set(evalOpenFamily(tabId), true));
+        await startAndWait(session);
+      }
+      await act(async () => session.getLatest().endPracticeSession("stop"));
+    }
+    expect(view()).toEqual(before);
+  },
+);

@@ -10,6 +10,7 @@ import { initializeRendererState } from "./rendererState";
 import { tabAtomFamily } from "./tabFamilies";
 import type { FileMetadata } from "@/components/files/file";
 import type { RepertoireDocument } from "@/state/repertoireDocument";
+import type { DeckIdentity } from "@/components/panels/practice/useDeckSync";
 import type { RemovedPracticeCard } from "@/components/panels/practice/removedCards";
 import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/practice/runPlanner";
 import type { MoveOrder } from "@/utils/opponentPreparation";
@@ -50,7 +51,6 @@ export type PracticeState = {
     phase: PracticePhase;
     currentFen?: string;
     answer?: string;
-    playedMove?: string;
     timeTaken?: number;
     positionKey?: string;
 };
@@ -79,9 +79,13 @@ export const practiceSessionStatsFamily = tabAtomFamily((_tab: string) =>
 /**
  * A completed session's figures with its stored practice session (f-20261212-03), so its
  * "Feedback from the Coach" sends that session and no later one. The session is null for a timed
- * run's segment: the run's summary carries the run's session.
+ * run's segment: the run's summary carries the run's session. `deck` is the chapter it trained:
+ * the tab shows the summary only there.
  */
-export type CompletedPracticeSummary = PracticeSessionStats & { sessionId: string | null };
+export type CompletedPracticeSummary = PracticeSessionStats & {
+    sessionId: string | null;
+    deck: DeckIdentity;
+};
 
 /** Completed runs remain visible without keeping an inactive session alive. */
 export const practiceCompletedSummaryFamily = tabAtomFamily((_tab: string) =>
@@ -135,8 +139,6 @@ export const practiceTrainMinutesAtom = atomWithStorage<PracticeTrainMinutes>(
         localStorage,
     ),
 );
-
-export const practiceCardStartTimeFamily = tabAtomFamily((_tab: string) => atom<number>(0));
 
 export type TimedRunChapter = {
     file: string;
@@ -278,6 +280,17 @@ export type PracticeSessionEndReport = {
 };
 
 export const practiceSessionEndAtom = atom<PracticeSessionEndReport | null>(null);
+
+/**
+ * The answers so far of the running segment, written at each answer. A run that ends before the
+ * segment's end report (the player left) counts these; the run clears them once it counted a report.
+ */
+export type PracticeSegmentProgress = Pick<
+    PracticeSessionEndReport,
+    "runId" | "segmentId" | "correct" | "incorrect"
+>;
+
+export const practiceSegmentProgressAtom = atom<PracticeSegmentProgress | null>(null);
 
 export type PracticeSegmentGate = {
     synced: boolean;

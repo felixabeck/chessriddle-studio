@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
+import { Rating } from "ts-fsrs";
 import { useStore } from "zustand";
 import {
     classifyPracticeAnswer,
@@ -11,12 +12,13 @@ import {
     activeTabAtom,
     evalOpenFamily,
     invisibleFamily,
-    practiceCardStartTimeFamily,
     practiceCompletedSummaryFamily,
     practiceGradingAtom,
     practiceMoveControllerFamily,
     practiceNewPerSessionAtom,
     practiceRunRequestFamily,
+    practiceRunSummaryFamily,
+    practiceSegmentProgressAtom,
     practiceSessionEndAtom,
     practiceSessionStatsFamily,
     practiceStateFamily,
@@ -52,12 +54,20 @@ const PRACTICE_ADVANCE_DELAY_MS = 300;
 const MAX_RESPONSE_MS = 4_294_967_295;
 
 /** The stored practice session (for the Coach) a running quiz writes to (f-20261212-03). */
-type StoredPracticeSession = { id: string; subject: string; timed: boolean };
+type StoredPracticeSession = {
+    id: string;
+    subject: string;
+    timed: boolean;
+    /** The chapter trained; the tab may already show another one when the session ends. */
+    deck: DeckIdentity;
+};
 
 /** One card presentation as it is recorded when it ends. */
 type Presentation = {
     failed: boolean;
     learning: boolean;
+    /** Answered right but rated Again by hand: asked once more, still stored as right. */
+    again: boolean;
     rated: boolean;
     startedAt: number;
     /** The card's position, taken when the card was presented, never the board after the answer. */
@@ -75,6 +85,7 @@ function newPresentation(): Presentation {
     return {
         failed: false,
         learning: false,
+        again: false,
         rated: false,
         startedAt: 0,
         fen: "",
@@ -154,20 +165,24 @@ export function usePracticeSession({
     const activeTab = useAtomValue(activeTabAtom);
     const deckCanWrite = deck.status === "ready";
 
-    const setInvisible = useSetAtom(useTabAtom(invisibleFamily));
-    const setShowComments = useSetAtom(useTabAtom(showCommentsFamily));
-    const setEvalOpen = useSetAtom(useTabAtom(evalOpenFamily));
+    const invisibleAtom = useTabAtom(invisibleFamily);
+    const showCommentsAtom = useTabAtom(showCommentsFamily);
+    const evalOpenAtom = useTabAtom(evalOpenFamily);
+    const setInvisible = useSetAtom(invisibleAtom);
+    const setShowComments = useSetAtom(showCommentsAtom);
+    const setEvalOpen = useSetAtom(evalOpenAtom);
     const [practiceState, setPracticeState] = useAtom(useTabAtom(practiceStateFamily));
     const [, setPracticeMoveController] = useAtom(useTabAtom(practiceMoveControllerFamily));
     const [sessionStats, setSessionStats] = useAtom(useTabAtom(practiceSessionStatsFamily));
     const [completedSummary, setCompletedSummary] = useAtom(
         useTabAtom(practiceCompletedSummaryFamily),
     );
-    const setCardStartTime = useSetAtom(useTabAtom(practiceCardStartTimeFamily));
+    const setRunSummary = useSetAtom(useTabAtom(practiceRunSummaryFamily));
     const practiceGrading = useAtomValue(practiceGradingAtom);
     const newPerSession = useAtomValue(practiceNewPerSessionAtom);
     const runRequest = useAtomValue(useTabAtom(practiceRunRequestFamily));
     const setSessionEndReport = useSetAtom(practiceSessionEndAtom);
+    const setSegmentProgress = useSetAtom(practiceSegmentProgressAtom);
     const sessionRef = useRef<PracticeSession>(idlePracticeSession());
     const sessionStatsRef = useRef(sessionStats);
     sessionStatsRef.current = sessionStats;
@@ -175,6 +190,12 @@ export function usePracticeSession({
     deckRef.current = deck;
     const presentationRef = useRef<Presentation>(newPresentation());
     const recordRef = useRef<StoredPracticeSession | null>(null);
+    // What each card hides, as the player had it before the session; its end puts it back.
+    const viewBeforeRef = useRef<{
+        invisible: boolean;
+        showComments: boolean;
+        evalOpen: boolean;
+    } | null>(null);
     const releasePendingRef = useRef<() => void>(() => undefined);
     const deckIdentityRef = useRef(deckIdentity);
     deckIdentityRef.current = deckIdentity;
@@ -220,6 +241,25 @@ export function usePracticeSession({
     );
 
     /**
+     * Publishes the figures after a counted answer. A timed run's segment leaves them for the run
+     * too, which can end before this session reports.
+     */
+    const publishAnswer = useCallback(
+        (next: PracticeSessionStats) => {
+            publishStats(next);
+            const request = runRequestRef.current;
+            if (!request) return;
+            setSegmentProgress({
+                runId: request.runId,
+                segmentId: request.segmentId,
+                correct: next.correct,
+                incorrect: next.incorrect,
+            });
+        },
+        [publishStats, setSegmentProgress],
+    );
+
+    /**
      * Stores the current presentation once, when it ends, if anything happened in it (a move, a
      * shown answer, or a new card shown first).
      */
@@ -231,7 +271,7 @@ export function usePracticeSession({
         const shownNew = presentation.learning && presentation.startedAt !== 0;
         if (!shownNew && presentation.moves.length === 0 && !presentation.revealed) return;
         presentation.recorded = true;
-        const deck = deckIdentityRef.current;
+        const { deck } = record;
         void practiceSessionRecorder.append(
             { id: record.id, surface: "practice", subject: record.subject },
             {
@@ -289,10 +329,13 @@ export function usePracticeSession({
                 );
             }
             setPracticePath(null);
-            setInvisible(false);
-            setShowComments(true);
-            setEvalOpen(true);
-            setCardStartTime(0);
+            const viewBefore = viewBeforeRef.current;
+            viewBeforeRef.current = null;
+            if (viewBefore) {
+                setInvisible(viewBefore.invisible);
+                setShowComments(viewBefore.showComments);
+                setEvalOpen(viewBefore.evalOpen);
+            }
             setPracticeMoveController(null);
             publishStats(emptyPracticeStats());
             const answered = summary.correct + summary.incorrect > 0;
@@ -300,7 +343,9 @@ export function usePracticeSession({
             const ordinary = record !== null && !record.timed;
             if (ordinary) practiceSessionRecorder.end(record.id);
             setCompletedSummary(
-                answered ? { ...summary, sessionId: ordinary ? record.id : null } : null,
+                answered && record
+                    ? { ...summary, sessionId: ordinary ? record.id : null, deck: record.deck }
+                    : null,
             );
             const tabId = currentTabIdRef.current;
             if (
@@ -325,7 +370,6 @@ export function usePracticeSession({
             setInvisible,
             setShowComments,
             setEvalOpen,
-            setCardStartTime,
             setPracticeMoveController,
             publishStats,
             setCompletedSummary,
@@ -465,7 +509,6 @@ export function usePracticeSession({
             setInvisible(true);
             setShowComments(false);
             setEvalOpen(false);
-            setCardStartTime(0);
             setPracticePath(frame.position);
             const replay = buildPracticeReplay(
                 transition === "first" ? null : state.position,
@@ -515,7 +558,6 @@ export function usePracticeSession({
                     arrived.every((index, depth) => index === liveFrame.position[depth])
                 ) {
                     presentationRef.current.startedAt = Date.now();
-                    setCardStartTime(Date.now());
                     setSession(
                         practiceSessionReducer(sessionRef.current, {
                             type: "replayed",
@@ -539,7 +581,6 @@ export function usePracticeSession({
             setInvisible,
             setShowComments,
             setEvalOpen,
-            setCardStartTime,
             setPracticePath,
             setSession,
             scheduleForSession,
@@ -556,7 +597,9 @@ export function usePracticeSession({
             ...advancePracticeQueue(
                 latest,
                 latest.mode,
-                presentationRef.current.failed || presentationRef.current.learning,
+                presentationRef.current.failed ||
+                    presentationRef.current.learning ||
+                    presentationRef.current.again,
             ),
         });
         if (session.phase === "correct")
@@ -638,7 +681,7 @@ export function usePracticeSession({
                 } else {
                     if (session.phase === "waiting" && !presentationRef.current.failed) {
                         const latest = sessionStatsRef.current;
-                        publishStats({
+                        publishAnswer({
                             ...latest,
                             correct: latest.correct + 1,
                             streak: latest.streak + 1,
@@ -661,7 +704,7 @@ export function usePracticeSession({
             if (session.phase === "waiting") {
                 presentationRef.current.failed = true;
                 const latest = sessionStatsRef.current;
-                publishStats({ ...latest, incorrect: latest.incorrect + 1, streak: 0 });
+                publishAnswer({ ...latest, incorrect: latest.incorrect + 1, streak: 0 });
                 if (latest.mode === "anki") rateCard(session.positionKey!, 1);
             }
             setSession(
@@ -669,12 +712,11 @@ export function usePracticeSession({
                     type: "wrong",
                     token: session.token,
                     answer: card.answer,
-                    playedMove: san,
                     timeTaken,
                 }),
             );
         },
-        [store, newPractice, publishStats, setSession, practiceGrading, rateCard],
+        [store, newPractice, publishStats, publishAnswer, setSession, practiceGrading, rateCard],
     );
 
     const showMove = useCallback(() => {
@@ -695,6 +737,7 @@ export function usePracticeSession({
     function handleQualityRating(grade: 1 | 2 | 3 | 4) {
         if (!manualPrompt || sessionRef.current.phase !== "correct") return;
         rateCard(sessionRef.current.positionKey!, grade);
+        presentationRef.current.again = grade === Rating.Again;
         advancePresentation();
     }
 
@@ -725,6 +768,7 @@ export function usePracticeSession({
             // A timed run is one stored session over all its segments, under the run's id.
             id,
             timed: runId !== undefined,
+            deck: deckIdentity,
             subject:
                 runId !== undefined
                     ? "Timed run over the repertoire's chapters"
@@ -738,7 +782,14 @@ export function usePracticeSession({
             : deckRef.current.positions;
         sessionStartedRef.current = true;
         endReportedRef.current = false;
+        // A start inside an open session finds the board as a card left it.
+        viewBeforeRef.current ??= {
+            invisible: atoms.get(invisibleAtom),
+            showComments: atoms.get(showCommentsAtom),
+            evalOpen: atoms.get(evalOpenAtom),
+        };
         setCompletedSummary(null);
+        setRunSummary(null);
         publishStats({
             ...emptyPracticeStats(),
             mode,
@@ -964,7 +1015,12 @@ export function usePracticeSession({
     return {
         practiceState,
         sessionStats,
-        completedSummary,
+        // Another chapter opened in this tab does not take over the summary.
+        completedSummary:
+            completedSummary?.deck.file === deckIdentity.file &&
+            completedSummary.deck.game === deckIdentity.game
+                ? completedSummary
+                : null,
         newPerSession,
         alternative,
         mistake,

@@ -1,7 +1,7 @@
 import { inScopeCards } from "@/components/files/opening";
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
-import type { PracticePhase, PracticeSessionStats, PracticeState } from "@/state/atoms";
+import type { PracticeSessionStats, PracticeState } from "@/state/atoms";
 import { getBoardState } from "@/utils/treeReducer";
 
 export const PRACTICE_SLOW_ANSWER_MS = 10_000;
@@ -61,7 +61,7 @@ export function buildPracticeQueue(
     return { remainingPositionKeys, reappendedPositionKeys: [] };
 }
 
-/** Consume the current card, optionally asking a failed or introduced card once more. */
+/** Consume the current card, optionally asking it once more (failed, introduced or rated Again). */
 export function advancePracticeQueue(
     queue: PracticeQueue,
     mode: PracticeSessionStats["mode"],
@@ -109,7 +109,7 @@ export type PracticeEvent =
     | { type: "rebind"; token: number; fen: string; answer: string }
     | { type: "learned"; token: number }
     | { type: "correct"; token: number; answer: string; timeTaken: number }
-    | { type: "wrong"; token: number; answer: string; playedMove: string; timeTaken: number }
+    | { type: "wrong"; token: number; answer: string; timeTaken: number }
     | { type: "reveal"; token: number; answer: string }
     | { type: "advance"; token: number }
     | { type: "end"; token: number };
@@ -173,7 +173,6 @@ export function practiceSessionReducer(
                       ...state,
                       phase: state.phase === "waiting" ? "retry" : "revealed",
                       answer: event.answer,
-                      playedMove: event.playedMove,
                       timeTaken: event.timeTaken,
                   }
                 : state;
@@ -188,8 +187,4 @@ export function canSubmitPracticeMove(state: PracticeSession, currentFen: string
             state.phase === "learning") &&
         state.currentFen === currentFen
     );
-}
-
-export function isPracticePhase(phase: PracticePhase): boolean {
-    return phase !== "idle";
 }
