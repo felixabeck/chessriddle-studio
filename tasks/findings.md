@@ -40905,3 +40905,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Read in part:** the deck's cards then stay (for a look-up those at positions its chapters continue) and none is invented; rejected in review: treating only the index's last position as cut, which lost a card after a marked first reply.
 * **Proof:** `personalToolHandlers.test.ts`, "the look-ups take the cards from the file, not from its deck"; both red without the fix.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"a014fd4dfc4e4118ab90846b1ad9b7217fa2d3e111dc6b5ad3c047c9251f84bf","header_sha256":"b8d3fdfbdf9e202d3fb288318d1b9bce0294da758ac4a6c0c321281ef45ccd35","header_status":"handled","input_sha256":"15c5158208685cf90f8079b41dd47bd0f19cea6610ab1f346a40b946cdb3e8ed","kind":"mutation-receipt","operation":"00a10d809a227cb6edff815193b7a7e8e6e2888a8ed48b885797795074fdf2f3","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-48"],"target":"f-20261225-48","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### Pieces or moves shown after a too short line still leave a ChessRiddle puzzle rated in Studio, while the website's own page makes it unrated
+
+* **ID:** f-20261225-49 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** website-solving-aid-route-for-desktop
+* **Filed from:** 85e75b86-ac2f-4e15-a327-98bb6e365685
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, drain session on f-20261225-15, whose Studio part is done: the label now shows the website's fixed choice (d-20261225-25). This is the part that needs the website first.
+* **Where:** `src/state/chessRiddleTraining.ts` (`unrate`, `ratedPin`, `showPieces`, `applyShownMoves`, an opening blunder's `hint`); a new command beside `chessriddle_training_hint` in `src-tauri/src/chessriddle.rs`; website (`chess-tactics-app`): `backend/app/core/auth.py` (`DESKTOP_ROUTE_ALLOWLIST`), `backend/tests/test_desktop_auth.py:483`, `backend/app/api/routes/puzzles/shared.py` (`record_solving_aid`)
+* **Defect:** once a too short line has fixed a puzzle as rated, the website's page reports a shown aid through `POST /puzzles/{id}/solving-aid` and the puzzle becomes unrated. The website refuses that route to desktop sign-ins, so Studio cannot report it and the puzzle stays rated.
+* **Failure scenario:** Pieceless, rated, a correct but short line, then Show pieces, then a wrong end: the rating drops in Studio and does not on the website. PRODUCT-DECISIONS (2026-12-17) wants the same puzzle to count the same in both places.
+* **What must become true:** the website opens `POST /api/v1/puzzles/{puzzle_id}/solving-aid` to desktop sign-ins (allowlist, its exact-set test, the privacy texts on what Studio sends) and that version is deployed. Re-check: the route in `DESKTOP_ROUTE_ALLOWLIST` on the deployed commit.
+* **Fix direction:** then one native command, sent when an aid is shown on a puzzle whose choice is fixed as rated, and confirmed before the next submission, with Retry when it fails. After it `ratedPin` and `rated` are false. An older website answers 403 (`updateRequired`): the attempt stays shown as rated and goes on. The hint route is no substitute.
+* **Proof:** store test: a rated too short verdict, then Show pieces: the report is sent once, the label turns to Unrated after its answer, and a submission waits for it (red today). Controls: 403 leaves Rated; pieces shown before the first submission send no report.
+* **Prior art:** f-20261225-15, d-20261225-25; the website's f-20261222-12.
