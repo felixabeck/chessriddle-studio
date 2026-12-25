@@ -40696,7 +40696,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Scheduled Mutation run 51760627894: workspace-storage red with one survivor in the restored tree tabs
 
-* **ID:** f-20261225-45 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-45 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 09b90a0f-18ee-4930-91b2-85f81cda17f6
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, `pnpm ci:remote:check` before the push of f-20261224-73. Same run as the finding for `annotate-comment` (f-20261225-44 in the other drain's ledger), another job; same kind as f-20261223-02.
@@ -40708,3 +40708,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Defect:** `origin.kind !== "file"` replaced by `false` changes nothing. 01c4e112b removed the `temp_file` origin and its test; since then only a `file` origin has a `gameNumber`, so the condition after it keeps every other tab.
 * **Fix direction:** read what only a file origin has directly after the kind, instead of excluding the mutant.
 * **Proof:** a mutation run over the function kills every mutant.
+* **Handled 2026-12-25 (repair by the drain session 09b90a0f, closed by the drain session of f-20261224-79):** 4a19a8ada reads `origin.file.numGames` directly after the origin's kind, which only a file origin has, so the check of the kind decides again. It is on `origin/master`; nothing is excluded from the mutation run.
+* **Proof:** checked again before closing, with the five conditions of `withRestoredTreeTabs` each replaced by `false`, by `true` and by its opposite, against `workspace.test.ts` and `workspace.treeTab.test.ts` (154 tests): all 15 are found. With the order before 4a19a8ada the mutant of the run (`origin.kind !== "file"` as `false`) survives, as CI reported. The rest of the function is unchanged since the run, whose only survivor in this package this was. The whole package was not run again; the next daily run does that.
+* **Commit:** 4a19a8ada.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"14e290f144374cb5f14a56df3d67e823b2fb96bb83ce29264b40855852d227ed","header_sha256":"8d6b03221d54425060c1872679d7e2c2e10128ce4d295bbd1ffdbe033f259dcd","header_status":"handled","input_sha256":"68982d27422385bcb01a67853ac8751b21ff8d3abe0cca9980a68418292d10e1","kind":"mutation-receipt","operation":"31f99bfa85adc8ced9de9f438dc7fe6b15634234b22a781445056f599a88bc17","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-45"],"target":"f-20261225-45","v":1} -->
