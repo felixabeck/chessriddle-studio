@@ -22943,8 +22943,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Rerunning every failed job: a real red would run again for nothing, and a flaky one would turn green without a repair. Letting `ci:remote:check` ignore lost runners: a macOS hang reaches the same time-limit annotation and would never be reported. Waiting for the next push to start a new run: no push is allowed while the job is red.
 * **Reason:** A lost runner says nothing about the commit, whatever the other jobs say.
 * **Reversal path:** Restore the "every other `Test` job concluded `success`" condition in `.claude/skills/push/SKILL.md` §4.
-* **Decided by:** Claude Code drain session a13c118c-2817-474a-9a07-5a7b1ae8d7da, full auto, 2026-12-24 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":10,"effect_sha256":"cf418bb0b44a1134af1198f2b91d1df378d6e052040df54059520de3697fe195","input_sha256":"3b637ed4736795e27f5d391336c70ab4c7d39d09f032bc74a9d0e7d140dab697","kind":"mutation-receipt","operation":"e15d5e80f451baa9ed669ffa4d972b0bd3b33422e4b1da4be916542ad0c50e2c","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-30"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code drain session a13c118c-2817-474a-9a07-5a7b1ae8d7da, full auto, 2026-12-24 · **Superseded-by:** d-20261225-11
+<!-- ledger-meta {"command":"record-decision","effect_lines":10,"effect_sha256":"9058cb56cfb4caaa453d203c9a5e48e69bb86c517b29d6ea24b973baaff0e34a","input_sha256":"3b637ed4736795e27f5d391336c70ab4c7d39d09f032bc74a9d0e7d140dab697","kind":"mutation-receipt","operation":"e15d5e80f451baa9ed669ffa4d972b0bd3b33422e4b1da4be916542ad0c50e2c","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-30"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261224-26 — How does a timed run train only a chapter, a section or the moves from one position on?
 
