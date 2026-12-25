@@ -23285,8 +23285,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** One general text for every unusable file: the player could not tell a busy database, which works again later, from a file to remove. English backend text: it is not translated.
 * **Reason:** The growth is six new texts in 20 languages: four problems of a puzzle file and two answers when no puzzle is found. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
 * **Supersedes:** d-20261225-23.
-* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"d11a27e574177eeea523a310027ad9cb7cc54d75639591184c05dcaf92fdc6ef","input_sha256":"44f6c7820b9ced1117d5e2d63daf247549a86bf883187727c0b534e83d8f9466","kind":"mutation-receipt","operation":"222fdea6a2662d3f7c3efa7917d37cf5e0b47190dc21292021f4a9950faaeb64","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-28"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** d-20261225-31
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"46319c0309069ec8d15feaad4b13c4dcaecdca5741aa9796a29579f4c2cca208","input_sha256":"44f6c7820b9ced1117d5e2d63daf247549a86bf883187727c0b534e83d8f9466","kind":"mutation-receipt","operation":"222fdea6a2662d3f7c3efa7917d37cf5e0b47190dc21292021f4a9950faaeb64","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-28"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261225-29 — How does a card in an opponent's downloaded games find his link, and what marks a link as online-only once its naming account is gone?
 
