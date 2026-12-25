@@ -39829,7 +39829,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Asking the Coach at several positions of one repertoire chapter sends the whole chapter again each time
 
-* **ID:** f-20261224-87 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-87 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/personal.rs:1061-1066`, `:1364-1373`; `src-tauri/src/coach/prompt.rs:670-700`; `src/state/coachBoardContext.ts:49-57`; `src/utils/coachContext.ts:42-79`
@@ -39838,6 +39838,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one block for the PGN only, one for the repertoire at the position with a line "nothing found here" when an earlier one was sent, one for the kinds of mistake. Without that line the old text would count for the new position. The names must read well in "Unchanged since earlier in this conversation".
 * **Proof:** two questions at different positions of one chapter: the second request holds the PGN once (red: twice). Control: the first message still equals `compose_user_message`.
 * **Prior art:** d-20261202-23 cut the look-up records because follow-ups had grown too long.
+* **Closed 2026-12-25** (Claude Code, Opus 5.6, drain, with f-20261224-53 and f-20261224-84): the board context has the blocks `game`, `repertoire at the position` and `kinds of mistake`, so a follow-up at another position of a chapter sends the repertoire part alone. A repertoire part, a game text, clock times or a list of repertoire files sent earlier and missing now is withdrawn once by a line (`block_or_withdrawal`); the list of files had no withdrawal before. The first message is unchanged byte for byte. A chapter over 24 KiB is still cut to the line of the position, so its text differs between positions and is sent again.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"11b72b60ea15e3f238491f7a8abdca75cc5bee2db61601c3857c8e495b82fa02","header_sha256":"976faa7c00ad72a26de074a5ead279b56d9392e3c9de26435b7abc73383267be","header_status":"handled","input_sha256":"a20ba31f7feb0a64eb39bac5256ef1b41ee9b82a636302b495036c6b8dc6c1ac","kind":"mutation-receipt","operation":"580709d098a1fe1b2428832ed44fd6b9fe628438c53cb8a714220464eea22599","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-87"],"target":"f-20261224-87","v":1} -->
 
 ### "Export as Markdown" leaves out the player's profile and chess background
 
