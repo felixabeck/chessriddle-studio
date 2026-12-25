@@ -40868,7 +40868,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach's look-ups call a newly added repertoire move "no practice card" and count the cards of deleted chapters
 
-* **ID:** f-20261225-48 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-48 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** c545fd7d-9821-4c80-ad39-2a6eb36723d3
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, `review-root-cause` lens (agy) on the diff of f-20261225-04, confirmed in the source; not reproduced in the running app.
@@ -40878,3 +40878,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Open question for the fix:** look-ups tell every card, paused or not, and deliberately read no document (two tests in `personalToolHandlers.test.ts` pin that). Reading and parsing the whole document of each file in turn could pass the 20 s `TOOL_DEADLINE_MS` with many large files. The repertoire index the look-ups already hold has each chapter's nodes (`chapterCardStates` derives its cards), so the cards can probably come from there with the deck's schedules, without a document.
 * **Proof:** `personalToolHandlers.test.ts`: an empty deck and a chapter that asks the position: "this position is a practice card (never practised)" (red); a deck holding a due card no chapter asks: `practice_results` counts 0 due (red). Controls: a paused chapter's card is still told; an out-of-scope card is none; no document is read.
 * **Prior art:** f-20261225-04 (same cause, the overview and the runs).
+* **Handled:** 2026-12-25, commit `37bf0c5e4`, drain session, with f-20261225-13 (same file). `readFilePractice` without a document takes the cards from the repertoire index (`askedPositions`: turn, Start, a reply that is no marked mistake, usable game) with the deck's schedules (`withSchedules`), so the open question is settled without reading a document. Paused chapters' cards are still told.
+* **Read in part:** the deck's cards then stay (for a look-up those at positions its chapters continue) and none is invented; rejected in review: treating only the index's last position as cut, which lost a card after a marked first reply.
+* **Proof:** `personalToolHandlers.test.ts`, "the look-ups take the cards from the file, not from its deck"; both red without the fix.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"a014fd4dfc4e4118ab90846b1ad9b7217fa2d3e111dc6b5ad3c047c9251f84bf","header_sha256":"b8d3fdfbdf9e202d3fb288318d1b9bce0294da758ac4a6c0c321281ef45ccd35","header_status":"handled","input_sha256":"15c5158208685cf90f8079b41dd47bd0f19cea6610ab1f346a40b946cdb3e8ed","kind":"mutation-receipt","operation":"00a10d809a227cb6edff815193b7a7e8e6e2888a8ed48b885797795074fdf2f3","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-48"],"target":"f-20261225-48","v":1} -->
