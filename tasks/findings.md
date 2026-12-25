@@ -39801,7 +39801,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Move the code that cuts files into parts out of `material_file.rs`, and correct two comments about what is stored
 
-* **ID:** f-20261224-82 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-82 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/document_pictures.rs:7-9`; `src-tauri/src/coach/document_text.rs:11-14`; `src-tauri/src/coach/material_file.rs:209-320`, `:405-932`, `:1084`, `:1124`, `:1536`, `:1628`, `:1847`, `:1890`, `:1980`; `src-tauri/src/coach/pdf_text.rs:40`
@@ -39809,6 +39809,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** an agent that checks where a player's pictures end up reads that nothing is stored. A change to a part, such as the new column in December, has to find each statement. 18 commits touched the file in December.
 * **Fix direction:** correct both comments first. Move the parts code with its tests to `material_parts.rs`; the cycle is gone. In the store one constant for the columns and one insert function. Keep `KeptPartRow`: old undo copies hold `null` for the new column, which a serde default does not cover.
 * **Proof:** no change of behaviour: the existing tests, among them the one with an old undo copy, stay green.
+* **Handled 2026-12-25 (drain, Claude Code, Opus 5.6), together with f-20261224-79:** the code that cuts a file into parts stands in `src-tauri/src/coach/material_parts.rs` with its tests. `cut_at_line_end` and `MAX_MATERIAL_TEXT_BYTES` are in `document_text.rs`, so `pdf_text.rs` imports neither the store nor the parts. Both module comments say where the pictures go.
+* **Store:** `PART_COLUMNS` with `PartRow`, `part_rows` and `insert_part`, and the same for the file's row (`FILE_COLUMNS`, `FileRow`, `insert_file`), whose insert also stood there twice. `PartRow` took the place of `KeptPartRow` with the same JSON; its flag stays an `Option`, so an old undo copy with `null` or without the flag is read as before. The contents list and the search keep their own columns, because they read less than a whole part.
+* **Proof:** the moved tests are unchanged and green, among them the one with an old undo copy. New: `an_undone_replacement_brings_back_every_field_of_the_file_and_its_parts` and `an_old_undo_copy_of_a_part_is_read_without_its_line_flag`.
+* **Commit:** b8e281191 (before the rebase of this push).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"16c6f561a3ce7b675d741218cc3272dd95152105430b55d6d1113ee503d0dc21","header_sha256":"dda11d8ac3b2dd3a5d9f95bdd75de39797dfec4183e61322d2367c898765838b","header_status":"handled","input_sha256":"f0062929202f9610a98901e60bb8327741575e8e74ddc8f4be88f93377c0d455","kind":"mutation-receipt","operation":"8a73aa29768bd1f82467603cf68fca07c2c6857c28bd0bf06c2a5f18e89548a8","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-82"],"target":"f-20261224-82","v":1} -->
 
 ### The Coach is told that a move called "*" was played, and not that moves beyond the twelfth are missing
 
