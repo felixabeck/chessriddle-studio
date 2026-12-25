@@ -40262,6 +40262,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected:** a maximum in one forward pass, wrong where the ways meet behind a move of the opponent.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"37b753b5c3fdde1bc218ae2d103f81ed3a99db0c659d95be814884351b6ba8b6","header_sha256":"b9b5b18657abcf3da3ec487a0edaef83cc8d616640299e9e3ac2e9925375b443","header_status":"handled","input_sha256":"0a67275c61209c069e2b3fb817bb4da0f4897d45221efd4416acbac3a1c04bd7","kind":"mutation-receipt","operation":"a89b4bb73dd12bfb56069d24d316bc6629bdfe6db3ef2d1adba4f2b5828515d8","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-12"],"target":"f-20261225-12","v":1} -->
 
+* **Commit:** the change is 68d4219a3 on master (fffa2bdc5 before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"f84d7d79f15c10f3ce4d0f24ae62f7acb6878f6780282410224c6e65b1dcdb35","input_sha256":"de7878217e0b2f1aa43a0b4f6153d94d47b3a25d816a355580d981d77fb4462a","kind":"mutation-receipt","operation":"7c7a1a1db7c456621566fb0e80ad22ac04c0ebd450bd49c0d3ea40f52400a4fb","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-12"],"target":"f-20261225-12","v":1} -->
+
 ### "Gaps in your repertoire" says there are none where the repertoire ends on the opponent's move without a reply
 
 * **ID:** f-20261225-13 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
