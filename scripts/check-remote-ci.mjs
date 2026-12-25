@@ -2,9 +2,10 @@ import { spawnSync } from "node:child_process";
 import { isEntrypoint } from "./entrypoint.mjs";
 
 // Bounded windows for the branch's newest runs per workflow: Test carries streak history for
-// red attribution; Mutation matches policy §8's 10-run window for non-push workflows.
+// red attribution; the daily workflows (Mutation, macOS) match policy §8's 10-run window for
+// non-push workflows.
 export const REMOTE_RUN_LIMIT = 30;
-export const MUTATION_RUN_LIMIT = 10;
+export const DAILY_RUN_LIMIT = 10;
 
 const RUN_FIELDS = "databaseId,headSha,status,conclusion,createdAt,displayTitle";
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/iu;
@@ -411,15 +412,21 @@ function hasMutationResult(job) {
   );
 }
 
-function inspectMutationSweep(runner, cwd, branch, repository) {
-  const runs = runsForBranch(runner, cwd, branch, repository, "Mutation", MUTATION_RUN_LIMIT, {
+function dailyRuns(runner, cwd, branch, repository, workflow) {
+  const runs = runsForBranch(runner, cwd, branch, repository, workflow, DAILY_RUN_LIMIT, {
     allowEmpty: true,
   });
   // A run cancelled before GitHub scheduled any job has none and carries no result.
-  const getFrontendJobs = (run) =>
+  const getJobs = (run) =>
     jobsForRun(runner, cwd, run, repository, {
       allowEmptyCompleted: run.conclusion === "cancelled",
-    }).filter(isFrontendMutationJob);
+    });
+  return { runs, getJobs };
+}
+
+function inspectMutationSweep(runner, cwd, branch, repository) {
+  const { runs, getJobs } = dailyRuns(runner, cwd, branch, repository, "Mutation");
+  const getFrontendJobs = (run) => getJobs(run).filter(isFrontendMutationJob);
 
   const { results, missing } = newestJobResults(runs, getFrontendJobs, {
     tracksJob: (job) => isMutationPackageJob(job) || hasMutationResult(job),
@@ -434,11 +441,37 @@ function inspectMutationSweep(runner, cwd, branch, repository) {
     redMutationJobs.length > 0 || results.some((job) => job.name !== MUTATION_LIST_JOB);
   let mutationMessage = null;
   if (!sweptOrListFailed) {
-    mutationMessage = `no frontend sweep result in the newest ${MUTATION_RUN_LIMIT} runs`;
+    mutationMessage = `no frontend sweep result in the newest ${DAILY_RUN_LIMIT} runs`;
   } else if (missing.length > 0) {
-    mutationMessage = `no result in the newest ${MUTATION_RUN_LIMIT} runs for ${missing.join(", ")}`;
+    mutationMessage = `no result in the newest ${DAILY_RUN_LIMIT} runs for ${missing.join(", ")}`;
   }
   return { redMutationJobs, mutationMessage };
+}
+
+// The daily macOS run never refuses a push (d-20261225-11), so neither does a failure to read it.
+function inspectMacosRun(runner, cwd, branch, repository) {
+  try {
+    const { runs, getJobs } = dailyRuns(runner, cwd, branch, repository, "macOS");
+    const { results, missing } = newestJobResults(runs, getJobs, {
+      tracksJob: () => true,
+      // A cancelled job counts: GitHub reports a job cut at its time limit that way, and an older
+      // green run would hide a suite that hangs.
+      hasResult: (job) => job.status === "completed",
+      definesGeneration: (run, jobs) => run.status === "completed" && jobs.length > 0,
+    });
+    const redMacosJobs = results.filter((job) => job.conclusion !== "success");
+    let macosMessage = null;
+    if (results.length === 0) {
+      macosMessage = `no result in the newest ${DAILY_RUN_LIMIT} runs`;
+    } else if (missing.length > 0) {
+      macosMessage = `no result in the newest ${DAILY_RUN_LIMIT} runs for ${missing.join(", ")}`;
+    }
+    return { redMacosJobs, macosMessage };
+  } catch (error) {
+    // One line: an indented line of a `gh` error would read as a blocking red.
+    const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/gu, " ");
+    return { redMacosJobs: [], macosMessage: `not checked: ${reason}` };
+  }
 }
 
 function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}) {
@@ -513,6 +546,8 @@ function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}
       redJobs,
       redMutationJobs: [],
       mutationMessage: null,
+      redMacosJobs: [],
+      macosMessage: null,
       owner: {
         oldSha: ownerRange.oldSha,
         newSha: ownerRange.newSha,
@@ -528,6 +563,7 @@ function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}
     redJobs,
     redMutationJobs: mutation.redMutationJobs,
     mutationMessage: mutation.mutationMessage,
+    ...inspectMacosRun(runner, cwd, branch, repository),
   };
 }
 
@@ -634,6 +670,13 @@ function main() {
       console.error(`  Mutation: ${result.mutationMessage}`);
     }
   }
+  // Not indented like the blocking reds above: readers of this output take those lines as refusals.
+  for (const job of result.redMacosJobs ?? []) {
+    console.log(
+      `Not blocking: macOS/${job.name}: ${job.conclusion} (run ${job.runId}, head ${job.headSha}) ${job.url}`,
+    );
+  }
+  if (result.macosMessage) console.log(`Not blocking: macOS: ${result.macosMessage}`);
   process.exitCode = result.exitCode;
 }
 

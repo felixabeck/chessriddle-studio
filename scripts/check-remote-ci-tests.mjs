@@ -5,7 +5,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkRemoteCi, MUTATION_RUN_LIMIT, REMOTE_RUN_LIMIT } from "./check-remote-ci.mjs";
+import { checkRemoteCi, DAILY_RUN_LIMIT, REMOTE_RUN_LIMIT } from "./check-remote-ci.mjs";
 
 const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(scriptsDirectory, "..");
@@ -64,6 +64,8 @@ if (!response) {
 function runRemoteCiCli({
   runs,
   mutationRuns = [],
+  macosRuns = [],
+  macosError,
   jobsByRun,
   ghFailure = false,
   cliArgs = [],
@@ -96,11 +98,17 @@ function runRemoteCiCli({
           : { status: 0, stdout: `${JSON.stringify(runs)}\n`, stderr: "" },
       ],
       [
-        JSON.stringify(listRunsArgs("master", { workflow: "Mutation", limit: MUTATION_RUN_LIMIT })),
+        JSON.stringify(listRunsArgs("master", { workflow: "Mutation", limit: DAILY_RUN_LIMIT })),
         { status: 0, stdout: `${JSON.stringify(mutationRuns)}\n`, stderr: "" },
       ],
+      [
+        JSON.stringify(listRunsArgs("master", { workflow: "macOS", limit: DAILY_RUN_LIMIT })),
+        macosError
+          ? { status: 1, stdout: "", stderr: macosError }
+          : { status: 0, stdout: `${JSON.stringify(macosRuns)}\n`, stderr: "" },
+      ],
     ]);
-    for (const remoteRun of [...runs, ...mutationRuns]) {
+    for (const remoteRun of [...runs, ...mutationRuns, ...macosRuns]) {
       if (!(remoteRun.databaseId in jobsByRun)) continue;
       const args = viewRunArgs(remoteRun.databaseId);
       ghResponses.set(JSON.stringify(args), {
@@ -160,6 +168,7 @@ function cannedRunner({
   remoteUrl = defaultRemoteUrl,
   runs = [],
   mutationRuns = [],
+  macosRuns = [],
   jobsByRun = {},
   revListByRange = {},
   overrides = {},
@@ -188,7 +197,7 @@ function cannedRunner({
     if (command === "gh" && args[0] === "run" && args[1] === "list") {
       const workflowIndex = args.indexOf("--workflow");
       const workflow = workflowIndex >= 0 ? args[workflowIndex + 1] : "Test";
-      const payload = workflow === "Mutation" ? mutationRuns : runs;
+      const payload = { Test: runs, Mutation: mutationRuns, macOS: macosRuns }[workflow];
       return { status: 0, stdout: JSON.stringify(payload), stderr: "" };
     }
     if (command === "gh" && args[0] === "run" && args[1] === "view") {
@@ -208,9 +217,9 @@ const older = "2026-10-01T11:00:00Z";
 const oldest = "2026-10-01T10:00:00Z";
 const earliest = "2026-10-01T09:00:00Z";
 
-test("exports the bounded scan limits for Test (30) and Mutation (10)", () => {
+test("exports the bounded scan limits for Test (30) and the daily workflows (10)", () => {
   assert.equal(REMOTE_RUN_LIMIT, 30);
-  assert.equal(MUTATION_RUN_LIMIT, 10);
+  assert.equal(DAILY_RUN_LIMIT, 10);
 });
 
 test("passes when every newest completed job result succeeds", () => {
@@ -229,6 +238,8 @@ test("passes when every newest completed job result succeeds", () => {
     redJobs: [],
     redMutationJobs: [],
     mutationMessage: null,
+    redMacosJobs: [],
+    macosMessage: "no result in the newest 10 runs",
   });
 });
 
@@ -303,6 +314,8 @@ test("retires cancelled old matrix names after a newer completed green generatio
     redJobs: [],
     redMutationJobs: [],
     mutationMessage: "no frontend sweep result in the newest 10 runs",
+    redMacosJobs: [],
+    macosMessage: "no result in the newest 10 runs",
   });
 });
 
@@ -397,7 +410,7 @@ test("treats skipped and neutral conclusions as red because Test has no designed
   );
 });
 
-test("filters the gh query to the upstream branch and both workflows", () => {
+test("filters the gh query to the upstream branch and every workflow", () => {
   const { runner, calls } = cannedRunner({
     upstream: "origin/release/ci-remote",
     runs: [run(107, recent)],
@@ -410,7 +423,8 @@ test("filters the gh query to the upstream branch and both workflows", () => {
     .map(({ args }) => args);
   assert.deepEqual(listCalls, [
     listRunsArgs("release/ci-remote", { workflow: "Test", limit: REMOTE_RUN_LIMIT }),
-    listRunsArgs("release/ci-remote", { workflow: "Mutation", limit: MUTATION_RUN_LIMIT }),
+    listRunsArgs("release/ci-remote", { workflow: "Mutation", limit: DAILY_RUN_LIMIT }),
+    listRunsArgs("release/ci-remote", { workflow: "macOS", limit: DAILY_RUN_LIMIT }),
   ]);
 });
 
@@ -445,10 +459,15 @@ for (const remoteUrl of [
         viewRunArgs(112, "another-owner/another.repo"),
         listRunsArgs("release/ci-remote", {
           workflow: "Mutation",
-          limit: MUTATION_RUN_LIMIT,
+          limit: DAILY_RUN_LIMIT,
           repository: "another-owner/another.repo",
         }),
         viewRunArgs(213, "another-owner/another.repo"),
+        listRunsArgs("release/ci-remote", {
+          workflow: "macOS",
+          limit: DAILY_RUN_LIMIT,
+          repository: "another-owner/another.repo",
+        }),
       ],
     );
     assert.deepEqual(
@@ -535,6 +554,7 @@ test("disables colour forcing for every gh call while preserving the parent envi
         ["run", "view", "111", "--json"],
         ["run", "list", "--workflow", "Mutation"],
         ["run", "view", "212", "--json"],
+        ["run", "list", "--workflow", "macOS"],
       ],
     );
     for (const { options } of ghCalls) {
@@ -713,6 +733,8 @@ test("passes with a newest queued run with no jobs and an older green run", () =
     redJobs: [],
     redMutationJobs: [],
     mutationMessage: "no frontend sweep result in the newest 10 runs",
+    redMacosJobs: [],
+    macosMessage: "no result in the newest 10 runs",
   });
 });
 
@@ -798,7 +820,7 @@ test("green push views no more runs than needed (lazy call count)", () => {
   const ghCalls = calls.filter(({ command }) => command === "gh");
   const listCalls = ghCalls.filter(({ args }) => args[1] === "list");
   const viewCalls = ghCalls.filter(({ args }) => args[1] === "view");
-  assert.equal(listCalls.length, 2);
+  assert.equal(listCalls.length, 3);
   assert.deepEqual(
     viewCalls.map(({ args }) => args[2]),
     ["155", "255"],
@@ -1673,7 +1695,7 @@ test("Mutation: query failure refuses with exit 2", () => {
     runs,
     jobsByRun,
     overrides: {
-      [`gh ${listRunsArgs("master", { workflow: "Mutation", limit: MUTATION_RUN_LIMIT }).join(" ")}`]:
+      [`gh ${listRunsArgs("master", { workflow: "Mutation", limit: DAILY_RUN_LIMIT }).join(" ")}`]:
         {
           status: 1,
           stdout: "",
@@ -1761,4 +1783,117 @@ test("CLI exits 2 and prints the gh failure cause", () => {
 
   assert.equal(result.status, 2, result.stderr);
   assert.match(result.stderr, /API rate limit exceeded/u);
+});
+
+test("macOS: a red or cancelled daily job is reported and never refuses the push", () => {
+  const runs = [run(1001, recent)];
+  const mutationRuns = [run(1002, recent)];
+  const macosRuns = [run(1004, recent, { conclusion: "failure" }), run(1003, older)];
+  const jobsByRun = {
+    1001: [job("frontend")],
+    1002: [job("frontend-mutation-packages"), job("frontend-mutation (app)")],
+    1003: [job("rust-macos-test"), job("rust-platform (macos)")],
+    1004: [
+      job("rust-macos-test", { conclusion: "failure" }),
+      job("rust-platform (macos)", { conclusion: "cancelled" }),
+    ],
+  };
+  const result = checkRemoteCi({
+    runner: cannedRunner({ runs, mutationRuns, macosRuns, jobsByRun }).runner,
+  });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.macosMessage, null);
+  assert.deepEqual(
+    result.redMacosJobs.map(({ name, conclusion, runId }) => [name, conclusion, runId]),
+    [
+      ["rust-macos-test", "failure", 1004],
+      ["rust-platform (macos)", "cancelled", 1004],
+    ],
+  );
+
+  const cli = runRemoteCiCli({ runs, mutationRuns, macosRuns, jobsByRun });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /^Remote CI check: OK/mu);
+  // Blocking reds are the lines indented by two spaces, so this one must start at the margin.
+  assert.match(cli.stdout, /^Not blocking: macOS\/rust-macos-test: failure \(run 1004/mu);
+  assert.match(cli.stdout, /^Not blocking: macOS\/rust-platform \(macos\): cancelled \(run 1004/mu);
+  assert.equal(cli.stderr, "");
+});
+
+test("macOS: a blocking red keeps its own lines beside the macOS report", () => {
+  const cli = runRemoteCiCli({
+    runs: [run(1011, recent, { conclusion: "failure" }), run(1010, older)],
+    macosRuns: [run(1012, recent, { conclusion: "failure" })],
+    jobsByRun: {
+      1010: [job("frontend")],
+      1011: [job("frontend", { conclusion: "failure" })],
+      1012: [job("rust-macos-test", { conclusion: "failure" })],
+    },
+  });
+  assert.equal(cli.status, 1);
+  assert.match(cli.stderr, /^ {2}frontend: failure/mu);
+  assert.doesNotMatch(cli.stderr, /macOS/u);
+  assert.match(cli.stdout, /^Not blocking: macOS\/rust-macos-test: failure/mu);
+});
+
+test("macOS: an unfinished run keeps the older result, and a job without any is named", () => {
+  const { runner } = cannedRunner({
+    runs: [run(1021, recent)],
+    macosRuns: [
+      run(1023, recent, { status: "in_progress", conclusion: "" }),
+      run(1022, older, { conclusion: "failure" }),
+    ],
+    jobsByRun: {
+      1021: [job("frontend")],
+      1022: [job("rust-macos-test", { conclusion: "failure" })],
+      1023: [
+        job("rust-macos-test", { status: "in_progress", conclusion: "" }),
+        job("rust-platform (macos)", { status: "queued", conclusion: "" }),
+      ],
+    },
+  });
+  const result = checkRemoteCi({ runner });
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(
+    result.redMacosJobs.map(({ name, runId }) => [name, runId]),
+    [["rust-macos-test", 1022]],
+  );
+  assert.equal(result.macosMessage, "no result in the newest 10 runs for rust-platform (macos)");
+});
+
+test("macOS: a run cancelled before any job started leaves the older red visible", () => {
+  const { runner } = cannedRunner({
+    runs: [run(1041, recent)],
+    macosRuns: [
+      run(1043, recent, { conclusion: "cancelled" }),
+      run(1042, older, { conclusion: "failure" }),
+    ],
+    jobsByRun: {
+      1041: [job("frontend")],
+      1042: [job("rust-macos-test", { conclusion: "failure" })],
+      1043: [],
+    },
+  });
+  const result = checkRemoteCi({ runner });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.macosMessage, null);
+  assert.deepEqual(
+    result.redMacosJobs.map(({ name, runId }) => [name, runId]),
+    [["rust-macos-test", 1042]],
+  );
+});
+
+test("macOS: a failed query is one line at the margin and never refuses the push", () => {
+  const cli = runRemoteCiCli({
+    runs: [run(1031, recent)],
+    macosError: "HTTP 502: Bad Gateway\n  upstream reset\n",
+    jobsByRun: { 1031: [job("frontend")] },
+  });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(
+    cli.stdout,
+    /^Not blocking: macOS: not checked: .*HTTP 502: Bad Gateway upstream reset$/mu,
+  );
+  assert.doesNotMatch(cli.stdout, /^ {2}/mu);
+  assert.equal(cli.stderr, "");
 });

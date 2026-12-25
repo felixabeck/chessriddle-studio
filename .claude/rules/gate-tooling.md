@@ -33,7 +33,8 @@ Contract and bundle run concurrently with rust-lint in the light stage. Every se
 must terminate green before `related-tests` starts (when `--rust`, `--frontend`, or `--bindings` is
 selected), preserving fail-fast ordering and exclusive Rust admission. Full Rust tests, both
 coverage ratchets, and e2e run in CI (`.github/workflows/test.yml`); frontend mutation runs daily
-in `.github/workflows/mutation.yml`.
+in `.github/workflows/mutation.yml`, and the macOS targets and tests in
+`.github/workflows/macos.yml`.
 
 In both push and pre-review mode, the first failed step or lane blocks every further step, lane
 and lane command. Advisory warnings do not latch. Every selected gate that never started is

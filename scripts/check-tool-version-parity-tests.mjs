@@ -23,6 +23,7 @@ const rustContractPaths = [
   "scripts/setup-rust.sh",
   "scripts/toolchain-versions.mjs",
   ".github/workflows/test.yml",
+  ".github/workflows/macos.yml",
   ".github/workflows/mutation.yml",
   ".github/workflows/release.yml",
   ".claude/skills/push/SKILL.md",
@@ -49,10 +50,6 @@ async function fixture() {
       fail-fast: false
       matrix:
         include:
-          - os: macos-26-intel
-            target: aarch64-apple-darwin
-          - os: macos-26-intel
-            target: x86_64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     env:
@@ -63,14 +60,6 @@ async function fixture() {
         run: bash scripts/setup-rust.sh
       - name: Clippy all Rust targets
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
-  rust-macos-test:
-    runs-on: macos-26-intel
-    steps:
-      - name: Install Rust toolchain
-        shell: bash
-        run: bash scripts/setup-rust.sh
-      - name: Run Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
   rust-windows-test:
     runs-on: windows-latest
     timeout-minutes: 92
@@ -111,6 +100,37 @@ async function fixture() {
       - name: Check and lint all Rust targets
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+`,
+  );
+  await put(
+    root,
+    ".github/workflows/macos.yml",
+    `jobs:
+  rust-platform:
+    runs-on: \${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: macos-26-intel
+            target: aarch64-apple-darwin
+          - os: macos-26-intel
+            target: x86_64-apple-darwin
+    env:
+      CARGO_BUILD_TARGET: \${{ matrix.target }}
+    steps:
+      - name: Install Rust toolchain
+        shell: bash
+        run: bash scripts/setup-rust.sh
+      - name: Clippy all Rust targets
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+  rust-macos-test:
+    runs-on: macos-26-intel
+    steps:
+      - name: Install Rust toolchain
+        shell: bash
+        run: bash scripts/setup-rust.sh
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 `,
   );
   await put(
@@ -545,20 +565,24 @@ test("reports each release matrix target-coverage clause through the CLI", async
 });
 
 test("reports each rust-platform contract clause through the CLI", async (t) => {
-  for (const target of ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"]) {
+  for (const [workflow, target] of [
+    [".github/workflows/macos.yml", "aarch64-apple-darwin"],
+    [".github/workflows/macos.yml", "x86_64-apple-darwin"],
+    [".github/workflows/test.yml", "x86_64-pc-windows-msvc"],
+  ]) {
     await t.test(`(2) missing ${target}`, (subtest) =>
       mutateCheckedInFileAndRunCli(
         subtest,
-        ".github/workflows/test.yml",
+        workflow,
         (text) => removeRustPlatformEntry(text, target),
-        `(2) rust-platform matrix is missing target ${target}`,
+        `${workflow}: (2) rust-platform matrix is missing target ${target}`,
       ),
     );
     if (target.endsWith("-apple-darwin")) {
       await t.test(`(2) rejects macos-latest for ${target}`, (subtest) =>
         mutateCheckedInFileAndRunCli(
           subtest,
-          ".github/workflows/test.yml",
+          workflow,
           (text) =>
             text.replace(
               `          - os: macos-26-intel\n            target: ${target}`,
@@ -572,7 +596,7 @@ test("reports each rust-platform contract clause through the CLI", async (t) => 
   await t.test("(2) wrong target OS family", (subtest) =>
     mutateCheckedInFileAndRunCli(
       subtest,
-      ".github/workflows/test.yml",
+      ".github/workflows/macos.yml",
       (text) =>
         text.replace(
           "          - os: macos-26-intel\n            target: aarch64-apple-darwin",
@@ -581,23 +605,51 @@ test("reports each rust-platform contract clause through the CLI", async (t) => 
       "(2) rust-platform target aarch64-apple-darwin must use os macos-26-intel",
     ),
   );
-  await t.test("(3) wrong runs-on", (subtest) =>
-    mutateCheckedInFileAndRunCli(
-      subtest,
-      ".github/workflows/test.yml",
-      (text) => text.replace("runs-on: ${{ matrix.os }}", "runs-on: macos-latest"),
-      "(3) rust-platform must use runs-on: ${{ matrix.os }}",
-    ),
-  );
-  await t.test("(4) wrong target environment", (subtest) =>
-    mutateCheckedInFileAndRunCli(
-      subtest,
-      ".github/workflows/test.yml",
-      (text) =>
-        text.replace("CARGO_BUILD_TARGET: ${{ matrix.target }}", "CARGO_BUILD_TARGET: stable"),
-      "(4) rust-platform must set CARGO_BUILD_TARGET: ${{ matrix.target }}",
-    ),
-  );
+  for (const workflow of [".github/workflows/test.yml", ".github/workflows/macos.yml"]) {
+    await t.test(`(3) wrong runs-on in ${workflow}`, (subtest) =>
+      mutateCheckedInFileAndRunCli(
+        subtest,
+        workflow,
+        (text) => text.replace("runs-on: ${{ matrix.os }}", "runs-on: macos-latest"),
+        `${workflow}: (3) rust-platform must use runs-on: \${{ matrix.os }}`,
+      ),
+    );
+    await t.test(`(4) wrong target environment in ${workflow}`, (subtest) =>
+      mutateCheckedInFileAndRunCli(
+        subtest,
+        workflow,
+        (text) =>
+          text.replace("CARGO_BUILD_TARGET: ${{ matrix.target }}", "CARGO_BUILD_TARGET: stable"),
+        `${workflow}: (4) rust-platform must set CARGO_BUILD_TARGET: \${{ matrix.target }}`,
+      ),
+    );
+    await t.test(
+      `(5a) rejects cargo check restored as a rust-platform step in ${workflow}`,
+      (subtest) =>
+        mutateCheckedInFileAndRunCli(
+          subtest,
+          workflow,
+          (text) =>
+            text.replace(
+              "      - name: Clippy all Rust targets",
+              "      - name: Check all Rust targets\n        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked\n      - name: Clippy all Rust targets",
+            ),
+          `${workflow}: (5a) rust-platform must not contain a cargo check step`,
+        ),
+    );
+    await t.test(`(5b) missing cargo clippy in ${workflow}`, (subtest) =>
+      mutateCheckedInFileAndRunCli(
+        subtest,
+        workflow,
+        (text) =>
+          text.replace(
+            "run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
+            "run: :",
+          ),
+        `${workflow}: (5b) rust-platform is missing the exact cargo clippy step`,
+      ),
+    );
+  }
   await t.test("(5a) cargo check is absent while exact clippy remains", async (subtest) => {
     const root = await checkedInRustFixture(subtest);
     assertCliSuccess(root);
@@ -614,18 +666,6 @@ test("reports each rust-platform contract clause through the CLI", async (t) => 
     await put(root, path, changed);
     assertCliSuccess(root);
   });
-  await t.test("(5a) rejects cargo check restored as a rust-platform step", (subtest) =>
-    mutateCheckedInFileAndRunCli(
-      subtest,
-      ".github/workflows/test.yml",
-      (text) =>
-        text.replace(
-          "      - name: Clippy all Rust targets",
-          "      - name: Check all Rust targets\n        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked\n      - name: Clippy all Rust targets",
-        ),
-      "(5a) rust-platform must not contain a cargo check step",
-    ),
-  );
   await t.test("(5a) rejects cargo check restored inside the Linux lint step", (subtest) =>
     mutateCheckedInFileAndRunCli(
       subtest,
@@ -686,22 +726,11 @@ test("reports each rust-platform contract clause through the CLI", async (t) => 
       "(5a) rust-platform must not contain a cargo check step",
     ),
   );
-  await t.test("(5b) missing cargo clippy", (subtest) =>
-    mutateCheckedInFileAndRunCli(
-      subtest,
-      ".github/workflows/test.yml",
-      (text) =>
-        text.replace(
-          "run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
-          "run: :",
-        ),
-      "(5b) rust-platform is missing the exact cargo clippy step",
-    ),
-  );
 });
 
 const rustTestJobContracts = [
   {
+    workflow: ".github/workflows/macos.yml",
     job: "rust-macos-test",
     runner: "macos-26-intel",
     runnerClause: "6a",
@@ -711,6 +740,7 @@ const rustTestJobContracts = [
     replacement: ":",
   },
   {
+    workflow: ".github/workflows/test.yml",
     job: "rust-windows-test",
     runner: "windows-latest",
     runnerClause: "7a",
@@ -726,6 +756,7 @@ const rustTestJobContracts = [
 
 test("reports each Rust test-job contract clause through the CLI", async (t) => {
   for (const {
+    workflow,
     job,
     runner,
     runnerClause,
@@ -737,27 +768,27 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
     await t.test(`(${runnerClause}) wrong runner`, (subtest) =>
       mutateCheckedInFileAndRunCli(
         subtest,
-        ".github/workflows/test.yml",
+        workflow,
         (text) => replaceNamedJobText(text, job, `runs-on: ${runner}`, "runs-on: ubuntu-latest"),
-        `.github/workflows/test.yml: (${runnerClause}) ${job} must use runs-on: ${runner}`,
+        `${workflow}: (${runnerClause}) ${job} must use runs-on: ${runner}`,
       ),
     );
     if (job === "rust-macos-test") {
       await t.test(`(${runnerClause}) rejects macos-latest`, (subtest) =>
         mutateCheckedInFileAndRunCli(
           subtest,
-          ".github/workflows/test.yml",
+          workflow,
           (text) => replaceNamedJobText(text, job, `runs-on: ${runner}`, "runs-on: macos-latest"),
-          `.github/workflows/test.yml: (${runnerClause}) ${job} must use runs-on: ${runner}`,
+          `${workflow}: (${runnerClause}) ${job} must use runs-on: ${runner}`,
         ),
       );
     }
     await t.test(`(${commandClause}) ${commandLabel}`, (subtest) =>
       mutateCheckedInFileAndRunCli(
         subtest,
-        ".github/workflows/test.yml",
+        workflow,
         (text) => replaceNamedJobText(text, job, `run: ${command}\n`, `run: ${replacement}\n`),
-        `.github/workflows/test.yml: (${commandClause}) ${job} is missing the receipt command: ${command}`,
+        `${workflow}: (${commandClause}) ${job} is missing the receipt command: ${command}`,
       ),
     );
   }
@@ -1073,19 +1104,20 @@ test("requires the cargo-nextest workflow authority through the CLI", async (t) 
 });
 
 test("registers each new Rust job's setup step in the CLI contract", async (t) => {
-  for (const jobName of [
-    "frontend",
-    "rust",
-    "rust-platform",
-    "rust-macos-test",
-    "rust-windows-test",
+  for (const [workflow, jobName] of [
+    [".github/workflows/test.yml", "frontend"],
+    [".github/workflows/test.yml", "rust"],
+    [".github/workflows/test.yml", "rust-platform"],
+    [".github/workflows/test.yml", "rust-windows-test"],
+    [".github/workflows/macos.yml", "rust-platform"],
+    [".github/workflows/macos.yml", "rust-macos-test"],
   ]) {
-    await t.test(jobName, (subtest) =>
+    await t.test(`${jobName} in ${workflow}`, (subtest) =>
       mutateCheckedInFileAndRunCli(
         subtest,
-        ".github/workflows/test.yml",
+        workflow,
         (text) => replaceNamedJobSetup(text, jobName, ""),
-        `.github/workflows/test.yml: job ${jobName} must contain exactly one unconditional, failure-propagating bash scripts/setup-rust.sh step with shell bash`,
+        `${workflow}: job ${jobName} must contain exactly one unconditional, failure-propagating bash scripts/setup-rust.sh step with shell bash`,
       ),
     );
   }
@@ -1098,13 +1130,19 @@ test("reports all pre-Phase-3 checker finding paths through CLI fixtures", async
     assertCliFailure(root, "rust-toolchain.toml: required Rust toolchain contract file is missing");
   });
 
-  for (const jobName of ["frontend", "rust", "rust-windows-test"]) {
+  for (const [workflow, jobName] of [
+    [".github/workflows/test.yml", "frontend"],
+    [".github/workflows/test.yml", "rust"],
+    [".github/workflows/test.yml", "rust-windows-test"],
+    [".github/workflows/macos.yml", "rust-platform"],
+    [".github/workflows/macos.yml", "rust-macos-test"],
+  ]) {
     await t.test(`missing registered workflow job ${jobName}`, (subtest) =>
       mutateCheckedInFileAndRunCli(
         subtest,
-        ".github/workflows/test.yml",
+        workflow,
         (text) => text.replace(`\n  ${jobName}:\n`, `\n  ${jobName}-missing:\n`),
-        `.github/workflows/test.yml: required Rust job ${jobName} is missing`,
+        `${workflow}: required Rust job ${jobName} is missing`,
       ),
     );
   }

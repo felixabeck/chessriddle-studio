@@ -19,10 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26-intel
-            target: aarch64-apple-darwin
-          - os: macos-26-intel
-            target: x86_64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
     env:
@@ -51,37 +47,6 @@ jobs:
 
       - name: Clippy all Rust targets
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
-
-  rust-macos-test:
-    runs-on: macos-26-intel
-    # Compile plus tests on the Intel runner take up to about 65 minutes (35-minute compile on
-    # 2026-12-02); a 60-minute bound cut two progressing suites (f-20261128-19).
-    timeout-minutes: 90
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      # macOS temp dirs live under the /var symlink, and the path authority deliberately refuses
-      # symlinked ancestors, so the tests need a canonical temp root.
-      - name: Use a canonical temporary directory
-        shell: bash
-        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-
-      - name: Install Rust toolchain
-        shell: bash
-        run: bash scripts/setup-rust.sh
-
-      - name: Prepare frontend distribution directory
-        shell: bash
-        run: mkdir -p dist
-
-      - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-
-      - name: Run Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 
   rust-windows-test:
     runs-on: windows-latest

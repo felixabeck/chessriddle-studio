@@ -77,7 +77,8 @@ run on every invocation; the runner also runs the fenced commands below as their
 P2 first runs the light stage: contract, bundle and rust-lint concurrently. Every selected light
 lane must terminate green before `related-tests` starts (when `--rust`, `--frontend`, or
 `--bindings` is selected). Full Rust tests, both coverage ratchets, and e2e run in CI
-(`.github/workflows/test.yml`); frontend mutation runs daily in `.github/workflows/mutation.yml`.
+(`.github/workflows/test.yml`); frontend mutation runs daily in `.github/workflows/mutation.yml`,
+and the macOS targets and tests in `.github/workflows/macos.yml`.
 In both push and pre-review mode, the first failed step or lane blocks every further step, lane
 and lane command. Advisory warnings do not block starts. Selected gates that never started are
 reported as skipped with a reason naming the first red gate. Running commands finish under their
@@ -144,8 +145,9 @@ owns Rust admission and allocation policy, implemented by `rustBuildEnvironment`
 `scripts/gate-parallelism.mjs`.
 
 `pnpm rust:windows:check` covers GNU-target type-checking and linting only. Full Rust tests, the
-backend coverage ratchet, the MSVC target (`rust-platform`), and all Windows/macOS tests remain
-CI-only in `.github/workflows/test.yml`. If the gate is red because a toolchain prerequisite is
+backend coverage ratchet, the MSVC target (`rust-platform`), and all Windows tests remain CI-only in
+`.github/workflows/test.yml`; the macOS targets and tests run daily in
+`.github/workflows/macos.yml` (d-20261225-11). If the gate is red because a toolchain prerequisite is
 missing, run the setup commands it prints and rerun the gate.
 
 `spawn cargo ENOENT` from any of these means `~/.cargo/bin` is missing from that shell's `PATH`, not that the checkout is broken — prefix the call with `PATH="$HOME/.cargo/bin:$PATH"`.
@@ -388,13 +390,21 @@ pnpm ci:remote:check
   cause. Only `success` passes for `Test`: `skipped`, `neutral` and every other non-success
   conclusion are red because no `Test` workflow job is skipped by design. Policy §8 is the source
   of this refusal rule. The §2 gate locally type-checks and lints the `x86_64-pc-windows-gnu` target;
-  `rust-windows-test`, `rust-macos-test` and `rust-platform` remain CI-only alongside the Linux
+  `rust-windows-test` and `rust-platform` remain CI-only alongside the Linux
   heavy suites (`frontend`, `e2e`, `rust`; `e2e` runs as five shard jobs `e2e (1/5)` to
   `e2e (5/5)`, d-20261225-09). The agent-kit drain supervisor runs this check directly
   as `node scripts/check-remote-ci.mjs` (agent-kit `kit.toml` `remote-ci.chessfable.push-check`,
   agent-kit decision `d-20261128-03`) and relies on its exit codes 0 = no remote red, 1 = remote red,
   2 = refused; renaming or moving the script, or changing those codes, needs the matching
   agent-kit `kit.toml` change in the same rollout.
+- **Daily macOS run** (d-20261225-11, an exception to policy §8): the check also prints
+  `Not blocking: macOS…` for each `macOS` job whose newest result in 10 runs is not green, for a job
+  without any result, and when the query fails. It never refuses a push, and no push waits for
+  that workflow. The session that reads a red job there files it through `./scripts/findings.py file`
+  with its `**CI run:** <id>`, unless a finding already covers that job's failure, and goes on with
+  its push. A job annotated "The hosted runner lost communication with the server" or "The job has
+  exceeded the maximum execution time" is a lost runner: file it only when the daily run before it
+  ended the same way, because then the suite may hang.
 - Record `<old>` (`git rev-parse @{u}`) before pushing so post-push CI attribution can check
   `<old>..<new>`. In an opted-in linked worktree, recheck that `worktreeBuilds.target` is `master`
   and the branch still tracks `origin/master`, then push its rebased commits with exactly
@@ -420,15 +430,15 @@ pnpm ci:remote:check
   do not wait for `Test`, do not run the installer, end `push` with `install deferred to the drain`,
   and report the pushed SHA. This holds for every range, also in a repair of a red `Test` run. Without
   the variable, continue below.
-  A session that **repairs a red `Test` run** checks the two rerun exceptions below first. When the
-  cited run meets one, rerun it as described and wait for that run with
+  A session that **repairs a red `Test` run** checks the rerun exception below first. When the
+  cited run meets it, rerun it as described and wait for that run with
   `timeout 7500 gh run watch <run-id> --exit-status --interval 60`, because `HEAD` may be a later
   commit. Close the finding without a code change once every job it names is green. A job it names
   that another finding repairs does not hold it open.
 - Wait on **every `Test` job** of the pushed HEAD (`<new>`, which is the records SHA
   when the build-ledger row was pushed; its `Test` run tests the code commit too) and gate on each
-  job's `conclusion`, never on the run having started (the `rust-macos-test` job takes up to about
-  65 minutes, and the Linux jobs run in parallel across `frontend`, the five `e2e (n/5)` shard
+  job's `conclusion`, never on the run having started (the `rust-windows-test` job takes up to about
+  50 minutes, and the Linux jobs run in parallel across `frontend`, the five `e2e (n/5)` shard
   jobs, and `rust`; a red shard is read like any red `e2e` job, and the first runs after the split
   attribute the new shard job names `undetermined` because older runs have no job of that name).
   Exception for runner infrastructure: when a red job's failing or timed-out step is a setup step
@@ -443,25 +453,12 @@ pnpm ci:remote:check
   the full 40-character SHA). Exit 3 = no run appeared, check the push; any other non-zero = read
   the jobs: `timeout 7500 bash -c 'S=$(git rev-parse HEAD); for i in $(seq 40); do R=$(gh run list --commit "$S" --workflow Test --json databaseId --jq ".[0].databaseId"); [ -n "$R" ] && exec gh run watch "$R" --exit-status --interval 60; sleep 15; done; exit 3'`
   (run in the background from the pushed checkout, then `gh run view <run-id> --json jobs`).
-  Second exception: a lost macOS runner (`d-20261217-04`, widening `d-20261207-08`: the hosted Intel
-  runners are lost in every step, also before any test and in jobs that run no tests, so the failing
-  step does not matter). It takes precedence over the first exception for macOS jobs. Trigger,
-  judged for each job on its own (`d-20261224-30`): a red `rust-macos-test` or macOS `rust-platform`
-  entry is annotated "The hosted runner lost communication with the server" or "The job has exceeded
-  the maximum execution time". Rerun it (rerun rule below) and wait again, each job at most twice
-  per commit, and the second time only if its rerun meets the trigger again. The 120-minute bound
-  above counts from each rerun, because a lost attempt holds the run for up to 95 minutes. These
-  take the red-job path below, whose finding names f-20261217-01: a failing rerun command, a job
-  still red after its second rerun, a rerun red that misses the trigger, and the second time-limit
-  cut of `rust-macos-test` on the same commit (a hang in the suite looks like this; a lost attempt
-  followed by one time-limit cut still gets the second rerun). Anything else keeps the paths above
-  and below.
-  Rerun rule for both exceptions: wait until the whole run has completed. When every red job meets
-  an exception, run `gh run rerun <run-id> --failed`. When another job is red too, `--failed` would
+  Rerun rule: wait until the whole run has completed. When every red job meets the exception,
+  run `gh run rerun <run-id> --failed`. When another job is red too, `--failed` would
   rerun that one as well, so it takes the red-job path below at once, after an own push starting
   with the `--owner` check, which refuses while a rerun is in progress. Take only that job's
   own/inherited tag from the output, not the exit code, because the exit code also counts the jobs
-  you rerun. Then run `gh run rerun --job <job-id>` for each job that meets an exception, the next
+  you rerun. Then run `gh run rerun --job <job-id>` for each job that meets the exception, the next
   one only after the run has completed again. While a rerun is in progress, `ci:remote:check` judges
   the job by an older run, which does not prove the job green.
 - If **green** (every `Test` job of `<new>` concludes `success`) and the push went to `master`, run the installer only from a

@@ -60,6 +60,13 @@ export const REQUIRED_NON_LINUX_TARGETS = [
   "x86_64-apple-darwin",
   "x86_64-pc-windows-msvc",
 ];
+const TEST_WORKFLOW = ".github/workflows/test.yml";
+const MACOS_WORKFLOW = ".github/workflows/macos.yml";
+// Windows targets are checked on every push, macOS targets once a day (d-20261225-11).
+const RUST_PLATFORM_JOBS = [
+  { family: "macos", workflow: MACOS_WORKFLOW, os: "macos-26-intel" },
+  { family: "windows", workflow: TEST_WORKFLOW, os: "windows-latest" },
+];
 const RUST_PLATFORM_CLIPPY =
   "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings";
 const MACOS_RUST_TEST_COMMAND = "cargo test --manifest-path src-tauri/Cargo.toml --all-targets";
@@ -81,12 +88,14 @@ const SCCACHE_INSTALL_COMMAND_PATTERN =
   /cargo\s+install\s+sccache\s+--version\s+(\d+\.\d+\.\d+)\b/gu;
 const RUST_TEST_JOBS = [
   {
+    workflow: MACOS_WORKFLOW,
     job: "rust-macos-test",
     runner: "macos-26-intel",
     command: MACOS_RUST_TEST_COMMAND,
     clauses: ["6a", "6b"],
   },
   {
+    workflow: TEST_WORKFLOW,
     job: "rust-windows-test",
     runner: "windows-latest",
     command: WINDOWS_RUST_TEST_COMMAND,
@@ -94,10 +103,10 @@ const RUST_TEST_JOBS = [
   },
 ];
 const RUST_WORKFLOW_JOBS = [
-  [".github/workflows/test.yml", "frontend"],
-  [".github/workflows/test.yml", "rust"],
-  [".github/workflows/test.yml", "rust-platform"],
-  ...RUST_TEST_JOBS.map(({ job }) => [".github/workflows/test.yml", job]),
+  [TEST_WORKFLOW, "frontend"],
+  [TEST_WORKFLOW, "rust"],
+  ...RUST_PLATFORM_JOBS.map(({ workflow }) => [workflow, "rust-platform"]),
+  ...RUST_TEST_JOBS.map(({ workflow, job }) => [workflow, job]),
   [".github/workflows/mutation.yml", "backend"],
   [".github/workflows/release.yml", "release"],
 ];
@@ -412,49 +421,40 @@ function checkTargetCoverage(workflows, findings) {
     }
   }
 
-  const platformJob = workflows
-    .get(".github/workflows/test.yml")
-    ?.jobs.find((job) => job.name === "rust-platform");
-  if (platformJob === undefined) return;
-  const platformEntries = matrixIncludeEntries(platformJob.body) ?? [];
-  for (const targetEntry of derived.filter((entry) => targetFamily(entry.target) !== undefined)) {
-    const family = targetFamily(targetEntry.target);
-    const expectedOs = family === "macos" ? "macos-26-intel" : `${family}-latest`;
-    const matching = platformEntries.find(
-      (entry) => entry.target?.isString && entry.target.value === targetEntry.target,
-    );
-    if (matching === undefined) {
-      findings.push(
-        `.github/workflows/test.yml: (2) rust-platform matrix is missing target ${targetEntry.target}`,
+  for (const { family, workflow, os } of RUST_PLATFORM_JOBS) {
+    const platformJob = workflows.get(workflow)?.jobs.find((job) => job.name === "rust-platform");
+    if (platformJob === undefined) continue;
+    const platformEntries = matrixIncludeEntries(platformJob.body) ?? [];
+    for (const { target } of derived.filter((entry) => targetFamily(entry.target) === family)) {
+      const matching = platformEntries.find(
+        (entry) => entry.target?.isString && entry.target.value === target,
       );
-    } else if (matching.os?.value !== expectedOs) {
+      if (matching === undefined) {
+        findings.push(`${workflow}: (2) rust-platform matrix is missing target ${target}`);
+      } else if (matching.os?.value !== os) {
+        findings.push(`${workflow}: (2) rust-platform target ${target} must use os ${os}`);
+      }
+    }
+    if (topLevelJobValue(platformJob.body, "runs-on") !== "${{ matrix.os }}") {
+      findings.push(`${workflow}: (3) rust-platform must use runs-on: \${{ matrix.os }}`);
+    }
+    const buildTarget = nestedJobValue(platformJob.body, "env", "CARGO_BUILD_TARGET");
+    if (buildTarget !== "${{ matrix.target }}") {
       findings.push(
-        `.github/workflows/test.yml: (2) rust-platform target ${targetEntry.target} must use os ${expectedOs}`,
+        `${workflow}: (4) rust-platform must set CARGO_BUILD_TARGET: \${{ matrix.target }}`,
       );
     }
-  }
-  const runsOn = topLevelJobValue(platformJob.body, "runs-on");
-  if (runsOn !== "${{ matrix.os }}") {
-    findings.push(
-      ".github/workflows/test.yml: (3) rust-platform must use runs-on: ${{ matrix.os }}",
-    );
-  }
-  const buildTarget = nestedJobValue(platformJob.body, "env", "CARGO_BUILD_TARGET");
-  if (buildTarget !== "${{ matrix.target }}") {
-    findings.push(
-      ".github/workflows/test.yml: (4) rust-platform must set CARGO_BUILD_TARGET: ${{ matrix.target }}",
-    );
-  }
-  const platformSteps = workflowSteps(platformJob.body);
-  if (platformSteps.some((step) => hasCargoCheck(step.run))) {
-    findings.push(
-      ".github/workflows/test.yml: (5a) rust-platform must not contain a cargo check step; clippy covers every target",
-    );
-  }
-  if (!platformSteps.some((step) => step.run === RUST_PLATFORM_CLIPPY)) {
-    findings.push(
-      `.github/workflows/test.yml: (5b) rust-platform is missing the exact cargo clippy step: ${RUST_PLATFORM_CLIPPY}`,
-    );
+    const platformSteps = workflowSteps(platformJob.body);
+    if (platformSteps.some((step) => hasCargoCheck(step.run))) {
+      findings.push(
+        `${workflow}: (5a) rust-platform must not contain a cargo check step; clippy covers every target`,
+      );
+    }
+    if (!platformSteps.some((step) => step.run === RUST_PLATFORM_CLIPPY)) {
+      findings.push(
+        `${workflow}: (5b) rust-platform is missing the exact cargo clippy step: ${RUST_PLATFORM_CLIPPY}`,
+      );
+    }
   }
 
   const linuxJob =
@@ -555,20 +555,17 @@ function isExactPositiveInteger(value, expected) {
 // release.yml and rust-platform problems, and those early returns would silently skip every
 // clause below, so a broken release matrix would disable the Windows job's enforcement.
 function checkRustTestJobs(workflows, findings) {
-  const testWorkflow = workflows.get(".github/workflows/test.yml");
-  for (const { job: jobName, runner, command, clauses } of RUST_TEST_JOBS) {
-    const rustTestJob = testWorkflow?.jobs.find((job) => job.name === jobName);
+  for (const { workflow, job: jobName, runner, command, clauses } of RUST_TEST_JOBS) {
+    const rustTestJob = workflows.get(workflow)?.jobs.find((job) => job.name === jobName);
     if (rustTestJob === undefined) continue;
     if (topLevelJobValue(rustTestJob.body, "runs-on") !== runner) {
-      findings.push(
-        `.github/workflows/test.yml: (${clauses[0]}) ${jobName} must use runs-on: ${runner}`,
-      );
+      findings.push(`${workflow}: (${clauses[0]}) ${jobName} must use runs-on: ${runner}`);
     }
     const jobSteps = workflowSteps(rustTestJob.body);
     const receiptSteps = jobSteps.filter((step) => step.run === command);
     if (receiptSteps.length === 0) {
       findings.push(
-        `.github/workflows/test.yml: (${clauses[1]}) ${jobName} is missing the receipt command: ${command}`,
+        `${workflow}: (${clauses[1]}) ${jobName} is missing the receipt command: ${command}`,
       );
     }
     if (

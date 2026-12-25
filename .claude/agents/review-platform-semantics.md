@@ -59,9 +59,9 @@ These are traced ChessRiddle Studio incidents, not hypothetical portability risk
 
 The six earlier ChessRiddle Studio-specific lenses owned chess-tree semantics, engine protocol, IPC,
 persisted state, PGN indexing and Tauri security; none owned OS semantics. CI's
-`rust-windows-test`, `rust-macos-test` and `rust-platform` matrix are the only runtime proof for
-Windows and macOS behavior. `pnpm rust:windows:check` is the only local Windows compile check; it
-does not run Windows tests.
+`rust-windows-test` and `rust-platform` in `test.yml` (every push) and `rust-macos-test` and
+`rust-platform` in `macos.yml` (daily) are the only runtime proof for Windows and macOS behavior.
+`pnpm rust:windows:check` is the only local Windows compile check; it does not run Windows tests.
 
 ## What to hunt
 
