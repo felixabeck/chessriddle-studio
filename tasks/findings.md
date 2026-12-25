@@ -40672,7 +40672,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 ## 2026-12-25 — filed through the inbox spool
 
 ### Renaming or moving a file while the Files list refreshes can fail with "workspace entry disappeared"
-* **ID:** f-20261224-101 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-101 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** a5c4f15b-eff0-4dcd-8774-ccd6efcf3cb6
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, drain session a5c4f15b. Observed once in the real application: `pnpm verify:app` at a5e4ad736 under a load average near 28 ended in `rename_workspace_file` with `Conflict: workspace entry disappeared`; the same binary passed the whole run a few minutes later. The order of events below is read from source, not reproduced with a test.
@@ -40681,6 +40681,13 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** the Files list refreshes (window focus, a changed file) at the moment the player renames or moves a file. The rename is refused with an error and taken back on disk; a second try works. The window is short, longer on a slow disk or a busy computer.
 * **Fix direction:** decide it at the shared place, not with a retry: the listing's commit must not drop an entry that a running mutation owns (for example the mutation marks its entries, or the listing takes the mutation lock for the short check and commit and looks again at what it is about to drop). Holding the lock over the whole walk would make every rename wait for a large Library.
 * **Proof:** with the existing listing hook, a rename between the walk and the commit succeeds and the handle names the new path (red today). Control: a file removed outside Studio still loses its entry.
+* **Closed:** 2026-12-25 (drain e449eb89), commit `f40a5ad6b`, decision d-20261225-19. Every listing of a workspace holds the workspace mutation lock for its whole walk, and `collect_tree_entries` takes the held guard, so a caller without the lock does not compile.
+* **Correction to the entry:** the Files list on Linux and macOS already held the lock (`CollectionService::discover`). In the observed run `verify:app` renamed the source of a linked collection: the check of that collection finds its source gone in the middle of a rename and lists the folder without the lock (`current_record`). Reselecting a source, the migration and the Files list on Windows had the same gap.
+* **Also fixed:** `current_record` had its own copy of the rebinding. It could bind a collection to a new file at the old name of a renamed or trashed source, or to the source of another collection. The copy is gone; it runs the reconcile every listing runs, and so follows a file renamed outside Studio too. The review found it.
+* **Proof:** `a_rename_or_move_keeps_its_entry_when_the_folder_is_listed_in_the_middle` (rename, file move, folder move, and a file removed outside Studio still loses its entry) and `a_rename_keeps_its_entry_when_the_collection_is_checked_in_the_middle`, both red before with `Conflict: workspace entry disappeared`. `a_collection_checked_while_its_source_moves_does_not_take_a_new_file_at_the_old_place` and `a_collection_checked_while_another_source_takes_its_place_leaves_that_one_alone` cover the rebinding.
+* **Not covered:** `pnpm verify:app` was not run again.
+* **Filed from here:** a linked file renamed to the name of one deleted outside Studio makes the collection registry unreadable at the next start.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"87e8c5d734d7728c4ab5e3590d8a5dcfcd7fdfc8587ef6237a449565db16480e","header_sha256":"beee2f473b098016041b06de8d8d5a01a7c91df49abcebe03da38d4c0d5b5015","header_status":"handled","input_sha256":"a059864e0234d0c18338ce081309c26f5ad41fef3c2bcacaff34371eaf8959f6","kind":"mutation-receipt","operation":"84c834b6b7b188b56a30e3c1a180fae12b2d04865f0e13aada969929d4440917","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-101"],"target":"f-20261224-101","v":1} -->
 
 ### The Coach's opponent preparation and practice results list at most twelve entries without saying that more exist
 
