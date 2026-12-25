@@ -40144,7 +40144,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Train from here" can answer "Nothing due" on a line full of moves when an earlier chapter reaches the same positions
 
-* **ID:** f-20261225-05 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-05 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/components/panels/practice/trainingScope.ts:78-103`; `src/utils/treeReducer.ts:627-647`; `src/components/panels/practice/useOpeningsRun.ts:100`; the groups' rule `src/utils/repertoireFolders.ts:149`; `src/components/assistant/topics/repertoires.md:22`, `:68-69`
@@ -40153,6 +40153,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** collect the positions at and below the clicked move that lie in practice scope (walk `repertoireNodes`, which leaves out own mistakes) and keep the cards of `firstPracticeCards` with such a position. They are still asked where they come first; leave "Train this part" and the counts per part alone. Add to the Guide sentence that a shared position is asked where it comes first.
 * **Proof:** `src/components/panels/practice/trainingScope.test.ts` with the two chapters, the merged tree and the path of 3...Nf6: Nf3, Bg5, e3 (red: none). Controls: the same call in the first branch; `src/components/panels/practice/useTrainFromHere.test.tsx`.
 * **Prior art:** d-20261201-15 decides where such a position is asked and stays. d-20261224-26 (this feature) says "the cards at and below the move" and names no exclusion. f-20261212-06 gave the groups the wanted rule.
+* **Handled:** 2026-12-25 in 5c7deaf2d. `partCards` collects the positions at and below the move in practice scope and keeps the cards of `firstPracticeCards` with such a position, so a shared position is trained and still asked where it comes first (d-20261201-15). "Train this part" and the counts per part are unchanged. The Guide sentence is in all languages.
+* **Proof:** `trainingScope.test.ts` with the two move orders (red without the fix), with a Start in the first branch, and below an own mistake.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"968bc4b640d377683ea7dd2eef1176af850e6de34f33368d86e82b8b5da6df24","header_sha256":"13ce2400f0657009471e89cc2e538d07ae3f672a87490c63cd6017f2b84022bd","header_status":"handled","input_sha256":"08c2cc2dab5613f440bd57717a9394ae775eaf25d0a42a8edd1ee334350d8643","kind":"mutation-receipt","operation":"f66ea99117df821e57426cc06157a576df5af05bb867be50379bdae44906e356","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-05"],"target":"f-20261225-05","v":1} -->
 
 ### After the computer has slept, Practice, New Tab and Library go on saying that nothing is due
 
