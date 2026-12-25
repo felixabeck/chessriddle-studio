@@ -40283,6 +40283,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** `PracticePanel.gameplay.test.tsx`: three cards, the first rated Again, comes back once at the end; rated Again a second time the session ends; Hard, Good and Easy end the card. Red without the flag.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ada5e8ca7268590cb4f252caf0fc100055f6cf65db5b9f833a1a94fe6b6422b5","header_sha256":"8dea95a8f194e979ec7741ea543b78b071d9e5cb35df96973acb9c3d53b5d5f9","header_status":"handled","input_sha256":"e0e78257aaf4c35d8c3fd9834a75178e65f0cb23d699c84b7798279b5d345c9f","kind":"mutation-receipt","operation":"774b74faf1f8257bb9c3dcd1d80f1f2f059da6fd7657597afab7a028dd4a4972","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-11"],"target":"f-20261225-11","v":1} -->
 
+* **Commit:** after the rebase the change is 115fe9904, "fix(practice): count a run that is left, restore the view and ask Again cards once more" (083bc6913 before it).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b5634c5f208be360828700609874fdc5c30bf61ece57ce47a5346c0aa383ec91","input_sha256":"c3f8b0bc2fa851a858e8bf676e9f319030aaecc6fdc726246f156813f54391ff","kind":"mutation-receipt","operation":"e44405bc9204b3b398fe3365afcdbe126ece739720330d16e0e97b0adb70f19f","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-11"],"target":"f-20261225-11","v":1} -->
+
 ### The "Chance" in an opponent preparation adds up the player's own alternatives, so a position can show double its real chance and is trained too early
 
 * **ID:** f-20261225-12 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
