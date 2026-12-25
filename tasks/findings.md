@@ -39398,7 +39398,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Stop has no effect while the Coach waits for a sign-in token
 
-* **ID:** f-20261224-58 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-58 · **Status:** handled · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/responses.rs` (`send`, both token calls outside any `select!`); `src-tauri/src/coach/accounts.rs` (`request`, the worker loop); `src-tauri/src/coach/http.rs` (`REQUEST_TIMEOUT`); `src-tauri/src/infra/operations.rs:1454`
@@ -39407,6 +39407,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `select!` with `biased` around both token calls. This is safe: the worker finishes every accepted request when its caller is gone, so a rotated token is still stored.
 * **Proof:** a token source that never answers, with a cancelled token: the round ends as cancelled at once, for both calls (hangs today). Control: a refresh whose caller was dropped is still stored.
 * **Prior art:** it breaks the cancellation rule in `.claude/rules/async-resource-invariants.md`.
+* **Closed 2026-12-25** (Claude Code, Opus 5.6, drain, with f-20261224-54): both token waits in `Responses::send` end at once when the turn is stopped (`unless_cancelled` in `responses.rs`). The account worker still finishes a request whose caller is gone, so a rotated token is stored; `a_refresh_whose_caller_is_gone_is_still_stored` in `accounts.rs` holds that. Not changed: the model list in `mod.rs` waits for a token too, but has no Stop control. Commit eb2e7e511.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b32154a36d57a4b4ed005ff1920aba68be4cd31345b427f928cd9988a7071ca4","header_sha256":"5024ae919ce72a7cba7fa27ba927a698486f038ddf732ea1783215edb2733eb3","header_status":"handled","input_sha256":"b296174744c9b3485f13ab009485266b7cfeec7956456a8d5cadb3bf3561c1a6","kind":"mutation-receipt","operation":"bf83ef32694ca851316d649301d4643e91bbaf14108f93484ce5e69ed2ca8e6f","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-58"],"target":"f-20261224-58","v":1} -->
 
 ### Moving a database into a new subfolder outside Studio deletes the scoresheet photos of its games at the next start
 
