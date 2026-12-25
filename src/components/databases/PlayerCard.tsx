@@ -41,7 +41,7 @@ function DatabasePlayerCard({
   online: OnlineStatistics | undefined;
   writableTitle: string | undefined;
 }) {
-  const accounts = useOpponentAccounts(player.name!);
+  const accounts = useOpponentAccounts(player.name!, file);
   return (
     <PersonalPlayerCard
       name={player.name!}

@@ -4,7 +4,10 @@ import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup"
 import { tauri } from "@/platform/tauri";
 import {
     accountsOfDownload,
+    findLinkOfFile,
+    findLinkOfPlayer,
     findOpponentLink,
+    normalizeOpponentName,
     type OpponentLink,
     opponentLinkIdOfFile,
 } from "@/state/opponentLinks";
@@ -49,17 +52,21 @@ export async function linkedOnlineSource({
     allowed?: (database: ManagedDatabaseInfo) => boolean;
 }): Promise<{ source: PreparationRunSource | null; failed: boolean }> {
     const none = { source: null, failed: false };
-    const link = findOpponentLink(links, playerName);
-    if (!link?.database) return none;
+    // A link found only through the file asked for has its games in that file, so without one of
+    // this name there is no second source, and nothing needs to be listed.
+    if (!findOpponentLink(links, playerName)?.database) return none;
     try {
         const { databases, unread } = await listing();
+        const askedKey = databaseHandleKey(database);
+        const asked = databases.find((entry) => databaseHandleKey(entry.file) === askedKey);
+        const link = findLinkOfPlayer(links, playerName, asked?.filename);
+        if (!link?.database) return none;
+        if (asked && opponentLinkIdOfFile(asked.filename) === link.id) return none;
         const lookup = lookupDatabaseByFilename(databases, unread, link.database);
         if (lookup.kind === "absent") return none;
         if (lookup.kind === "unavailable") return { source: null, failed: true };
         const online = lookup.database;
-        if (databaseHandleKey(online.file) === databaseHandleKey(database) || !allowed(online)) {
-            return none;
-        }
+        if (!allowed(online)) return none;
         if (online.type !== "success") return { source: null, failed: true };
         const [player] = await opponentPlayers(online.file, accountsOfDownload(link));
         signal.throwIfAborted();
@@ -88,9 +95,24 @@ export type ResolvedOpponent =
 
 /** The file that holds these games now: an update of an opponent's online games replaces theirs. */
 function currentDatabaseFile(databaseFile: string, links: readonly OpponentLink[]): string {
-    const linkId = opponentLinkIdOfFile(databaseFile);
-    const link = linkId === null ? undefined : links.find((other) => other.id === linkId);
-    return link?.database ?? databaseFile;
+    return findLinkOfFile(links, databaseFile)?.database ?? databaseFile;
+}
+
+/**
+ * The opponent himself in a file of his downloaded online games, when the kept name is his link's:
+ * the account the link is named after may have been removed since, and with it that player name.
+ */
+async function opponentOfFile(
+    database: SuccessDatabaseInfo & ManagedDatabaseInfo,
+    playerName: string,
+    links: readonly OpponentLink[],
+): Promise<Player | null> {
+    const link = findLinkOfFile(links, database.filename);
+    if (!link || normalizeOpponentName(link.playerName) !== normalizeOpponentName(playerName)) {
+        return null;
+    }
+    const [player] = await opponentPlayers(database.file, accountsOfDownload(link));
+    return player ? await tauri.getPlayer(database.file, player.id) : null;
 }
 
 /**
@@ -119,7 +141,9 @@ export async function resolveOpponent({
         if (lookup.kind === "unavailable") return { kind: "failed", error: lookup.error };
         const { database } = lookup;
         if (database.type !== "success") return { kind: "failed", error: undefined };
-        const player = await exactPlayer(database.file, playerName);
+        const player =
+            (await exactPlayer(database.file, playerName)) ??
+            (await opponentOfFile(database, playerName, links));
         signal.throwIfAborted();
         if (!player) return { kind: "player-missing" };
         const { source, failed } = await linkedOnlineSource({

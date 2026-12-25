@@ -1,6 +1,6 @@
 import { Button, Checkbox, Group, Paper, Select, Stack, Text, Tooltip } from "@mantine/core";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useAtom, useAtomValue, useStore } from "jotai";
+import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { Plus, Settings, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,15 +14,16 @@ import { useProgress } from "@/hooks/useProgress";
 import { failureUnlessCancelled } from "@/platform/errors";
 import { opponentImportsAtom, opponentLinksAtom } from "@/state/atoms";
 import {
+  findLinkOfPlayer,
   findLinkWithAccount,
-  findOpponentLink,
+  isOnlineOnlyLink,
   isOpponentPlayerName,
   MAX_OPPONENT_ACCOUNTS,
-  normalizeOpponentName,
   OPPONENT_PERIODS,
   OPPONENT_TIME_CONTROLS,
   opponentAccountsChanged,
   type OpponentLink,
+  withAccountOnLink,
   withOpponentAccount,
   withOpponentFilter,
   withOpponentLinkRenamed,
@@ -49,6 +50,7 @@ import {
   unlinkOpponent,
 } from "./opponentImport";
 import { reportOpponentImport, reportOpponentLeftover } from "./opponentImportNotice";
+import { useCardOpponentLink } from "./useCardOpponentLink";
 import { useOpponentPlayers } from "./useOpponentPlayers";
 import classes from "./OpponentAccounts.module.css";
 import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
@@ -90,33 +92,23 @@ export function ImportProgress({ ticket }: { ticket: string }) {
 }
 
 /**
- * Whether the link was made for an opponent known only online: the online-opponent entry names its
- * link exactly like the account. A database player whose name equals one of his usernames reads the
- * same; taking his link over only renames it, keeping accounts, filter and games.
- */
-function isOnlineOnlyLink(link: OpponentLink): boolean {
-  const name = normalizeOpponentName(link.playerName);
-  return link.accounts.some((account) => normalizeOpponentName(account.username) === name);
-}
-
-/**
  * The online-account state of one database player card, shared by the header button and the
  * strip under the name. The caller keys its component by player and database, so a switch to
  * another player starts closed with no dialog open.
  */
-export function useOpponentAccounts(playerName: string) {
-  const [links, setLinks] = useAtom(opponentLinksAtom);
+export function useOpponentAccounts(playerName: string, file: DatabaseHandle) {
+  const setLinks = useSetAtom(opponentLinksAtom);
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
-  const link = findOpponentLink(links, playerName);
+  const { link, databaseFile } = useCardOpponentLink(playerName, file);
 
   function linkAccount(account: OpponentAccount) {
     setLinks((current) => {
-      if (!findOpponentLink(current, playerName)) {
-        const existing = findLinkWithAccount(current, account);
-        if (existing && isOnlineOnlyLink(existing)) {
-          return withOpponentLinkRenamed(current, existing.id, playerName);
-        }
+      const own = findLinkOfPlayer(current, playerName, databaseFile);
+      if (own) return withAccountOnLink(current, own.id, account);
+      const existing = findLinkWithAccount(current, account);
+      if (existing && isOnlineOnlyLink(existing)) {
+        return withOpponentLinkRenamed(current, existing.id, playerName);
       }
       return withOpponentAccount(current, playerName, account, crypto.randomUUID());
     });
@@ -127,8 +119,9 @@ export function useOpponentAccounts(playerName: string) {
   return {
     link,
     setLinks,
-    // A name that cannot be stored cannot carry a link, so there is nothing to offer.
-    offered: link !== undefined || isOpponentPlayerName(playerName),
+    // A name that cannot be stored cannot carry a link, so there is nothing to offer; nor while
+    // the file is not known, because the player may be an opponent who has his accounts already.
+    offered: link !== undefined || (databaseFile !== undefined && isOpponentPlayerName(playerName)),
     expanded,
     setExpanded,
     adding,

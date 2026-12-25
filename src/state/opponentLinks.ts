@@ -20,6 +20,8 @@ export type OpponentFilter = { years: OpponentPeriod; timeControls: OpponentTime
  * names the file holding the downloaded online games and is checked against the database listing
  * wherever it is read. `downloadedAccounts` are the accounts those games were downloaded for; a link
  * stored without them has not changed its accounts since (read them with `accountsOfDownload()`).
+ * `onlineOnly` keeps that the link was made for an opponent known only online once the account it
+ * is named after is gone (read it with `isOnlineOnlyLink()`).
  */
 export type OpponentLink = {
     id: string;
@@ -28,6 +30,7 @@ export type OpponentLink = {
     filter: OpponentFilter;
     database?: string;
     downloadedAccounts?: OpponentAccount[];
+    onlineOnly?: true;
 };
 
 /** Links are bounded; the least recently changed one goes first. */
@@ -105,6 +108,7 @@ const linkSchema = z
         filter: filterSchema,
         database: z.string().regex(DATABASE_FILE).optional(),
         downloadedAccounts: z.array(accountSchema).min(1).optional(),
+        onlineOnly: z.literal(true).optional(),
     })
     .strict();
 
@@ -145,6 +149,27 @@ export function findOpponentLink(
     return findByPlayerName(links, playerName);
 }
 
+/**
+ * The link of a player in the database file `databaseFile`. In a file of downloaded online games
+ * the opponent is called like one of his accounts, whatever name his link carries, so there the
+ * link is taken from the file name; everyone else in that file is found by name, as in any other
+ * database. `databaseFile` is absent while the file is not known.
+ */
+export function findLinkOfPlayer(
+    links: readonly OpponentLink[],
+    playerName: string | null | undefined,
+    databaseFile: string | undefined,
+): OpponentLink | undefined {
+    const ofFile = databaseFile === undefined ? undefined : findLinkOfFile(links, databaseFile);
+    const name = playerName ? normalizeOpponentName(playerName) : "";
+    return ofFile &&
+        accountsOfDownload(ofFile).some(
+            (account) => normalizeOpponentName(account.username) === name,
+        )
+        ? ofFile
+        : findOpponentLink(links, playerName);
+}
+
 export function findLinkWithAccount(
     links: readonly OpponentLink[],
     account: OpponentAccount,
@@ -166,6 +191,19 @@ export function opponentAccountsChanged(link: OpponentLink): boolean {
     );
 }
 
+/**
+ * Whether the link was made for an opponent known only online: the online-opponent entry names its
+ * link exactly like the account. A database player whose name equals one of his usernames reads the
+ * same; taking his link over only renames it, keeping accounts, filter and games.
+ */
+export function isOnlineOnlyLink(link: OpponentLink): boolean {
+    const name = normalizeOpponentName(link.playerName);
+    return (
+        link.onlineOnly === true ||
+        link.accounts.some((account) => normalizeOpponentName(account.username) === name)
+    );
+}
+
 /** The link with other accounts; downloaded games keep the accounts they were downloaded for. */
 function withAccounts(link: OpponentLink, accounts: OpponentAccount[]): OpponentLink {
     return {
@@ -184,9 +222,28 @@ function withLink(links: readonly OpponentLink[], link: OpponentLink): OpponentL
 }
 
 /**
- * Adds an account to the player's link, creating the link under `newId` when the player has none.
- * An account the link already has, one beyond the bound, and a player name that cannot be stored
- * change nothing.
+ * Adds an account to the link with this id. An unknown id, an account the link already has and one
+ * beyond the bound change nothing.
+ */
+export function withAccountOnLink(
+    links: readonly OpponentLink[],
+    id: string,
+    account: OpponentAccount,
+): OpponentLink[] {
+    const link = links.find((other) => other.id === id);
+    if (
+        !link ||
+        link.accounts.some((other) => sameOpponentAccount(other, account)) ||
+        link.accounts.length >= MAX_OPPONENT_ACCOUNTS
+    ) {
+        return [...links];
+    }
+    return withLink(links, withAccounts(link, [...link.accounts, account]));
+}
+
+/**
+ * Adds an account to the link of this name, creating the link under `newId` when there is none. A
+ * player name that cannot be stored changes nothing, nor does what `withAccountOnLink` refuses.
  */
 export function withOpponentAccount(
     links: readonly OpponentLink[],
@@ -196,21 +253,13 @@ export function withOpponentAccount(
 ): OpponentLink[] {
     if (!isOpponentPlayerName(playerName)) return [...links];
     const existing = findOpponentLink(links, playerName);
-    if (!existing) {
-        return withLink(links, {
-            id: newId,
-            playerName: playerName.trim(),
-            accounts: [account],
-            filter: defaultOpponentFilter(),
-        });
-    }
-    if (
-        existing.accounts.some((other) => sameOpponentAccount(other, account)) ||
-        existing.accounts.length >= MAX_OPPONENT_ACCOUNTS
-    ) {
-        return [...links];
-    }
-    return withLink(links, withAccounts(existing, [...existing.accounts, account]));
+    if (existing) return withAccountOnLink(links, existing.id, account);
+    return withLink(links, {
+        id: newId,
+        playerName: playerName.trim(),
+        accounts: [account],
+        filter: defaultOpponentFilter(),
+    });
 }
 
 /** Removes one account. The last account stays: a link without accounts is removed by unlinking. */
@@ -223,7 +272,13 @@ export function withoutOpponentAccount(
     if (!link) return [...links];
     const accounts = link.accounts.filter((other) => !sameOpponentAccount(other, account));
     if (accounts.length === 0 || accounts.length === link.accounts.length) return [...links];
-    return withLink(links, withAccounts(link, accounts));
+    const changed = withAccounts(link, accounts);
+    return withLink(
+        links,
+        isOnlineOnlyLink(link) && !isOnlineOnlyLink(changed)
+            ? { ...changed, onlineOnly: true }
+            : changed,
+    );
 }
 
 /** Stores the filter; a selection without a time control changes nothing. */
@@ -260,8 +315,9 @@ export function withOpponentDatabase(
 }
 
 /**
- * Renames the link, keeping its id, accounts, filter and downloaded games. An unknown id, a name that
- * cannot be stored, or a name another link already carries changes nothing.
+ * Gives the link the name of a database player, keeping its id, accounts, filter and downloaded
+ * games. An unknown id, a name that cannot be stored, or a name another link already carries changes
+ * nothing.
  */
 export function withOpponentLinkRenamed(
     links: readonly OpponentLink[],
@@ -279,7 +335,8 @@ export function withOpponentLinkRenamed(
     ) {
         return [...links];
     }
-    return withLink(links, { ...link, playerName: playerName.trim() });
+    const { onlineOnly: _onlineOnly, ...rest } = link;
+    return withLink(links, { ...rest, playerName: playerName.trim() });
 }
 
 export function withoutOpponentLink(links: readonly OpponentLink[], id: string): OpponentLink[] {
@@ -294,6 +351,15 @@ export function isOpponentDatabaseFile(fileName: string): boolean {
 /** The link whose online games a workspace database file holds, or `null` for any other file. */
 export function opponentLinkIdOfFile(fileName: string): string | null {
     return DATABASE_FILE.exec(fileName)?.[1] ?? null;
+}
+
+/** The link whose online games a workspace database file holds. */
+export function findLinkOfFile(
+    links: readonly OpponentLink[],
+    fileName: string,
+): OpponentLink | undefined {
+    const id = opponentLinkIdOfFile(fileName);
+    return id === null ? undefined : links.find((link) => link.id === id);
 }
 
 /** Every database file of a link starts with this, whichever import wrote it. */

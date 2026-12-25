@@ -115,6 +115,8 @@ const NAME = "Carlsen, Magnus";
 const lichess = { provider: "lichess", username: "DrNykterstein" } as const;
 const chesscom = { provider: "chesscom", username: "MagnusCarlsen" } as const;
 const file: DatabaseHandle = { id: { id: "opponent-db" }, kind: "database" };
+/** The database a card is opened from unless a test says so. */
+const otbFile: DatabaseHandle = { id: { id: "otb-db" }, kind: "database" };
 
 function link(overrides: Partial<OpponentLink> = {}): OpponentLink {
   return {
@@ -132,15 +134,24 @@ function listed(type: "success" | "error", gameCount = 0) {
       type === "success"
         ? { type, file, filename: DATABASE, title: "online", game_count: gameCount }
         : { type, file, filename: DATABASE, error: "unreadable" },
+      otbRow,
     ],
     folders: [],
     unread: [],
   };
 }
 
+const otbRow = { type: "success", file: otbFile, filename: "otb.db3", title: "OTB", game_count: 3 };
+
 /** Both pieces as the player card places them: the header button and the strip under the name. */
-function PlayerAccounts({ playerName }: { playerName: string }) {
-  const accounts = useOpponentAccounts(playerName);
+function PlayerAccounts({
+  playerName,
+  cardFile,
+}: {
+  playerName: string;
+  cardFile: DatabaseHandle;
+}) {
+  const accounts = useOpponentAccounts(playerName, cardFile);
   return (
     <>
       <div data-test-name-line>
@@ -155,13 +166,13 @@ let root: Root;
 let container: HTMLDivElement;
 let store: ReturnType<typeof createStore>;
 
-async function render(playerName = NAME) {
+async function render(playerName = NAME, cardFile = otbFile) {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
         <Provider store={store}>
           <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-            <PlayerAccounts playerName={playerName} />
+            <PlayerAccounts playerName={playerName} cardFile={cardFile} />
           </SWRConfig>
         </Provider>
       </MantineProvider>,
@@ -225,7 +236,7 @@ async function settle(result: Ending) {
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  mocks.listing = { databases: [], folders: [], unread: [] };
+  mocks.listing = { databases: [otbRow], folders: [], unread: [] };
   mocks.listingError = undefined;
   progressMock.reset();
   mocks.pathname = "/databases/other-db";
@@ -959,6 +970,73 @@ describe("taking over an online-only opponent", () => {
   });
 });
 
+describe("a card in the file of an opponent's downloaded games", () => {
+  beforeEach(() => {
+    mocks.listing = listed("success", 10);
+    mocks.lookup.mockResolvedValue({ kind: "found", profile: { ...chesscom, closed: false } });
+  });
+
+  test("the opponent, called like his account there, has his accounts, and a further one joins them", async () => {
+    store.set(opponentLinksAtom, [link({ database: DATABASE })]);
+    await render("drnykterstein", file);
+
+    expect(document.body.querySelector("[data-test-name-line] button")).toBeNull();
+    expect(buttons("Update games")).toHaveLength(1);
+
+    await addAccountViaDialog("MagnusCarlsen");
+
+    expect(store.get(opponentLinksAtom)).toEqual([
+      link({ database: DATABASE, accounts: [lichess, chesscom], downloadedAccounts: [lichess] }),
+    ]);
+  });
+
+  test("the same name in another database and another player in the file show no accounts", async () => {
+    store.set(opponentLinksAtom, [link({ database: DATABASE })]);
+    for (const [name, cardFile] of [
+      ["DrNykterstein", otbFile],
+      ["Rival", file],
+    ] as const) {
+      await render(name, cardFile);
+      expect(document.body.querySelector("[data-opponent-accounts]")).toBeNull();
+      expect(buttons("Add online account")).toHaveLength(1);
+    }
+  });
+
+  test("while the file of the card is not known, no account is offered", async () => {
+    store.set(opponentLinksAtom, [link({ database: DATABASE })]);
+    mocks.listing = undefined;
+    mocks.listingError = new Error("disk");
+    await render("DrNykterstein", file);
+
+    expect(buttons("Add online account")).toHaveLength(0);
+    expect(document.body.querySelector("[data-opponent-accounts]")).toBeNull();
+  });
+
+  test("an account removed since is still the opponent's until the next download", async () => {
+    store.set(opponentLinksAtom, [
+      link({ database: DATABASE, accounts: [chesscom], downloadedAccounts: [lichess, chesscom] }),
+    ]);
+    await render("DrNykterstein", file);
+
+    expect(document.body.querySelectorAll("[data-opponent-chip]")).toHaveLength(1);
+  });
+
+  test("an online-only link whose naming account was removed can still be taken over", async () => {
+    store.set(opponentLinksAtom, [
+      link({ playerName: "DrNykterstein", accounts: [lichess, chesscom], database: DATABASE }),
+    ]);
+    await render("DrNykterstein", file);
+    await click("Manage online accounts");
+    await click("Remove DrNykterstein");
+    await render(NAME, otbFile);
+    await addAccountViaDialog("MagnusCarlsen");
+
+    expect(store.get(opponentLinksAtom)).toEqual([
+      link({ database: DATABASE, accounts: [chesscom], downloadedAccounts: [lichess, chesscom] }),
+    ]);
+  });
+});
+
 /** Shows `database` in a database tab, as the route the card was opened from. */
 const SHOWN_TAB = "8b0c8f0e-5f3a-4f0e-9d3e-222222222222";
 function showDatabaseTab(database: import("@/utils/db").SuccessDatabaseInfo) {
@@ -986,7 +1064,7 @@ describe("reopening after updating from the online-only card", () => {
   };
   const otherDatabase = {
     ...ownDatabase,
-    file: { id: { id: "otb-db" }, kind: "database" as const },
+    file: otbFile,
     filename: "otb.db3",
     title: "OTB Games",
   };

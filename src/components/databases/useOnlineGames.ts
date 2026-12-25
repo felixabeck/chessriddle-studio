@@ -1,11 +1,9 @@
-import { useAtomValue } from "jotai";
 import type { DatabaseHandle, OpponentAccount, Player } from "@/bindings";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { failureUnlessCancelled } from "@/platform/errors";
-import { opponentLinksAtom } from "@/state/atoms";
-import { accountsOfDownload, findOpponentLink } from "@/state/opponentLinks";
-import { databaseHandleKey } from "@/utils/db";
+import { accountsOfDownload } from "@/state/opponentLinks";
 import { opponentGames } from "./OpponentAccounts";
+import { useCardOpponentLink } from "./useCardOpponentLink";
 import { useOpponentPlayers } from "./useOpponentPlayers";
 
 /**
@@ -43,15 +41,10 @@ export function onlinePlayerLookup(
  * source of it.
  */
 export function useOnlineGames(player: Player, cardFile: DatabaseHandle): OnlineGames | undefined {
-    const link = findOpponentLink(useAtomValue(opponentLinksAtom), player.name);
+    const { link, inOwnGames } = useCardOpponentLink(player.name, cardFile);
     const { data: listing, error: listingError } = useDatabaseList();
     const games = opponentGames(link, listing, listingError);
-    const onlineFile =
-        link &&
-        games.kind === "games" &&
-        databaseHandleKey(games.file) !== databaseHandleKey(cardFile)
-            ? games.file
-            : null;
+    const onlineFile = link && games.kind === "games" && !inOwnGames ? games.file : null;
     const { data: players, error } = useOpponentPlayers(link, onlineFile);
     const lookup = onlinePlayerLookup(players, error);
     return link && onlineFile

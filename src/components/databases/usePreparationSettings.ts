@@ -1,7 +1,6 @@
 import { useAtom, useAtomValue, useStore } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import type { DatabaseHandle, Player } from "@/bindings";
-import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { opponentPreparationAtom, practiceTrainMinutesAtom } from "@/state/atoms";
 import { preparationDefencesAtom, savedPreparationsAtom } from "@/state/preparationPreferences";
 import {
@@ -14,12 +13,14 @@ import {
 } from "@/state/savedPreparations";
 import { databaseHandleKey } from "@/utils/db";
 import type { PreparationColor } from "@/utils/preparationNotation";
+import { useCardOpponentLink } from "./useCardOpponentLink";
 
 /**
  * The settings of the card's player in each colour: what was changed here, else what was saved with
  * his preparation, else the defaults. A change is saved too once his preparation was trained, and
  * never touches the other colour's. `owner` names the preparation; `null` while the database's
- * file is unknown.
+ * file is unknown. In a file of an opponent's online games it may be saved under his link's name:
+ * the account of that name may have been removed since, and his player is then called otherwise.
  */
 export function usePreparationSettings(
     player: Player,
@@ -32,16 +33,20 @@ export function usePreparationSettings(
 } {
     const store = useStore();
     const key = databaseHandleKey(file);
-    const { data: listing } = useDatabaseList();
-    const database = listing?.databases.find(
-        (item) => databaseHandleKey(item.file) === key,
-    )?.filename;
-    const owner = useMemo(
-        () =>
-            player.name && database ? { playerName: player.name, database, opponentColor } : null,
-        [player.name, database, opponentColor],
-    );
+    const { link, databaseFile: database, inOwnGames } = useCardOpponentLink(player.name, file);
     const [entries, setEntries] = useAtom(savedPreparationsAtom);
+    const savedAs = (playerName: string | null) =>
+        playerName !== null &&
+        database !== undefined &&
+        findSavedPreparation(entries, { playerName, database, opponentColor }) !== undefined;
+    const ownerName =
+        link && inOwnGames && !savedAs(player.name) && savedAs(link.playerName)
+            ? link.playerName
+            : player.name;
+    const owner = useMemo(
+        () => (ownerName && database ? { playerName: ownerName, database, opponentColor } : null),
+        [ownerName, database, opponentColor],
+    );
     const entry = owner ? findSavedPreparation(entries, owner) : undefined;
     const minutes = useAtomValue(practiceTrainMinutesAtom);
     const remembered = useAtomValue(preparationDefencesAtom);

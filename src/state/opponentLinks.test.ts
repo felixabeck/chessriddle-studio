@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
     accountsOfDownload,
+    isOnlineOnlyLink,
     defaultOpponentFilter,
     findLinkWithAccount,
     findOpponentLink,
@@ -293,6 +294,25 @@ describe("link changes", () => {
 
         expect(one[0].accounts).toEqual([{ provider: "chesscom", username: "MagnusCarlsen" }]);
         expect(withoutOpponentAccount(one, ID, one[0].accounts[0])).toEqual(one);
+    });
+
+    test("an online-only link stays one without the account it is named after, until it is renamed", () => {
+        const drNykterstein = { provider: "lichess", username: "DrNykterstein" } as const;
+        const magnus = { provider: "chesscom", username: "MagnusCarlsen" } as const;
+        const online = link({ playerName: "DrNykterstein", accounts: [drNykterstein, magnus] });
+        const player = link({ accounts: [drNykterstein, magnus] });
+
+        const [kept] = withoutOpponentAccount([online], ID, magnus);
+        const [orphaned] = withoutOpponentAccount([online], ID, drNykterstein);
+        const [ofPlayer] = withoutOpponentAccount([player], ID, drNykterstein);
+
+        expect(kept).not.toHaveProperty("onlineOnly");
+        expect(orphaned).toMatchObject({ accounts: [magnus], onlineOnly: true });
+        expect([kept, orphaned, ofPlayer].map(isOnlineOnlyLink)).toEqual([true, true, false]);
+        expect(opponentLinksSchema.parse([orphaned])).toEqual([orphaned]);
+        const [renamed] = withOpponentLinkRenamed([orphaned], ID, "Carlsen, Magnus");
+        expect(renamed).not.toHaveProperty("onlineOnly");
+        expect(isOnlineOnlyLink(renamed)).toBe(false);
     });
 
     test("the filter is stored in the offered order and never without a time control", () => {
