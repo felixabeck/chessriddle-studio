@@ -39456,7 +39456,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### After a large batch of notes or comments the Coach does not learn what happened to the last games
 
-* **ID:** f-20261224-64 · **Status:** open · **Area:** db-search · **Root:** coach-result-cut · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-64 · **Status:** handled · **Area:** db-search · **Root:** coach-result-cut · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; two agents found it independently, others tried to disprove it. Read from source; the sizes were computed in probes with the real format.
 * **Root evidence:** `bound_tool_result` (`src-tauri/src/coach/personal_tools.rs:1562-1578`) cuts a tool's text at its end at 24 KiB, whatever stands there, and adds one general line. Each tool with this root puts what matters most last or offers no way to the rest.
@@ -39466,6 +39466,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** first a compact list that always fits (game, outcome, reason, change id, link), then the read-back of whole items while there is room, then a line naming the items whose read-back was left out. One helper for the three tools. Do not switch `preserve_order` on for the whole app.
 * **Proof:** 20 notes of 500 characters with four takeaways of 200: 20 outcomes (red: 12). Five games with 15 comments of 300 letters, the fifth refused: its reason is there (red today; 12 comments still fit). Control: three notes with a complete read-back.
 * **Prior art:** d-20261209-23 fixes the batch of 20 and stays.
+* **Fixed 2026-12-25:** 886571ed3. `written_items_result` (`src-tauri/src/coach/personal_tools.rs`) answers a batch of writes with every outcome, reason, change id and link, keeps the stored text of an item whole while there is room, and otherwise says that it was left out. The result stays within the 20 KiB that the look-up record keeps, so the next question knows the outcomes too; `write_game_notes` left only 512 bytes there before and is now kept like the other batch writes. `write_calendar` and `write_puzzle_notes` had the same cut and use it as well, and `read_notebook` names the items that do not fit.
+* **Rejected:** `preserve_order` for the whole app, and a separate list before the texts: the result stays one JSON object with the items in their order.
+* **Proof:** 20 notes of 500 characters with four takeaways give 20 outcomes; the refused fifth game keeps its reason; three notes are read back whole. Red with the helper switched off.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"dc97185bbcfa09b11dc506cfb980c24a78bad1a4e9c34ff3de82222e2754d11a","header_sha256":"c096c79dc9cf48e783cb5036468dd1b157c2f2f224b0cddcb4e0bdfbcda68c79","header_status":"handled","input_sha256":"26d6720ea0a2addf529aaef76dbc9c9c44c686ae2fcae57d8abdde0be3ec9e8f","kind":"mutation-receipt","operation":"948b7cb4eb03f6c2d629901b275c7ed3cad13e544e7d6ecfd0ebe35dd28cfadf","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-64"],"target":"f-20261224-64","v":1} -->
 
 ### Asked about two or three months, the Coach's training log loses the tournaments first
 
