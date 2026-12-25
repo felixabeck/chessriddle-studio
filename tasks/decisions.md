@@ -23139,3 +23139,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The same move at the same card is accepted in the tree tab, and the player may not have chosen the tab (a run picks it). Reversal path: drop the `others` argument in `usePracticeSession.submitMove` and `otherGameSources`.
 * **Decided by:** Claude Code (Opus 5.6), drain next-finding f-20261225-02, 2026-12-25 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5158ae279387a957743426e3baac114b855075fdf06b16506f506ca735b76a39","input_sha256":"f00c0f99d7e4e3e39af0f70f6d20cbdd53a125504bb46d4008cdcf1c5234a8fa","kind":"mutation-receipt","operation":"f2e2a083d77edf63c322b98566c155860e8f7ba7a581ae221cc15a90de8ca615","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-14"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-15 — Which largest-lazy bundle ceiling holds the look-up of replies in the repertoire's other chapters?
+
+* **Question:** f-20261225-02 and f-20261225-05 pass the largest-lazy ceiling of d-20261225-12 by 234 B. The published base has 5 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and total 5,320,000 B; largest lazy becomes 830,000 B. Base `b984c7c75`, built in a detached worktree: 771,516 B Entry, 828,995 B largest lazy (`src/routes/index.lazy.tsx`), 5,318,143 B total; candidate on the same base, before its review: 771,505 B Entry, 829,234 B largest lazy (same route), 5,319,865 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: -11 B Entry, +239 B largest lazy, +1,722 B total. No library was added.
+* **Rejected:** Loading the look-up lazily: the board's practice session needs it in the instant a move is judged. Trimming unrelated code of the board route to stay 5 B under a ceiling: it saves nothing a user notices.
+* **Reason:** The growth is the look-up in the file's other games and the wider "Train from here" selection, both part of the board route, and two Guide sentences in 19 languages in the total. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-12.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"e0d7453d9a927a2b7325682162bd65ffd477c192b64f0fd0846af9c199338737","input_sha256":"e92f7efe9618269d2b9883298c6c2b65254af6404d6b606273974825cb125363","kind":"mutation-receipt","operation":"14ed478f3c38295468764df1398150ac11a24a8a3c68aaf293518c995a0208ce","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-15"],"target":"decisions-ledger","v":1} -->
