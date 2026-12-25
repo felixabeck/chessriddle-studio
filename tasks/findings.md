@@ -40677,7 +40677,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### At the daily limit the puzzle tab offers only "Upgrade", also after the upgrade or the next day, and an ended sign-in throws the entered solution away
 
-* **ID:** f-20261225-40 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-40 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/state/chessRiddleTraining.ts:431-439`, `:662-680`, `:727-754`, `:1041-1067`; `src/components/chessriddle/ChessRiddleTraining.tsx:130-131`, `:149-165`, `:213-218`, `:325`, `:427-431`; `src/components/chessriddle/TrainingActionDock.tsx:58`; `src/components/chessriddle/TrainingError.tsx:13`, `:25`, `:41-43`; `src-tauri/src/chessriddle.rs:767-783`, `:1535-1541`
@@ -40686,6 +40686,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) add both codes to `retryable`; that gives the button, loads again after a refused puzzle and sends the frozen request after a refused submission. Upgrade stays in the message. Leave `invalidRequest` and `updateRequired`. (2) Keep the account's handle with the frozen request, because the refusal resets the summary. One store action `resume(tabId)`: when the failed operation was a submission and the same account is back, send the frozen request, whose key makes that safe; otherwise, also when a handle is unknown, load the next puzzle. Never send it to another account.
 * **Proof:** `chessRiddleTraining.test.ts`: next refused with `dailyLimit`: `actions` is ["retry"] and it loads (red: none); a refused submission is sent again with the same key; both also with `storage`. Submission refused with `authentication`, same handle, `resume`: the identical request again (red: a new puzzle). Controls: another handle loads a puzzle; `updateRequired` offers nothing; the two pinned `invalidRequest` results. The daily-limit image in `e2e/chessriddle-training.spec.ts` gains a button.
 * **Prior art:** d-20261109-39 (message and upgrade button at the limit) stays valid.
+* **Done (2026-12-25, 95d90bc45):** `dailyLimit` and `storage` are retryable. `resume` sends a refused submission again under its own key once the same account is back, and loads the next puzzle for another or unknown account. Retry does not send it for a known other account either.
+* **Proof:** store and component tests, red on the old code; controls for another and an unknown account and for `updateRequired`. Both daily-limit images gain the Retry button, and the training spec passes in the container (78 of 78).
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ec11fb81a5caddb8a883c728412a1c566641f954e27112cd8284ce89e7fd52bb","header_sha256":"ecb5126016afa148481a1ef3f9fb085f521e227030f78c0d81121f69ba80312b","header_status":"handled","input_sha256":"6fff6635b8b8586f4b9b32ced657801dad68ab7337cb7be9ed2e2ef20d2e4880","kind":"mutation-receipt","operation":"868ba116ccc5d0bf657d2fc941955d8125138d44b1012ee4ae590e7ddad7880d","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-40"],"target":"f-20261225-40","v":1} -->
 
 ### One unusable file in the puzzle folder makes every offline puzzle database unavailable
 
