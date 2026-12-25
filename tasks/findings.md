@@ -39715,7 +39715,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### One wrongly read board makes the Coach drop every other board of the same picture
 
-* **ID:** f-20261224-77 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-77 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source. No provider was asked, so how often a board is misread is not known.
 * **Where:** `src-tauri/src/coach/picture_position.rs:171-188`, `:256-325`; `src-tauri/src/coach/picture_lessons.rs:315`, `:984-996`, `:1092-1149`; `src-tauri/src/coach/prompt.rs:328-345`
@@ -39724,6 +39724,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** collect every board's result and name all refused boards in one request. Keep the best partial result and return it with the unreadable boards marked at their number; "unreadable" stays for a picture without any good board. Allow a picture-only lesson while a board is marked or has no lesson. Old stored readings must keep parsing, because one that does not parse is an error for the whole file; use a new form only for partial results.
 * **Proof:** three replies with two boards each, the second without kings: board 1 plus a marked board 2 (red today). Two illegal boards: the request names both. Controls: a correction that fixes the board gives both; a picture whose only board is illegal stays unreadable; `a_second_reading_opens_a_doubtful_picture_and_never_loses_boards`.
 * **Prior art:** d-20261216-14 is the design and does not weigh partial results; the product decision of 2026-12-16 ("saves clear positions, shows only the doubtful ones") supports the fix.
+* **Handled 2026-12-25 (drain, Claude Code, Opus 5.6; lenses on agy, three rounds, no blocker):** `parse_boards_reply` checks every listed board and names all refused ones in one request; when no reply is accepted, the one that read the most boards is stored as the new form `PictureReading::Partial`, with an unread board at its number. A picture without any read board stays `Unreadable`, and older stored readings keep their form. `PictureCoverage` decides both what is done and whether a lesson from the picture alone is still free: one for each board that is unread or has no lesson.
+* **Also fixed, found in review:** a correction that leaves boards out was accepted as the whole picture; it is refused now and the left-out boards count as unread ("no board" stays a valid correction while no board was read). A second reading that is discarded is said in the result. A stored reading that does not parse is dropped when the file is replaced.
+* **Unchanged on purpose:** a board that was read but is doubtful stays "Boards still without a lesson" after its lesson from the picture alone (d-20261216-14, control `a_second_reading_opens_a_doubtful_picture_and_never_loses_boards`); a second such lesson is refused.
+* **Proof:** `boards_that_were_read_survive_one_that_never_is`, `a_correction_that_leaves_out_boards_is_not_the_reading`, `a_partly_read_picture_gives_lessons_for_all_its_boards`, `a_doubtful_board_is_saved_beside_the_lessons_of_the_others` and `of_a_pictures_readings_the_one_with_the_most_boards_is_kept_and_a_broken_one_dropped`, each seen red without its fix. No provider was asked.
+* **Commit:** 00827b504 (before the rebase of this push).
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"0fe84bb995669079f5a9b2b3b50fe376f29beab8e5ae6972ed539a6edbc5912c","header_sha256":"7b3924278e7d8f59b2df52044ac8b5c238b146c1c580e7c21ea21002c938302d","header_status":"handled","input_sha256":"854aa42c4b45bf236eea15061b5ab552f5232c5697b780447091ef9bbef862bb","kind":"mutation-receipt","operation":"edbacdaf79248c6ce01c10ae8ca3eb32a14f812a9a82242c496dc5cf6b0308ab","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-77"],"target":"f-20261224-77","v":1} -->
 
 ### Replacing a Word file throws away the readings of pictures that did not change
 
