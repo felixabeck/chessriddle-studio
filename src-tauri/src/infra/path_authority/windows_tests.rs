@@ -1132,3 +1132,21 @@ fn app_owned_default_whose_leaf_exists_in_another_case_resolves_children() {
         .database_file_target(&child, PathOperation::DatabaseMutate)
         .unwrap();
 }
+
+/// Unix accepts a linked folder
+/// (`pgn_export_destination_through_symlinked_ancestor_is_stored_canonically`).
+#[test]
+fn pgn_export_refuses_a_junction_as_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    let link = dir.path().join("link");
+    fs::create_dir(&real).unwrap();
+    crate::infra::fs::windows_test_junction(&link, &real);
+    let mut authority = PathAuthority::open(dir.path().join("registry.json"), vec![]).unwrap();
+    assert!(matches!(
+        authority.create_pgn_export_destination(&link.join("new.pgn"), "new.pgn"),
+        Err(Error::InvalidInput(message)) if message == "reparse points cannot be authorized"
+    ));
+    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+    assert!(authority.persistent.is_empty());
+}

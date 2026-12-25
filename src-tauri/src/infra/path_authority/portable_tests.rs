@@ -4024,6 +4024,11 @@ fn pgn_export_destination_is_persistent_writable_and_rejects_non_pgn_targets() {
         authority.create_pgn_export_destination(&dir.path().join("export.txt"), "export.txt"),
         Err(Error::InvalidInput(_))
     ));
+    assert!(matches!(
+        authority.create_pgn_export_destination(&path.join("inside.pgn"), "inside.pgn"),
+        Err(Error::InvalidInput(message))
+            if message == "PGN export destination parent must be a directory"
+    ));
 }
 
 #[cfg(unix)]

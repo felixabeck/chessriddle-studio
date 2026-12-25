@@ -1,12 +1,40 @@
 use super::*;
 
+/// The identity of the folder a PGN export goes into, as the user named it. Unix accepts a linked
+/// folder, Windows refuses a junction or symbolic link.
+#[cfg(unix)]
+fn export_parent_identity(parent: &Path) -> Result<(u64, u64), Error> {
+    let metadata = fs::metadata(parent)?;
+    require_export_folder(&metadata)?;
+    Ok(crate::infra::fs::metadata_identity(&metadata))
+}
+
+#[cfg(windows)]
+fn export_parent_identity(parent: &Path) -> Result<(u64, u64), Error> {
+    let opened = open_windows_nofollow(parent, false)?;
+    require_export_folder(&opened.metadata()?)?;
+    opened_file_identity(&opened)
+}
+
+fn require_export_folder(metadata: &fs::Metadata) -> Result<(), Error> {
+    if !metadata.is_dir() {
+        return Err(Error::InvalidInput(
+            "PGN export destination parent must be a directory".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl PathAuthority {
-    /// Windows counterpart of the unix arm below, keeping its split exactly: an **existing**
-    /// regular file is identity-checked and its bytes are left untouched, and only a **missing**
-    /// one is created exclusively. It deliberately does not route through
-    /// `atomic_replace_at_identified` — the unix arm does not either, and replacing here would
-    /// destroy the very file the caller selected, before a single game had been written.
-    #[cfg(windows)]
+    /// Turns a native save-dialog choice into one persistent, exact PGN destination. The renderer
+    /// receives only the resulting workspace handle; the selected native path never leaves this
+    /// authority boundary. A new target is materialized before the dialog grant is promoted so
+    /// the persisted identity is the object the subsequent atomic PGN write must replace.
+    ///
+    /// An **existing** regular file is identity-checked and its bytes are left untouched, and only
+    /// a **missing** one is created exclusively. It deliberately does not route through
+    /// `atomic_replace_at_identified`: replacing here would destroy the very file the caller
+    /// selected, before a single game had been written.
     pub(crate) fn create_pgn_export_destination(
         &mut self,
         path: &Path,
@@ -29,14 +57,7 @@ impl PathAuthority {
         // The parent observed here is the one the identity check below pins the canonicalized
         // open against, so a swap between the two is a `Conflict` rather than a create in a
         // directory the caller never chose. Canonicalization on its own is not that pin.
-        let parent_probe = open_windows_nofollow(parent_of(path), false)?;
-        if !parent_probe.metadata()?.is_dir() {
-            return Err(Error::InvalidInput(
-                "PGN export destination parent must be a directory".into(),
-            ));
-        }
-        let parent_identity = opened_file_identity(&parent_probe)?;
-        drop(parent_probe);
+        let parent_identity = export_parent_identity(parent_of(path))?;
         #[cfg(test)]
         ACQUIRE_TARGET_BEFORE_PROOF_HOOK.with(|slot| {
             if let Some(hook) = slot.borrow_mut().take() {
@@ -44,7 +65,7 @@ impl PathAuthority {
             }
         });
         let canonical = canonical_binding(path)?;
-        // A0: the parent is opened writable, because the create below flushes it.
+        // The parent is opened writable, because the create below flushes it.
         let parent = crate::infra::fs::open_parent_no_follow(&canonical)?;
         if opened_file_identity(&parent)? != parent_identity {
             return Err(Error::Conflict(
@@ -89,141 +110,6 @@ impl PathAuthority {
                     ));
                 }
                 Err(error) => return Err(error),
-            };
-            let grant = self.grant_acquired(
-                AcquiredTarget {
-                    path: canonical.clone(),
-                    identity: Identity {
-                        a: identity.0,
-                        b: identity.1,
-                    },
-                    parent_identity: Some(Identity {
-                        a: parent_identity.0,
-                        b: parent_identity.1,
-                    }),
-                    target_is_dir: false,
-                    parent_and_leaf: None,
-                },
-                display_name.clone(),
-                PathClass::BoundedDialogGrant,
-                operations.clone(),
-                PGN_FILE_DIALOG_GRANT_TTL,
-                PGN_FILE_DIALOG_GRANT_USES,
-            )?;
-            let commit = self.promote_dialog(
-                &grant,
-                PathClass::PersistentFile,
-                display_name.clone(),
-                operations,
-            )?;
-            require_durable(commit.durability)?;
-            Ok(FileWorkspaceDescriptor {
-                handle: FileWorkspaceHandle::new(commit.id),
-                display_name,
-                availability: PathAvailability::Available,
-            })
-        })();
-
-        match result {
-            Err(primary) if !matches!(primary, Error::CommittedDurabilityUncertain(_)) => {
-                match created_identity {
-                    Some(identity) => Err(pgn_export_error_after_cleanup(
-                        primary,
-                        crate::infra::fs::remove_entry_at(&parent, &leaf, identity, false),
-                        &leaf,
-                    )),
-                    None => Err(primary),
-                }
-            }
-            other => other,
-        }
-    }
-
-    /// Turns a native save-dialog choice into one persistent, exact PGN destination. The renderer
-    /// receives only the resulting workspace handle; the selected native path never leaves this
-    /// authority boundary. A new target is materialized before the dialog grant is promoted so
-    /// the persisted identity is the object the subsequent atomic PGN write must replace.
-    #[cfg(unix)]
-    pub(crate) fn create_pgn_export_destination(
-        &mut self,
-        path: &Path,
-        display_name: impl Into<String>,
-    ) -> Result<FileWorkspaceDescriptor, Error> {
-        use rustix::fs::{self as rfs, AtFlags, FileType};
-        use std::os::unix::ffi::OsStrExt;
-
-        if path.as_os_str().as_bytes().last() == Some(&b'/') {
-            return Err(Error::InvalidInput(
-                "PGN export destination must have a .pgn filename".into(),
-            ));
-        }
-        if !is_pgn_path(path) || path.file_stem().is_none_or(|stem| stem.is_empty()) {
-            return Err(Error::InvalidInput(
-                "PGN export destination must have a .pgn filename".into(),
-            ));
-        }
-
-        let parent_path = parent_of(path);
-        let parent_metadata = fs::metadata(parent_path)?;
-        if !parent_metadata.is_dir() {
-            return Err(Error::InvalidInput(
-                "PGN export destination parent must be a directory".into(),
-            ));
-        }
-        let parent_identity = crate::infra::fs::metadata_identity(&parent_metadata);
-        #[cfg(test)]
-        ACQUIRE_TARGET_BEFORE_PROOF_HOOK.with(|slot| {
-            if let Some(hook) = slot.borrow_mut().take() {
-                hook();
-            }
-        });
-        let canonical = canonical_binding(path)?;
-        let parent = crate::infra::fs::open_parent_no_follow(&canonical)?;
-        if opened_file_identity(&parent)? != parent_identity {
-            return Err(Error::Conflict(
-                "PGN export destination changed before creation".into(),
-            ));
-        }
-        let canonical = pgn_export_equivalent_path(&parent, &canonical)?;
-        let leaf = canonical
-            .file_name()
-            .filter(|name| !name.is_empty())
-            .ok_or_else(|| {
-                Error::InvalidInput("PGN export destination must have a .pgn filename".into())
-            })?
-            .to_os_string();
-
-        let mut created_identity = None;
-        let display_name = display_name.into();
-        let operations = canonical_operations(EntryPurpose::PgnFile);
-        let result = (|| {
-            let identity = match rfs::statat(&parent, &leaf, AtFlags::SYMLINK_NOFOLLOW) {
-                Ok(stat) => {
-                    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-                        return Err(Error::InvalidInput(
-                            "PGN export destination must be a regular file".into(),
-                        ));
-                    }
-                    crate::infra::fs::raw_stat_identity(&stat)
-                }
-                Err(error) if error == rustix::io::Errno::NOENT => {
-                    let (file, identity) = crate::infra::fs::create_regular_at(
-                        &parent,
-                        &leaf,
-                        crate::infra::fs::NewEntryAccess::FolderDefault,
-                    )?;
-                    created_identity = Some(identity);
-                    file.sync_all()?;
-                    crate::infra::fs::sync_file(&parent)?;
-                    #[cfg(test)]
-                    PGN_EXPORT_POST_CREATE_HOOK.with(|slot| {
-                        if let Some(hook) = slot.borrow_mut().take() {
-                            hook();
-                        }
-                    });
-                    identity
-                }
-                Err(error) => return Err(Error::Io(Box::new(error.into()))),
             };
             let grant = self.grant_acquired(
                 AcquiredTarget {

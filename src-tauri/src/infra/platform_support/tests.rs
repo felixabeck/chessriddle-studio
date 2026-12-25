@@ -1253,19 +1253,16 @@ fn windows_mutation_directory_handles_are_acquired_writable() {
 
 /// Two review rounds rejected a draft that routed this through `atomic_replace_at_identified`.
 /// It must not: every PGN export test writes its fixture first, and replacing here would hand
-/// `scan_file` an empty file. Nothing executable on Linux can observe the Windows arm, so the
-/// split — adopt an existing regular file, exclusively create only a missing one — is pinned
-/// in source, together with the two flushes and the canonical-binding identity check that
-/// `std::fs::canonicalize` on its own does not provide.
+/// `scan_file` an empty file. The split — adopt an existing regular file, exclusively create only
+/// a missing one — is pinned in source, together with the two flushes and the canonical-binding
+/// identity check that `std::fs::canonicalize` on its own does not provide.
 #[test]
-fn windows_pgn_export_adopts_an_existing_file_and_creates_only_a_missing_one() {
+fn pgn_export_adopts_an_existing_file_and_creates_only_a_missing_one() {
     let source = crate::infra::path_authority::test_source_files::production_source();
     let signature = "pub(crate) fn create_pgn_export_destination(";
-    let start = function_starts(source, signature)
-        .into_iter()
-        .find(|start| direct_attribute(source, *start, "#[cfg(windows)]"))
-        .expect("a Windows create_pgn_export_destination arm");
-    let body = compact(&source[body_at(source, start)]);
+    let starts = function_starts(source, signature);
+    assert_eq!(starts.len(), 1, "one body for every platform");
+    let body = compact(&source[body_at(source, starts[0])]);
     for forbidden in ["atomic_replace", "replace_pgn_atomic", "fs::canonicalize"] {
         assert!(!body.contains(forbidden), "{forbidden}: {body}");
     }
@@ -1294,39 +1291,42 @@ fn windows_pgn_export_adopts_an_existing_file_and_creates_only_a_missing_one() {
         "{body}"
     );
     assert!(
-        body.contains("open_windows_nofollow(parent_of(path),false)?"),
+        body.contains("export_parent_identity(parent_of(path))?"),
         "{body}"
+    );
+    let windows_probe = function_starts(source, "fn export_parent_identity(")
+        .into_iter()
+        .find(|start| direct_attribute(source, *start, "#[cfg(windows)]"))
+        .expect("a Windows parent probe");
+    let windows_probe = compact(&source[body_at(source, windows_probe)]);
+    assert!(
+        windows_probe.contains("open_windows_nofollow(parent,false)?"),
+        "{windows_probe}"
     );
 }
 
 #[test]
-fn pgn_export_cleanup_is_classified_after_the_durability_guard_on_both_platforms() {
+fn pgn_export_cleanup_is_classified_after_the_durability_guard() {
     let source = crate::infra::path_authority::test_source_files::production_source();
-    let signature = "pub(crate) fn create_pgn_export_destination(";
-    for attribute in ["#[cfg(windows)]", "#[cfg(unix)]"] {
-        let start = function_starts(source, signature)
-            .into_iter()
-            .find(|start| direct_attribute(source, *start, attribute))
-            .expect("a platform create_pgn_export_destination arm");
-        let body = compact(&source[body_at(source, start)]);
-        let cleanup = body
-            .find("pgn_export_error_after_cleanup(")
-            .expect("the shared PGN export cleanup classifier");
-        assert!(
-            !body.contains("let_=crate::infra::fs::remove_entry_at"),
-            "{body}"
-        );
-        let guard = body
-            .find("!matches!(primary,Error::CommittedDurabilityUncertain(_))")
-            .expect("the primary durability guard");
-        assert!(guard < cleanup, "{attribute}: {body}");
-        assert!(
-            body.contains(
-                "pgn_export_error_after_cleanup(primary,crate::infra::fs::remove_entry_at(&parent,&leaf,identity,false),&leaf,)"
-            ),
-            "{attribute}: cleanup must pass the descriptor-relative removal result directly to the classifier: {body}"
-        );
-    }
+    let body =
+        compact(&source[braced_body(source, "pub(crate) fn create_pgn_export_destination(")]);
+    let cleanup = body
+        .find("pgn_export_error_after_cleanup(")
+        .expect("the shared PGN export cleanup classifier");
+    assert!(
+        !body.contains("let_=crate::infra::fs::remove_entry_at"),
+        "{body}"
+    );
+    let guard = body
+        .find("!matches!(primary,Error::CommittedDurabilityUncertain(_))")
+        .expect("the primary durability guard");
+    assert!(guard < cleanup, "{body}");
+    assert!(
+        body.contains(
+            "pgn_export_error_after_cleanup(primary,crate::infra::fs::remove_entry_at(&parent,&leaf,identity,false),&leaf,)"
+        ),
+        "cleanup must pass the descriptor-relative removal result directly to the classifier: {body}"
+    );
 }
 
 #[test]
