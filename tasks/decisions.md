@@ -23108,3 +23108,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261217-04, d-20261224-30.
 * **Decided by:** Felix, 2026-12-25, "Do everything as you recommend.", on the agent's recommendation of a daily run that does not block pushes; mechanism by Claude Code (Opus 5.6), interactive session · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":11,"effect_sha256":"68aa553bde19f756714fdc401d704a8f8a4e10e1ab00514f34c78d4a2c97b026","input_sha256":"974bf3efe2ab65d6b0aaa515ed78ba7d86c90e7dc98c267314e978738d93b926","kind":"mutation-receipt","operation":"7a947a5df62279e1b19a9853fdadfd3c9a579db498c17380d252440b4a2fde49","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-11"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-12 — Which total bundle ceiling holds the corrected Coach notice, its Guide list and the message for a request that is too long?
+
+* **Question:** f-20261224-90 and f-20261224-56 pass the total ceiling of d-20261225-10 by 2,957 B. The published base has 329 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 829,000 B; the total becomes 5,320,000 B. Base `cc7fd15ae`, built in a detached worktree: 771,336 B Entry, 828,891 B largest lazy (`src/routes/index.lazy.tsx`), 5,314,671 B total; candidate on the same base, before its review: 771,489 B Entry, 828,949 B largest lazy (same route), 5,317,957 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +153 B Entry, +58 B largest lazy, +3,286 B total. No library was added.
+* **Rejected:** Pointing from the Guide to the notice instead of listing its items: an accepted notice cannot be opened again, so the page is the only place to look them up. Leaving the hint on the context length out of the other languages: a language ships complete (`docs/localization.md`).
+* **Reason:** The growth is one new and six longer strings in each of the 20 catalogues and the Guide page in 19 languages, where the notice's own texts replace a copied list. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-10.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"0e9e5a61c4f549cb11506759af8732e418d9032fee0762727945c26ddc19cae5","input_sha256":"bfeb57430b6bcf0c1d004b81c14e3a90af9e329d8b4e1882a1b0c74a656198fd","kind":"mutation-receipt","operation":"2c6dc19b9f0202d9175ba561704cc4a6919f418ad7a1cb4cd447356b8ffa632e","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-12"],"target":"decisions-ledger","v":1} -->
