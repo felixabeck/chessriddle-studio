@@ -23276,3 +23276,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The player keeps climbing in the smallest possible step and learns when there is nothing harder. What a missed puzzle does to the level stays open in f-20261225-24. Reversal path: drop the parameter and ask `pooled` for both.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5a5070e30ceecdb750eccf455aafeecc76923d0325ef3699e9c74641d5fed8bd","input_sha256":"d12a55c45bf6eff924cab7d1b3ba3b4ba57626d5ef0037c65cdd4b9d309e415e","kind":"mutation-receipt","operation":"0d824ea6a83bcd76cc8da04315c26008c473c7e785d16899d55948829a44c0de","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-27"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-28 — Which total bundle ceiling holds the messages of the puzzle list and of Progressive?
+
+* **Question:** f-20261225-23 and f-20261225-41 pass the total ceiling of d-20261225-23 by 1,191 B. The base has 1,782 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 832,000 B; the total becomes 5,327,000 B. Base `bc1dce412`, built in a detached worktree: 771,516 B Entry, 830,654 B largest lazy (`src/routes/index.lazy.tsx`), 5,322,218 B total; candidate on the same base, before its review: 771,626 B Entry, 831,042 B largest lazy (same route), 5,325,191 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +110 B Entry, +388 B largest lazy, +2,973 B total. No library was added.
+* **Rejected:** One general text for every unusable file: the player could not tell a busy database, which works again later, from a file to remove. English backend text: it is not translated.
+* **Reason:** The growth is six new texts in 20 languages: four problems of a puzzle file and two answers when no puzzle is found. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-23.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"d11a27e574177eeea523a310027ad9cb7cc54d75639591184c05dcaf92fdc6ef","input_sha256":"44f6c7820b9ced1117d5e2d63daf247549a86bf883187727c0b534e83d8f9466","kind":"mutation-receipt","operation":"222fdea6a2662d3f7c3efa7917d37cf5e0b47190dc21292021f4a9950faaeb64","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-28"],"target":"decisions-ledger","v":1} -->
