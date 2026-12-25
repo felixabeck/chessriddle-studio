@@ -39089,7 +39089,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### After a game against an engine has ended, its Logs button shows an empty or outdated list
 
-* **ID:** f-20261224-40 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-40 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/boards/BoardGame.tsx:280-285`, `:411`, `:1137`, `:1335-1343`; `src-tauri/src/game.rs:1702-1740`, `:2319-2342`, `:3611-3631`
@@ -39098,6 +39098,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in the backend, take the logs of both engines before they are stopped, keep them with the completed snapshot, and let `get_engine_logs` answer for a completed session. One log is limited to 2,000 lines and 512 KiB, so keep them for a small fixed number of games. The renderer keeps game and session for this read; it cannot fetch the logs itself, that would race with the end of the session. If that is judged too much, hide the button once nothing can be read.
 * **Proof:** backend: after a finished game `get_engine_logs` returns the last lines. `src/components/boards/BoardGame.test.tsx`: finish a game, press Logs, the entries are there. Control: an interrupted game still shows its logs.
 * **Prior art:** d-20261012-04 rejected an archive of logs for failed engines; logs kept with one completed game are not that, but name the decision.
+* **Handled:** 2026-12-25, Claude Code (Opus 5.6), drain session dd28dc23, commit 83e1f8d29, together with f-20261224-37. `game_loop` reads both engines' logs before it stops them and keeps them with the completed snapshot, for the 8 newest finished engine games; `get_engine_logs` answers for a completed session. The renderer keeps game and session of the ended game per tab, and a log panel that is open when the game ends reads the last lines. Log lines belong to one game and side. An aborted game keeps no logs, so it shows no Logs button. This is not the archive for failed engines that d-20261012-04 rejected.
+* **Proof:** `game.rs` tests on the production loop (both sides, between engine stop and session end, an engine that no longer answers, an engine that withholds its log or needs as long as a stop may take, a read overtaken by the end, an aborted game, the bound of 8), `BoardGame.test.tsx` on opening, refreshing, tab switch, next game and abort.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"81ef2af9f998dc51c2a509b352b63efc95cc47a4f25d4d7a2917b73985b87178","header_sha256":"2008cf251cd04615bc5a5243f491251301ca0729e42056c4854f3223f7f1b08d","header_status":"handled","input_sha256":"581da4bbaa2847930f5bf172d4aee85635dbdb3e3190844de7d5170f6676f08f","kind":"mutation-receipt","operation":"76a17f41e06158c9ce8a011d19e8836b60d3e27a9694a0bbec65bccdaf54aef9","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-40"],"target":"f-20261224-40","v":1} -->
 
 ---
 
