@@ -23074,3 +23074,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** d-20261203-18 set 4 KiB for Latin text and did not consider other scripts; 600 characters in each of six fields stays its bound. Reversal path: put the budget back into `format_profile_part` and drop `mode` from the two operations' rows in `CALENDAR_OP_FIELDS`.
 * **Decided by:** the implementing drain session (Claude Code, Opus 5.6), 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c124b182bdfde70d9225e2aa250d01d467af8f3149c5cedb8847c189343fb818","input_sha256":"0d3755ab932789b4d8a0ca47c8d5a48d37f3930a7e470cef4866843570f289f4","kind":"mutation-receipt","operation":"62627fc3a1a8bd9f7b6f7acdf836f6298b62f891f3fcc630371053a2576bc129","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-08"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-09 — How many shards does the hosted e2e run need once the first of three reaches its time limit?
+
+* **Question:** `e2e (1/3)` of `Test` run 51750057518 passed all 457 tests in 29.0 minutes and was cancelled by `timeout-minutes: 30` during the upload. d-20261129-36 chose sharding over a longer limit, with three shards. Which count now?
+* **Governs:** .github/workflows/test.yml (job `e2e`), scripts/check-gate-routing-tests.mjs
+* **Chosen:** five shards `e2e (n/5)`; the 30-minute bound, `fail-fast: false` and one artifact per shard stay.
+* **Rejected:** four shards (the first would still take about 22.5 minutes of tests plus about 3 of setup and upload on that runner); six (the slowest shard gains two minutes for one more job); a longer limit (rejected in d-20261129-36, the margin erodes again); smaller artifacts (the upload took two minutes, the tests 29).
+* **Reason:** Playwright splits by test count and the slow specs come first. Projected from the test times of that run, a slow one: three shards 29.0, 12.6 and 13.3 minutes of tests, five shards 17.6, 14.7, 7.3, 9.0 and 6.3. Reversal path: change the count in the job's name, matrix and `E2E_SHARD` and in the routing test.
+* **Decided by:** Claude Code (Opus 5.6), drain session f9ff55cc, 2026-12-25; it changes only the count of d-20261129-36 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4130145d38158bc79066cfd9c1bb36aa1ea1156295edd39d79363209b141059d","input_sha256":"3e0201d80b95a44389dce3552d6b3d5fcb3bf4a86d63c77eaab5400db8f71a43","kind":"mutation-receipt","operation":"2d262853699ee9778887694beb1e141d2ee6f7c879fd645aaa0e78be4fbfdf92","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-09"],"target":"decisions-ledger","v":1} -->
