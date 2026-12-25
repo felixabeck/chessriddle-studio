@@ -39470,7 +39470,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A short correction silently cuts off the rest of a scoresheet that was already read
 
-* **ID:** f-20261224-62 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-62 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source; the replacement was replayed in a probe (80 half-moves became 24). No provider was asked.
 * **Where:** `src-tauri/src/coach/scoresheet.rs:403-419`, `:582-641`, `:703-727`, `:801-815`, `:884-923`; `src-tauri/src/coach/lines.rs:347-366`; `src/components/panels/scoresheet/ScoresheetPhotoPanel.tsx:456-461`, `:745`
@@ -39479,6 +39479,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) Keep the old cells after the last ROW of the reply, and ask for all rows to the end of the sheet. A returned row covers both its moves, so an empty cell in the last returned row still clears that move when no old row follows. (2) Treat a trailing cell that is a result (also with colon, ½ or a dash) as the end of the moves and use it for an empty result. Turn an over-long cell into "?" instead of refusing the whole reply. Do not drop other text at the end: a badly read last move must stay visible.
 * **Proof:** scripted backend: five rows with an illegal move 2, then a reply with row 2 only: ten half-moves (red: four). A last cell "1-0" gives a complete game after one round. Controls: a reply with rows 2 to 5 gives ten; "?" in the middle still stops with the later moves kept.
 * **Prior art:** the import plan (`tasks/plans/2026-11-24-scoresheet-photo-import.md`, O5) replaces "everything from that ply to the end" on the assumption that all later rows come back.
+* **Resolution (2026-12-25):** fixed in `f4c8ea7e6`. `SheetReading` in `src-tauri/src/coach/scoresheet.rs` replaces the "from here to the end" replacement: a correction is laid over the earlier cells, rows and cells it leaves out keep their reading, and only a reply whose last row reaches the last row read before decides where the game ends (before its result, or before the empty cells at the end of its last row). The correction prompt asks for every row to the end of the sheet. `result_marker` in `lines.rs` reads 1-0, 1:0, ½-½, ½ and dashed forms, is shared with `normalize_move_token` and the result header, and a trailing result ends the moves and fills an empty result. An over-long cell becomes `?`. Other text after the last move stays visible.
+* **Rejected:** letting a result in a correction cut later rows the reply does not reach (a silent cut again); taking the result of a correction that was not applied; reading "1" and "0" in the two columns as a result (ambiguous, it stays visible as unreadable).
+* **Proof:** the five first tests were red on the old source (27 passed, 5 failed) and are green now; the review added cases for sparse corrections, a result above empty rows and a discarded correction. No provider was asked.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"06561b844303dcb780ecc1e5a855917b6d187e96e19b307d182c28e608c99e19","header_sha256":"bb205d66e0776fda0c8e898a81034bbff312613136d68c3b7ffbc2aa3f2cf27e","header_status":"handled","input_sha256":"a7c8f151b39961e218a7ae6c67cbc5b3360efce03b3459d7174e045f67284a09","kind":"mutation-receipt","operation":"96785214270d5bb2cfb4480d51708967a7b1c31feb4162a06a6a4e69a2ced5ea","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-62"],"target":"f-20261224-62","v":1} -->
 
 ### Dropping a scan from a sleeping or missing network drive freezes the window
 
