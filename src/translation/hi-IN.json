@@ -434,6 +434,8 @@
     "Board.Opponent.AdvancedSettings": "उन्नत सेटिंग्स",
     "Board.Opponent.Clock": "घड़ी",
     "Board.Opponent.EnableOpeningBook": "ओपनिंग बुक का उपयोग करें",
+    "Board.Opponent.Ended.Resignation": "हार मानने से जीत।",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "समय समाप्त हो गया, लेकिन प्रतिद्वंद्वी शहमात नहीं दे सकता।",
     "Board.Opponent.EngineTaskFailed": "इंजन का कार्य विफल रहा",
     "Board.Opponent.Error.Abort": "बाजी रद्द नहीं की जा सकी।",
     "Board.Opponent.Error.EnginePosition": "यह स्थिति इंजन के विरुद्ध नहीं खेली जा सकती।",

@@ -434,6 +434,8 @@
     "Board.Opponent.AdvancedSettings": "Advanced settings",
     "Board.Opponent.Clock": "Clock",
     "Board.Opponent.EnableOpeningBook": "Enable opening book",
+    "Board.Opponent.Ended.Resignation": "Won by resignation.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Time ran out, but the opponent cannot checkmate.",
     "Board.Opponent.EngineTaskFailed": "Engine task failed",
     "Board.Opponent.Error.Abort": "Unable to abort the game.",
     "Board.Opponent.Error.EnginePosition": "This position cannot be played against an engine.",

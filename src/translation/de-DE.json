@@ -434,6 +434,8 @@
     "Board.Opponent.AdvancedSettings": "Erweiterte Einstellungen",
     "Board.Opponent.Clock": "Schachuhr",
     "Board.Opponent.EnableOpeningBook": "Eröffnungsbuch",
+    "Board.Opponent.Ended.Resignation": "Gewonnen durch Aufgabe.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Die Zeit ist abgelaufen, aber die Gegenseite kann nicht mattsetzen.",
     "Board.Opponent.EngineTaskFailed": "Engine-Aufgabe fehlgeschlagen",
     "Board.Opponent.Error.Abort": "Die Partie konnte nicht abgebrochen werden.",
     "Board.Opponent.Error.EnginePosition": "Diese Stellung kann nicht gegen eine Engine gespielt werden.",

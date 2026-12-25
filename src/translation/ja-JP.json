@@ -432,6 +432,8 @@
     "Board.Opponent.AdvancedSettings": "詳細設定",
     "Board.Opponent.Clock": "時計",
     "Board.Opponent.EnableOpeningBook": "定跡ブックを使う",
+    "Board.Opponent.Ended.Resignation": "投了による勝ち。",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "時間切れですが、相手はチェックメイトできません。",
     "Board.Opponent.EngineTaskFailed": "エンジンの処理に失敗しました",
     "Board.Opponent.Error.Abort": "対局を中止できませんでした。",
     "Board.Opponent.Error.EnginePosition": "この局面からエンジンと対局することはできません。",

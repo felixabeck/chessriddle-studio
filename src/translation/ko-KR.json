@@ -432,6 +432,8 @@
     "Board.Opponent.AdvancedSettings": "고급 설정",
     "Board.Opponent.Clock": "체스 시계",
     "Board.Opponent.EnableOpeningBook": "오프닝 북 사용",
+    "Board.Opponent.Ended.Resignation": "기권승.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "시간이 초과되었지만 상대는 체크메이트할 수 없습니다.",
     "Board.Opponent.EngineTaskFailed": "엔진 작업 실패",
     "Board.Opponent.Error.Abort": "게임을 중단할 수 없습니다.",
     "Board.Opponent.Error.EnginePosition": "이 포지션은 엔진을 상대로 플레이할 수 없습니다.",

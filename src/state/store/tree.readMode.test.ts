@@ -84,6 +84,7 @@ const EDIT_CALLS: Record<string, (state: TreeStoreState) => unknown> = {
     setTermination: (state) => state.setTermination("Time"),
     setHeaders: (state) => state.setHeaders({ ...state.headers, white: "Someone" }),
     setResult: (state) => state.setResult("1-0"),
+    finishGame: (state) => state.finishGame("1-0", "Normal"),
     setShapes: (state) => state.setShapes([{ orig: "d2", dest: "d4", brush: "red" }]),
     applyReport: (state) =>
         state.applyReport(refusedReport, {

@@ -111,6 +111,7 @@ const WITHOUT_EFFECT: Record<Exclude<Edit, "setFen" | "applyPgnEdit">, Call> = {
     setHeaders: (state) =>
         state.setHeaders({ ...state.headers, start: [0], fen: state.headers.fen }),
     setResult: (state) => state.setResult("*"),
+    finishGame: (state) => state.finishGame("*", "Normal"),
     setShapes: (state) => state.setShapes([{ orig: "e2", dest: "e4", brush: "green" }]),
     applyReport: (state) => state.applyReport({} as never, { operationId: "another" } as never),
     saveShownReview: (state) => state.saveShownReview(),
@@ -157,6 +158,7 @@ const WITH_EFFECT: Record<
     setTermination: (state) => state.setTermination("Time forfeit"),
     setHeaders: (state) => state.setHeaders({ ...state.headers, white: "Someone" }),
     setResult: (state) => state.setResult("1-0"),
+    finishGame: (state) => state.finishGame("1-0", "Time forfeit"),
     setShapes: (state) => state.setShapes([]),
     clearShapes: (state) => state.clearShapes(),
     setPositionName: (state) => state.setPositionName([0], "Renamed"),

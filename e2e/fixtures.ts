@@ -176,6 +176,27 @@ export async function seedAnalysisEngines(
     }, engines);
 }
 
+/** The engine the Play form offers as the opponent. */
+export async function seedGameEngine(page: Page) {
+    await page.addInitScript(() =>
+        localStorage.setItem(
+            "engines",
+            JSON.stringify([
+                {
+                    type: "local",
+                    id: "game-engine",
+                    name: "E2E engine",
+                    version: "1",
+                    filename: "engine",
+                    handle: { id: { id: "game-engine-handle" }, kind: "engine" },
+                    settings: [],
+                    go: { t: "Depth", c: 1 },
+                },
+            ]),
+        ),
+    );
+}
+
 export const filesWorkspaceFixture = {
     workspace: { id: { id: "files-workspace" }, kind: "fileWorkspace" },
     defaultWorkspace: { id: { id: "file-root" }, kind: "fileWorkspace" },

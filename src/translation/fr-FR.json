@@ -436,6 +436,8 @@
     "Board.Opponent.AdvancedSettings": "Paramètres avancés",
     "Board.Opponent.Clock": "Pendule",
     "Board.Opponent.EnableOpeningBook": "Activer le livre d'ouvertures",
+    "Board.Opponent.Ended.Resignation": "Victoire par abandon.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Le temps est écoulé, mais l'adversaire ne peut pas mater.",
     "Board.Opponent.EngineTaskFailed": "La tâche du moteur a échoué",
     "Board.Opponent.Error.Abort": "Impossible d’interrompre la partie.",
     "Board.Opponent.Error.EnginePosition": "Cette position ne peut pas être jouée contre un moteur.",

@@ -434,6 +434,8 @@
     "Board.Opponent.AdvancedSettings": "Gelişmiş ayarlar",
     "Board.Opponent.Clock": "Saat",
     "Board.Opponent.EnableOpeningBook": "Açılış kitabını etkinleştir",
+    "Board.Opponent.Ended.Resignation": "Terk ile kazanıldı.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Süre doldu, ama rakip mat edemez.",
     "Board.Opponent.EngineTaskFailed": "Motor görevi başarısız oldu",
     "Board.Opponent.Error.Abort": "Oyun durdurulamadı.",
     "Board.Opponent.Error.EnginePosition": "Bu konum bir motora karşı oynanamaz.",

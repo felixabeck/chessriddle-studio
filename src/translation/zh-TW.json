@@ -432,6 +432,8 @@
     "Board.Opponent.AdvancedSettings": "進階設定",
     "Board.Opponent.Clock": "棋鐘",
     "Board.Opponent.EnableOpeningBook": "启用开局库",
+    "Board.Opponent.Ended.Resignation": "對方認輸，獲勝。",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "時間已到，但對方無法將殺。",
     "Board.Opponent.EngineTaskFailed": "引擎工作失敗",
     "Board.Opponent.Error.Abort": "無法中止對局。",
     "Board.Opponent.Error.EnginePosition": "此局面無法與引擎對弈。",

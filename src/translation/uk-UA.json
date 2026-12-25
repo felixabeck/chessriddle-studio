@@ -438,6 +438,8 @@
     "Board.Opponent.AdvancedSettings": "Додаткові налаштування",
     "Board.Opponent.Clock": "Годинник",
     "Board.Opponent.EnableOpeningBook": "Увімкнути дебютну книгу",
+    "Board.Opponent.Ended.Resignation": "Перемога: суперник здався.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Час вичерпано, але суперник не може поставити мат.",
     "Board.Opponent.EngineTaskFailed": "Помилка завдання рушія",
     "Board.Opponent.Error.Abort": "Не вдалося перервати партію.",
     "Board.Opponent.Error.EnginePosition": "Цю позицію не можна грати проти рушія.",

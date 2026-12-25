@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
     test,
     expect,
@@ -5,6 +6,7 @@ import {
     createLiveGameState,
     focusByKeyboard,
     seedAnalysisEngines,
+    seedGameEngine,
     waitForTransitionsSettled,
 } from "./fixtures";
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
@@ -35,6 +37,19 @@ const result = {
     },
 };
 
+/** Starts a game against the seeded engine and returns the id the renderer gave it. */
+async function startEngineGame(page: Page) {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByText("Engine", { exact: true }).last().click();
+    await page.getByRole("button", { name: "Start game", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Resign", exact: true })).toBeVisible();
+    const invocations = await page.evaluate(() => window.__E2E_TAURI__.invocations());
+    const gameId = invocations.find(({ command }) => command === "start_game")?.args.gameId;
+    expect(gameId).toBeTruthy();
+    return gameId;
+}
+
 for (const delivery of ["event", "snapshot"] as const) {
     test(`game-interruption: ${delivery} preserves the board without a chess result`, async ({
         page,
@@ -47,37 +62,14 @@ for (const delivery of ["event", "snapshot"] as const) {
                 localStorage.setItem("erase-drawables-on-click", "false"),
             );
         }
-        await page.addInitScript(() =>
-            localStorage.setItem(
-                "engines",
-                JSON.stringify([
-                    {
-                        type: "local",
-                        id: "game-engine",
-                        name: "E2E engine",
-                        version: "1",
-                        filename: "engine",
-                        handle: { id: { id: "game-engine-handle" }, kind: "engine" },
-                        settings: [],
-                        go: { t: "Depth", c: 1 },
-                    },
-                ]),
-            ),
-        );
+        await seedGameEngine(page);
         await mockScenario({
             commands: {
                 start_game: { gameState: liveState },
                 get_game_state: { gameState: liveState },
             },
         });
-        await page.goto("/");
-        await page.getByRole("button", { name: "Play", exact: true }).click();
-        await page.getByText("Engine", { exact: true }).last().click();
-        await page.getByRole("button", { name: "Start game", exact: true }).click();
-        await expect(page.getByRole("button", { name: "Resign", exact: true })).toBeVisible();
-        const invocations = await page.evaluate(() => window.__E2E_TAURI__.invocations());
-        const gameId = invocations.find(({ command }) => command === "start_game")?.args.gameId;
-        expect(gameId).toBeTruthy();
+        const gameId = await startEngineGame(page);
         const terminal = { ...liveState, revision: 3, moves, status: { finished: { result } } };
         if (delivery === "snapshot") {
             await page.evaluate(
@@ -145,6 +137,42 @@ for (const delivery of ["event", "snapshot"] as const) {
         await expect(page.getByRole("button", { name: "Start game", exact: true })).toBeVisible();
     });
 }
+
+test("game-finished: a loss on time is explained, marked at its last move, and leaves the engine log readable", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+}) => {
+    await seedGameEngine(page);
+    await mockScenario({
+        commands: {
+            start_game: { gameState: liveState },
+            get_game_state: { gameState: liveState },
+            get_game_engine_logs: { result: [{ type: "engine", value: "bestmove e7e5" }] },
+        },
+    });
+    const gameId = await startEngineGame(page);
+    await emitTauriEvent({
+        event: "game-over-event",
+        payload: {
+            gameId,
+            session: 1,
+            revision: 3,
+            result: { type: "blackWins", reason: "timeout" },
+            moves,
+        },
+    });
+    const reason = page.getByRole("status").filter({ hasText: "A player ran out of time" });
+    await expect(reason).toBeVisible();
+    await expect(page.locator("[data-notation-game-end]")).toHaveText(
+        "0-1 · Black wins · Time forfeit",
+    );
+    await page.getByRole("button", { name: "Logs", exact: true }).click();
+    await expect(page.getByText("bestmove e7e5", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Close engine logs", exact: true }).click();
+    await page.getByRole("button", { name: "New Game", exact: true }).click();
+    await expect(reason).toHaveCount(0);
+});
 
 test("play form: an engine opponent without a clock explains its search limit", async ({
     page,

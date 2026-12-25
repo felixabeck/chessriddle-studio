@@ -4670,7 +4670,11 @@ export type DocumentPicture =
  * metadata, as a data URL.
  */
 { status: "readable"; dataUrl: string } | { status: "notReadable" }
-export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement"
+export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoveRule" | "agreement" | 
+/**
+ * The clock ran out, but the opponent has no material to checkmate with.
+ */
+"timeoutInsufficientMaterial"
 /**
  * The window a drag is over.
  */

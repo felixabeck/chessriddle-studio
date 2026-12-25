@@ -22,7 +22,6 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import { useTranslation } from "react-i18next";
 
 import { useStore } from "zustand";
-import type { Outcome } from "@/bindings";
 import type { EngineLog, GameResult, GameState as NativeGameState } from "@/bindings";
 import type { ChessgroundRef } from "@/chessground/Chessground";
 import {
@@ -34,7 +33,7 @@ import {
   closingTabsAtom,
   enginesAtom,
   flipBoardAfterMoveAtom,
-  gameInterruptionFamily,
+  endedGameFamily,
   playFromHereColorFamily,
   gameStateFamily,
   gameOpeningBookEnabledAtom,
@@ -63,6 +62,7 @@ import IconAction from "../common/IconAction";
 import BoardControls from "./BoardControls";
 import EditingCard from "./EditingCard";
 import { getMainlineUcis, isCurrentQueuedGameUpdate } from "./gameSession";
+import { gameEndReasonText, gameResultRecord } from "./gameResultRecord";
 import { useGameReconciliation, useReconciliationState } from "./useGameReconciliation";
 import { useGameSetup } from "./useGameSetup";
 import { useNativeGameOwnership } from "./useNativeGameOwnership";
@@ -81,15 +81,7 @@ import { PRODUCT_NAME } from "@/utils/product.json";
 import { pgnDateTags } from "@/utils/pgnDate";
 import { engineFailureMessage, engineTerminalLogs } from "../panels/analysis/engineFailure";
 
-function gameResultToOutcome(result: GameResult): Outcome {
-  const outcomes = {
-    whiteWins: "1-0",
-    blackWins: "0-1",
-    draw: "1/2-1/2",
-    interrupted: "*",
-  } satisfies Record<GameResult["type"], Outcome>;
-  return outcomes[result.type];
-}
+const NO_LOGS: EngineLog[] = [];
 
 type BackendMove = { uci: string; clock: number | null; fenAfter?: string };
 
@@ -123,13 +115,13 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
   const tRef = useRef(t);
   tRef.current = t;
   const atomStore = getDefaultStore();
-  const { ownerGameStateAtom, ownerPlayersAtom, ownerPendingStartAtom, ownerInterruptionAtom } =
+  const { ownerGameStateAtom, ownerPlayersAtom, ownerPendingStartAtom, ownerEndedGameAtom } =
     useMemo(
       () => ({
         ownerGameStateAtom: gameStateFamily(ownerTabId),
         ownerPlayersAtom: playersFamily(ownerTabId),
         ownerPendingStartAtom: pendingGameStartFamily(ownerTabId),
-        ownerInterruptionAtom: gameInterruptionFamily(ownerTabId),
+        ownerEndedGameAtom: endedGameFamily(ownerTabId),
       }),
       [ownerTabId],
     );
@@ -208,10 +200,11 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
     "start" | "move" | "takeback" | "abort" | "resign" | null
   >(null);
   const [commandError, setCommandError] = useState<GameCommandError | null>(null);
-  const [interruption, setInterruption] = useAtom(ownerInterruptionAtom);
+  const [endedGame, setEndedGame] = useAtom(ownerEndedGameAtom);
+  const interruption = endedGame?.result.type === "interrupted" ? endedGame.result : null;
   useEffect(() => {
-    if (gameState === "settingUp") setInterruption(null);
-  }, [gameState, setInterruption]);
+    if (gameState === "settingUp") setEndedGame(null);
+  }, [gameState, setEndedGame]);
   const clearQueuedGameUpdates = useCallback(() => {
     if (throttleTimerRef.current) clearTimeout(throttleTimerRef.current);
     if (premoveTimerRef.current) clearTimeout(premoveTimerRef.current);
@@ -243,7 +236,6 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
   const [logsOpened, toggleLogsOpened] = useToggle();
   logsOpenedRef.current = logsOpened;
   const [logsColor, setLogsColor] = useState<"white" | "black">("white");
-  const [engineLogs, setEngineLogs] = useState<EngineLog[]>([]);
   const [openingBookHandle, setOpeningBookHandle] = useAtom(gameOpeningBookHandleAtom);
   const [openingBookEnabled, setOpeningBookEnabled] = useAtom(gameOpeningBookEnabledAtom);
   const [openingBookMaxPly, setOpeningBookMaxPly] = useAtom(gameOpeningBookMaxPlyAtom);
@@ -256,7 +248,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
         ? "white"
         : logsColor;
   const terminalSnapshot =
-    interruption?.engineColor === selectedLogsColor ? interruption.snapshot : null;
+    interruption && endedGame?.engineColor === selectedLogsColor ? interruption.snapshot : null;
   const terminalLogs = terminalSnapshot ? engineTerminalLogs(t, terminalSnapshot.entries) : null;
 
   const isPlayerVsEngine =
@@ -277,36 +269,54 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
     setOrientation(currentOrientation === "black" ? "white" : "black");
   }, [setOrientation, store]);
 
+  // The engines' logs outlive the game: the native side keeps them with the ended session. An
+  // aborted game leaves neither a session nor logs.
+  const hasEngineLogs = hasEngine && (gameState === "playing" || endedGame !== null);
+  // A new source at the end of the game, so an open panel reads the engines' last lines.
+  const logsSource = useMemo(() => {
+    if (gameId && backendSession !== null) return { gameId, session: backendSession, ended: null };
+    return endedGame
+      ? { gameId: endedGame.gameId, session: endedGame.session, ended: endedGame }
+      : null;
+  }, [gameId, backendSession, endedGame]);
+  // Kept with the game and side they belong to, so a failed read never leaves another side's lines
+  // under the selected one.
+  const [readLogs, setReadLogs] = useState<{
+    source: typeof logsSource;
+    color: "white" | "black";
+    lines: EngineLog[];
+  } | null>(null);
+  const engineLogs =
+    readLogs && readLogs.source === logsSource && readLogs.color === selectedLogsColor
+      ? readLogs.lines
+      : NO_LOGS;
+
   const fetchEngineLogs = useCallback(async () => {
-    const expectedSession = backendSession;
-    if (!gameId || expectedSession === null || !hasEngine || terminalSnapshot) return;
+    if (!logsSource || !hasEngine || terminalSnapshot) return;
+    const { gameId, session, ended } = logsSource;
     const generation = currentGeneration();
-    if (!ownsUiSession(gameId, expectedSession, generation)) return;
+    const ownsLogs = () =>
+      ended
+        ? ownsUiEpoch(generation) && atomStore.get(ownerEndedGameAtom) === ended
+        : ownsUiSession(gameId, session, generation);
+    if (!ownsLogs()) return;
     const request = ++logSequenceRef.current;
+    const isCurrent = () =>
+      request === logSequenceRef.current && logsOpenedRef.current && ownsLogs();
     try {
-      const logs = await tauri.getGameEngineLogs(gameId, expectedSession, selectedLogsColor);
-      if (
-        request === logSequenceRef.current &&
-        logsOpenedRef.current &&
-        ownsUiSession(gameId, expectedSession, generation)
-      ) {
-        setEngineLogs(logs);
-      }
+      const lines = await tauri.getGameEngineLogs(gameId, session, selectedLogsColor);
+      if (isCurrent()) setReadLogs({ source: logsSource, color: selectedLogsColor, lines });
     } catch (error) {
-      if (
-        request === logSequenceRef.current &&
-        logsOpenedRef.current &&
-        ownsUiSession(gameId, expectedSession, generation)
-      ) {
-        notifyUnlessCancelled(tRef.current("Common.Error"), error);
-      }
+      if (isCurrent()) notifyUnlessCancelled(tRef.current("Common.Error"), error);
     }
   }, [
-    gameId,
+    atomStore,
+    logsSource,
+    ownerEndedGameAtom,
     selectedLogsColor,
     terminalSnapshot,
     hasEngine,
-    backendSession,
+    ownsUiEpoch,
     ownsUiSession,
     currentGeneration,
   ]);
@@ -410,7 +420,12 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
       invalidateUiSession();
       clearOwnershipIfMatches(ownedGameId, ownedSession);
       atomStore.set(ownerGameStateAtom, "gameOver");
-      store.getState().setResult(gameResultToOutcome(result));
+      if (result.type === "interrupted") {
+        store.getState().setResult("*");
+      } else {
+        const { outcome, termination } = gameResultRecord(result);
+        store.getState().finishGame(outcome, termination);
+      }
       const configuredPlayers = atomStore.get(ownerPlayersAtom);
       const terminalFen = moves.at(-1)?.fenAfter ?? initialFenRef.current;
       const engineColor =
@@ -419,7 +434,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
           : configuredPlayers.black.type === "engine" && configuredPlayers.white.type === "human"
             ? "black"
             : (positionFromFen(terminalFen)[0]?.turn ?? null);
-      setInterruption(result.type === "interrupted" ? { ...result, engineColor } : null);
+      setEndedGame({ gameId: ownedGameId, session: ownedSession, result, engineColor });
       return true;
     },
     [
@@ -429,7 +444,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
       atomStore,
       ownerGameStateAtom,
       ownerPlayersAtom,
-      setInterruption,
+      setEndedGame,
       store,
     ],
   );
@@ -506,7 +521,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
           return;
 
         invalidateUiSession(startToken);
-        setInterruption(null);
+        setEndedGame(null);
         setPendingCommand("start");
         moveRevisionRef.current = BigInt(-1);
         clockRevisionRef.current = BigInt(-1);
@@ -1045,7 +1060,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
     }
     if (!ownsMountedOwner()) return;
     invalidateUiSession();
-    setInterruption(null);
+    setEndedGame(null);
     atomStore.set(ownerGameStateAtom, "settingUp");
     setWhiteTime(null);
     setBlackTime(null);
@@ -1161,7 +1176,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
               />
             </Stack>
           ) : (
-            <>
+            <Stack h="100%" gap={0}>
               {commandError && (
                 <Text c="danger" role="alert">
                   {translateGameCommandError(t, commandError)}
@@ -1177,8 +1192,11 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                   })}
                 </Text>
               )}
+              {endedGame && endedGame.result.type !== "interrupted" && (
+                <Text role="status">{gameEndReasonText(t, endedGame.result.reason)}</Text>
+              )}
               {gameState === "settingUp" && (
-                <Stack h="100%" gap={0}>
+                <Stack flex={1} mih={0} gap={0}>
                   <ScrollArea style={{ flex: 1 }} offsetScrollbars>
                     <Stack>
                       <Group>
@@ -1302,7 +1320,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                 </Stack>
               )}
               {(gameState === "playing" || gameState === "gameOver") && (
-                <Stack h="100%">
+                <Stack flex={1} mih={0}>
                   <Box flex={1}>
                     <GameInfo headers={headers} timeControlReadOnly />
                   </Box>
@@ -1332,7 +1350,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                       {t("Board.Analysis.Analyze")}
                     </Button>
 
-                    {hasEngine && (
+                    {hasEngineLogs && (
                       <Button
                         variant="default"
                         onClick={() => toggleLogsOpened()}
@@ -1344,7 +1362,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                   </Group>
                 </Stack>
               )}
-            </>
+            </Stack>
           )}
         </Paper>
       </Portal>

@@ -438,6 +438,8 @@
     "Board.Opponent.AdvancedSettings": "Ustawienia zaawansowane",
     "Board.Opponent.Clock": "Zegar",
     "Board.Opponent.EnableOpeningBook": "Włącz książkę debiutową",
+    "Board.Opponent.Ended.Resignation": "Wygrana przez poddanie partii.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Czas się skończył, ale przeciwnik nie może dać mata.",
     "Board.Opponent.EngineTaskFailed": "Zadanie silnika nie powiodło się",
     "Board.Opponent.Error.Abort": "Nie można przerwać partii.",
     "Board.Opponent.Error.EnginePosition": "Tej pozycji nie można rozegrać przeciwko silnikowi.",

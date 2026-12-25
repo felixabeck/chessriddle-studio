@@ -434,6 +434,8 @@
     "Board.Opponent.AdvancedSettings": "Avanserte innstillinger",
     "Board.Opponent.Clock": "Sjakklokke",
     "Board.Opponent.EnableOpeningBook": "Aktiver åpningsbok",
+    "Board.Opponent.Ended.Resignation": "Vunnet fordi motstanderen ga opp.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Tiden gikk ut, men motstanderen kan ikke sette matt.",
     "Board.Opponent.EngineTaskFailed": "Motoroppgaven mislyktes",
     "Board.Opponent.Error.Abort": "Kunne ikke avbryte partiet.",
     "Board.Opponent.Error.EnginePosition": "Denne stillingen kan ikke spilles mot en motor.",

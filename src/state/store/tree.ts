@@ -244,6 +244,11 @@ export interface TreeStoreState extends TreeState {
     toggleDiagram: (path?: number[]) => void;
     setHeaders: (payload: GameHeaders) => void;
     setResult: (payload: Outcome) => void;
+    /**
+     * The end of a played game, in one step: its result, and its Termination on the last move of
+     * the main line, which becomes the marked game end. Without a move both are header fields.
+     */
+    finishGame: (result: Outcome, termination: string) => void;
     setGameEnd: (path: number[]) => void;
     clearGameEnd: () => void;
     setTermination: (text: string) => void;
@@ -714,6 +719,15 @@ function installRoot(state: Draft<TreeStoreState>, root: TreeNode): void {
     state.position = [];
 }
 
+/** Makes `target` the one marked game end of the tree. */
+function markGameEnd(root: TreeNode, target: TreeNode, termination: string | undefined): void {
+    for (const { node } of treeIterator(root)) {
+        if (node !== target) delete node.gameEnd;
+    }
+    const gameEnd = termination === undefined ? {} : { termination };
+    if (!equal(target.gameEnd, gameEnd)) target.gameEnd = gameEnd;
+}
+
 /** Whether `path` runs through a report line that is only shown (`TreeNode.shownLine`). */
 function leadsIntoShownLine(root: TreeNode, path: readonly number[]): boolean {
     let node = root;
@@ -947,6 +961,7 @@ type TreeMarkupActions = Pick<
     | "setTermination"
     | "setHeaders"
     | "setResult"
+    | "finishGame"
     | "setShapes"
     | "setEngineScore"
     | "applyReport"
@@ -1704,11 +1719,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         return;
                     const termination = getEffectiveTermination(state);
                     const target = getNodeAtPath(state.root, path);
-                    for (const { node } of treeIterator(state.root)) {
-                        if (node !== target) delete node.gameEnd;
-                    }
-                    const gameEnd = termination === undefined ? {} : { termination };
-                    if (!equal(target.gameEnd, gameEnd)) target.gameEnd = gameEnd;
+                    markGameEnd(state.root, target, termination);
                 }),
             ),
         clearGameEnd: () =>
@@ -1761,6 +1772,21 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                 produce((state) => {
                     state.headers.result = result;
                     state.ownResultLine = null;
+                }),
+            ),
+        finishGame: (result, termination) =>
+            set(
+                produce((state) => {
+                    state.headers.result = result;
+                    state.ownResultLine = null;
+                    const last = getMainlineEndNode(state.root);
+                    if (last === state.root) {
+                        state.headers.other ??= {};
+                        state.headers.other.Termination = termination;
+                        return;
+                    }
+                    markGameEnd(state.root, last, termination);
+                    if (state.headers.other) delete state.headers.other.Termination;
                 }),
             ),
         setShapes: (shapes) =>
@@ -1985,6 +2011,7 @@ export const UNDOABLE_EDITS = [
     "setTermination",
     "setHeaders",
     "setResult",
+    "finishGame",
     "setShapes",
     "applyReport",
     "saveShownReview",
@@ -2234,6 +2261,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     setTermination: "edit",
     setHeaders: "edit",
     setResult: "edit",
+    finishGame: "edit",
     setShapes: "edit",
     applyReport: "edit",
     saveShownReview: "edit",

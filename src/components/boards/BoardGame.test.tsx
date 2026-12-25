@@ -44,7 +44,7 @@ vi.mock("@/state/atoms", async () => {
   const { atomFamily } = await vi.importActual<typeof import("jotai/utils")>("jotai/utils");
   const gameIdFamily = atomFamily(() => atom<string | null>(null));
   const gameSessionFamily = atomFamily(() => atom<bigint | null>(null));
-  const gameInterruptionFamily = atomFamily(() => atom<any>(null));
+  const endedGameFamily = atomFamily(() => atom<any>(null));
   const gameStateFamily = atomFamily(() => atom<"settingUp" | "playing" | "gameOver">("settingUp"));
   const pendingGameStartFamily = atomFamily(() => atom<Promise<void> | null>(null));
   const playFromHereColorFamily = atomFamily(() =>
@@ -63,7 +63,7 @@ vi.mock("@/state/atoms", async () => {
     flipBoardAfterMoveAtom: atom(false),
     gameIdFamily,
     gameSessionFamily,
-    gameInterruptionFamily,
+    endedGameFamily,
     gameStateFamily,
     pendingGameStartFamily,
     playFromHereColorFamily,
@@ -71,7 +71,7 @@ vi.mock("@/state/atoms", async () => {
     disposeTabAtoms: (tabId: string) => {
       gameIdFamily.remove(tabId);
       gameSessionFamily.remove(tabId);
-      gameInterruptionFamily.remove(tabId);
+      endedGameFamily.remove(tabId);
       gameStateFamily.remove(tabId);
       pendingGameStartFamily.remove(tabId);
       playFromHereColorFamily.remove(tabId);
@@ -330,7 +330,7 @@ import {
   gamePlayer2SettingsAtom,
   gameSameTimeControlAtom,
   gameSessionFamily,
-  gameInterruptionFamily,
+  endedGameFamily,
   gameOpeningBookEnabledAtom,
   gameOpeningBookHandleAtom,
   gameOpeningBookMaxPlyAtom,
@@ -473,6 +473,10 @@ beforeEach(() => {
       fixtures.tree.headers = { ...fixtures.tree.headers, result };
       fixtures.setResult(result);
     }),
+    finishGame: vi.fn((result: string) => {
+      fixtures.tree.headers = { ...fixtures.tree.headers, result };
+      fixtures.setResult(result);
+    }),
     appendMove: vi.fn(({ payload, clock }: any) => {
       let node = fixtures.tree.root;
       while (node.children.length) node = node.children[0];
@@ -532,7 +536,7 @@ beforeEach(() => {
   for (const tabId of ["tab-a", "tab-b"]) {
     store.set(gameIdFamily(tabId), null);
     store.set(gameSessionFamily(tabId), null);
-    store.set(gameInterruptionFamily(tabId), null);
+    store.set(endedGameFamily(tabId), null);
     store.set(gameStateFamily(tabId), "settingUp");
     store.set(pendingGameStartFamily(tabId), null);
     store.set(playFromHereColorFamily(tabId), null);
@@ -726,14 +730,14 @@ test.each(["event", "snapshot"])(
 );
 
 test("settingUp reset clears a retained interruption after remount", async () => {
-  store.set(gameInterruptionFamily("tab-a"), {
-    type: "interrupted",
-    reason: "engineTaskFailed",
-    snapshot: null,
+  store.set(endedGameFamily("tab-a"), {
+    gameId: "game",
+    session: 1n,
+    result: { type: "interrupted", reason: "engineTaskFailed", snapshot: null },
     engineColor: null,
   });
   await render();
-  expect(store.get(gameInterruptionFamily("tab-a"))).toBeNull();
+  expect(store.get(endedGameFamily("tab-a"))).toBeNull();
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
@@ -920,7 +924,9 @@ test("odd native moves select terminal Logs independently of a divergent real tr
   expect(host.textContent).not.toContain("Engines.Logs.TerminalDiagnostics");
 });
 
-test("two-engine terminal diagnostics follow only the failed side's selected color", async () => {
+test("two-engine terminal diagnostics follow only the failed side's selected color, the other side keeps its log", async () => {
+  const whiteLog = [{ type: "gui", value: "white engine line" }];
+  fixtures.getGameEngineLogs.mockResolvedValue(whiteLog);
   store.set(gamePlayer1SettingsAtom, {
     type: "engine",
     engine: engine("white-logs"),
@@ -961,14 +967,18 @@ test("two-engine terminal diagnostics follow only the failed side's selected col
   );
   await act(async () => button("Board.Analysis.Logs").click());
   expect(host.textContent).not.toContain("Engines.Logs.TerminalDiagnostics");
-  expect(fixtures.setEngineLogs).toEqual([]);
+  expect(fixtures.setEngineLogs).toEqual(whiteLog);
   await act(async () => fixtures.logColorChange!("black"));
   expect(host.textContent).toContain("Engines.Logs.TerminalDiagnostics");
   expect(fixtures.setEngineLogs).toEqual([{ type: "engine", value: "Black terminal diagnostic" }]);
   await act(async () => fixtures.logColorChange!("white"));
   expect(host.textContent).not.toContain("Engines.Logs.TerminalDiagnostics");
-  expect(fixtures.setEngineLogs).toEqual([]);
-  expect(fixtures.getGameEngineLogs).not.toHaveBeenCalled();
+  expect(fixtures.setEngineLogs).toEqual(whiteLog);
+  expect(fixtures.getGameEngineLogs).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    "black",
+  );
 });
 
 test("settingUp opponent forms receive the side headings and swap with colour", async () => {
@@ -1482,9 +1492,10 @@ test.each(["success", "failure"] as const)(
     } else {
       await act(async () => switched.reject(failure));
     }
-    expect(fixtures.setEngineLogs).toEqual([
-      { type: "gui", value: outcome === "success" ? "black" : "white" },
-    ]);
+    // White's lines never stand under Black.
+    expect(fixtures.setEngineLogs).toEqual(
+      outcome === "success" ? [{ type: "gui", value: "black" }] : [],
+    );
     expect(fixtures.notify.mock.calls).toEqual(
       outcome === "success" ? [] : [["Common.Error", failure]],
     );
@@ -2391,10 +2402,11 @@ test("queued older move data cannot overwrite a newer command snapshot", async (
 });
 
 test.each(["resolve", "reject"] as const)(
-  "a log request that %s after terminal completion is silent",
+  "a log request that %s after the game ended is silent, and the kept logs are read instead",
   async (outcome) => {
     const logs = Promise.withResolvers<any>();
-    fixtures.getGameEngineLogs.mockReturnValue(logs.promise);
+    const kept = [{ type: "gui", value: "kept" }];
+    fixtures.getGameEngineLogs.mockReturnValueOnce(logs.promise).mockResolvedValue(kept);
     store.set(gamePlayer1SettingsAtom, {
       type: "engine",
       engine: engine("engine-id"),
@@ -2419,10 +2431,183 @@ test.each(["resolve", "reject"] as const)(
     if (outcome === "resolve")
       await act(async () => logs.resolve([{ type: "gui", value: "late" }]));
     else await act(async () => logs.reject(new Error("late logs")));
-    expect(fixtures.setEngineLogs).toEqual([]);
+    expect(fixtures.setEngineLogs).toEqual(kept);
     expect(fixtures.notify).not.toHaveBeenCalled();
   },
 );
+
+async function endGame(result: unknown, moves: unknown[] = []) {
+  const gameId = store.get(gameIdFamily("tab-a"));
+  await act(async () =>
+    fixtures.listeners.get("gameOver")?.({
+      payload: { gameId, session: 1n, revision: 9n, result, moves },
+    }),
+  );
+  return gameId;
+}
+
+const playedMoves = (...ucis: string[]) => ucis.map((uci) => ({ uci, clock: null }));
+
+test("the logs of a finished engine game open, refresh and survive a tab switch", async () => {
+  store.set(gamePlayer1SettingsAtom, {
+    type: "engine",
+    engine: engine("finished-logs"),
+    go: { t: "Infinite" },
+  });
+  await render();
+  await start();
+  const gameId = await endGame({ type: "blackWins", reason: "resignation" });
+  expect(store.get(gameIdFamily("tab-a"))).toBeNull();
+  fixtures.getGameEngineLogs.mockResolvedValue([{ type: "engine", value: "bestmove e2e4" }]);
+
+  await act(async () => button("Board.Analysis.Logs").click());
+  expect(fixtures.getGameEngineLogs).toHaveBeenLastCalledWith(gameId, 1n, "white");
+  expect(fixtures.setEngineLogs).toEqual([{ type: "engine", value: "bestmove e2e4" }]);
+  await act(async () => fixtures.logRefresh!());
+  expect(fixtures.getGameEngineLogs).toHaveBeenCalledTimes(2);
+
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  fixtures.setEngineLogs = [];
+  await render();
+  await act(async () => button("Board.Analysis.Logs").click());
+  expect(fixtures.setEngineLogs).toEqual([{ type: "engine", value: "bestmove e2e4" }]);
+});
+
+test("the next game shows neither a finished game's log lines nor its late read", async () => {
+  store.set(gamePlayer1SettingsAtom, {
+    type: "engine",
+    engine: engine("late-finished-logs"),
+    go: { t: "Infinite" },
+  });
+  await render();
+  await start();
+  await endGame({ type: "blackWins", reason: "resignation" });
+  const late = Promise.withResolvers<any>();
+  const next = Promise.withResolvers<any>();
+  const previousLog = [{ type: "gui", value: "previous game" }];
+  fixtures.getGameEngineLogs
+    .mockResolvedValueOnce(previousLog)
+    .mockReturnValueOnce(late.promise)
+    .mockReturnValueOnce(next.promise);
+  await act(async () => button("Board.Analysis.Logs").click());
+  expect(fixtures.setEngineLogs).toEqual(previousLog);
+  act(() => void fixtures.logRefresh!());
+  await act(async () => button("EngineLogs.Close").click());
+  await act(async () => button("Home.NewGame").click());
+  await start();
+  await act(async () => button("Board.Analysis.Logs").click());
+  expect(fixtures.setEngineLogs).toEqual([]);
+  await act(async () => late.resolve(previousLog));
+  expect(fixtures.setEngineLogs).toEqual([]);
+  await act(async () => next.resolve([{ type: "gui", value: "this game" }]));
+  expect(fixtures.setEngineLogs).toEqual([{ type: "gui", value: "this game" }]);
+});
+
+test("an aborted engine match offers no logs, because none are kept", async () => {
+  for (const [atom, id] of [
+    [gamePlayer1SettingsAtom, "abort-white"],
+    [gamePlayer2SettingsAtom, "abort-black"],
+  ] as const) {
+    store.set(atom, { type: "engine", engine: engine(id), go: { t: "Infinite" } });
+  }
+  await render();
+  await start();
+  expect(button("Board.Analysis.Logs")).toBeDefined();
+  await act(async () => button("Board.Opponent.Abort").click());
+  expect(store.get(gameStateFamily("tab-a"))).toBe("gameOver");
+  expect(() => button("Board.Analysis.Logs")).toThrow("Missing button");
+});
+
+describe("the end of a played game", () => {
+  /** Plays `ucis` on the real tree store and ends the game with `result`. */
+  async function play(result: unknown, ...ucis: string[]) {
+    const { createTreeStore } =
+      await vi.importActual<typeof import("@/state/store/tree")>("@/state/store/tree");
+    const realStore = createTreeStore();
+    fixtures.treeStore = realStore;
+    await render();
+    await start();
+    await endGame(result, playedMoves(...ucis));
+    return realStore;
+  }
+  const status = () => host.querySelector('[role="status"]')?.textContent;
+  const pgnOf = async (treeStore: { getState: () => any }) => {
+    const { serializeTree } =
+      await vi.importActual<typeof import("@/utils/chess")>("@/utils/chess");
+    return serializeTree(treeStore.getState());
+  };
+  // After 1. f3 e5: 2. g4 Qh4# mates for Black.
+  const blackMates = ["g2g4", "d8h4"];
+  const analyse = (treeStore: { getState: () => any }, ucis: string[]) => {
+    for (const uci of ucis) treeStore.getState().appendMove({ payload: parseUci(uci)! });
+  };
+
+  test("is marked at its last move, so a line that mates afterwards leaves the result", async () => {
+    const tree = await play({ type: "whiteWins", reason: "resignation" }, "f2f3", "e7e5");
+    const end = tree.getState().root.children[0].children[0];
+    expect(end.gameEnd).toEqual({ termination: "Normal" });
+    expect(status()).toBe("Board.Opponent.Ended.Resignation");
+
+    analyse(tree, blackMates);
+    expect(mainlineUcis(tree.getState().root)).toEqual(["f2f3", "e7e5", ...blackMates]);
+    expect(tree.getState().headers.result).toBe("1-0");
+  });
+
+  test.each([
+    [
+      { type: "blackWins", reason: "timeout" },
+      "0-1",
+      "Time forfeit",
+      "GameInfo.TerminationHint.TimeForfeit",
+    ],
+    [
+      { type: "draw", reason: "timeoutInsufficientMaterial" },
+      "1/2-1/2",
+      "Time forfeit",
+      "Board.Opponent.Ended.TimeoutInsufficientMaterial",
+    ],
+    [
+      { type: "draw", reason: "threefoldRepetition" },
+      "1/2-1/2",
+      "Normal",
+      "Endgames.Secured.Repetition",
+    ],
+    [{ type: "whiteWins", reason: "checkmate" }, "1-0", "Normal", "Endgames.Secured.Checkmate"],
+  ])("%o is saved and shown with its reason", async (result, outcome, termination, reason) => {
+    const pgn = await pgnOf(await play(result, "f2f3", "e7e5"));
+    expect(pgn).toContain(`[Result "${outcome}"]`);
+    expect(pgn).toContain(`[Termination "${termination}"]`);
+    expect(status()).toBe(reason);
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+    expect(status()).toBe(reason);
+    await act(async () => button("Home.NewGame").click());
+    expect(status()).toBeUndefined();
+  });
+
+  test("a game without a move keeps its result and Termination", async () => {
+    const pgn = await pgnOf(await play({ type: "blackWins", reason: "timeout" }));
+    expect(pgn).toContain('[Result "0-1"]');
+    expect(pgn).toContain('[Termination "Time forfeit"]');
+  });
+
+  test("an interrupted game has no end, and a mating line then sets the result", async () => {
+    const tree = await play(
+      { type: "interrupted", reason: "engineTaskFailed", snapshot: null },
+      "f2f3",
+      "e7e5",
+    );
+    expect(tree.getState().root.children[0].children[0].gameEnd).toBeUndefined();
+    expect(tree.getState().headers.result).toBe("*");
+    expect(status()).toBeUndefined();
+
+    analyse(tree, blackMates);
+    expect(tree.getState().headers.result).toBe("0-1");
+  });
+});
 
 test("overlapping log refreshes keep the latest result and panel close silences failure", async () => {
   const first = Promise.withResolvers<any>();

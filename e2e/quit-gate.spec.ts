@@ -10,6 +10,7 @@ import {
     selectFilesTreeRow,
     test,
     waitForFontsSettled,
+    seedGameEngine,
 } from "./fixtures";
 import type { Page } from "@playwright/test";
 
@@ -103,23 +104,7 @@ async function openOriginNoneAnalysis(page: Page) {
 }
 
 async function openDirtyOriginNonePlay(page: Page) {
-    await page.addInitScript(() =>
-        localStorage.setItem(
-            "engines",
-            JSON.stringify([
-                {
-                    type: "local",
-                    id: "game-engine",
-                    name: "E2E engine",
-                    version: "1",
-                    filename: "engine",
-                    handle: { id: { id: "game-engine-handle" }, kind: "engine" },
-                    settings: [],
-                    go: { t: "Depth", c: 1 },
-                },
-            ]),
-        ),
-    );
+    await seedGameEngine(page);
     await page.goto("/");
     await waitForCloseRequestedListener(page);
     await page.getByRole("button", { name: "Play", exact: true }).click();

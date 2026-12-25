@@ -438,6 +438,8 @@
     "Board.Opponent.AdvancedSettings": "Дополнительные настройки",
     "Board.Opponent.Clock": "Часы",
     "Board.Opponent.EnableOpeningBook": "Включить дебютную книгу",
+    "Board.Opponent.Ended.Resignation": "Победа: соперник сдался.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Время истекло, но соперник не может поставить мат.",
     "Board.Opponent.EngineTaskFailed": "Ошибка задачи движка",
     "Board.Opponent.Error.Abort": "Не удалось прервать партию.",
     "Board.Opponent.Error.EnginePosition": "Эту позицию нельзя играть против движка.",

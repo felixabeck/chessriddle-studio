@@ -434,6 +434,8 @@
     "Board.Opponent.AdvancedSettings": "Geavanceerde instellingen",
     "Board.Opponent.Clock": "Klok",
     "Board.Opponent.EnableOpeningBook": "Openingsboek gebruiken",
+    "Board.Opponent.Ended.Resignation": "Gewonnen door opgave.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "De tijd is om, maar de tegenstander kan geen mat geven.",
     "Board.Opponent.EngineTaskFailed": "Enginetaak mislukt",
     "Board.Opponent.Error.Abort": "De partij kon niet worden afgebroken.",
     "Board.Opponent.Error.EnginePosition": "Deze stelling kan niet tegen een engine worden gespeeld.",

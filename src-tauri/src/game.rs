@@ -212,6 +212,8 @@ pub enum DrawReason {
     ThreefoldRepetition,
     FiftyMoveRule,
     Agreement,
+    /// The clock ran out, but the opponent has no material to checkmate with.
+    TimeoutInsufficientMaterial,
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
@@ -760,7 +762,7 @@ impl GameController {
             let winner = !flagged;
             return Some(if self.position.has_insufficient_material(winner) {
                 GameResult::Draw {
-                    reason: DrawReason::InsufficientMaterial,
+                    reason: DrawReason::TimeoutInsufficientMaterial,
                 }
             } else if winner == Color::White {
                 GameResult::WhiteWins {
@@ -955,6 +957,12 @@ fn attempt_terminal_event_emission<R: Runtime>(
 }
 
 const COMPLETED_GAME_SNAPSHOTS: usize = 128;
+/// How many completed games keep their engine logs. Each engine's log is bounded by
+/// `MAX_LOG_BYTES` (512 KiB), so the kept logs stay below 8 MiB.
+const COMPLETED_GAME_ENGINE_LOGS: usize = 8;
+/// What the end of a game adds to an engine's `stop` deadline before it stops the engine without
+/// its log: an engine still leaving its last search answers no log request until it has.
+const FINAL_ENGINE_LOGS_MARGIN: Duration = Duration::from_secs(1);
 const CLOCK_TICK_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_SAFE_JS_COUNTER: u64 = 9_007_199_254_740_991;
 
@@ -974,6 +982,52 @@ struct CompletedSnapshot {
     game_id: GameId,
     session: u64,
     state: GameState,
+    /// `None` for a game without an engine, and once newer games took its place
+    /// (`COMPLETED_GAME_ENGINE_LOGS`).
+    engine_logs: Option<Arc<FinalEngineLogs>>,
+}
+
+/// Both engines' logs, read before the end of the game stopped them.
+struct FinalEngineLogs {
+    white: FinalSideLogs,
+    black: FinalSideLogs,
+}
+
+/// The error when the engine no longer answered; empty for a side without an engine.
+type FinalSideLogs = Result<Vec<EngineLog>, Arc<Error>>;
+
+impl FinalEngineLogs {
+    fn side(&self, color: Color) -> Result<Vec<EngineLog>, Error> {
+        match color {
+            Color::White => &self.white,
+            Color::Black => &self.black,
+        }
+        .clone()
+        .map_err(Error::Shared)
+    }
+}
+
+async fn read_final_side_logs(engine: Option<RegisteredGameEngine>) -> FinalSideLogs {
+    let Some(engine) = engine else {
+        return Ok(Vec::new());
+    };
+    let limit = EngineDeadlines::default().stop + FINAL_ENGINE_LOGS_MARGIN;
+    tokio::time::timeout(limit, engine.actor.logs())
+        .await
+        .unwrap_or_else(|_| {
+            Err(Error::EngineTimeout(
+                "the log was not read before the game's end stopped the engine".into(),
+            ))
+        })
+        .map_err(|error| {
+            warn!(
+                "Final engine log lost for {:?} generation={}: {}",
+                engine.key,
+                engine.generation,
+                error.diagnostic()
+            );
+            Arc::new(error)
+        })
 }
 
 #[derive(Default)]
@@ -986,6 +1040,15 @@ impl SessionMetadata {
     fn prune(&mut self, games: &DashMap<GameId, Arc<LiveSession>>) {
         while self.snapshots.len() > COMPLETED_GAME_SNAPSHOTS {
             self.snapshots.pop_front();
+        }
+        for snapshot in self
+            .snapshots
+            .iter_mut()
+            .rev()
+            .filter(|snapshot| snapshot.engine_logs.is_some())
+            .skip(COMPLETED_GAME_ENGINE_LOGS)
+        {
+            snapshot.engine_logs = None;
         }
         self.latest
             .retain(|game_id, latest| match latest.disposition {
@@ -1000,6 +1063,24 @@ impl SessionMetadata {
                     .iter()
                     .any(|snapshot| snapshot.game_id == *game_id),
             });
+    }
+
+    fn completed(&self, game_id: &str, expected_session: u64) -> Result<&CompletedSnapshot, Error> {
+        let latest = self
+            .latest
+            .get(game_id)
+            .ok_or_else(|| Error::GameNotFound(game_id.to_string()))?;
+        if latest.session != expected_session {
+            return Err(Error::Conflict("game session is no longer current".into()));
+        }
+        if latest.disposition == SessionDisposition::Tombstoned {
+            return Err(Error::GameNotFound(game_id.to_string()));
+        }
+        self.snapshots
+            .iter()
+            .rev()
+            .find(|entry| entry.game_id == game_id && entry.session == expected_session)
+            .ok_or_else(|| Error::GameNotFound(game_id.to_string()))
     }
 }
 
@@ -1022,6 +1103,8 @@ struct LiveSession {
     shutdown: watch::Sender<bool>,
     join: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
     engine_supervisor: Arc<EngineSupervisor>,
+    /// Set by the game loop before it stops the engines of a finished game.
+    final_engine_logs: OnceLock<Arc<FinalEngineLogs>>,
 }
 
 const MAX_SESSIONS_AWAITING_CLEANUP_OBSERVATION: usize = 4096;
@@ -1215,6 +1298,28 @@ fn log_game_cleanup_error(game_id: &str, session: u64, event: &'static str, erro
 }
 
 impl LiveSession {
+    /// A finished game's logs stay readable after its engines are stopped. An aborted game keeps
+    /// none: nothing can ask for them.
+    async fn keep_final_engine_logs(&self) {
+        let (white, black) = {
+            let controller = self.controller.read().await;
+            if controller.status == GameStatus::Playing {
+                return;
+            }
+            (
+                controller.white_engine.clone(),
+                controller.black_engine.clone(),
+            )
+        };
+        if white.is_none() && black.is_none() {
+            return;
+        }
+        let (white, black) = tokio::join!(read_final_side_logs(white), read_final_side_logs(black));
+        let _ = self
+            .final_engine_logs
+            .set(Arc::new(FinalEngineLogs { white, black }));
+    }
+
     async fn terminate_registered_engines(&self) -> Result<(), Error> {
         let engines = {
             let controller = self.controller.read().await;
@@ -1707,16 +1812,17 @@ impl GameManager {
     ) {
         let snapshot = controller.read().await.get_state();
         let mut metadata = self.session_metadata.lock().await;
-        let is_exact_live = self
+        let live = self
             .games
             .get(game_id)
-            .is_some_and(|live| live.session == session);
+            .filter(|live| live.session == session)
+            .map(|live| live.clone());
         let is_exact_active = metadata.latest.get(game_id).is_some_and(|latest| {
             latest.session == session && latest.disposition == SessionDisposition::Active
         });
-        if !is_exact_live || !is_exact_active {
+        let Some(live) = live.filter(|_| is_exact_active) else {
             return;
-        }
+        };
         metadata
             .snapshots
             .retain(|entry| entry.game_id != game_id || entry.session != session);
@@ -1724,7 +1830,9 @@ impl GameManager {
             game_id: game_id.to_owned(),
             session,
             state: snapshot,
+            engine_logs: live.final_engine_logs.get().cloned(),
         });
+        drop(live);
         let _ = self.games.remove_if(game_id, |_, current| {
             current.session == session && !current.cleanup.failed()
         });
@@ -1896,6 +2004,7 @@ impl GameManager {
             shutdown: shutdown_tx,
             join: std::sync::Mutex::new(None),
             engine_supervisor: engine_supervisor.clone(),
+            final_engine_logs: OnceLock::new(),
         });
 
         // Construct and validate the entire replacement before disturbing a
@@ -1995,22 +2104,9 @@ impl GameManager {
             return Ok(game.controller.read().await.get_state());
         }
         let metadata = self.session_metadata.lock().await;
-        let Some(latest) = metadata.latest.get(game_id) else {
-            return Err(Error::GameNotFound(game_id.to_string()));
-        };
-        if latest.session != expected_session {
-            return Err(Error::Conflict("game session is no longer current".into()));
-        }
-        if latest.disposition == SessionDisposition::Tombstoned {
-            return Err(Error::GameNotFound(game_id.to_string()));
-        }
         metadata
-            .snapshots
-            .iter()
-            .rev()
-            .find(|entry| entry.game_id == game_id && entry.session == expected_session)
-            .map(|entry| entry.state.clone())
-            .ok_or_else(|| Error::GameNotFound(game_id.to_string()))
+            .completed(game_id, expected_session)
+            .map(|snapshot| snapshot.state.clone())
     }
 
     pub async fn make_move<R: Runtime>(
@@ -2316,29 +2412,57 @@ impl GameManager {
         aborted
     }
 
+    /// The log of one side's engine: from the running engine, or as kept when the game ended
+    /// (`COMPLETED_GAME_ENGINE_LOGS`).
     pub async fn get_engine_logs(
         &self,
         game_id: &str,
         expected_session: u64,
         color: &str,
     ) -> Result<Vec<EngineLog>, Error> {
+        let color = match color {
+            "white" => Color::White,
+            "black" => Color::Black,
+            _ => return Err(Error::InvalidColor(color.to_string())),
+        };
         let lifecycle = self.lifecycle_lease(game_id);
         let _operation = lifecycle.lock().await;
-        let game = self.current_session(game_id, expected_session).await?;
+        let game = match self.current_session(game_id, expected_session).await {
+            Ok(game) => game,
+            Err(Error::GameNotFound(_)) => {
+                let metadata = self.session_metadata.lock().await;
+                let logs = metadata
+                    .completed(game_id, expected_session)?
+                    .engine_logs
+                    .clone();
+                drop(metadata);
+                return logs
+                    .ok_or_else(|| Error::Conflict("no engine logs are kept for this game".into()))?
+                    .side(color);
+            }
+            Err(error) => return Err(error),
+        };
+        if let Some(logs) = game.final_engine_logs.get() {
+            return logs.side(color);
+        }
 
         let engine = {
             let controller = game.controller.read().await;
             match color {
-                "white" => controller.white_engine.clone(),
-                "black" => controller.black_engine.clone(),
-                _ => return Err(Error::InvalidColor(color.to_string())),
+                Color::White => controller.white_engine.clone(),
+                Color::Black => controller.black_engine.clone(),
             }
         };
-
-        if let Some(engine_arc) = engine {
-            engine_arc.actor.logs().await
-        } else {
-            Ok(Vec::new())
+        let Some(engine) = engine else {
+            return Ok(Vec::new());
+        };
+        match engine.actor.logs().await {
+            Ok(logs) => Ok(logs),
+            // The game ended and stopped the engine while this read was on its way.
+            Err(error) => match game.final_engine_logs.get() {
+                Some(logs) => logs.side(color),
+                None => Err(error),
+            },
         }
     }
 }
@@ -3610,6 +3734,7 @@ async fn game_loop<R: Runtime>(
         let _ = task.await;
     }
 
+    live.keep_final_engine_logs().await;
     let engines = {
         let ctrl = controller.read().await;
         [ctrl.white_engine.clone(), ctrl.black_engine.clone()]
@@ -5311,6 +5436,7 @@ mod tests {
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(None),
                 engine_supervisor,
+                final_engine_logs: OnceLock::new(),
             }),
             controller,
         )
@@ -5840,6 +5966,7 @@ done
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(None),
                 engine_supervisor: supervisor.clone(),
+                final_engine_logs: OnceLock::new(),
             }),
         );
         let logs = manager
@@ -5970,6 +6097,7 @@ done
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(None),
                 engine_supervisor: supervisor.clone(),
+                final_engine_logs: OnceLock::new(),
             }),
         );
 
@@ -5982,6 +6110,307 @@ done
             .await
             .unwrap();
         assert!(supervisor.get_exact(&registered.key).is_none());
+    }
+
+    /// Runs the production loop until it returns. With a `result` the game has ended; without one
+    /// it is still being played and told to shut down.
+    async fn run_game_loop_to_end(
+        manager: &Arc<GameManager>,
+        supervisor: &Arc<EngineSupervisor>,
+        game_id: &str,
+        actors: [Option<Arc<EngineActor>>; 2],
+        result: Option<GameResult>,
+    ) -> Arc<LiveSession> {
+        let mut engines = Vec::new();
+        for (side, actor) in ["white", "black"].into_iter().zip(actors) {
+            engines.push(match actor {
+                Some(actor) => Some(
+                    register_test_game_engine_with_actor(
+                        supervisor, game_id, 1, side, side, side, actor,
+                    )
+                    .await,
+                ),
+                None => None,
+            });
+        }
+        let (live, controller) = test_live_session_with_supervisor(game_id, 1, supervisor.clone());
+        let black = engines.pop().unwrap();
+        let white = engines.pop().unwrap();
+        set_session_engines(&controller, white, black).await;
+        let shutdown_rx = live.shutdown.subscribe();
+        match result {
+            Some(result) => assert!(controller.write().await.end_game(result)),
+            None => live.shutdown.send(true).unwrap(),
+        }
+        publish_test_session(manager, game_id, live.clone()).await;
+        let app = tauri::test::mock_app();
+        let (_move_tx, move_rx) = tokio::sync::mpsc::channel(1);
+        tokio::time::timeout(
+            TEST_WAIT,
+            game_loop(
+                game_id.into(),
+                live.clone(),
+                shutdown_rx,
+                move_rx,
+                app.handle().clone(),
+                Arc::downgrade(manager),
+            ),
+        )
+        .await
+        .unwrap();
+        live
+    }
+
+    fn resigned_game() -> GameResult {
+        GameResult::WhiteWins {
+            reason: GameEndReason::Resignation,
+        }
+    }
+
+    async fn actor_sent(line: &str) -> Arc<EngineActor> {
+        let (actor, _) = EngineActor::recording_test_actor(&[]);
+        actor.set_option(line, "1").await.unwrap();
+        actor
+    }
+
+    fn has_log_line(logs: &[EngineLog], text: &str) -> bool {
+        logs.iter()
+            .any(|entry| matches!(entry, EngineLog::Gui(line) if line.contains(text)))
+    }
+
+    #[tokio::test]
+    async fn a_finished_game_keeps_the_logs_of_both_stopped_engines() {
+        let game_id = "a_finished_game_keeps_the_logs_of_both_stopped_engines";
+        let manager = Arc::new(GameManager::new());
+        let supervisor = Arc::new(EngineSupervisor::default());
+        let live = run_game_loop_to_end(
+            &manager,
+            &supervisor,
+            game_id,
+            [
+                Some(actor_sent("WhiteMark").await),
+                Some(actor_sent("BlackMark").await),
+            ],
+            Some(resigned_game()),
+        )
+        .await;
+
+        assert!(
+            manager.games.get(game_id).is_none(),
+            "the session has ended"
+        );
+        let engine = live.controller.read().await.white_engine.clone().unwrap();
+        assert!(
+            engine.actor.logs().await.is_err(),
+            "the engine itself no longer answers"
+        );
+        let white = manager.get_engine_logs(game_id, 1, "white").await.unwrap();
+        let black = manager.get_engine_logs(game_id, 1, "black").await.unwrap();
+        assert!(has_log_line(&white, "WhiteMark") && !has_log_line(&white, "BlackMark"));
+        assert!(has_log_line(&black, "BlackMark") && !has_log_line(&black, "WhiteMark"));
+        assert!(matches!(
+            manager.get_engine_logs(game_id, 2, "white").await,
+            Err(Error::Conflict(_))
+        ));
+        assert!(matches!(
+            manager.get_engine_logs(game_id, 1, "green").await,
+            Err(Error::InvalidColor(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn logs_are_readable_between_the_engines_stop_and_the_session_end() {
+        let game_id = "logs_are_readable_between_the_engines_stop_and_the_session_end";
+        let manager = Arc::new(GameManager::new());
+        let supervisor = Arc::new(EngineSupervisor::default());
+        let live = run_game_loop_to_end(
+            &manager,
+            &supervisor,
+            game_id,
+            [Some(actor_sent("WhiteMark").await), None],
+            Some(resigned_game()),
+        )
+        .await;
+        // The state in which `complete_exact` has not run yet: live, with its engines stopped.
+        manager.games.insert(game_id.into(), live);
+
+        let white = manager.get_engine_logs(game_id, 1, "white").await.unwrap();
+        assert!(has_log_line(&white, "WhiteMark"));
+        let black = manager.get_engine_logs(game_id, 1, "black").await.unwrap();
+        assert!(black.is_empty(), "a human side has no log");
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_no_longer_answers_leaves_an_error_not_an_empty_log() {
+        let game_id = "an_engine_that_no_longer_answers_leaves_an_error_not_an_empty_log";
+        let manager = Arc::new(GameManager::new());
+        let supervisor = Arc::new(EngineSupervisor::default());
+        let dead = actor_sent("WhiteMark").await;
+        dead.terminate().await.unwrap();
+        run_game_loop_to_end(
+            &manager,
+            &supervisor,
+            game_id,
+            [Some(dead), Some(actor_sent("BlackMark").await)],
+            Some(resigned_game()),
+        )
+        .await;
+
+        assert!(matches!(
+            manager.get_engine_logs(game_id, 1, "white").await,
+            Err(Error::Shared(error)) if matches!(*error, Error::EngineDisconnected)
+        ));
+        let black = manager.get_engine_logs(game_id, 1, "black").await.unwrap();
+        assert!(has_log_line(&black, "BlackMark"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_engine_that_withholds_its_log_is_stopped_all_the_same() {
+        let game_id = "an_engine_that_withholds_its_log_is_stopped_all_the_same";
+        let manager = Arc::new(GameManager::new());
+        let supervisor = Arc::new(EngineSupervisor::default());
+        // An actor waiting for `uciok` answers no log request until that wait is over.
+        let silent = EngineActor::recording_silent_test_actor(&[]);
+        let init = tokio::spawn({
+            let silent = silent.clone();
+            async move { silent.init_uci().await }
+        });
+        tokio::task::yield_now().await;
+        let live = run_game_loop_to_end(
+            &manager,
+            &supervisor,
+            game_id,
+            [Some(silent), None],
+            Some(resigned_game()),
+        )
+        .await;
+
+        assert!(init.await.unwrap().is_err());
+        let engine = live.controller.read().await.white_engine.clone().unwrap();
+        wait_for_generation_gone(&supervisor, &engine.key, engine.generation).await;
+        assert!(matches!(
+            manager.get_engine_logs(game_id, 1, "white").await,
+            Err(Error::Shared(error)) if matches!(*error, Error::EngineTimeout(_))
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_engine_busy_for_as_long_as_a_stop_may_take_still_leaves_its_log() {
+        let game_id = "an_engine_busy_for_as_long_as_a_stop_may_take_still_leaves_its_log";
+        let manager = Arc::new(GameManager::new());
+        let supervisor = Arc::new(EngineSupervisor::default());
+        let busy = EngineActor::slow_test_actor("readyok", EngineDeadlines::default().stop);
+        let busy_until_stop = tokio::spawn({
+            let busy = busy.clone();
+            async move { busy.ensure_ready().await }
+        });
+        tokio::task::yield_now().await;
+        run_game_loop_to_end(
+            &manager,
+            &supervisor,
+            game_id,
+            [Some(busy), None],
+            Some(resigned_game()),
+        )
+        .await;
+
+        busy_until_stop.await.unwrap().unwrap();
+        let white = manager.get_engine_logs(game_id, 1, "white").await.unwrap();
+        assert!(has_log_line(&white, "isready"));
+    }
+
+    #[tokio::test]
+    async fn a_log_read_overtaken_by_the_games_end_answers_with_the_kept_log() {
+        let game_id = "a_log_read_overtaken_by_the_games_end_answers_with_the_kept_log";
+        let manager = GameManager::new();
+        let supervisor = Arc::new(EngineSupervisor::default());
+        let stopped = actor_sent("WhiteMark").await;
+        let kept = stopped.logs().await.unwrap();
+        let white = register_test_game_engine_with_actor(
+            &supervisor,
+            game_id,
+            1,
+            "white",
+            "white",
+            "white",
+            stopped.clone(),
+        )
+        .await;
+        let (live, controller) = test_live_session_with_supervisor(game_id, 1, supervisor);
+        set_session_engines(&controller, Some(white), None).await;
+        publish_test_session(&manager, game_id, live.clone()).await;
+
+        // The read has found no kept log and waits for the controller when the game ends.
+        let ending = controller.write().await;
+        let mut read = Box::pin(manager.get_engine_logs(game_id, 1, "white"));
+        assert!(futures_util::poll!(read.as_mut()).is_pending());
+        assert!(live
+            .final_engine_logs
+            .set(Arc::new(FinalEngineLogs {
+                white: Ok(kept),
+                black: Ok(Vec::new()),
+            }))
+            .is_ok());
+        stopped.terminate().await.unwrap();
+        drop(ending);
+
+        assert!(has_log_line(&read.await.unwrap(), "WhiteMark"));
+    }
+
+    #[tokio::test]
+    async fn a_game_stopped_while_playing_keeps_no_logs() {
+        let game_id = "a_game_stopped_while_playing_keeps_no_logs";
+        let manager = Arc::new(GameManager::new());
+        let supervisor = Arc::new(EngineSupervisor::default());
+        let live = run_game_loop_to_end(
+            &manager,
+            &supervisor,
+            game_id,
+            [Some(actor_sent("WhiteMark").await), None],
+            None,
+        )
+        .await;
+        assert!(live.final_engine_logs.get().is_none());
+    }
+
+    #[tokio::test]
+    async fn only_the_newest_engine_games_keep_their_logs() {
+        let manager = Arc::new(GameManager::new());
+        let supervisor = Arc::new(EngineSupervisor::default());
+        let game_id =
+            |index: usize| format!("only_the_newest_engine_games_keep_their_logs-{index}");
+        for index in 0..=COMPLETED_GAME_ENGINE_LOGS {
+            run_game_loop_to_end(
+                &manager,
+                &supervisor,
+                &game_id(index),
+                [Some(actor_sent("WhiteMark").await), None],
+                Some(resigned_game()),
+            )
+            .await;
+            // A game without engines takes no place.
+            run_game_loop_to_end(
+                &manager,
+                &supervisor,
+                &format!("{}-human", game_id(index)),
+                [None, None],
+                Some(resigned_game()),
+            )
+            .await;
+        }
+
+        assert!(matches!(
+            manager.get_engine_logs(&game_id(0), 1, "white").await,
+            Err(Error::Conflict(_))
+        ));
+        assert!(
+            manager.get_game_state(&game_id(0), 1).await.is_ok(),
+            "the result outlives the logs"
+        );
+        for index in 1..=COMPLETED_GAME_ENGINE_LOGS {
+            let logs = manager.get_engine_logs(&game_id(index), 1, "white").await;
+            assert!(has_log_line(&logs.unwrap(), "WhiteMark"));
+        }
     }
 
     #[tokio::test]
@@ -7341,7 +7770,7 @@ done
         assert_eq!(
             controller.settle_active_clock(),
             Some(GameResult::Draw {
-                reason: DrawReason::InsufficientMaterial,
+                reason: DrawReason::TimeoutInsufficientMaterial,
             })
         );
     }
@@ -7597,6 +8026,7 @@ done
                 state: GameController::new(retained_id.into(), 0, human_config())
                     .unwrap()
                     .get_state(),
+                engine_logs: None,
             });
             metadata.latest.insert(
                 retained_id.into(),
@@ -7749,6 +8179,7 @@ done
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(None),
                 engine_supervisor: Arc::new(EngineSupervisor::default()),
+                final_engine_logs: OnceLock::new(),
             }),
         );
         manager.complete_exact("game", 1, &controller).await;
@@ -7776,6 +8207,7 @@ done
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(None),
                 engine_supervisor: Arc::new(EngineSupervisor::default()),
+                final_engine_logs: OnceLock::new(),
             }),
         );
         manager.complete_exact("game", 1, &controller).await;
@@ -8121,6 +8553,7 @@ done
                     cleanup: SessionCleanup::default(),
                     join: std::sync::Mutex::new(Some(join)),
                     engine_supervisor: Arc::new(EngineSupervisor::default()),
+                    final_engine_logs: OnceLock::new(),
                 }),
             );
             joined_flags.push(joined);
@@ -8498,6 +8931,7 @@ done
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(Some(initial_join)),
                 engine_supervisor: Arc::new(EngineSupervisor::default()),
+                final_engine_logs: OnceLock::new(),
             }),
         );
 
@@ -8534,6 +8968,7 @@ done
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(Some(slipped_join)),
                 engine_supervisor: Arc::new(EngineSupervisor::default()),
+                final_engine_logs: OnceLock::new(),
             }),
         );
 
@@ -8564,6 +8999,7 @@ done
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(Some(join)),
                 engine_supervisor: supervisor.clone(),
+                final_engine_logs: OnceLock::new(),
             }),
         );
 
@@ -8611,6 +9047,7 @@ done
                 cleanup: SessionCleanup::default(),
                 join: std::sync::Mutex::new(Some(join)),
                 engine_supervisor: supervisor.clone(),
+                final_engine_logs: OnceLock::new(),
             }),
         );
 
@@ -8636,6 +9073,7 @@ done
             game_id: "game".into(),
             session: 1,
             state: old_state,
+            engine_logs: None,
         });
         metadata.latest.insert(
             "game".into(),
@@ -8667,6 +9105,7 @@ done
                 state: GameController::new("old".into(), 1, human_config())
                     .unwrap()
                     .get_state(),
+                engine_logs: None,
             });
             metadata.latest.insert(
                 "old".into(),

@@ -432,6 +432,8 @@
     "Board.Opponent.AdvancedSettings": "Pengaturan lanjutan",
     "Board.Opponent.Clock": "Jam",
     "Board.Opponent.EnableOpeningBook": "Aktifkan buku pembukaan",
+    "Board.Opponent.Ended.Resignation": "Menang karena lawan menyerah.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Waktu habis, tetapi lawan tidak bisa memberi sekakmat.",
     "Board.Opponent.EngineTaskFailed": "Tugas mesin gagal",
     "Board.Opponent.Error.Abort": "Partai tidak dapat dibatalkan.",
     "Board.Opponent.Error.EnginePosition": "Posisi ini tidak dapat dimainkan melawan mesin.",

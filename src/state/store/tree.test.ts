@@ -232,6 +232,50 @@ test("setGameEnd carries the fallback header termination and setTermination remo
     expect(getEffectiveTermination(store.getState())).toBeUndefined();
 });
 
+test("finishGame ends the game at the last main-line move, so a line added after it keeps the result", () => {
+    const store = createTreeStore();
+    store.getState().makeMoves({ payload: ["e4", "e5", "Bc4"] });
+    store.getState().goToStart();
+    store.getState().makeMove({ payload: "d4" });
+    store.getState().setGameEnd([0]);
+    store.getState().setHeaders({
+        ...store.getState().headers,
+        other: { Termination: "Stale", Annotator: "Player" },
+    });
+
+    store.getState().finishGame("0-1", "Time forfeit");
+
+    expect(
+        Array.from(treeIterator(store.getState().root))
+            .filter(({ node }) => node.gameEnd)
+            .map(({ position, node }) => [position, node.gameEnd]),
+    ).toEqual([[[0, 0, 0], { termination: "Time forfeit" }]]);
+    expect(store.getState().headers.result).toBe("0-1");
+    expect(store.getState().headers.other).toEqual({ Annotator: "Player" });
+
+    store.getState().goToMove([0, 0, 0]);
+    store.getState().makeMoves({ payload: ["Nc6", "Qh5", "Nf6", "Qxf7#"] });
+    expect(getNodeAtPath(store.getState().root, Array(7).fill(0)).san).toBe("Qxf7#");
+    expect(store.getState().headers.result).toBe("0-1");
+});
+
+test("finishGame makes a result the moves gave the game's own, so it outlives those moves", () => {
+    const store = createTreeStore();
+    for (const san of ["f3", "e5", "g4", "Qh4#"]) store.getState().makeMove({ payload: san });
+    expect(store.getState().headers.result).toBe("0-1");
+    store.getState().finishGame("0-1", "Normal");
+    store.getState().deleteMove([0, 0, 0, 0]);
+    expect(store.getState().headers.result).toBe("0-1");
+});
+
+test("finishGame without a move writes the result and Termination as headers", () => {
+    const store = createTreeStore();
+    store.getState().finishGame("1-0", "Time forfeit");
+    expect(store.getState().headers.result).toBe("1-0");
+    expect(store.getState().headers.other).toEqual({ Termination: "Time forfeit" });
+    expect(store.getState().root.gameEnd).toBeUndefined();
+});
+
 test("game-end actions reject invalid paths and invalid termination without changing state", () => {
     const store = createTreeStore();
     store.getState().makeMove({ payload: "e4" });

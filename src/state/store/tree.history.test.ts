@@ -109,6 +109,10 @@ test.each([
     ],
     ["setStart", (s: ReturnType<typeof storeWithMoves>) => s.getState().setStart([0, 0])],
     ["setGameEnd", (s: ReturnType<typeof storeWithMoves>) => s.getState().setGameEnd([0, 0, 0])],
+    [
+        "finishGame",
+        (s: ReturnType<typeof storeWithMoves>) => s.getState().finishGame("0-1", "Time forfeit"),
+    ],
     ["applyReport", (s: ReturnType<typeof storeWithMoves>) => applyReport(s)],
 ] as const)("%s is one undoable step", (_name, edit) => {
     const store = storeWithMoves();

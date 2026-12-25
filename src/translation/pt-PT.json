@@ -436,6 +436,8 @@
     "Board.Opponent.AdvancedSettings": "Definições avançadas",
     "Board.Opponent.Clock": "Relógio",
     "Board.Opponent.EnableOpeningBook": "Ativar livro de aberturas",
+    "Board.Opponent.Ended.Resignation": "Vitória por desistência.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "O tempo esgotou-se, mas o adversário não consegue dar mate.",
     "Board.Opponent.EngineTaskFailed": "A tarefa do motor falhou",
     "Board.Opponent.Error.Abort": "Não foi possível abortar o jogo.",
     "Board.Opponent.Error.EnginePosition": "Esta posição não pode ser jogada contra um motor.",

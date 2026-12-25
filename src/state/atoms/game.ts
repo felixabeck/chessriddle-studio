@@ -98,12 +98,18 @@ export const pendingGameStartFamily = tabAtomFamily((_tab: string) =>
     atom<Promise<void> | null>(null),
 );
 
-/** Retained only while the owner tab exists, including inactive-tab unmounts. */
-export const gameInterruptionFamily = tabAtomFamily((_tab: string) =>
-    atom<
-        | (Extract<GameResult, { type: "interrupted" }> & {
-              engineColor: "white" | "black" | null;
-          })
-        | null
-    >(null),
-);
+/**
+ * How the tab's last game ended, and the native session it ended in, whose engine logs stay
+ * readable. Retained only while the owner tab exists, including inactive-tab unmounts.
+ */
+export type EndedGame = {
+    gameId: string;
+    session: bigint;
+    result: GameResult;
+    /**
+     * The side an interruption is about: the engine's in a game against one, otherwise the side to
+     * move, `null` when the final position is unreadable.
+     */
+    engineColor: "white" | "black" | null;
+};
+export const endedGameFamily = tabAtomFamily((_tab: string) => atom<EndedGame | null>(null));

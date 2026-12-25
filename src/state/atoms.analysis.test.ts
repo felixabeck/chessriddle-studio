@@ -25,7 +25,7 @@ import {
     engineMovesFamily,
     engineTerminalFamily,
     engineRetryFamily,
-    gameInterruptionFamily,
+    endedGameFamily,
     type AnalysisTerminal,
     enginesAtom,
     tabsAtom,
@@ -82,23 +82,23 @@ test("synced settings derive committed defaults without a visual owner and prese
     disposeTabAtoms("isolated-defaults");
 });
 
-test("game interruption belongs to one tab and is reclaimed on disposal", () => {
+test("an ended game belongs to one tab and is reclaimed on disposal", () => {
     const store = createStore();
     const owner = "interrupted-game-owner";
     const other = "interrupted-game-other";
-    const ownerAtom = gameInterruptionFamily(owner);
+    const ownerAtom = endedGameFamily(owner);
     store.set(ownerAtom, {
-        type: "interrupted",
-        reason: "engineTaskFailed",
-        snapshot: null,
+        gameId: "game",
+        session: 1n,
+        result: { type: "interrupted", reason: "engineTaskFailed", snapshot: null },
         engineColor: "black",
     });
-    expect(store.get(gameInterruptionFamily(owner))).toBe(store.get(ownerAtom));
-    expect(store.get(gameInterruptionFamily(other))).toBeNull();
+    expect(store.get(endedGameFamily(owner))).toBe(store.get(ownerAtom));
+    expect(store.get(endedGameFamily(other))).toBeNull();
     disposeTabAtoms(owner);
-    expect(Array.from(gameInterruptionFamily.getParams())).not.toContain(owner);
-    expect(gameInterruptionFamily(owner)).not.toBe(ownerAtom);
-    expect(store.get(gameInterruptionFamily(owner))).toBeNull();
+    expect(Array.from(endedGameFamily.getParams())).not.toContain(owner);
+    expect(endedGameFamily(owner)).not.toBe(ownerAtom);
+    expect(store.get(endedGameFamily(owner))).toBeNull();
     disposeTabAtoms(owner);
     disposeTabAtoms(other);
 });

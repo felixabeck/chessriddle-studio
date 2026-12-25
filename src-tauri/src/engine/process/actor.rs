@@ -810,6 +810,15 @@ impl EngineActor {
         Arc::new(Self::new(Box::new(io), EngineDeadlines::default()))
     }
 
+    /// Answers its first wait with `line` only after `delay`, and serves nothing else meanwhile.
+    #[cfg(test)]
+    pub(crate) fn slow_test_actor(line: &str, delay: Duration) -> Arc<Self> {
+        let mut io = FakeIo::new(Arc::default(), std::iter::empty());
+        io.lines.push_back((delay, Some(line.into())));
+        io.pending_when_empty = true;
+        Arc::new(Self::new(Box::new(io), EngineDeadlines::default()))
+    }
+
     #[cfg(test)]
     pub(crate) fn gated_pending_test_actor(
         failure: Option<&'static str>,

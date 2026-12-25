@@ -438,6 +438,8 @@
     "Board.Opponent.AdvancedSettings": "Дадатковыя налады",
     "Board.Opponent.Clock": "Гадзіннік",
     "Board.Opponent.EnableOpeningBook": "Уключыць дэбютную кнігу",
+    "Board.Opponent.Ended.Resignation": "Перамога: супернік здаўся.",
+    "Board.Opponent.Ended.TimeoutInsufficientMaterial": "Час скончыўся, але супернік не можа паставіць мат.",
     "Board.Opponent.EngineTaskFailed": "Памылка задачы рухавіка",
     "Board.Opponent.Error.Abort": "Не ўдалося перарваць партыю.",
     "Board.Opponent.Error.EnginePosition": "Гэтую пазіцыю нельга гуляць супраць рухавіка.",
