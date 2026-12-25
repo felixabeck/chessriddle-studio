@@ -2081,8 +2081,14 @@ mod tests {
                 // Install on the opening thread, where open_file_inner captures
                 // the observer before passing it to the parallel validators.
                 let _observer = MoveValidationObserver::install(move |_| {
-                    if count.fetch_add(1, Ordering::SeqCst) + 1 == CANCEL_AFTER {
+                    let entry = count.fetch_add(1, Ordering::SeqCst) + 1;
+                    if entry == CANCEL_AFTER {
                         token.cancel();
+                    }
+                    // The cancelling thread can be paused between the count and the cancellation:
+                    // the other one waits here, so the bound counts only what follows it.
+                    while entry > CANCEL_AFTER && !token.is_cancelled() {
+                        std::thread::yield_now();
                     }
                 });
                 if map_cancellation {
