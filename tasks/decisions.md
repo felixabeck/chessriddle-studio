@@ -23297,3 +23297,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Extends d-20261223-02: the link id is the only identity that survives a refresh. Known limit: links whose naming account was removed before this version do not carry the field. Reversal path: look links up by name again and drop the optional field.
 * **Decided by:** Claude Code (Opus 5.6), next-finding drain session, 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"10ea5da9bff21253f13da76d78e22a749bbedb809ee50730e57109b4240b962d","input_sha256":"7ecd11dea8d3673bd14634a1bd4ad943c167e1a34ee65a62d0ac4cfca30cdab4","kind":"mutation-receipt","operation":"adfc7a384c7d10bcbc38e15634f1a079289d9d984dbdaadcc58e93aea597aeaf","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-29"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-30 — Which total bundle ceiling holds the online opponent's period and time controls?
+
+* **Question:** f-20261225-26, f-20261225-27 and f-20261225-28 pass the total ceiling of d-20261225-23 by 1,410 B. The base has 1,413 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and largest lazy 832,000 B; the total becomes 5,327,000 B. Base `c7325d378`, built in a detached worktree: 771,520 B Entry, 831,027 B largest lazy (`src/routes/index.lazy.tsx`), 5,322,587 B total; candidate on the same base, after its review repairs: 771,777 B Entry, 830,908 B largest lazy (same route), 5,325,410 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +257 B Entry, -119 B largest lazy, +2,823 B total. No library was added.
+* **Rejected:** Leaving out the reason for a download that is too large, or the Guide's clause: one string in 20 languages and one clause in 19 are most of the growth, and without the reason a very large account fails without saying what helps.
+* **Reason:** The growth is the required behaviour; the period and time controls are one shared component. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-23.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"9dadbb73c05f062944294b7e53dffa1ab897d1c5b8aec8a1a3b63d0019ecfb13","input_sha256":"8a4c3323d9065ad9730cef4d013fe4b30bfd731baab2ec638ee20106f1a2171c","kind":"mutation-receipt","operation":"07542bc31a6520162e86ecc29bd0646d0553d862392b0938be7766974770cb60","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-30"],"target":"decisions-ledger","v":1} -->
