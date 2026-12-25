@@ -39505,7 +39505,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach is invited to add 20 repertoire lines but refused above 8, and cannot tell how to read a large chapter to its end
 
-* **ID:** f-20261224-67 · **Status:** open · **Area:** pgn-import · **Root:** coach-result-cut · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-67 · **Status:** handled · **Area:** pgn-import · **Root:** coach-result-cut · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Root evidence:** `bound_tool_result` (`src-tauri/src/coach/personal_tools.rs:1562-1578`) cuts a tool's text at its end at 24 KiB, whatever stands there, and adds one general line. Each tool with this root puts what matters most last or offers no way to the rest.
@@ -39514,6 +39514,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** (1) "Add these twelve lines to my Caro-Kann file" (one chapter): refused, then split by guess. Every request above 8 lines. (2) "Where are gaps in this file?" with a chapter above about 3,500 moves, or 900 with many comments: the Coach sees the first part and may call missing branches unprepared. For a list above about 300 chapters the rest cannot be reached at all.
 * **Fix direction:** (1) Count `AddLine` apart, with its own limit of 20; `write_game_comments` keeps its 8. One chapter stays one write and one change. Put the number of the line into the refusal. (2) End a cut chapter with a line that says it goes on and that `repertoire_lookup` with a line from the start shows a branch; give the chapter list a `from` number.
 * **Proof:** 12 legal lines in one chapter are written; of three lines the second is illegal and the reason names line 2; a chapter of 40 KiB ends with the hint; `from: 301` lists the rest (all red today). Controls: 21 lines refused, nine variations through `write_game_comments` refused, a small chapter comes back whole.
+* **Fixed 2026-12-25:** 886571ed3. (1) Lines added from a chapter's start no longer count toward the editor's 8 variations; `write_repertoire` keeps its own 20 per call, and a refusal starts with "Line n of add_lines". (2) A chapter that does not fit ends with how `repertoire_lookup` shows the rest, and the list of chapters pages.
+* **Differs from the fix direction:** the list pages with `offset`, not `from`, so that all paged tools share one argument, one sentence and one helper.
+* **Proof:** 12 lines in one chapter are written as one change; of three lines the wrong second one is named; 700 chapters are all reached; a chapter of 40 KB says that it goes on (red without the change). 21 lines and nine variations are still refused.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"f82635aa8ec6daed15db5b0f06e2ab34b1d68daf976629197177eb427a592555","header_sha256":"6360f0e9599247afa8d0d96449e1d4ac7d59907189c80c810c98c8358893c605","header_status":"handled","input_sha256":"5feec5e09e6cfb86584adf013481367ce0761fb52a8b5afdfb807374ccde4f3c","kind":"mutation-receipt","operation":"9cb7c7097b5cdcbf74d7bd0999661b4cbe6c4a760fe92bfeeb46e9ea3b465d46","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-67"],"target":"f-20261224-67","v":1} -->
 
 ### With a full plan, week or notebook the Coach's briefing drops the wrong things: review questions, last week's totals, the oldest agreements
 
