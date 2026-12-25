@@ -40617,3 +40617,31 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** more shards, as d-20261129-36 chose over a longer limit.
 * **Proof:** the shards of the repair push end well below 30 minutes. Staged: `scripts/check-gate-routing-tests.mjs` refuses a matrix whose shards do not match `E2E_SHARD`.
 * **Prior art:** f-20261129-05, d-20261129-36.
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### Renaming or moving a file while the Files list refreshes can fail with "workspace entry disappeared"
+* **ID:** f-20261224-101 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** a5c4f15b-eff0-4dcd-8774-ccd6efcf3cb6
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-24, drain session a5c4f15b. Observed once in the real application: `pnpm verify:app` at a5e4ad736 under a load average near 28 ended in `rename_workspace_file` with `Conflict: workspace entry disappeared`; the same binary passed the whole run a few minutes later. The order of events below is read from source, not reproduced with a test.
+* **Where:** `src-tauri/src/file_workspace.rs:1910-1955` (the listing takes its snapshot, walks and commits without `workspace_mutation`), `:2697-2728` (`rebind_after_move`), `:3344` (rename), `:3251` (move); `src-tauri/src/infra/path_authority/listing.rs:285-310`; `src-tauri/src/infra/path_authority/workspace.rs:505-528`
+* **Defect:** a rename or move changes the name on disk first and the registry entry afterwards. A listing whose snapshot was taken before, and whose walk no longer meets the old name, removes the entry as gone, because the registry still holds the old path and identity. The rename then finds no entry to rebind.
+* **Failure scenario:** the Files list refreshes (window focus, a changed file) at the moment the player renames or moves a file. The rename is refused with an error and taken back on disk; a second try works. The window is short, longer on a slow disk or a busy computer.
+* **Fix direction:** decide it at the shared place, not with a retry: the listing's commit must not drop an entry that a running mutation owns (for example the mutation marks its entries, or the listing takes the mutation lock for the short check and commit and looks again at what it is about to drop). Holding the lock over the whole walk would make every rename wait for a large Library.
+* **Proof:** with the existing listing hook, a rename between the walk and the commit succeeds and the handle names the new path (red today). Control: a file removed outside Studio still loses its entry.
+
+### The Coach's opponent preparation and practice results list at most twelve entries without saying that more exist
+
+* **ID:** f-20261225-42 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 93081617-f378-48f8-86bf-159ff266c204
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, root-cause review lens while f-20261224-71 was fixed. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/coach/personalToolHandlers.ts:89` (`MAX_LISTED = 12`), `:515-516` (`preparationText`: lines and gaps), `:670` (practice results: the positions answered wrong most often)
+* **Defect:** the lists are cut with `slice(0, MAX_LISTED)` and the text says neither how many there are nor that some are left out.
+* **Failure scenario:** the player asks the Coach to prepare them for an opponent, and the repertoire has twenty gaps against that opponent's moves. The Coach reads twelve under "Gaps" and tells the player that these are the gaps. The same with more than twelve reached lines, or more than twelve positions answered wrong in one file.
+* **Fix direction:** when a list is cut, name the count beside it ("12 of 20, the most likely"), as `player_games` and `position_stats` do since f-20261224-71 and f-20261224-83.
+* **Proof:** `src/utils/coach/personalToolHandlers.test.ts`: 13 gaps, 13 lines and 13 wrong positions each say how many more there are (red today). Control: twelve or fewer carry no such words.
+* **Prior art:** f-20261224-71 and f-20261224-83 fixed the same silent cut in the native look-ups.
