@@ -1,17 +1,33 @@
 import { useEffect, useState } from "react";
+import { MAX_CLOCK_WAIT_MS, onWindowReturn } from "@/hooks/windowReturn";
 
-// Platform setTimeout maximum. Longer delays re-arm after firing.
-const MAX_TIMEOUT_DELAY_MS = 2_147_483_647;
-
-/** One timer that advances `tick` once `nextDueTime` has passed, re-armed after every advance. */
+/**
+ * Advances `tick` once `nextDueTime` has passed by the clock: one timer, re-armed until then and
+ * after every advance, and a look at the clock whenever the player comes back to the window.
+ */
 function useDueTimer(nextDueTime: number | undefined, resetKey: string | undefined) {
     const [tick, setTick] = useState(0);
 
     useEffect(() => {
         if (nextDueTime === undefined) return;
-        const delay = Math.min(Math.max(nextDueTime - Date.now() + 1, 1), MAX_TIMEOUT_DELAY_MS);
-        const timer = setTimeout(() => setTick((value) => value + 1), delay);
-        return () => clearTimeout(timer);
+        const advanceOncePassed = () => {
+            const passed = Date.now() >= nextDueTime;
+            if (passed) setTick((value) => value + 1);
+            return passed;
+        };
+        let timer: ReturnType<typeof setTimeout>;
+        const arm = () => {
+            const delay = Math.min(Math.max(nextDueTime - Date.now() + 1, 1), MAX_CLOCK_WAIT_MS);
+            timer = setTimeout(() => {
+                if (!advanceOncePassed()) arm();
+            }, delay);
+        };
+        arm();
+        const stopWatching = onWindowReturn(advanceOncePassed);
+        return () => {
+            clearTimeout(timer);
+            stopWatching();
+        };
     }, [nextDueTime, tick, resetKey]);
 
     return tick;

@@ -82,6 +82,17 @@ describe("useLocalToday", () => {
     expect(shown()).toBe("2026-12-16");
   });
 
+  test("re-reads the date within a minute of waking without a focus or visibility event", async () => {
+    vi.setSystemTime(new Date(2026, 11, 14, 22, 0, 0));
+    await act(async () => root.render(<Probe />));
+    vi.setSystemTime(new Date(2026, 11, 15, 8, 0, 0));
+    expect(shown()).toBe("2026-12-14");
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(shown()).toBe("2026-12-15");
+  });
+
   test("a pinned date wins and the clock is not watched", async () => {
     vi.setSystemTime(new Date(2026, 11, 14, 23, 59, 0));
     await act(async () => root.render(<Probe pinned="2026-11-29" />));

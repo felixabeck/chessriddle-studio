@@ -39,9 +39,12 @@ test("due timers are absent for null and cleared on owner change and unmount", a
   }
 });
 
-function Clock({ dueAt }: { dueAt: number }) {
+function Clock({ dueAt, onCompute }: { dueAt: number; onCompute?: () => void }) {
   const state = useDueFigures(
-    () => (Date.now() >= dueAt ? "due" : "waiting"),
+    () => {
+      onCompute?.();
+      return Date.now() >= dueAt ? "due" : "waiting";
+    },
     (value) => (value === "waiting" ? new Date(dueAt) : null),
     "clock",
   );
@@ -60,5 +63,65 @@ test("figures that read the clock are computed again once their due time has pas
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();
+  }
+});
+
+test("a due time that passed while the timers stood still counts on focus, on becoming visible and within a minute", async () => {
+  vi.useFakeTimers();
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const baseline = vi.getTimerCount();
+  const HOUR = 3_600_000;
+  const wakes: [string, () => unknown][] = [
+    ["focus", () => window.dispatchEvent(new Event("focus"))],
+    ["visible", () => document.dispatchEvent(new Event("visibilitychange"))],
+    ["no event", () => vi.advanceTimersByTimeAsync(60_000)],
+  ];
+  try {
+    for (const [name, wake] of wakes) {
+      const dueAt = Date.now() + HOUR;
+      const computed = vi.fn();
+      await act(async () => root.render(<Clock key={name} dueAt={dueAt} onCompute={computed} />));
+      computed.mockClear();
+      await act(async () => {
+        await wake();
+      });
+      expect([name, host.textContent]).toEqual([name, "waiting"]);
+      expect(computed).not.toHaveBeenCalled();
+      // Asleep: the clock moves on, no timer runs.
+      vi.setSystemTime(dueAt + HOUR);
+      expect([name, host.textContent]).toEqual([name, "waiting"]);
+      await act(async () => {
+        await wake();
+      });
+      expect([name, host.textContent]).toEqual([name, "due"]);
+    }
+  } finally {
+    await act(async () => root.unmount());
+    expect(vi.getTimerCount()).toBe(baseline);
+    vi.useRealTimers();
+  }
+});
+
+test("no listener is left once the figures are no longer shown", async () => {
+  const live = new Map<string, unknown>();
+  const spies = [window, document].flatMap((target) => [
+    vi.spyOn(target, "addEventListener").mockImplementation((type: string, listener: unknown) => {
+      if (type === "focus" || type === "visibilitychange") live.set(type, listener);
+    }),
+    vi
+      .spyOn(target, "removeEventListener")
+      .mockImplementation((type: string, listener: unknown) => {
+        if (live.get(type) === listener) live.delete(type);
+      }),
+  ]);
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<Clock dueAt={Date.now() + 60_000} />));
+    expect(live.size).toBe(2);
+    await act(async () => root.unmount());
+    expect(live.size).toBe(0);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
   }
 });

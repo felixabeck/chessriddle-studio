@@ -1,22 +1,23 @@
 import { useEffect, useState } from "react";
 import { type CalendarDate, localTodayCalendarDate } from "@/utils/coach/week";
+import { MAX_CLOCK_WAIT_MS, onWindowReturn } from "@/hooks/windowReturn";
 
 // Fire a moment after local midnight, so the re-read lands on the new date even if the timer
 // runs slightly early.
 const AFTER_MIDNIGHT_MS = 1_000;
-// Platform setTimeout maximum; a day is far below it, but a clock change must not overflow it.
-const MAX_TIMEOUT_DELAY_MS = 2_147_483_647;
 
-function delayUntilNextLocalMidnight(now: Date): number {
+/** Until just after local midnight, or the longest wait before the clock is read again. */
+function delayUntilNextRead(now: Date): number {
     const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     const delay = nextMidnight.getTime() - now.getTime() + AFTER_MIDNIGHT_MS;
-    return Math.min(Math.max(delay, AFTER_MIDNIGHT_MS), MAX_TIMEOUT_DELAY_MS);
+    return Math.min(Math.max(delay, AFTER_MIDNIGHT_MS), MAX_CLOCK_WAIT_MS);
 }
 
 /**
  * The local calendar date, kept current while the page stays open: read again at every local
- * midnight and whenever the window regains focus or becomes visible (a suspended machine does not
- * run the midnight timer on time). A `pinned` date (tests, e2e) wins and the clock is not watched.
+ * midnight, at least once a minute (a suspended machine does not run the midnight timer on time)
+ * and whenever the window regains focus or becomes visible. A `pinned` date (tests, e2e) wins and
+ * the clock is not watched.
  */
 export function useLocalToday(pinned?: CalendarDate): CalendarDate {
     const [today, setToday] = useState(() => localTodayCalendarDate());
@@ -24,25 +25,20 @@ export function useLocalToday(pinned?: CalendarDate): CalendarDate {
     useEffect(() => {
         if (pinned !== undefined) return;
         const refresh = () => setToday(localTodayCalendarDate());
-        const refreshWhenVisible = () => {
-            if (document.visibilityState === "visible") refresh();
-        };
         let timer: ReturnType<typeof setTimeout>;
-        const armMidnight = () => {
+        const armRead = () => {
             timer = setTimeout(() => {
                 refresh();
-                armMidnight();
-            }, delayUntilNextLocalMidnight(new Date()));
+                armRead();
+            }, delayUntilNextRead(new Date()));
         };
 
         refresh();
-        armMidnight();
-        window.addEventListener("focus", refresh);
-        document.addEventListener("visibilitychange", refreshWhenVisible);
+        armRead();
+        const stopWatching = onWindowReturn(refresh);
         return () => {
             clearTimeout(timer);
-            window.removeEventListener("focus", refresh);
-            document.removeEventListener("visibilitychange", refreshWhenVisible);
+            stopWatching();
         };
     }, [pinned]);
 
