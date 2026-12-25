@@ -40190,6 +40190,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** `useDueFigures.test.tsx` moves only the system time: due after `focus`, after `visibilitychange` and within a minute without an event (red before); nothing is computed again before the due time, and no timer or listener is left after unmount. `useLocalToday.test.tsx` has the case without an event. A real suspend was not measured.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"f84842540a586c011b1ecc19ee4c5cbfd39f1eef727b740ea1d443c6379fe914","header_sha256":"cfbc082e162d3446d4500cc7a07899527de53c14fc38a9cc99dff92b5a808cb6","header_status":"handled","input_sha256":"58c2b4843434b3285d374c1b35320fbdcb48e77c6936c65a7a7ace5decbbf7cb","kind":"mutation-receipt","operation":"685f5057a86682737f93f78d9a0b3a5affef8674854f8a7ddfef6c3440ff9a4b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-06"],"target":"f-20261225-06","v":1} -->
 
+* **Commit after the rebase (2026-12-25):** 2c0eb6efc (named 360941395 above).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"1c334a31d6a1ca03e72dd0ee7fde126ef1c82ccdaf729535c4696b5634068644","input_sha256":"f1161bd2822fd209e119ebd636cd43833b2f045eb5bbc73047deedbb15ffe987","kind":"mutation-receipt","operation":"3de250985445665252a8649c211dfdeccc069e3c97d179a246c1070c9721e49e","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-06"],"target":"f-20261225-06","v":1} -->
+
 ### A repertoire card is due only from the minute it was last answered, so training a little earlier than yesterday finds nothing
 
 * **ID:** f-20261225-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
