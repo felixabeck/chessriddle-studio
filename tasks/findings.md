@@ -40157,6 +40157,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Left open:** the Coach's look-ups still read the stored deck; filed separately through the inbox.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"3610fb517f33665ad0c562d5592b1b827376be42f3013aeb79c72a24d5074cdb","header_sha256":"a2059457dcbe28468853abcbfc734c50e86e5f109551fb4cbc5133be3726afab","header_status":"handled","input_sha256":"ed43f5bef84576f22b1df73e5d720fe5866a23b77600525daffe4897b7e6bc8a","kind":"mutation-receipt","operation":"a19a799ea19f2ad0411cc94fd61935f1c8895b96095ebde54b5e75d13a4740dc","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-04"],"target":"f-20261225-04","v":1} -->
 
+* **Commit after the rebase (2026-12-25):** e4460be1a (named ea9220831 above).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"db9c3051a073320ef9d8ea9a58a13ac113f473aa18d4d72ceeda56049bb05477","input_sha256":"5415bbcc828de574b2c88d618b278a8a757d0f8e8d2e95c5765d2a9612596663","kind":"mutation-receipt","operation":"c1dda55128668b2df7068f8103af1c35cdf2e2309cd3d2bdaf209d6468e324a2","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-04"],"target":"f-20261225-04","v":1} -->
+
 ### "Train from here" can answer "Nothing due" on a line full of moves when an earlier chapter reaches the same positions
 
 * **ID:** f-20261225-05 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
