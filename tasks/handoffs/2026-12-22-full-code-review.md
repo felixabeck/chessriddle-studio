@@ -1,6 +1,6 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, and Coach backend are finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, and Training and practice are finished. Continue with the next open area.
 
 ## One area per session
 
@@ -29,9 +29,9 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Engines and analysis | Done at 8f7b85b76: f-20261223-09 to f-20261223-36 |
 | Game tree and notation | Done at 89eb23963: f-20261224-02 to f-20261224-40 |
 | Coach backend | Done at 077e8647e: f-20261224-43 to f-20261224-94 |
-| Coach UI | Next |
-| Training and practice | Open; includes opponent preparation (`src/utils/preparation*.ts`, `src/utils/opponentPreparation.ts`), left out of the game tree area |
-| Library sync and accounts | Open; includes the LibrarySync files in `src/components/library/`, left out of the pilot |
+| Coach UI | Open; includes the `Training*` files in `src/components/coach/` and all of `src/utils/coach/` |
+| Training and practice | Done at cc962da09: f-20261225-02 to f-20261225-41; included opponent preparation |
+| Library sync and accounts | Next, because the open findings touch it least (counted 2026-12-25: 4 entries, against 12 to 16 for the interface areas); includes the LibrarySync files in `src/components/library/`, left out of the pilot |
 | App state and tabs | Open; includes the shared backend helpers in `src-tauri/src/infra/` that the pilot left out (operations, blocking, net, locks, game links) |
 | Remaining UI | Open |
 | Scripts | Open; mind rule 4d, tooling hygiene is not a finding |
@@ -44,6 +44,8 @@ The engines area did not open the CSS modules, most e2e specs, or `src/utils/clo
 The game tree area covered the tree store, PGN in the renderer, comments, clocks, the notation, the board, the board page with saving and game data, repertoires as trees, printing, scoresheet photos and played games, with `src-tauri/src/game.rs` up to its tests. It did not open the photo stylesheets, `src/state/scoresheetPhotos.ts`, the native photo reading in `src-tauri/src/coach/scoresheet.rs` (Coach backend) or most test files. It read `src/utils/tabs.ts`, `src/state/store/tabStorage.ts` and `src/components/tabs/FileFreshnessGate.tsx` only where a path led there or not at all; they belong to app state and tabs. Practice sessions and scheduling were read only where the tree store led there.
 
 The Coach backend area read the production code of `src-tauri/src/coach/` completely, with the sign-in and secrets code it uses (`src-tauri/src/credentials.rs`, `src-tauri/src/oauth_pkce.rs`, `src-tauri/src/infra/token_session.rs`), and a narrow pass on what is sent against what the notices say. Test files got targeted reads. It did not open `src-tauri/src/ctg/` (ChessBase books) or most of `src-tauri/src/book/`. The renderer (`src/components/coach/`, `src/utils/coach/`, the Coach's state files) was read only where a path led there; it belongs to the Coach UI area. Nobody asked a real provider, so entries that depend on how a model or provider answers say so.
+
+The training area read the production code of practice, puzzles and lessons, ChessRiddle training, endgames, coordinates, training runs and opponent preparation completely, native and interface, with files the start list did not name (`src/utils/puzzles.ts`, `src/state/offlinePuzzleRecords.ts`, `src/components/panels/analysis/mistakeExercises.ts`, `src/utils/startPreparationRun.ts`, `src/utils/opponentSource.ts` and others). It did not open most CSS modules, most test files, the e2e specs and the translated Guide topics. Read only where a path led there: `src/state/store/tabStorage.ts`, `src/utils/tabs.ts`, `src/state/workspace.ts`, `src/state/pathOwners.ts` (app state and tabs), `src-tauri/src/chessriddle.rs`, `src-tauri/src/infra/token_session.rs` and `src-tauri/src/library_sync/` (Library sync and accounts), the deck part of `src-tauri/src/pgn.rs`, `src/components/files/createRepertoireFromPgn.ts`, `src/components/home/` and the recorder in `src/utils/coach/` (Coach UI). The website's side was read from its local code; whether production runs it was not checked. Nothing was run in the real app.
 
 ## Method that worked
 
@@ -112,6 +114,17 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - The ledger has two digits per day, so 99 ids. Before filing look at the highest id of the day and leave room for the running drains; join related small candidates first. The first try used the last id of the day and had to be redone before the push.
 - File a batch with `./scripts/findings.py file --spool-only <entry>` per entry and one `./scripts/findings.py merge-inbox` at the end: one commit, under two minutes for 52 entries instead of six.
 - Use: about 9.1 million subagent tokens, 5.6 for finding and 3.5 for checking.
+
+## Lessons from the training area
+
+- Thirteen reviewers (twelve parts and one on structure), 62 candidates, 40 findings: 14 merged (seven defects were found by two or three reviewers), 7 dropped (no realistic trigger, decided on purpose, or a cut that does not pay), 3 kept as a sentence in another entry, and 2 product questions split off as entries of their own. Four entries wait for an answer from Felix.
+- Start each checker as soon as its reviewer is done, and tell it which candidates of other parts overlap. The whole area took under an hour.
+- Allow reviewers to read the website's code when a trainer talks to it. Several findings needed both sides, and one can be repaired completely only after a change there.
+- "Existing behaviour" is often a side effect of a later change: the endgame levels were even when the draw was chosen, and the rule for replies was written before a file had one deck. Ask for the commit that chose it.
+- Checkers corrected many repairs again. Adding the practice bytes to a version's `size` would have broken restore, and marking only the board for the focus return would have left the menus dead.
+- `findings.py` accepts only the impact classes `security`, `data-loss`, `behaviour`, `ux` and `tooling`, not the longer list in the checkers' brief so far. Performance is `ux`, clean-up is `tooling`.
+- To choose the next area, count the open findings whose `Where` names its files.
+- Use: about 8.7 million subagent tokens, 5.1 for finding and 3.6 for checking.
 
 ## Report to Felix after each area
 
