@@ -40572,7 +40572,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach replaces a session's text and a profile field whole although it saw only their beginning
 
-* **ID:** f-20261224-100 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-100 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** d4588c60-2bd1-4f66-9cd5-68d1b88da903
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, root-cause lens on the repair of f-20261224-68. Read from source, not reproduced in the running app.
@@ -40582,3 +40582,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `change_session` takes `mode` 'add' as `comment_task` does (`text_mode`), and the cut line of `training_log` says that the text goes on. For the profile either a part that holds all six fields at their bounds in any script (the whole-turn ceilings in `personal.rs` and `docs/coach.md` move with it) or a read of the fields; d-20261203-18 set the 4 KiB for Latin text.
 * **Proof:** a session text of 800 characters keeps its end after an addition; six full Cyrillic fields are all readable by the Coach (both red today). Controls: a short text and a short profile read as now.
 * **Prior art:** f-20261224-68 (`note_add`, `read_training_plan`), d-20261203-18.
+* **Handled:** 2026-12-25, Claude Code (Opus 5.6). `change_session` writes `text` with `mode`, `add` by default, so the stored text stays and an addition to the player's text needs no `player_agreed`. `training_log` shows texts and comments whole while the period fits one result and otherwise says that they go on and how to read them. The profile part of the briefing is never cut (at most 15 KiB in any script, the ceilings moved: briefing 67 KiB, with the open page 73.5 KiB, a turn at the board 131 KiB).
+* **Same cause, fixed with it:** `change_date` replaced a date's note the Coach is never shown (now `mode`, `add` by default); task comments were cut at 300 and material notes at 600 characters with no way to read the rest (now whole); `write_review` without `mode` replaced a stored answer (now refused with the choice; the same answer again changes nothing).
+* **Decision:** d-20261225-08. It moves the 4 KiB of the profile that d-20261203-18 and d-20261209-08 set.
+* **Rejected:** a `read_profile` tool (its description would go with every question of every player); showing the note of a date to the Coach (a new kind of data in the privacy notice).
+* **Left, nobody has hit them and nothing is lost:** a single day with more lines than one result holds still names a shorter period; a review over 24 KiB is cut in `reviews`.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"1b88b92b80d00ee6c701d01bb1cc24f6189ff8e469f8062136394372fe9a0ebe","header_sha256":"8ec14419b7fd8447a2982db6844b0a5b011b809e555f1638f41199cf3ed34b95","header_status":"handled","input_sha256":"a955c36fbfaa4bf73d4df11f9b68c8d71c0854c1e1b81dd6e69a070b99704123","kind":"mutation-receipt","operation":"408630a62366d4fbe87561d7790f8c0acbfee7d9130c9188e931728a425d95e8","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-100"],"target":"f-20261224-100","v":1} -->
