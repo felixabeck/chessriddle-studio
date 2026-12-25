@@ -1,7 +1,7 @@
 use super::version_restore::restore_database_version_blocking;
 use super::*;
 use crate::infra::path_authority::{ensure_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot};
-use crate::version_history::store::{bytes_writer, VersionReason, VersionStore};
+use crate::version_history::store::{practice_writer, VersionReason, VersionStore};
 use tauri::Manager;
 
 fn insert_game(state: &AppState, handle: &DatabaseHandle, white: &str) {
@@ -345,6 +345,7 @@ fn the_overview_lists_only_versions_whose_file_is_gone() {
     store.set_database_enabled(&key, true).unwrap();
     insert_game(&state, &handle, "First");
     insert_game(&state, &handle, "Second");
+    let (pgn, deck) = (b"[Event \"x\"]", b"its practice deck");
     store
         .capture(
             "no-entry-carries-this-key",
@@ -353,7 +354,7 @@ fn the_overview_lists_only_versions_whose_file_is_gone() {
             crate::version_history::store::CaptureMode::Forced,
             VersionReason::Edit,
             None,
-            bytes_writer(b"[Event \"x\"]", 1),
+            practice_writer(pgn, 1, deck),
         )
         .unwrap();
 
@@ -361,14 +362,20 @@ fn the_overview_lists_only_versions_whose_file_is_gone() {
         crate::version_history::commands::overview_blocking(&store, &state.pgn_path_authority)
             .unwrap();
     assert!(overview.database_bytes > 0.0);
-    assert!(overview.pgn_bytes > 0.0);
+    let stored = (pgn.len() + deck.len()) as f64;
+    assert_eq!(overview.pgn_bytes, stored);
     assert_eq!(
         overview.removed.len(),
         1,
         "the live database is not listed as removed"
     );
     assert_eq!(overview.removed[0].display_name, "Old Sicilian.pgn");
+    assert_eq!(overview.removed[0].bytes, stored);
     assert_eq!(overview.removed[0].versions.len(), 1);
+    assert_eq!(
+        overview.removed[0].versions[0].size, stored,
+        "a listed version shows its practice copy too"
+    );
 }
 
 /// Reopens the path registry from disk and runs the real startup reconciliation with every file
@@ -742,7 +749,7 @@ fn a_pgn_version_is_copied_into_the_library_and_kinds_do_not_mix() {
             crate::version_history::store::CaptureMode::Forced,
             VersionReason::Edit,
             None,
-            bytes_writer(saved, 1),
+            practice_writer(saved, 1, b"a practice deck the copy leaves out"),
         )
         .unwrap()
         .unwrap();

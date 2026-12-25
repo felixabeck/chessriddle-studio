@@ -120,9 +120,21 @@ pub(crate) struct StoredVersion {
     /// Unix seconds.
     pub created_at: i64,
     pub game_count: u64,
+    /// Bytes of the payload alone: what a restore copies. See [`StoredVersion::stored_bytes`].
     pub size: u64,
     pub has_practice: bool,
+    /// Bytes of the practice copy. Zero beside `has_practice` in an index that an older Studio
+    /// wrote; `VersionStore::open` then measures the copy.
+    #[serde(default)]
+    pub practice_size: u64,
     pub reason: VersionReason,
+}
+
+impl StoredVersion {
+    /// The space the version takes: what the budget counts and the player sees.
+    pub(crate) fn stored_bytes(&self) -> u64 {
+        self.size.saturating_add(self.practice_size)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +161,7 @@ pub(crate) struct BucketSummary {
     pub kind: VersionKind,
     pub display_name: String,
     pub version_count: usize,
+    /// Payloads and practice copies.
     pub bytes: u64,
 }
 
@@ -341,10 +354,22 @@ fn payload_size(directory: &AuthorizedDir, leaf: &OsStr) -> Result<u64, Error> {
     Ok(file.metadata()?.len())
 }
 
+/// The bytes of every regular file of `directory` (one level, like [`copy_flat_dir`]).
+fn flat_dir_size(directory: &AuthorizedDir) -> Result<u64, Error> {
+    let mut size = 0u64;
+    for entry in directory.entries(&mut |_| true)? {
+        if entry.kind == DirectoryEntryKind::RegularFile {
+            size = size.saturating_add(payload_size(directory, &entry.name)?);
+        }
+    }
+    Ok(size)
+}
+
 impl VersionStore {
     /// Opens the store and removes what a crash left behind: restore staging directories,
-    /// temporary copies in the buckets, and version data a usable index does not name. Runs once
-    /// at startup, before any capture or restore can start, so none of it is still in use.
+    /// temporary copies in the buckets, and version data a usable index does not name. Also
+    /// measures the practice copies an older Studio did not count. Runs once at startup, before
+    /// any capture or restore can start, so none of it is still in use.
     pub(crate) fn open(root: AuthorizedDir) -> Self {
         let store = Self::with_clock(root, Arc::new(system_clock));
         store.sweep_staging();
@@ -363,6 +388,7 @@ impl VersionStore {
     /// Removes what a crash during a capture, a retention or an eviction left in the buckets:
     /// temporary copies, and version data the index does not name. Without a readable index of
     /// this store version nothing says which data is still wanted, so only temporary copies go.
+    /// Each usable index also gets the sizes of its uncounted practice copies.
     fn sweep_buckets(&self) {
         let leaves = match self.bucket_leaves() {
             Ok(leaves) => leaves,
@@ -384,7 +410,8 @@ impl VersionStore {
                 }
             };
             let ids_in_usable_index: Option<BTreeSet<String>> = match self.read_index_at(&leaf) {
-                Ok(index) => index.map(|(_, index)| {
+                Ok(index) => index.map(|(_, mut index)| {
+                    Self::measure_practice_copies(&bucket, &mut index);
                     index
                         .versions
                         .into_iter()
@@ -407,6 +434,44 @@ impl VersionStore {
                         version_id_of_leaf(name).is_some_and(|id| !indexed.contains(id))
                     })
             });
+        }
+    }
+
+    /// Records the size of each practice copy an older Studio kept without counting it. A failure
+    /// is logged and leaves the version as it was, so the next start tries again.
+    fn measure_practice_copies(bucket: &AuthorizedDir, index: &mut BucketIndex) {
+        let mut measured = false;
+        for version in &mut index.versions {
+            if !version.has_practice || version.practice_size > 0 {
+                continue;
+            }
+            let size = existing_child(bucket, &practice_leaf(&version.id))
+                .and_then(|practice| practice.as_ref().map_or(Ok(0), flat_dir_size));
+            match size {
+                Ok(size) => {
+                    version.practice_size = size;
+                    measured |= size > 0;
+                }
+                Err(error) => log::warn!(
+                    "practice copy of version {} could not be measured: {}",
+                    version.id,
+                    error.diagnostic()
+                ),
+            }
+        }
+        if !measured {
+            return;
+        }
+        if let Err(error) = write_json(bucket, INDEX_FILE_NAME, index) {
+            log::warn!(
+                "version history index of {} could not record practice sizes: {}",
+                bucket
+                    .path()
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy(),
+                error.diagnostic()
+            );
         }
     }
 
@@ -568,9 +633,15 @@ impl VersionStore {
             VersionKind::Pgn => Some(bucket.ensure_child(&temp_practice)?),
             VersionKind::Database => None,
         };
-        let written = write(&bucket, &temp, practice_dir.as_ref());
-        let payload = match written {
-            Ok(payload) => payload,
+        let written = write(&bucket, &temp, practice_dir.as_ref()).and_then(|payload| {
+            let practice_size = match &practice_dir {
+                Some(practice) if payload.has_practice => flat_dir_size(practice)?,
+                _ => 0,
+            };
+            Ok((payload, practice_size))
+        });
+        let (payload, practice_size) = match written {
+            Ok(written) => written,
             Err(error) => {
                 let _ = remove_entry_if_present(&bucket, &temp, false);
                 let _ = remove_dir_if_present(&bucket, &temp_practice);
@@ -628,6 +699,7 @@ impl VersionStore {
             game_count: payload.game_count,
             size,
             has_practice: payload.has_practice,
+            practice_size,
             reason,
         };
         let _global = self.global.lock();
@@ -736,7 +808,7 @@ impl VersionStore {
                 continue;
             }
             for (position, version) in index.versions.iter().enumerate() {
-                total = total.saturating_add(version.size);
+                total = total.saturating_add(version.stored_bytes());
                 let protected = leaf.to_str() == Some(held) && protect == Some(version.id.as_str());
                 if position > 0 && !protected {
                     candidates.push((version.created_at, version.id.clone(), leaf.clone()));
@@ -777,7 +849,7 @@ impl VersionStore {
                 continue;
             }
             Self::remove_payload(&bucket, &removed.id, kind);
-            total = total.saturating_sub(removed.size);
+            total = total.saturating_sub(removed.stored_bytes());
         }
     }
 
@@ -972,7 +1044,7 @@ impl VersionStore {
                 }
             };
             summaries.push(BucketSummary {
-                bytes: index.versions.iter().map(|version| version.size).sum(),
+                bytes: index.versions.iter().map(StoredVersion::stored_bytes).sum(),
                 version_count: index.versions.len(),
                 key: index.key,
                 kind: index.kind,
@@ -1212,6 +1284,28 @@ pub(crate) fn bytes_writer(bytes: impl Into<Vec<u8>>, games: u64) -> PayloadWrit
             game_count: games,
             has_practice: false,
             display_name: None,
+        })
+    })
+}
+
+/// Writes `bytes` as a PGN payload of `games` games with `deck` as its practice copy, in two files.
+#[cfg(test)]
+pub(crate) fn practice_writer(
+    bytes: impl Into<Vec<u8>>,
+    games: u64,
+    deck: &[u8],
+) -> PayloadWriter<'_> {
+    let payload = bytes_writer(bytes, games);
+    Box::new(move |bucket, leaf, practice| {
+        let payload = payload(bucket, leaf, None)?;
+        let practice = practice.expect("a PGN version has a practice directory");
+        let (positions, reviews) = deck.split_at(deck.len() / 2);
+        for (name, bytes) in [("positions.json", positions), ("reviews.json", reviews)] {
+            bytes_writer(bytes, 0)(practice, OsStr::new(name), None)?;
+        }
+        Ok(CapturedPayload {
+            has_practice: true,
+            ..payload
         })
     })
 }
@@ -1479,14 +1573,106 @@ mod tests {
         assert_eq!(read_payload(&store, "db", &oldest), b"d");
     }
 
-    /// Sets every recorded size in `key`'s index, to put a kind over its budget cheaply.
-    fn inflate_sizes(store: &VersionStore, key: &str, size: u64) {
+    /// Rewrites every version in `key`'s index.
+    fn edit_versions(store: &VersionStore, key: &str, edit: impl Fn(&mut StoredVersion)) {
         let bucket = store.existing_bucket(key).unwrap().unwrap();
         let mut index = VersionStore::read_index(&bucket, key).unwrap().unwrap();
-        for version in &mut index.versions {
-            version.size = size;
-        }
+        index.versions.iter_mut().for_each(edit);
         write_json(&bucket, INDEX_FILE_NAME, &index).unwrap();
+    }
+
+    /// Sets every recorded size in `key`'s index, to put a kind over its budget cheaply.
+    fn inflate_sizes(store: &VersionStore, key: &str, size: u64) {
+        edit_versions(store, key, |version| version.size = size);
+    }
+
+    /// Takes a version of `key` whose payload is `PGN` and whose practice copy holds `DECK`.
+    fn capture_with_practice(store: &VersionStore, key: &str) -> StoredVersion {
+        store
+            .capture(
+                key,
+                VersionKind::Pgn,
+                "rep.pgn",
+                CaptureMode::Forced,
+                VersionReason::Edit,
+                None,
+                practice_writer(PGN, 1, DECK),
+            )
+            .unwrap()
+            .unwrap()
+    }
+
+    const PGN: &[u8] = b"[Event \"x\"]";
+    const DECK: &[u8] = b"a deck larger than its game";
+
+    #[test]
+    fn a_versions_space_includes_its_practice_copy() {
+        let (_temp, store, _clock) = store_with_clock();
+        let version = capture_with_practice(&store, "rep");
+        let stored = (PGN.len() + DECK.len()) as u64;
+
+        assert_eq!(version.size, PGN.len() as u64, "a restore copies this many");
+        assert_eq!(version.stored_bytes(), stored);
+        assert_eq!(store.list("rep").unwrap(), [version]);
+        assert_eq!(store.summaries().unwrap()[0].bytes, stored);
+    }
+
+    #[test]
+    fn practice_copies_alone_can_exceed_the_budget() {
+        let (_temp, store, clock) = store_with_clock();
+        let mut ids = Vec::new();
+        for step in 0..3 {
+            clock.store(
+                80_000_000 + step * CAPTURE_INTERVAL_SECONDS,
+                Ordering::SeqCst,
+            );
+            ids.push(capture_with_practice(&store, "rep").id);
+        }
+        // Over the budget with three versions, within it once the oldest is gone.
+        edit_versions(&store, "rep", |version| {
+            version.practice_size = PGN_BUDGET_BYTES / 2 - PGN.len() as u64;
+        });
+        {
+            let _global = store.global.lock();
+            store.evict_over_budget(VersionKind::Pgn, "", None);
+        }
+        let listed: Vec<String> = store
+            .list("rep")
+            .unwrap()
+            .into_iter()
+            .map(|version| version.id)
+            .collect();
+        assert_eq!(listed, [ids[2].clone(), ids[1].clone()]);
+    }
+
+    #[test]
+    fn reopening_measures_practice_copies_an_older_studio_did_not_count() {
+        let (temp, store, _clock) = store_with_clock();
+        let version = capture_with_practice(&store, "rep");
+        let index_path = store
+            .root
+            .path()
+            .join(bucket_leaf("rep"))
+            .join(INDEX_FILE_NAME);
+        let mut index: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&index_path).unwrap()).unwrap();
+        index["versions"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("practiceSize")
+            .expect("the index records the practice bytes");
+        std::fs::write(&index_path, serde_json::to_vec(&index).unwrap()).unwrap();
+        assert_eq!(
+            store.list("rep").unwrap()[0].stored_bytes(),
+            PGN.len() as u64,
+            "an index without the field loads"
+        );
+        drop(store);
+
+        let store = reopen(&temp);
+
+        assert_eq!(read_payload(&store, "rep", &version.id), PGN);
+        assert_eq!(store.list("rep").unwrap(), [version]);
     }
 
     #[test]
@@ -1935,12 +2121,7 @@ mod tests {
         }
         // Inflate recorded sizes so the budget is exceeded.
         for key in ["a", "b"] {
-            let bucket = store.existing_bucket(key).unwrap().unwrap();
-            let mut index = VersionStore::read_index(&bucket, key).unwrap().unwrap();
-            for version in &mut index.versions {
-                version.size = PGN_BUDGET_BYTES / 2;
-            }
-            write_json(&bucket, INDEX_FILE_NAME, &index).unwrap();
+            inflate_sizes(&store, key, PGN_BUDGET_BYTES / 2);
         }
         {
             let _global = store.global.lock();

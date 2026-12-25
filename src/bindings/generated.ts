@@ -4836,7 +4836,7 @@ export type FileVersion = { id: string;
  */
 createdAt: string; gameCount: number; 
 /**
- * Bytes; a JSON number (exact below 2^53).
+ * Bytes of the file and its practice copy; a JSON number (exact below 2^53).
  */
 size: number; hasPractice: boolean; reason: VersionReason }
 export type FileWorkspaceDescriptor = { handle: FileWorkspaceHandle; displayName: string; availability: PathAvailability }

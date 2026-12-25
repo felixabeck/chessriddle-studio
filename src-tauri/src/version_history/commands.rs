@@ -33,7 +33,7 @@ pub(crate) struct FileVersion {
     /// RFC 3339 UTC.
     pub created_at: String,
     pub game_count: u32,
-    /// Bytes; a JSON number (exact below 2^53).
+    /// Bytes of the file and its practice copy; a JSON number (exact below 2^53).
     pub size: f64,
     pub has_practice: bool,
     pub reason: VersionReason,
@@ -45,9 +45,9 @@ impl From<StoredVersion> for FileVersion {
             created_at: chrono::DateTime::<chrono::Utc>::from_timestamp(version.created_at, 0)
                 .unwrap_or_default()
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            size: version.stored_bytes() as f64,
             id: version.id,
             game_count: u32::try_from(version.game_count).unwrap_or(u32::MAX),
-            size: version.size as f64,
             has_practice: version.has_practice,
             reason: version.reason,
         }
