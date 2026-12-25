@@ -40228,6 +40228,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** `TimedRunOwner.test.tsx` (left by another tab, another panel or unmount: 18/2; second segment: 21/3; Stop counts once; another run's or segment's figures do not count; closed tab) and `usePracticeSession.test.tsx`. Each part of the fix was removed in turn and its test went red. Not driven in the real app.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"1803605349ede09734fd92bb19d29c9684ab36c6a7c23f3b37dd0a31f48b75c3","header_sha256":"7633b6e04685a074eaec7c2c9770fb5c245c4fc1523ba97ba4aed1801bd6ac08","header_status":"handled","input_sha256":"680842ad24fd5ee3fd4fcc5822ed62a5b2e033224bcc2ee5c1395f08cf1d626a","kind":"mutation-receipt","operation":"ff4a95bfccf02de22c3d528f650ce174c6f574284a02555ffc738ec770ec66b2","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-08"],"target":"f-20261225-08","v":1} -->
 
+* **Commit:** after the rebase the change is 115fe9904, "fix(practice): count a run that is left, restore the view and ask Again cards once more" (083bc6913 before it).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b5634c5f208be360828700609874fdc5c30bf61ece57ce47a5346c0aa383ec91","input_sha256":"c3f8b0bc2fa851a858e8bf676e9f319030aaecc6fdc726246f156813f54391ff","kind":"mutation-receipt","operation":"1be5fc0aba33f0d205661dd7420e2a4ff902a40257134f3e8a5e2cf3810511d4","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-08"],"target":"f-20261225-08","v":1} -->
+
 ### "Show all positions" freezes Studio for seconds on a large repertoire
 
 * **ID:** f-20261225-09 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
