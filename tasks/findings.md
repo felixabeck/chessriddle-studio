@@ -40335,7 +40335,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Studio says "This attempt is unrated" after pieces or moves were shown, but the website still rates it when a too short line was sent first
 
-* **ID:** f-20261225-15 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-15 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The store was run in node against a stand-in with the website's rule; no request was sent.
 * **Where:** `src/state/chessRiddleTraining.ts:605-613`, `:815-819`, `:902-912`, `:995-1006`, `:1095-1100`, `:1169-1181`, `:1309-1312`; `src-tauri/src/chessriddle_training.rs:627-639`, `:1340-1341`; `src/translation/en-US.json` (`Training.UnratedByHelp`); website: `backend/app/services/puzzle_rating_eligibility.py`, `backend/app/core/auth.py:80-115`
@@ -40344,6 +40344,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** Studio's part, possible now: read `go_deeper_rated_pin`, take the rated state from a too short verdict, lock the switch from then on and never claim "unrated" while the website has it as rated. That makes the label true. The full repair needs the website first (the route in `DESKTOP_ROUTE_ALLOWLIST`, its count test, the privacy texts on what Studio sends); then one native command, sent when an aid is shown on such a puzzle and confirmed before the next submission, with Retry when it fails. An older website answers 403 (`updateRequired`): show the attempt as rated and go on. The hint route is no substitute.
 * **Proof:** store test with a server that keeps the first flag: after a rated too short verdict and undo `canChangeRated` is false, and showing pieces leaves the label Rated (both red). Rust: a puzzle with `go_deeper_rated_pin: true` keeps it. Control: pieces shown before the first submission send `rated: false`.
 * **Prior art:** the website's f-20261222-12 and d-20261222-15 fixed the same defect for its own page and named the mobile app, not Studio. PRODUCT-DECISIONS (2026-12-17): the same puzzle counts the same in both places. Whether production runs the website code read here (97a523933d) was not checked.
+* **Done (2026-12-25, 95d90bc45, d-20261225-25):** Studio's part. `TrainingPuzzle.rated_pin` carries `go_deeper_rated_pin`; the session's `ratedPin` comes from the served puzzle, the classification and a too short verdict, wins over what Studio showed before, and locks the switch. Shown pieces or moves and Studio's own opening hint no longer change a fixed choice; a hint of the website does. The website read here is chess-tactics-app c1d8bfa3e3. The settings store's `unread` named in d-20261225-25 is called `readError` in the code.
+* **Left:** the report of a shown aid needs the website's route first and is filed as its own finding, blocked on `website-solving-aid-route-for-desktop`.
+* **Rejected:** a tooltip of its own for the fixed choice: 656 B in 20 languages for a rare case whose existing text stays true.
+* **Proof:** store tests against a stand-in with the website's rule, red on the old stores; the native test keeps true, false and null for three puzzle types.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"fe16d0f0fede2196e21204d7be792cfc27ae8fbfdc6fa6a02646bf2c0008e4e9","header_sha256":"c9993360ea4a7ac0e7ac6ea08bfcf84c2ae7a42bcca42dceeb2eb4415dd5abea","header_status":"handled","input_sha256":"0debeb2e609aae4da51a0c1b79c0ad7b9d540fa51a91245fd2cde940086b76b6","kind":"mutation-receipt","operation":"fddb711c1489ef8f6a6bfe39a393269a082331662a213762948ead57bf3ec3a0","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-15"],"target":"f-20261225-15","v":1} -->
 
 ### After one failed settings read Studio trains with its own defaults: puzzles count as Rated although the account says Unrated
 
