@@ -2410,17 +2410,60 @@ pub(crate) async fn read_workspace_texts(
         },
     )
     .await?;
+    refuse_trashed_since(state, file, cancellation).await?;
+    Ok((
+        revision_string_for_key(&key),
+        values.into_iter().map(|value| value.pgn).collect(),
+    ))
+}
+
+/// Refuses a file that went into the trash while it was read.
+async fn refuse_trashed_since(
+    state: &AppState,
+    file: &crate::infra::path_authority::FileWorkspaceHandle,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
     let authority = state.pgn_path_authority.clone();
     let file = file.clone();
     BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), move |_token| {
             authority.with_mut(|authority| authority.ensure_pgn_not_trashed(&file))?
         })
-        .await?;
-    Ok((
-        revision_string_for_key(&key),
-        values.into_iter().map(|value| value.pgn).collect(),
-    ))
+        .await
+}
+
+/// A file's last game: its place, its stamp and the file's revision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LastGame {
+    pub(crate) ordinal: i32,
+    pub(crate) stamp: String,
+    pub(crate) revision: String,
+}
+
+/// The last game of a Library file, `None` when it holds none.
+pub(crate) async fn read_workspace_last_game(
+    state: &AppState,
+    file: &crate::infra::path_authority::FileWorkspaceHandle,
+    cancellation: &CancellationToken,
+) -> Result<Option<LastGame>, Error> {
+    let resolved = resolve_readable_pgn(state, file)?;
+    let (key, count, values) = scan_and_read_ranges(
+        resolved,
+        &state.pgn_repository,
+        cancellation,
+        |_key, games| Ok((games.len(), games.last().copied().into_iter().collect())),
+    )
+    .await?;
+    refuse_trashed_since(state, file, cancellation).await?;
+    let Some(last) = values.into_iter().next_back() else {
+        return Ok(None);
+    };
+    Ok(Some(LastGame {
+        ordinal: i32::try_from(count - 1)
+            .map_err(|_| Error::ResourceLimit("the file has too many games".into()))?,
+        stamp: last.stamp,
+        revision: revision_string_for_key(&key),
+    }))
 }
 
 /// The game at `n` of a Library file, read like [`read_workspace_game`], where every place past

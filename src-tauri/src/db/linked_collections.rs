@@ -199,6 +199,15 @@ impl Record {
             .map_or(name.clone(), |stem| stem.to_string_lossy().into_owned())
     }
 
+    /// Whether this is the linked collection whose games live in `file`.
+    fn is_source(&self, file: &FileWorkspaceHandle) -> bool {
+        self.file == *file
+            && matches!(
+                self.purpose,
+                WorkspaceFileType::Game | WorkspaceFileType::Tournament
+            )
+    }
+
     fn is_trashed(&self) -> bool {
         !self.trash_locator.is_empty()
     }
@@ -1119,14 +1128,10 @@ impl CollectionService {
     pub(crate) fn contains_source(&self, file: &FileWorkspaceHandle) -> Result<bool, Error> {
         let mut guard = self.lock(&CancellationToken::new())?;
         let registry = Self::state(&mut guard)?;
-        Ok(registry.records.iter().any(|record| {
-            record.file == *file
-                && !registry.preserves_original(record.id)
-                && matches!(
-                    record.purpose,
-                    WorkspaceFileType::Game | WorkspaceFileType::Tournament
-                )
-        }))
+        Ok(registry
+            .records
+            .iter()
+            .any(|record| record.is_source(file) && !registry.preserves_original(record.id)))
     }
 
     pub(crate) fn guard_conversion_source(
@@ -1165,13 +1170,7 @@ impl CollectionService {
         cancellation: &CancellationToken,
     ) -> Result<(), Error> {
         let records = Self::state(&mut *self.lock(cancellation)?)?.records.clone();
-        for record in records.iter().filter(|record| {
-            record.file == *file
-                && matches!(
-                    record.purpose,
-                    WorkspaceFileType::Game | WorkspaceFileType::Tournament
-                )
-        }) {
+        for record in records.iter().filter(|record| record.is_source(file)) {
             if self.inactive_status(record, cancellation)?.is_some() {
                 continue;
             }

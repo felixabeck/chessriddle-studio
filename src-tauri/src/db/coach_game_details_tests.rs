@@ -556,9 +556,10 @@ async fn the_same_details_change_nothing_and_a_wrong_one_names_its_field() {
 async fn a_created_game_is_deleted_only_while_it_is_as_the_coach_left_it() {
     let (_dir, app, database, _) = blocking_database_case();
     let state = app.state::<AppState>();
-    assert!(!is_linked_collection(&state, &database, &token())
+    assert!(collection_end(&state, &database, &token())
         .await
-        .unwrap());
+        .unwrap()
+        .is_none());
     let (kept, kept_stamp) = insert(&state, &database, PGN).await;
     let (gone, gone_stamp) = insert(&state, &database, "1. d4 d5 *\n").await;
     let undo = |id: i32, stamp: String| {
@@ -739,7 +740,7 @@ async fn a_library_files_game_gets_details_and_the_undo_gives_back_the_file() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_linked_game_gets_its_details_in_its_pgn_file_and_takes_no_new_game() {
+async fn a_linked_game_gets_its_details_in_its_pgn_file() {
     let fixture = Fixture::new();
     fixture.create(
         "games",
@@ -748,9 +749,6 @@ async fn a_linked_game_gets_its_details_in_its_pgn_file_and_takes_no_new_game() 
     );
     let database = fixture.list().pop().unwrap().database.unwrap();
     let state = &fixture.state;
-    assert!(is_linked_collection(state, &database, &token())
-        .await
-        .unwrap());
     let game = found(
         state,
         CoachGameRef::Database {
@@ -773,6 +771,53 @@ async fn a_linked_game_gets_its_details_in_its_pgn_file_and_takes_no_new_game() 
     );
     assert!(written.contains("[Black \"Ben\"]"), "{written}");
     assert!(written.contains("1. e4 e5 {first} 1-0"), "{written}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_game_is_added_to_a_collection_only_while_its_file_is_as_it_was_read() {
+    let fixture = Fixture::new();
+    let body = game(None, "e4 e5", "first");
+    fixture.create("games", &body, WorkspaceFileType::Game);
+    let database = fixture.list().pop().unwrap().database.unwrap();
+    let state = &fixture.state;
+    let path = fixture.path("games");
+    let end = || async {
+        collection_end(state, &database, &token())
+            .await
+            .unwrap()
+            .expect("a linked collection")
+    };
+    let read = end().await;
+    assert_eq!(read.ordinal, 1);
+    let longer = format!("{body}{}", game(None, "d4 d5", "second"));
+    // As many games as before, and one more: only the file's revision tells the first.
+    for changed in [&body.replace("first", "another"), &longer] {
+        std::fs::write(&path, changed).unwrap();
+        let stale = append_to_collection(state, &read, PGN.into(), &token()).await;
+        assert!(matches!(stale, Err(Error::StaleGame)), "{stale:?}");
+        assert_eq!(&std::fs::read_to_string(&path).unwrap(), changed);
+    }
+    let stopped = token();
+    stopped.cancel();
+    let cancelled = append_to_collection(state, &end().await, PGN.into(), &stopped).await;
+    assert!(matches!(cancelled, Err(Error::Cancellation)));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), longer);
+
+    let added = append_to_collection(state, &end().await, PGN.into(), &token())
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        format!("{longer}{PGN}")
+    );
+    let game_id = added.game_id.expect("the index names the game");
+    let stored = found(state, CoachGameRef::Database { database, game_id }).await;
+    assert_eq!(Some(stored.stamp.as_str()), added.stamp.as_deref());
+    assert!(matches!(
+        stored.location,
+        GameLocation::Linked { ordinal: 2, .. }
+    ));
 }
 
 #[cfg(unix)]

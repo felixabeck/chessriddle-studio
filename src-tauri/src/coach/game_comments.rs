@@ -39,13 +39,15 @@ use super::{
 use crate::{
     db::{
         coach_game_details::{
-            insert_game, is_linked_collection, prepare_details, DetailsChange, DetailsOutcome,
+            append_to_collection, collection_end, insert_game, prepare_details, DetailsChange,
+            DetailsOutcome,
         },
         coach_game_write::{
             commit_write, prepare_write, read_game_for_edit, restore_game, CoachGameRef,
             GameForEdit, GameLocation, PreparedWrite, ReadOutcome, RestoreOutcome, RestoreTarget,
         },
         coach_repertoire::{append_chapter, read_chapters, FileChapters},
+        linked_collections::CollectionEnd,
     },
     error::Error,
     infra::path_authority::{DatabaseHandle, FileWorkspaceHandle},
@@ -54,8 +56,8 @@ use crate::{
 };
 
 /// A Coach write or restore changed a stored game: open views of it read it again. A plain
-/// database's game names its database and id; a linked collection's game names its PGN file and
-/// position, as does a game of any other PGN file.
+/// database's game names its database and id; a game of a PGN file names the file and its
+/// position, and the search index when the file is a linked collection's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, tauri_specta::Event)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CoachGameChanged {
@@ -101,13 +103,13 @@ pub(crate) trait CoachGameStore: Send + Sync {
         change: &DetailsChange,
         token: &CancellationToken,
     ) -> Result<DetailsOutcome, Error>;
-    /// Whether the database's games live in the PGN files of a linked collection.
-    async fn is_linked(
+    /// The end of the PGN file a new game goes to when the database is a linked collection's.
+    async fn collection_end(
         &self,
         database: &DatabaseHandle,
         token: &CancellationToken,
-    ) -> Result<bool, Error>;
-    /// Adds one game: to a plain database, or after the last game of a Library file.
+    ) -> Result<Option<CollectionEnd>, Error>;
+    /// Adds one game: to a plain database, or after the last game of a PGN file.
     async fn create(
         &self,
         place: &NewGamePlace,
@@ -153,6 +155,26 @@ impl<R: tauri::Runtime> NativeCoachGames<R> {
         let state = tauri::Manager::try_state::<AppState>(app)?;
         Some(Arc::new(Self::new(state.inner().clone(), app.clone())))
     }
+
+    /// The search index of the linked collection whose PGN file this is; its game lists show the
+    /// change too.
+    fn collection_index(&self, file: &FileWorkspaceHandle) -> Option<DatabaseHandle> {
+        let found = self
+            .state
+            .pgn_path_authority
+            .collections()
+            .and_then(|service| match service {
+                Some(service) => service.database_of_source(file, &CancellationToken::new()),
+                None => Ok(None),
+            });
+        found.unwrap_or_else(|error| {
+            log::warn!(
+                "personal_coach: the changed file's collection could not be read: {}",
+                error.diagnostic()
+            );
+            None
+        })
+    }
 }
 
 #[async_trait]
@@ -174,12 +196,12 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
         prepare_details(&self.state, game, change, token).await
     }
 
-    async fn is_linked(
+    async fn collection_end(
         &self,
         database: &DatabaseHandle,
         token: &CancellationToken,
-    ) -> Result<bool, Error> {
-        is_linked_collection(&self.state, database, token).await
+    ) -> Result<Option<CollectionEnd>, Error> {
+        collection_end(&self.state, database, token).await
     }
 
     async fn create(
@@ -196,7 +218,19 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
                         database: database.clone(),
                         game_id: game.id,
                     },
+                    game_id: Some(game.id),
                     stamp: Some(game.stamp),
+                })
+            }
+            NewGamePlace::Collection(end) => {
+                let added = append_to_collection(&self.state, end, pgn, token).await?;
+                Ok(CreatedGame {
+                    location: GameLocation::File {
+                        file: end.file.clone(),
+                        ordinal: end.ordinal,
+                    },
+                    game_id: added.game_id,
+                    stamp: added.stamp,
                 })
             }
             NewGamePlace::File {
@@ -212,6 +246,7 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
                         file: file.clone(),
                         ordinal: *ordinal,
                     },
+                    game_id: None,
                     stamp,
                 })
             }
@@ -255,7 +290,11 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
 
     fn changed(&self, location: &GameLocation) {
         use tauri_specta::Event as _;
-        if let Err(error) = CoachGameChanged::of(location).emit(&self.app) {
+        let mut change = CoachGameChanged::of(location);
+        if let Some(file) = &change.file {
+            change.database = self.collection_index(file);
+        }
+        if let Err(error) = change.emit(&self.app) {
             log::warn!("personal_coach: the game change could not be announced: {error}");
         }
     }
@@ -296,8 +335,8 @@ pub(crate) enum KeptGame {
     /// A game the Coach created; the undo deletes it.
     #[serde(rename_all = "camelCase")]
     Created { game_id: i32 },
-    /// A chapter the Coach added at the end of a Library file; the undo deletes it while it is
-    /// the file's last.
+    /// A chapter, or a linked collection's game, the Coach added at the end of a PGN file; the undo
+    /// deletes it while it is the file's last.
     #[serde(rename_all = "camelCase")]
     Chapter {
         file: FileWorkspaceHandle,
@@ -397,8 +436,8 @@ pub(crate) enum BusyGameInput {
 /// The most busy games a turn names.
 pub(crate) const MAX_BUSY_GAMES: usize = 64;
 
-/// Whether any tab with unsaved work shows a game of `file`: a chapter added to the file waits
-/// for it, as a save of that tab would meet a changed file.
+/// Whether any tab with unsaved work shows a game of `file`: a chapter or game is not added to the
+/// file then, as a save of that tab would meet a changed file.
 fn file_is_busy(busy: &[BusyGameInput], file: &FileWorkspaceHandle) -> bool {
     busy.iter().any(|game| match game {
         BusyGameInput::Database { .. } => false,
@@ -439,12 +478,26 @@ pub(crate) struct GameWrite<'a> {
 
 const BUSY: &str = "The game is open in a tab with unsaved changes; ask the player to save or \
                     close it first. Nothing was written.";
+const FILE_BUSY: &str =
+    "The file is open in a tab with unsaved changes; ask the player to save or \
+                         close it first. Nothing was added.";
 const NO_SOURCE: &str = "This database is not available for Coach writes right now.";
 
 const TURN_LIMIT: &str = "This answer has written as many games as one answer may; nothing more \
                           was written.";
 const STALE: &str = "The game changed while it was being written; nothing was changed. Read it \
                      again.";
+const STALE_PLACE: &str =
+    "The file changed while the game was being added; nothing was added. Try \
+                           it once more.";
+
+/// The source of a game of a PGN file that is no linked collection.
+const FILE_SOURCE: &str = "file";
+
+/// The source of a linked collection's games.
+fn collection_source(collection: Uuid) -> String {
+    format!("collection:{collection}")
+}
 
 /// The entry source of a Library file's games.
 fn file_source(file: &FileWorkspaceHandle) -> String {
@@ -511,8 +564,8 @@ pub(crate) async fn write_stored_game(
             Some(key) => key.to_owned(),
             None => return refused(NO_SOURCE),
         },
-        GameLocation::Linked { collection, .. } => format!("collection:{collection}"),
-        GameLocation::File { .. } => "file".to_owned(),
+        GameLocation::Linked { collection, .. } => collection_source(*collection),
+        GameLocation::File { .. } => FILE_SOURCE.to_owned(),
     };
     if let Some(reviewed) = write.reviewed_key {
         // The analysis key of the stored main line, as a review computes it.
@@ -674,11 +727,14 @@ async fn void_record(notebook: &Arc<NotebookStore>, change_id: String) {
 /// Where a game the Coach creates goes.
 #[derive(Clone, Debug)]
 pub(crate) enum NewGamePlace {
-    /// A plain database, with its source key in the turn.
+    /// A database, with its source key in the turn. [`create_stored_game`] turns the search index
+    /// of a linked collection into the end of its PGN file.
     Database {
         database: DatabaseHandle,
         source_key: String,
     },
+    /// After the last game of a linked collection's PGN file.
+    Collection(CollectionEnd),
     /// After the last game of a Library file: `ordinal` is the place after it and `revision` the
     /// file as it was read, so a file changed since is not written.
     File {
@@ -692,6 +748,8 @@ pub(crate) enum NewGamePlace {
 #[derive(Clone, Debug)]
 pub(crate) struct CreatedGame {
     pub location: GameLocation,
+    /// The game's id in its database, when it is in one and the id could be read.
+    pub game_id: Option<i32>,
     pub stamp: Option<String>,
 }
 
@@ -709,7 +767,8 @@ pub(crate) struct GameCreation<'a> {
 pub(crate) enum GameCreateOutcome {
     Created {
         change_id: String,
-        location: GameLocation,
+        /// As in [`CreatedGame`].
+        game_id: Option<i32>,
         /// `false` when the game is stored but its record could not be completed.
         undoable: bool,
     },
@@ -728,44 +787,39 @@ pub(crate) async fn create_stored_game(
     token: &CancellationToken,
 ) -> Result<GameCreateOutcome, GameWriteFailure> {
     let refused = |text: &str| Ok(GameCreateOutcome::Refused(text.to_owned()));
-    let (source, entry_source) = match &creation.place {
-        NewGamePlace::Database {
-            database,
-            source_key,
-        } => {
-            match store.is_linked(database, token).await {
-                Ok(false) => {}
-                Ok(true) => {
-                    return refused(
-                        "This database is linked to PGN files, whose games Studio reads from \
-                         there; name another database.",
-                    )
-                }
-                Err(Error::Cancellation) => return Err(GameWriteFailure::Cancelled),
-                Err(error) => {
-                    log::warn!(
-                        "personal_coach: a database could not be read for a new game \
-                         (turn_id={}): {}",
-                        creation.turn_id,
-                        error.diagnostic()
-                    );
-                    return refused("The database could not be read; nothing was created.");
-                }
-            }
-            (source_key.clone(), source_key.clone())
-        }
-        NewGamePlace::File { file, .. } => {
-            if file_is_busy(creation.busy, file) {
-                return refused(
-                    "The file is open in a tab with unsaved changes; ask the player to save or \
-                     close it first. Nothing was added.",
+    let mut place = creation.place;
+    if let NewGamePlace::Database { database, .. } = &place {
+        match store.collection_end(database, token).await {
+            Ok(None) => {}
+            Ok(Some(end)) => place = NewGamePlace::Collection(end),
+            Err(Error::Cancellation) => return Err(GameWriteFailure::Cancelled),
+            Err(error) => {
+                log::warn!(
+                    "personal_coach: a database could not be read for a new game (turn_id={}): {}",
+                    creation.turn_id,
+                    error.diagnostic()
                 );
+                return refused("The database could not be read; nothing was created.");
             }
-            ("file".to_owned(), file_source(file))
         }
+    }
+    if let NewGamePlace::File { file, .. } | NewGamePlace::Collection(CollectionEnd { file, .. }) =
+        &place
+    {
+        if file_is_busy(creation.busy, file) {
+            return refused(FILE_BUSY);
+        }
+    }
+    let (source, entry_source) = match &place {
+        NewGamePlace::Database { source_key, .. } => (source_key.clone(), source_key.clone()),
+        NewGamePlace::Collection(end) => {
+            let source = collection_source(end.collection);
+            (source.clone(), source)
+        }
+        NewGamePlace::File { file, .. } => (FILE_SOURCE.to_owned(), file_source(file)),
     };
-    let kind = match creation.place {
-        NewGamePlace::Database { .. } => CoachChangeKind::Game,
+    let kind = match place {
+        NewGamePlace::Database { .. } | NewGamePlace::Collection(_) => CoachChangeKind::Game,
         NewGamePlace::File { .. } => CoachChangeKind::Repertoire,
     };
     let record = CoachGameRecord {
@@ -789,36 +843,34 @@ pub(crate) async fn create_stored_game(
         Err(NotebookError::Cancelled) => return Err(GameWriteFailure::Cancelled),
         Err(error) => return Err(GameWriteFailure::Notebook(error)),
     };
-    match store.create(&creation.place, creation.pgn, token).await {
+    match store.create(&place, creation.pgn, token).await {
         Ok(created) => {
             store.changed(&created.location);
             let kept = match &created.location {
-                GameLocation::Plain { game_id, .. } => {
-                    Some(KeptGame::Created { game_id: *game_id })
-                }
-                GameLocation::File { file, ordinal } => Some(KeptGame::Chapter {
+                GameLocation::Plain { game_id, .. } => KeptGame::Created { game_id: *game_id },
+                GameLocation::File { file, ordinal }
+                | GameLocation::Linked { file, ordinal, .. } => KeptGame::Chapter {
                     file: file.clone(),
                     ordinal: *ordinal,
-                }),
-                GameLocation::Linked { .. } => None,
+                },
             };
             // Without the stamp the undo could not tell the game from one changed since.
-            let undoable = match (kept, created.stamp) {
-                (Some(game), Some(written_stamp)) => {
+            let undoable = match created.stamp {
+                Some(written_stamp) => {
                     let previous = PreviousGame {
                         source,
-                        game,
+                        game: kept,
                         previous_stamp: String::new(),
                         written_stamp,
                         previous: String::new(),
                     };
                     complete_record(notebook, &change_id, &previous).await
                 }
-                _ => false,
+                None => false,
             };
             Ok(GameCreateOutcome::Created {
                 change_id,
-                location: created.location,
+                game_id: created.game_id,
                 undoable,
             })
         }
@@ -826,7 +878,7 @@ pub(crate) async fn create_stored_game(
             void_record(notebook, change_id).await;
             match error {
                 Error::Cancellation => return Err(GameWriteFailure::Cancelled),
-                Error::StaleGame => return refused(STALE),
+                Error::StaleGame => return refused(STALE_PLACE),
                 _ => {}
             }
             log::warn!(
@@ -842,8 +894,10 @@ pub(crate) async fn create_stored_game(
                 creation.turn_id,
                 error.diagnostic()
             );
-            // A chapter may be in its file by now: open views of the file look again.
-            if let NewGamePlace::File { file, ordinal, .. } = &creation.place {
+            // The game may be in its file by now: open views of the file look again.
+            if let NewGamePlace::File { file, ordinal, .. }
+            | NewGamePlace::Collection(CollectionEnd { file, ordinal, .. }) = &place
+            {
                 store.changed(&GameLocation::File {
                     file: file.clone(),
                     ordinal: *ordinal,
@@ -955,7 +1009,11 @@ async fn undo_game_change(
         Ok(RestoreOutcome::NotLast) => {
             let later = match &previous.game {
                 KeptGame::Chapter { file, .. } => {
-                    LaterGameChange::AddedTo(new_game_prefix(&file_source(file)))
+                    let entry_source = match previous.source.as_str() {
+                        FILE_SOURCE => file_source(file),
+                        collection => collection.to_owned(),
+                    };
+                    LaterGameChange::AddedTo(new_game_prefix(&entry_source))
                 }
                 _ => return Ok(CoachUndoResult::Skipped(CoachUndoReason::ChangedSince)),
             };
@@ -991,7 +1049,8 @@ async fn skipped_for_a_later_change(
 }
 
 /// Marks a restored game's change undone. The game is back either way, so a mark that fails is
-/// logged and the change reported undone; undoing it again finds the game restored and marks it.
+/// logged and the change reported undone; undoing it again finds the game restored and marks it
+/// (an added game of a PGN file, gone from its end, then reads as changed since).
 async fn mark_undone(notebook: &Arc<NotebookStore>, change: &PlannedCoachChange) {
     if let Err(error) = notebook
         .mark_coach_game_change_undone(change.change_id.clone())

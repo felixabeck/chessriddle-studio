@@ -18,7 +18,9 @@ use super::{
         game_frame, FileText, GameForEdit, GameLocation, PreparedWrite, WriteContent,
         MAX_WRITTEN_GAME_BYTES,
     },
+    coach_repertoire::append_game,
     database_index_name, delete_db_game_transaction, insert_db_game_from_reader,
+    linked_collections::{CollectionEnd, CollectionOf, SourceGameKey, SourceGameLookup},
     models::Game,
     optional_escaped_index_name, optional_header_text, read_one_game_losslessly,
     remove_orphans_and_refresh_derived_data, resolve_database, resolve_game_index_ids,
@@ -387,22 +389,86 @@ pub(super) async fn mutate_row<T: Send + 'static>(
         .await
 }
 
-/// Whether the database is the index of a linked collection, whose games live in its PGN files.
-pub(crate) async fn is_linked_collection(
+/// Where a new game goes when the database is the index of a linked collection, whose games live
+/// in its PGN file; `None` for a plain database.
+pub(crate) async fn collection_end(
     state: &AppState,
     database: &DatabaseHandle,
     cancellation: &CancellationToken,
-) -> Result<bool, Error> {
+) -> Result<Option<CollectionEnd>, Error> {
     let authority = state.pgn_path_authority.clone();
     let database = database.clone();
     BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), move |token| {
             match authority.collections()? {
-                Some(service) => service.is_linked_index(&database, token),
-                None => Ok(false),
+                Some(service) => service.collection_end(&authority, &database, token),
+                None => Ok(None),
             }
         })
         .await
+}
+
+/// A game added to a linked collection's PGN file: what the write could tell of it.
+#[derive(Clone, Debug)]
+pub(crate) struct AddedSourceGame {
+    pub(crate) stamp: Option<String>,
+    /// The game's id in the search index, which the write brought up to date.
+    pub(crate) game_id: Option<i32>,
+}
+
+/// Adds one game after the last one of a linked collection's PGN file, while the file is still as
+/// `end` read it. The game is stored once this succeeds: an id that cannot be read is only
+/// missing.
+pub(crate) async fn append_to_collection(
+    state: &AppState,
+    end: &CollectionEnd,
+    pgn: String,
+    cancellation: &CancellationToken,
+) -> Result<AddedSourceGame, Error> {
+    let expected = pgn::WriteExpectation::LinkedGame {
+        stamp: pgn::game_stamp(b""),
+        revision: end.revision.clone(),
+    };
+    let written = append_game(state, &end.file, end.ordinal, expected, pgn, cancellation).await?;
+    let game_id = match &written.stamp {
+        Some(stamp) => added_game_id(state, end, stamp, cancellation).await,
+        None => None,
+    };
+    Ok(AddedSourceGame {
+        stamp: written.stamp,
+        game_id,
+    })
+}
+
+async fn added_game_id(
+    state: &AppState,
+    end: &CollectionEnd,
+    stamp: &str,
+    cancellation: &CancellationToken,
+) -> Option<i32> {
+    let authority = state.pgn_path_authority.clone();
+    let (collection, ordinal, stamp) = (end.collection, end.ordinal, stamp.to_owned());
+    let found = BLOCKING_GATEWAY
+        .spawn_cancellable(cancellation.clone(), move |token| {
+            let service = authority.collections()?.ok_or(Error::StaleGame)?;
+            let of = CollectionOf::Id(collection);
+            match service.source_game(&authority, of, SourceGameKey::Ordinal(ordinal), token)? {
+                SourceGameLookup::Found(game) if game.stamp == stamp => Ok(game.game_id),
+                _ => Err(Error::StaleGame),
+            }
+        })
+        .await;
+    match found {
+        Ok(game_id) => Some(game_id),
+        Err(error) => {
+            log::warn!(
+                "personal_coach: an added game's id could not be read \
+                 (collection={collection}): {}",
+                error.diagnostic()
+            );
+            None
+        }
+    }
 }
 
 /// Adds one game to a plain database, as the by-hand insert does.

@@ -291,6 +291,11 @@ impl FileGameAt {
     }
 }
 
+/// Whether a read failed because the Library file is gone or in the trash.
+pub(super) fn is_gone(error: &Error) -> bool {
+    matches!(error, Error::FileTrashed) || error.is_missing_entry()
+}
+
 /// The game at `ordinal` of a Library file.
 pub(super) async fn file_game_at(
     state: &AppState,
@@ -301,8 +306,7 @@ pub(super) async fn file_game_at(
     match pgn::read_workspace_game_or_absent(state, file, ordinal, cancellation).await {
         Ok(game) if game.present => Ok(FileGameAt::Present(game)),
         Ok(_) => Ok(FileGameAt::PastEnd),
-        Err(Error::FileTrashed) => Ok(FileGameAt::Gone),
-        Err(error) if error.is_missing_entry() => Ok(FileGameAt::Gone),
+        Err(error) if is_gone(&error) => Ok(FileGameAt::Gone),
         Err(error) => Err(error),
     }
 }
@@ -740,8 +744,8 @@ pub(crate) enum RestoreTarget {
         database: DatabaseHandle,
         game_id: i32,
     },
-    /// A chapter the Coach added at the end of a Library file: its undo deletes it while it is
-    /// the file's last.
+    /// A chapter, or a linked collection's game, the Coach added at the end of a PGN file: its undo
+    /// deletes it while it is the file's last.
     Chapter {
         file: FileWorkspaceHandle,
         ordinal: i32,
@@ -756,7 +760,8 @@ pub(crate) enum RestoreOutcome {
     AlreadyRestored,
     /// The game changed since the Coach wrote it.
     Changed,
-    /// The added chapter reads as the Coach wrote it, but it is not the file's last any more.
+    /// The added chapter or collection's game reads as the Coach wrote it, but it is not the file's
+    /// last any more.
     NotLast,
     /// The game or its database is gone.
     Missing,

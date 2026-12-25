@@ -152,6 +152,17 @@ describe("busy games", () => {
         expect(getFileFreshness(tree.value).state).toBe("unverified");
     });
 
+    test("a linked collection's game is found by its file, though the event names the index", async () => {
+        const tab = fileTab(1);
+        loaded(tab, game(oldStamp));
+        setFileFreshness(tab.value, "verified");
+        await refreshCoachGameTabs(
+            { setTabs, getTabs: () => [tab] },
+            { database, gameId: null, file: handle, gameNumber: 1 },
+        );
+        expect(getFileFreshness(tab.value).state).toBe("unverified");
+    });
+
     test("a clean file tab in conflict is busy", () => {
         const tab = fileTab(1);
         loaded(tab, game(oldStamp));

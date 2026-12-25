@@ -95,7 +95,17 @@ test("a plain database's game refreshes its views and the open tabs", async () =
   expect(store.get(tabsAtom)).toEqual([unsaved]);
 });
 
-test("a linked game's change only asks its tabs to check the file", async () => {
+test("a linked collection's game refreshes its game lists and asks its tabs to check the file", async () => {
+  const payload = { database, gameId: null, file, gameNumber: 2 };
+  await act(async () => handler?.({ payload }));
+  expect(mocks.recordDatabaseWrite).toHaveBeenCalledWith([database]);
+  expect(mocks.refreshDatabaseGameQueriesOrNotify).toHaveBeenCalledWith(
+    expect.objectContaining({ file: database }),
+  );
+  expect(mocks.refreshCoachGameTabs).toHaveBeenCalledWith(expect.anything(), payload);
+});
+
+test("a repertoire chapter's change only asks its tabs to check the file", async () => {
   const payload = { database: null, gameId: null, file, gameNumber: 2 };
   await act(async () => handler?.({ payload }));
   expect(mocks.recordDatabaseWrite).not.toHaveBeenCalled();

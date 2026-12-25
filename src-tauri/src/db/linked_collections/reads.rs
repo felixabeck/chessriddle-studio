@@ -315,6 +315,8 @@ pub(crate) enum SourceGameLookup {
 
 pub(crate) struct SourceGame {
     pub(crate) collection: Uuid,
+    /// The search index's game id.
+    pub(crate) game_id: i32,
     pub(crate) file: FileWorkspaceHandle,
     name: String,
     purpose: WorkspaceFileType,
@@ -323,6 +325,17 @@ pub(crate) struct SourceGame {
     pub(crate) stamp: String,
     pub(crate) bytes: Vec<u8>,
     num_games: usize,
+}
+
+/// The end of a linked collection's PGN file, where a new game goes.
+#[derive(Clone, Debug)]
+pub(crate) struct CollectionEnd {
+    pub(crate) collection: Uuid,
+    pub(crate) file: FileWorkspaceHandle,
+    /// The place after the file's last game.
+    pub(crate) ordinal: i32,
+    /// The file as it was read: an append that names it fails when the file changed since.
+    pub(crate) revision: String,
 }
 
 #[tauri::command]
@@ -372,13 +385,7 @@ pub(crate) fn qualify_source(
     let records = CollectionService::state(&mut *service.lock(cancellation)?)?
         .records
         .clone();
-    let Some(record) = records.iter().find(|record| {
-        record.file == *file
-            && matches!(
-                record.purpose,
-                WorkspaceFileType::Game | WorkspaceFileType::Tournament
-            )
-    }) else {
+    let Some(record) = records.iter().find(|record| record.is_source(file)) else {
         return Ok(None);
     };
     if service.inactive_status(record, cancellation)?.is_some() {
@@ -406,6 +413,49 @@ impl CollectionService {
             .records
             .iter()
             .any(|record| record.database.as_ref() == Some(file)))
+    }
+
+    /// The search index of the linked collection whose source is `file`.
+    pub(crate) fn database_of_source(
+        &self,
+        file: &FileWorkspaceHandle,
+        token: &CancellationToken,
+    ) -> Result<Option<DatabaseHandle>, Error> {
+        Ok(CollectionService::state(&mut *self.lock(token)?)?
+            .records
+            .iter()
+            .find(|record| record.is_source(file))
+            .and_then(|record| record.database.clone()))
+    }
+
+    /// Where a new game of the collection behind the index `file` goes, or `None` when `file` is
+    /// not a linked index.
+    pub(crate) fn collection_end(
+        &self,
+        authority: &SharedPathAuthority,
+        file: &DatabaseHandle,
+        token: &CancellationToken,
+    ) -> Result<Option<CollectionEnd>, Error> {
+        self.guard_database(file, PathOperation::DatabaseRead)?;
+        let id = CollectionService::state(&mut *self.lock(token)?)?
+            .records
+            .iter()
+            .find(|record| record.database.as_ref() == Some(file))
+            .map(|record| record.id);
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        let record = self.current_record(authority, id, token)?;
+        let snapshot = CollectionService::snapshot(&record, authority)?;
+        let revision = pgn::revision_string(&snapshot);
+        let (_, ranges) = pgn::scan_current_blocking(snapshot, &self.pgn_repository, token)?;
+        Ok(Some(CollectionEnd {
+            collection: id,
+            file: record.file,
+            ordinal: i32::try_from(ranges.len())
+                .map_err(|_| Error::ResourceLimit("collection has too many games".into()))?,
+            revision,
+        }))
     }
 
     /// The source games of the linked index `file` that `query` lists, in the list's order, or
@@ -552,17 +602,17 @@ impl CollectionService {
         let mut db = self.repository.connection(&target, Some(token))?;
         let rows = match key {
             SourceGameKey::GameId(id) => sql_query(
-                "SELECT Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE GameID=?",
+                "SELECT GameID AS game_id,Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE GameID=?",
             )
             .bind::<diesel::sql_types::Integer, _>(id)
             .load::<LocatorRow>(&mut *db)?,
             SourceGameKey::Ordinal(ordinal) => sql_query(
-                "SELECT Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE Ordinal=?",
+                "SELECT GameID AS game_id,Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE Ordinal=?",
             )
             .bind::<diesel::sql_types::Integer, _>(ordinal)
             .load::<LocatorRow>(&mut *db)?,
             SourceGameKey::Stamp(stamp) => sql_query(
-                "SELECT Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE Stamp=? LIMIT 2",
+                "SELECT GameID AS game_id,Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE Stamp=? LIMIT 2",
             )
             .bind::<Text, _>(stamp)
             .load::<LocatorRow>(&mut *db)?,
@@ -590,6 +640,7 @@ impl CollectionService {
         }
         Ok(SourceGameLookup::Found(Box::new(SourceGame {
             collection: record.id,
+            game_id: row.game_id,
             file: record.file.clone(),
             name: record.source_name(),
             purpose: record.purpose.clone(),

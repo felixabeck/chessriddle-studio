@@ -35,6 +35,7 @@ use crate::{
         },
         coach_repertoire::FileChapters,
         encoding::encode_move,
+        linked_collections::CollectionEnd,
     },
     error::Error,
     infra::path_authority::{
@@ -44,6 +45,11 @@ use crate::{
 
 const TURN: &str = "turn-1";
 const SOURCE: &str = "database:games.db3";
+const COLLECTION: uuid::Uuid = uuid::Uuid::from_u128(7);
+
+fn collection_file() -> FileWorkspaceHandle {
+    FileWorkspaceHandle::new(PathRef { id: "club".into() })
+}
 
 /// How the store's next commit or restore answers.
 #[derive(Clone, Copy, PartialEq)]
@@ -61,7 +67,8 @@ pub(super) struct MemoryGames {
     commit: Mutex<Answer>,
     restore: Mutex<Answer>,
     changed: Mutex<usize>,
-    linked: Mutex<bool>,
+    /// The database is a linked collection's with this many games.
+    linked: Mutex<Option<i32>>,
     /// The PGN texts `create` took.
     created: Mutex<Vec<String>>,
     targets: Mutex<Vec<RestoreTarget>>,
@@ -92,7 +99,7 @@ impl MemoryGames {
             commit: Mutex::new(Answer::Normal),
             restore: Mutex::new(Answer::Normal),
             changed: Mutex::new(0),
-            linked: Mutex::new(false),
+            linked: Mutex::new(None),
             created: Mutex::new(Vec::new()),
             targets: Mutex::new(Vec::new()),
             loses_record: Mutex::new(None),
@@ -182,12 +189,18 @@ impl CoachGameStore for MemoryGames {
         })))
     }
 
-    async fn is_linked(
+    async fn collection_end(
         &self,
         _database: &DatabaseHandle,
         _token: &CancellationToken,
-    ) -> Result<bool, Error> {
-        Ok(*self.linked.lock().unwrap())
+    ) -> Result<Option<CollectionEnd>, Error> {
+        let games = *self.linked.lock().unwrap();
+        Ok(games.map(|games| CollectionEnd {
+            collection: COLLECTION,
+            file: collection_file(),
+            ordinal: games,
+            revision: "r".into(),
+        }))
     }
 
     async fn create(
@@ -203,7 +216,8 @@ impl CoachGameStore for MemoryGames {
                     crate::error::DurabilityStage::PgnEdit,
                 ))
             }
-            Answer::Stale | Answer::Normal => {}
+            Answer::Stale => return Err(Error::StaleGame),
+            Answer::Normal => {}
         }
         let (location, stamp) = match place {
             NewGamePlace::Database { database, .. } => (
@@ -212,6 +226,13 @@ impl CoachGameStore for MemoryGames {
                     game_id: 12,
                 },
                 self.game().stamp,
+            ),
+            NewGamePlace::Collection(end) => (
+                GameLocation::File {
+                    file: end.file.clone(),
+                    ordinal: end.ordinal,
+                },
+                crate::pgn::game_stamp(pgn.as_bytes()),
             ),
             NewGamePlace::File { file, ordinal, .. } => (
                 GameLocation::File {
@@ -226,6 +247,11 @@ impl CoachGameStore for MemoryGames {
         let unknown = matches!(place, NewGamePlace::File { .. })
             && *self.chapter_stamp_unknown.lock().unwrap();
         Ok(CreatedGame {
+            // A collection's index could not tell the id.
+            game_id: match &location {
+                GameLocation::Plain { game_id, .. } => Some(*game_id),
+                _ => None,
+            },
             location,
             stamp: (!unknown).then_some(stamp),
         })
@@ -1265,6 +1291,15 @@ async fn create(
     notebook: &Arc<NotebookStore>,
     pgn: &str,
 ) -> GameCreateOutcome {
+    create_beside(games, notebook, pgn, &[]).await
+}
+
+async fn create_beside(
+    games: &MemoryGames,
+    notebook: &Arc<NotebookStore>,
+    pgn: &str,
+    busy: &[BusyGameInput],
+) -> GameCreateOutcome {
     create_stored_game(
         games,
         notebook,
@@ -1276,7 +1311,7 @@ async fn create(
             },
             title: "Anna – Ben".into(),
             pgn: pgn.into(),
-            busy: &[],
+            busy,
         },
         &CancellationToken::new(),
     )
@@ -1293,7 +1328,7 @@ async fn a_created_game_is_undone_by_its_id_and_not_created_twice_in_one_answer(
         matches!(
             outcome,
             GameCreateOutcome::Created {
-                location: GameLocation::Plain { game_id: 12, .. },
+                game_id: Some(12),
                 undoable: true,
                 ..
             }
@@ -1334,13 +1369,12 @@ async fn a_game_that_was_not_or_may_not_be_created_leaves_no_undo() {
             .await
             .unwrap()
     };
-    *games.linked.lock().unwrap() = true;
-    let linked = create(&games, &notebook, "1. e4 *").await;
+    *games.commit.lock().unwrap() = Answer::Stale;
+    let stale = create(&games, &notebook, "1. e4 *").await;
     assert!(
-        matches!(&linked, GameCreateOutcome::Refused(reason) if reason.contains("linked")),
-        "{linked:?}"
+        matches!(&stale, GameCreateOutcome::Refused(reason) if reason.contains("file changed")),
+        "{stale:?}"
     );
-    *games.linked.lock().unwrap() = false;
     *games.commit.lock().unwrap() = Answer::Fails;
     assert!(matches!(
         create(&games, &notebook, "1. e4 *").await,
@@ -1355,6 +1389,70 @@ async fn a_game_that_was_not_or_may_not_be_created_leaves_no_undo() {
     let changes = listed().await;
     assert_eq!(changes.len(), 1);
     assert!(!changes[0].can_undo);
+}
+
+/// A linked collection's games live in its PGN file: a new one is refused while a tab of it has
+/// unsaved work, is added at its end, and an earlier one names the later one that stands in its
+/// undo's way.
+#[tokio::test]
+async fn a_game_created_in_a_linked_collection_goes_to_the_end_of_its_file() {
+    let (notebook, files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    *games.linked.lock().unwrap() = Some(3);
+    let busy = [BusyGameInput::File {
+        file: collection_file(),
+        game_number: 0,
+        stamp: None,
+    }];
+    let outcome = create_beside(&games, &notebook, "1. e4 *", &busy).await;
+    assert!(
+        matches!(&outcome, GameCreateOutcome::Refused(reason) if reason.contains("unsaved")),
+        "{outcome:?}"
+    );
+    assert!(games.created.lock().unwrap().is_empty());
+
+    let mut written = Vec::new();
+    for (count, pgn) in [(3, "1. e4 *"), (4, "1. d4 *")] {
+        *games.linked.lock().unwrap() = Some(count);
+        let outcome = create(&games, &notebook, pgn).await;
+        let GameCreateOutcome::Created {
+            change_id,
+            undoable: true,
+            ..
+        } = outcome
+        else {
+            panic!("{outcome:?}");
+        };
+        written.push(change_id);
+    }
+    assert!(matches!(
+        games.changed_at.lock().unwrap()[0],
+        GameLocation::File { ordinal: 3, .. }
+    ));
+    let changes = notebook
+        .list_coach_changes(Some(TURN.into()))
+        .await
+        .unwrap();
+    assert!(changes
+        .iter()
+        .all(|change| change.entry_kind == CoachChangeKind::Game));
+    let first = CoachUndoSelection::Ids(vec![written[0].clone()]);
+    let outcome = undo_selected(&games, &notebook, &files, first)
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome.items[0].result,
+        CoachUndoResult::Skipped(CoachUndoReason::LaterCoachChange(written[1].clone()))
+    );
+
+    // Added or not: open views of the file look again.
+    *games.commit.lock().unwrap() = Answer::Uncertain;
+    let told = games.changed();
+    assert_eq!(
+        create(&games, &notebook, "1. c4 *").await,
+        GameCreateOutcome::Unconfirmed
+    );
+    assert_eq!(games.changed(), told + 1);
 }
 
 #[tokio::test]
@@ -1985,6 +2083,299 @@ mod tool {
             let linkable = snapshot_resolved_games(&resolved);
             assert_eq!(linkable.len(), links);
             assert_eq!(linkable.contains_key(&format!("{alias}:12")), links == 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_created_game_without_a_number_is_said_to_be_stored() {
+        let s = setup(reviewed_moves()).await;
+        *s.games.linked.lock().unwrap() = Some(3);
+        let creation = json!({ "database": s.alias(), "moves": ["e4"] });
+        let answer = call_text(&s.tools(true, false), CREATE_GAME, creation).await;
+        let answer = parse_result(&answer);
+        assert_eq!(answer["outcome"], "created", "{answer}");
+        assert!(answer.get("game").is_none(), "{answer}");
+        assert!(
+            answer["game_unknown"].as_str().unwrap().contains("stored"),
+            "{answer}"
+        );
+    }
+
+    /// The tools over the app's own stores, on a collection linked to a PGN file.
+    #[cfg(unix)]
+    mod linked {
+        use tauri_specta::Event as _;
+
+        use super::*;
+        use crate::{
+            coach::{
+                game_comments::{CoachGameChanged, NativeCoachGames},
+                personal_databases::NativeLookupDatabases,
+            },
+            db::linked_collections::tests::{game as source_game, Fixture},
+            file_workspace::WorkspaceFileType,
+        };
+
+        struct Club {
+            // Declared first: the fixture's pools close before its directory goes.
+            fixture: Fixture,
+            setup: Setup,
+            database: DatabaseHandle,
+            file: FileWorkspaceHandle,
+            store: Arc<dyn CoachGameStore>,
+            app: tauri::App<tauri::test::MockRuntime>,
+            told: Arc<Mutex<Vec<CoachGameChanged>>>,
+        }
+
+        async fn club() -> Club {
+            let mut setup = setup(reviewed_moves()).await;
+            let fixture = Fixture::new();
+            let body = format!(
+                "{}{}",
+                source_game(None, "e4 e5", "first"),
+                source_game(None, "d4 d5", "second")
+            );
+            let file = fixture.create("club", &body, WorkspaceFileType::Game);
+            let collection = fixture.list().pop().unwrap();
+            let database = collection.database.unwrap();
+            let source = format!("collection:{}", collection.id);
+            setup.list = validate_lookup(Some(PersonalLookupInput::List {
+                databases: vec![LookupDatabaseInput {
+                    handle: database.clone(),
+                    title: "Club games".into(),
+                    source_key: Some(source.clone()),
+                    games: Some(2),
+                    reference: false,
+                    own_games: true,
+                }],
+            }))
+            .unwrap();
+            setup.sources = vec![ReviewSourceInput {
+                source_id: source,
+                database: database.clone(),
+            }];
+            let app = tauri::test::mock_app();
+            tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+                .events(tauri_specta::collect_events!(CoachGameChanged))
+                .mount_events(&app);
+            let told = Arc::new(Mutex::new(Vec::new()));
+            let heard = Arc::clone(&told);
+            CoachGameChanged::listen(app.handle(), move |event| {
+                heard.lock().unwrap().push(event.payload);
+            });
+            let store = Arc::new(NativeCoachGames::new(
+                fixture.state.clone(),
+                app.handle().clone(),
+            ));
+            Club {
+                fixture,
+                setup,
+                database,
+                file,
+                store,
+                app,
+                told,
+            }
+        }
+
+        impl Club {
+            fn text(&self) -> String {
+                std::fs::read_to_string(self.fixture.path("club")).unwrap()
+            }
+
+            fn tools<'a>(&'a self, busy: &'a [BusyGameInput]) -> CommentWriteTools<'a> {
+                let mut tools = CommentWriteTools::new(
+                    Arc::clone(&self.setup.notebook),
+                    Some(Arc::clone(&self.store)),
+                    Arc::clone(&self.setup.cache),
+                    RULES,
+                    TURN.into(),
+                    true,
+                    &self.setup.list,
+                    &self.setup.sources,
+                    None,
+                    None,
+                    busy,
+                    CancellationToken::new(),
+                );
+                tools.access = Some(Arc::new(NativeLookupDatabases::new(
+                    self.fixture.state.clone(),
+                    self.app.handle().clone(),
+                    "test".into(),
+                )));
+                tools
+            }
+
+            /// Creates `1. c4` and `reply` by Anna; the answer.
+            async fn create(&self, tools: &CommentWriteTools<'_>, reply: &str) -> Value {
+                let creation = json!({
+                    "database": self.setup.alias(), "white": "Anna", "moves": ["c4", reply],
+                });
+                parse_result(&call_text(tools, CREATE_GAME, creation).await)
+            }
+
+            async fn undo(&self, selection: CoachUndoSelection) -> Vec<CoachUndoResult> {
+                let dir = tempfile::tempdir().unwrap();
+                let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
+                let outcome = undo_everywhere(
+                    &self.setup.notebook,
+                    &files,
+                    Some(&*self.store),
+                    &self.setup.sources,
+                    selection,
+                    &CancellationToken::new(),
+                )
+                .await
+                .unwrap();
+                outcome.items.into_iter().map(|item| item.result).collect()
+            }
+        }
+
+        fn change(answer: &Value) -> CoachUndoSelection {
+            CoachUndoSelection::Ids(vec![answer["change_id"].as_str().unwrap().into()])
+        }
+
+        #[tokio::test]
+        async fn a_dictated_game_is_added_to_the_file_named_linked_and_undone() {
+            let club = club().await;
+            let original = club.text();
+            let busy = [BusyGameInput::File {
+                file: club.file.clone(),
+                game_number: 0,
+                stamp: None,
+            }];
+            let refused = club.create(&club.tools(&busy), "c5").await;
+            assert!(refused.to_string().contains("unsaved changes"), "{refused}");
+            assert_eq!(club.text(), original);
+
+            let resolved = new_resolved_turn_games();
+            let tools = club.tools(&[]).with_resolved_games(resolved.clone());
+            let answer = club.create(&tools, "c5").await;
+            assert_eq!(answer["outcome"], "created", "{answer}");
+            assert!(answer.get("note").is_none(), "{answer}");
+            let written = club.text();
+            let added = written.strip_prefix(&original).expect("the rest stays");
+            assert!(
+                added.starts_with("[White \"Anna\"]") && added.ends_with("1. c4 c5 *\n"),
+                "{added}"
+            );
+            let name = answer["game"].as_str().unwrap().to_owned();
+            let link = snapshot_resolved_games(&resolved)
+                .remove(&name)
+                .expect("the answer can link the game");
+            assert_eq!(link.players, "Anna – Unknown");
+            let told = club.told.lock().unwrap().pop().unwrap();
+            assert_eq!(
+                told,
+                CoachGameChanged {
+                    database: Some(club.database.clone()),
+                    game_id: None,
+                    file: Some(club.file.clone()),
+                    game_number: Some(2),
+                }
+            );
+
+            // The name the answer gives is the game: a comment goes into it, and stands in the way
+            // of the creation's undo until it is undone too.
+            let comment = json!({ "games": [{
+                "game": name,
+                "comments": [{ "move_number": 1, "side": "white", "move": "c4",
+                               "coach_comment": "Club evening." }],
+            }] });
+            let commented = call(&tools, comment).await;
+            let game = &commented["games"][0];
+            assert_eq!(game["outcome"], "written", "{commented}");
+            assert!(club.text().contains("Club evening."));
+            assert_eq!(
+                club.undo(change(&answer)).await,
+                [CoachUndoResult::Skipped(CoachUndoReason::LaterCoachChange(
+                    game["change_id"].as_str().unwrap().into()
+                ))]
+            );
+            assert_eq!(
+                club.undo(CoachUndoSelection::Turn(TURN.into())).await,
+                [CoachUndoResult::Undone, CoachUndoResult::Undone]
+            );
+            assert_eq!(club.text(), original);
+        }
+
+        #[tokio::test]
+        async fn an_added_game_whose_file_was_deleted_is_gone() {
+            let club = club().await;
+            let added = club.create(&club.tools(&[]), "c5").await;
+            std::fs::remove_file(club.fixture.path("club")).unwrap();
+            assert_eq!(
+                club.undo(change(&added)).await,
+                [CoachUndoResult::Skipped(CoachUndoReason::ItemGone)]
+            );
+        }
+
+        #[tokio::test]
+        async fn a_collection_in_the_trash_takes_no_game_and_keeps_an_added_one() {
+            let club = club().await;
+            let tools = club.tools(&[]);
+            let added = club.create(&tools, "c5").await;
+            crate::file_workspace::trash_entry(
+                &club.fixture.state.pgn_path_authority,
+                &club.fixture.state.workspace_mutation,
+                &club.fixture.workspace,
+                &club.file,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert_eq!(
+                club.undo(change(&added)).await,
+                [CoachUndoResult::Skipped(CoachUndoReason::ItemGone)]
+            );
+            let refused = club.create(&tools, "e5").await;
+            assert!(
+                refused.to_string().contains("nothing was created"),
+                "{refused}"
+            );
+        }
+
+        #[tokio::test]
+        async fn the_undo_finds_the_game_and_leaves_one_changed_or_followed_since() {
+            let club = club().await;
+            let tools = club.tools(&[]);
+            let path = club.fixture.path("club");
+            let changed_since = [CoachUndoResult::Skipped(CoachUndoReason::ChangedSince)];
+
+            let answer = club.create(&tools, "c5").await;
+            let written = club.text();
+            let edited = written.replace("1. c4 c5 *", "1. c4 c5 {Mine.} *");
+            std::fs::write(&path, &edited).unwrap();
+            assert_eq!(club.undo(change(&answer)).await, changed_since);
+            assert_eq!(club.text(), edited);
+
+            let followed = format!("{written}{}", source_game(None, "f4 f5", "third"));
+            std::fs::write(&path, &followed).unwrap();
+            assert_eq!(club.undo(change(&answer)).await, changed_since);
+            assert_eq!(club.text(), followed);
+
+            // A game before it was deleted: the added one is one place up, and still the last.
+            let second = source_game(None, "d4 d5", "second");
+            let first = source_game(None, "e4 e5", "first");
+            // Edited there, its place says nothing: it is not reported as undone.
+            let moved = edited.replace(&first, "");
+            std::fs::write(&path, &moved).unwrap();
+            assert_eq!(club.undo(change(&answer)).await, changed_since);
+            assert_eq!(club.text(), moved);
+            let shorter = written.replace(&first, "");
+            std::fs::write(&path, &shorter).unwrap();
+            club.told.lock().unwrap().clear();
+            assert_eq!(club.undo(change(&answer)).await, [CoachUndoResult::Undone]);
+            assert_eq!(club.text(), second);
+            // The collection's lists lose the game too.
+            assert_eq!(
+                *club.told.lock().unwrap(),
+                [CoachGameChanged {
+                    database: Some(club.database.clone()),
+                    game_id: None,
+                    file: Some(club.file.clone()),
+                    game_number: Some(1),
+                }]
+            );
         }
     }
 

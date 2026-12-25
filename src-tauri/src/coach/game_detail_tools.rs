@@ -2,7 +2,8 @@
 //!
 //! `write_game_details` changes the players, event, site, round, date, result and ratings of up to
 //! [`MAX_DETAILS_PER_CALL`] stored games, named as for `write_game_comments`; what a call does not
-//! name stays. `create_game` adds one game to a plain database. The moves of an existing game are
+//! name stays. `create_game` adds one game to a database, for a linked collection at the end of its
+//! PGN file. The moves of an existing game are
 //! no argument of either tool: they are what was played. Both are recorded and undone through
 //! [`super::game_comments`].
 
@@ -27,7 +28,6 @@ use super::{
 use crate::{
     db::{
         coach_game_details::{changed_tags, DetailsChange},
-        coach_game_write::GameLocation,
         encoding::database_start_position,
         DbGameLookup,
     },
@@ -40,6 +40,9 @@ pub(crate) const CREATE_GAME: &str = "create_game";
 pub(crate) const MAX_DETAILS_PER_CALL: usize = 20;
 /// The half-moves a created game has at most.
 pub(crate) const MAX_CREATED_PLIES: usize = 1_000;
+
+const GAME_UNKNOWN: &str = "The game is stored, but Studio could not read its number; look it up \
+                            before you link it or write into it.";
 
 fn detail_properties() -> Map<String, Value> {
     let text = |description: &str| json!({ "type": "string", "description": description });
@@ -404,22 +407,22 @@ impl CommentWriteTools<'_> {
         match create_stored_game(store, &self.notebook, creation, &self.cancellation).await {
             Ok(GameCreateOutcome::Created {
                 change_id,
-                location,
+                game_id,
                 undoable,
             }) => {
-                // A database place always gives a database game.
-                let GameLocation::Plain { game_id, .. } = location else {
-                    return Ok(json!({ "outcome": "created", "change_id": change_id }).to_string());
-                };
-                let reference = format!("{alias}:{game_id}");
-                let mut answer = json!({
-                    "outcome": "created", "game": reference, "change_id": change_id,
-                });
+                let mut answer = json!({ "outcome": "created", "change_id": change_id });
                 if !undoable {
                     answer["note"] = json!(NOT_UNDOABLE);
                 }
-                self.make_linkable(database, game_id, source_key, reference)
-                    .await;
+                match game_id {
+                    Some(game_id) => {
+                        let reference = format!("{alias}:{game_id}");
+                        answer["game"] = json!(reference);
+                        self.make_linkable(database, game_id, source_key, reference)
+                            .await;
+                    }
+                    None => answer["game_unknown"] = json!(GAME_UNKNOWN),
+                }
                 Ok(answer.to_string())
             }
             Ok(GameCreateOutcome::Unconfirmed) => Ok(json!({

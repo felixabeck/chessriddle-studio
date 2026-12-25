@@ -36,6 +36,8 @@ pub(super) struct ListedSourceRow {
 #[derive(QueryableByName)]
 pub(super) struct LocatorRow {
     #[diesel(sql_type = diesel::sql_types::Integer)]
+    pub(super) game_id: i32,
+    #[diesel(sql_type = diesel::sql_types::Integer)]
     pub(super) ordinal: i32,
     #[diesel(sql_type = Text)]
     pub(super) stamp: String,
@@ -287,7 +289,7 @@ pub(in crate::db) fn qualify_games(
     let (generation, _) = linked_metadata(db)?.ok_or(Error::StaleGame)?;
     for game in games {
         let row =
-            sql_query("SELECT Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE GameID=?")
+            sql_query("SELECT GameID AS game_id,Ordinal AS ordinal,Stamp AS stamp FROM LinkedSource WHERE GameID=?")
                 .bind::<diesel::sql_types::Integer, _>(game.id)
                 .get_result::<LocatorRow>(db)?;
         game.linked = Some(LinkedGameLocator {

@@ -4386,8 +4386,8 @@ export type CoachError =
 "practiceSessionUnreadable"
 /**
  * A Coach write or restore changed a stored game: open views of it read it again. A plain
- * database's game names its database and id; a linked collection's game names its PGN file and
- * position, as does a game of any other PGN file.
+ * database's game names its database and id; a game of a PGN file names the file and its
+ * position, and the search index when the file is a linked collection's.
  */
 export type CoachGameChanged = { database: DatabaseHandle | null; gameId: number | null; file: FileWorkspaceHandle | null; gameNumber: number | null }
 /**

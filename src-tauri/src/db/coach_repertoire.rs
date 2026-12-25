@@ -1,9 +1,12 @@
 //! The chapters of a repertoire file, for the Coach (`d-20261220-20`): what the file holds, a
-//! chapter added at its end, and the undo of that.
+//! chapter added at its end, and the undo of that. A game the Coach adds to a linked collection's
+//! PGN file is appended and taken back here too.
 
 use tokio_util::sync::CancellationToken;
 
-use super::coach_game_write::{file_game_at, game_frame, FileGameAt, GameLocation, RestoreOutcome};
+use super::coach_game_write::{
+    file_game_at, game_frame, is_gone, FileGameAt, GameLocation, RestoreOutcome,
+};
 use crate::{
     error::Error,
     infra::{blocking::BLOCKING_GATEWAY, path_authority::FileWorkspaceHandle},
@@ -72,8 +75,9 @@ pub(crate) async fn read_chapters(
         .await
 }
 
-/// Takes back a chapter the Coach added: deleted while it is the file's last one and reads as the
-/// Coach wrote it. A file that is gone or in the trash keeps its chapter.
+/// Takes back a chapter or a collection's game the Coach added: deleted while it is the file's
+/// last one and reads as the Coach wrote it, also when a game deleted before it moved it up from
+/// `ordinal`, where it was added. A file that is gone or in the trash keeps it.
 pub(super) async fn delete_added_chapter(
     state: &AppState,
     file: &FileWorkspaceHandle,
@@ -81,35 +85,55 @@ pub(super) async fn delete_added_chapter(
     written_stamp: &str,
     cancellation: &CancellationToken,
 ) -> Result<RestoreOutcome, Error> {
-    let chapter = match file_game_at(state, file, ordinal, cancellation).await? {
-        FileGameAt::Present(chapter) => chapter,
-        FileGameAt::PastEnd => return Ok(RestoreOutcome::AlreadyRestored),
-        FileGameAt::Gone => return Ok(RestoreOutcome::Missing),
+    let last = match pgn::read_workspace_last_game(state, file, cancellation).await {
+        Ok(Some(last)) => last,
+        Ok(None) => return Ok(RestoreOutcome::AlreadyRestored),
+        Err(error) if is_gone(&error) => return Ok(RestoreOutcome::Missing),
+        Err(error) => return Err(error),
     };
-    if chapter.stamp != written_stamp {
-        return Ok(RestoreOutcome::Changed);
-    }
-    if let Some(next) = ordinal.checked_add(1) {
-        match file_game_at(state, file, next, cancellation).await? {
-            FileGameAt::PastEnd => {}
-            FileGameAt::Present(_) => return Ok(RestoreOutcome::NotLast),
-            FileGameAt::Gone => return Ok(RestoreOutcome::Missing),
-        }
+    if last.stamp != written_stamp {
+        return Ok(
+            match file_game_at(state, file, ordinal, cancellation).await? {
+                FileGameAt::Present(chapter) if chapter.stamp == written_stamp => {
+                    RestoreOutcome::NotLast
+                }
+                // A place past the end does not tell a deleted game from one that moved up and
+                // was edited, so it is never reported as taken back.
+                FileGameAt::Present(_) | FileGameAt::PastEnd => RestoreOutcome::Changed,
+                FileGameAt::Gone => RestoreOutcome::Missing,
+            },
+        );
     }
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    let (stamp, revision) = (chapter.stamp, chapter.revision);
-    match pgn::delete_workspace_game(state, file, ordinal, stamp, revision).await {
+    let place = last.ordinal;
+    match pgn::delete_workspace_game(state, file, place, last.stamp, last.revision).await {
         Ok(()) => Ok(RestoreOutcome::Restored {
             location: GameLocation::File {
                 file: file.clone(),
-                ordinal,
+                ordinal: place,
             },
         }),
         Err(Error::StaleGame) => Ok(RestoreOutcome::Changed),
         Err(error) => Err(error),
     }
+}
+
+/// Adds a game after the file's last one while the file is as `expected` says.
+pub(super) async fn append_game(
+    state: &AppState,
+    file: &FileWorkspaceHandle,
+    ordinal: i32,
+    expected: pgn::WriteExpectation,
+    text: String,
+    cancellation: &CancellationToken,
+) -> Result<pgn::WriteStamp, Error> {
+    // The PGN write runs under its own operation; a stopped turn writes nothing.
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    pgn::write_game_with_state(state, file.clone(), ordinal, text, expected).await
 }
 
 /// Adds a chapter after the file's last one while the file is still at `revision`; the chapter's
@@ -122,15 +146,11 @@ pub(crate) async fn append_chapter(
     text: String,
     cancellation: &CancellationToken,
 ) -> Result<Option<String>, Error> {
-    // The PGN write runs under its own operation; a stopped turn writes nothing.
-    if cancellation.is_cancelled() {
-        return Err(Error::Cancellation);
-    }
     let expected = pgn::WriteExpectation::GameAtRevision {
         stamp: pgn::game_stamp(b""),
         revision,
     };
-    let written = pgn::write_game_with_state(state, file.clone(), ordinal, text, expected).await?;
+    let written = append_game(state, file, ordinal, expected, text, cancellation).await?;
     Ok(written.stamp)
 }
 
@@ -226,7 +246,6 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(undo(2, "other".into()).await, RestoreOutcome::Changed);
-        assert_eq!(undo(1, stamp.clone()).await, RestoreOutcome::Changed);
         let FileGameAt::Present(second) = file_game_at(state, handle, 1, &token()).await.unwrap()
         else {
             panic!("the second chapter is there");
@@ -245,6 +264,21 @@ mod tests {
             std::fs::read_to_string(&path).unwrap().trim_end(),
             format!("{FIRST}{SECOND}").trim_end()
         );
+        // Gone from its place, which an edited game that moved up is too.
+        assert_eq!(undo(2, stamp.clone()).await, RestoreOutcome::Changed);
+
+        // A chapter before it was deleted: it is found one place up, but not once it was edited.
+        std::fs::write(&path, format!("{SECOND}{}", ADDED.replace("Nc3", "Nf3"))).unwrap();
+        assert_eq!(undo(2, stamp.clone()).await, RestoreOutcome::Changed);
+        std::fs::write(&path, format!("{SECOND}{ADDED}")).unwrap();
+        assert!(matches!(
+            undo(2, stamp.clone()).await,
+            RestoreOutcome::Restored {
+                location: GameLocation::File { ordinal: 1, .. }
+            }
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), SECOND);
+        std::fs::write(&path, "").unwrap();
         assert_eq!(undo(2, stamp).await, RestoreOutcome::AlreadyRestored);
     }
 
