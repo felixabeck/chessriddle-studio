@@ -40663,7 +40663,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Scheduled Mutation run 51760627894: annotate-comment red with ten survivors in the comment escaping rules
 
-* **ID:** f-20261225-44 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-44 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** dc80d5cd-55a8-4c18-85dc-139fe4d49ec6
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, `pnpm ci:remote:check` before the push of f-20261224-75. Same kind as f-20261223-02.
@@ -40674,3 +40674,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Defect:** no test observes these conditions of the escaping rules: the cases for a backslash (:205) and `[` (:213); that `_` is left alone only between exactly two letters or digits (:224, both anchors); the bracket rule at the end of a text inside a link (:231); that `https`, `http` or `ftp` must stand directly before the colon (:238); the answer for any other character (:259); the default of `escaping` (:376).
 * **Fix direction:** a test per rule through what is written and read again. Where a mutant changes nothing a reader can see, simplify the condition instead of excluding the mutant.
 * **Proof:** each surviving mutation applied by hand makes a named test fail, and `FRONTEND_MUTATION_PACKAGE=annotate-comment pnpm mutation:frontend --full` exits 0.
+* **Handled 2026-12-25 (drain, Claude Code, Opus 5.6):** repaired in 0886f3bd0, which is on master and was pushed before this entry was merged into the ledger, so it stayed open. New cases pin the escaping rules that no test saw, and the conditions whose mutants changed nothing are gone.
+* **Proof:** `FRONTEND_MUTATION_PACKAGE=annotate-comment pnpm mutation:frontend --full` exits 0, run again on a6dec7c39 for this closure.
+* **The run's other red job,** `workspace-storage`, has its own finding, filed and repaired by the second drain of this machine.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"bbd4c66b9b903303a314c18b0427a4fd246b77997d4ced63152e06bd5b4adf56","header_sha256":"f5a7fea769010461f6f0c6dea168bdff06e0ba47d04603b664722fc2e2b7a56c","header_status":"handled","input_sha256":"2e96b6b22cdaa35297295485b014cffa374714705a12ab7f09d929aae28d8139","kind":"mutation-receipt","operation":"319a967e4ac957feec5311af2673d4023983fccef5cb57f1a216885c438ee9c4","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-44"],"target":"f-20261225-44","v":1} -->
