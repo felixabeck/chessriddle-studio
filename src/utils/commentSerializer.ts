@@ -182,12 +182,9 @@ function endsDigitsAfterLineBreak(index: number, characters: Character[]): boole
 }
 
 /**
- * How literal text is spelled. `needed` escapes only what `needsEscape` names: PGN knows no escape
- * inside a comment, so every other program shows the backslash. `all` also escapes each
- * `MARKUP_CHARACTER`, wherever it stands.
+ * What `escapeAll` escapes wherever it stands. Without it only what `needsEscape` names is escaped:
+ * PGN knows no escape inside a comment, so every other program shows the backslash.
  */
-type Escaping = "needed" | "all";
-
 const MARKUP_CHARACTER = /[\\*_[\]~<>:()@]/u;
 
 // True when the comment dialect would take the character for markup at this place, or a PGN reader
@@ -221,7 +218,7 @@ function needsEscape(index: number, characters: Character[], inLink: boolean): b
             return next === "[";
         case "_":
             // Between two letters or digits it neither opens nor closes emphasis.
-            return !/^[\p{L}\p{N}]{2}$/u.test(previous + next);
+            return !/[\p{L}\p{N}]{2}/u.test(previous + next);
         case "%":
             // `[%…]` is a PGN command and `[#]` the diagram marker: both leave the text on reading.
             return previous === "[";
@@ -256,17 +253,16 @@ function needsEscape(index: number, characters: Character[], inLink: boolean): b
         case "`":
         case "|":
             return followsLineBreak(index, characters);
-        default:
-            return false;
     }
+    return false;
 }
 
-function literal(characters: Character[], escaping: Escaping, inLink: boolean): string {
+function literal(characters: Character[], escapeAll: boolean, inLink: boolean): string {
     return characters
         .map((character, index) => {
             if (character.hardBreak) return character.backslashBreak ? "\\\n" : "  \n";
             const escaped =
-                (escaping === "all" && MARKUP_CHARACTER.test(character.text)) ||
+                (escapeAll && MARKUP_CHARACTER.test(character.text)) ||
                 needsEscape(index, characters, inLink);
             return escaped ? `\\${character.text}` : character.text;
         })
@@ -302,7 +298,7 @@ const LINE_BREAK_OUTER_BIAS = 10;
 const CROSSING_EMPHASIS_BIAS = 1.5;
 const WHITESPACE_BOUNDARY_BIAS = 6;
 
-function render(characters: Character[], escaping: Escaping, inLink = false): string {
+function render(characters: Character[], escapeAll: boolean, inLink = false): string {
     const marks = [...new Set(characters.flatMap((character) => character.marks))];
     const priority = (mark: string) => {
         if (mark === "underline") return UNDERLINE_PRIORITY;
@@ -353,7 +349,7 @@ function render(characters: Character[], escaping: Escaping, inLink = false): st
                     (other.start < candidate.start || candidate.end < other.end),
             ),
     );
-    if (!selected) return literal(characters, escaping, inLink);
+    if (!selected) return literal(characters, escapeAll, inLink);
     const { mark, start, end } = selected;
     const isLink = mark.startsWith('["link",');
     const content = render(
@@ -361,19 +357,19 @@ function render(characters: Character[], escaping: Escaping, inLink = false): st
             ...character,
             marks: character.marks.filter((candidate) => candidate !== mark),
         })),
-        escaping,
+        escapeAll,
         inLink || isLink,
     );
-    const before = render(characters.slice(0, start), escaping, inLink);
+    const before = render(characters.slice(0, start), escapeAll, inLink);
     return (
         // `!` directly in front of a link would make it an image.
         (isLink ? before.replace(/!$/u, "\\!") : before) +
         wrap(mark, content) +
-        render(characters.slice(end), escaping, inLink)
+        render(characters.slice(end), escapeAll, inLink)
     );
 }
 
-export function serializeComment(document: JSONContent, escaping: Escaping = "needed"): string {
+export function serializeComment(document: JSONContent, escapeAll = false): string {
     return paragraphs(normalizeCommentDocument(document))
         .map((paragraph) =>
             render(
@@ -386,7 +382,7 @@ export function serializeComment(document: JSONContent, escaping: Escaping = "ne
                         character.hardBreak &&
                         (index === 0 || /\s/u.test(paragraph[index - 1].text)),
                 })),
-                escaping,
+                escapeAll,
             ),
         )
         .join("\n\n");
@@ -408,8 +404,8 @@ export function compareCommentDocument(
                     JSON.stringify(actual.marks) === JSON.stringify(expected.marks)
                 );
             });
-        for (const escaping of ["needed", "all"] as const) {
-            const source = serializeComment(normalized, escaping);
+        for (const escapeAll of [false, true]) {
+            const source = serializeComment(normalized, escapeAll);
             if (readsBack(source)) return { saved: true, source };
         }
         return { saved: false };

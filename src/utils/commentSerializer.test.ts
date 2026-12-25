@@ -1008,6 +1008,10 @@ test.each([
     "1) e4 is best",
     "a: b > c",
     "see http: and //x",
+    "ftpx://a",
+    "[(a) b",
+    "a #] b",
+    "a [#",
 ])("writes text the reader does not take for markup as typed: %s", (text) => {
     expect.hasAssertions();
     roundTrip([{ text }], undefined, text);
@@ -1019,6 +1023,7 @@ test.each([
     { text: "http://a.test", source: "http\\://a.test" },
     { text: "[%] and [#]", source: "[\\%] and [\\#]" },
     { text: "FTP://a.test", source: "FTP\\://a.test" },
+    { text: "\\*a*", source: "\\\\\\*a\\*" },
     { text: "_a_ b_", source: "\\_a\\_ b\\_" },
     { text: "![x](u)", source: "\\![x\\](u)" },
     { text: "a\n> b", source: "a\n\\> b" },
@@ -1045,6 +1050,7 @@ test("escapes brackets but no address inside link text", () => {
 test("keeps link syntax inside link text literal", () => {
     expect.hasAssertions();
     roundTrip([{ text: "#1", marks: [url] }], undefined, "[#1](https://x.y)");
+    roundTrip([{ text: "[#1", marks: [url] }], undefined, "[\\[#1](https://x.y)");
     roundTrip([{ text: "[a](u) (b)", marks: [url] }], undefined, "[\\[a\\]\\(u) (b)](https://x.y)");
 });
 
