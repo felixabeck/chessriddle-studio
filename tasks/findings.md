@@ -40340,7 +40340,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach is told a wrong "expected" move when an offline puzzle was missed after its first move, and "0.0 s" when time is not tracked
 
-* **ID:** f-20261225-22 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-22 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/state/offlinePuzzleRecords.ts:47-58`; `src/components/puzzles/Puzzles.tsx` (`changeCompletion`); `src-tauri/src/coach/practice_sessions.rs:1648-1701`, `:1750-1756`, `:1981-2000`; `src-tauri/src/coach/training_overview.rs:210`; `docs/coach.md:719`
@@ -40349,6 +40349,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** expected is the own solution move at the failed step (for a wrong move the index is the number of own moves minus one, for a hint or the solution the number of own moves); a solved puzzle keeps the first. Correct "expected first move" in `docs/coach.md`. Leave out a time of 0 in `attempt_line` as `puzzle_line` already does, and average with `NULLIF(ResponseMs, 0)`; that also repairs stored rows.
 * **Proof:** `offlinePuzzleRecords.test.ts`: wrong second move and hint after the first: the second solution move (red: the first). Rust: 0 ms prints no response, and 0 and 9 s average 9 s (red: 4.5). Controls: a wrong first move and a solved puzzle keep the first; another mate keeps the solution's.
 * **Prior art:** follow-up of f-20261224-76 (handled), which described the field as it is.
+* **Done:** worked beside f-20261224-88 (both edit `docs/coach.md`). `offlinePuzzleAttempt` stores as expected the solution's own move at the step where the puzzle was missed; a solved puzzle keeps the first. A response time of 0 is no longer printed by `attempt_line` nor counted in a session's average, which also repairs stored rows. Stored rows keep the expected move they were written with.
+* **Proof:** `offlinePuzzleRecords.test.ts` (wrong second move, solution and hint after the first move: red with the old code), `Puzzles.test.tsx` (its hint case had asserted the first move), `a_time_nobody_measured_is_neither_printed_nor_averaged`. Controls: a wrong first move, a solved puzzle and another mate keep their expected move.
+* **Commit:** 49111b90b.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"42e17b939ddf22a75a95e0c773fa237812eb0041e6e4f352ac1cfa64b4fdc61f","header_sha256":"16993bce9784afa3e70f7593fc639f3b4973273f83c9eaa77e87c0ba50ba6442","header_status":"handled","input_sha256":"efc19395c2f146603c17478cb69b40648722f57e0034a7c1b3a4a9b121b9fa59","kind":"mutation-receipt","operation":"bec128b5d8a86dd03753ac79e340795f6e823c1c43c46817d3e119cbc74a1c4c","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-22"],"target":"f-20261225-22","v":1} -->
 
 ### Progressive puzzles overwrite the player's own rating range and get stuck where no harder puzzle exists
 
