@@ -40662,7 +40662,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Undo" or Delete at the start of a ChessRiddle puzzle silently throws away all entered moves
 
-* **ID:** f-20261225-39 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-39 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/state/chessRiddleTraining.ts:632-638`, `:1202-1212`; `src/components/chessriddle/ChessRiddleTraining.tsx:242`; `src/components/chessriddle/VariationTreeCard.tsx:213`, `:228-250`
@@ -40671,6 +40671,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `undo` returns when the target path is empty; clearing stays for the case that the last move was deleted. Disable the button when `tree.position` is empty, not with `atFirst`, which is false at the puzzle position after an entrance move.
 * **Proof:** store test: three moves, to the puzzle position, undo: still three (red: none); the same at Start and for an opening blunder. Controls: undo at the end removes one move; "taking the whole line back frees the choice" stays green. `chessRiddleTraining.test.ts:888` uses the clearing as a step and changes to path `[0]`.
 * **Prior art:** the website's Delete key does nothing there, and neither does the analysis board. No decision chose the clearing.
+* **Done (2026-12-25, 95d90bc45):** `undo` returns when there is no move to take back, and the button is disabled there. Clearing stays for a deleted last move.
+* **Proof:** store tests at the puzzle position, at Start and beside an opening blunder's line (red on the old store); a component test for the button.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"e22ce23aaedb67d4da117a11b015c308e9ac8c1c8a766a753330138d51cf7f75","header_sha256":"bcf67d4183922f75ed48bcddf9a4e927afd8b3de8ed130ade362a3d568a0dede","header_status":"handled","input_sha256":"6624610d8ae6f3afeb8792062eec9cf4ef89a0a9edf7f6265d73fe6b6bfb6ece","kind":"mutation-receipt","operation":"06a457da0460b11b5048d4ac4ab72e35442988818b1e96b69ad90c9c5fb5c5ed","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-39"],"target":"f-20261225-39","v":1} -->
 
 ### At the daily limit the puzzle tab offers only "Upgrade", also after the upgrade or the next day, and an ended sign-in throws the entered solution away
 
