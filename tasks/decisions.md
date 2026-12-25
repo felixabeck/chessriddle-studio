@@ -23117,8 +23117,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Pointing from the Guide to the notice instead of listing its items: an accepted notice cannot be opened again, so the page is the only place to look them up. Leaving the hint on the context length out of the other languages: a language ships complete (`docs/localization.md`).
 * **Reason:** The growth is one new and six longer strings in each of the 20 catalogues and the Guide page in 19 languages, where the notice's own texts replace a copied list. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
 * **Supersedes:** d-20261225-10.
-* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"0e9e5a61c4f549cb11506759af8732e418d9032fee0762727945c26ddc19cae5","input_sha256":"bfeb57430b6bcf0c1d004b81c14e3a90af9e329d8b4e1882a1b0c74a656198fd","kind":"mutation-receipt","operation":"2c6dc19b9f0202d9175ba561704cc4a6919f418ad7a1cb4cd447356b8ffa632e","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-12"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** d-20261225-15
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"3c3e956cc343040ad8373c0bacc4ad7e7636734976ea1ec5fbffec3d3eff665d","input_sha256":"bfeb57430b6bcf0c1d004b81c14e3a90af9e329d8b4e1882a1b0c74a656198fd","kind":"mutation-receipt","operation":"2c6dc19b9f0202d9175ba561704cc4a6919f418ad7a1cb4cd447356b8ffa632e","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-12"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261225-13 — How does Studio read an error event inside a Chat Completions stream, and which refusals mean that a request is too long?
 
