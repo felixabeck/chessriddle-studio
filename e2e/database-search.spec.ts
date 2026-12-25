@@ -1,4 +1,14 @@
-import { test, expect, databaseLayoutCommands, gameOpeningFixture } from "./fixtures";
+import {
+    test,
+    expect,
+    boardBox,
+    databaseLayoutCommands,
+    dragBoard,
+    gameOpeningFixture,
+    pieceOn,
+    playBoardMove,
+    squarePosition,
+} from "./fixtures";
 
 // Searching a database's games (feedback sheet row 23): the tournament filter among the extra
 // filters, the marker on the collapsed More-options button, "Show in game list" on a tournament
@@ -131,6 +141,43 @@ test("Search by position opens a board whose Database panel shows the position s
     );
     // The expanded header holds the board-position search control.
     await expect(page.getByRole("button", { name: /position/i }).first()).toBeVisible();
+});
+
+test("setting up the searched position never castles, and a chosen piece moves no other", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    const games = page.getByRole("tabpanel", { name: "Games", exact: true });
+    await games.getByRole("button", { name: "Search by position", exact: true }).click();
+    await page
+        .getByRole("button", { name: /position/i })
+        .first()
+        .click();
+    const board = page.getByRole("dialog").locator("cg-board");
+    const click = async (square: string) =>
+        board.click({ position: squarePosition(square, await boardBox(board)) });
+    const piece = (square: string) => pieceOn(board, square);
+
+    // Dragged off the board the knight is gone; the king then steps past the bishop, which stays.
+    const { width, height } = await boardBox(board);
+    await dragBoard(page, board, "g1", { x: width / 2, y: height + 30 }, "left");
+    await expect.poll(() => piece("g1")).toBeNull();
+    await dragBoard(page, board, "e1", "g1", "left");
+    await expect.poll(() => piece("g1")).toBe("white king");
+    expect(await piece("f1")).toBe("white bishop");
+    expect(await piece("h1")).toBe("white rook");
+
+    // With nothing chosen a click moves the pawn selected before it.
+    await playBoardMove(page, board, "e2", "e4");
+    await expect.poll(() => piece("e4")).toBe("white pawn");
+    // A pawn is selected, then a queen is chosen: the click puts the queen and moves nothing.
+    await click("d2");
+    await page.getByRole("dialog").locator(".react-draggable.white.queen").click();
+    await click("d4");
+    await expect.poll(() => piece("d4")).toBe("white queen");
+    expect(await piece("d2")).toBe("white pawn");
 });
 
 test("the games list shows each game's time control and sorts by it", async ({

@@ -1,7 +1,7 @@
 import { Button, Group, Kbd, Loader, Paper, Portal, Stack, Text } from "@mantine/core";
-import { makeUci, parseUci } from "chessops";
+import { makeUci } from "chessops";
 import type { Key } from "@lichess-org/chessground/types";
-import { positionFromFen } from "@/utils/chessops";
+import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -28,7 +28,11 @@ import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { keyMapAtom } from "@/state/keybinds";
 import { requiresChessRiddleConnection } from "@/platform/chessriddle";
-import { explainedAnswer, trainingNeedsConfirmation } from "@/utils/chessRiddleTraining";
+import {
+  explainedAnswer,
+  trainingEntranceSquares,
+  trainingNeedsConfirmation,
+} from "@/utils/chessRiddleTraining";
 import { numberedMove, visualizationType } from "@/utils/trainingVisualization";
 import { uciLineTree } from "@/utils/uciLine";
 import { createTab, runTabCreation } from "@/utils/tabs";
@@ -180,11 +184,14 @@ export default function ChessRiddleTraining({
   // The moves are entered in the Variation Tree while the board keeps what the puzzle shows. The
   // same board shows the start position, so that the entrance move slides on it.
   const still = trainingStillBoard(state, values);
-  const entranceMove =
-    puzzle?.entranceMove && puzzle.kind !== "openingBlunder" && !hidesEntrance
-      ? parseUci(puzzle.entranceMove)
+  const entranceSquares =
+    puzzle && puzzle.kind !== "openingBlunder" && !hidesEntrance
+      ? trainingEntranceSquares(puzzle)
       : undefined;
-  const lastMove = atStart ? undefined : ((openingStep ?? node)?.move ?? entranceMove);
+  const shownStep = openingStep ?? node;
+  const lastMove = atStart
+    ? undefined
+    : ((shownStep && lastMoveSquares(shownStep)) ?? entranceSquares);
   // After the verdict the board is free for analysis, as on the website.
   const canPlay = ((solving && !isEvaluation) || phase === "verdict") && !atStart;
   // The hint belongs to the position it was asked for and is gone once the position changes.

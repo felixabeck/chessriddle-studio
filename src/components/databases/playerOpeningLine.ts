@@ -1,6 +1,6 @@
 import type { Color } from "chessops";
 import { makeMove } from "@/state/store/tree";
-import { parseSanOrUci, positionFromFen } from "@/utils/chessops";
+import { lastMoveSquares, parseSanOrUci, positionFromFen } from "@/utils/chessops";
 import { defaultTree, getNodeAtPath } from "@/utils/treeReducer";
 
 /** One mainline supplies both the card position and the admitted analysis tree. */
@@ -27,7 +27,7 @@ export function playerOpeningLine(moves: string[], color: Color) {
     return {
         tree,
         fen: node.fen,
-        lastMove: node.move ?? undefined,
+        lastMove: lastMoveSquares(node),
         /** The played moves in English SAN; the card numbers and formats them for display. */
         sans,
     };

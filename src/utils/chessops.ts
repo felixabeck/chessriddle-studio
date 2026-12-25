@@ -1,4 +1,3 @@
-import type { Key } from "@lichess-org/chessground/types";
 import {
     Castles,
     Chess,
@@ -13,10 +12,11 @@ import {
     parseUci,
     type Setup,
     type Square,
+    type SquareName,
     squareFile,
     squareRank,
 } from "chessops";
-import { normalizeMove } from "chessops/chess";
+import { castlingSide, normalizeMove } from "chessops/chess";
 import { chessgroundMove } from "chessops/compat";
 import { type FenError, InvalidFen, makeFen, parseFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
@@ -261,9 +261,43 @@ export function lastMoveTarget(node: MovedNode): Square | undefined {
     return node.move.to;
 }
 
-/** The squares a board highlights for the move that led to a node. */
-export function lastMoveSquares(node: MovedNode): Key[] | undefined {
+/** The two squares a board draws for a move: a highlight's, or an arrow's start and end. */
+export type MoveSquares = [SquareName, SquareName];
+
+/**
+ * Castling is drawn to `target`, the king's destination. In Chess960 the king may stand on it
+ * already or right beside it, where that would show no move or an ordinary king's move: there it
+ * is drawn to the rook, `move.to` in chessops' encoding. For every other move the two are one.
+ */
+function drawnSquares(move: Move, target: Square): MoveSquares {
+    const [orig] = chessgroundMove(move);
+    const targetIsClear =
+        isNormal(move) && Math.abs(squareFile(target) - squareFile(move.from)) > 1;
+    return [orig, makeSquare(targetIsClear ? target : move.to)];
+}
+
+/**
+ * The squares a board draws for the move that led to a node, read from its SAN. Where the
+ * position before the move is at hand instead, use `moveSquares`.
+ */
+export function lastMoveSquares(node: MovedNode): MoveSquares | undefined {
     const target = lastMoveTarget(node);
     if (!node.move || target === undefined) return undefined;
-    return [chessgroundMove(node.move)[0], makeSquare(target)];
+    return drawnSquares(node.move, target);
+}
+
+/** `move` with castling written as the king's own move (e1g1), however it was entered. */
+export function canonicalMove(position: Chess, move: Move): Move {
+    const side = castlingSide(position, move);
+    return side && isNormal(move)
+        ? { from: move.from, to: kingCastlesTo(position.turn, side) }
+        : move;
+}
+
+/**
+ * The squares a board draws for a move played from `position`, which must not have been advanced
+ * by the move yet.
+ */
+export function moveSquares(position: Chess, move: Move): MoveSquares {
+    return drawnSquares(move, canonicalMove(position, move).to);
 }

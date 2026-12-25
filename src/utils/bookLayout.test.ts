@@ -12,7 +12,6 @@ import {
     scrollFor,
     scrollToArea,
     snappedZoom,
-    wheelPixels,
     wheelZoom,
     zoomStep,
 } from "./bookLayout";
@@ -113,12 +112,6 @@ describe("the book's layout", () => {
         expect(wheelZoom(0.51, 120)).toBe(0.5);
         expect(snappedZoom(1.03)).toBe(1);
         expect(snappedZoom(1.2)).toBe(1.2);
-    });
-
-    test("wheel units", () => {
-        expect(wheelPixels({ deltaX: 0, deltaY: 3, deltaMode: 1 }, 800)).toBe(60);
-        expect(wheelPixels({ deltaX: 0, deltaY: -1, deltaMode: 2 }, 800)).toBe(-800);
-        expect(wheelPixels({ deltaX: 50, deltaY: 10, deltaMode: 0 }, 800)).toBe(0);
     });
 });
 

@@ -7,7 +7,7 @@ import { defaults } from "@lichess-org/chessground/state";
 import { afterEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { getDefaultStore } from "jotai";
-import { boardAnimationSpeedAtom } from "@/state/atoms";
+import { boardAnimationSpeedAtom, moveMethodAtom } from "@/state/atoms";
 import { Chessground } from "./Chessground";
 
 const { api, createChessground } = vi.hoisted(() => {
@@ -192,6 +192,8 @@ const E2_DESTS = new Map([["e2" as const, ["e4" as const]]]);
 test.each<[Config, boolean]>([
   [{ movable: { color: "white", dests: E2_DESTS } }, true],
   [{ movable: { color: "both", free: true } }, true],
+  // A chosen palette piece rests the pieces, but every square still takes it.
+  [{ movable: { color: undefined, free: true } }, true],
   [{ movable: { color: "white" }, premovable: { enabled: true } }, true],
   // Board.tsx keeps the side but gives no destinations on a finished game or with no variations.
   [{ movable: { color: "white" }, premovable: { enabled: false } }, false],
@@ -199,21 +201,24 @@ test.each<[Config, boolean]>([
   [{ movable: { color: undefined, dests: E2_DESTS } }, false],
   [{}, false],
   [{ viewOnly: true, movable: { color: "white", dests: E2_DESTS } }, false],
-])("marks the board data-can-move only while a piece can move (%o)", async (config, canMove) => {
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  mountedRoots.add(root);
-  await act(async () => {
-    root.render(
-      <MantineProvider>
-        <Chessground fen="start" {...config} />
-      </MantineProvider>,
-    );
-  });
-  expect(createChessground.mock.calls[0][0].hasAttribute("data-can-move")).toBe(canMove);
-});
+])(
+  "marks the board data-takes-input only while it takes a piece or a move (%o)",
+  async (config, takesInput) => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    mountedRoots.add(root);
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <Chessground fen="start" {...config} />
+        </MantineProvider>,
+      );
+    });
+    expect(createChessground.mock.calls[0][0].hasAttribute("data-takes-input")).toBe(takesInput);
+  },
+);
 
-test("drops data-can-move when the board stops taking moves", async () => {
+test("drops data-takes-input when the board stops taking moves", async () => {
   const root = createRoot(document.createElement("div"));
   mountedRoots.add(root);
   const render = (config: Config) =>
@@ -226,9 +231,9 @@ test("drops data-can-move when the board stops taking moves", async () => {
     });
   await render({ movable: { color: "white", dests: E2_DESTS } });
   const element = createChessground.mock.calls[0][0];
-  expect(element.hasAttribute("data-can-move")).toBe(true);
+  expect(element.hasAttribute("data-takes-input")).toBe(true);
   await render({ movable: { color: "white" }, premovable: { enabled: false } });
-  expect(element.hasAttribute("data-can-move")).toBe(false);
+  expect(element.hasAttribute("data-takes-input")).toBe(false);
 });
 
 test("defers saved shapes until the observed board has positive bounds", async () => {
@@ -671,4 +676,66 @@ test.each<[string, Config, boolean]>([
   });
   expect(document.querySelector("[data-drawing-color-hint]") !== null).toBe(shown);
   container.remove();
+});
+
+test("free editing drags with every move setting and never castles by itself", async () => {
+  const store = getDefaultStore();
+  const root = createRoot(document.createElement("div"));
+  mountedRoots.add(root);
+  const show = (free: boolean) =>
+    act(async () =>
+      root.render(
+        <MantineProvider>
+          <Chessground fen="start" movable={{ free, color: "both" }} />
+        </MantineProvider>,
+      ),
+    );
+  store.set(moveMethodAtom, "select");
+  try {
+    await show(false);
+    expect(createChessground.mock.lastCall![1]).toMatchObject({
+      autoCastle: true,
+      draggable: { enabled: false },
+    });
+    await show(true);
+    expect(api.set.mock.lastCall![0]).toMatchObject({
+      autoCastle: false,
+      draggable: { enabled: true },
+    });
+    // Chessground keeps the last value, so a playing board has to say it again.
+    await show(false);
+    expect(api.set.mock.lastCall![0]).toMatchObject({
+      autoCastle: true,
+      draggable: { enabled: false },
+    });
+  } finally {
+    store.set(moveMethodAtom, "both");
+  }
+});
+
+test("a press measures the board again, before chessground reads the square under it", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  mountedRoots.add(root);
+  await act(async () =>
+    root.render(
+      <MantineProvider>
+        <Chessground fen="start" />
+      </MantineProvider>,
+    ),
+  );
+  const element = createChessground.mock.lastCall![0];
+  const inner = document.createElement("cg-board");
+  element.append(inner);
+  for (const press of ["mousedown", "touchstart"]) {
+    api.state.dom.bounds.clear.mockClear();
+    let clearedBefore = false;
+    inner.addEventListener(press, () => {
+      clearedBefore = api.state.dom.bounds.clear.mock.calls.length > 0;
+    });
+    inner.dispatchEvent(new Event(press, { bubbles: true }));
+    expect(clearedBefore).toBe(true);
+  }
+  host.remove();
 });

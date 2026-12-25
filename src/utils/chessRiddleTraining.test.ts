@@ -18,6 +18,7 @@ import {
     openingVerdictTree,
     recordedPuzzleTree,
     trainingDecision,
+    trainingEntranceSquares,
     trainingSubmissionTree,
     trainingLine,
     trainingMoveNotice,
@@ -543,3 +544,12 @@ test("the explained move is the solver's own, another solution, or one solution"
     expect(answer("d2d4", { isCorrect: false, feedback: { code: "incorrect" } })).toBe("solution");
     expect(answer("f3e5", { isCorrect: false, feedback: { code: "misclassified" } })).toBe("own");
 });
+
+test.each(["e1g1", "e1h1"])(
+    "the entrance move %s is marked on the king's squares",
+    (entranceMove) => {
+        const preEntranceFen = "4k3/8/8/8/8/8/8/4K2R w K - 0 1";
+        expect(trainingEntranceSquares({ preEntranceFen, entranceMove })).toEqual(["e1", "g1"]);
+        expect(trainingEntranceSquares({ preEntranceFen, entranceMove: null })).toBeUndefined();
+    },
+);

@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { createStore, Provider } from "jotai";
+import { createStore, getDefaultStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
@@ -11,6 +11,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import {
   activeTabAtom,
   boardBorderAtom,
+  enableBoardScrollAtom,
   hidePreviewMovesAtom,
   showCoordinatesAtom,
   tabsAtom,
@@ -668,10 +669,24 @@ describe("GamePreview board sizing", () => {
   async function wheelNext() {
     await act(async () =>
       selectedBoard().parentElement!.dispatchEvent(
-        new WheelEvent("wheel", { bubbles: true, deltaY: 1 }),
+        new WheelEvent("wheel", { bubbles: true, deltaY: 100 }),
       ),
     );
   }
+
+  test('the wheel leaves the preview alone while "Scroll Through Moves" is off', async () => {
+    await renderRecord(recordA);
+    const store = getDefaultStore();
+    await act(async () => store.set(enableBoardScrollAtom, false));
+    try {
+      await wheelNext();
+      expect(selectedBoard().dataset.fen).toBe(INITIAL_FEN);
+    } finally {
+      await act(async () => store.set(enableBoardScrollAtom, true));
+    }
+    await wheelNext();
+    expect(selectedBoard().dataset.fen).toContain("4P3");
+  });
 
   test.each([false, true])(
     "preview final-header boundary applies the game-end default without mutating the parse cache, marker=%s",

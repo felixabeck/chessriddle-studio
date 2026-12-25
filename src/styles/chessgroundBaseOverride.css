@@ -28,11 +28,12 @@ cg-board {
   background-size: cover;
 }
 
-/* A board whose pieces can move shows the hand, so they read as movable before the first try.
-   `data-can-move` is set by our Chessground wrapper; `manipulable` alone stays on a board that has
+/* A board that takes a move, or a piece while a position is set up, shows the hand, so that is
+   seen before the first try.
+   `data-takes-input` is set by our Chessground wrapper; `manipulable` alone stays on a board that has
    stopped taking moves. The cursor sits on the board because pieces and most squares let the
    pointer through to it. */
-.cg-wrap.manipulable[data-can-move] cg-board {
+.cg-wrap.manipulable[data-takes-input] cg-board {
   cursor: pointer;
 }
 

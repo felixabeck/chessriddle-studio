@@ -3,7 +3,8 @@ import { makeFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
 import type { PracticeAnnounced, TrainingGame, TrainingMode, TrainingPuzzleType } from "@/bindings";
 import { defaultTree } from "./treeReducer";
-import { canonicalMove, uciPosition } from "./uciLine";
+import { canonicalMove } from "./chessops";
+import { uciPosition } from "./uciLine";
 
 /** The puzzle types whose position the solver has to see in the mind. */
 export type VisualizationType = Extract<

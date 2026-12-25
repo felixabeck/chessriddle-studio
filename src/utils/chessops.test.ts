@@ -7,6 +7,7 @@ import {
     isOp1,
     lastMoveSquares,
     lastMoveTarget,
+    moveSquares,
     positionFromFen,
     swapMove,
     turnFromFen,
@@ -129,6 +130,38 @@ test.each([
 ])("the last-move squares of %s (%s) are %j", (uci, san, squares) => {
     const node = { move: parseUci(uci)!, san };
     expect(lastMoveSquares(node)).toEqual(squares);
+});
+
+const CASTLING = "r3k2r/8/8/8/8/8/8/R3K2R";
+test.each([
+    // chessops' own encoding, and castling written as the king's move.
+    ["w", "e1h1", ["e1", "g1"]],
+    ["w", "e1g1", ["e1", "g1"]],
+    ["w", "e1a1", ["e1", "c1"]],
+    ["b", "e8h8", ["e8", "g8"]],
+    ["b", "e8a8", ["e8", "c8"]],
+    // A king's step and a rook's move keep their squares.
+    ["w", "e1f1", ["e1", "f1"]],
+    ["w", "a1a3", ["a1", "a3"]],
+])("the squares of a move from the position (%s %s) are %j", (turn, uci, squares) => {
+    expect(moveSquares(position(`${CASTLING} ${turn} KQkq - 0 1`), parseUci(uci)!)).toEqual(
+        squares,
+    );
+});
+
+test.each([
+    // The king stands on its castling square, or right beside it: drawn to the rook.
+    ["4k3/8/8/8/8/8/8/6KR w K - 0 1", "g1h1", "O-O", ["g1", "h1"]],
+    ["4k3/8/8/8/8/8/8/5K1R w K - 0 1", "f1h1", "O-O", ["f1", "h1"]],
+    ["4k3/8/8/8/8/8/8/R1K5 w Q - 0 1", "c1a1", "O-O-O", ["c1", "a1"]],
+    // The king has further to go: drawn to its destination.
+    ["4k3/8/8/8/8/8/8/R4K2 w Q - 0 1", "f1a1", "O-O-O", ["f1", "c1"]],
+    // The king's ordinary step beside the rook stays apart from castling.
+    ["4k3/8/8/8/8/8/8/5K1R w K - 0 1", "f1g1", "Kg1", ["f1", "g1"]],
+])("in Chess960 castling shows as a move of its own (%s %s %s)", (fen, uci, san, squares) => {
+    const move = parseUci(uci)!;
+    expect(moveSquares(position(fen), move)).toEqual(squares);
+    expect(lastMoveSquares({ move, san })).toEqual(squares);
 });
 
 test("a node without a move has no last-move squares", () => {

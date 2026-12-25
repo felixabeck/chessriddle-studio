@@ -38,6 +38,7 @@ vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
   const { matchesReviewFocus } = await import("@/state/atoms/boardPanels");
   const evalOpen = atom(false);
+  const threat = atom(false);
   const boardTurned = atom(false);
   const showComments = atom(false);
   const notationHidden = atom(false);
@@ -48,6 +49,7 @@ vi.mock("@/state/atoms", async () => {
     enginesAtom: atom([]),
     tabEngineSettingsFamily: () => atom({ enabled: false }),
     evalOpenFamily: () => evalOpen,
+    threatFamily: () => threat,
     boardTurnedFamily: () => boardTurned,
     showCommentsFamily: () => showComments,
     invisibleFamily: () => notationHidden,
@@ -518,11 +520,68 @@ test("swap orientation ignores a focused modal button and still flips outside th
   expect(tree.getState().dirty).toBe(true);
 });
 
-async function wheel(board: HTMLDivElement, deltaY: number) {
+async function wheel(board: HTMLDivElement, deltaY: number, init: WheelEventInit = {}) {
   await act(async () => {
-    board.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true }));
+    board.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, ...init }));
   });
 }
+
+test("the wheel steps once per notch, and a touchpad's swipe does not run through the game", async () => {
+  tree.getState().makeMoves({
+    payload: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"],
+  });
+  tree.getState().goToStart();
+  const { board } = await render({}, false, true);
+  const ply = () => tree.getState().position.length;
+  await wheel(board, 100);
+  expect(ply()).toBe(1);
+  for (let i = 0; i < 5; i += 1) await wheel(board, 100);
+  expect(ply()).toBe(6);
+
+  // A sideways swipe, and a zoom, step nothing.
+  await wheel(board, 0, { deltaX: 40 });
+  await wheel(board, 100, { ctrlKey: true });
+  await wheel(board, 100, { metaKey: true });
+  expect(ply()).toBe(6);
+
+  for (let i = 0; i < 20; i += 1) await wheel(board, -4);
+  expect(ply()).toBe(5);
+});
+
+test("a chosen palette piece rests the board's own pieces while a position is edited", async () => {
+  const { rerender } = await render({ editingMode: true });
+  expect(boardConfig.current.movable).toMatchObject({ free: true, color: "both" });
+  await rerender({ editingMode: true, selectedPiece: { role: "queen", color: "white" } });
+  expect(boardConfig.current.movable).toMatchObject({ free: true, color: undefined });
+  // Outside the editor the chosen piece has no say.
+  await rerender({ selectedPiece: { role: "queen", color: "white" } });
+  expect(boardConfig.current.movable).toMatchObject({ free: false, color: "white" });
+});
+
+test("castling is drawn as the king's move: variation arrows, practice hint, submitted move", async () => {
+  const fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+  tree.getState().setFen(fen);
+  for (const san of ["O-O", "O-O-O", "Ra2"]) {
+    tree.getState().makeMove({ payload: san });
+    tree.getState().goToStart();
+  }
+  const squares = () =>
+    boardConfig.current.drawable.autoShapes.map((shape: { orig: string; dest: string }) => [
+      shape.orig,
+      shape.dest,
+    ]);
+  const { rerender } = await render({ onMove: () => new Promise<boolean>(() => {}) });
+  expect(squares()).toEqual([
+    ["e1", "g1"],
+    ["e1", "c1"],
+    ["a1", "a2"],
+  ]);
+  await rerender({ practiceMove: { canMove: true, hintSan: "O-O-O", submitMove: vi.fn() } });
+  expect(squares()).toEqual([["e1", "c1"]]);
+  await rerender({ onMove: () => new Promise<boolean>(() => {}) });
+  await act(async () => void boardConfig.current.movable.events.after("e1", "h1", {}));
+  expect(boardConfig.current.lastMove).toEqual(["e1", "g1"]);
+});
 
 function promotionProps() {
   return promotionModal.mock.calls.at(-1)![0];

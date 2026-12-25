@@ -16,6 +16,7 @@ import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { press } from "@/tests/keyboard";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import type { MoveSquares } from "@/utils/chessops";
 import MistakePractice from "./MistakePractice";
 import { startMistakePractice } from "./mistakeExercises";
 import { PracticeMistakesButton } from "./PracticeMistakesButton";
@@ -23,7 +24,7 @@ import { PracticeMistakesButton } from "./PracticeMistakesButton";
 type SurfaceProps = {
   position: { toSetup: () => Parameters<typeof makeFen>[0] };
   orientation: string;
-  lastMove?: Move;
+  lastMove?: MoveSquares;
   canPlay: boolean;
   onMove: (move: Move) => void;
   drawable: { autoShapes: { orig: string; dest?: string; brush?: string }[] };
@@ -68,7 +69,7 @@ const AFTER_QE7 = "r1b1kbnr/ppppqppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq -
 const AFTER_G6 = "r1bqkbnr/pppp1p1p/2n3p1/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 0 4";
 const blunder: MistakeExercise = {
   fen: FEN,
-  previousMove: parseUci("f1c4")!,
+  previousMove: ["f1", "c4"],
   halfMoves: 6,
   playedSan: "Nf6",
   betterLine: ["g6", "Qf3"],
@@ -142,7 +143,7 @@ afterEach(async () => {
 test("shows the position before the mistake with the played move and no answer", () => {
   expect(boardFen()).toBe(FEN);
   expect(surface()).toMatchObject({ orientation: "black", canPlay: true });
-  expect(surface().lastMove).toEqual(parseUci("f1c4"));
+  expect(surface().lastMove).toEqual(["f1", "c4"]);
   expect(surface().drawable.autoShapes).toEqual([
     { orig: "g8", dest: "f6", brush: "reviewPlayed" },
   ]);
@@ -154,7 +155,7 @@ test("the better move is found without the engine, the line is shown and the nex
   await play("g7g6");
   expect(mocks.checkAttempt).not.toHaveBeenCalled();
   expect(phase()).toBe("found");
-  expect(surface()).toMatchObject({ canPlay: false, lastMove: parseUci("g7g6") });
+  expect(surface()).toMatchObject({ canPlay: false, lastMove: ["g7", "g6"] });
   expect(surface().drawable.autoShapes).toEqual([]);
   expect(boardFen()).toBe(AFTER_G6);
   expect(panel()).toContain("MistakePractice.EngineChoice:g6 4. Qf3");
@@ -316,4 +317,21 @@ test("the report's button starts the known player's side, or asks for the side",
   );
   await click("MistakePractice.WhiteMistakes");
   expect(onStart).toHaveBeenLastCalledWith("white");
+});
+
+test("a tried castling move highlights the king's squares", async () => {
+  const fen = "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R b KQkq - 0 1";
+  await act(async () =>
+    atoms.set(practice, (session) => ({
+      ...session!,
+      exercises: {
+        ...session!.exercises,
+        black: [{ ...blunder, fen, playedSan: "a6", betterLine: ["O-O"] }],
+      },
+      index: 0,
+    })),
+  );
+  await play("e8h8");
+  expect(phase()).toBe("found");
+  expect(surface().lastMove).toEqual(["e8", "g8"]);
 });

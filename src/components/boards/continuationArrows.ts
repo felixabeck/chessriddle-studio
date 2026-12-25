@@ -1,11 +1,10 @@
 import type { DrawBrushes, DrawShape } from "@lichess-org/chessground/draw";
 import { defaults } from "@lichess-org/chessground/state";
-import { makeSquare, type NormalMove } from "chessops";
 import type { Chess } from "chessops/chess";
-import { chessgroundMove } from "chessops/compat";
 import { parseSan } from "chessops/san";
 import type { VariationChoice } from "@/state/store/variationChooser";
 import type { TreeNode } from "@/utils/treeReducer";
+import { lastMoveSquares, moveSquares } from "@/utils/chessops";
 import { pgnDrawingBrushes } from "@/utils/drawings";
 import { addedEngineBrushes } from "@/utils/engineColors";
 
@@ -32,8 +31,8 @@ export function reviewFocusArrows(
     const toShape = (san: string | null, brush: string): DrawShape | null => {
         if (!san) return null;
         const move = parseSan(pos, san);
-        if (!move || !("from" in move)) return null;
-        const [orig, dest] = chessgroundMove(move);
+        if (!move) return null;
+        const [orig, dest] = moveSquares(pos, move);
         return { orig, dest, brush };
     };
     const played = toShape(playedSan, REVIEW_PLAYED_BRUSH);
@@ -52,11 +51,12 @@ export function childMoveArrow(
     brush: string,
     lineWidth?: number,
 ): DrawShape | null {
-    if (!child.move) return null;
-    const move = child.move as NormalMove;
+    const squares = lastMoveSquares(child);
+    if (!squares) return null;
+    const [orig, dest] = squares;
     return {
-        orig: makeSquare(move.from),
-        dest: makeSquare(move.to),
+        orig,
+        dest,
         brush,
         ...(lineWidth === undefined ? {} : { modifiers: { lineWidth } }),
     };

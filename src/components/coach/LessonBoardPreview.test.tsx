@@ -173,3 +173,8 @@ test("an empty position with a typed line reports lineRequiresPosition", async (
   });
   expect(onLineValidity).toHaveBeenCalledWith({ error: "lineRequiresPosition" });
 });
+
+test("a castling move at the end of the Line highlights the king's squares", async () => {
+  await renderPreview({ fen: "4k3/8/8/8/8/8/8/R3K3 w Q - 0 1", lineText: "1. O-O-O" });
+  expect(board.config?.lastMove).toEqual(["e1", "c1"]);
+});

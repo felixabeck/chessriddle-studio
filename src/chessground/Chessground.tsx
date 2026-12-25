@@ -165,8 +165,12 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
   const callbacksRef = useRef(new Map<string, ConfigCallback>());
   const lastAppliedRef = useRef<unknown>(null);
   const divergedRef = useRef(false);
+  // A board whose pieces go anywhere sets up a position; it plays no moves.
+  const freeEditing = props.movable?.free === true;
   configRef.current = {
     ...props,
+    // While setting up, a king moves alone. Sent both ways: chessground keeps the last value.
+    autoCastle: !freeEditing,
     drawable: {
       ...props.drawable,
       // Every board must know every colour the drawing modifiers can produce.
@@ -204,7 +208,8 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
     },
     draggable: {
       ...props.draggable,
-      enabled: moveMethod !== "select",
+      // Dragging off the board is the only way to remove a piece, whatever the move setting.
+      enabled: freeEditing || moveMethod !== "select",
     },
     selectable: {
       ...props.selectable,
@@ -263,8 +268,19 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
       }
     });
     observer.observe(element);
+    // Chessground forgets where the board stands only on a scroll or a resize. A dialog that slides
+    // open, or content growing above, moves the board without either, and a press would then land
+    // on another square. Measured anew before chessground's own listener inside takes the press.
+    const measureAgain = () => chessgroundApi.state.dom.bounds.clear();
+    const presses = ["mousedown", "touchstart"] as const;
+    for (const press of presses) {
+      element.addEventListener(press, measureAgain, { capture: true, passive: true });
+    }
 
     return () => {
+      for (const press of presses) {
+        element.removeEventListener(press, measureAgain, { capture: true });
+      }
       observer.disconnect();
       chessgroundApi.destroy();
       apiRef.current = null;
@@ -320,16 +336,15 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
   const lastMoveColor = useAtomValue(lastMoveHighlightColorAtom);
   const lastMoveOpacity = useAtomValue(lastMoveHighlightOpacityAtom);
 
-  // A piece can be moved on a board that is not view-only, names a side that moves, and lets that
-  // side move: freely (editing), to legal destinations, or as a premove. A finished game, a game
+  // A board that is not view-only takes input while a position is set up on it, or when it names a
+  // side that moves and lets it move to legal destinations or as a premove. A finished game, a game
   // between engines, a paused puzzle or a board taking no variations keeps the board mounted but
   // fails one of these.
-  const canMove =
+  const takesInput =
     props.viewOnly !== true &&
-    props.movable?.color !== undefined &&
-    (props.movable.free === true ||
-      (props.movable.dests?.size ?? 0) > 0 ||
-      props.premovable?.enabled === true);
+    (freeEditing ||
+      (props.movable?.color !== undefined &&
+        ((props.movable.dests?.size ?? 0) > 0 || props.premovable?.enabled === true)));
 
   // Chessground draws on every board that is not view-only unless drawing is switched off.
   const canDraw = props.viewOnly !== true && props.drawable?.enabled !== false;
@@ -337,7 +352,7 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
   return (
     <>
       <Box
-        data-can-move={canMove || undefined}
+        data-takes-input={takesInput || undefined}
         style={{
           aspectRatio: 1,
           width: "100%",

@@ -13,7 +13,7 @@ import type {
 import type { ReportGoMode } from "@/state/reportSettings";
 import { isMajorMistakeAnnotation, isMistakeAnnotation } from "@/utils/annotation";
 import { uciNormalize } from "@/utils/chess";
-import { positionFromFen } from "@/utils/chessops";
+import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { type LocalEngine, withWinDrawLoss } from "@/utils/engines";
 import type { KeyMomentItem } from "@/utils/gameReview";
 import { judgeReport } from "@/utils/score";
@@ -33,7 +33,7 @@ export function buildMistakeExercises(
         if (item.betterLine.length === 0) continue;
         exercises[item.color].push({
             fen: item.beforeFen,
-            previousMove: getNodeAtPath(root, item.beforePath).move,
+            previousMove: lastMoveSquares(getNodeAtPath(root, item.beforePath)) ?? null,
             halfMoves: item.halfMoves,
             playedSan: item.san,
             betterLine: item.betterLine,

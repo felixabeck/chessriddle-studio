@@ -10,7 +10,7 @@ import { useNodeDrawables } from "@/chessground/useNodeDrawables";
 import type { PathRef } from "@/bindings";
 import { jumpToNextPuzzleAtom } from "@/state/atoms";
 import { replyDelay, replyPaceAtom } from "@/state/replyPace";
-import { positionFromFen } from "@/utils/chessops";
+import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import {
   captureTreePositionOwner,
@@ -208,7 +208,7 @@ function PuzzleBoard({
       position={pos}
       fen={currentNode.fen}
       orientation={orientation}
-      lastMove={currentNode.move ?? undefined}
+      lastMove={lastMoveSquares(currentNode)}
       canPlay={!!canPlay}
       onMove={checkMove}
       withVariationChooser

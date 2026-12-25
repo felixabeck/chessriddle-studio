@@ -478,6 +478,41 @@ beforeAll(async () => {
   await import("./LessonTraining");
 }, 60_000);
 
+test.each(["g1", "h1"] as const)(
+  "a lesson's castling move entered on %s marks the king's squares, revealed too",
+  async (dest) => {
+    mocks.notebookLessonTrainingItems.mockResolvedValue({
+      items: [
+        {
+          entry: {
+            ...lessonEntry,
+            positionFen: "4k3/8/8/8/8/8/8/4K2R w K - 0 1",
+            orientation: "white",
+            lineSan: ["O-O"],
+          },
+          review: null,
+        },
+      ],
+      groups: [],
+    });
+    await renderSource("lessons");
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-lesson-training-thinking]")).not.toBeNull(),
+    );
+    await act(async () => mocks.board!.movable!.events!.after!("e1", dest, { premove: false }));
+    expect(mocks.board?.lastMove).toEqual(["e1", "g1"]);
+    // Revealed, the board starts at the lesson's position and follows the moves played on it.
+    await act(async () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button")]
+        .find((node) => node.textContent === "LessonTraining.Reveal")!
+        .click(),
+    );
+    expect(mocks.board?.lastMove).toBeUndefined();
+    await act(async () => mocks.board!.movable!.events!.after!("e1", dest, { premove: false }));
+    expect(mocks.board?.lastMove).toEqual(["e1", "g1"]);
+  },
+);
+
 test("lesson training hides the title, takes one move, reveals and rates without a verdict", async () => {
   mocks.notebookLessonTrainingItems.mockResolvedValue({
     items: [{ entry: lessonEntry, review: null }],
@@ -2412,6 +2447,7 @@ test.each([
     expect(storedPuzzles()[1].completion).toBe("correct");
     expect(selectedPuzzleIndex(treeStore.getState().puzzleSession)).toBe(advance ? 0 : 1);
     expect(treeStore.getState().currentNode().san).toBe(advance ? "Nf3" : "O-O");
+    expect(mocks.board?.lastMove).toEqual(advance ? ["g1", "f3"] : ["e1", "g1"]);
     expect(mocks.getThemesForPuzzle).toHaveBeenCalledOnce();
     expect(mocks.playSound).toHaveBeenCalledTimes(advance ? 2 : 1);
     expect(mocks.notificationShow).not.toHaveBeenCalled();
@@ -2448,6 +2484,18 @@ test.each([
     expect(treeStore.getState().currentNode().san).toBe("Re1+");
     expect(storedPuzzles()[0].completion).toBe("incorrect");
     expect(mocks.notificationShow).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["e1g1", "e1h1"])(
+  "the hint for a castling solution %s points at the king's square",
+  async (uci) => {
+    await loadPlaybackPuzzle(`e8e7 ${uci}`, castlingFen);
+    await act(async () => hintButton().click());
+    await act(async () => hintButton().click());
+    expect(treeStore.getState().currentNode().shapes).toEqual([
+      { orig: "e1", dest: "g1", brush: "green" },
+    ]);
   },
 );
 

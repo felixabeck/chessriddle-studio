@@ -29,7 +29,7 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 const AFTER_BC4 = "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3";
 const exercise: MistakeExercise = {
     fen: AFTER_BC4,
-    previousMove: parseUci("f1c4")!,
+    previousMove: ["f1", "c4"],
     halfMoves: 6,
     playedSan: "Nf6",
     betterLine: ["g6", "Qf3"],
@@ -96,7 +96,7 @@ describe("buildMistakeExercises", () => {
         expect(built.black).toEqual([
             {
                 fen: "before",
-                previousMove: root.children[0].move,
+                previousMove: ["e2", "e4"],
                 halfMoves: 2,
                 playedSan: "f6",
                 betterLine: ["e5"],
@@ -246,4 +246,14 @@ test("an exercise follows the next, and the last one finishes", () => {
     const second = nextExercise({ ...first, phase: { kind: "shown" } });
     expect(second).toMatchObject({ index: 1, phase: { kind: "solving" } });
     expect(nextExercise(second)).toMatchObject({ index: 1, phase: { kind: "finished" } });
+});
+
+test("castling before the mistake is marked on the king's squares", () => {
+    const store = createTreeStore();
+    store.getState().setFen("4k3/8/8/8/8/8/8/4K2R w K - 0 1");
+    store.getState().makeMoves({ payload: ["O-O", "Kd7"], mainline: true });
+    const { root } = store.getState();
+    expect(root.children[0].move).toEqual(parseUci("e1h1"));
+    const built = buildMistakeExercises([item({})], root);
+    expect(built.black[0].previousMove).toEqual(["e1", "g1"]);
 });

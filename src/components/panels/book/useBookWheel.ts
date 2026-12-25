@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
-import { wheelPixels } from "@/utils/bookLayout";
+import { wheelPixels } from "@/components/boards/wheelMovement";
 
 /**
  * The wheel over the pages. With Ctrl or Cmd it zooms, and the event goes no further, or the

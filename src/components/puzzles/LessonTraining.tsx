@@ -47,7 +47,7 @@ import {
   lessonTrainingSessions as sessions,
   sameAsLesson,
 } from "@/state/lessonTraining";
-import { positionFromFen } from "@/utils/chessops";
+import { lastMoveSquares, moveSquares, positionFromFen } from "@/utils/chessops";
 import { buildLessonAnalysisTree } from "@/utils/coach/notebook";
 import { createTab, runTabCreation, useTabActions } from "@/utils/tabs";
 import classes from "./LessonTraining.module.css";
@@ -106,13 +106,13 @@ export default function LessonTraining({
   const board = useMemo(() => {
     if (revealed && node) {
       const [position] = positionFromFen(node.fen);
-      return { position, lastMove: node.move ?? undefined };
+      return { position, lastMove: lastMoveSquares(node) };
     }
     if (!prompt) return null;
     const position = prompt.position.clone();
     if (entered && position.isLegal(entered)) {
       position.play(entered);
-      return { position, lastMove: entered };
+      return { position, lastMove: moveSquares(prompt.position, entered) };
     }
     return { position, lastMove: undefined };
   }, [revealed, node, prompt, entered]);

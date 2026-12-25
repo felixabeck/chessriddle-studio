@@ -3,7 +3,11 @@ import { type Piece, parseSquare } from "chessops";
 import { type ReactNode, useRef, useState } from "react";
 import { Chessground } from "@/chessground/Chessground";
 import PiecesGrid from "@/components/boards/PiecesGrid";
-import { withEditedBoard, withPlacedPiece } from "@/components/boards/freeBoardEdits";
+import {
+  freeEditingColor,
+  withEditedBoard,
+  withPlacedPiece,
+} from "@/components/boards/freeBoardEdits";
 
 /**
  * A board on which any piece can be set up freely, with the pieces to put on it beside: the
@@ -47,7 +51,7 @@ export function FreeBoardEditor({
             orientation={orientation}
             coordinates={false}
             lastMove={[]}
-            movable={{ free: true, color: "both" }}
+            movable={{ free: true, color: freeEditingColor(selectedPiece) }}
             draggable={{ enabled: true, deleteOnDropOff: true }}
             setBoardFen={(boardFen) => edit(withEditedBoard(fen, boardFen))}
             events={{

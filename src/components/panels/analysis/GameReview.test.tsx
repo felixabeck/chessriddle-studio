@@ -2779,7 +2779,7 @@ test("Practice mistakes starts with the known player's mistakes, only while the 
   expect(session.exercises.black).toEqual([
     {
       fen: "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
-      previousMove: { from: 5, to: 26 },
+      previousMove: ["f1", "c4"],
       halfMoves: 6,
       playedSan: "Nf6",
       betterLine: ["g6", "Qf3"],

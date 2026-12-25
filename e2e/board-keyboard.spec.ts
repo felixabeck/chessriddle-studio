@@ -749,6 +749,15 @@ test("board-keyboard: editor castling rights follow a king dragged off its back 
     await capture("board-editor-castling");
 });
 
+test("board-keyboard: while setting up a position a king moves alone", async ({ page }) => {
+    const grid = await importAnalysisFen(page, "4k3/8/8/8/8/8/8/4KB1R w - - 0 1");
+    await chooseBoardMoreAction(page, /^Edit Position/);
+    const fen = page.locator("#bottomRight").getByPlaceholder("Enter FEN", { exact: true });
+    await dragBoard(page, page.locator("cg-board").first(), "e1", "g1", "left");
+    await expect(grid.getByRole("cell", { name: "g1, White King", exact: true })).toHaveCount(1);
+    await expect(fen).toHaveValue("4k3/8/8/8/8/8/8/5BKR w - - 0 1");
+});
+
 test("board-keyboard: dragging a palette piece onto the board leaves its grey tile in the palette", async ({
     page,
 }) => {

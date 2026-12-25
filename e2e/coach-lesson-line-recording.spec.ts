@@ -28,14 +28,14 @@ test("lesson dialog records a line from a Black-to-move position and Take back r
     const board = preview.locator("cg-board");
     // A board that takes moves shows the hand, so the recording can be found before trying it.
     expect(await board.evaluate((element) => getComputedStyle(element).cursor)).toBe("pointer");
-    // The hand follows the wrapper's data-can-move, not Chessground's `manipulable` alone, which
+    // The hand follows the wrapper's data-takes-input, not Chessground's `manipulable` alone, which
     // stays on a board that has stopped taking moves.
     expect(
         await board.evaluate((element) => {
             const wrap = element.closest(".cg-wrap.manipulable")!;
-            wrap.removeAttribute("data-can-move");
+            wrap.removeAttribute("data-takes-input");
             const cursor = getComputedStyle(element).cursor;
-            wrap.setAttribute("data-can-move", "true");
+            wrap.setAttribute("data-takes-input", "true");
             return cursor;
         }),
     ).not.toBe("pointer");

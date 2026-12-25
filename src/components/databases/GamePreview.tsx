@@ -8,6 +8,7 @@ import { useContext, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import BoardFrame from "@/components/boards/BoardFrame";
 import { chooserArrows, continuationBrushes } from "@/components/boards/continuationArrows";
+import { useMoveWheel } from "@/components/boards/useMoveWheel";
 import PointerContextMenu, { type PointerMenuPoint } from "@/components/common/PointerContextMenu";
 import { useVariationChooser } from "@/components/common/TreeStateContext";
 import { Chessground } from "@/chessground/Chessground";
@@ -271,6 +272,7 @@ function PreviewBoard({
   const store = useContext(TreeStateContext)!;
   const goToNext = useStore(store, (s) => s.goToNext);
   const goToPrevious = useStore(store, (s) => s.goToPrevious);
+  const onWheel = useMoveWheel({ goToNext, goToPrevious });
   const root = useStore(store, (s) => s.root);
   const position = useStore(store, (s) => s.position);
   const headers = useStore(store, (s) => s.headers);
@@ -308,13 +310,7 @@ function PreviewBoard({
             e.preventDefault();
             setMenuPoint({ x: e.clientX, y: e.clientY });
           }}
-          onWheel={(e) => {
-            if (e.deltaY > 0) {
-              goToNext();
-            } else {
-              goToPrevious();
-            }
-          }}
+          onWheel={onWheel}
         >
           <Chessground
             coordinates={false}

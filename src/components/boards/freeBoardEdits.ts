@@ -3,12 +3,20 @@ import { EMPTY_BOARD_FEN, INITIAL_BOARD_FEN, makeFen, parseFen } from "chessops/
 import { normalizeEditedFen } from "@/utils/chessops";
 
 /**
- * The edits of a free board editor (`FreeBoardEditor`, `PiecesGrid`): each takes the current FEN
- * and answers the edited one, or `null` when the current FEN or the edit does not parse, so an
+ * The edits of a free board editor (`FreeBoardEditor`, `PiecesGrid`). Each `with…` function takes the
+ * current FEN and answers the edited one, or `null` when the current FEN or the edit does not parse, so an
  * edit of a broken FEN is ignored instead of thrown. Every answer goes through
  * `normalizeEditedFen`: castling rights follow the board, no en-passant square, the side to move
  * and the counters are kept.
  */
+
+/**
+ * Whose pieces move on a board being set up. None while a piece is chosen to be put on it: the
+ * click that puts it must not also move a piece selected before.
+ */
+export function freeEditingColor(chosen: Piece | null | undefined): "both" | undefined {
+    return chosen ? undefined : "both";
+}
 
 /** The board after a move, a removal or a drop on the board itself, as chessground reports it. */
 export function withEditedBoard(fen: string, boardFen: string): string | null {

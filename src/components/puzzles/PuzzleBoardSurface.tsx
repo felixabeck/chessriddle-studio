@@ -2,7 +2,7 @@ import type { Config } from "@lichess-org/chessground/config";
 import { Box } from "@mantine/core";
 import { useElementSize, useForceUpdate } from "@mantine/hooks";
 import type { Chess, Color, Move } from "chessops";
-import { chessgroundDests, chessgroundMove } from "chessops/compat";
+import { chessgroundDests } from "chessops/compat";
 import { makeFen } from "chessops/fen";
 import { useAtomValue } from "jotai";
 import type { ReactNode } from "react";
@@ -11,7 +11,7 @@ import BoardFrame from "@/components/boards/BoardFrame";
 import BoardSurround from "@/components/boards/BoardSurround";
 import PromotionModal from "@/components/boards/PromotionModal";
 import { usePromotionDrop } from "@/components/boards/usePromotionDrop";
-import { positionFromFen } from "@/utils/chessops";
+import { type MoveSquares, positionFromFen } from "@/utils/chessops";
 import { moveHighlightAtom, showCoordinatesAtom, showDestsAtom } from "@/state/atoms";
 import { coordinatesOnBoard } from "@/state/boardSurround";
 import classes from "@/styles/Chessboard.module.css";
@@ -32,7 +32,8 @@ export default function PuzzleBoardSurface({
   position: Chess | null;
   fen?: string;
   orientation: Color;
-  lastMove?: Move;
+  /** The squares to highlight, from `lastMoveSquares` or `moveSquares`. */
+  lastMove?: MoveSquares;
   canPlay: boolean;
   onMove: (move: Move) => void | Promise<void>;
   drawable?: Config["drawable"];
@@ -41,7 +42,7 @@ export default function PuzzleBoardSurface({
    * turned off. It may be a board without pieces, which is no legal position. The highlighted move
    * is then its own.
    */
-  still?: { fen: string; lastMove?: Move } | null;
+  still?: { fen: string; lastMove?: MoveSquares } | null;
   withVariationChooser?: boolean;
   /** Stands beside the board, as high as it; the board gives up the width. */
   aside?: ReactNode;
@@ -88,7 +89,7 @@ export default function PuzzleBoardSurface({
           after: drop.after,
         },
       }}
-      lastMove={!still && moveHighlight && lastMove ? chessgroundMove(lastMove) : undefined}
+      lastMove={!still && moveHighlight ? lastMove : undefined}
       turnColor={turn}
       fen={fen ?? positionFen}
       check={!still && moveHighlight && position?.isCheck()}
@@ -111,7 +112,7 @@ export default function PuzzleBoardSurface({
             {...coordinatesOnBoard(coordinates)}
             orientation={orientation}
             viewOnly
-            lastMove={moveHighlight && still.lastMove ? chessgroundMove(still.lastMove) : undefined}
+            lastMove={moveHighlight ? still.lastMove : undefined}
             // The side to move decides which king is marked as checked.
             turnColor={still.fen.split(" ")[1] === "b" ? "black" : "white"}
             fen={still.fen}

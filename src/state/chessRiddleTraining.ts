@@ -22,7 +22,8 @@ import { trainingRating, trainingSummary } from "./chessRiddleTrainingSummary";
 import { createTreeStore, nextContinuation, type TreeStore } from "./store/tree";
 import { defaultTree } from "@/utils/treeReducer";
 import { produce } from "immer";
-import { type Move, parseUci } from "chessops";
+import { parseUci } from "chessops";
+import { lastMoveSquares, type MoveSquares } from "@/utils/chessops";
 import type { SolutionMarks } from "@/utils/solutionMarks";
 import {
     MAX_RECORDED_MOVES,
@@ -42,6 +43,7 @@ import {
     isOneDecision,
     openingVerdictTree,
     trainingDecision,
+    trainingEntranceSquares,
     trainingLine,
     trainingMoveNotice,
     trainingSubmissionTree,
@@ -110,7 +112,7 @@ export function trainingStillBoard(
         TrainingSettings,
         "showMoves" | "showEntranceMove" | "preMoves" | "showOpeningMoves"
     >,
-): { fen: string; lastMove?: Move } | null {
+): { fen: string; lastMove?: MoveSquares } | null {
     const { puzzle, phase, game, opening } = state;
     if (!puzzle || puzzle.kind === "evaluation") return null;
     const type = visualizationType(puzzle.kind);
@@ -119,17 +121,15 @@ export function trainingStillBoard(
         if (state.atStart) return { fen: puzzle.preEntranceFen };
         return {
             fen: puzzle.decisionFen,
-            lastMove:
-                trainingHidesEntrance(puzzle, phase, settings.showEntranceMove) ||
-                !puzzle.entranceMove
-                    ? undefined
-                    : parseUci(puzzle.entranceMove),
+            lastMove: trainingHidesEntrance(puzzle, phase, settings.showEntranceMove)
+                ? undefined
+                : trainingEntranceSquares(puzzle),
         };
     }
     if (phase === "verdict") return null;
     const step = (ply: number) => {
-        const { fen, move } = game![ply];
-        return { fen, lastMove: move ?? undefined };
+        const reached = game![ply];
+        return { fen: reached.fen, lastMove: lastMoveSquares(reached) };
     };
     switch (type) {
         case "preMoves":

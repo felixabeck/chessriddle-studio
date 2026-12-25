@@ -1989,7 +1989,7 @@ test.each([true, false])(
         const { still } = await visualization(puzzle, { showEntranceMove });
         expect(still()).toEqual({
             fen: puzzle.decisionFen,
-            lastMove: showEntranceMove ? { from: 12, to: 28 } : undefined,
+            lastMove: showEntranceMove ? ["e2", "e4"] : undefined,
         });
     },
 );
@@ -2027,7 +2027,7 @@ test("a pre-moves board stays before the announced moves, whatever is shown or e
         preMoves: 2,
     });
     expect(still()?.fen).toBe(before[3].fen);
-    expect(makeUci(still()!.lastMove!)).toBe("g1f3");
+    expect(still()!.lastMove).toEqual(["g1", "f3"]);
     // Another number of announced moves keeps the puzzle and the entered line.
     sessions.append("tab", "a7a6");
     settings.change({ preMoves: 10 });
@@ -2195,7 +2195,7 @@ test("showing the opening's positions follows the browsed half-move and costs th
     expect(state().rated).toBe(true);
     settings.change({ showOpeningMoves: true });
     expect(still()?.fen).toBe(opening[3].fen);
-    expect(makeUci(still()!.lastMove!)).toBe("g1f3");
+    expect(still()!.lastMove).toEqual(["g1", "f3"]);
     expect(state()).toMatchObject({ rated: false, revealed: true, unratedOnly: true });
     settings.change({ showOpeningMoves: false });
     expect(still()?.fen).toBe(INITIAL_FEN);
@@ -2740,5 +2740,25 @@ describe("the exercises of a training session", () => {
         expect(new Set(recorder.append.mock.calls.map(([start]) => start.id))).toEqual(
             new Set(["run-7", "run-8"]),
         );
+    });
+});
+
+test("a still board marks castling on the king's squares", () => {
+    const game = trainingGameSteps(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O"]);
+    const state = {
+        puzzle: openingBlunderPuzzle,
+        phase: "solving",
+        game,
+        opening: { selected: game.length - 1 },
+    } as unknown as Parameters<typeof trainingStillBoard>[0];
+    const settings = {
+        showMoves: false,
+        showEntranceMove: true,
+        preMoves: 2,
+        showOpeningMoves: true,
+    };
+    expect(trainingStillBoard(state, settings)).toEqual({
+        fen: game.at(-1)!.fen,
+        lastMove: ["e1", "g1"],
     });
 });

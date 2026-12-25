@@ -28,7 +28,7 @@ import {
 import { pickReportEngine } from "@/state/reportSettings";
 import { normalizeError } from "@/platform/errors";
 import { useOwnerTabId, useTabAtom } from "@/state/tabScope";
-import { positionFromFen } from "@/utils/chessops";
+import { moveSquares, positionFromFen } from "@/utils/chessops";
 import { reportEngineFailure } from "./engineFailure";
 import { formatBetterLine } from "./KeyMoments";
 import {
@@ -85,7 +85,7 @@ export default function MistakePractice({ session }: { session: MistakePracticeS
     if (tried) {
       const reached = position.clone();
       reached.play(tried);
-      return { position: reached, lastMove: tried, arrows: [] };
+      return { position: reached, lastMove: moveSquares(position, tried), arrows: [] };
     }
     return {
       position,

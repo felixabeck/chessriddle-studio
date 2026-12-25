@@ -108,6 +108,14 @@ describe("FreeBoardEditor", () => {
     expect(changes).toHaveLength(1);
   });
 
+  test("a chosen piece rests the board's own pieces, so one click cannot also move one", () => {
+    show(start);
+    act(() => captured.grid?.onSelectPiece?.({ role: "queen", color: "white" }));
+    expect(captured.board?.movable).toEqual({ free: true, color: undefined });
+    act(() => captured.grid?.onSelectPiece?.(null));
+    expect(captured.board?.movable).toEqual({ free: true, color: "both" });
+  });
+
   test("a selected piece is put on the square selected next, and the grid's puts pass through", () => {
     show(start);
     act(() => captured.grid?.onSelectPiece?.({ role: "queen", color: "white" }));

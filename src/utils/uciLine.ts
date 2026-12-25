@@ -1,8 +1,7 @@
-import { type Chess, type Move, kingCastlesTo, parseUci } from "chessops";
-import { castlingSide } from "chessops/chess";
+import { type Chess, type Move, parseUci } from "chessops";
 import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
-import { positionFromFen } from "./chessops";
+import { canonicalMove, positionFromFen } from "./chessops";
 import { defaultTree, type TreeNode, type TreeState } from "./treeReducer";
 
 /** The position of a FEN, or an error: a line is only ever walked from a known start. */
@@ -10,14 +9,6 @@ export function uciPosition(fen: string): Chess {
     const [pos] = positionFromFen(fen);
     if (!pos) throw new Error("Invalid position");
     return pos;
-}
-
-/** Standard king-destination UCI for either castling gesture. */
-export function canonicalMove(pos: Chess, parsed: Move): Move {
-    const side = castlingSide(pos, parsed);
-    return side && "from" in parsed
-        ? { from: parsed.from, to: kingCastlesTo(pos.turn, side) }
-        : parsed;
 }
 
 /** A legal move of `pos` from UCI text, or an error. */

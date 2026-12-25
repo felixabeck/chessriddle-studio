@@ -1,5 +1,6 @@
 import { BOOK_PAGE_UNITS, type PageArea } from "@/utils/book";
 import { MAX_BOOK_ZOOM, MIN_BOOK_ZOOM } from "@/state/bookView";
+import { WHEEL_PAUSE_MS } from "@/components/boards/wheelMovement";
 
 /**
  * Where a book's pages stand in the Book panel, and what a wheel does to them. Pure functions and
@@ -177,28 +178,10 @@ export function scrollToArea(
     return { left: Math.max(0, x - view.width / 2), top: Math.max(0, y - view.height / 3) };
 }
 
-/** `WheelEvent.DOM_DELTA_LINE` and `DOM_DELTA_PAGE`, and what a line counts in pixels. */
-const DELTA_LINES = 1;
-const DELTA_PAGES = 2;
-const LINE_PIXELS = 20;
-
-/** A wheel event's vertical distance in pixels; 0 when it goes sideways. */
-export function wheelPixels(
-    event: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode">,
-    viewHeight: number,
-): number {
-    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return 0;
-    if (event.deltaMode === DELTA_LINES) return event.deltaY * LINE_PIXELS;
-    if (event.deltaMode === DELTA_PAGES) return event.deltaY * viewHeight;
-    return event.deltaY;
-}
-
 /** Wheel pixels that turn a page: less than any mouse notch, more than a touched trackpad. */
 const TURN_PIXELS = 30;
 /** The least time between two turns, so a trackpad's stream does not run through the book. */
 const TURN_INTERVAL_MS = 200;
-/** A pause this long ends a wheel movement. */
-const WHEEL_PAUSE_MS = 200;
 
 /**
  * Decides when a wheel turns the page. `edge` says whether the page is already at its start and

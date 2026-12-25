@@ -39,7 +39,7 @@ import {
   traineeToMove,
   type StoredEndgameSelection,
 } from "@/state/endgameTraining";
-import { positionFromFen } from "@/utils/chessops";
+import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { createTab, runTabCreation } from "@/utils/tabs";
 import { uciLineTree } from "@/utils/uciLine";
 import type { EndgameCatalog, EndgameSelection, EndgameTechnique } from "@/bindings";
@@ -91,7 +91,7 @@ export default function EndgameTraining({ id }: { id: string }) {
   const position = node ? positionFromFen(node.fen)[0] : null;
   const atEnd = tree ? tree.position.length === moves.length : false;
   const canPlay = phase === "playing" && traineeToMove(moves) && atEnd;
-  const lastMove = node?.move ?? undefined;
+  const lastMove = node && lastMoveSquares(node);
   const arrow = session.arrow ? parseUci(session.arrow) : undefined;
   const arrowShapes =
     arrow && "from" in arrow && atEnd

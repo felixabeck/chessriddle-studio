@@ -1,5 +1,11 @@
 import { expect, test, vi } from "vitest";
-import { PREVIEW_BOARD_SIZE, PREVIEW_SIZE, previewLeft, previewTop } from "./EngineLinePreview";
+import {
+    engineLinePositions,
+    PREVIEW_BOARD_SIZE,
+    PREVIEW_SIZE,
+    previewLeft,
+    previewTop,
+} from "./EngineLinePreview";
 
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: null }));
 
@@ -28,4 +34,13 @@ test("the framed preview is larger than the notation's diagrams and stays inside
     expect(previewLeft(1000, 1200)).toBe(1200 - PREVIEW_SIZE);
     // A window narrower than the preview: never left of the window's edge.
     expect(previewLeft(100, 200)).toBe(0);
+});
+
+test("a castling move of the line highlights the king's squares", () => {
+    const fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+    const positions = engineLinePositions(fen, ["O-O", "O-O-O"]);
+    expect(positions.map(({ lastMove }) => lastMove)).toEqual([
+        ["e1", "g1"],
+        ["e8", "c8"],
+    ]);
 });

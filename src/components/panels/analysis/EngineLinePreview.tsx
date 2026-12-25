@@ -1,7 +1,6 @@
 import type { Key } from "@lichess-org/chessground/types";
 import { Box, getDefaultZIndex, Portal } from "@mantine/core";
 import type { Color } from "chessops";
-import { chessgroundMove } from "chessops/compat";
 import { makeFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
 import { useAtomValue } from "jotai";
@@ -10,7 +9,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { MiniBoard } from "@/components/common/MiniBoard";
 import { moveHighlightAtom, previewBoardOnHoverAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
-import { positionFromFen } from "@/utils/chessops";
+import { moveSquares, positionFromFen } from "@/utils/chessops";
 import { backgroundHotkeyOptions, ENGINE_LINE_PREVIEW_ATTRIBUTE } from "@/utils/keyboardOwnership";
 import { ANALYSIS_PANEL_SCROLL_EVENT } from "./analysisPanelScroll";
 import classes from "./EngineLinePreview.module.css";
@@ -45,11 +44,12 @@ export function engineLinePositions(fen: string, sanMoves: string[]): PreviewMov
   for (const san of sanMoves) {
     const move = parseSan(pos, san);
     if (!move) break;
+    const lastMove = moveSquares(pos, move);
     pos.play(move);
     positions.push({
       san,
       fen: makeFen(pos.toSetup()),
-      lastMove: chessgroundMove(move),
+      lastMove,
       isCheck: pos.isCheck(),
       turn: pos.turn,
     });

@@ -1,7 +1,8 @@
 /** Per-tab board view and panel state. */
-import type { Color, Move } from "chessops";
+import type { Color } from "chessops";
 import { atom, getDefaultStore, type SetStateAction, type WritableAtom } from "jotai";
 import type { ReportGoMode } from "@/state/reportSettings";
+import type { MoveSquares } from "@/utils/chessops";
 import { isRepertoireTab } from "@/utils/tabFiles";
 import { defaultPanelTabAtom, hidePreviewMovesAtom } from "./preferences";
 import { tabAtomFamily } from "./tabFamilies";
@@ -136,8 +137,8 @@ export const reviewFocusFamily = tabAtomFamily((_tab: string) => atom<ReviewFocu
 export interface MistakeExercise {
     /** Full FEN of the position before the mistake. */
     fen: string;
-    /** The move that led to `fen`, highlighted on the board; `null` at the start of the game. */
-    previousMove: Move | null;
+    /** The squares of the move that led to `fen`, highlighted; `null` at the start of the game. */
+    previousMove: MoveSquares | null;
     /** Ply of the mistake as its tree node counts it (anchored to the root FEN). */
     halfMoves: number;
     playedSan: string;

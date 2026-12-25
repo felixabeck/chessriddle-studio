@@ -7,9 +7,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import {
   continuationBrushes,
+  reviewFocusArrows,
   REVIEW_BETTER_BRUSH,
   REVIEW_PLAYED_BRUSH,
 } from "@/components/boards/continuationArrows";
+import { positionFromFen } from "@/utils/chessops";
 import { ENGINE_ARROW_BRUSHES } from "@/utils/engineColors";
 import { tauri } from "@/platform/tauri";
 import {
@@ -313,4 +315,12 @@ test("Board draws only the played arrow when betterSan is null", async () => {
   });
 
   expect(lastAutoShapes()).toEqual([{ orig: "d1", dest: "h5", brush: REVIEW_PLAYED_BRUSH }]);
+});
+
+test("a review arrow for castling ends on the king's square", () => {
+  const [pos] = positionFromFen("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1");
+  expect(reviewFocusArrows(pos!, "O-O", "O-O-O")).toEqual([
+    { orig: "e8", dest: "g8", brush: REVIEW_PLAYED_BRUSH },
+    { orig: "e8", dest: "c8", brush: REVIEW_BETTER_BRUSH },
+  ]);
 });

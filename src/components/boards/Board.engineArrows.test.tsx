@@ -21,6 +21,7 @@ import {
   showConsecutiveArrowsAtom,
   showVariationArrowsAtom,
   tabEngineSettingsFamily,
+  threatFamily,
 } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
@@ -237,3 +238,55 @@ test("the eval bar's tooltip names the engine its live score comes from", async 
     expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("+0.10 · Stockfish"),
   );
 });
+
+test("a line that castles by king takes rook draws the king's arrow, beside a variation only once", async () => {
+  const fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+  await mountBoard();
+  await act(async () => tree.getState().setFen(fen));
+  const memory = new AnalysisLineMemory(
+    new Map([[analysisSearch(fen, [], false).key!, lines("e1h1")]]),
+  );
+  memory.context = engineLineContext(
+    atoms.get(tabEngineSettingsFamily({ tab, engineId: engine.id })),
+    engine,
+  );
+  await act(async () => atoms.set(engineMovesFamily({ tab, engine: engine.id }), memory));
+  const squares = () =>
+    nativeBoard.set.mock.lastCall![0].drawable!.autoShapes!.map(({ orig, dest }) => [orig, dest]);
+  expect(squares()).toEqual([["e1", "g1"]]);
+
+  await act(async () => {
+    for (const san of ["O-O", "Ra2"]) {
+      tree.getState().makeMove({ payload: san });
+      tree.getState().goToStart();
+    }
+    atoms.set(showVariationArrowsAtom, true);
+  });
+  expect(squares()).toEqual([
+    ["e1", "g1"],
+    ["a1", "a2"],
+  ]);
+});
+
+test.each(["e8g8", "e8h8"])(
+  "a threatened castling move %s is drawn on the other side's rank",
+  async (uci) => {
+    const fen = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+    await mountBoard();
+    await act(async () => {
+      tree.getState().setFen(fen);
+      atoms.set(threatFamily(tab), true);
+    });
+    const memory = new AnalysisLineMemory(
+      new Map([[analysisSearch(fen, [], true).key!, lines(uci)]]),
+    );
+    memory.context = engineLineContext(
+      atoms.get(tabEngineSettingsFamily({ tab, engineId: engine.id })),
+      engine,
+    );
+    await act(async () => atoms.set(engineMovesFamily({ tab, engine: engine.id }), memory));
+    expect(nativeBoard.set.mock.lastCall![0].drawable!.autoShapes).toEqual([
+      expect.objectContaining({ orig: "e8", dest: "g8" }),
+    ]);
+  },
+);

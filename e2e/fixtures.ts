@@ -1150,6 +1150,14 @@ export function whitePawnSquares(board: Locator) {
         .evaluateAll((pawns) => pawns.map((pawn) => (pawn as KeyedNode).cgKey).sort());
 }
 
+/** What stands on `square`, as chessground names it ("white bishop"), or null for an empty one. */
+export function pieceOn(board: Locator, square: string) {
+    return board.locator("piece:not(.ghost)").evaluateAll((pieces, key) => {
+        const piece = pieces.find((node) => (node as KeyedNode).cgKey === key);
+        return piece ? piece.className.split(" ").slice(0, 2).join(" ") : null;
+    }, square);
+}
+
 export async function assertChooserInsideBoard(board: Locator, chooser: Locator) {
     const boardBox = (await board.boundingBox())!;
     const card = chooser.locator("..");
@@ -1169,7 +1177,7 @@ export async function assertChooserInsideBoard(board: Locator, chooser: Locator)
 // A trial click waits for visible, stable geometry, but a board that remounts right after a
 // navigation can still report no box on the next call; poll until one is measured
 // (f-20261030-21).
-async function boardBox(board: Locator) {
+export async function boardBox(board: Locator) {
     let box: Awaited<ReturnType<Locator["boundingBox"]>> = null;
     await expect
         .poll(async () => {
@@ -1181,7 +1189,7 @@ async function boardBox(board: Locator) {
     return box!;
 }
 
-function squarePosition(square: string, box: { width: number; height: number }) {
+export function squarePosition(square: string, box: { width: number; height: number }) {
     const file = square.charCodeAt(0) - "a".charCodeAt(0);
     const rank = Number(square[1]) - 1;
     return {
@@ -1190,16 +1198,17 @@ function squarePosition(square: string, box: { width: number; height: number }) 
     };
 }
 
+/** Drags from a square to a square, or to a point given from the board's top left corner. */
 export async function dragBoard(
     page: Page,
     board: Locator,
     from: string,
-    to: string,
+    to: string | { x: number; y: number },
     button: "left" | "right",
 ) {
     const box = await boardBox(board);
     const start = squarePosition(from, box);
-    const end = squarePosition(to, box);
+    const end = typeof to === "string" ? squarePosition(to, box) : to;
     await page.mouse.move(box.x + start.x, box.y + start.y);
     await page.mouse.down({ button });
     await page.mouse.move(box.x + end.x, box.y + end.y, { steps: 4 });

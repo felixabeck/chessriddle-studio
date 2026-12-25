@@ -14,10 +14,10 @@ import {
   parseUci,
   type SquareName,
 } from "chessops";
-import { chessgroundDests, chessgroundMove } from "chessops/compat";
+import { chessgroundDests } from "chessops/compat";
 import { makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
-import { withPlacedPiece } from "@/components/boards/freeBoardEdits";
+import { freeEditingColor, withPlacedPiece } from "@/components/boards/freeBoardEdits";
 import { atom, useAtom, useAtomValue } from "jotai";
 import {
   memo,
@@ -41,9 +41,9 @@ import {
   createBestMovesAtom,
   enginesAtom,
   tabEngineSettingsFamily,
+  threatFamily,
   evalOpenFamily,
   showCommentsFamily,
-  enableBoardScrollAtom,
   materialDisplayAtom,
   moveHighlightAtom,
   moveInputAtom,
@@ -66,11 +66,14 @@ import { nagGlyphs } from "@/utils/annotation";
 import { shownNags } from "@/utils/gameReview";
 import { shownLine } from "@/state/store/shownTree";
 import { hasTreeClock } from "@/utils/clock";
+import { analysisSearch } from "@/utils/analysisSearch";
 import { displayedScore } from "@/utils/displayedScore";
 import { isVisibleContinuation } from "@/utils/treeReducer";
 import {
   lastMoveSquares,
   lastMoveTarget,
+  type MoveSquares,
+  moveSquares,
   normalizeEditedFen,
   positionFromFen,
   translateChessopsError,
@@ -99,6 +102,7 @@ import EvalBar from "./EvalBar";
 import { useEvalBarScore } from "./useEvalBarScore";
 import MoveInput from "./MoveInput";
 import PromotionModal from "./PromotionModal";
+import { useMoveWheel } from "./useMoveWheel";
 
 const LARGE_BRUSH = 11;
 const MEDIUM_BRUSH = 7.5;
@@ -129,7 +133,7 @@ const VISUALLY_HIDDEN_STYLE = {
 type SubmittedMove = {
   baseFen: string;
   fen: string;
-  lastMove: ReturnType<typeof chessgroundMove>;
+  lastMove: MoveSquares;
 };
 const NO_DESTS = new Map<SquareName, SquareName[]>();
 
@@ -225,6 +229,7 @@ function Board({
   const arrows = useAtomValue(
     useMemo(() => createBestMovesAtom(tabId, rootFen, moves), [tabId, rootFen, moves]),
   );
+  const threat = useAtomValue(useTabAtom(threatFamily));
   // The arrow brushes of each loaded engine, in the order of `arrows`; null while it is paused.
   const engineBrushes = useAtomValue(
     useMemo(
@@ -331,7 +336,7 @@ function Board({
         const submitted: SubmittedMove = {
           baseFen: currentNode.fen,
           fen: makeFen(played.toSetup()),
-          lastMove: chessgroundMove(move),
+          lastMove: moveSquares(pos, move),
         };
         setSubmittedMove(submitted);
         try {
@@ -362,8 +367,8 @@ function Board({
     const shapes: DrawShape[] = isPractice ? [] : chooserArrows(choice);
     if (hintSan && pos) {
       const hint = parseSan(pos, hintSan);
-      if (hint && "from" in hint) {
-        const [orig, dest] = chessgroundMove(hint);
+      if (hint) {
+        const [orig, dest] = moveSquares(pos, hint);
         shapes.push({ orig, dest, brush: "green" });
       }
     }
@@ -374,21 +379,23 @@ function Board({
         }
       }
     }
-    if (showArrows && evalOpen && arrows.size > 0 && pos) {
+    // A threat is searched with the other side to move, so its line is read from that position.
+    const searched = analysisSearch(currentNode.fen, [], threat).searchedBoardFen;
+    const [searchedPos] = searched ? positionFromFen(searched) : [null];
+    if (showArrows && evalOpen && arrows.size > 0 && searchedPos) {
       const entries = Array.from(arrows.entries()).sort((a, b) => a[0] - b[0]);
       for (const [i, moves] of entries) {
         const brushes = engineBrushes[i];
         if (brushes) {
           const bestWinChance = moves[0].winChance;
           for (const [j, { pv, winChance }] of moves.entries()) {
-            const posClone = pos.clone();
-            let prevSquare = null;
+            const posClone = searchedPos.clone();
+            let prevSquare: SquareName | null = null;
             for (const [ii, uci] of pv.entries()) {
               const m = parseUci(uci)! as NormalMove;
 
+              const [from, to] = moveSquares(posClone, m);
               posClone.play(m);
-              const from = makeSquare(m.from)!;
-              const to = makeSquare(m.to)!;
               if (prevSquare === null) {
                 prevSquare = from;
               }
@@ -449,6 +456,7 @@ function Board({
     showArrows,
     evalOpen,
     arrows,
+    threat,
     engineBrushes,
     showConsecutiveArrows,
     showVariationArrows,
@@ -479,7 +487,7 @@ function Board({
     return practiceLock
       ? undefined
       : editingMode
-        ? "both"
+        ? freeEditingColor(selectedPiece)
         : match(movable)
             .with("white", () => "white" as const)
             .with("black", () => "black" as const)
@@ -487,7 +495,7 @@ function Board({
             .with("both", () => "both" as const)
             .with("none", () => undefined)
             .exhaustive();
-  }, [practiceLock, editingMode, movable, turn]);
+  }, [practiceLock, editingMode, selectedPiece, movable, turn]);
 
   function boardAllows(from: SquareName, to: SquareName): boolean {
     const sourceColor = pos?.board.get(parseSquare(from)!)?.color;
@@ -502,7 +510,7 @@ function Board({
 
   const annotations = nagGlyphs(shownNags(currentNode, showEngineMarks));
 
-  const [enableBoardScroll] = useAtom(enableBoardScrollAtom);
+  const onWheel = useMoveWheel({ goToNext, goToPrevious });
   const [snapArrows] = useAtom(snapArrowsAtom);
   const showComments = useAtomValue(useTabAtom(showCommentsFamily));
 
@@ -678,15 +686,7 @@ function Board({
                 onClick={() => {
                   if (nodeDrawables.eraseOnMovablePieceClick) clearShapes();
                 }}
-                onWheel={(e) => {
-                  if (enableBoardScroll) {
-                    if (e.deltaY > 0) {
-                      goToNext();
-                    } else {
-                      goToPrevious();
-                    }
-                  }
-                }}
+                onWheel={onWheel}
               >
                 <PromotionModal
                   pendingMove={pendingMove}

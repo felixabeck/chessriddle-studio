@@ -1,7 +1,7 @@
 import { Box, Button, Stack } from "@mantine/core";
 import { useForceUpdate } from "@mantine/hooks";
 import type { Color, NormalMove } from "chessops";
-import { chessgroundDests, chessgroundMove } from "chessops/compat";
+import { chessgroundDests } from "chessops/compat";
 import { ArrowUpDown, LayoutGrid, Undo2 } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,7 +17,7 @@ import {
   legalLessonLinePrefix,
   takeBackLessonLine,
 } from "@/utils/coach/notebook";
-import { positionFromFen } from "@/utils/chessops";
+import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import classes from "./CoachPage.module.css";
 import { SideToMoveControl } from "./SideToMoveControl";
 
@@ -145,10 +145,8 @@ export function LessonBoardPreview({
     reset: resetBoard,
   });
 
-  const lastMove =
-    progress && progress.steps.length > 0
-      ? chessgroundMove(progress.steps.at(-1)!.move)
-      : undefined;
+  const lastStep = progress?.steps.at(-1);
+  const lastMove = lastStep && lastMoveSquares(lastStep);
 
   return (
     <div className={classes.notebookDialogPreviewRow}>

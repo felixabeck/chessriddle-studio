@@ -9,11 +9,11 @@ import type {
     TrainingVerdict,
 } from "@/bindings";
 import { makeMove } from "@/state/store/tree";
-import { positionFromFen } from "./chessops";
+import { canonicalMove, type MoveSquares, moveSquares, positionFromFen } from "./chessops";
 import { type SolutionMark, type SolutionMarks, solutionMarkKey } from "./solutionMarks";
 import { defaultTree, getBoardState, type TreeNode, type TreeState } from "./treeReducer";
 import { trainingGameSteps } from "./trainingVisualization";
-import { canonicalMove, uciMove as move, uciNode, uciPosition as position } from "./uciLine";
+import { uciMove as move, uciNode, uciPosition as position } from "./uciLine";
 
 // Mirrors the native submission bound from the server contract.
 export const MAX_TRAINING_SUBMISSION_PLIES = 7;
@@ -42,6 +42,15 @@ export function trainingDecision(puzzle: TrainingPuzzle): Chess {
     )
         throw new Error("Inconsistent training position");
     return pos;
+}
+
+/** The squares of the opponent's entrance move, or `undefined` for a puzzle without one. */
+export function trainingEntranceSquares(
+    puzzle: Pick<TrainingPuzzle, "preEntranceFen" | "entranceMove">,
+): MoveSquares | undefined {
+    if (!puzzle.entranceMove) return undefined;
+    const pos = position(puzzle.preEntranceFen);
+    return moveSquares(pos, move(pos, puzzle.entranceMove));
 }
 
 export function trainingDepth(node: TreeNode): number {

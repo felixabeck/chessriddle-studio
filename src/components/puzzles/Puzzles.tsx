@@ -2,7 +2,6 @@ import { useTabAtom } from "@/state/tabScope";
 import { tauri } from "@/platform/tauri";
 import { Badge, Button, Divider, Group, Paper, Portal, Stack, Text } from "@mantine/core";
 import { Plus, X, ScanSearch } from "lucide-react";
-import { makeSquare } from "chessops";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,7 +23,7 @@ import {
   trackPuzzleTimeAtom,
 } from "@/state/atoms";
 import { getMainLine } from "@/utils/chess";
-import { positionFromFen } from "@/utils/chessops";
+import { moveSquares, positionFromFen } from "@/utils/chessops";
 import { makeMove as makeDraftMove, validateMoveSequence } from "@/state/store/tree";
 import {
   emptyPuzzleSession,
@@ -1091,9 +1090,11 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
                     return;
                 }
 
-                const from = makeSquare(nextMove.from);
-                const to = makeSquare(nextMove.to);
-                const currentShapes = store.getState().currentNode().shapes;
+                const node = store.getState().currentNode();
+                const [before] = positionFromFen(node.fen);
+                if (!before) return;
+                const [from, to] = moveSquares(before, nextMove);
+                const currentShapes = node.shapes;
 
                 // Progressive hints: circle > arrow > clear
                 const hasCircle = currentShapes.some((s) => s.orig === from && !s.dest);
