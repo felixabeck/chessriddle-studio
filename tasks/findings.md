@@ -40367,7 +40367,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The "You" rating in the training bar jumps back to an old value after every unrated answer
 
-* **ID:** f-20261225-17 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-17 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/state/chessRiddleTrainingSummary.ts:55-58`, `:114-116`, `:140-159`; `src/components/chessriddle/TrainingTopBar.tsx:77-81`, `:224-225`; `src/state/chessRiddleTraining.ts:339-342`, `:955`; `src-tauri/src/coach/puzzle_records.rs:512`, `:670-672`
@@ -40376,6 +40376,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** no rating means unchanged. Settle the order in the same change: one value per kind of rating, written by the newer source; a profile read that started after the last rated verdict replaces it, one that started before does not.
 * **Proof:** `record(rated, 1520)`, `record(unrated, null)`: 1520 (red: 1500); two unrated attempts after a rated one store 1520 as the rating before. Controls: another account resets everything; two rated verdicts in a row. `chessRiddleTrainingSummary.test.ts:62-69`, `:85` and `:224-253` contain today's values and change.
 * **Prior art:** no entry. The store's own comment says that the newest verdict's rating wins over the profile read.
+* **Done (2026-12-25, 95d90bc45):** one value per kind of rating. A verdict without a rating leaves it unchanged; a profile read replaces it only when no rated verdict came in after the read had started (`readMark`, used by the store's own read and by the account card).
+* **Proof:** summary, store and account card tests, red on the old code; two unrated attempts after a rated one keep 1520 as the rating before them.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"7b869c3f48b5e162bd31427f9f28a541f84f35392000bb6f204ce4eff76803bc","header_sha256":"178128318b1298b06a522efe78413f4f9840e3e2f9e107b6cfe75abc4186e315","header_status":"handled","input_sha256":"3c8bcf71d499950e87c7a80afcb07d70f28d0b125c6540ebda2c5fe0e4c5b93f","kind":"mutation-receipt","operation":"e18e9ed945fa18347eb052a62df6735dd82095d0b4da88af25b5e0dbbbb1a751","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-17"],"target":"f-20261225-17","v":1} -->
 
 ### A training answer waits several seconds while a large repertoire is being uploaded to the account
 
