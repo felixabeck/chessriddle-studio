@@ -40670,7 +40670,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach's opponent preparation and practice results list at most twelve entries without saying that more exist
 
-* **ID:** f-20261225-42 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-42 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 93081617-f378-48f8-86bf-159ff266c204
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, root-cause review lens while f-20261224-71 was fixed. Read from source, not reproduced in the running app.
@@ -40680,6 +40680,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** when a list is cut, name the count beside it ("12 of 20, the most likely"), as `player_games` and `position_stats` do since f-20261224-71 and f-20261224-83.
 * **Proof:** `src/utils/coach/personalToolHandlers.test.ts`: 13 gaps, 13 lines and 13 wrong positions each say how many more there are (red today). Control: twelve or fewer carry no such words.
 * **Prior art:** f-20261224-71 and f-20261224-83 fixed the same silent cut in the native look-ups.
+* **Handled 2026-12-25 (drain, inline, with f-20261224-86):** commit 422cc9b96. The headings of the lines and the gaps say "only the first 12 of 20", and practice results end a file's list with how many more positions were answered wrong.
+* **Proof:** `personalToolHandlers.test.ts` with 13 gaps, 15 lines and 14 wrong positions; twelve or fewer carry no such words.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"fe670534101a4dfbdefebbd1c7da135d84475c39824583f11130035f7947f4c0","header_sha256":"6b4c3c5949a6b779e00031ef43e51e4a9f8fca60210f02ac6dbdeb91b5551df6","header_status":"handled","input_sha256":"c3933d1e4b7e8414bd61e6c354338aaaf76934d2a17aeb9a6c4b0bc04265154d","kind":"mutation-receipt","operation":"cc9a8829e2d3e752cccdf68be754e8566a7f8fce64e17e6a1d3c15f7bc646187","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-42"],"target":"f-20261225-42","v":1} -->
 
 ---
 
