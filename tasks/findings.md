@@ -40048,3 +40048,518 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Found by:** Claude Code (Opus 5.6), agent-kit session for agent-kit:f-20261225-01, 2026-12-25.
 * **Correction:** the agent-kit finding named under "Found by" was renumbered. It is now `agent-kit:f-20261225-10`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"649730f29c9d94cdf62d583c28ee48a91d9fa950461df2468a717471b7e598dd","input_sha256":"c292d3a136af125f18688bbe5a92d8d1f3252d8f90c718ea662fb41809a1e972","kind":"mutation-receipt","operation":"0186dd2a4df9d0c3da0e537348d825b11b0701a55af453d08d6f7befe057da66","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-01"],"target":"f-20261225-01","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### In a chapter's own tab, a reply prepared in another chapter of the same repertoire counts as wrong and resets the card
+
+* **ID:** f-20261225-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/components/files/opening.ts:223-248`; `src/components/panels/practice/usePracticeSession.ts:558-563`, `:627-632`; `src/components/panels/practice/fileDeckSources.ts:185-205`; `src/components/panels/practice/trainingScope.ts:57-72`; `src/components/panels/practice/PracticePanel.tsx:143`; `src/components/assistant/topics/repertoires.md:38`
+* **Defect:** `classifyPracticeAnswer` looks for the played move only in the tree it is given. In a chapter's tab that is one chapter, but the card belongs to the whole file since f-20261212-09. A reply that only another chapter holds is judged "wrong": one mistake, and the shared card is rated Again. In the tree tab the same move is right.
+* **Failure scenario:** Black repertoire, chapter 1 with 1.e4 c5, chapter 2 with 1.e4 e6. (a) Open chapter 2 in its own tab, Practice, 1...c5: "Not this move - try again", and a well known card loses its interval. (b) Pause any third chapter, then Train openings: the position is now asked in chapter 1's tab and 1...e6 is wrong, although the player chose no tab. (c) The same after picking a section. Ordinary for one chapter per opening; usually a handful of cards per file.
+* **Fix direction:** take the part of `classifyPracticeAnswer` that asks "does this tree hold the reply here: plain, only as a mistake, not at all" out as one function. Ask the tab's tree first; only when it says wrong, ask the document's other usable games of the card's side, each with its own colour and start. Result: the existing "alternative" (hint, no count, no rating), or "mistake" when it is held only as one. Go game by game, because `document.tree` can be null. Leave out the tab's own game on disk, otherwise a reply just deleted in the tab still counts. A paused chapter's reply is a repertoire move too. While the document is not ready keep today's result. The text `Board.Practice.Alternative` fits; add half a sentence to `src/components/assistant/topics/repertoires.md`.
+* **Proof:** `src/components/panels/practice/PracticePanel.fileDeck.test.tsx`: two-chapter Black document, chapter 2's tab, answer 1...c5: hint, no review, 0 wrong (red: one review with rating 1). Controls: a move no chapter holds stays wrong with Again; a reply marked `?` elsewhere is a mistake; a reply deleted in the tab but still on disk is wrong; the cases in `src/components/files/opening.test.ts` stay green.
+* **Prior art:** d-20261202-79 (after Felix's word that several own replies are the normal case) says every reply held is prepared, but was written for one tree; d-20261212-06 made one deck per file and does not mention this. Record a short decision that extends d-20261202-79. Related, with its own cause: the entry on the defence chosen under "You play", which touches the same function.
+
+### An opponent training ignores the defence chosen under "You play", and with a paused chapter in the file it grades the chosen move as wrong
+
+* **ID:** f-20261225-03 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/utils/preparationRun.ts:157-191`; `src/utils/preparationGraph.ts:428-436`, `:458-465`, `:475-477`, `:504-512`, `:634-645`; `src/components/panels/practice/runPlanner.ts:18-28`, `:211-234`; `src/components/panels/practice/TimedRunOwner.tsx:399-404`; `src/components/panels/practice/fileDeckSources.ts:185-205`; `src/components/panels/practice/usePracticeSession.ts:362`, `:401`, `:459`, `:547`, `:740`, `:837`, `:873`; `src/state/atoms/practice.ts:251-256`
+* **Defect:** (1) The run hands over positions only. The session takes the answer from the tree again, by order in the file, so the choice is lost at exactly the card it is about. (2) With a paused chapter, or a file without a merged tree, the tab is the first chapter that asks the position, which may not hold the chosen move at all. (3) A chapter that starts from its own position below the deselected defence stays in the list and the training.
+* **Failure scenario:** one Black file, chapter 1 with 1.e4 c5, chapter 2 with 1.e4 e5; choose 1...e5 under "You play" and train. New card: "New move: 1... c5", and 1...e5 does nothing. After a wrong move "Show move" shows c5 and only c5 goes on. With any third chapter paused, 1...e5 is answered "Not this move" and the card is rated Again. The choice is remembered for later opponents, so this returns in each preparation, usually on one card. Not affected: one file per defence.
+* **Fix direction:** (1) Carry the source's `answers` per position through candidate, segment and `PracticeRunRequest`. Give the session one function that resolves its card and use it at all seven places: with answers given, the first child of the node among them is the answer; another held move is the existing "alternative" (hint, no rating). Requests without answers behave as today. (2) When the target is not the tree, take the first of the source's own `chapters`, which hold a chosen answer. (3) Leave out a chapter whose start is reached only through removed moves; repeat until nothing changes, before positions and sources are filled.
+* **Proof:** session test: request for the position after 1.e4 with answers `["e5"]`, tree with c5 first: a new card teaches e5, c5 gives the hint without a rating (red). `buildPreparationRunCandidates` with one paused chapter names chapter 2 (red). `buildPreparationGraph` with a chapter starting after 1.e4 c5 and the choice 1...e5: no position of it (red). Controls: a request without answers still teaches c5; an unrelated start position stays.
+* **Prior art:** `docs/context/PRODUCT-DECISIONS.md` (2026-12-20, "The user's defense can be chosen") and the Guide promise that the choice counts. d-20261201-15 and d-20261202-79 are about ordinary practice, where nobody chose. Do this with or after the entry on replies of another chapter: that one alone would answer the chosen move with "Play the main move".
+
+### "Train openings" says "Nothing due" for a repertoire whose Practice panel was never opened, leaves out newly added lines and counts deleted ones
+
+* **ID:** f-20261225-04 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/components/panels/practice/fileDeckSources.ts:212-220`; `src/components/panels/practice/startOpeningsRun.ts:124-130`; `src/components/library/useLibraryDueCounts.ts:53-60`, `:66-100`, `:227-240`; `src/components/panels/practice/TrainOpeningsPopover.tsx:66-81`, `:162-166`; `src/components/files/FolderOverview.tsx:123`, `:148`; `src/utils/coach/personalToolHandlers.ts:162-212`; `src/components/panels/practice/useDeckSync.ts:136-227`; right already in `src/components/panels/practice/trainingScope.ts:43-72`
+* **Defect:** cards enter and leave a file's stored deck only while its Practice panel is on screen (`useDeckSync` is the only caller of `syncDeck`). Train openings, Train folder, the due counts and the Coach's overview read that stored deck and nothing else.
+* **Failure scenario:** (a) Create a repertoire from a PGN; it opens on the Repertoire panel. New Tab, Train openings: "Nothing due", Start disabled. Picking one chapter in the same popover trains it. (b) All cards practised, then lines added in the Repertoire panel: "Nothing due" again, although the button promises due and new moves. (c) Delete a chapter with due cards: Home, folder and popover keep counting them, and Start answers "Nothing due". (a) for every newly created or imported repertoire, (b) each time lines are added without opening Practice.
+* **Fix direction:** a read-only view. For a ready and complete document `trainablePositions` returns the cards of its usable, unpaused games (`buildFromSources`) with the stored schedules (`withSchedules`, moved here from `src/components/panels/practice/trainingScope.ts`); otherwise the stored cards as today. Runs, counts, buttons and the Coach then agree without a change of their own. Do NOT repair this by syncing decks in the background: `syncDeck` drops a card whose position is in no tree, so a chapter that is deleted and restored would lose its history (probe: 2 of 6 schedules left instead of 6). Use one `settledDeck` for `src/components/panels/practice/startOpeningsRun.ts` and `src/utils/preparationRun.ts`, which hold it twice. Remove the shortcut in `trainableDeck` that keeps the old deck when only the length is equal. Keep the result per document and deck; a small record per file and revision (pause state, card positions, chapters) can later also spare the full parse and merge of every repertoire on each New Tab, which is felt with several files of about 100 chapters.
+* **Proof:** `src/components/panels/practice/TrainOpeningsPopover.test.tsx`: ready two-chapter document, empty ready deck: Start enabled, the launch holds the new cards (red). `useLibraryDueCounts.test.tsx`: due cards of a chapter the document no longer holds count 0 (red). Deck with history for two chapters, document with one, then both again: all schedules are back, and no native practice write happens. Controls: a file in step with its deck keeps its numbers; an unreadable document still counts the stored deck. `src/components/panels/practice/runPlanner.test.ts:536` pins the shortcut and changes.
+* **Prior art:** d-20261124-11 describes the snapshot "from every ready deck" as mechanism and does not say that new repertoires are left out; supersede that clause. Due counts still leave out cards never trained (PRODUCT-DECISIONS). Nearest: f-20261212-09, f-20261112-28 (both handled).
+
+### "Train from here" can answer "Nothing due" on a line full of moves when an earlier chapter reaches the same positions
+
+* **ID:** f-20261225-05 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/components/panels/practice/trainingScope.ts:78-103`; `src/utils/treeReducer.ts:627-647`; `src/components/panels/practice/useOpeningsRun.ts:100`; the groups' rule `src/utils/repertoireFolders.ts:149`; `src/components/assistant/topics/repertoires.md:22`, `:68-69`
+* **Defect:** a position that occurs twice in the tree has its card at the first occurrence. `partCards` takes only cards whose first occurrence lies below the clicked move, so shared positions fall out without a word.
+* **Failure scenario:** White repertoire, chapter 1: 1.d4 Nf6 2.c4 e6 3.Nc3 d5 4.Nf3 Be7 5.Bg5 O-O 6.e3; chapter 2 reaches the same position from 1.c4. In the tree tab right-click 3...Nf6 in chapter 2, "Train from here": "Nothing due". The same click in chapter 1 trains three moves. Usual in repertoires made from courses, only in the later branch.
+* **Fix direction:** collect the positions at and below the clicked move that lie in practice scope (walk `repertoireNodes`, which leaves out own mistakes) and keep the cards of `firstPracticeCards` with such a position. They are still asked where they come first; leave "Train this part" and the counts per part alone. Add to the Guide sentence that a shared position is asked where it comes first.
+* **Proof:** `src/components/panels/practice/trainingScope.test.ts` with the two chapters, the merged tree and the path of 3...Nf6: Nf3, Bg5, e3 (red: none). Controls: the same call in the first branch; `src/components/panels/practice/useTrainFromHere.test.tsx`.
+* **Prior art:** d-20261201-15 decides where such a position is asked and stays. d-20261224-26 (this feature) says "the cards at and below the move" and names no exclusion. f-20261212-06 gave the groups the wanted rule.
+
+### After the computer has slept, Practice, New Tab and Library go on saying that nothing is due
+
+* **ID:** f-20261225-06 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The hook was run in jsdom with a moved clock; a real suspend was not measured.
+* **Where:** `src/components/panels/practice/useDueFigures.ts:7-35`; `src/components/panels/practice/PracticePanel.tsx:215-229`, `:365-366`, `:571`; `src/components/panels/practice/RepertoireInfo.tsx:360`; `src/components/library/useLibraryDueCounts.ts:236-240`; pattern `src/components/coach/useLocalToday.ts:41-42`
+* **Defect:** the figures are computed again only by one timer that runs until the next due time. Timers stand still while the computer sleeps, so it is late by the time slept, and nothing else refreshes: no focus, no visibility event, no re-render.
+* **Failure scenario:** everything practised in the evening, next review at 08:00, Studio left open, laptop asleep from 23:00 to 09:00. At 09:00 the panel says "You have practiced all positions. Next review: 08:00" and shows no Start. The timer fires hours later. Leaving the panel and coming back repairs it. Regular for players who close the laptop with Studio open.
+* **Fix direction:** in `useDueTimer` look at the clock on `focus` and on `visibilitychange`, and cap each wait at 60 s, because waking does not always change the focus. Advance only when the due time has passed. Take the listeners out of `useLocalToday` so that both hooks share them.
+* **Proof:** `useDueFigures.test.tsx`: move only the system time past the due time, dispatch `focus`: due (red: waiting). A second case without an event after 60 s. Controls: the same event before the due time changes nothing; no timer or listener is left after unmount.
+* **Prior art:** f-20261106-36 (handled) asked for this "on resume as appropriate" and closed with the timer only; f-20261215-01 (handled) fixed the same class for the Coach's date.
+
+### A repertoire card is due only from the minute it was last answered, so training a little earlier than yesterday finds nothing
+
+* **ID:** f-20261225-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/components/files/opening.ts:184-210`; `src/components/panels/practice/session.ts:55-59`; `src/components/panels/practice/runPlanner.ts:124-149`; `src/state/lessonTraining.ts` (`buildLessonQueue`)
+* **Defect:** an interval of n days ends n times 24 hours after the answer, to the millisecond, and every reader compares with the current instant.
+* **Failure scenario:** yesterday's session ran from 18:10 to 18:40. Today at 18:00 New Tab counts none of these cards; at 18:25 half of them are due. A timed run takes its due cards once at the start, so the rest wait for another run. The times also creep later from day to day. Often for daily players; nothing is lost, reviews come up to a day late.
+* **Fix direction:** after Felix's answer, one helper in `src/components/files/opening.ts` that says from when a card counts as due: with an interval of a day or more, the start of its local training day, otherwise the time itself. `getCardStatus`, `nextDue`, `buildPracticeQueue`, `collectRunCandidates`, `cardText` and `buildLessonQueue` use it; stored dates stay. `repeatCard` must then count elapsed days in training days too: ts-fsrs counts full 24 hours, and a one-day card answered 20 minutes early would not grow stronger at all (probe: stability 1.20 instead of 3.37). The review log keeps the real times. Do it with or after the entry on the sleeping computer.
+* **Proof:** card with a one-day interval due today at 18:20, now 09:00: due, and Good gives the same stability as at 18:20. Controls: a card due in ten minutes and one due tomorrow are not due; answered at 23:50, not due at 00:10; one case across the October clock change.
+* **Prior art:** no decision or quote says when in the day a card is due. d-20261124-09 holds Felix's recall targets, d-20261110-06 the session rules.
+* **Decision:** When does a repertoire card count as due?
+  * **Option a:** on its day. Everything due today is there in the morning, whatever time the player trained last; the day changes at 04:00, so a late evening stays one day. Cards just answered wrong still come back after minutes. Cost: one helper, six readers and the elapsed-days rule.
+  * **Option b:** at the exact time, as today. Intervals are exact to the minute. No cost.
+  * **Ruled out:** changing the stored due dates, because the review log and other computers read them; a day change at midnight, because a card answered at 23:50 would be due ten minutes later.
+  * **Recommend:** a. A daily player expects today's cards to be there when they sit down. The strongest case against it: the number on New Tab is higher in the morning, and some reviews come a few hours early.
+  * **Product impact:** with (a) a player who trains earlier than yesterday finds all of today's cards; with (b) Studio tells them that nothing is due.
+  * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
+
+### Leaving a "Train openings" run drops the current answers from its summary, and an old run's summary with its Coach button stays above later sessions
+
+* **ID:** f-20261225-08 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. The real component was run in jsdom with a stand-in for the panel; not reproduced in the running app.
+* **Where:** `src/components/panels/practice/TimedRunOwner.tsx:91-127`, `:150-164`, `:399-411`, `:447-452`, `:655-672`; `src/components/panels/practice/usePracticeSession.ts:232-288`, `:672-716`, `:797-812`; `src/components/panels/practice/PracticePanel.tsx:140`, `:378`, `:415-429`, `:643-658`; `src/state/atoms/practice.ts:87`, `:298-300`
+* **Defect:** (1) A run counts a segment only from the report the panel sends at its end. When the player leaves, the run ends before the panel reports, so the answers of the running segment are missing. (2) `practiceRunSummaryFamily` is written in one place and never cleared.
+* **Failure scenario:** (1) Train openings, answer 20 cards of the first repertoire, click the Info panel, return to Practice: no run summary and no "Feedback from the Coach", only the plain session line. Left in a later segment, the summary shows the earlier ones only. (2) Start a second run in that tab: the first run's "12 positions · 10 correct" and its Coach button stand under the new countdown, and the button sends the first run's session. Ratings and the Coach's stored answers are complete. (1) at every run ended by leaving, (2) at every later practice in that tab until it is closed.
+* **Fix direction:** let the session publish the segment's running figures with `runId` and `segmentId` at each answer, in a value its end does not clear; `finishRun` adds them for a segment without an end report. Do not wait a fixed time for the report: its request is already cleared. Clear the run summary in `startSession` beside `setCompletedSummary(null)`. Write no summary for a closed tab, and clear the session summary when the tab goes to another chapter.
+* **Proof:** `src/components/panels/practice/TimedRunOwner.test.tsx`: active segment with 18 right and 2 wrong, another tab becomes active: summary 18/2 (red: none); with a finished segment 3/1 before it: 21/3 (red: 3/1); the same when the owner unmounts. `src/components/panels/practice/usePracticeSession.test.tsx`: a stored run summary, start an ordinary session: gone (red). Controls: Stop does not count twice; "cancel while opening after answers" stays green.
+* **Prior art:** d-20261124-11 (leaving cancels the run) says nothing about the count; the comment at `src/components/panels/practice/TimedRunOwner.tsx:112` and a test show that a cancelled run is meant to have a summary. f-20261212-03 introduced the feedback button.
+
+### "Show all positions" freezes Studio for seconds on a large repertoire
+
+* **ID:** f-20261225-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The lookups were timed in node with generated trees; not measured in the running app.
+* **Where:** `src/components/panels/practice/PracticeModals.tsx:23-35`, `:84-95`, `:194-220`; `src/components/files/opening.ts:72-84`; `src/components/panels/practice/PracticePanel.tsx:858-873`
+* **Defect:** the dialog looks up every card with its own walk through the whole tree and then renders all cards at once. The Logs dialog does the same for its entries and stays mounted after it was opened, so later edits pay for it too.
+* **Failure scenario:** tree tab of a repertoire with 6,000 moves, Show all positions: about 3 seconds for the lookups alone, more than 7 at 10,000 moves (node, busy machine; rendering not measured). In a single chapter's tab it is quick. Rarely clicked.
+* **Fix direction:** one `Map` from `firstPracticeCards`, computed only while a dialog is open and used by both; mount the Logs dialog only while it is open; a virtual list as in `src/components/panels/practice/RepertoireLinesList.tsx`. `resolvePracticeCard` stays for the session's single lookups.
+* **Proof:** count the tree walks: one for N cards, none after an edit while the logs are closed (red); with 3,000 cards only a window of them is in the DOM. Controls: the dialog cases in `src/components/panels/practice/PracticePanel.gameplay.test.tsx`.
+* **Prior art:** f-20261201-06 (handled) removed the idle lookup per render, not the dialogs.
+
+### Ending practice switches moves, comments and the evaluation bar on, also when the player had them off
+
+* **ID:** f-20261225-10 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/panels/practice/usePracticeSession.ts:14`, `:137`, `:263-266`, `:299`, `:436-439`, `:489`, `:513`, `:638`, `:672-716`, `:753`; `src/state/atoms/boardPanels.ts:11`, `:15`, `:35`; `src/state/atoms/practice.ts:53`, `:139`; `src/components/panels/practice/session.ts:112`, `:176`, `:193-195`
+* **Defect:** each card hides moves, comments and the evaluation bar; the end of the session writes fixed values instead of what was there before. In the same lines stand three leftovers without a production reader: `practiceCardStartTimeFamily`, `playedMove` in the practice state, and `isPracticePhase`.
+* **Failure scenario:** switch the evaluation bar off in a repertoire tab, practise, stop: the bar is back, and so are hidden comments and moves. Every session of a player who keeps one of them off.
+* **Fix direction:** `startSession` remembers the three values once (not again when it restarts an open session) and `endPracticeSession` restores them; it also runs on unmount and tab change. Do not derive "hidden while drilling" in the readers, because the switches work inside a session today. Delete the three leftovers in the same change; the tests that use the start time as their clock (`src/components/panels/practice/usePracticeSession.test.tsx:707`, `src/components/panels/practice/PracticePanel.gameplay.test.tsx:562-579`, `:633-648`) must first measure the stored response time instead.
+* **Proof:** set the three values to the opposite of their defaults, start, stop: unchanged (red); the same for unmount and for a second start inside a session. Control: during a card all three are hidden.
+* **Prior art:** the fixed values come from upstream's a015093d2; no decision or quote chose them.
+
+### With manual grading, "Again" does not bring the card back in the session
+
+* **ID:** f-20261225-11 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/panels/practice/usePracticeSession.ts:520-532`, `:661-665`; `src/components/panels/practice/session.ts:65-79`; `src/state/lessonTraining.ts:31-32`, `:413-417`; `src/translation/en-US.json:481`
+* **Defect:** a wrong first move is asked again later in the session. A right move graded "Again" by hand stores the same grade, but the card leaves the session.
+* **Failure scenario:** Practice Grading set to Manual, right move after long thought, "Again" ("Show again soon"): the session ends or goes on without the card, and a timed run never asks it again. Only with manual grading, there at every such "Again". Lessons bring it back.
+* **Fix direction:** a flag on the presentation that `advancePresentation` passes on beside `failed` and `learning`. Do not reuse `failed`: the Coach's record would say "wrong". The limit of one extra asking per session stays.
+* **Proof:** a session of three cards, the first right and graded Again: it comes back once (red). `src/components/panels/practice/PracticePanel.gameplay.test.tsx:1188-1210` expects the end for all four grades of a one-card session and needs its own expectation for Again. Control: Hard, Good and Easy end the card.
+* **Prior art:** d-20261110-06 (4) asks wrongly answered cards again and does not mention this case; the rule extends it.
+
+### The "Chance" in an opponent preparation adds up the player's own alternatives, so a position can show double its real chance and is trained too early
+
+* **ID:** f-20261225-12 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/utils/preparationGraph.ts:558-563`, `:646-652`; readers `src/utils/opponentPreparation.ts:427`, `:430`, `:445`, `src/utils/preparationRun.ts:94`, `:105`, `:187`
+* **Defect:** own moves pass the full probability on, and where two ways meet the contributions are added. That is right for two moves of the opponent, not for two own moves, of which only one can be played.
+* **Failure scenario:** a Black repertoire holds 1.d4 Nf6 2.c4 e6 3.Nc3 d5 and 1.d4 d5 2.c4 e6 3.Nc3 Nf6; the opponent plays 2.c4 in half of these games. Shown 61.2 %, right 30.6 %. The line stands above likelier ones and is trained before them, which matters in a ten-minute preparation. Every repertoire that reaches a position by two own move orders.
+* **Fix direction:** at the player's turn take the best own move, at the opponent's turn the sum. This cannot be a maximum in the forward pass, because the ways often meet behind an opponent's move. A position with one incoming edge takes predecessor times share; only a position with several walks back over its ancestors (0.27 s in an extreme synthetic file; walking back from every position took over a second). Leave `computeReachWeights` in `src/utils/repertoire.ts` alone. Record what the figure means with several own moves.
+* **Proof:** `preparationLikelihood` with the Black example: 0.306 (red: 0.612); White with 1.d4 and 1.c4 into one position: 0.598 (red: 0.998). Controls: two moves of the opponent into one position still add; one own move everywhere keeps every figure; the cases in `src/utils/preparationGraph.test.ts` stay green.
+* **Prior art:** d-20261220-06 defines the chance "assuming the user plays the repertoire" and does not weigh own alternatives; it gets more exact.
+
+### "Gaps in your repertoire" says there are none where the repertoire ends on the opponent's move without a reply
+
+* **ID:** f-20261225-13 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/utils/opponentPreparation.ts:428-434`; `src/utils/preparationGraph.ts:446`, `:458-465`, `:504-512`; `src/components/databases/PlayerPreparation.tsx:756-812`; `src/utils/coach/personalToolHandlers.ts:516`; the rule elsewhere `src/utils/repertoire.ts:438-448`, `:626-637`
+* **Defect:** gaps are looked for only at the opponent's turn. A line that ends with his move, or whose only replies are marked as mistakes, is listed as a line he plays and never as a gap. It is also left out of the training without a word.
+* **Failure scenario:** he played 3.Bb5+ in 30 games. File ends at 2...d6: gap 3.Bb5+. File ends at 3.Bb5+: "No uncovered moves found." So the first half of closing the gap makes it disappear. The Repertoire panel counts the same position as a gap. Regular: course exports often end on his move.
+* **Fix direction:** in the same loop, for a played position with the player to move, nothing in `position.covered` and the game not over, add a gap of a second kind ("no reply") with the moves up to and including his. Test `covered`, not the outgoing moves, or a repetition becomes a false gap. Keep the row under "Lines he plays", because the training selection works back from it. The new kind needs its own wording in all languages and in the Coach's text.
+* **Proof:** `computePreparationView`: one "no reply" gap with 30 games after 3.Bb5+, the same with only 3...Nd7?? (red: none). Controls: a reply in the file or in another chapter, mate and repetition: none; the trained positions stay the same.
+* **Prior art:** f-20261224-10 (handled) gave the panel and Practice this rule, f-20261224-33 (open) is the panel's start position; neither covers the preparation.
+
+### "Prepare for an opponent" trains from a partly read repertoire without saying so
+
+* **ID:** f-20261225-14 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/utils/quickPreparation.ts:195-209`; `src/components/panels/practice/PrepareOpponentModal.tsx:129-137`; right in `src/components/databases/PlayerPreparation.tsx:614-622` and `src/utils/coach/personalToolHandlers.ts:586`; flag `src/utils/opponentPreparation.ts:793-795`, `:828`
+* **Defect:** the repertoire index stops at 50 files or 2,000 chapters and skips chapters with an unreadable start. The result carries `partial`, which the quick start drops.
+* **Failure scenario:** more than 50 repertoire files, or one damaged chapter: "Prepare for an opponent" and "Continue" start without those lines and say nothing; the Preparation tab says it. Rare, then on every quick start, right before a game.
+* **Fix direction:** return `partial` with the started result and show `Databases.Preparation.PartialRepertoire`, which exists in every language.
+* **Proof:** `quickPreparation.test.ts` with a partial snapshot carries the flag, and the dialog shows the notice (red). Control: a complete index shows none.
+* **Prior art:** no entry or decision on this notice.
+
+### Studio says "This attempt is unrated" after pieces or moves were shown, but the website still rates it when a too short line was sent first
+
+* **ID:** f-20261225-15 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The store was run in node against a stand-in with the website's rule; no request was sent.
+* **Where:** `src/state/chessRiddleTraining.ts:605-613`, `:815-819`, `:902-912`, `:995-1006`, `:1095-1100`, `:1169-1181`, `:1309-1312`; `src-tauri/src/chessriddle_training.rs:627-639`, `:1340-1341`; `src/translation/en-US.json` (`Training.UnratedByHelp`); website: `backend/app/services/puzzle_rating_eligibility.py`, `backend/app/core/auth.py:80-115`
+* **Defect:** the website fixes "rated or not" with the first submission, also when that line was only too short. Studio does not read this (`go_deeper_rated_pin` in the served puzzle is dropped), goes on offering the Rated/Unrated switch and switches the label itself when something hidden is shown. The website's own page reports a shown aid through `POST /puzzles/{id}/solving-aid`; Studio never calls it, and the website refuses that route to desktop sign-ins.
+* **Failure scenario:** Pieceless, rated, a correct but short line: "Your line is too short". Show pieces: the switch jumps to Unrated and is locked. Finish the line wrongly: the rating drops. The same with Show moves and the opening blunder hint, and when the player takes the line back and chooses Unrated by hand. Occasional; not possible with "solution length" on.
+* **Fix direction:** Studio's part, possible now: read `go_deeper_rated_pin`, take the rated state from a too short verdict, lock the switch from then on and never claim "unrated" while the website has it as rated. That makes the label true. The full repair needs the website first (the route in `DESKTOP_ROUTE_ALLOWLIST`, its count test, the privacy texts on what Studio sends); then one native command, sent when an aid is shown on such a puzzle and confirmed before the next submission, with Retry when it fails. An older website answers 403 (`updateRequired`): show the attempt as rated and go on. The hint route is no substitute.
+* **Proof:** store test with a server that keeps the first flag: after a rated too short verdict and undo `canChangeRated` is false, and showing pieces leaves the label Rated (both red). Rust: a puzzle with `go_deeper_rated_pin: true` keeps it. Control: pieces shown before the first submission send `rated: false`.
+* **Prior art:** the website's f-20261222-12 and d-20261222-15 fixed the same defect for its own page and named the mobile app, not Studio. PRODUCT-DECISIONS (2026-12-17): the same puzzle counts the same in both places. Whether production runs the website code read here (97a523933d) was not checked.
+
+### After one failed settings read Studio trains with its own defaults: puzzles count as Rated although the account says Unrated
+
+* **ID:** f-20261225-16 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/state/chessRiddleTrainingSettings.ts:87-94`, `:121-123`, `:156-160`, `:188-190`, `:206-216`, `:229`; `src/state/chessRiddleTraining.ts:756-774`, `:819`, `:1041-1053`; `src/components/chessriddle/ChessRiddleTraining.tsx:160-165`, `:308-315`, `:444`, `:615`
+* **Defect:** when the first read of the account's training settings fails, or a save and the read after it, the state becomes `unavailable` with built-in values. Only the small Retry beside the settings error reads them again; the puzzle's Retry, Next, a mode change and returning to the window do not.
+* **Failure scenario:** account set to Unrated and a higher difficulty. Open Puzzles before the network is up; later press the puzzle's Retry: the puzzle comes at normal difficulty and Rated. Choosing Unrated by hand holds for this puzzle only. Real rating points against the player's own setting. Occasional: start without network, wake from sleep, unstable Wi-Fi.
+* **Fix direction:** `load()` reads again when the state is `unavailable` with an error; `next` waits for it and, if the settings still cannot be read, fails with that error and its normal Retry instead of serving a puzzle with invented settings. `refresh()` also starts from `unavailable`. A failed save keeps the last confirmed values. Keep the defaults for `updateRequired`, and keep dropping the values when the account is gone.
+* **Proof:** session test: the settings read fails once with `network`, then answers Unrated and difficulty 250; next, retry: difficulty 250 and unrated (red). Control: `updateRequired` still runs at defaults. `chessRiddleTrainingSettings.test.ts:48-60`, `:108-132` and `:256-264` pin parts of today's behaviour and change.
+* **Prior art:** d-20261110-08 allows defaults only while the website does not open these routes to Studio, not for a network failure; its "a failed save is followed by a fresh read" dates from saves of the whole body (since d-20261208-02 only changed fields are sent). Record it as a narrowing.
+
+### The "You" rating in the training bar jumps back to an old value after every unrated answer
+
+* **ID:** f-20261225-17 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/state/chessRiddleTrainingSummary.ts:55-58`, `:114-116`, `:140-159`; `src/components/chessriddle/TrainingTopBar.tsx:77-81`, `:224-225`; `src/state/chessRiddleTraining.ts:339-342`, `:955`; `src-tauri/src/coach/puzzle_records.rs:512`, `:670-672`
+* **Defect:** an unrated verdict carries no rating. `record` stores this as "no rating known", so the bar falls back to the profile read at the start, while the session change beside it stays.
+* **Failure scenario:** 1500, one rated win: "You 1520 (+20)". Next puzzle, Show solution: "You 1500 (+20)". The Coach's record of the attempts after that stores 1500 as the rating before them. After every hint, shown solution, unrated or missed puzzle that follows a rated one, until the next rated verdict.
+* **Fix direction:** no rating means unchanged. Settle the order in the same change: one value per kind of rating, written by the newer source; a profile read that started after the last rated verdict replaces it, one that started before does not.
+* **Proof:** `record(rated, 1520)`, `record(unrated, null)`: 1520 (red: 1500); two unrated attempts after a rated one store 1520 as the rating before. Controls: another account resets everything; two rated verdicts in a row. `chessRiddleTrainingSummary.test.ts:62-69`, `:85` and `:224-253` contain today's values and change.
+* **Prior art:** no entry. The store's own comment says that the newest verdict's rating wins over the profile read.
+
+### A training answer waits several seconds while a large repertoire is being uploaded to the account
+
+* **ID:** f-20261225-18 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/chessriddle.rs:584-604`, `:757-763`, `:877-901`, `:930-982`, `:1148-1185`; `src-tauri/src/library_sync/worker.rs:54`, `:3121-3133`
+* **Defect:** one worker carries out all requests of the account one after the other. While a Library upload runs, the verdict, the next puzzle and the hint wait for it.
+* **Failure scenario:** Library sync on, a repertoire of 20,000 to 30,000 moves just edited, then puzzles: one verdict comes about five seconds late and looks like a hang. At a first sync of several such files it can hit each verdict for as long as the sync runs. Only players who sync large files; everybody else never notices.
+* **Fix direction:** keep tokens, sign-in and all short requests in the worker. Let only the long exchanges (Library upload and download, hint) run beside it: the worker hands out the bearer with its generation and epoch, the exchange runs in a task of the same module, and a 401 goes back to the worker for one retry. One upload at a time stays.
+* **Proof:** a fixture server holds a Library upload; `next` started meanwhile answers before it is released (red). Controls: `concurrent_callers_cannot_use_rotated_access_before_keyring_persistence_completes`; Disconnect during a held upload ends without a write to another account.
+* **Prior art:** d-20261124-23 chose the serial order and states the wait as a known limit. New since then: the website measured these uploads in production (median 5.3 s, 95th percentile 7.2 s, its f-20261201-13) and keeps that cost on the ground that no user waits for the route (its d-20261203-04). Low priority.
+* **Open question:** how Disconnect and an account change stop or await a running exchange, and where the epoch is checked. Proposal: check it when the bearer is handed out and again before the result is applied, and let Disconnect cancel the task and wait for its end.
+
+### An open "My lessons" tab never notices new, edited or due lessons, and Start on the training day opens exactly this tab
+
+* **ID:** f-20261225-19 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/components/puzzles/LessonTraining.tsx:80-86`, `:180-185`; `src/state/lessonTraining.ts` (`present`, `load`, `chooseGroup`, `trainAhead`); `src/utils/coach/openTrainer.ts:69-86`; `src/components/coach/TrainingDueRows.tsx:85-130`, `:265-268`; `src/components/tabs/BoardsPage.tsx:30-50`
+* **Defect:** a tab loads its lessons once. Returning to it, time passing and changes in the notebook load nothing.
+* **Failure scenario:** rate a new lesson Good (due again in 10 minutes) and leave the tab open. Later the training day says "1 lesson due"; Start brings up the open tab, which says "No lesson is due right now" with a due time in the past. Its only button, "Train anyway", takes all lessons. A new user who follows "Give a lesson a position in the Notebook" and returns reads the same sentence again. Regular for everyone who trains lessons and keeps the tab.
+* **Fix direction:** (1) When the view is mounted again, load anew if it was empty, caught up or failed; while a lesson is being thought about, replace the items and rebuild the queue but keep the queued ones (one rated Again waits before it is due); never touch a revealed or saving lesson. (2) While caught up, one timer at the next due time, with the same treatment of sleep as the due figures. (3) Load under the same rule when `coachNotebookRevisionAtom` changes; it is not raised by the player's own edits, so it cannot replace (1). (4) Start opens the tab with all groups, because the training day counts all of them.
+* **Proof:** `lessonTraining.test.ts` with a fake clock: empty, add a lesson, enter again: it is asked (red). Good, 15 minutes later, enter again: asked (red). Controls: a revealed lesson survives a remount without loading; a lesson rated Again stays queued.
+* **Prior art:** f-20261106-36 (handled) fixed the same class in the Practice panel only. d-20261221-13 promises a Start for what is due.
+
+### "Analyze Position" on an offline puzzle with a promotion opens a line that stops before it, and clicking the chosen puzzle database again deselects it
+
+* **ID:** f-20261225-20 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** (1) `src/components/puzzles/Puzzles.tsx:1006-1028`; `src/utils/uciLine.ts:47-62`; `src/utils/chess.ts:980-986`; (2) `src/components/puzzles/PuzzleDatabaseToolbar.tsx:45-72`; `src/state/atoms/database.ts:339-346`
+* **Defect:** (1) the button hands the moves as `e7e8q` to the PGN reader, which reads plain moves in this form but no promotion, and the loss report is dropped. It is the only caller that does so. (2) The Select lacks `allowDeselect={false}`, so a click on the selected entry stores "none".
+* **Failure scenario:** (1) every puzzle with a promotion in its solution: the analysis board ends before it without a message; when it is the key move, only the opponent's first move is there. (2) open the list and click the database already chosen: no database, no next puzzle until it is chosen again.
+* **Fix direction:** (1) pass `initialTree: uciLineTree(...)` as ChessRiddle training and the endgame trainer do for the same button. (2) `allowDeselect={false}` and ignore `null`; drop `clearable={false}`.
+* **Proof:** `src/components/puzzles/Puzzles.test.tsx`: Analyze Position on a puzzle ending in a promotion: the new tab holds every move (red with a lexer stand-in that answers `Unparsed` for `e7e8q`). Click the selected database: the choice is unchanged (red: `null`). Controls: a puzzle without promotion gives the same line and orientation; another database and "Add new" work.
+* **Prior art:** f-20261115-06 fixed the same Select behaviour for engine options.
+
+### Stepping onto the wrong move and switching tabs makes an offline puzzle lose its selection
+
+* **ID:** f-20261225-21 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/state/puzzleSession.ts` (`puzzleOwnsTree`, `restorePuzzleSession`); `src/components/puzzles/Puzzles.tsx:173-193`; `src/components/puzzles/PuzzleBoard.tsx`; `src/components/puzzles/PuzzleSessionHistory.tsx:33-37`; `src/components/tabs/TabCommands.tsx:600-612`
+* **Defect:** when the page is shown again, the stored puzzle is accepted only if the moves up to the cursor follow the solution. A refuted move does not, so the selection becomes empty, and that is saved.
+* **Failure scenario:** play a wrong move, look at it with the arrow keys, switch to another tab and back: rating, hint, View Solution and Analyze Position are gone, and the board turns to White's side. Also after a finished puzzle, after a restart and in a duplicated tab. No result is lost. Now and then.
+* **Fix direction:** for a stored session with a version require only the same start position and a cursor that exists; keep the stricter rule for old rows without one.
+* **Proof:** `puzzleSession.test.ts`: first move of the opponent, wrong move, cursor on it: the selection stays (red), the same for a side line after the right move. Controls: another start position clears it; two fitting old rows stay unresolved. The second half of "%s-equivalent puzzle attempts retain their selected UUID and require the actual played path" pins the opposite and changes.
+* **Prior art:** f-20260920-08 and f-20261014-01 (handled) introduced the check for trees and histories stored apart; since d-20261015-21 both are one record.
+
+### The Coach is told a wrong "expected" move when an offline puzzle was missed after its first move, and "0.0 s" when time is not tracked
+
+* **ID:** f-20261225-22 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/state/offlinePuzzleRecords.ts:47-58`; `src/components/puzzles/Puzzles.tsx` (`changeCompletion`); `src-tauri/src/coach/practice_sessions.rs:1648-1701`, `:1750-1756`, `:1981-2000`; `src-tauri/src/coach/training_overview.rs:210`; `docs/coach.md:719`
+* **Defect:** the record always names the first own move of the solution as expected. A missing time is stored as 0, printed as measured and counted in the average.
+* **Failure scenario:** right first move Rxe7, wrong second move Qc1: the Coach reads "expected Rxe7; played Rxe7 Qc1", and the missed move is nowhere. With Track Time off every puzzle reads "response 0.0 s". The first for every offline puzzle missed after its first move, by players who use the Coach.
+* **Fix direction:** expected is the own solution move at the failed step (for a wrong move the index is the number of own moves minus one, for a hint or the solution the number of own moves); a solved puzzle keeps the first. Correct "expected first move" in `docs/coach.md`. Leave out a time of 0 in `attempt_line` as `puzzle_line` already does, and average with `NULLIF(ResponseMs, 0)`; that also repairs stored rows.
+* **Proof:** `offlinePuzzleRecords.test.ts`: wrong second move and hint after the first: the second solution move (red: the first). Rust: 0 ms prints no response, and 0 and 9 s average 9 s (red: 4.5). Controls: a wrong first move and a solved puzzle keep the first; another mate keeps the solution's.
+* **Prior art:** follow-up of f-20261224-76 (handled), which described the field as it is.
+
+### Progressive puzzles overwrite the player's own rating range and get stuck where no harder puzzle exists
+
+* **ID:** f-20261225-23 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/puzzles/Puzzles.tsx:516-541`, `:555-560`; `src/components/puzzles/PuzzleSettingsPanel.tsx:66-78`; `src/state/atoms/puzzles.ts:29-33`; `src-tauri/src/puzzle.rs:347-364`; `src-tauri/src/error.rs:937`
+* **Defect:** each puzzle is asked for 50 to 100 points above the last one, and this band is stored as the player's rating range. A band without a puzzle changes nothing, so the next click asks for the same band again.
+* **Failure scenario:** range 1000 to 1500, Progressive on for ten puzzles, then off: the range is now a 50-point band near 2000, also in a new tab the next day. At the top of the database, or earlier with a rare theme, every click answers "No puzzles". Every player who uses Progressive (off by default).
+* **Fix direction:** do not write the range; the level already comes from the selected puzzle. On an empty band ask once more with a wider one and say when the top is reached. For that `NoPuzzles` needs its own error category, because today it looks like a missing file. Each progressive request also draws 20 puzzles and uses one, and with a broad theme it reads the whole theme again (0.5 to 1 s, measured on a public export): ask for one puzzle, or keep a pool.
+* **Proof:** `src/components/puzzles/Puzzles.test.tsx`: after a progressive run the stored range is unchanged (red); an empty band is followed by a wider request (red: the same). Control: after a solved puzzle rated 1200 the request is 1250 to 1300.
+* **Prior art:** f-20261111-80 (handled) mentions the written band as the reason for a wide schema, not as a choice. What a missed puzzle does to the level is asked in the entry beside this one.
+
+### With Progressive on, offline puzzles also get harder after a missed or skipped puzzle
+
+* **ID:** f-20261225-24 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** felix-decision
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/puzzles/Puzzles.tsx:516-522`; `src/components/puzzles/PuzzleSettingsPanel.tsx:66-78`
+* **Defect:** the next puzzle is 50 to 100 points harder than the last one. Whether it was solved, missed, given up or skipped is not looked at. The label says only "Progressive: Auto-increase difficulty".
+* **Failure scenario:** start at 1200 and miss every puzzle: after about ten the next one is rated near 2000. Every session with Progressive (off by default).
+* **Fix direction:** after Felix's answer, read the `completion` of the last puzzle where the band is chosen, and say it in the setting's description. After the entry on the overwritten range.
+* **Proof:** `src/components/puzzles/Puzzles.test.tsx`: miss a puzzle rated 1200: the next request stays at that level (red: 1250 to 1300). Control: after a solved one it rises.
+* **Prior art:** upstream code (529002a8c); no decision or quote chose it.
+* **Decision:** What should a puzzle that was not solved do to the level in Progressive mode?
+  * **Option a:** nothing: only a solved puzzle makes the next one harder. One condition.
+  * **Option b:** it lowers the level one step, so the mode settles around the player's strength. One more rule and a lower bound.
+  * **Option c:** it stays as today: every new puzzle is harder.
+  * **Ruled out:** an own rating for offline puzzles, because Felix keeps them like Lichess's (d-20261208-06).
+  * **Recommend:** a. It fits the label and never punishes a miss twice. The strongest case against it: someone who skips a puzzle to reach harder ones faster no longer can.
+  * **Product impact:** with (a) a player who misses gets another puzzle of the same strength, with (b) an easier one, with (c) a harder one.
+  * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
+
+### "Analyze Position" shows the full solution of an unsolved offline puzzle, which then still counts as solved
+
+* **ID:** f-20261225-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** felix-decision
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/puzzles/Puzzles.tsx:1006-1028`; compare `src/components/chessriddle/ChessRiddleTraining.tsx:266-267` and `src/components/puzzles/LessonTraining.tsx`
+* **Defect:** the button is active from the start and opens a board whose notation holds the whole solution. The puzzle stays open; hint and View Solution mark it as missed first, this button does not.
+* **Failure scenario:** open a puzzle, click Analyze Position, read the solution, go back and play it: solved without help in accuracy, streak and the Coach's record. Each use before the first result; the figures are local.
+* **Fix direction:** after Felix's answer; for (a) `disabled` with the reason as tooltip until the puzzle has a result.
+* **Proof:** `src/components/puzzles/Puzzles.test.tsx`: with an open puzzle the button is disabled (red). Control: after a wrong move, a hint or a solved puzzle it opens the full line.
+* **Prior art:** nothing in the ledgers chose this; it is upstream's (42ca37585). The entry on the promotion fixes the line behind the same button and does not wait for this.
+* **Decision:** What should "Analyze Position" do while an offline puzzle is still unsolved?
+  * **Option a:** it is available only after the first result, as in ChessRiddle training and My lessons. View Solution stands beside it for a player who gives up.
+  * **Option b:** always available, but it opens only the position without the solution while the puzzle is open.
+  * **Option c:** always available with the full line, and the puzzle then counts as not solved.
+  * **Ruled out:** leaving it as it is, because help shown counts as not solved everywhere else in Studio.
+  * **Recommend:** a. All trainers then behave alike, with one condition. The strongest case against it: a player who wants to analyse the bare position must give up first.
+  * **Product impact:** with (a) the button is grey until the puzzle has a result, with (b) it opens a board without moves, with (c) a click costs the solve.
+  * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
+
+### Opening a saved opponent preparation shows "No player selected" when many players share the name
+
+* **ID:** f-20261225-26 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The ranking was checked with invented names in SQLite; not reproduced in the running app.
+* **Where:** `src/components/databases/openOpponentCard.ts:27-69`; `src/components/databases/PlayerTable.tsx:49-58`, `:162-169`; `src/components/panels/practice/openSavedPreparation.ts:77-96`; `src/components/panels/practice/TrainOpeningsPopover.tsx:195-207`; `src/components/panels/practice/PrepareOpponentModal.tsx:154-162`; `src/utils/opponentSource.ts:21-28`; `src-tauri/src/db/queries.rs:85-95`, `:2207-2244`, `:2303-2333`
+* **Defect:** the right player is found by exact name and selected by id. The card, however, is taken from the 25 rows of the ordinary name search, sorted by number of games. An opponent further down has no card.
+* **Failure scenario:** a saved preparation for "Schmidt, M" with 12 games in a large database: New Tab, Train openings, open it: 25 other Schmidts and "No player selected". The same for "Open preparation" after a failed start. Every time for a common surname with an abbreviated first name; never for an uncommon full name. "Continue" is not affected.
+* **Fix direction:** in `PlayerTable`, when a player is selected and not among the rows, read that player with the existing `getPlayer` (key: file, id, collection generation) and show the card. Do not open the list with an exact search: typing would go on matching exactly, and a restored tab would be empty again. Correct the comment in `showPlayerCard`.
+* **Proof:** the search returns 25 others, `getPlayer(99)` the opponent, selection 99: his card (red). Controls: a player among the rows causes no extra call; an id that no longer exists shows "No player selected".
+* **Prior art:** f-20261222-41 (handled) repaired the file name behind the same button.
+
+### An online opponent without a game in the last three years, or with bullet only, cannot be downloaded, and the message names filters that are not shown
+
+* **ID:** f-20261225-27 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/library/LibraryPage.tsx:614-621`; `src/components/databases/AddOpponentAccount.tsx:146-206`; `src/components/databases/onlineOpponent.ts:114-198`; `src/state/opponentLinks.ts:53-56`, `:200-205`; `src/components/databases/OpponentAccounts.tsx:362-419`; `src/components/databases/opponentImport.ts:69-79`, `:219-235`; `src/components/databases/opponentImportNotice.tsx:79-113`; `src-tauri/src/chesscom.rs:43-47`
+* **Defect:** Library, "Online opponent" downloads with the default filter (three years, no bullet) and neither shows nor asks for it. Period and time controls stand only on a player card, which needs the download first.
+* **Failure scenario:** an account that plays only bullet: the confirmation says "4,000 rated games", then "No game matches the period and time controls." Trying again repeats the same request. A minority of opponents, then every time. For all others the same gap costs a second download when they want another period.
+* **Fix direction:** show the two controls in the confirmation of the Library entry, filled with the filter of the link that already has the account, else the default. Take the group out of `src/components/databases/OpponentAccounts.tsx` so that there is one. Write the filter only when a download starts; opening a finished card leaves it alone. On a player card the dialog stays as it is. Update the Guide's sentence. In the same change give the size limits a reason ("too many games, choose a shorter period or fewer time controls"): today a very large Chess.com account fails without one.
+* **Proof:** `onlineOpponent.test.ts`: a link without games and the chosen filter "all games, bullet" sends both (red). `opponentImport.test.ts`: category `resource-limit` reads as the new reason (red). Controls: untouched controls send today's default; a finished download opens its card with its filter unchanged.
+* **Prior art:** PRODUCT-DECISIONS (2026-11-22): "Period and time controls are chosen before the download." The entry of 2026-11-25 does not keep that.
+
+### The card of a downloaded online opponent loses its accounts, and adding the account again downloads a second database
+
+* **ID:** f-20261225-28 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found (b), the checker (a), and (a) was checked again. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/components/databases/OpponentAccounts.tsx:97-125`; `src/state/opponentLinks.ts:141-146`, `:191-227`, `:295-297`; `src/components/databases/PlayerCard.tsx:44-51`; `src/components/databases/onlineOpponent.ts:127-145`; `src/components/databases/openOpponentCard.ts:107-137`; `src/utils/opponentSource.ts:90-124`; `src-tauri/src/db/mod.rs:3317-3353`
+* **Defect:** the card finds its link by comparing the player's name with the link's name. In a downloaded database the player is called like the online account, while the link may carry another name. The file name holds the link's id, but nobody asks it.
+* **Failure scenario:** (a) Link "foo" on the card of the database player "Müller, Thomas" and download. Then Library, Online opponent, "foo", which reopens the card, or click the player in the downloaded database: no Update, no period, no Remove, and "Online account" is offered as if nothing were linked. Using it creates a second link and a second database. Occasional. (b) An online-only opponent named after "foo", add "bar", remove "foo", Update games: the same, and a preparation saved for "foo" says that the player is missing. Rare. Nothing is lost.
+* **Fix direction:** resolve the link by the file first: when the card's database is an opponent file and the player's name is one of `accountsOfDownload(link)`, take the link with that id; otherwise by name as today. The name check is needed, because everyone else in that file is one of his opponents. Adding an account on such a card goes to that link by id. For (b) a saved name that equals the link's name resolves to the link's player, and `isOnlineOnlyLink` still recognises a link whose naming account was removed. Renaming the link at the import would not repair (a).
+* **Proof:** `OpponentAccounts.test.tsx`: link "Müller, Thomas" with account foo and database D, card of "foo" in D: the accounts are there, and adding "bar" extends this link (red). `opponentSource.test.ts`: saved name "foo", file now holding "bar": found (red). Controls: another player in D shows no accounts; the cases on taking over an online-only opponent stay green.
+* **Prior art:** extends d-20261223-02 ("the link id is the only identity that survives a refresh"). The entry on open boards after "Update games" breaks the same rule at another place.
+
+### After "Update games" an open "Prepare on board" tab of an online opponent is empty and gives the wrong advice
+
+* **ID:** f-20261225-29 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src/components/databases/opponentImport.ts:242-245`; `src/components/databases/forgetDeletedDatabase.ts:30-37`; `src/components/databases/openDatabaseTab.ts:116-123`; `src/components/databases/prepareOpponentOnBoard.ts:82-107`; `src/components/panels/database/useExplorerColumns.ts:103-106`, `:145-148`, `:346-352`; `src/state/atoms/explorer.ts:95-113`
+* **Defect:** the board is pinned to the downloaded file and the player's id in it. The update deletes that file and moves only database tabs to the new one.
+* **Failure scenario:** Online opponent, Prepare on board, keep the tab; later Update games: the panel says "No reference database selected. Please add a database first and mark it as the reference.", which changes nothing on a pinned tab. Choosing the new database by hand brings the figures back without the player filter. Occasional; moves on the board are not lost.
+* **Fix direction:** when an update replaces the file, move the pins of open board tabs as well: file, `player` and `player_database`, with the new player looked up before the old file is deleted; if that fails, leave the board. Write through the tab atoms, not only the tab record. Move the second column in the same step.
+* **Proof:** a board pinned to the old file with player 5, an update whose new file has the player as 9: pin and filter name the new file and 9, for a tab whose atoms were written and one only in the record (red). Controls: a tab pinned to another database is unchanged; a failed or empty update moves nothing.
+* **Prior art:** d-20261122-23 accepts a lost second column after an update; it is older than online-only opponents, where the first one is lost. Extend it and supersede that sentence. PRODUCT-DECISIONS (2026-12-09) already moves database tabs. Low priority; fits one session with the entry on lost accounts.
+
+### Every New Tab reads the whole practice store once per repertoire before it can show what is due
+
+* **ID:** f-20261225-30 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. Times come from a model of the store in node and Rust on a busy desktop, not from the app.
+* **Where:** `src/state/practiceStorage.ts:652-658`, `:736-750`, `:860-868`, `:1184-1190`; `src/components/library/useLibraryDueCounts.ts:137-142`, `:189-222`; `src-tauri/src/practice.rs:584-651`, `:1526-1577`, `:1859-1881`, `:3531-3697`, `:4496-4505`
+* **Defect:** (1) opening a file's deck first fetches the inventory of all decks of all repertoires, also when the deck exists and is healthy. New Tab, the Library's Train button and the training day do this for each repertoire. (2) `file_deck_leaves` takes every healthy file deck for a damaged leaf, because its number is -1, and hashes 1,000,001 candidate numbers that can never match.
+* **Failure scenario:** (1) 20 repertoires with 100,000 reviews (36 MB): the due counts of a New Tab are complete after 1 to 3.4 seconds instead of about 0.1; 12 repertoires after three years of daily training read about 500 MB. In the first year with a handful of repertoires nobody notices; it grows with every review and never shrinks. (2) 0.2 to 0.7 seconds, once per new repertoire and once per file for its first deleted or moved chapter.
+* **Fix direction:** (1) in `hydrate` and `readPracticeDeckPositions` load the file deck first, after the migration pass and the `practiceWritesBlocked` check. An epoch other than `PRACTICE_FILE_DECK_ABSENT_EPOCH` proves a healthy deck, damage is an error and never "absent". Only absent or failed files fetch an inventory, and those waiting together share one that started after their load; otherwise every repertoire never practised still costs one. Listing the folder once per inventory natively is an optional later step. (2) an envelope whose owner and number hash to its file name is identified, whatever the number; only the others go to the candidate loop.
+* **Proof:** `practiceFileDeck.test.ts`: three healthy decks opened after the pass: one inventory in all (red: four); three absent files: at most two (red: four). Rust: a healthy file deck of another file, then `prepare_delete_in`: no candidate hashing (red). Controls: an absent deck with old per-game decks is still created; a damaged one still names its repair target; `damaged_leaves_are_removed_and_reserve_numbers_in_every_fresh_map` stays green.
+* **Prior art:** f-20261212-09 (handled) introduced the step; its skipped point about concurrent inventories is about a race, not the cost.
+
+### Remove two old ways of storing practice decks that no installation or caller uses any more
+
+* **ID:** f-20261225-31 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; three agents found it independently, others tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** (1) `src/state/practiceStorage.ts:34-44`, `:113-138`, `:163-173`, `:211-236`, `:374-580`, `:807-834`, `:870-903`; `src/state/pathOwners.ts:303-306`, `:353-381`; `src/components/settings/advancedActions.ts:119-122`; `src-tauri/src/practice.rs:2963-3254`, `:4380`; (2) `src-tauri/src/practice.rs:1125-1190`, `:1808-1836`, `:2199-2226`, `:2365-2418`, `:2684-2701`, `:2796-2804`, `:2919-2934`, `:3892-4029`, `:4060-4197`; `src/state/practiceStorage.ts:937-1040`; `scripts/verify-app.mjs:6445`, `:6963`
+* **Defect:** (1) At every start Studio looks for practice decks in browser storage and migrates them. No published build ever wrote them there: the writer left with ae1bccf89 on 2026-09-22, the first release v1.0.0 is from 2026-11-11 and has another identifier than the builds before it. (2) Since f-20261212-09 a file has one deck, but the five write and log commands still take a deck per chapter. No caller in the app sends one.
+* **Failure scenario:** no player sees it. An agent that changes how a review is stored has to follow two epoch schemes and a failure path that serves nobody, about 600 lines for (1) and 380 for (2), in the code that holds the player's progress. A new caller could store reviews in a chapter deck that is never read again. One unreadable `deck-` key in browser storage would make practice read-only for the session.
+* **Fix direction:** first (1): the start-up pass becomes one inventory, trusted or not, under a new name. Its seeded stage in verify-app and the five `Board.Practice.Migration*` texts go; two of them are also shown for a failed inventory, which needs its own text. Keep `reportPracticeInventoryAnomalies`, `practiceMigrationFailures`, `ensurePracticeFileReorderReady`, `practiceWritesBlocked`, `practice_epoch`, the state file and `legacy_superseded` as readable. Look once on Felix's machine that no `deck-*` key is left. Then (2): `record`, `sync`, `reset`, load reviews and acknowledge lose `deck` and act on the file deck, the epoch becomes a plain `&str`, sync never creates. About 190 test calls build chapter decks through the old wrappers: keep the wrapper names as `cfg(test)` helpers that call the production functions, do not keep the mapped functions for tests. MUST stay: `create_practice_file_deck` with its sources, load, epoch and Repair of chapter decks, the deck map and version restore, because v1.0.0 to v1.10.0 wrote such decks and a player can update from there at any time.
+* **Proof:** no `Game` arm left in the five commands and no removed name found by a search; bindings and IPC consumer checks green; the file-deck tests for record, sync, reset, paging and acknowledge green. Controls: a store as v1.10.0 left it still gives one file deck with the same schedules; an unreadable inventory still blocks writes. Run `pnpm test:coverage:backend` and `pnpm coverage:backend:check` before the push: the area's branch ratio has gone red with this file before, and the removed code is covered code.
+* **Prior art:** f-20260922-06 (handled) named the condition for (1); supersede the scan clause of d-20261024-02. For (2), commit 892100350 removed only the interface half.
+
+### The space shown for version history and its 2 GB limit leave out the copies of the practice progress
+
+* **ID:** f-20261225-32 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
+* **Where:** `src-tauri/src/version_history/store.rs:46`, `:586`, `:625-632`, `:739`, `:780`, `:913-919`, `:975`; `src-tauri/src/version_history/commands.rs:335-338`; `src-tauri/src/practice.rs:2497-2586`; `src/components/settings/VersionHistorySetting.tsx:200`; `src/components/library/VersionHistoryModal.tsx:292`
+* **Defect:** a kept version of a repertoire consists of the PGN and a copy of its practice deck. Its `size` is the PGN alone, although the deck is normally the larger part.
+* **Failure scenario:** 20 repertoires with 100,000 reviews, each edited over many hours: about 1.1 GB on disk, while Settings shows a few MB and the limit never applies. The figure is wrong for every repertoire with a deck; real disk trouble is rare.
+* **Fix direction:** a new field for the practice bytes with a default of 0, measured from the copied files, and the sum in the limit, in Settings and in the version list. Do NOT add the bytes to `size`: `stage()` and "Restore as copy" use it as the number of PGN bytes to copy. Sharing unchanged review files between versions is not worth its complexity.
+* **Proof:** store test: a version with practice files: the shown bytes contain them, and a store over its limit through them alone drops its oldest version (both red). Controls: restore and Restore as copy give the identical PGN; an index without the field loads.
+* **Prior art:** d-20261201-07 promises 2 GiB for PGN versions and says that decks are copied, without counting them; PRODUCT-DECISIONS promises that Settings shows the space used. Low priority.
+
+### Two of three endgame exercises in the default selection only ask to push a running pawn, and small groups repeat positions quickly
+
+* **ID:** f-20261225-33 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The shares were computed from the committed pools; not reproduced in the running app.
+* **Where:** `src-tauri/src/endgame/select.rs:1-2`, `:91-108`; `src-tauri/src/endgame/mod.rs:333-341`; `src-tauri/src/endgame/builder.rs:229`, `:250-262`; `src-tauri/data/endgame/pawn-win.pool`, `src-tauri/data/endgame/philidor.pool`; `src/state/endgameTraining.ts:41-47`, `:449-469`; `src/components/endgames/EndgameTraining.tsx:326`, `:332`, `:365`
+* **Defect:** one position is drawn evenly from all matching ones, so a level or technique comes as often as the builder happened to find positions for it. Nothing remembers what was shown.
+* **Failure scenario:** open Endgames without a click (King and pawn, Attacker, Any): 77 % of the positions are Easy, and 65 % are pawns that simply run (13,059 of 20,002). Rook and pawn against rook, Defender, Any technique: 83 % Short side, 12 % Philidor, 5 % Vancura; at Hard a Philidor comes once in 127. Philidor at Hard has 16 positions, so within five exercises one returns with 50 %. The first affects every use of the default selection.
+* **Fix direction:** draw in steps: technique evenly among those that have the wanted level, then level evenly for "Any", then the position; that alone brings the running pawns from 65 % to 28 %. In the same change skip the last positions of the tab: the answer carries technique and pool index, the request the last few, and they are left out as long as another position remains. Without this the even draw would make repeats of Philidor Hard common. Do not compare FENs in the interface, because mirroring and colour flip hide a repeat.
+* **Proof:** seeded tests in `select.rs`: 3,000 picks of the default selection give each level 28 to 39 % (red: Easy 77 %); the rook defender with any technique 28 to 39 % each (red: Philidor 12 %); 16 Philidor Hard picks with the history passed on are 16 different ones (red). Controls: a chosen technique and level reaches every position of its range; a history that covers the whole range still answers.
+* **Prior art:** a side effect of 9c519cb7f, which moved the running pawns to Easy (d-20261208-14) after the draw had been chosen for three equal levels (d-20261207-10). Felix, 2026-12-08, chose that such positions "stay only in Easy"; nobody asked him how "Any" mixes. Record the even draw as a decision and correct the comment at `select.rs:1-2`.
+
+### Five of six "Easy" king and pawn positions only ask to push the pawn
+
+* **ID:** f-20261225-34 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Computed from the committed pool.
+* **Where:** `src-tauri/src/endgame/builder.rs:229`, `:250-262`; `src-tauri/src/endgame/select.rs:91-108`; `src-tauri/data/endgame/pawn-win.pool`
+* **Defect:** since all running pawns went to Easy, they are 13,059 of its 15,383 positions (85 %).
+* **Failure scenario:** King and pawn, Attacker, Easy: the king is needed in one of about six exercises. A beginner who picks Easy to learn the endgame mostly pushes a pawn.
+* **Fix direction:** after Felix's answer; for (b) test `pawn_runs` when drawing, or cap the share in the builder and rebuild this one pool. After the entry on the even draw.
+* **Proof:** seeded test in `select.rs`: 3,000 Easy picks hold about a third of running pawns (red: 85 %). Control: Medium and Hard hold none.
+* **Prior art:** PRODUCT-DECISIONS (2026-12-08, sheet row 63): Felix chose "Positions where the pawn simply runs to promotion stay only in Easy" over dropping them. How often they come there was not put to him.
+* **Decision:** How often should Easy king and pawn exercises be a pawn that simply runs?
+  * **Option a:** as now, in about 85 % of them. No cost.
+  * **Option b:** in about a third of them. The rest are the easier positions in which the king has to help.
+  * **Ruled out:** taking them out of Easy, because Felix decided on 2026-12-08 that they stay there.
+  * **Recommend:** b. The point of the exercise is to use the king, and counting whether a pawn runs is learned after a few. The strongest case against it: Easy becomes a little harder for complete beginners.
+  * **Product impact:** with (a) someone on Easy mostly pushes the pawn, with (b) two of three positions need the king.
+  * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
+
+### "Show a correct move" in Endgames can point at the very move that was just refused, because the arrow does not name the promotion piece
+
+* **ID:** f-20261225-35 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The positions were checked with a chess library; not reproduced in the running app.
+* **Where:** `src-tauri/src/endgame/judge.rs:200-239`; `src/state/endgameTraining.ts:564-581`; `src/components/endgames/EndgameTraining.tsx:95-105`, `:235-239`
+* **Defect:** the native answer names the piece (`c7c8r`), the board draws only c7 to c8, and no text says it.
+* **Failure scenario:** White Kc6, pawn c7, Black Ka7: c8=Q is stalemate and refused. "Show a correct move" draws the same arrow, although c8=R is meant; the queen is refused again. In defence, c2-c1 as a knight looks like the queen that loses. Rare, but it is the trick this endgame teaches.
+* **Fix direction:** draw the piece on the target square beside the arrow (chessground shapes have `piece`, and Studio's board passes them on). In the same change let `correct_move` prefer the queen among promotions that keep the result, and for the defender a move that needs no underpromotion; today it can name a bishop first, which would then be visible.
+* **Proof:** component test: refused `c7c8q`, correct move `c7c8r`: the board gets a rook on c8 (red: only the arrow). Native: where bishop and queen both hold, the queen is named (red). Control: a king move gives one arrow and no piece.
+* **Prior art:** no entry. Practice of own mistakes names its moves in text. Low priority; same session as the next endgame entry in this file.
+
+### The Coach's record of an endgame leaves out the mistake
+
+* **ID:** f-20261225-36 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/state/endgameTraining.ts:305-325`, `:421`, `:545-581`; `src/utils/coach/tabPracticeSessions.ts:18-45`; `src/utils/coach/practiceSessionRecorder.ts:40`; `src-tauri/src/coach/practice_sessions.rs:93`, `:240-268`, `:1648-1701`; `src/components/assistant/topics/endgames.md`
+* **Defect:** a wrong move that was taken back or replaced by a shown one is stored nowhere, neither its position nor the correct move. `retries` is 1 however many there were. Of a long exercise only the first ten own moves are kept, so a later mistake is cut off.
+* **Failure scenario:** bishop and knight mate, wrong at move 14, New position; "What did I do wrong in my endgames?": the Coach has the start and ten correct moves, marked wrong. Solved after two wrong moves: "[right] played Kd2; 1 retry". Every exercise with a take-back or shown move, for players who use the Coach. The Guide promises "the moves you played, take-backs and a shown move".
+* **Fix direction:** when a move is judged as thrown, add position, played move, correct move and reason to a list of the exercise (the first five and the number of all). Store it in a new optional field and column of the attempt, and print it in `attempt_line`, which both the tool and the overview use. `retries` counts the wrong moves; a take-back after a failed check is none. The bound of ten moves can then stay; say in the text when a line was cut.
+* **Proof:** extend "each exercise is stored for the Coach" in `endgameTraining.test.ts`: two wrong moves, two take-backs, solved: `retries: 2` and both mistakes (red: 1 and none); twelve moves, the twelfth wrong: it is named (red). Rust: a row without the new column still reads. Control: a first-try solve is stored as today.
+* **Prior art:** f-20261224-76 (handled) lists unsolved endgames for the Coach and thereby shows this gap; d-20261220-20 says nothing on the content. The privacy notice already names answers, retries and shown solutions.
+
+### An Endgames tab opened while the rook tables download never offers a position, even after they are installed
+
+* **ID:** f-20261225-37 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/state/endgameTraining.ts:345-361`, `:588-607`; `src/components/endgames/EndgameTraining.tsx:74-84`, `:114-119`, `:435-443`; `src/components/endgames/TableSetCard.tsx:62`; `src-tauri/src/fs.rs:1631-1637`; `src-tauri/src/progress.rs:24`
+* **Defect:** each tab reads once whether the tables are there. After an install only the tab that started it reads again, and nobody does when that tab was closed.
+* **Failure scenario:** Rook and pawn against rook, Install, close the tab during the 33 MB, open Endgames again: the card ends at a disabled "Installed" and there is no New position. Later it offers "Install" again, which fails because the file exists. Closing and reopening helps, but nothing says so. The same with two tabs. Once per installation at most.
+* **Fix direction:** `afterInstall` first reads the catalogue again for every open session that has one, before it looks for its own tab, and then goes on as today for the installing tab.
+* **Proof:** `endgameTraining.test.ts`: two tabs with the rook family missing, the catalogue now ready, install finished in A: B is ready (red), also when A was closed before (red). Controls: a started exercise in B stays; "a tab closed during the download is not brought back" stays green.
+* **Prior art:** no entry. d-20261207-20 decides where the set lives, not how tabs learn of it.
+
+### After a click on a switch, a choice or a menu, Enter, the arrows and the other training keys stop working
+
+* **ID:** f-20261225-38 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Observed in Chromium and WebKit on a test page with the real focus rule and key options; not run in the real app.
+* **Where:** `src/components/chessriddle/TrainingVisualizationCard.tsx:69-117`, `:165-174`; `src/components/chessriddle/TrainingVoiceControls.tsx:68-80`; `src/components/chessriddle/ChessRiddleTraining.tsx:219-254`; `src/components/chessriddle/trainingHotkeys.ts:25-42`; `src/components/coordinates/CoordinatesTraining.tsx:90-93`, `:211-296`; `src/components/puzzles/LessonTraining.tsx:131-135`, `:152-227`; `src/components/puzzles/PuzzleSettingsPanel.tsx:69-130`; `src/components/puzzles/PuzzleBoardSurface.tsx:132-143`; `src/utils/boardFocus.ts:39-91`; `src/components/boards/Board.tsx:681`
+* **Defect:** the click leaves the keyboard in the control, and the key library ignores keys typed into an input. Moves on the board do not take the focus away. The rule that gives the keys back to the board works only for a board marked with `boardFocusTarget`, and only the board of the normal tabs is marked.
+* **Failure scenario:** Coordinates: choose "Name" and "Black" with the mouse, press Enter: no round starts, although the Guide says "click Start or press Enter". Pieceless: click "Show pieces", enter the line, press Enter: nothing is submitted, and Space, meant for the voice, switches the pieces off again. Lessons after choosing a group and offline puzzles after a setting are the same. Often for players who use the keyboard; any click on a button cures it.
+* **Fix direction:** let the training boards take part in the existing rule: a prop of `PuzzleBoardSurface`, set by ChessRiddle puzzles, lessons, offline puzzles and mistakes, not by Endgames and the session setup, which have no keys to win. Mark the outer box, so that the answer bar of an evaluation puzzle keeps its arrows. `CoordinatesBoard` needs the mark too. That alone does not cure the menus: in `shouldReturnFocusToBoard` a read-only input with `aria-haspopup="listbox"` keeps the focus only while its list is open (`aria-controls` is set exactly then). This also cures the same menus on normal board tabs. `withoutFocus` in the voice controls can go afterwards.
+* **Proof:** with `installBoardFocusReturn` active: click the switch, enter a line, Enter: one submission (red: none); the same after choosing a number in a menu; Coordinates: click "Black", Enter: a round runs (red). Controls: Tab to the switch and Space toggles it; Tab to a menu, Enter, arrow, Enter chooses; the evaluation bar takes ArrowUp after a click.
+* **Prior art:** PRODUCT-DECISIONS (2026-11-28): "Focus belongs to the board whenever a board tab is shown". Supersede d-20261128-40 (3) for a closed menu only.
+
+### "Undo" or Delete at the start of a ChessRiddle puzzle silently throws away all entered moves
+
+* **ID:** f-20261225-39 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/state/chessRiddleTraining.ts:632-638`, `:1202-1212`; `src/components/chessriddle/ChessRiddleTraining.tsx:242`; `src/components/chessriddle/VariationTreeCard.tsx:213`, `:228-250`
+* **Defect:** `undo` with an empty path falls through to clearing the whole tree. The path is empty at the puzzle position and at "Start". There is no question and no redo.
+* **Failure scenario:** enter three moves and a side line, click the opponent's move to look at the position again, press Delete or "Undo": everything is gone. For an opening blunder it also happens after stepping back past the line's start. Sometimes; the loss is some minutes of calculation, never the rating.
+* **Fix direction:** `undo` returns when the target path is empty; clearing stays for the case that the last move was deleted. Disable the button when `tree.position` is empty, not with `atFirst`, which is false at the puzzle position after an entrance move.
+* **Proof:** store test: three moves, to the puzzle position, undo: still three (red: none); the same at Start and for an opening blunder. Controls: undo at the end removes one move; "taking the whole line back frees the choice" stays green. `chessRiddleTraining.test.ts:888` uses the clearing as a step and changes to path `[0]`.
+* **Prior art:** the website's Delete key does nothing there, and neither does the analysis board. No decision chose the clearing.
+
+### At the daily limit the puzzle tab offers only "Upgrade", also after the upgrade or the next day, and an ended sign-in throws the entered solution away
+
+* **ID:** f-20261225-40 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
+* **Where:** `src/state/chessRiddleTraining.ts:431-439`, `:662-680`, `:727-754`, `:1041-1067`; `src/components/chessriddle/ChessRiddleTraining.tsx:130-131`, `:149-165`, `:213-218`, `:325`, `:427-431`; `src/components/chessriddle/TrainingActionDock.tsx:58`; `src/components/chessriddle/TrainingError.tsx:13`, `:25`, `:41-43`; `src-tauri/src/chessriddle.rs:767-783`, `:1535-1541`
+* **Defect:** (1) `dailyLimit` and `storage` (the system keyring refused) are missing from `retryable`, so no button and no key loads or sends again. For `storage` the text even says "Try again." (2) When the sign-in has ended at the moment of submitting, both ways on (sign in, "Try again") load a puzzle and drop the refused request, which Studio still holds.
+* **Failure scenario:** (1) a free player at the eighth puzzle clicks Upgrade, buys Gold and returns: the same message with only "Upgrade". The next morning in the tab left open: the same. Only the mode menu or a new tab helps, and nothing says so. Daily for free players who use up their puzzles. (2) Rare: usually the same puzzle comes back with an empty board. If the website had already received the answer, the rating has changed and the player never sees the verdict.
+* **Fix direction:** (1) add both codes to `retryable`; that gives the button, loads again after a refused puzzle and sends the frozen request after a refused submission. Upgrade stays in the message. Leave `invalidRequest` and `updateRequired`. (2) Keep the account's handle with the frozen request, because the refusal resets the summary. One store action `resume(tabId)`: when the failed operation was a submission and the same account is back, send the frozen request, whose key makes that safe; otherwise, also when a handle is unknown, load the next puzzle. Never send it to another account.
+* **Proof:** `chessRiddleTraining.test.ts`: next refused with `dailyLimit`: `actions` is ["retry"] and it loads (red: none); a refused submission is sent again with the same key; both also with `storage`. Submission refused with `authentication`, same handle, `resume`: the identical request again (red: a new puzzle). Controls: another handle loads a puzzle; `updateRequired` offers nothing; the two pinned `invalidRequest` results. The daily-limit image in `e2e/chessriddle-training.spec.ts` gains a button.
+* **Prior art:** d-20261109-39 (message and upgrade button at the limit) stays valid.
+
+### One unusable file in the puzzle folder makes every offline puzzle database unavailable
+
+* **ID:** f-20261225-41 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. SQLite's answers to seven kinds of unusable file were probed; not reproduced in the running app.
+* **Where:** `src-tauri/src/puzzle.rs:228-251`, `:666-717`, `:743-762`; `src-tauri/src/infra/path_authority/mod.rs:323-358`; `src/components/puzzles/Puzzles.tsx:254-268`, `:318-345`; `src/components/puzzles/AddPuzzle.tsx:43-89`; the right pattern `src/utils/db.ts:737-790`
+* **Defect:** the listing opens every `.db3` file in the folder and counts its puzzles. The first file whose count fails ends the whole list. The message says only "database failure" and names no file.
+* **Failure scenario:** Add new, "Choose local puzzle folder", pick a folder that holds a puzzle database and a game database: error, empty list, also after a restart; the good database can neither be chosen nor deleted. The same with a cut-off copy. A catalog database installed into such a folder is there on disk but reported as an error. Rare, but permanent until the player finds the file. Studio's own download never leaves such a file.
+* **Fix direction:** a file that cannot be counted becomes an unusable entry with its name and a reason (not a puzzle database, damaged, busy, unreadable), and the others go on. Show it disabled in the list; do not skip it silently. Cancellation and a failing folder still end the command. Make the type a union, so that an unusable entry can never be the selected database, and keep it out of the catalog card's "installed" check.
+* **Proof:** a folder with one puzzle and one game database: the valid entry plus one unusable one (red: an error); the same for an empty and a cut-off file. Controls: cancellation and an unreadable folder still fail as today. Interface: the valid database stays selectable beside the unusable one.
+* **Prior art:** d-20261018-13 says "Puzzle listings stay fail-fast", with scope as its only reason; supersede that clause. d-20261113-02 already replaced another one on the same argument.
