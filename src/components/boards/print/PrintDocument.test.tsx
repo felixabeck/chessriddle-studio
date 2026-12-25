@@ -55,8 +55,6 @@ import {
 } from "./PrintDocument";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-// jsdom lays nothing out and has no line boxes: the flow measures as empty unless a test says not.
-Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 installMatchMediaStub();
 installResizeObserverStub();
 

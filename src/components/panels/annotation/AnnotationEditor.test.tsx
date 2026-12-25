@@ -1566,6 +1566,8 @@ test("a mark's button is lit as soon as it is switched on for the text to come",
   const bold = markButton("Bold");
   await act(async () => bold.click());
   expect(bold.getAttribute("data-active")).toBe("true");
+  // The editor scrolls to the caret one frame after the click.
+  await flushFocusFrames();
   await act(async () => bold.click());
   expect(bold.getAttribute("data-active")).toBeNull();
   expect(writeComment).not.toHaveBeenCalled();
