@@ -40728,3 +40728,22 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** checked again before closing, with the five conditions of `withRestoredTreeTabs` each replaced by `false`, by `true` and by its opposite, against `workspace.test.ts` and `workspace.treeTab.test.ts` (154 tests): all 15 are found. With the order before 4a19a8ada the mutant of the run (`origin.kind !== "file"` as `false`) survives, as CI reported. The rest of the function is unchanged since the run, whose only survivor in this package this was. The whole package was not run again; the next daily run does that.
 * **Commit:** 4a19a8ada.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"14e290f144374cb5f14a56df3d67e823b2fb96bb83ce29264b40855852d227ed","header_sha256":"8d6b03221d54425060c1872679d7e2c2e10128ce4d295bbd1ffdbe033f259dcd","header_status":"handled","input_sha256":"68982d27422385bcb01a67853ac8751b21ff8d3abe0cca9980a68418292d10e1","kind":"mutation-receipt","operation":"31f99bfa85adc8ced9de9f438dc7fe6b15634234b22a781445056f599a88bc17","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-45"],"target":"f-20261225-45","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### The `rust` CI job fails now and then in `parallel_open_cancellation_interrupts_validation_without_publishing_a_mapping`, because the test counts entries before its cancellation is set
+
+* **ID:** f-20261225-46 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 9329eedf-ca3e-4748-a81a-c465f4a2b192
+* **Impact class:** tooling
+* **CI run:** 51801199805
+* **First red:** `Test` run 51801199805 on `cc7fd15ae` (2026-12-25), job `rust`; that commit changed the ledger only.
+* **Repair owner:** 9329eedf-ca3e-4748-a81a-c465f4a2b192 on tuxedo-atlas, 2026-12-25T15:31:57Z
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, from the job's log while pushing f-20261224-90.
+* **Where:** `src-tauri/src/db/search_index.rs`, the test and its observer.
+* **Defect:** the observer counts an entry and only then cancels at the eighth. A busy runner can pause that thread between the two, and the other validator goes on without a cancellation to see: 2,300 of 8,209 entries, bound 1,026. The production code was not at fault.
+* **Failure scenario:** any push goes red under load, coverage builds first, and refuses every other push until someone looks.
+* **Fix direction:** entries after the eighth wait in the observer until the cancellation is set. The bound then measures only what the validators do after it.
+* **Proof:** with a pause of 50 ms before the cancellation the old test fails and the new one passes.
