@@ -40667,7 +40667,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### An Endgames tab opened while the rook tables download never offers a position, even after they are installed
 
-* **ID:** f-20261225-37 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-37 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/state/endgameTraining.ts:345-361`, `:588-607`; `src/components/endgames/EndgameTraining.tsx:74-84`, `:114-119`, `:435-443`; `src/components/endgames/TableSetCard.tsx:62`; `src-tauri/src/fs.rs:1631-1637`; `src-tauri/src/progress.rs:24`
@@ -40676,6 +40676,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `afterInstall` first reads the catalogue again for every open session that has one, before it looks for its own tab, and then goes on as today for the installing tab.
 * **Proof:** `endgameTraining.test.ts`: two tabs with the rook family missing, the catalogue now ready, install finished in A: B is ready (red), also when A was closed before (red). Controls: a started exercise in B stays; "a tab closed during the download is not brought back" stays green.
 * **Prior art:** no entry. d-20261207-20 decides where the set lives, not how tabs learn of it.
+* **Closed (2026-12-25, drain session):** `afterInstall` reads the catalogue again for every open Endgames tab before it looks for the installing one, so a tab opened during the download offers positions once the tables are there, also when the installing tab was closed.
+* **Proof:** `endgameTraining.test.ts` "an install in one tab, closed since or not, reaches every open tab"; a started exercise in another tab stays, and "a tab closed during the download is not brought back" is still green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"9e70759aa471f060413341c2bd7a57783bddbcd01091b8ce030b83b6833ea810","header_sha256":"135ca033c6e0e833816649efbb4c4b52714c5848eb82a15a6af4bd80c45f953d","header_status":"handled","input_sha256":"1a77ec1b786d441045cde6ea40170b445db5c05c359e308fdf41f55ef76a7038","kind":"mutation-receipt","operation":"00ed8e5360bccf8655d2c27c025baa138616b7e9fccf61abb2750419d1e34096","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-37"],"target":"f-20261225-37","v":1} -->
 
 ### After a click on a switch, a choice or a menu, Enter, the arrows and the other training keys stop working
 
