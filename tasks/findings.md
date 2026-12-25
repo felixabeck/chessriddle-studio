@@ -40636,7 +40636,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Show a correct move" in Endgames can point at the very move that was just refused, because the arrow does not name the promotion piece
 
-* **ID:** f-20261225-35 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-35 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The positions were checked with a chess library; not reproduced in the running app.
 * **Where:** `src-tauri/src/endgame/judge.rs:200-239`; `src/state/endgameTraining.ts:564-581`; `src/components/endgames/EndgameTraining.tsx:95-105`, `:235-239`
@@ -40645,6 +40645,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** draw the piece on the target square beside the arrow (chessground shapes have `piece`, and Studio's board passes them on). In the same change let `correct_move` prefer the queen among promotions that keep the result, and for the defender a move that needs no underpromotion; today it can name a bishop first, which would then be visible.
 * **Proof:** component test: refused `c7c8q`, correct move `c7c8r`: the board gets a rook on c8 (red: only the arrow). Native: where bishop and queen both hold, the queen is named (red). Control: a king move gives one arrow and no piece.
 * **Prior art:** no entry. Practice of own mistakes names its moves in text. Low priority; same session as the next endgame entry in this file.
+* **Closed (2026-12-25, drain session):** a shown promotion draws its piece in the trainee's colour on the target square beside the arrow (`shownMoveShapes` in `EndgameTraining.tsx`). `correct_rank` in `judge.rs` puts an underpromotion after a queen with an equal way and, for the defender, after every other move that holds.
+* **Proof:** `EndgameTraining.test.tsx` (rook on c8, a black trainee, a king move without a piece); native: rook against pawn, where bishop and queen both hold, named `c2c1b` with the old order and names `c2c1q` now. Seen in the e2e container: the rook stands on c8 under the arrow. The e2e check for the arrow counted a container that is always there; it now looks for the drawn line.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"dbc6fe29569cef63f945901d17664c6bec6ffb5620000dd4925de2258fc2d67a","header_sha256":"c8fd4bfb5d5c5b02e4b9fec3e1babcd902b28d3b2c7f4c924bb8ebe4cf4b4cc4","header_status":"handled","input_sha256":"03c4a99b4e1c806754363344e1e572e07390bc011b4b928bf640a7dfe8001d2b","kind":"mutation-receipt","operation":"ce36a36b32b713ce5845f0e419c535dce5675d55263811e83126ea11de4998a2","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-35"],"target":"f-20261225-35","v":1} -->
 
 ### The Coach's record of an endgame leaves out the mistake
 
