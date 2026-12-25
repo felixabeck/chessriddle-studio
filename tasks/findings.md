@@ -40503,7 +40503,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Opening a saved opponent preparation shows "No player selected" when many players share the name
 
-* **ID:** f-20261225-26 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-26 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The ranking was checked with invented names in SQLite; not reproduced in the running app.
 * **Where:** `src/components/databases/openOpponentCard.ts:27-69`; `src/components/databases/PlayerTable.tsx:49-58`, `:162-169`; `src/components/panels/practice/openSavedPreparation.ts:77-96`; `src/components/panels/practice/TrainOpeningsPopover.tsx:195-207`; `src/components/panels/practice/PrepareOpponentModal.tsx:154-162`; `src/utils/opponentSource.ts:21-28`; `src-tauri/src/db/queries.rs:85-95`, `:2207-2244`, `:2303-2333`
@@ -40512,6 +40512,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** in `PlayerTable`, when a player is selected and not among the rows, read that player with the existing `getPlayer` (key: file, id, collection generation) and show the card. Do not open the list with an exact search: typing would go on matching exactly, and a restored tab would be empty again. Correct the comment in `showPlayerCard`.
 * **Proof:** the search returns 25 others, `getPlayer(99)` the opponent, selection 99: his card (red). Controls: a player among the rows causes no extra call; an id that no longer exists shows "No player selected".
 * **Prior art:** f-20261222-41 (handled) repaired the file name behind the same button.
+* **Closed 2026-12-25 (Claude Code, Opus 5.6, drain session, co-located with f-20261225-28):** `useSelectedPlayer` reads a selected player who is not among the rows with `getPlayer`, once the list has answered, keyed by file, id and the database's content revision. A failed read and an unreadable search index are named instead of "No player selected", and no older answer stays on screen. The comment in `showPlayerCard` is corrected.
+* **Proof:** `PlayerTable.test.tsx`: opponent beyond the 25 rows shown (red before), a player among the rows causes no read, a missing id shows no selection, a failed re-read and an index that becomes unreadable show their message.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"f5362978f001253aebb7e8788512beaca621dcc5ce3102d30ac58081f84e03b2","header_sha256":"fca059a79d2684ecb554414014091d5f94a91e414a11d1807fc8fe9bb6c2af24","header_status":"handled","input_sha256":"31e26e867792b914bb9366413ca074fad1f1663b5b64194edcbc40c3ef6952f2","kind":"mutation-receipt","operation":"6ff25faba57aaccd99353ecd5a01e9c32648baa7e09bd854e39f303419a29cf3","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-26"],"target":"f-20261225-26","v":1} -->
 
 ### An online opponent without a game in the last three years, or with bullet only, cannot be downloaded, and the message names filters that are not shown
 
