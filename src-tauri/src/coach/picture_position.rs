@@ -244,23 +244,83 @@ pub(crate) struct PictureBoard {
 pub(crate) enum PictureReading {
     /// The boards in the picture, none when it shows no board.
     Boards(Vec<PictureBoard>),
-    /// Every reply was refused as no legal position.
+    /// Some boards were read; `None` stands at the place of each that has no legal position.
+    Partial(Vec<Option<PictureBoard>>),
+    /// Every reply was refused, and none had a board with a legal position.
     Unreadable,
+}
+
+impl PictureReading {
+    /// The boards by their number in the picture, from 1; `None` is a board that could not be
+    /// read. An unreadable picture counts as one such board.
+    pub(crate) fn boards(&self) -> Vec<Option<&PictureBoard>> {
+        match self {
+            Self::Boards(boards) => boards.iter().map(Some).collect(),
+            Self::Partial(boards) => boards.iter().map(Option::as_ref).collect(),
+            Self::Unreadable => vec![None],
+        }
+    }
+
+    /// How many boards were read.
+    pub(crate) fn read_count(&self) -> usize {
+        self.boards().into_iter().flatten().count()
+    }
+
+    /// Whether this second reading takes the place of `earlier`: one that could not read every
+    /// board never takes boards back.
+    pub(crate) fn replaces(&self, earlier: &Self) -> bool {
+        match self {
+            Self::Boards(_) => true,
+            Self::Partial(_) => self.read_count() >= earlier.read_count(),
+            Self::Unreadable => false,
+        }
+    }
 }
 
 const RETRY_BOARDS_FORMAT: &str = "Your answer could not be used: it was not one JSON object with \
 \"status\" \"boards\" and 1 to 12 \"boards\", \"no_board\" or \"no_image\". Look at the picture again \
 and answer as described.";
+/// Ends a retry about single boards: the next answer replaces the whole one before it.
+const RETRY_ALL_BOARDS: &str = "Answer again with every board of the picture, leaving none out, \
+and never add a piece that the picture does not show.";
+const RETRY_BOARD: &str =
+    "Your answer could not be used: it is not a JSON object with \"fen\" and \
+\"bottom\". Look at the picture again and answer as described.";
 
-/// A reply to [`BOARDS_SYSTEM_PROMPT`]: the boards, or `None` when the model saw no picture.
-fn parse_boards_reply(json: Option<&str>) -> Attempt<Option<Vec<PictureBoard>>> {
+/// One listed board of a reply, or why it is refused.
+fn listed_board(board: &Value) -> Result<PictureBoard, &'static str> {
+    let board = board.as_object().ok_or(RETRY_BOARD)?;
+    let (fen, bottom) = board_of(board, None)?;
+    Ok(PictureBoard {
+        fen,
+        bottom,
+        // Left out counts as not certain.
+        side_certain: board
+            .get("side_certain")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
+/// A reply to [`BOARDS_SYSTEM_PROMPT`]: the boards, or `None` when the model saw no picture. A
+/// reply with a refused board is refused, with every such board named. `best` keeps, over the
+/// rounds, the refused reply that read the most boards, the first of equal ones, filled up with
+/// unread boards to the longest list of any reply. So a reply that leaves boards out is refused too;
+/// only "no board" is taken as a correction while no board was read.
+fn parse_boards_reply(
+    json: Option<&str>,
+    best: &mut Vec<Option<PictureBoard>>,
+) -> Attempt<Option<Vec<PictureBoard>>> {
     let refuse_format = || Attempt::Refuse(RETRY_BOARDS_FORMAT.into());
     let Some(object) = reply_object(json) else {
         return refuse_format();
     };
-    match object.get("status").and_then(Value::as_str) {
-        Some("no_board") => Attempt::Accept(Some(Vec::new())),
-        Some("no_image") => Attempt::Accept(None),
+    let listed = match object.get("status").and_then(Value::as_str) {
+        Some("no_board") if best.iter().all(Option::is_none) => {
+            return Attempt::Accept(Some(Vec::new()))
+        }
+        Some("no_board") => &[],
+        Some("no_image") => return Attempt::Accept(None),
         Some("boards") => {
             let Some(listed) = object
                 .get("boards")
@@ -269,35 +329,38 @@ fn parse_boards_reply(json: Option<&str>) -> Attempt<Option<Vec<PictureBoard>>> 
             else {
                 return refuse_format();
             };
-            let mut boards = Vec::with_capacity(listed.len());
-            for (index, board) in listed.iter().enumerate() {
-                let Some(board) = board.as_object() else {
-                    return refuse_format();
-                };
-                match board_of(board, None) {
-                    Ok((fen, bottom)) => boards.push(PictureBoard {
-                        fen,
-                        bottom,
-                        // Left out counts as not certain.
-                        side_certain: board
-                            .get("side_certain")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false),
-                    }),
-                    Err(retry) => {
-                        return Attempt::Refuse(format!("Board {}: {retry}", index + 1));
-                    }
-                }
-            }
-            Attempt::Accept(Some(boards))
+            listed.as_slice()
         }
-        _ => refuse_format(),
+        _ => return refuse_format(),
+    };
+    let mut retry = String::new();
+    let mut boards = Vec::with_capacity(listed.len());
+    for (index, board) in listed.iter().enumerate() {
+        match listed_board(board) {
+            Ok(board) => boards.push(Some(board)),
+            Err(reason) => {
+                retry.push_str(&format!("Board {}: {reason}\n", index + 1));
+                boards.push(None);
+            }
+        }
     }
+    boards.resize(boards.len().max(best.len()), None);
+    let read = boards.iter().flatten().count();
+    if read == boards.len() {
+        return Attempt::Accept(Some(boards.into_iter().flatten().collect()));
+    }
+    if read > best.iter().flatten().count() {
+        *best = boards;
+    } else {
+        best.resize(boards.len(), None);
+    }
+    Attempt::Refuse(retry + RETRY_ALL_BOARDS)
 }
 
 /// Reads every board of one picture (a JPEG data URL) through a running turn's backend, with the
-/// same repairs of a refused reply as the single reading. The error of a failed round is returned
-/// as it is; a model that sees no picture answers `ImagesUnsupported`.
+/// same repairs of a refused reply as the single reading. When no reply is accepted, the boards that
+/// were read are kept. The error of a failed round is returned as it is; a model that sees no
+/// picture answers `ImagesUnsupported`.
 pub(crate) async fn read_picture_boards(
     backend: &dyn ModelBackend,
     model: &str,
@@ -316,10 +379,18 @@ pub(crate) async fn read_picture_boards(
         cancellation,
     };
     let messages = vec![first_message(BOARDS_USER_PROMPT.into(), vec![picture])];
-    match ask_until_parsed(&rounds, messages, MAX_POSITION_ROUNDS, parse_boards_reply).await? {
+    let mut best = Vec::new();
+    let outcome = ask_until_parsed(&rounds, messages, MAX_POSITION_ROUNDS, |json| {
+        parse_boards_reply(json, &mut best)
+    })
+    .await?;
+    match outcome {
         ParseOutcome::Accepted(Some(boards)) => Ok(PictureReading::Boards(boards)),
         ParseOutcome::Accepted(None) => Err(CoachError::ImagesUnsupported),
-        ParseOutcome::Exhausted => Ok(PictureReading::Unreadable),
+        ParseOutcome::Exhausted if best.iter().all(Option::is_none) => {
+            Ok(PictureReading::Unreadable)
+        }
+        ParseOutcome::Exhausted => Ok(PictureReading::Partial(best)),
     }
 }
 
@@ -404,7 +475,7 @@ pub(crate) mod tests {
     use crate::coach::{
         backend::{Message, RoundFailure},
         model_call::run_call_under_deadline,
-        turn::tests::{text, ScriptedBackend},
+        turn::tests::{text, Script, ScriptedBackend},
     };
 
     pub(crate) fn picture() -> String {
@@ -596,27 +667,210 @@ pub(crate) mod tests {
         assert!(BOARDS_SYSTEM_PROMPT.contains(board_reading_rules!()));
     }
 
+    fn boards(fens: &[&str]) -> Script {
+        let boards: Vec<Value> = fens
+            .iter()
+            .map(|fen| json!({ "fen": fen, "bottom": "white", "side_certain": true }))
+            .collect();
+        text(&json!({ "status": "boards", "boards": boards }).to_string())
+    }
+
+    fn board(fen: &str) -> PictureBoard {
+        PictureBoard {
+            fen: fen.into(),
+            bottom: BoardOrientation::White,
+            side_certain: true,
+        }
+    }
+
+    const NO_KINGS: &str = "8/pppp4/8/8/8/8/PPPP4/8 w - - 0 1";
+    const KINGS: &str = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+
+    /// f-20261224-77: a board without a legal position does not take the others with it.
+    #[tokio::test]
+    async fn boards_that_were_read_survive_one_that_never_is() {
+        let backend = ScriptedBackend::new(vec![
+            boards(&[NO_KINGS, KINGS, NO_KINGS]),
+            boards(&[START, KINGS, NO_KINGS]),
+            boards(&[NO_KINGS, KINGS, NO_KINGS]),
+        ]);
+        // The reply that read the most boards counts, not the last one.
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Partial(vec![
+                Some(board(START)),
+                Some(board(KINGS)),
+                None
+            ]))
+        );
+        assert_eq!(backend.rounds(), MAX_POSITION_ROUNDS);
+        // One request names every refused board.
+        assert_eq!(
+            backend.seen_round(1).messages.last(),
+            Some(&Message::User(format!(
+                "Board 1: {RETRY_ILLEGAL}\nBoard 3: {RETRY_ILLEGAL}\n{RETRY_ALL_BOARDS}"
+            )))
+        );
+        // A correction gives the whole picture.
+        let backend =
+            ScriptedBackend::new(vec![boards(&[START, NO_KINGS]), boards(&[START, KINGS])]);
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Boards(vec![board(START), board(KINGS)]))
+        );
+        // A picture without any read board stays unreadable.
+        let refused = (0..MAX_POSITION_ROUNDS).map(|_| boards(&[NO_KINGS]));
+        let backend = ScriptedBackend::new(refused.collect());
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Unreadable)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_correction_that_leaves_out_boards_is_not_the_reading() {
+        let backend = ScriptedBackend::new(vec![
+            boards(&[START, KINGS, NO_KINGS]),
+            // Only the corrected board, then no board at all.
+            boards(&[KINGS]),
+            text("{\"status\": \"no_board\"}"),
+        ]);
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Partial(vec![
+                Some(board(START)),
+                Some(board(KINGS)),
+                None
+            ]))
+        );
+        assert_eq!(
+            backend.seen_round(2).messages.last(),
+            Some(&Message::User(RETRY_ALL_BOARDS.into()))
+        );
+        // Leaving out the board without a legal position does not lose its mark either, and of two
+        // equal replies the first keeps its numbers.
+        let backend = ScriptedBackend::new(vec![
+            boards(&[START, NO_KINGS, KINGS]),
+            boards(&[START, KINGS]),
+            boards(&[START, KINGS]),
+        ]);
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Partial(vec![
+                Some(board(START)),
+                None,
+                Some(board(KINGS))
+            ]))
+        );
+        // A shorter reply that read more is kept, with the left-out board marked at its end.
+        let backend = ScriptedBackend::new(vec![
+            boards(&[START, NO_KINGS, NO_KINGS]),
+            boards(&[START, KINGS]),
+            text("no"),
+        ]);
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Partial(vec![
+                Some(board(START)),
+                Some(board(KINGS)),
+                None
+            ]))
+        );
+    }
+
+    #[tokio::test]
+    async fn boards_listed_before_any_was_read_count_too_and_no_board_corrects_them() {
+        let backend = ScriptedBackend::new(vec![
+            boards(&[NO_KINGS, NO_KINGS]),
+            boards(&[START]),
+            boards(&[START]),
+        ]);
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Partial(vec![Some(board(START)), None]))
+        );
+        // An evaluation chart taken for a board at first.
+        let backend = ScriptedBackend::new(vec![
+            boards(&[NO_KINGS]),
+            text("{\"status\": \"no_board\"}"),
+        ]);
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Boards(Vec::new()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_listed_board_that_is_no_object_is_refused_alone() {
+        let mixed = json!({ "status": "boards", "boards": [
+            { "fen": START, "bottom": "white", "side_certain": true }, KINGS
+        ] });
+        let backend = ScriptedBackend::new(vec![text(&mixed.to_string()), boards(&[START, KINGS])]);
+        assert_eq!(
+            read_boards_scripted(&backend).await,
+            Ok(PictureReading::Boards(vec![board(START), board(KINGS)]))
+        );
+        assert_eq!(
+            backend.seen_round(1).messages.last(),
+            Some(&Message::User(format!(
+                "Board 2: {RETRY_BOARD}\n{RETRY_ALL_BOARDS}"
+            )))
+        );
+    }
+
+    #[test]
+    fn a_stored_reading_keeps_its_form_and_only_a_partial_one_has_a_new_one() {
+        let fen = |fen: &str| json!({ "fen": fen, "bottom": "white", "side_certain": true });
+        for (reading, stored) in [
+            (
+                PictureReading::Boards(vec![board(START)]),
+                json!({ "boards": [fen(START)] }),
+            ),
+            (PictureReading::Unreadable, json!("unreadable")),
+            (
+                PictureReading::Partial(vec![None, Some(board(START))]),
+                json!({ "partial": [null, fen(START)] }),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&reading).unwrap(), stored);
+            assert_eq!(
+                serde_json::from_value::<PictureReading>(stored).unwrap(),
+                reading
+            );
+        }
+    }
+
+    #[test]
+    fn a_second_reading_never_takes_boards_back() {
+        let whole = PictureReading::Boards(vec![board(START), board(KINGS)]);
+        let less = PictureReading::Partial(vec![Some(board(START)), None]);
+        let more = PictureReading::Partial(vec![Some(board(START)), Some(board(KINGS)), None]);
+        assert!(!less.replaces(&whole));
+        assert!(!less.replaces(&more));
+        assert!(more.replaces(&less));
+        assert!(more.replaces(&whole));
+        assert!(whole.replaces(&more));
+        assert!(less.replaces(&PictureReading::Unreadable));
+        assert!(!PictureReading::Unreadable.replaces(&less));
+        assert!(!PictureReading::Unreadable.replaces(&PictureReading::Boards(Vec::new())));
+    }
+
     #[tokio::test]
     async fn refused_boards_are_repaired_and_three_refusals_are_unreadable() {
-        let boards = |fens: &[&str]| {
-            let boards: Vec<Value> = fens
-                .iter()
-                .map(|fen| json!({ "fen": fen, "bottom": "white", "side_certain": true }))
-                .collect();
-            text(&json!({ "status": "boards", "boards": boards }).to_string())
-        };
         let backend = ScriptedBackend::new(vec![
             boards(&[START, "8/8/8/8/8/8/8/4K3 w - - 0 1"]),
             boards(&[]),
-            boards(&[START]),
+            boards(&[START, KINGS]),
         ]);
         assert!(matches!(
             read_boards_scripted(&backend).await,
-            Ok(PictureReading::Boards(boards)) if boards.len() == 1
+            Ok(PictureReading::Boards(boards)) if boards.len() == 2
         ));
         assert_eq!(
             backend.seen_round(1).messages.last(),
-            Some(&Message::User(format!("Board 2: {RETRY_ILLEGAL}")))
+            Some(&Message::User(format!(
+                "Board 2: {RETRY_ILLEGAL}\n{RETRY_ALL_BOARDS}"
+            )))
         );
         assert_eq!(
             backend.seen_round(2).messages.last(),

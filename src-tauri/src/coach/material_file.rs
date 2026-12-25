@@ -1610,7 +1610,8 @@ fn stored_version(tx: &Connection, material_id: &str) -> rusqlite::Result<Option
 }
 
 /// The stored readings of a material's pictures by picture id, as JSON. Of a picture that occurs
-/// more than once with different readings, one that found boards is kept.
+/// more than once with different readings, the one that read the most boards is kept. A reading that
+/// does not parse is left out: kept, it would make the new file unreadable as it did the old one.
 fn readings_by_picture(
     tx: &Connection,
     material_id: &str,
@@ -1622,22 +1623,27 @@ fn readings_by_picture(
     let rows = select.query_map([material_id], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
-    let found_boards = |raw: &str| {
-        matches!(
-            serde_json::from_str(raw),
-            Ok(PictureReading::Boards(boards)) if !boards.is_empty()
-        )
-    };
-    let mut readings: HashMap<String, String> = HashMap::new();
+    let mut readings: HashMap<String, (usize, String)> = HashMap::new();
     for row in rows {
-        let (photo_id, reading) = row?;
-        if found_boards(&reading) {
-            readings.insert(photo_id, reading);
-        } else {
-            readings.entry(photo_id).or_insert(reading);
+        let (photo_id, raw) = row?;
+        let read = match serde_json::from_str::<PictureReading>(&raw) {
+            Ok(reading) => reading.read_count(),
+            Err(error) => {
+                log::warn!(
+                    "material files: a stored reading does not parse and is dropped \
+                     (material_id={material_id}): {error}"
+                );
+                continue;
+            }
+        };
+        if readings.get(&photo_id).is_none_or(|(kept, _)| read > *kept) {
+            readings.insert(photo_id, (read, raw));
         }
     }
-    Ok(readings)
+    Ok(readings
+        .into_iter()
+        .map(|(photo_id, (_, raw))| (photo_id, raw))
+        .collect())
 }
 
 /// Deletes every row of one material: its file, the parts and the pictures.
@@ -4894,6 +4900,38 @@ mod tests {
             .await
             .expect("replaced");
         assert_eq!(read_whole_text(&state, &id).await, "Mine at last");
+    }
+
+    #[test]
+    fn of_a_pictures_readings_the_one_with_the_most_boards_is_kept_and_a_broken_one_dropped() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MATERIAL_PICTURES_SQL).unwrap();
+        let board =
+            r#"{"fen":"4k3/8/8/8/8/8/8/4K3 w - - 0 1","bottom":"white","side_certain":true}"#;
+        let one = format!(r#"{{"boards":[{board}]}}"#);
+        let partial = format!(r#"{{"partial":[{board},null,{board}]}}"#);
+        for (number, (photo, reading)) in (1..).zip([
+            ("a", "\"unreadable\""),
+            ("a", partial.as_str()),
+            ("a", one.as_str()),
+            ("b", "{\"later\":[]}"),
+            ("b", "\"unreadable\""),
+            ("c", "{\"later\":[]}"),
+        ]) {
+            conn.execute(
+                "INSERT INTO MaterialPictures (MaterialId, Number, PhotoId, Reading) \
+                 VALUES ('m', ?1, ?2, ?3)",
+                params![number, photo, reading],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            readings_by_picture(&conn, "m").unwrap(),
+            HashMap::from([
+                ("a".to_owned(), partial),
+                ("b".to_owned(), "\"unreadable\"".to_owned()),
+            ])
+        );
     }
 
     /// A version is never the one it replaces, also when the clock stands still or was set back.

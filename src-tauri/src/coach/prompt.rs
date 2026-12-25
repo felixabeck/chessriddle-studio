@@ -342,9 +342,9 @@ against the moves in the text around its marker: in German notation K, D, T, L, 
 queen, rook, bishop, knight and pawn, so write them as K, Q, R, B and N. When the board shows the \
 captioned move already played and you are certain of the position before it, give that position as \
 `fen`, so that the lesson asks for the move; otherwise save the board as shown and say so in the \
-lesson. Give the side to move when the text settles it. A board that does not fit its text, or a \
-picture that could not be read, is doubtful: save it with `picture` alone and say in its text what \
-is unclear. A lesson the player already has is not written again. Write the lessons in the language \
+lesson. Give the side to move when the text settles it. A board that does not fit its text or \
+could not be read is doubtful: save it with `picture` alone, and say in its text what is unclear \
+and, when the picture has several boards, which one it is. A lesson the player already has is not written again. Write the lessons in the language \
 the player asked for, else in the language of the lessons they have, else in the language of the \
 conversation, with the idea of the position in your own words and the document as source. End your \
 answer with how many lessons you saved, the doubtful ones with their picture numbers, and how many \
@@ -811,7 +811,9 @@ mod tests {
             "save the lessons with `write_lessons`, without asking for approval of each position.",
             "in German notation K, D, T, L, S and B are king, queen, rook, bishop, knight and \
              pawn",
-            "save it with `picture` alone and say in its text what is unclear.",
+            "A board that does not fit its text or could not be read is doubtful: save it with \
+             `picture` alone, and say in its text what is unclear and, when the picture has \
+             several boards, which one it is.",
             "Write the lessons in the language the player asked for, else in the language of the \
              lessons they have, else in the language of the conversation",
             "say that \"continue\" goes on from there.",

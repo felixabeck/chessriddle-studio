@@ -3,8 +3,8 @@
 //! `read_picture_positions` reads the boards of an attached document's pictures, or of the
 //! question's own pictures, through the running turn's model; a document's readings are stored with
 //! the document, so a later answer pays for none of them again. `write_lessons` saves up to
-//! [`MAX_LESSONS_PER_CALL`] lessons, each from a board that was read or from a picture that could
-//! not be read. A lesson never takes a position the model typed from sight: the position is the
+//! [`MAX_LESSONS_PER_CALL`] lessons, each from a board that was read or, for a board that is
+//! doubtful or could not be read, from the picture alone. A lesson never takes a position the model typed from sight: the position is the
 //! board's own, or one legal move before it.
 //!
 //! What is left to do is derived, not stored: [`pictures_line`] compares the stored readings with
@@ -74,8 +74,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                           attached to a training material, named by the N of their [picture N] \
                           markers (1 to 20 per call, 40 new ones per answer), or the pictures of \
                           the player's question when material is left out. Answers for each \
-                          picture its boards with a reference such as 18.1 and the full FEN, or \
-                          that it shows no board, and the player's lessons that already have the \
+                          picture its boards with a reference such as 18.1 and the full FEN or \
+                          that this board could not be read, or that it shows no board, and the player's lessons that already have the \
                           picture or the position. Pictures read before are answered from the \
                           store.",
             parameters: json!({
@@ -94,7 +94,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     },
                     "again": {
                         "type": "boolean",
-                        "description": "Read the named pictures again although a reading is stored, when one could not be read or its reading is wrong (default false)."
+                        "description": "Read the named pictures again although a reading is stored, when one or a board of it could not be read or its reading is wrong (default false)."
                     }
                 },
                 "additionalProperties": false
@@ -104,7 +104,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             name: WRITE_LESSONS,
             description: "Save 1 to 20 lessons made from boards that read_picture_positions read, \
                           each with the original picture. Name the board by its reference; Studio \
-                          takes the position from the reading. For a picture whose position could \
+                          takes the position from the reading. For a board whose position could \
                           not be read or is doubtful give picture instead: the lesson keeps the \
                           picture and the text, without a position. A lesson whose position \
                           already exists is refused. The result says per lesson what was saved or \
@@ -126,7 +126,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                                 "title": { "type": "string", "description": "1 to 200 characters." },
                                 "text": { "type": "string", "description": "The lesson's plain text (up to 16 KiB)." },
                                 "board": { "type": "string", "description": "The board's reference, such as \"18.1\". Exactly one of board and picture." },
-                                "picture": { "type": "integer", "minimum": 1, "description": "A picture whose position is doubtful or could not be read: saved with the picture and the text only." },
+                                "picture": { "type": "integer", "minimum": 1, "description": "The picture of a board whose position is doubtful or could not be read: saved with the picture and the text only." },
                                 "side_to_move": { "type": "string", "enum": ["white", "black"], "description": "Who is to move on the board, when the text says it and the reading does not." },
                                 "fen": { "type": "string", "description": "Instead of side_to_move: the board's position with castling or en passant added, or the position exactly one legal move before the board, when the picture shows the captioned move already played." },
                                 "line": { "type": "string", "description": format!("The moves from the position, in English SAN, at most {MAX_LINE_MOVES}.") },
@@ -229,10 +229,10 @@ fn ranges(numbers: &[u32]) -> String {
         .join(", ")
 }
 
-/// Whether every board has a lesson of its own among `lessons`, each of which shows that board in
+/// How many boards have a lesson of their own among `lessons`, each of which shows that board in
 /// its position or on its line. One lesson covers at most one board, so this is a matching:
 /// a lesson already taken is freed when its board fits another one.
-fn all_boards_covered(boards: &[PictureBoard], lessons: &[&LessonBoards]) -> bool {
+fn covered_boards(boards: &[&PictureBoard], lessons: &[&LessonBoards]) -> usize {
     fn cover(
         board: usize,
         fits: &[Vec<usize>],
@@ -267,7 +267,61 @@ fn all_boards_covered(boards: &[PictureBoard], lessons: &[&LessonBoards]) -> boo
         })
         .collect();
     let mut taken_by = HashMap::new();
-    (0..boards.len()).all(|board| cover(board, &fits, &mut taken_by, &mut Vec::new()))
+    (0..boards.len())
+        .filter(|&board| cover(board, &fits, &mut taken_by, &mut Vec::new()))
+        .count()
+}
+
+/// How the active lessons that carry a picture stand to the boards of its reading.
+struct PictureCoverage<'a> {
+    /// The lessons that carry the picture.
+    carried: Vec<&'a LessonBoards>,
+    /// Those of them that show none of the read boards: saved from the picture alone, or with
+    /// another position.
+    apart: Vec<&'a LessonBoards>,
+    /// Read boards without a lesson of their own.
+    open: usize,
+    /// Boards that could not be read. A lesson cannot show one, so each takes one of `apart`.
+    not_read: usize,
+}
+
+impl<'a> PictureCoverage<'a> {
+    fn new(photo: &str, reading: &PictureReading, lessons: &'a [LessonBoards]) -> Self {
+        let boards = reading.boards();
+        let read: Vec<&PictureBoard> = boards.iter().copied().flatten().collect();
+        let carried: Vec<&LessonBoards> = lessons
+            .iter()
+            .filter(|lesson| lesson.picture_id.as_deref() == Some(photo))
+            .collect();
+        Self {
+            apart: carried
+                .iter()
+                .copied()
+                .filter(|lesson| {
+                    !read
+                        .iter()
+                        .any(|board| shows_placement(lesson, &board.fen).is_some())
+                })
+                .collect(),
+            open: read.len() - covered_boards(&read, &carried),
+            not_read: boards.len() - read.len(),
+            carried,
+        }
+    }
+
+    /// Whether every board has its lesson.
+    fn done(&self) -> bool {
+        self.open == 0 && self.apart.len() >= self.not_read
+    }
+
+    /// The lesson that already stands for the picture, when no board is left for another one from
+    /// the picture alone.
+    fn taken_by(&self) -> Option<&'a LessonBoards> {
+        if self.apart.len() < self.open + self.not_read {
+            return None;
+        }
+        self.apart.first().or(self.carried.first()).copied()
+    }
 }
 
 /// The position of `lesson`, or on its line, that has the placement of `fen`.
@@ -299,21 +353,12 @@ pub(crate) fn pictures_line(
             not_kept.push(picture.number);
             continue;
         };
-        let carried = || {
-            lessons
-                .iter()
-                .filter(|lesson| lesson.picture_id.as_deref() == Some(id))
-                .collect::<Vec<_>>()
-        };
         let list = match &picture.reading {
             None => &mut unread,
-            Some(PictureReading::Boards(boards)) if boards.is_empty() => &mut no_board,
-            Some(PictureReading::Boards(boards)) if all_boards_covered(boards, &carried()) => {
-                &mut done
-            }
-            Some(PictureReading::Boards(_)) => &mut open,
-            Some(PictureReading::Unreadable) if !carried().is_empty() => &mut done,
+            Some(reading) if reading.boards().is_empty() => &mut no_board,
+            Some(reading) if PictureCoverage::new(id, reading, lessons).done() => &mut done,
             Some(PictureReading::Unreadable) => &mut unreadable,
+            Some(_) => &mut open,
         };
         list.push(picture.number);
     }
@@ -654,8 +699,13 @@ impl<'a> PictureLessonTools<'a> {
                 }
             };
             failures = 0;
-            // A second reading that fails does not take back the boards of the first.
-            if reading == PictureReading::Unreadable && picture.reading.is_some() {
+            // A second reading that is no better does not take back the boards of the first.
+            if picture
+                .reading
+                .as_ref()
+                .is_some_and(|earlier| !reading.replaces(earlier))
+            {
+                unread.insert(picture.number, "the new one was no better".to_owned());
                 continue;
             }
             match (&named.material, picture.photo_id) {
@@ -984,10 +1034,10 @@ fn picture_block(
     let Some(photo) = picture.photo_id.as_deref() else {
         return format!("Picture {number}: it could not be kept from the file.\n");
     };
-    let boards: &[PictureBoard] = match &picture.reading {
-        None => &[],
-        Some(PictureReading::Unreadable) => &[],
-        Some(PictureReading::Boards(boards)) => boards,
+    let boards = match &picture.reading {
+        // Said of the whole picture.
+        None | Some(PictureReading::Unreadable) => Vec::new(),
+        Some(reading) => reading.boards(),
     };
     let mut block = match (&picture.reading, unread) {
         (None, reason) => format!(
@@ -1002,13 +1052,18 @@ fn picture_block(
     };
     if let (Some(_), Some(reason)) = (&picture.reading, unread) {
         block.push_str(&format!(
-            "- not read again ({reason}); the earlier reading holds\n"
+            "- not replaced by a new reading ({reason}); the earlier reading holds\n"
         ));
     }
-    for (index, board) in boards.iter().enumerate() {
+    for (at, board) in (1..).zip(&boards) {
+        let Some(board) = board else {
+            block.push_str(&format!(
+                "- board {number}.{at}: its position could not be read\n"
+            ));
+            continue;
+        };
         block.push_str(&format!(
-            "- board {number}.{}: {} ({} at the bottom; {})\n",
-            index + 1,
+            "- board {number}.{at}: {} ({} at the bottom; {})\n",
             board.fen,
             match board.bottom {
                 BoardOrientation::White => "White",
@@ -1023,10 +1078,9 @@ fn picture_block(
     }
     let mut named = Vec::new();
     for lesson in lessons {
-        let at = boards
-            .iter()
-            .enumerate()
-            .find_map(|(index, board)| Some((index + 1, shows_placement(lesson, &board.fen)?)));
+        let at = (1..)
+            .zip(&boards)
+            .find_map(|(at, board)| Some((at, shows_placement(lesson, &(*board)?.fen)?)));
         let has_picture = lesson.picture_id.as_deref() == Some(photo);
         let what = match at {
             Some((board, fen)) => format!(
@@ -1103,22 +1157,16 @@ fn check_lesson<'a>(
                 );
             }
             let picture = kept_picture(pictures, number)?;
-            match &picture.reading {
-                None => {
-                    return Err(format!(
-                        "picture {number} is not read yet; read it with {READ_PICTURE_POSITIONS} \
-                         first."
-                    ))
-                }
-                Some(PictureReading::Boards(boards)) if boards.is_empty() => {
-                    return Err(format!("picture {number} shows no board."))
-                }
-                Some(_) => {}
+            let (Some(photo), Some(reading)) = (&picture.photo_id, &picture.reading) else {
+                return Err(format!(
+                    "picture {number} is not read yet; read it with {READ_PICTURE_POSITIONS} \
+                     first."
+                ));
+            };
+            if reading.boards().is_empty() {
+                return Err(format!("picture {number} shows no board."));
             }
-            if let Some(existing) = lessons
-                .iter()
-                .find(|existing| existing.picture_id == picture.photo_id)
-            {
+            if let Some(existing) = PictureCoverage::new(photo, reading, lessons).taken_by() {
                 return Err(format!(
                     "the lesson \"{}\" [{}] already has this picture.",
                     existing.title, existing.id
@@ -1137,17 +1185,24 @@ fn check_lesson<'a>(
     let (number, board) =
         board_reference(reference).ok_or("a board's reference looks like \"18.1\".")?;
     let picture = kept_picture(pictures, number)?;
-    let boards = match &picture.reading {
-        Some(PictureReading::Boards(boards)) => boards.as_slice(),
-        Some(PictureReading::Unreadable) | None => &[],
-    };
+    let boards = picture
+        .reading
+        .as_ref()
+        .map(PictureReading::boards)
+        .unwrap_or_default();
     let board = board
         .checked_sub(1)
-        .and_then(|index| boards.get(index))
+        .and_then(|index| boards.get(index).copied())
         .ok_or_else(|| {
             format!(
                 "there is no board {reference}; read picture {number} with \
                  {READ_PICTURE_POSITIONS} first."
+            )
+        })?
+        .ok_or_else(|| {
+            format!(
+                "the position of board {reference} could not be read; save it with picture \
+                 {number} alone."
             )
         })?;
     let position = lesson_position(board, lesson.side_to_move.as_deref(), lesson.fen.as_deref())?;
@@ -1882,16 +1937,173 @@ mod tests {
         };
         let both = lesson(&[ITALIAN, ROOKS]);
         let italian = lesson(&[ITALIAN]);
-        let boards = [board(ITALIAN), board(ROOKS)];
-        assert!(!all_boards_covered(&boards, &[&both]));
+        let (first, second) = (board(ITALIAN), board(ROOKS));
+        let boards = [&first, &second];
+        assert_eq!(covered_boards(&boards, &[&both]), 1);
         // `both` is taken by the first board until `italian` frees it, in either order.
-        assert!(all_boards_covered(&boards, &[&both, &italian]));
-        assert!(all_boards_covered(&boards, &[&italian, &both]));
-        assert!(!all_boards_covered(&boards, &[&italian, &italian]));
+        assert_eq!(covered_boards(&boards, &[&both, &italian]), 2);
+        assert_eq!(covered_boards(&boards, &[&italian, &both]), 2);
+        assert_eq!(covered_boards(&boards, &[&italian, &italian]), 1);
         // Two boards with one placement need two lessons.
-        let twins = [board(ROOKS), board(ROOKS)];
-        assert!(!all_boards_covered(&twins, &[&both]));
-        assert!(all_boards_covered(&twins, &[&both, &both]));
+        let twins = [&second, &second];
+        assert_eq!(covered_boards(&twins, &[&both]), 1);
+        assert_eq!(covered_boards(&twins, &[&both, &both]), 2);
+    }
+
+    /// f-20261224-77: the good boards of a picture are saved beside one that could not be read,
+    /// which gets its lesson from the picture alone.
+    #[tokio::test]
+    async fn a_partly_read_picture_gives_lessons_for_all_its_boards() {
+        let f = fixture();
+        let partly = || {
+            boards(&[
+                (ITALIAN, "white", true),
+                ("8/pppp4/8/8/8/8/PPPP4/8 w - - 0 1", "white", true),
+                (ROOKS, "white", true),
+            ])
+        };
+        let mut replies = vec![partly(); 3];
+        // Read again: two boards fewer in every reply.
+        replies.extend(vec![
+            boards(&[
+                (PAWNS, "white", true),
+                ("not a fen", "white", true)
+            ]);
+            3
+        ]);
+        let id = f.document(vec![replies]).await;
+        let mut tools = f.tools(&[]);
+        let result = read(&mut tools, &id, json!([1])).await.unwrap();
+        for line in [
+            &format!("- board 1.1: {ITALIAN} ("),
+            "- board 1.2: its position could not be read\n",
+            &format!("- board 1.3: {ROOKS} ("),
+        ] {
+            assert!(result.contains(line), "{result}");
+        }
+        let result = write(
+            &mut tools,
+            &id,
+            json!([
+                { "title": "A", "text": "", "board": "1.1" },
+                { "title": "Skeleton", "text": "", "board": "1.2" },
+                { "title": "C", "text": "", "board": "1.3" },
+                { "title": "C2", "text": "", "board": "1.3", "another": true }
+            ]),
+        )
+        .await;
+        assert!(result.contains("Saved 3 of 4"), "{result}");
+        assert!(
+            result
+                .contains("2. Refused: the position of board 1.2 could not be read; save it with"),
+            "{result}"
+        );
+        // A second lesson of a read board does not stand for the one that could not be read.
+        assert!(
+            result.contains("Boards still without a lesson: 1."),
+            "{result}"
+        );
+        let result = write(
+            &mut tools,
+            &id,
+            json!([
+                { "title": "Skeleton", "text": "", "picture": 1 },
+                { "title": "Twice", "text": "", "picture": 1 }
+            ]),
+        )
+        .await;
+        assert!(result.contains("Saved 1 of 2"), "{result}");
+        assert!(result.contains("2. Refused: the lesson \"Skeleton\""));
+        assert!(
+            result.contains("Done, with a lesson for every board: 1."),
+            "{result}"
+        );
+        let result = call(
+            &mut tools,
+            READ_PICTURE_POSITIONS,
+            json!({ "material": id, "pictures": [1], "again": true }),
+        )
+        .await
+        .unwrap();
+        assert!(result.contains(&format!("board 1.3: {ROOKS}")), "{result}");
+        assert!(
+            result.contains(
+                "not replaced by a new reading (the new one was no better); the earlier reading holds"
+            ),
+            "{result}"
+        );
+        // Lessons are named by the board's number in the picture, the unread one counted.
+        assert!(result.contains("\"C\" has this picture and board 1.3: "));
+        assert!(result.contains("\"Skeleton\" has this picture, without a position"));
+        assert_eq!(f.backend.sent(), 6);
+    }
+
+    #[tokio::test]
+    async fn every_board_left_over_takes_one_lesson_from_the_picture_alone() {
+        let f = fixture();
+        let unread = ("not a fen", "white", true);
+        let mut replies = unreadable();
+        replies.extend(vec![boards(&[(ITALIAN, "white", true), unread]); 3]);
+        let id = f.document(vec![replies]).await;
+        let mut tools = f.tools(&[]);
+        read(&mut tools, &id, json!([1])).await.unwrap();
+        // A partly read picture takes the place of an unreadable one.
+        let result = call(
+            &mut tools,
+            READ_PICTURE_POSITIONS,
+            json!({ "material": id, "pictures": [1], "again": true }),
+        )
+        .await
+        .unwrap();
+        assert!(result.contains("- board 1.2: its position could not be read"));
+        let alone = json!({ "title": "Alone", "text": "", "picture": 1 });
+        let result = write(&mut tools, &id, json!([alone, alone, alone])).await;
+        assert!(result.contains("Saved 2 of 3"), "{result}");
+        assert!(result.contains("3. Refused: the lesson \"Alone\""));
+    }
+
+    /// f-20261224-77: a board that was read and does not fit its text is saved from the picture
+    /// alone although the other boards have lessons with that picture.
+    #[tokio::test]
+    async fn a_doubtful_board_is_saved_beside_the_lessons_of_the_others() {
+        let f = fixture();
+        let id = f
+            .document(vec![vec![boards(&[
+                (ITALIAN, "white", true),
+                (ROOKS, "white", true),
+            ])]])
+            .await;
+        let mut tools = f.tools(&[]);
+        read(&mut tools, &id, json!([1])).await.unwrap();
+        let result = write(
+            &mut tools,
+            &id,
+            json!([
+                { "title": "A", "text": "", "board": "1.1" },
+                { "title": "Doubtful", "text": "", "picture": 1 },
+                { "title": "Twice", "text": "", "picture": 1 }
+            ]),
+        )
+        .await;
+        assert!(result.contains("Saved 2 of 3"), "{result}");
+        assert!(result.contains("3. Refused: the lesson \"Doubtful\""));
+        // A board that was read is done only with a lesson that shows it (d-20261216-14).
+        assert!(result.contains("Boards still without a lesson: 1."));
+        // With a lesson for every board nothing is left for the picture alone.
+        let f = fixture();
+        let mut tools = f.tools(&[]);
+        let id = f.document(vec![one(PAWNS)]).await;
+        read(&mut tools, &id, json!([1])).await.unwrap();
+        let result = write(
+            &mut tools,
+            &id,
+            json!([
+                { "title": "P", "text": "", "board": "1.1" },
+                { "title": "Again", "text": "", "picture": 1 }
+            ]),
+        )
+        .await;
+        assert!(result.contains("2. Refused: the lesson \"P\""), "{result}");
     }
 
     #[tokio::test]
@@ -2390,9 +2602,9 @@ mod tests {
         .await
         .unwrap();
         assert!(result.contains("board 1.1"), "{result}");
-        assert!(
-            result.contains("not read again (the connection failed); the earlier reading holds")
-        );
+        assert!(result.contains(
+            "not replaced by a new reading (the connection failed); the earlier reading holds"
+        ));
         let lessons = vec![json!({ "title": "A", "text": "", "board": "1.1", "another": true }); 6];
         write(&mut tools, &id, json!(lessons)).await;
         let result = read(&mut tools, &id, json!([1])).await.unwrap();
