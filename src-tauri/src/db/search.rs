@@ -1224,13 +1224,16 @@ fn invalid_move_stream(game_id: i32, error: Error) -> Error {
     }
 }
 
+/// The "move" a game that ended in the searched position is counted under.
+pub(crate) const GAME_ENDED_MOVE: &str = "*";
+
 fn matched_position_continuation(
     game_id: i32,
     chess: Chess,
     next_byte: Option<u8>,
 ) -> Result<String, Error> {
     let Some(next_byte) = next_byte else {
-        return Ok("*".to_string());
+        return Ok(GAME_ENDED_MOVE.to_string());
     };
     let next_move = decode_move(next_byte, &chess).ok_or_else(|| {
         Error::InvalidInput(format!(

@@ -82,12 +82,21 @@ pub(crate) struct Fake {
     pub(crate) stats: Vec<PositionStats>,
     /// Every call fails with this error.
     pub(crate) fail: Option<fn() -> Error>,
+    /// Only the search for names containing the text fails.
+    pub(crate) fail_containing: bool,
     /// Every call waits for its token, then answers cancelled.
     pub(crate) hang: bool,
     pub(crate) orientation: Option<BoardOrientation>,
     pub(crate) asked: Mutex<Vec<String>>,
     pub(crate) queries: Mutex<Vec<GameQuery>>,
     pub(crate) stats_asked: Mutex<Vec<(String, Option<PositionStatsFilter>)>>,
+}
+
+fn counted<T>(data: Vec<T>) -> QueryResponse<Vec<T>> {
+    QueryResponse {
+        count: Some(data.len() as i32),
+        data,
+    }
 }
 
 impl Fake {
@@ -129,12 +138,15 @@ impl LookupDatabases for Fake {
         name: String,
         exact: bool,
         token: &CancellationToken,
-    ) -> Result<Vec<Player>, Error> {
-        let players = if exact {
+    ) -> Result<QueryResponse<Vec<Player>>, Error> {
+        if self.fail_containing && !exact {
+            return Err(Error::Conflict("locked".into()));
+        }
+        let players = counted(if exact {
             self.exact.clone()
         } else {
             self.contains.clone()
-        };
+        });
         let what = format!("find {} {name} {exact}", database.path_ref().id);
         self.answer(what, token, players).await
     }
@@ -144,10 +156,18 @@ impl LookupDatabases for Fake {
         database: DatabaseHandle,
         query: GameQuery,
         token: &CancellationToken,
-    ) -> Result<Vec<NormalizedGame>, Error> {
+    ) -> Result<QueryResponse<Vec<NormalizedGame>>, Error> {
+        let (limit, offset) = query.window.expect("a window");
         self.queries.lock().unwrap().push(query);
         let what = format!("games {}", database.path_ref().id);
-        self.answer(what, token, self.games.clone()).await
+        let mut games = counted(self.games.clone());
+        games.data = games
+            .data
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect();
+        self.answer(what, token, games).await
     }
 
     async fn read_game(
@@ -418,7 +438,7 @@ async fn other_tools_are_not_database_tools_and_no_access_answers_no_database() 
 }
 
 #[tokio::test]
-async fn find_player_tries_the_exact_name_first_and_names_a_database_that_failed() {
+async fn find_player_asks_for_both_kinds_of_match_and_names_a_database_that_failed() {
     let list = listed(vec![entry("a", "Mega"), entry("b", "Club")]);
     let player = Player {
         id: 7,
@@ -437,7 +457,7 @@ async fn find_player_tries_the_exact_name_first_and_names_a_database_that_failed
     assert!(result.contains("\"id\": 7") && result.contains("Doe, Jane"));
     assert!(result.contains("\"games\": 42") && result.contains("\"rating\": 2010"));
     assert!(result.contains(&alias_of(&list, 0)) && result.contains(&alias_of(&list, 1)));
-    // Exact, then contains, in each database.
+    // Exact and containing, in each database.
     assert_eq!(
         *fake.asked.lock().unwrap(),
         [
@@ -517,8 +537,8 @@ async fn player_games_builds_the_query_and_lists_references_without_a_handle() {
     assert_eq!(query.start_date.as_deref(), Some("2024.01.01"));
     assert_eq!(query.end_date.as_deref(), Some("2025.06.31"));
     let options = query.options.unwrap();
-    assert_eq!(options.page_size, Some(5));
-    assert!(options.skip_count);
+    assert_eq!(query.window, Some((5, 0)));
+    assert!(!options.skip_count);
     assert!(matches!(options.sort, GameSort::Newest));
     assert!(matches!(options.direction, SortDirection::Desc));
 
@@ -528,6 +548,7 @@ async fn player_games_builds_the_query_and_lists_references_without_a_handle() {
         json!({ "database": alias, "player_id": 7, "limit": 21 }),
         json!({ "database": alias, "player_id": 7, "limit": 0 }),
         json!({ "database": alias, "player_id": 7, "since": "May" }),
+        json!({ "database": alias, "player_id": 7, "offset": -1 }),
         json!({ "database": alias }),
     ] {
         let (result, _) = run(&list, &fake, call(PLAYER_GAMES, bad)).await;
@@ -569,6 +590,407 @@ async fn read_db_game_reads_by_reference_and_answers_not_found() {
         let result = result.unwrap();
         assert!(result.contains("Invalid arguments") || result.contains("unknownDatabase"));
     }
+}
+
+/// The JSON inside a fenced tool result.
+fn body(result: &str) -> Value {
+    let inner = result
+        .split_once('\n')
+        .and_then(|(_, rest)| rest.rsplit_once('\n'))
+        .map(|(inner, _)| inner)
+        .unwrap_or_else(|| panic!("not fenced: {result}"));
+    serde_json::from_str(inner).unwrap_or_else(|error| panic!("{error}: {result}"))
+}
+
+fn player(id: i32, name: &str, games: i32) -> Player {
+    Player {
+        id,
+        name: Some(name.into()),
+        elo: None,
+        game_count: games,
+        sort_name: None,
+    }
+}
+
+#[tokio::test]
+async fn find_player_marks_the_exact_name_and_says_how_many_match() {
+    let list = listed(vec![entry("a", "Mega")]);
+    let exact = player(3, "Müller", 3);
+    let mut contains: Vec<Player> = (10..21)
+        .map(|id| player(id, &format!("Müller, {id}"), 200 - id))
+        .collect();
+    contains.push(exact.clone());
+    let fake = Arc::new(Fake {
+        exact: vec![exact.clone()],
+        contains,
+        ..Fake::default()
+    });
+    let ask = call(FIND_PLAYER, json!({ "name": "Müller" }));
+    let found = body(&run(&list, &fake, ask.clone()).await.0.unwrap());
+    let players = found[0]["players"].as_array().unwrap();
+    // The exact name first, although it has the fewest games, and only once.
+    assert_eq!(players[0]["id"], 3);
+    assert_eq!(players[0]["exact"], true);
+    assert_eq!(players[1]["id"], 10);
+    assert_eq!(players[1].get("exact"), None);
+    assert_eq!(players.len(), 10);
+    assert_eq!(players.iter().filter(|p| p["id"] == 3).count(), 1);
+    assert_eq!(
+        (&found[0]["total"], &found[0]["listed"]),
+        (&json!(12), &json!(10))
+    );
+
+    // A unique name gives one player.
+    let unique = Arc::new(Fake {
+        exact: vec![exact.clone()],
+        contains: vec![exact.clone()],
+        ..Fake::default()
+    });
+    let found = body(&run(&list, &unique, ask.clone()).await.0.unwrap());
+    assert_eq!(found[0]["players"].as_array().unwrap().len(), 1);
+    assert_eq!(found[0]["total"], 1);
+
+    // The wider search failed: the exact name still answers, and the total is not made up.
+    let half = Arc::new(Fake {
+        exact: vec![exact],
+        fail_containing: true,
+        ..Fake::default()
+    });
+    let found = body(&run(&list, &half, ask).await.0.unwrap());
+    assert_eq!(found[0]["players"][0]["id"], 3);
+    assert_eq!(found[0]["failed"]["code"], "unreadable");
+    assert_eq!(found[0].get("total"), None);
+}
+
+#[tokio::test]
+async fn find_player_names_every_database_when_the_result_would_be_too_long() {
+    let list = listed(
+        (0..MAX_LOOKUP_DATABASES)
+            .map(|index| entry(&index.to_string(), "db"))
+            .collect(),
+    );
+    let fake = Arc::new(Fake {
+        contains: (0..10)
+            .map(|id| player(id, &format!("Müller, Hans-Joachim {id}"), 50 - id))
+            .collect(),
+        ..Fake::default()
+    });
+    let result = run(&list, &fake, call(FIND_PLAYER, json!({ "name": "Müller" })))
+        .await
+        .0
+        .unwrap();
+    assert!(result.len() <= MAX_TOOL_RESULT_BYTES);
+    let found = body(&result);
+    let found = found.as_array().unwrap();
+    assert_eq!(found.len(), MAX_LOOKUP_DATABASES);
+    for (index, database) in found.iter().enumerate() {
+        assert_eq!(database["database"], alias_of(&list, index));
+        assert_eq!(database["total"], 10);
+        let shown = database["players"].as_array().unwrap().len();
+        assert!((1..10).contains(&shown));
+        assert_eq!(database["listed"], shown);
+    }
+}
+
+#[tokio::test]
+async fn player_games_says_how_many_match_and_where_the_list_goes_on() {
+    let list = listed(vec![entry("a", "Mega")]);
+    let alias = alias_of(&list, 0);
+    let fake = Arc::new(Fake {
+        games: (1..=12).map(game).collect(),
+        ..Fake::default()
+    });
+    let ask = |more: Value| {
+        let mut arguments = json!({ "database": alias, "player_id": 7 });
+        for (name, value) in more.as_object().unwrap() {
+            arguments[name] = value.clone();
+        }
+        call(PLAYER_GAMES, arguments)
+    };
+    let page = body(&run(&list, &fake, ask(json!({}))).await.0.unwrap());
+    assert_eq!((&page["total"], &page["listed"]), (&json!(12), &json!(10)));
+    assert_eq!(page["next_offset"], 10);
+    assert_eq!(page["games"].as_array().unwrap().len(), 10);
+    assert_eq!(page["games"][0].get("start_fen"), None);
+    let rest = body(
+        &run(&list, &fake, ask(json!({ "offset": 10 })))
+            .await
+            .0
+            .unwrap(),
+    );
+    assert_eq!((&rest["total"], &rest["listed"]), (&json!(12), &json!(2)));
+    assert_eq!(rest.get("next_offset"), None);
+    assert_eq!(rest["games"][0]["game"], format!("{alias}:11"));
+
+    // Games with long names: whole games only, and the offset goes on after the last one shown.
+    let long = Arc::new(Fake {
+        games: (1..=20)
+            .map(|id| NormalizedGame {
+                event: "e".repeat(3000),
+                ..game(id)
+            })
+            .collect(),
+        ..Fake::default()
+    });
+    let resolved = crate::coach::personal_game_links::new_resolved_turn_games();
+    let access: Arc<dyn LookupDatabases> = long.clone();
+    let tools = DatabaseTools::new(&list, Some(access), CancellationToken::new())
+        .with_resolved_games(resolved.clone());
+    let result = tools
+        .execute(&ask(json!({ "limit": 20 })), &mut |_| {})
+        .await
+        .unwrap()
+        .unwrap();
+    let page = body(&result);
+    let shown = page["games"].as_array().unwrap().len();
+    assert!((1..20).contains(&shown));
+    assert_eq!(
+        (&page["total"], &page["listed"]),
+        (&json!(20), &json!(shown))
+    );
+    assert_eq!(page["next_offset"], shown);
+    // Only a game the Coach was shown can be linked.
+    let linked = crate::coach::personal_game_links::snapshot_resolved_games(&resolved);
+    assert_eq!(linked.len(), shown);
+}
+
+const STUDY_FEN: &str = "8/8/8/4k3/8/8/4P3/4K3 b - - 3 40";
+
+#[tokio::test]
+async fn a_game_from_a_position_names_it_in_the_list_and_when_read() {
+    let list = listed(vec![entry("a", "Mega")]);
+    let alias = alias_of(&list, 0);
+    let study = NormalizedGame {
+        fen: STUDY_FEN.into(),
+        moves: "40... Kd5 41. Kd2 Kd4 *".into(),
+        ..game(5)
+    };
+    let usual = NormalizedGame {
+        // The usual start as another program may write it, with an impossible en-passant square.
+        fen: INITIAL_FEN.replace(" - ", " e3 "),
+        ..game(6)
+    };
+    let fake = Arc::new(Fake {
+        games: vec![study.clone(), usual.clone()],
+        game: Some(study),
+        ..Fake::default()
+    });
+    let page = call(PLAYER_GAMES, json!({ "database": alias, "player_id": 7 }));
+    let page = body(&run(&list, &fake, page).await.0.unwrap());
+    assert_eq!(page["games"][0]["start_fen"], STUDY_FEN);
+    assert_eq!(page["games"][1].get("start_fen"), None);
+    let read = |from: u32| {
+        call(
+            READ_DB_GAME,
+            json!({ "game": format!("{alias}:5"), "from_move": from }),
+        )
+    };
+    // The numbers are the position's own; one before them is the start.
+    let whole = body(&run(&list, &fake, read(1)).await.0.unwrap());
+    assert_eq!(whole["start_fen"], STUDY_FEN);
+    assert_eq!(whole["moves"], "40... Kd5 41. Kd2 Kd4 *");
+    let later = body(&run(&list, &fake, read(41)).await.0.unwrap());
+    assert_eq!(later["moves"], "41. Kd2 Kd4 *");
+    let beyond = run(&list, &fake, read(42)).await.0.unwrap();
+    assert!(beyond.contains("last move is number 41"), "{beyond}");
+
+    let fake = Arc::new(Fake {
+        game: Some(usual),
+        ..Fake::default()
+    });
+    let read = call(READ_DB_GAME, json!({ "game": format!("{alias}:6") }));
+    let read = body(&run(&list, &fake, read).await.0.unwrap());
+    assert_eq!(read.get("start_fen"), None);
+    assert_eq!(read.get("not_shown"), None);
+}
+
+/// The move number a read game says it goes on from.
+fn goes_on_from(read: &Value) -> Option<u32> {
+    let text = read.get("not_shown")?.as_str()?;
+    let rest = text.split("from_move ").nth(1)?;
+    rest.split(' ').next()?.parse().ok()
+}
+
+#[tokio::test]
+async fn a_long_game_keeps_its_headers_and_is_read_on_from_a_whole_move() {
+    let list = listed(vec![entry("a", "Mega")]);
+    let alias = alias_of(&list, 0);
+    // Numbers in comments and variations begin no move of the game; quotes grow in JSON.
+    let moves: Vec<String> = (1..=80)
+        .map(|n| {
+            format!(
+                "{n}. Nf3 {{see 7. \"x\" (and 8. y) {}}} ({n}. Nc3 {{9. z}} Nc6 {}. e4) {n}... Nf6",
+                ["word"; 90].join(" "),
+                n + 1
+            )
+        })
+        .collect();
+    let movetext = format!("{{Before the game.}} {} 1-0", moves.join(" "));
+    assert!(movetext.len() > 40 * 1024);
+    let fake = Arc::new(Fake {
+        game: Some(NormalizedGame {
+            moves: movetext.clone(),
+            time_control: Some("5400+30".into()),
+            ..game(12)
+        }),
+        ..Fake::default()
+    });
+    let mut from = None;
+    let mut parts = Vec::new();
+    loop {
+        let mut arguments = json!({ "game": format!("{alias}:12") });
+        if let Some(from) = from {
+            arguments["from_move"] = json!(from);
+        }
+        let result = run(&list, &fake, call(READ_DB_GAME, arguments))
+            .await
+            .0
+            .unwrap();
+        assert!(result.len() <= MAX_TOOL_RESULT_BYTES);
+        let read = body(&result);
+        assert_eq!(read["white"], "Doe, Jane");
+        assert_eq!(read["result"], "1-0");
+        assert_eq!(read["time_control"], "5400+30");
+        assert!(result.find("\"white\"") < result.find("\"moves\""));
+        let part = read["moves"].as_str().unwrap().to_owned();
+        if let Some(from) = from {
+            assert!(part.starts_with(&format!("{from}. Nf3")), "{part}");
+        }
+        parts.push(part);
+        let next = goes_on_from(&read);
+        assert!(next.is_none() || next > from, "{next:?} after {from:?}");
+        from = next;
+        if from.is_none() {
+            break;
+        }
+    }
+    assert!(parts.len() > 1);
+    assert_eq!(parts.join(" "), movetext);
+}
+
+#[tokio::test]
+async fn a_move_with_more_notes_than_a_result_holds_is_cut_and_the_game_still_goes_on() {
+    let list = listed(vec![entry("a", "Mega")]);
+    let alias = alias_of(&list, 0);
+    let fake = Arc::new(Fake {
+        game: Some(NormalizedGame {
+            moves: format!("1. e4 {{{}}} 1... c5 2. Nf3 d6 1-0", "word ".repeat(8000)),
+            ..game(12)
+        }),
+        ..Fake::default()
+    });
+    let read = call(READ_DB_GAME, json!({ "game": format!("{alias}:12") }));
+    let result = run(&list, &fake, read).await.0.unwrap();
+    assert!(result.len() <= MAX_TOOL_RESULT_BYTES && result.len() > MAX_TOOL_RESULT_BYTES - 100);
+    let read = body(&result);
+    assert_eq!(read["result"], "1-0");
+    assert!(read["moves"]
+        .as_str()
+        .unwrap()
+        .starts_with("1. e4 {word word"));
+    let not_shown = read["not_shown"].as_str().unwrap();
+    assert!(
+        not_shown.starts_with("Move 1 has more comments"),
+        "{not_shown}"
+    );
+    // Black's reply stands behind the long comment and is not lost with it.
+    assert!(
+        not_shown.contains("The moves played in the game there: 1. e4 1... c5."),
+        "{not_shown}"
+    );
+    assert_eq!(goes_on_from(&read), Some(2));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_native_look_ups_count_every_match_and_read_a_start_position() {
+    // Twelve games of one pair with either colour, and eleven more players of that name.
+    let mut pgn = String::new();
+    for index in 0..12 {
+        let (white, black) = if index % 2 == 0 {
+            ("Müller", "Doe, Jane")
+        } else {
+            ("Doe, Jane", "Müller")
+        };
+        pgn.push_str(&format!(
+            "[Event \"Match\"]\n[Date \"2025.01.{:02}\"]\n[White \"{white}\"]\n[Black \"{black}\"]\n\
+             [Result \"1-0\"]\n\n1. e4 e5 1-0\n\n",
+            index + 1
+        ));
+    }
+    for index in 0..11 {
+        let other = char::from(b'A' + index);
+        for round in 0..13 {
+            pgn.push_str(&format!(
+                "[Event \"Open\"]\n[Round \"{round}\"]\n[White \"Müller, {other}\"]\n\
+                 [Black \"Roe, Rick\"]\n[Result \"0-1\"]\n\n1. d4 d5 0-1\n\n"
+            ));
+        }
+    }
+    pgn.push_str(&format!(
+        "[Event \"Study\"]\n[White \"Smith, Sam\"]\n[Black \"Roe, Rick\"]\n[Result \"*\"]\n\
+         [SetUp \"1\"]\n[FEN \"{STUDY_FEN}\"]\n\n40... Kd5 41. Kd2 *\n"
+    ));
+    let (_dir, app, db, _path) = crate::db::imported_search_database(&pgn);
+    let access: Arc<dyn LookupDatabases> = Arc::new(NativeLookupDatabases::new(
+        app.state::<AppState>().inner().clone(),
+        app.clone(),
+        "coach:test".into(),
+    ));
+    let mut input = entry("", "Club games");
+    input.handle = db;
+    let list = listed(vec![input]);
+    let alias = alias_of(&list, 0);
+    let tools = DatabaseTools::new(&list, Some(access), CancellationToken::new());
+    let ask = |name: &str, arguments: Value| {
+        let call = call(name, arguments);
+        let tools = &tools;
+        async move { body(&tools.execute(&call, &mut |_| {}).await.unwrap().unwrap()) }
+    };
+
+    let found = ask(FIND_PLAYER, json!({ "name": "Müller" })).await;
+    assert_eq!(
+        (&found[0]["total"], &found[0]["listed"]),
+        (&json!(12), &json!(10))
+    );
+    // It has fewer games than any other of the name, and is still the first.
+    assert_eq!(found[0]["players"][0]["name"], "Müller");
+    assert_eq!(found[0]["players"][0]["games"], 12);
+    let muller = found[0]["players"][0]["id"].clone();
+    let jane =
+        ask(FIND_PLAYER, json!({ "name": "Doe, Jane" })).await[0]["players"][0]["id"].clone();
+
+    let pair = |more: Value| {
+        let mut arguments = json!({ "database": alias, "player_id": jane, "opponent_id": muller });
+        for (name, value) in more.as_object().unwrap() {
+            arguments[name] = value.clone();
+        }
+        ask(PLAYER_GAMES, arguments)
+    };
+    let first = pair(json!({})).await;
+    assert_eq!(
+        (&first["total"], &first["listed"]),
+        (&json!(12), &json!(10))
+    );
+    assert_eq!(first["games"][0]["date"], "2025.01.12");
+    assert_eq!(first["games"][0].get("start_fen"), None);
+    let rest = pair(json!({ "offset": first["next_offset"] })).await;
+    let dates: Vec<&str> = rest["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|game| game["date"].as_str().unwrap())
+        .collect();
+    assert_eq!(dates, ["2025.01.02", "2025.01.01"]);
+    // A score is read from the totals, whatever the limit.
+    let won = pair(json!({ "color": "white", "result": "1-0", "limit": 1 })).await;
+    assert_eq!((&won["total"], &won["listed"]), (&json!(6), &json!(1)));
+
+    let sam = ask(FIND_PLAYER, json!({ "name": "Smith" })).await[0]["players"][0]["id"].clone();
+    let study = ask(PLAYER_GAMES, json!({ "database": alias, "player_id": sam })).await;
+    assert_eq!(study["games"][0]["start_fen"], STUDY_FEN);
+    let read = ask(READ_DB_GAME, json!({ "game": study["games"][0]["game"] })).await;
+    assert_eq!(read["start_fen"], STUDY_FEN);
+    assert_eq!(read["moves"], "40... Kd5 41. Kd2 *");
 }
 
 #[tokio::test]

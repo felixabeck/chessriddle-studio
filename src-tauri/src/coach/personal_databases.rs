@@ -23,28 +23,38 @@ use tokio_util::sync::CancellationToken;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
+    game_note_game::INITIAL_FEN,
     lines::{move_tokens, position_fen, TurnPosition},
     personal::PersonalActivity,
+    personal_briefing::defused_len,
     personal_game_links::{record_resolved_game, ResolvedTurnGames},
-    personal_tools::{bound_tool_result, coded_error_result, error_result},
+    personal_tools::{bound_tool_result, coded_error_result, error_result, MAX_TOOL_RESULT_BYTES},
     prompt,
     review_cache::MAX_SOURCE_ID_BYTES,
     stats::{stats_document, MoveStats},
 };
 use crate::{
     db::{
-        BoardOrientation, DbGameLookup, GameQuery, GameSort, IndexBuild, NormalizedGame, Player,
-        PositionStats, PositionStatsFilter, QueryOptions, Sides, SortDirection,
+        BoardOrientation, DbGameLookup, GameQuery, GameSort, IndexBuild, NormalizedGame, Outcome,
+        Player, PositionStats, PositionStatsFilter, QueryOptions, QueryResponse, Sides,
+        SortDirection,
     },
     error::Error,
     infra::path_authority::DatabaseHandle,
     AppState,
 };
 
+mod game_page;
+
 pub(crate) const FIND_PLAYER: &str = "find_player";
 pub(crate) const PLAYER_GAMES: &str = "player_games";
 pub(crate) const READ_DB_GAME: &str = "read_db_game";
 pub(crate) const POSITION_STATS: &str = "position_stats";
+
+const FIND_PLAYER_RESULT_TAG: &str = "find_player_result";
+const PLAYER_GAMES_RESULT_TAG: &str = "player_games_result";
+const READ_DB_GAME_RESULT_TAG: &str = "read_db_game_result";
+const POSITION_STATS_RESULT_TAG: &str = "position_stats_result";
 
 /// Most look-up databases a turn carries.
 pub(crate) const MAX_LOOKUP_DATABASES: usize = 64;
@@ -54,7 +64,7 @@ pub(crate) const MAX_LOOKUP_TITLE_CHARS: usize = 120;
 pub(crate) const LOOKUP_DEADLINE: Duration = Duration::from_secs(20);
 /// Most players `find_player` names per database.
 const MAX_FOUND_PLAYERS: i32 = 10;
-/// Most games `player_games` lists.
+/// Most games `player_games` lists in one result; `offset` goes on from there.
 const MAX_PLAYER_GAMES: u32 = 20;
 /// Fewest and most characters of a player's name in a call.
 const MIN_PLAYER_NAME_CHARS: usize = 2;
@@ -327,19 +337,21 @@ pub(crate) trait LookupDatabases: Send + Sync {
         databases: Vec<DatabaseHandle>,
         token: &CancellationToken,
     ) -> Result<Vec<bool>, Error>;
+    /// The players of that name with the most games, and how many there are in all.
     async fn find_players(
         &self,
         database: DatabaseHandle,
         name: String,
         exact: bool,
         token: &CancellationToken,
-    ) -> Result<Vec<Player>, Error>;
+    ) -> Result<QueryResponse<Vec<Player>>, Error>;
+    /// The games the query's window shows, and how many match its filters in all.
     async fn player_games(
         &self,
         database: DatabaseHandle,
         query: GameQuery,
         token: &CancellationToken,
-    ) -> Result<Vec<NormalizedGame>, Error>;
+    ) -> Result<QueryResponse<Vec<NormalizedGame>>, Error>;
     async fn read_game(
         &self,
         database: DatabaseHandle,
@@ -397,7 +409,7 @@ impl<R: tauri::Runtime> LookupDatabases for NativeLookupDatabases<R> {
         name: String,
         exact: bool,
         token: &CancellationToken,
-    ) -> Result<Vec<Player>, Error> {
+    ) -> Result<QueryResponse<Vec<Player>>, Error> {
         crate::db::coach_find_players(&self.state, database, name, exact, MAX_FOUND_PLAYERS, token)
             .await
     }
@@ -407,7 +419,7 @@ impl<R: tauri::Runtime> LookupDatabases for NativeLookupDatabases<R> {
         database: DatabaseHandle,
         query: GameQuery,
         token: &CancellationToken,
-    ) -> Result<Vec<NormalizedGame>, Error> {
+    ) -> Result<QueryResponse<Vec<NormalizedGame>>, Error> {
         crate::db::coach_player_games(&self.state, database, query, token).await
     }
 
@@ -552,12 +564,16 @@ struct PlayerGamesArgs {
     until: Option<String>,
     #[serde(default)]
     limit: Option<u32>,
+    #[serde(default)]
+    offset: u32,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReadDbGameArgs {
     game: String,
+    #[serde(default)]
+    from_move: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -591,9 +607,13 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: FIND_PLAYER,
             description: "Find a player by name in the player's databases (one database, or every \
-                          database of the databases part). Answers each match with its id, number \
-                          of games and newest rating; use the id with player_games and \
-                          position_stats. A database that could not be searched is named as such.",
+                          database of the databases part). Answers each player whose name has the \
+                          words of the text with id, number of games and newest rating, those with \
+                          exactly that name first and marked exact, then by number of games; use \
+                          the id with player_games and position_stats. total is how many players \
+                          match in that database: when it is more than listed, give more of the \
+                          name or name one database. When more than one of them could be meant, \
+                          say so. A database that could not be searched is named as such.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -607,7 +627,12 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: PLAYER_GAMES,
             description: "List a player's games in one database, newest first: players, ratings, \
-                          date, event, result and opening, each with a reference for read_db_game.",
+                          date, event, result and opening, each with a reference for read_db_game, \
+                          and start_fen when a game does not begin from the usual position. total \
+                          is how many games match all the filters, listed how many of them stand \
+                          here; next_offset goes on. Never count the listed games for a score when \
+                          total is more: ask for each color and result with limit 1 and read \
+                          total.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -618,7 +643,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     "opponent_id": { "type": "integer", "description": "Only games against this player (id from find_player)." },
                     "since": date_parameter("Only games from this date on"),
                     "until": date_parameter("Only games up to this date"),
-                    "limit": { "type": "integer", "description": "How many games (1 to 20, default 10)." }
+                    "limit": { "type": "integer", "description": "How many games (1 to 20, default 10)." },
+                    "offset": { "type": "integer", "description": "How many games to leave out before the first (next_offset of the result before, default 0)." }
                 },
                 "required": ["database", "player_id"],
                 "additionalProperties": false
@@ -627,11 +653,16 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: READ_DB_GAME,
             description: "Read one game of a database by its reference from player_games: the \
-                          headers and the moves in SAN with the game's comments and variations.",
+                          headers and the moves in SAN with the game's comments and variations. \
+                          start_fen is the position the moves begin from when it is not the usual \
+                          one. A game too long for one result ends after a whole move and names \
+                          the from_move it goes on from; when the notes of one move alone are \
+                          too long, not_shown says so and names the moves played there.",
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "game": { "type": "string", "description": "The game's reference, such as \"d3f9a1c:4711\"." }
+                    "game": { "type": "string", "description": "The game's reference, such as \"d3f9a1c:4711\"." },
+                    "from_move": { "type": "integer", "description": "Begin at this move number instead of the first move." }
                 },
                 "required": ["game"],
                 "additionalProperties": false
@@ -640,9 +671,11 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: POSITION_STATS,
             description: "The moves played in a position in one database, with how often and how \
-                          they scored (at most 12). Give the position as a line of SAN moves from \
-                          the start or as a FEN. With player_id and player_color, only that \
-                          player's games with that colour count.",
+                          they scored. At most 12 moves are listed; moves_not_listed is how many \
+                          more moves were played there and in how many games, games_ended_here how \
+                          many games ended in the position. Give the position as a line of SAN \
+                          moves from the start or as a FEN. With player_id and player_color, only \
+                          that player's games with that colour count.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -678,11 +711,8 @@ pub(crate) fn resolve_position(line: Option<&str>, fen: Option<&str>) -> Result<
         (line, None) => {
             // `resolve` holds the line to its bound (`lines::MAX_LINE_PLIES`).
             let tokens = line.map(move_tokens).unwrap_or_default();
-            let start = TurnPosition::new(
-                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-                &[],
-            )
-            .map_err(|_| "the line could not be read.".to_owned())?;
+            let start = TurnPosition::new(INITIAL_FEN, &[])
+                .map_err(|_| "the line could not be read.".to_owned())?;
             start
                 .resolve(&tokens)
                 .map(|line| position_fen(&line.end))
@@ -771,18 +801,218 @@ fn display_player(value: &str) -> String {
     }
 }
 
-fn game_line(alias: &str, game: &NormalizedGame) -> Value {
-    json!({
-        "game": format!("{alias}:{}", game.id),
-        "white": game.white,
-        "white_rating": game.white_elo,
-        "black": game.black,
-        "black_rating": game.black_elo,
-        "date": game.date,
-        "event": game.event,
-        "result": game.result,
-        "eco": game.eco,
+/// The start position of `game` as a FEN, or `None` when it begins from the usual one.
+fn game_start_fen(game: &NormalizedGame) -> Option<String> {
+    let stored = game.fen.trim();
+    if stored.is_empty() {
+        return None;
+    }
+    let fen = resolve_position(None, Some(stored)).unwrap_or_else(|_| stored.to_owned());
+    (fen != INITIAL_FEN).then_some(fen)
+}
+
+/// One game as the look-ups name it. The fields stand in the result in this order.
+#[derive(Serialize)]
+struct GameLine<'a> {
+    game: String,
+    white: &'a str,
+    white_rating: Option<i32>,
+    black: &'a str,
+    black_rating: Option<i32>,
+    result: &'a Outcome,
+    date: Option<&'a str>,
+    event: &'a str,
+    eco: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_fen: Option<String>,
+}
+
+impl<'a> GameLine<'a> {
+    fn new(alias: &str, game: &'a NormalizedGame) -> Self {
+        Self {
+            game: format!("{alias}:{}", game.id),
+            white: &game.white,
+            white_rating: game.white_elo,
+            black: &game.black,
+            black_rating: game.black_elo,
+            result: &game.result,
+            date: game.date.as_deref(),
+            event: &game.event,
+            eco: game.eco.as_deref(),
+            start_fen: game_start_fen(game),
+        }
+    }
+}
+
+/// What `player_games` answers: the counts first, so that they stand in every result.
+#[derive(Serialize)]
+struct PlayerGamesPage<'a> {
+    total: usize,
+    listed: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_offset: Option<usize>,
+    games: &'a [GameLine<'a>],
+}
+
+/// How many of `games` (from `offset` of `total`) stand in the result, and the result's text.
+fn player_games_page(games: &[GameLine], offset: usize, total: usize) -> (usize, String) {
+    let page = |listed: usize| {
+        let next = offset + listed;
+        json_text(&PlayerGamesPage {
+            total,
+            listed,
+            next_offset: (listed > 0 && next < total).then_some(next),
+            games: &games[..listed],
+        })
+    };
+    let listed = largest_fitting(games.len(), |listed| {
+        fits_result(PLAYER_GAMES_RESULT_TAG, &page(listed))
     })
+    // One game alone too long is still listed, cut, so that the offset always goes on.
+    .max(games.len().min(1));
+    (listed, page(listed))
+}
+
+#[derive(Serialize)]
+struct FoundPlayer {
+    id: i32,
+    name: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    exact: bool,
+    games: i32,
+    rating: Option<i32>,
+}
+
+impl FoundPlayer {
+    fn new(player: Player, exact: bool) -> Self {
+        Self {
+            id: player.id,
+            name: player.name,
+            exact,
+            games: player.game_count,
+            rating: player.elo,
+        }
+    }
+}
+
+/// What one database answered to a player's name.
+struct FoundPlayers {
+    alias: String,
+    /// Players of exactly that name first, then those with the most games.
+    players: Vec<FoundPlayer>,
+    /// How many players match, or why the search for all of them failed.
+    total: Result<usize, LookupFailure>,
+}
+
+impl FoundPlayers {
+    /// The answer of the search for `exact` names and of the one for names containing the text.
+    fn new(
+        alias: String,
+        exact: Vec<Player>,
+        containing: Result<QueryResponse<Vec<Player>>, LookupFailure>,
+    ) -> Self {
+        let mut players: Vec<FoundPlayer> = exact
+            .into_iter()
+            .map(|player| FoundPlayer::new(player, true))
+            .collect();
+        let total = containing.map(|containing| {
+            let count = matches_in_all(&containing);
+            for player in containing.data {
+                if players.iter().all(|known| known.id != player.id) {
+                    players.push(FoundPlayer::new(player, false));
+                }
+            }
+            // The two searches read the database one after the other.
+            count.max(players.len())
+        });
+        players.truncate(MAX_FOUND_PLAYERS as usize);
+        Self {
+            alias,
+            players,
+            total,
+        }
+    }
+
+    /// The result's entry with at most `most` players.
+    fn entry(&self, most: usize) -> FoundPlayersEntry<'_> {
+        let players = &self.players[..self.players.len().min(most)];
+        FoundPlayersEntry {
+            database: &self.alias,
+            total: self.total.ok(),
+            listed: players.len(),
+            players,
+            failed: self
+                .total
+                .err()
+                .map(|failure| serde_json::from_str(&failure.result()).unwrap_or(Value::Null)),
+        }
+    }
+}
+
+/// One database's entry in the result of `find_player`, in this order.
+#[derive(Serialize)]
+struct FoundPlayersEntry<'a> {
+    database: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failed: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total: Option<usize>,
+    listed: usize,
+    players: &'a [FoundPlayer],
+}
+
+/// The result of `find_player`: every database is named, with fewer players each when the result
+/// would be too long.
+fn found_players_text(found: &[FoundPlayers]) -> String {
+    let text = |most: usize| {
+        json_text(
+            &found
+                .iter()
+                .map(|found| found.entry(most))
+                .collect::<Vec<_>>(),
+        )
+    };
+    text(largest_fitting(MAX_FOUND_PLAYERS as usize, |most| {
+        fits_result(FIND_PLAYER_RESULT_TAG, &text(most))
+    }))
+}
+
+/// How many rows a query matches in all, which is never fewer than it returned.
+fn matches_in_all<T>(response: &QueryResponse<Vec<T>>) -> usize {
+    response
+        .count
+        .and_then(|count| usize::try_from(count).ok())
+        .unwrap_or_default()
+        .max(response.data.len())
+}
+
+fn json_text(value: &impl Serialize) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+/// Whether `body` stands whole in a tool result fenced under `tag`.
+fn fits_result(tag: &str, body: &str) -> bool {
+    prompt::fenced(tag, "").len() + defused_len(tag, body) <= MAX_TOOL_RESULT_BYTES
+}
+
+/// How many of `count` items a result holds: all of them when they fit, else the most that do.
+/// All are asked first and apart, because a complete result names no place to go on from and can fit
+/// where one item fewer, with that line, does not. Below that, fewer items are never longer. 0 itself
+/// is never asked: it is the answer when not even one item fits.
+fn largest_fitting(count: usize, fits: impl Fn(usize) -> bool) -> usize {
+    if count == 0 || fits(count) {
+        return count;
+    }
+    let (mut fitting, mut too_many) = (0, count);
+    while too_many - fitting > 1 {
+        let middle = fitting + (too_many - fitting) / 2;
+        if fits(middle) {
+            fitting = middle;
+        } else {
+            too_many = middle;
+        }
+    }
+    fitting
 }
 
 /// The database tools of a turn.
@@ -902,56 +1132,28 @@ impl<'a> DatabaseTools<'a> {
         ));
         let mut found = Vec::new();
         for db in databases {
-            let exact = bounded_lookup(
-                &self.cancellation,
-                self.deadline,
-                FIND_PLAYER,
-                &db.alias,
-                |token| {
-                    let access = Arc::clone(&access);
-                    let handle = db.handle.clone();
-                    let name = name.clone();
-                    async move { access.find_players(handle, name, true, &token).await }
-                },
-            )
-            .await?;
-            let players =
-                match exact {
-                    Ok(players) if !players.is_empty() => Ok(players),
-                    Ok(_) => bounded_lookup(
-                        &self.cancellation,
-                        self.deadline,
-                        FIND_PLAYER,
-                        &db.alias,
-                        |token| {
-                            let access = Arc::clone(&access);
-                            let handle = db.handle.clone();
-                            let name = name.clone();
-                            async move { access.find_players(handle, name, false, &token).await }
-                        },
-                    )
-                    .await?,
-                    Err(failure) => Err(failure),
-                };
-            found.push(match players {
-                Ok(players) => json!({
-                    "database": db.alias,
-                    "players": players.iter().take(MAX_FOUND_PLAYERS as usize).map(|player| json!({
-                        "id": player.id,
-                        "name": player.name,
-                        "games": player.game_count,
-                        "rating": player.elo,
-                    })).collect::<Vec<_>>(),
-                }),
-                Err(failure) => json!({
-                    "database": db.alias,
-                    "failed": serde_json::from_str::<Value>(&failure.result()).unwrap_or(Value::Null),
-                }),
-            });
+            let search = |exact: bool| {
+                let access = Arc::clone(&access);
+                let handle = db.handle.clone();
+                let name = name.clone();
+                bounded_lookup(
+                    &self.cancellation,
+                    self.deadline,
+                    FIND_PLAYER,
+                    &db.alias,
+                    move |token| async move { access.find_players(handle, name, exact, &token).await },
+                )
+            };
+            // A player of exactly that name may have too few games to be among the others.
+            let (exact, containing) = match search(true).await? {
+                Ok(exact) => (exact.data, search(false).await?),
+                Err(failure) => (Vec::new(), Err(failure)),
+            };
+            found.push(FoundPlayers::new(db.alias.clone(), exact, containing));
         }
         Ok(bound_tool_result(
-            "find_player_result",
-            &serde_json::to_string_pretty(&found).unwrap_or_default(),
+            FIND_PLAYER_RESULT_TAG,
+            &found_players_text(&found),
         ))
     }
 
@@ -965,7 +1167,7 @@ impl<'a> DatabaseTools<'a> {
             error_result(
                 "Invalid arguments: expected { database: alias, player_id: integer, color?: 'white' \
                  | 'black', result?: '1-0' | '0-1' | '1/2-1/2', opponent_id?: integer, since?: \
-                 date, until?: date, limit?: 1-20 }.",
+                 date, until?: date, limit?: 1-20, offset?: integer from 0 }.",
             )
         };
         let Ok(args) = serde_json::from_str::<PlayerGamesArgs>(arguments) else {
@@ -1000,9 +1202,9 @@ impl<'a> DatabaseTools<'a> {
         }
         let query = GameQuery {
             options: Some(QueryOptions {
-                skip_count: true,
-                page: Some(1),
-                page_size: Some(limit as i32),
+                skip_count: false,
+                page: None,
+                page_size: None,
                 // Newest first with every date spelling in order; `Date` puts "????" first.
                 sort: GameSort::Newest,
                 direction: SortDirection::Desc,
@@ -1013,6 +1215,7 @@ impl<'a> DatabaseTools<'a> {
             outcome,
             start_date,
             end_date,
+            window: Some((i64::from(limit), i64::from(args.offset))),
             ..GameQuery::default()
         };
         on_activity(PersonalActivity::searching_database(Some(&db.title)));
@@ -1027,23 +1230,21 @@ impl<'a> DatabaseTools<'a> {
         .await?;
         Ok(match games {
             Ok(games) => {
+                let total = matches_in_all(&games);
+                let lines: Vec<GameLine> = games
+                    .data
+                    .iter()
+                    .map(|game| GameLine::new(&db.alias, game))
+                    .collect();
+                let (listed, text) = player_games_page(&lines, args.offset as usize, total);
                 if let Some(record) = &self.resolved_games {
-                    for game in &games {
+                    for game in &games.data[..listed] {
                         if let Some(link) = lookup_game_link(db, game) {
                             record_resolved_game(record, format!("{}:{}", db.alias, game.id), link);
                         }
                     }
                 }
-                bound_tool_result(
-                    "player_games_result",
-                    &serde_json::to_string_pretty(
-                        &games
-                            .iter()
-                            .map(|game| game_line(&db.alias, game))
-                            .collect::<Vec<_>>(),
-                    )
-                    .unwrap_or_default(),
-                )
+                bound_tool_result(PLAYER_GAMES_RESULT_TAG, &text)
             }
             Err(failure) => failure.result(),
         })
@@ -1055,8 +1256,12 @@ impl<'a> DatabaseTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let invalid =
-            || error_result("Invalid arguments: expected { game: '<database alias>:<id>' }.");
+        let invalid = || {
+            error_result(
+                "Invalid arguments: expected { game: '<database alias>:<id>', from_move?: move \
+                 number from 1 }.",
+            )
+        };
         let Ok(args) = serde_json::from_str::<ReadDbGameArgs>(arguments) else {
             return Ok(invalid());
         };
@@ -1087,17 +1292,7 @@ impl<'a> DatabaseTools<'a> {
                         record_resolved_game(record, format!("{}:{}", db.alias, game.id), link);
                     }
                 }
-                let mut value = game_line(&db.alias, &game);
-                // The clock readings in the moves need it to tell the time spent on a move.
-                value["time_control"] = json!(game.time_control);
-                // The Coach reads its own comments as `Coach: <text>`, apart from the player's.
-                value["moves"] = json!(super::game_comment_edit::coach_readable_movetext(
-                    &game.moves
-                ));
-                bound_tool_result(
-                    "read_db_game_result",
-                    &serde_json::to_string_pretty(&value).unwrap_or_default(),
-                )
+                game_page::read_game_result(&db.alias, &game, args.from_move)
             }
             Ok(DbGameLookup::Missing) => LookupFailure::NotFound.result(),
             Err(failure) => failure.result(),
@@ -1174,7 +1369,7 @@ impl<'a> DatabaseTools<'a> {
                 document["database"] = json!(db.alias);
                 document["fen"] = json!(position);
                 bound_tool_result(
-                    "position_stats_result",
+                    POSITION_STATS_RESULT_TAG,
                     &serde_json::to_string_pretty(&document).unwrap_or_default(),
                 )
             }

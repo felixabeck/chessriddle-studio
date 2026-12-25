@@ -90,7 +90,10 @@ pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
                           or from any position of the game with \"at\". An empty line looks up \
                           that position itself. Returns the moves played from it, most played \
                           first, each with its number of games and how many White won, \
-                          were drawn and Black won, and the total number of games.",
+                          were drawn and Black won, and the total number of games. At most 12 \
+                          moves are listed; moves_not_listed is how many more moves were played \
+                          there and in how many games, games_ended_here how many games ended in \
+                          the position.",
             parameters: parameters(stats),
         });
     }
@@ -337,9 +340,11 @@ pub(crate) async fn execute(
             on_activity(&activity(ToolSource::Database));
             match database.moves(&position_fen(&line.end)).await {
                 Ok(moves) => {
-                    let document = stats_document(&moves);
-                    result["games"] = document["games"].clone();
-                    result["moves"] = document["moves"].clone();
+                    if let Value::Object(fields) = stats_document(&moves) {
+                        for (name, value) in fields {
+                            result[name] = value;
+                        }
+                    }
                 }
                 Err(StatsError::Cancelled) => return Err(CoachError::Cancelled),
                 // A database that did not answer is never told as "no games".
@@ -541,6 +546,24 @@ pub(crate) mod tests {
             json!({ "move": "Bb5", "games": 100, "white_wins": 40, "draws": 35, "black_wins": 25 })
         );
         assert_eq!(result["moves"].as_array().unwrap().len(), 2);
+        assert_eq!(result.get("moves_not_listed"), None);
+        assert_eq!(result.get("games_ended_here"), None);
+
+        // More moves than are listed, and games that ended there: the answer says both.
+        let mut many = ScriptedStatistics {
+            answer: Some(Ok((0..15)
+                .map(|index| played(&format!("m{index:02}"), 2, 0, 0))
+                .chain([played("*", 0, 5, 0)])
+                .collect())),
+            ..Default::default()
+        };
+        let result = look_up(&mut many, "{}").await.0.unwrap();
+        assert_eq!(result["games"], 35);
+        assert_eq!(result["games_ended_here"], 5);
+        assert_eq!(
+            result["moves_not_listed"],
+            json!({ "moves": 3, "games": 6 })
+        );
         assert_eq!(
             activity,
             Some(ToolActivity::from_turn(

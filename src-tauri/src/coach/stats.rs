@@ -4,7 +4,12 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{db::PositionStats, error::Error, infra::path_authority::DatabaseHandle, AppState};
+use crate::{
+    db::{PositionStats, GAME_ENDED_MOVE},
+    error::Error,
+    infra::path_authority::DatabaseHandle,
+    AppState,
+};
 
 /// Moves of a position that are passed on, most played first.
 pub(crate) const MAX_STATS_MOVES: usize = 12;
@@ -49,9 +54,11 @@ impl From<PositionStats> for MoveStats {
     }
 }
 
-/// The statistics as the model reads them: the total, and the most played moves.
+/// The statistics as the model reads them: the total, the most played moves, and, only when there
+/// are any, the games that ended in the position and what the moves left out come to.
 pub(crate) fn stats_document(stats: &[MoveStats]) -> Value {
-    let mut ordered: Vec<&MoveStats> = stats.iter().collect();
+    let (ended, mut ordered): (Vec<&MoveStats>, Vec<&MoveStats>) =
+        stats.iter().partition(|entry| entry.san == GAME_ENDED_MOVE);
     ordered.sort_by(|a, b| b.games.cmp(&a.games).then_with(|| a.san.cmp(&b.san)));
     let games: u64 = stats.iter().map(|entry| entry.games).sum();
     let moves: Vec<Value> = ordered
@@ -67,7 +74,17 @@ pub(crate) fn stats_document(stats: &[MoveStats]) -> Value {
             })
         })
         .collect();
-    json!({ "games": games, "moves": moves })
+    let mut document = json!({ "games": games, "moves": moves });
+    let games_in = |entries: &[&MoveStats]| entries.iter().map(|entry| entry.games).sum::<u64>();
+    if !ended.is_empty() {
+        document["games_ended_here"] = json!(games_in(&ended));
+    }
+    let not_listed = ordered.get(MAX_STATS_MOVES..).unwrap_or_default();
+    if !not_listed.is_empty() {
+        document["moves_not_listed"] =
+            json!({ "moves": not_listed.len(), "games": games_in(not_listed) });
+    }
+    document
 }
 
 /// The reference database the user chose, searched through the existing stats-only position
@@ -170,8 +187,29 @@ pub(crate) mod tests {
         assert_eq!(moves[0]["draws"], 1);
         assert_eq!(moves[0]["black_wins"], 0);
         assert_eq!(moves[11]["move"], "m03");
+        // m00 to m02 (1, 2 and 3 games) and a3 (none).
+        assert_eq!(
+            document["moves_not_listed"],
+            json!({ "moves": 4, "games": 6 })
+        );
+        assert_eq!(document.get("games_ended_here"), None);
 
         assert_eq!(stats_document(&[]), json!({ "games": 0, "moves": [] }));
+    }
+
+    #[test]
+    fn games_that_ended_in_the_position_are_no_move_and_take_no_place() {
+        let mut stats: Vec<MoveStats> = (0..MAX_STATS_MOVES)
+            .map(|index| played(&format!("m{index:02}"), 1, 0, 0))
+            .collect();
+        stats.push(played(GAME_ENDED_MOVE, 20, 3, 7));
+        let document = stats_document(&stats);
+        let moves = document["moves"].as_array().unwrap();
+        assert_eq!(moves.len(), MAX_STATS_MOVES);
+        assert!(moves.iter().all(|entry| entry["move"] != "*"));
+        assert_eq!(document["games_ended_here"], 30);
+        assert_eq!(document["games"], 42);
+        assert_eq!(document.get("moves_not_listed"), None);
     }
 
     #[test]

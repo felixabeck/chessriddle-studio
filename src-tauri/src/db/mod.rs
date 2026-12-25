@@ -176,7 +176,9 @@ pub use self::schema::puzzle_themes;
 pub use self::schema::puzzles;
 pub use self::schema::themes;
 pub(crate) use self::search::ExactPositionIdentity;
-pub(crate) use self::search::{position_stats_for_operation, IndexBuild, PositionStatsFilter};
+pub(crate) use self::search::{
+    position_stats_for_operation, IndexBuild, PositionStatsFilter, GAME_ENDED_MOVE,
+};
 pub use self::search::{search_position, PositionQueryJs, PositionStats};
 pub use self::search::{search_positions_counts, search_positions_stats};
 

@@ -551,7 +551,8 @@ async fn run_coach_db_query<T: Send + 'static>(
         .await
 }
 
-/// Players whose name matches `name` (exactly, or containing it), most games first.
+/// Players whose name matches `name` (exactly, or containing its words), most games first, and how
+/// many there are in all.
 pub(crate) async fn coach_find_players(
     state: &AppState,
     file: DatabaseHandle,
@@ -559,10 +560,10 @@ pub(crate) async fn coach_find_players(
     exact: bool,
     limit: i32,
     cancellation: &CancellationToken,
-) -> Result<Vec<Player>, Error> {
+) -> Result<QueryResponse<Vec<Player>>, Error> {
     let query = PlayerQuery {
         options: QueryOptions {
-            skip_count: true,
+            skip_count: false,
             page: Some(1),
             page_size: Some(limit.clamp(1, MAX_PAGE_SIZE)),
             sort: PlayerSort::Games,
@@ -580,7 +581,6 @@ pub(crate) async fn coach_find_players(
         get_players_blocking(authority, repository, file, query, token)
     })
     .await
-    .map(|response| response.data)
 }
 
 /// Whether each of `files` resolves as a database to read, in order. A database that does not is
@@ -616,18 +616,17 @@ pub(crate) async fn coach_readable_databases(
     .await
 }
 
-/// One player's games, as the game query asks for them.
+/// One player's games, as the game query asks for them, with the count when it asks for it.
 pub(crate) async fn coach_player_games(
     state: &AppState,
     file: DatabaseHandle,
     query: GameQuery,
     cancellation: &CancellationToken,
-) -> Result<Vec<NormalizedGame>, Error> {
+) -> Result<QueryResponse<Vec<NormalizedGame>>, Error> {
     run_coach_db_query(state, cancellation, move |authority, repository, token| {
         get_games_blocking(authority, repository, file, query, token)
     })
     .await
-    .map(|response| response.data)
 }
 
 /// One game of a database by its id.
