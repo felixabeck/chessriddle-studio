@@ -40678,3 +40678,22 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** `FRONTEND_MUTATION_PACKAGE=annotate-comment pnpm mutation:frontend --full` exits 0, run again on a6dec7c39 for this closure.
 * **The run's other red job,** `workspace-storage`, has its own finding, filed and repaired by the second drain of this machine.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"bbd4c66b9b903303a314c18b0427a4fd246b77997d4ced63152e06bd5b4adf56","header_sha256":"f5a7fea769010461f6f0c6dea168bdff06e0ba47d04603b664722fc2e2b7a56c","header_status":"handled","input_sha256":"2e96b6b22cdaa35297295485b014cffa374714705a12ab7f09d929aae28d8139","kind":"mutation-receipt","operation":"319a967e4ac957feec5311af2673d4023983fccef5cb57f1a216885c438ee9c4","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-44"],"target":"f-20261225-44","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### Scheduled Mutation run 51760627894: workspace-storage red with one survivor in the restored tree tabs
+
+* **ID:** f-20261225-45 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 09b90a0f-18ee-4930-91b2-85f81cda17f6
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-25, `pnpm ci:remote:check` before the push of f-20261224-73. Same run as the finding for `annotate-comment` (f-20261225-44 in the other drain's ledger), another job; same kind as f-20261223-02.
+* **CI run:** 51760627894
+* **Repair owner:** 09b90a0f-18ee-4930-91b2-85f81cda17f6 on tuxedo-atlas, 2026-12-25T11:18:32Z
+* **First red:** scheduled Mutation run 51760627894 on `03e56afc4` (2026-12-25), job `frontend-mutation (workspace-storage)`.
+* **Where:** `src/state/workspace.ts` (`withRestoredTreeTabs`).
+* **Failure scenario:** the job ended at 99.95 under the threshold of 100. `pnpm ci:remote:check` lists it and refuses every push until this is repaired.
+* **Defect:** `origin.kind !== "file"` replaced by `false` changes nothing. 01c4e112b removed the `temp_file` origin and its test; since then only a `file` origin has a `gameNumber`, so the condition after it keeps every other tab.
+* **Fix direction:** read what only a file origin has directly after the kind, instead of excluding the mutant.
+* **Proof:** a mutation run over the function kills every mutant.
