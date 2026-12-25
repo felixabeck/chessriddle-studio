@@ -1,5 +1,5 @@
 //! A document's bytes become text, shared by the notes import (step 5a) and the files attached to
-//! training materials (step 6, [`super::material_file`]).
+//! training materials (step 6, [`super::material_parts`]).
 //!
 //! Picking and reading: one picker in `spawn_blocking` (never holding a gateway permit), the
 //! renderer's ticket claimed before the picker opens, a single-use [`PathOperation::DocumentRead`]
@@ -10,7 +10,7 @@
 //! ([`docx_content`]) become lines: headings `#` by level, list items `- `, table rows joined by
 //! ` | `, and each drawing the marker `[picture N]`. Which paragraph styles are headings or lists
 //! is read from the document's style definitions ([`DocxStyles`]). Decoding the pictures a Word document's
-//! drawings show is not part of the conversion: only the import asks for it
+//! drawings show is not part of the conversion: the import and the attaching of a file ask for it
 //! ([`super::document_pictures::read_pictures`]).
 
 use crate::infra::path_authority::Place;
@@ -120,6 +120,27 @@ impl DocumentKind {
             Self::Pgn => MAX_PGN_FILE_BYTES,
             Self::Pdf => super::pdf_text::MAX_PDF_FILE_BYTES,
         }
+    }
+}
+
+/// The text of one material, in UTF-8 bytes (a 500-page book is about 1 to 1.5 MiB); a longer text
+/// is cut at a line end and the file is marked cut.
+pub(crate) const MAX_MATERIAL_TEXT_BYTES: usize = 8 * 1024 * 1024;
+
+/// `text` cut to at most `max_bytes` at the last line end within the bound (between two characters
+/// when the first line alone is longer), and whether it was cut.
+pub(crate) fn cut_at_line_end(text: &str, max_bytes: usize) -> (&str, bool) {
+    if text.len() <= max_bytes {
+        return (text, false);
+    }
+    let mut end = max_bytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let window = &text[..end];
+    match window.rfind('\n') {
+        Some(at) if at > 0 => (&text[..at], true),
+        _ => (window, true),
     }
 }
 

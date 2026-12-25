@@ -4544,7 +4544,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_turn_reads_an_attached_file_through_the_executor_fenced_as_data() {
-        use crate::coach::material_file::{MaterialFileKind, MaterialPart, MaterialText};
+        use crate::coach::material_parts::{MaterialFileKind, MaterialPart, MaterialText};
         use crate::coach::notebook::CreateTrainingMaterialInput;
         let (store, dir) = test_notebook();
         let material = store
@@ -8807,7 +8807,7 @@ pub(crate) mod tests {
 
     mod materials_3c {
         use super::*;
-        use crate::coach::material_file::{MaterialFileKind, MaterialPart, MaterialText};
+        use crate::coach::material_parts::{MaterialFileKind, MaterialPart, MaterialText};
         use crate::coach::notebook::{
             CreateTrainingMaterialInput, MaterialTime, MaterialTotals, TrainingArea,
             TrainingMaterial, TrainingMaterialListResult, TrainingMaterialStatus,
@@ -11490,7 +11490,7 @@ pub(crate) mod tests {
     /// Attaches a file to a new material of `talk`'s notebook: its part's label and text carry
     /// the markers `FILE-LABEL-MARKER` and `FILE-TEXT-MARKER`. Returns the material's id.
     async fn attach_marked_file(talk: &mut Talk) -> String {
-        use crate::coach::material_file::{MaterialFileKind, MaterialPart, MaterialText};
+        use crate::coach::material_parts::{MaterialFileKind, MaterialPart, MaterialText};
         use crate::coach::notebook::CreateTrainingMaterialInput;
         let material = talk
             .notebook

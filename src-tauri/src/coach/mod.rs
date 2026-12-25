@@ -39,6 +39,7 @@ pub(crate) mod http;
 pub(crate) mod lines;
 pub(crate) mod lookup_record;
 pub(crate) mod material_file;
+pub(crate) mod material_parts;
 pub(crate) mod model_call;
 pub(crate) mod model_loop;
 pub(crate) mod models;

@@ -8862,7 +8862,7 @@ async fn a_coach_materials_undo_is_refused_once_the_player_used_it() {
 /// Step 21, C: the undo command path removes the file of the Coach material it deletes.
 #[tokio::test]
 async fn undoing_a_coach_material_removes_its_file() {
-    use crate::coach::material_file::{parts_from_text, MaterialFileKind};
+    use crate::coach::material_parts::{parts_from_text, MaterialFileKind};
     let dir = tempfile::tempdir().unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
     let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));
@@ -9940,7 +9940,7 @@ async fn game_notes_have_their_own_turn_cap_and_the_turn_list_holds_them_all() {
 /// overtaken skipped, the material's file removed after the commit.
 #[tokio::test]
 async fn undoing_a_turn_reverts_every_kind_newest_first_and_skips_the_overtaken() {
-    use crate::coach::material_file::{parts_from_text, MaterialFileKind};
+    use crate::coach::material_parts::{parts_from_text, MaterialFileKind};
     let dir = tempfile::tempdir().unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
     let files = MaterialFileStore::for_test(AppDataDir::for_test(dir.path()));

@@ -36,8 +36,8 @@ use hayro::{
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    document_text::{cut_at_line_end, MAX_MATERIAL_TEXT_BYTES},
     error::CoachError,
-    material_file::cut_at_line_end,
     pdf_columns::reading_order,
     scoresheet_pdf::{
         apply_child_limits, read_pdf_request, run_helper_process, serve_helper_request,
@@ -59,7 +59,7 @@ pub(crate) const MAX_PDF_PAGES: usize = 3_000;
 /// the slowest measurement (`d-20261201-21`).
 pub(crate) const PDF_TEXT_DEADLINE: Duration = Duration::from_secs(30);
 /// Text kept of one PDF, as for every material.
-const MAX_PDF_TEXT_BYTES: usize = super::material_file::MAX_MATERIAL_TEXT_BYTES;
+const MAX_PDF_TEXT_BYTES: usize = MAX_MATERIAL_TEXT_BYTES;
 /// Outline entries read (kept or not); this also stops a cycle.
 pub(crate) const MAX_OUTLINE_ENTRIES: usize = 2_000;
 /// The deepest outline level read.

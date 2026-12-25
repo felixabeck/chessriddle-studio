@@ -14,9 +14,8 @@ use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
     game_note_tools::short_title,
-    material_file::{
-        parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError, TextReplacement,
-    },
+    material_file::{MaterialFileStore, MaterialStoreError, TextReplacement},
+    material_parts::{parts_from_text, MaterialFileKind},
     notebook::{
         calendar::{
             format_date, CalendarEvent, CalendarEventInput, CalendarEventKind, TrainingTask,

@@ -27,7 +27,8 @@ use super::{
     },
     lines::{move_tokens, GameLine, GameMoveError, GameMoveName},
     lookup_record::MAX_KEPT_RESULT_BYTES,
-    material_file::{parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError},
+    material_file::{MaterialFileStore, MaterialStoreError},
+    material_parts::{parts_from_text, MaterialFileKind},
     model_loop::{ToolExecutor, WithoutWords},
     notebook::{
         all_materials_with_files,

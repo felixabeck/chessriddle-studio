@@ -1252,7 +1252,7 @@ mod tests {
             backend::{Message, Round, RoundFailure, RoundRequest, TextSink},
             driver::TurnOutcome,
             game_note_tools::UNDO_CHANGES,
-            material_file::{MaterialFileKind, MaterialPart, MaterialText},
+            material_parts::{MaterialFileKind, MaterialPart, MaterialText},
             model_loop::ProgressSink,
             notebook::{
                 CreateNotebookEntryInput, CreateTrainingMaterialInput, NotebookEntry, MAX_ENTRIES,

@@ -1,12 +1,13 @@
-//! The pictures of an imported Word document (Coach plan 5c, V1).
+//! The pictures of a Word document (Coach plan 5c, V1).
 //!
-//! The text conversion in [`super::note_import`] turns each drawing into the marker `[picture N]`
+//! The text conversion in [`super::document_text`] turns each drawing into the marker `[picture N]`
 //! and notes the relation id of the picture it shows. This module is the second, separate step:
 //! for each marker it resolves the relation through `word/_rels/document.xml.rels`, reads the
 //! archive entry through a counting reader and passes it through the scoresheet photos' bounded
 //! decoding and re-encoding ([`process_image_bytes_within`]) at [`MAX_PICTURE_LONG_EDGE`]. Only
-//! the re-encoded JPEG copies leave this module, inside the one answer of the pick-and-read
-//! command; nothing is written to disk and nothing is kept on the native side.
+//! the re-encoded JPEG copies leave this module, never the original bytes. The notes import hands
+//! them to the renderer and keeps none; a file attached to a training material stores them in
+//! `coach/material-files.db3` ([`super::material_file`]).
 //!
 //! A picture never fails the reading of the text: a relations part that is missing, larger than
 //! [`MAX_RELATIONS_PART_BYTES`] unpacked, damaged or nested too deep makes every

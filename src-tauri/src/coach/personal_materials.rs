@@ -16,10 +16,8 @@ use tokio_util::sync::CancellationToken;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
-    material_file::{
-        MaterialFileInfo, MaterialFileKind, MaterialFileStore, MaterialStoreError,
-        MAX_MATERIAL_PARTS,
-    },
+    material_file::{MaterialFileInfo, MaterialFileStore, MaterialStoreError},
+    material_parts::{MaterialFileKind, MAX_MATERIAL_PARTS},
     notebook::{NotebookStore, MAX_ID_CHARS},
     personal::PersonalActivity,
     personal_briefing::ATTACHED_FILES_UNREADABLE_LINE,
@@ -610,7 +608,7 @@ mod tests {
 
     use super::*;
     use crate::coach::{
-        material_file::{MaterialPart, MaterialText},
+        material_parts::{MaterialPart, MaterialText},
         notebook::{CreateTrainingMaterialInput, MAX_ENTRIES},
         personal_tools::{next_offset, MAX_TOOL_RESULT_BYTES},
     };
