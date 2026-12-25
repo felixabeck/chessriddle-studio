@@ -254,7 +254,7 @@ describe("compareGameToRepertoire", () => {
             });
         });
 
-        test("where only the marked move is held, playing it names no move and another ends the comparison", () => {
+        test("where only the marked move is held, playing it names no move and another is passed over", () => {
             const file = whyNotFile([WHY_NOT]);
             expect(compare(WHY_NOT, file)).toMatchObject({
                 kind: "deviation",
@@ -379,12 +379,44 @@ describe("compareGameToRepertoire", () => {
         });
     });
 
+    describe("a game that comes back to the files by another move order (f-20261224-30)", () => {
+        const repFile = makeRepertoireFile("Queen's Gambit", [
+            buildRepertoireChapter([["d4", "d5", "c4", "e6", "Nf3", "Nf6", "Nc3", "Be7"]], "black"),
+        ]);
+        const compare = (moves: string[]) => {
+            const game = createTreeStore();
+            game.getState().makeMoves({ payload: moves, mainline: true });
+            return compareGameToRepertoire(game.getState().root, makeSnapshot([repFile]), "black");
+        };
+        const viaKnightFirst = ["Nf3", "d5", "d4", "e6", "c4", "Nf6", "Nc3"];
+
+        test.each([
+            [["d4", "d5", "c4", "e6", "Nf3", "Nf6", "Nc3"]],
+            [["d4", "d5", "Nf3", "e6", "c4", "Nf6", "Nc3"]],
+            [viaKnightFirst],
+        ])("names the deviation after %j", (moves) => {
+            expect(compare([...moves, "Bb4"])).toMatchObject({
+                kind: "deviation",
+                move: { san: "Bb4", halfMoves: 8, mainlineIndex: 8 },
+                repertoireMoves: ["Be7"],
+                fileName: "Queen's Gambit",
+            });
+        });
+
+        test("follows it on from there", () => {
+            expect(compare([...viaKnightFirst, "Be7"])).toMatchObject({
+                kind: "followed",
+                lastMove: { san: "Be7", halfMoves: 8 },
+            });
+        });
+    });
+
     test("returns none when no user move matched and none deviated", () => {
         const repFile = makeRepertoireFile("e4 Repertoire", [
             buildRepertoireChapter([["e4", "e5"]], "black"),
         ]);
         const game = createTreeStore();
-        // White opens 1. d4, which is not in Black's repertoire; walk ends at Black's first move.
+        // White opens 1. d4, which is not in Black's repertoire, and never comes back to it.
         game.getState().makeMoves({ payload: ["d4", "d5"], mainline: true });
 
         expect(

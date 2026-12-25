@@ -126,8 +126,9 @@ type IndexedPositionMoves = {
  *
  * Refuses to draw conclusions from a partial index (for any of the three partial reasons), and
  * compares only positions where `userSide` is to move, deriving colour from root-anchored
- * `halfMoves` rather than `path.length % 2`. A move of the user's own marked as a mistake is no
- * move of the repertoire, nor is anything below it: playing one leaves the repertoire.
+ * `halfMoves` rather than `path.length % 2`. A position no file holds is passed over, not the end:
+ * the game may come back to the files by another move order. A move of the user's own marked as a
+ * mistake is no move of the repertoire, nor is anything below it: playing one leaves the repertoire.
  */
 export function compareGameToRepertoire(
     root: TreeNode,
@@ -193,8 +194,6 @@ export function compareGameToRepertoire(
             const boardState = getBoardState(beforeNode.fen);
             const entry = movesByBoardState.get(boardState);
             const mistakeFile = mistakesByBoardState.get(boardState)?.get(node.san);
-            if (!entry && mistakeFile === undefined) break;
-
             const walkMove: RepertoireWalkMove = {
                 mainlineIndex,
                 path,
@@ -205,7 +204,7 @@ export function compareGameToRepertoire(
             };
             if (entry?.moveSet.has(node.san)) {
                 lastFollowed = walkMove;
-            } else {
+            } else if (entry || mistakeFile !== undefined) {
                 return {
                     kind: "deviation",
                     move: walkMove,
