@@ -40246,7 +40246,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Ending practice switches moves, comments and the evaluation bar on, also when the player had them off
 
-* **ID:** f-20261225-10 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-10 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/panels/practice/usePracticeSession.ts:14`, `:137`, `:263-266`, `:299`, `:436-439`, `:489`, `:513`, `:638`, `:672-716`, `:753`; `src/state/atoms/boardPanels.ts:11`, `:15`, `:35`; `src/state/atoms/practice.ts:53`, `:139`; `src/components/panels/practice/session.ts:112`, `:176`, `:193-195`
@@ -40255,6 +40255,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `startSession` remembers the three values once (not again when it restarts an open session) and `endPracticeSession` restores them; it also runs on unmount and tab change. Do not derive "hidden while drilling" in the readers, because the switches work inside a session today. Delete the three leftovers in the same change; the tests that use the start time as their clock (`src/components/panels/practice/usePracticeSession.test.tsx:707`, `src/components/panels/practice/PracticePanel.gameplay.test.tsx:562-579`, `:633-648`) must first measure the stored response time instead.
 * **Proof:** set the three values to the opposite of their defaults, start, stop: unchanged (red); the same for unmount and for a second start inside a session. Control: during a card all three are hidden.
 * **Prior art:** the fixed values come from upstream's a015093d2; no decision or quote chose them.
+* **Handled:** 2026-12-25 in 083bc6913. `startSession` remembers the three values once, `endPracticeSession` restores them on every way out. `practiceCardStartTimeFamily`, `playedMove` in the practice state and `isPracticePhase` are gone; the tests that read the start time measure the stored response time instead.
+* **Proof:** `usePracticeSession.test.tsx`: opposite of the defaults and the defaults, Stop, leaving the panel, a second start inside a session; hidden during a card. Red with the fixed values.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ac284e141f2c39ad60a79ad4be1c27e3dac9dbd440a3a4332b46b5fab4c4cb5e","header_sha256":"18badc868ff79d727eaf8d096a890dd7ae2898673809adbfb09b8e858aa30670","header_status":"handled","input_sha256":"aa4272e7bb0370623061512f6847ce511408c7a8aab6c98c9eb2be0a5cf5e214","kind":"mutation-receipt","operation":"d9f74d3b2013afa5874ccc3fc2b1bb370a5d192f88d7719120119e1c8083a563","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-10"],"target":"f-20261225-10","v":1} -->
 
 ### With manual grading, "Again" does not bring the card back in the session
 
