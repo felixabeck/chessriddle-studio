@@ -28,11 +28,11 @@ type Summary = {
     loading: boolean;
 };
 const emptyRating = (): RatingSummary => ({ ratedAttempts: 0, change: 0, rating: null });
-const noRatings = (): Record<TrainingRating, number | null> => ({
-    tactic: null,
-    positional: null,
-    visualization: null,
-    evaluation: null,
+const noRevisions = (): Record<TrainingRating, number> => ({
+    tactic: 0,
+    positional: 0,
+    visualization: 0,
+    evaluation: 0,
 });
 export function createTrainingSummaryStore(account: typeof tauri.chessriddleAccount) {
     const empty = (): Summary => ({
@@ -52,44 +52,42 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
     let generation = Symbol();
     let loaded = false;
     let pending: Promise<void> | null = null;
-    // The newest verdict's rating wins over the profile read, per rating.
-    let verdictRatings = noRatings();
-    let profileRatings = noRatings();
-    const shown = (rating: TrainingRating) => verdictRatings[rating] ?? profileRatings[rating];
+    // Each rating holds one value, from the newer source: a profile read replaces it unless a verdict
+    // changed it after that read had started. A source without a rating leaves it unchanged.
+    // `revision` counts the changes by verdicts and never starts over, so an old mark stays old.
+    let revision = 0;
+    let changedAt = noRevisions();
     const listeners = new Set<() => void>();
     const publish = () => listeners.forEach((listener) => listener());
     const reset = () => {
         generation = Symbol();
         loaded = false;
         pending = null;
-        verdictRatings = noRatings();
-        profileRatings = noRatings();
+        changedAt = noRevisions();
         state = empty();
         publish();
     };
-    const accept = (status: AccountStatus) => {
+    /** Takes a profile read; `started` is a `readMark` from before it was sent. */
+    const accept = (status: AccountStatus, started = revision) => {
         if (status.status === "connected") {
             if (state.handle !== null && state.handle !== status.account.handle) {
                 reset();
             }
             loaded = true;
-            profileRatings = {
-                tactic: status.account.tactic_rating ?? null,
-                positional: status.account.positional_rating ?? null,
-                visualization: status.account.visualization_rating ?? null,
-                evaluation: status.account.evaluation_rating ?? null,
+            const read = (pool: TrainingRating, rating: number | null | undefined) => {
+                const known = state.ratings[pool];
+                return changedAt[pool] > started
+                    ? known
+                    : { ...known, rating: rating ?? known.rating };
             };
             state = {
                 ...state,
                 handle: status.account.handle,
                 ratings: {
-                    tactic: { ...state.ratings.tactic, rating: shown("tactic") },
-                    positional: { ...state.ratings.positional, rating: shown("positional") },
-                    visualization: {
-                        ...state.ratings.visualization,
-                        rating: shown("visualization"),
-                    },
-                    evaluation: { ...state.ratings.evaluation, rating: shown("evaluation") },
+                    tactic: read("tactic", status.account.tactic_rating),
+                    positional: read("positional", status.account.positional_rating),
+                    visualization: read("visualization", status.account.visualization_rating),
+                    evaluation: read("evaluation", status.account.evaluation_rating),
                 },
                 error: null,
             };
@@ -109,6 +107,8 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
                 listeners.delete(listener);
             };
         },
+        /** Marks the start of a profile read, for `accept`. */
+        readMark: () => revision,
         accept,
         reset,
         load() {
@@ -117,9 +117,10 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
             state = { ...state, loading: true, error: null };
             publish();
             const identity = generation;
+            const started = revision;
             const promise = account()
                 .then((status) => {
-                    if (generation === identity) accept(status);
+                    if (generation === identity) accept(status, started);
                 })
                 .catch((cause: unknown) => {
                     if (generation !== identity) return;
@@ -140,8 +141,8 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
         record(verdict: TrainingVerdict, kind: TrainingPuzzleType, identity = generation) {
             if (verdict.tooShort || identity !== generation) return;
             const pool = trainingRating(kind);
-            verdictRatings = { ...verdictRatings, [pool]: verdict.playerRating };
             const current = state.ratings[pool];
+            if (verdict.playerRating !== null) changedAt[pool] = ++revision;
             state = {
                 ...state,
                 attempts: state.attempts + 1,
@@ -151,7 +152,8 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
                     [pool]: {
                         ratedAttempts: current.ratedAttempts + Number(verdict.rated),
                         change: current.change + (verdict.rated ? verdict.ratingChange : 0),
-                        rating: shown(pool),
+                        // An unrated verdict carries no rating.
+                        rating: verdict.playerRating ?? current.rating,
                     },
                 },
             };

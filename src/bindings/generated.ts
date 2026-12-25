@@ -7604,7 +7604,7 @@ selectedPly: number | null;
 solutionFen: string }
 export type TrainingPlan = { goal: string; note: string; firstWeekday: number; areas: TrainingArea[]; weeklyQuestions: TrainingReviewQuestion[]; monthlyQuestions: TrainingReviewQuestion[]; createdAt: number; updatedAt: number }
 export type TrainingPlanState = { plan: TrainingPlan | null; setupDismissed: boolean }
-export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFen: string; entranceMove: string | null; decisionFen: string; sideToMove: TrainingSide; puzzleRating: number | null; solutionPlyCount: number; kind: TrainingPuzzleType | null; game: TrainingGame | null }
+export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFen: string; entranceMove: string | null; decisionFen: string; sideToMove: TrainingSide; puzzleRating: number | null; solutionPlyCount: number; kind: TrainingPuzzleType | null; game: TrainingGame | null; ratedPin: boolean | null }
 /**
  * A puzzle's type, and a type guess. A mixed puzzle has none until it is classified; a guess is
  * only ever tactic or positional.

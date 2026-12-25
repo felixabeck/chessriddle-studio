@@ -36,12 +36,13 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
       setPending(action);
       setError(null);
       const current = () => owner.current === identity;
+      const started = trainingSummary.readMark();
       let connected = false;
       const accept = (next: AccountStatus) => {
         if (!current()) return;
         setStatus(next);
         const previousHandle = trainingSummary.get().handle;
-        trainingSummary.accept(next);
+        trainingSummary.accept(next, started);
         if (
           next.status === "disconnected" ||
           next.status === "reconnectNeeded" ||

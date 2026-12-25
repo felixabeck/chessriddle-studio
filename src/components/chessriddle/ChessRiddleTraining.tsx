@@ -211,10 +211,7 @@ export default function ChessRiddleTraining({
   const nextDisabled = phase === "verdict" && run !== undefined && run.nextDisabled;
   const markEngineAutoStarted = useCallback(() => sessions.markEngineAutoStarted(id), [id]);
   const resume = () => {
-    void trainingSettings.load(true).then(() => {
-      void sessions.next(id);
-      void sessions.refreshMistakeCount(id);
-    });
+    void sessions.resume(id).then(() => sessions.refreshMistakeCount(id));
   };
   const dialogOpen = () => settingsOpen || shortcutsOpen;
   const shortcutOptions = trainingHotkeyOptions(dialogOpen);
@@ -305,7 +302,8 @@ export default function ChessRiddleTraining({
       )}
       {/* A failed save (the Rated choice, or a filter after the dialog closed) is shown here too. */}
       {settings.saveError && !settingsOpen && <TrainingError id={id} error={settings.saveError} />}
-      {settings.error && (
+      {/* A puzzle that was not loaded for this reason shows it already, and its Retry reads again. */}
+      {settings.error && !(settings.error === state.error && actions.includes("retry")) && (
         <Group gap={4}>
           <TrainingError id={id} error={settings.error} />
           <Button variant="subtle" onClick={() => void trainingSettings.load(true)}>
@@ -348,7 +346,8 @@ export default function ChessRiddleTraining({
           }
         </Text>
       )}
-      {solving && state.hintUsed && (
+      {/* Only an opening blunder's hint, which the website never sees, leaves a fixed rating. */}
+      {solving && state.hintUsed && state.ratedPin !== true && (
         <Text size="sm" c="dimmed" role="status" data-training-hint-used>
           {t("Training.HintUsed")}
         </Text>

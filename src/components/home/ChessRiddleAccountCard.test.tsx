@@ -6,6 +6,8 @@ import { createInstance } from "i18next";
 import type { AccountStatus, SignInLink } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { ChessRiddleCommandError } from "@/platform/chessriddle";
+import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
+import { connectedAccount, ratedVerdict } from "@/tests/trainingFixtures";
 import { ChessRiddleAccountCard } from "./ChessRiddleAccountCard";
 
 const mocks = vi.hoisted(() => ({
@@ -32,21 +34,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
 
-const connected: AccountStatus = {
-  status: "connected",
-  account: {
-    handle: "native-account",
-    username: "Alex",
-    plan: "gold",
-    tactic_rating: 1500,
-    positional_rating: null,
-    visualization_rating: null,
-    evaluation_rating: null,
-    best_find_square_score: null,
-    best_name_square_score: null,
-  },
-  durability_uncertain: false,
-};
+const connected = connectedAccount("native-account", { tactic_rating: 1500 });
 let host: HTMLDivElement;
 let root: Root;
 
@@ -67,6 +55,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  trainingSummary.reset();
   host.remove();
   vi.useRealTimers();
 });
@@ -100,6 +89,20 @@ test("only explicit successful connect, reconnect and refresh notify the trainin
   expect(onConnected).toHaveBeenCalledTimes(2);
   await click("Connect");
   expect(onConnected).toHaveBeenCalledTimes(3);
+});
+
+test("a card read that started before a rated verdict keeps the verdict's rating", async () => {
+  let answer!: (status: AccountStatus) => void;
+  mocks.chessriddleAccount.mockReturnValue(
+    new Promise<AccountStatus>((resolve) => (answer = resolve)),
+  );
+  await render();
+  trainingSummary.record({ ...ratedVerdict, ratingChange: 20, playerRating: 1520 }, "tactic");
+  await act(async () => answer(connected));
+  expect(trainingSummary.get()).toMatchObject({
+    handle: "native-account",
+    ratings: { tactic: { rating: 1520 } },
+  });
 });
 
 test("failed card operations keep their error and do not request training", async () => {

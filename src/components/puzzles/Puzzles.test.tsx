@@ -65,7 +65,7 @@ import enUSCatalogue from "@/translation/en-US.json";
 import Puzzles, { leaveLessonTraining } from "./Puzzles";
 import ChessRiddleTraining from "@/components/chessriddle/ChessRiddleTraining";
 import { defaultTrainingSettings } from "@/state/chessRiddleTrainingSettings";
-import { nextRequest } from "@/tests/trainingFixtures";
+import { nextRequest, openingBlunderPuzzle } from "@/tests/trainingFixtures";
 import type AddPuzzle from "./AddPuzzle";
 import {
   selectedPuzzleIndex,
@@ -318,6 +318,7 @@ const trainingPuzzle: TrainingPuzzle = {
   solutionPlyCount: 3,
   kind: "tactic",
   game: null,
+  ratedPin: null,
 };
 const connectedAccount = {
   status: "connected",
@@ -1207,6 +1208,32 @@ test("account errors after submission hide the retained puzzle details in the pr
   expect(panel.querySelector("h3")).toBeNull();
 });
 
+test("Try again after a new sign-in sends the refused solution, and shows its verdict", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleAccount.mockResolvedValue(connectedAccount);
+  mocks.chessriddleTrainingSubmit.mockRejectedValueOnce("authentication");
+  await renderSource("chessriddle");
+  await clickTraining("Training.ShowSolution");
+  expect(document.body.textContent).toContain("Training.ConnectPrompt");
+  mocks.chessriddleTrainingSubmit.mockResolvedValueOnce(wrongVerdict);
+  const counts = mocks.chessriddleMistakeCount.mock.calls.length;
+  await clickTraining("Training.TryAgain");
+  const [refused, sent] = mocks.chessriddleTrainingSubmit.mock.calls.map(([request]) => request);
+  expect(sent).toBe(refused);
+  expect(mocks.chessriddleTrainingNext).toHaveBeenCalledOnce();
+  expect(sessions.get("puzzles-test")?.phase).toBe("verdict");
+  expect(mocks.chessriddleMistakeCount.mock.calls.length).toBeGreaterThan(counts);
+});
+
+test("the daily limit offers Retry beside Upgrade", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingNext.mockRejectedValueOnce("dailyLimit");
+  await renderSource("chessriddle");
+  expect(document.body.textContent).toContain("Training.Upgrade");
+  await clickTraining("Training.Retry");
+  expect(sessions.get("puzzles-test")?.phase).toBe("solving");
+});
+
 test("the card initial connected read never loops on training authentication errors", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   mocks.chessriddleTrainingNext.mockRejectedValue("authentication");
@@ -1335,16 +1362,17 @@ test("a refused website command renders its typed error and can be retried", asy
   expect(document.querySelector('[data-training-panel] [role="alert"]')).toBeNull();
 });
 
-test("a failed settings read shows a typed error and Retry reloads settings", async () => {
+test("a failed settings read shows one typed error, and its Retry loads the puzzle", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   mocks.chessriddleTrainingSettings.mockRejectedValueOnce("network");
   await renderSource("chessriddle");
   expect(document.querySelector('[aria-label="Training.Settings.Title"]')).toBeNull();
-  expect(document.querySelector("[data-training-panel]")?.textContent).toContain(
-    "Training.Error.Network",
-  );
+  const alerts = [...document.querySelectorAll('[data-training-panel] [role="alert"]')];
+  expect(alerts.map((alert) => alert.textContent)).toEqual(["Training.Error.Network"]);
+  expect(mocks.chessriddleTrainingNext).not.toHaveBeenCalled();
   mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
   await clickTraining("Training.Retry");
+  expect(sessions.get("puzzles-test")?.phase).toBe("solving");
   expect(document.querySelector('[aria-label="Training.Settings.Title"]')).not.toBeNull();
 });
 
@@ -1880,6 +1908,36 @@ test("the Rated choice saves the account default, locks after the first move and
   expect(sessions.get("puzzles-test")?.rated).toBe(false);
   await act(async () => sessions.next("puzzles-test", "mistakes"));
   expect(document.querySelector("[data-training-rated]")).toBeNull();
+});
+
+test("a choice the website has fixed stays shown, and no hint of Studio's own claims otherwise", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  mocks.chessriddleTrainingNext.mockResolvedValue({ ...openingBlunderPuzzle, ratedPin: true });
+  await renderSource("chessriddle");
+  await act(async () => sessions.hint("puzzles-test"));
+  const rated = document.querySelector<HTMLInputElement>(
+    '[data-training-rated] input[value="rated"]',
+  )!;
+  expect([rated.checked, rated.disabled]).toEqual([true, true]);
+  expect(document.querySelector("[data-training-blunder-hint]")).not.toBeNull();
+  expect(document.querySelector("[data-training-hint-used]")).toBeNull();
+  // Where the choice was still open, the same hint makes the attempt unrated and says so.
+  mocks.chessriddleTrainingNext.mockResolvedValue(openingBlunderPuzzle);
+  await act(async () => sessions.next("puzzles-test"));
+  await act(async () => sessions.hint("puzzles-test"));
+  expect(sessions.get("puzzles-test")?.rated).toBe(false);
+  expect(document.querySelector("[data-training-hint-used]")).not.toBeNull();
+});
+
+test("Undo waits for a move to take back", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  await renderSource("chessriddle");
+  const undo = () => document.querySelector<HTMLButtonElement>('[aria-label="Training.Undo"]')!;
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  expect(undo().disabled).toBe(false);
+  await act(async () => sessions.toDecision("puzzles-test"));
+  expect(undo().disabled).toBe(true);
 });
 
 test("a failed save of the Rated choice shows its error in the training panel", async () => {

@@ -1,21 +1,8 @@
 import { expect, test, vi } from "vitest";
-import type { AccountStatus, TrainingVerdict } from "@/bindings";
+import type { AccountStatus } from "@/bindings";
+import { connectedAccount, ratedVerdict as verdict } from "@/tests/trainingFixtures";
 import { createTrainingSummaryStore, trainingRating } from "./chessRiddleTrainingSummary";
 
-const verdict: TrainingVerdict = {
-    isCorrect: true,
-    tooShort: false,
-    ratingChange: 8,
-    playerRating: 1508,
-    puzzleRating: 1500,
-    rated: true,
-    ratingPending: false,
-    feedback: { code: "correct" },
-    correctVariation: [],
-    incorrectMove: null,
-    correctMove: null,
-    incorrectMovePath: null,
-};
 const rated = (rating: number | null, change = 0, ratedAttempts = 0) => ({
     ratedAttempts,
     change,
@@ -63,41 +50,14 @@ test("summary counts finished attempts and rated deltas across consumers and res
         handle: "one",
         attempts: 2,
         correct: 1,
-        ratings: ratings(rated(1500, 8, 1)),
+        // The unrated verdict carries no rating and leaves the rated one's.
+        ratings: ratings(rated(1508, 8, 1)),
         error: null,
         loading: false,
     });
-    store.accept({
-        status: "connected",
-        account: {
-            handle: "one",
-            username: "Renamed",
-            plan: "gold",
-            tactic_rating: 1400,
-            positional_rating: null,
-            visualization_rating: null,
-            evaluation_rating: null,
-            best_find_square_score: null,
-            best_name_square_score: null,
-        },
-        durability_uncertain: false,
-    });
+    store.accept(connectedAccount("one", { tactic_rating: 1400 }));
     expect(store.get().ratings.tactic.rating).toBe(1400);
-    store.accept({
-        status: "connected",
-        account: {
-            handle: "two",
-            username: "Other",
-            plan: "free",
-            tactic_rating: 1700,
-            positional_rating: null,
-            visualization_rating: null,
-            evaluation_rating: null,
-            best_find_square_score: null,
-            best_name_square_score: null,
-        },
-        durability_uncertain: false,
-    });
+    store.accept(connectedAccount("two", { tactic_rating: 1700 }));
     expect(store.get()).toEqual({
         handle: "two",
         attempts: 0,
@@ -180,6 +140,30 @@ test("evaluation puzzles have a rating of their own, which the profile seeds", a
     );
 });
 
+test("a profile read replaces a rating only when no rated verdict came in after it started", async () => {
+    const profile = (tactic_rating: number, positional_rating: number) =>
+        connectedAccount("one", { tactic_rating, positional_rating });
+    let answer!: (status: AccountStatus) => void;
+    const store = createTrainingSummaryStore(
+        vi.fn(() => new Promise<AccountStatus>((resolve) => (answer = resolve))),
+    );
+    const load = store.load();
+    store.record({ ...verdict, ratingChange: 20, playerRating: 1520 }, "tactic");
+    answer(profile(1500, 1300));
+    await load;
+    // Only the rating the verdict changed is newer than this read.
+    expect(store.get().ratings).toEqual(ratings(rated(1520, 20, 1), rated(1300)));
+    const mark = store.readMark();
+    store.record({ ...verdict, ratingChange: 10, playerRating: 1530 }, "tactic");
+    store.accept(profile(1520, 1310), mark);
+    expect(store.get().ratings).toEqual(ratings(rated(1530, 30, 2), rated(1310)));
+    // An unrated verdict changes no rating, so it does not make this read an older one.
+    const later = store.readMark();
+    store.record({ ...verdict, rated: false, ratingChange: 0, playerRating: null }, "tactic");
+    store.accept(profile(1490, 1310), later);
+    expect(store.get().ratings).toEqual(ratings(rated(1490, 30, 2), rated(1310)));
+});
+
 test.each(["rejected", "unreadable", "raw"] as const)(
     "a %s profile read retains a typed error and a later load retries successfully",
     async (failure) => {
@@ -194,21 +178,7 @@ test.each(["rejected", "unreadable", "raw"] as const)(
             loading: false,
             error: failure === "unreadable" ? "storage" : failure === "raw" ? "server" : "network",
         });
-        account.mockResolvedValueOnce({
-            status: "connected",
-            account: {
-                handle: "account",
-                username: "Player",
-                plan: "gold",
-                tactic_rating: 1550,
-                positional_rating: null,
-                visualization_rating: null,
-                evaluation_rating: null,
-                best_find_square_score: null,
-                best_name_square_score: null,
-            },
-            durability_uncertain: false,
-        });
+        account.mockResolvedValueOnce(connectedAccount("account", { tactic_rating: 1550 }));
         await store.load();
         expect(account).toHaveBeenCalledTimes(2);
         expect(store.get()).toMatchObject({
@@ -221,51 +191,24 @@ test.each(["rejected", "unreadable", "raw"] as const)(
     },
 );
 
-test("the first known handle after a failed profile read keeps finished attempts and the verdict rating", async () => {
+test("the first known handle after a failed profile read keeps finished attempts and takes the newer rating", async () => {
     const account = vi.fn<() => Promise<AccountStatus>>().mockRejectedValueOnce("network");
     const store = createTrainingSummaryStore(account);
     await store.load();
     expect(store.get()).toMatchObject({ handle: null, error: "network" });
     store.record(verdict, "tactic");
-    account.mockResolvedValueOnce({
-        status: "connected",
-        account: {
-            handle: "one",
-            username: "Player",
-            plan: "gold",
-            tactic_rating: 1400,
-            positional_rating: null,
-            visualization_rating: null,
-            evaluation_rating: null,
-            best_find_square_score: null,
-            best_name_square_score: null,
-        },
-        durability_uncertain: false,
-    });
+    account.mockResolvedValueOnce(connectedAccount("one", { tactic_rating: 1400 }));
     await store.load();
     expect(store.get()).toEqual({
         handle: "one",
         attempts: 1,
         correct: 1,
-        ratings: ratings(rated(1508, 8, 1)),
+        // The profile was read after the verdict, so its rating is the newer one.
+        ratings: ratings(rated(1400, 8, 1)),
         error: null,
         loading: false,
     });
-    store.accept({
-        status: "connected",
-        account: {
-            handle: "two",
-            username: "Other",
-            plan: "free",
-            tactic_rating: 1700,
-            positional_rating: null,
-            visualization_rating: null,
-            evaluation_rating: null,
-            best_find_square_score: null,
-            best_name_square_score: null,
-        },
-        durability_uncertain: false,
-    });
+    store.accept(connectedAccount("two", { tactic_rating: 1700 }));
     expect(store.get()).toEqual({
         handle: "two",
         attempts: 0,
@@ -287,21 +230,7 @@ test.each(["disconnect", "replacement"])(
         const load = store.load();
         store.reset();
         if (outcome === "replacement") {
-            store.accept({
-                status: "connected",
-                account: {
-                    handle: "replacement",
-                    username: "Other",
-                    plan: "free",
-                    tactic_rating: 1700,
-                    positional_rating: null,
-                    visualization_rating: null,
-                    evaluation_rating: null,
-                    best_find_square_score: null,
-                    best_name_square_score: null,
-                },
-                durability_uncertain: false,
-            });
+            store.accept(connectedAccount("replacement", { tactic_rating: 1700 }));
             store.record(verdict, "tactic");
         }
         const replacement = store.get();

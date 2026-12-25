@@ -83,15 +83,22 @@ export function createTrainingSettingsStore(api: Api) {
         state = { ...state, ...patch };
         listeners.forEach((listener) => listener());
     };
-    // Unread settings run at the defaults and show the error with Retry.
+    /**
+     * The defaults stand in only for settings that the website does not open to this Studio, which is
+     * no error, or whose account is gone. On any other failure the last confirmed values stay, and
+     * nothing may be served with them until a read succeeds (`readError`).
+     */
     const unavailable = (code: AccountError) => {
-        confirmed = { ...defaultTrainingSettings };
+        if (code === "updateRequired" || requiresChessRiddleConnection(code))
+            confirmed = { ...defaultTrainingSettings };
         publish({
             status: "unavailable",
-            values: { ...defaultTrainingSettings },
+            values: { ...confirmed },
             error: code === "updateRequired" ? null : code,
         });
     };
+    /** The error of a failed read while no later one succeeded. */
+    const readError = () => (state.status === "unavailable" ? state.error : null);
     const readSettings = async (identity: symbol) => {
         try {
             const values = await api.chessriddleTrainingSettings();
@@ -120,7 +127,7 @@ export function createTrainingSettingsStore(api: Api) {
     };
     const load = (force = false): Promise<void> => {
         if (loading) return loading;
-        if (!force && state.status !== "idle") return Promise.resolve();
+        if (!force && state.status !== "idle" && !readError()) return Promise.resolve();
         // A fresh read supersedes a refresh still running.
         refreshRequest = null;
         const identity = generation;
@@ -170,7 +177,9 @@ export function createTrainingSettingsStore(api: Api) {
                 listeners.delete(listener);
             };
         },
+        /** Reads the account's settings once; after a failed read, again. */
         load,
+        readError,
         async settled() {
             while (state.saving || state.reconciling) {
                 await new Promise<void>((resolve) => {
@@ -186,6 +195,7 @@ export function createTrainingSettingsStore(api: Api) {
         retryMotifs: readMotifs,
         /** Reads the account again, for a change made on the website. Local changes win. */
         async refresh() {
+            if (readError()) return load();
             if (state.status !== "ready" || state.saving || state.reconciling || pending.size > 0)
                 return;
             const identity = generation;

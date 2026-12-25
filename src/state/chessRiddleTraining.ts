@@ -207,9 +207,16 @@ export type TrainingSession = {
     revealed: boolean;
     /**
      * This attempt cannot be rated any more: the account's Show moves was on, what
-     * the puzzle hides was shown, or a hint was given.
+     * the puzzle hides was shown, or a hint was given. Never set while the website has fixed the
+     * puzzle as rated (`ratedPin`).
      */
     unratedOnly: boolean;
+    /**
+     * Whether the website rates this puzzle, once it has fixed that: with the first submission, also
+     * a line that was only too short. From then on `rated` is this value, and of what makes an
+     * attempt unrated only a hint the server gave still counts there. Null until it is fixed.
+     */
+    ratedPin: boolean | null;
     inputNotice:
         | "oneSolverMove"
         | "inputLimit"
@@ -413,6 +420,8 @@ type Entry = {
     classifyRequest: symbol | null;
     listeners: Set<() => void>;
     unsubscribeTree?: () => void;
+    /** The account the latest submission was made for; null when it was not known. */
+    submittedBy: string | null;
     /**
      * The Coach's copy of the latest submission; `frozenSubmission` in the state is the server
      * request a retry sends again.
@@ -436,6 +445,9 @@ const retryable = new Set<AccountError>([
     "submissionInProgress",
     "engineBusy",
     "engineUnavailable",
+    // An upgrade or the next day lifts the limit, and an unlocked keyring answers again.
+    "dailyLimit",
+    "storage",
 ]);
 
 const freshAnswer = {
@@ -445,8 +457,26 @@ const freshAnswer = {
     piecesShown: false,
     revealed: false,
     unratedOnly: false,
+    ratedPin: null,
     evaluationGuess: 0,
 } satisfies Partial<TrainingSession>;
+
+/** Makes an attempt unrated for help Studio gave, which cannot change a choice already fixed. */
+const unratedUnlessFixed = ({ ratedPin }: TrainingSession): Partial<TrainingSession> =>
+    ratedPin === null ? { rated: false, unratedOnly: true } : {};
+
+/**
+ * The website's fixed choice, null while it is open. It wins over whatever Studio showed before.
+ * A mistake retry is never rated.
+ */
+const fixedChoice = (
+    ratedPin: boolean | null,
+    source: TrainingSource,
+): Partial<TrainingSession> => {
+    if (ratedPin === null) return {};
+    const rated = ratedPin && source === "tactics";
+    return { ratedPin: rated, rated, ...(rated && { unratedOnly: false }) };
+};
 
 /** Memory is owned by tabs, independently of their mounted views. No puzzle reaches storage. */
 export function createChessRiddleTrainingSessions(
@@ -509,6 +539,7 @@ export function createChessRiddleTrainingSessions(
                 hintRequest: null,
                 classifyRequest: null,
                 listeners: new Set(),
+                submittedBy: null,
                 coachCopy: null,
                 inflight: null,
                 record: null,
@@ -598,17 +629,17 @@ export function createChessRiddleTrainingSessions(
         }
     };
     /**
-     * What the account's settings show on the board costs the rating, also when it is switched off
-     * again: Show moves for every puzzle that is answered with moves, as on the website, and the
+     * What the account's settings show on the board costs the rating while the choice is open, also
+     * when it is switched off again: Show moves for every puzzle that is answered with moves, as on the website, and the
      * opening's positions for an opening blunder.
      */
     const applyShownMoves = (entry: Entry) => {
-        const { puzzle, phase, revealed, unratedOnly } = entry.state;
+        const { puzzle, phase, revealed } = entry.state;
         if (!puzzle || puzzle.kind === "evaluation" || phase !== "solving") return;
         const { showMoves, showOpeningMoves } = settings.get().values;
         const shown = puzzle.kind === "openingBlunder" && (showMoves || showOpeningMoves);
-        if ((!shown || revealed) && (!showMoves || unratedOnly)) return;
-        publish(entry, { rated: false, unratedOnly: true, revealed: revealed || shown });
+        if (!shown && !showMoves) return;
+        publish(entry, { ...unratedUnlessFixed(entry.state), revealed: revealed || shown });
     };
     settings.subscribe(() => entries.forEach(applyShownMoves));
     /**
@@ -756,6 +787,9 @@ export function createChessRiddleTrainingSessions(
             await Promise.all([settings.load(), summary.load()]);
             await settings.settled();
             if (!current(tabId, entry, identity)) return;
+            // Never a puzzle at a difficulty or rated choice the account may not have.
+            const readError = settings.readError();
+            if (readError) throw new ChessRiddleCommandError(readError);
             const { exercise } = entry.state;
             // The source decides first: mistakes always ask in tactic mode and without filters.
             const effective = exerciseSettings(settings.effective(), exercise);
@@ -817,6 +851,7 @@ export function createChessRiddleTrainingSessions(
                 motif,
                 difficulty,
                 rated: selectedSource === "tactics" && effective.ratedDefault,
+                ...(puzzle && fixedChoice(puzzle.ratedPin, selectedSource)),
                 treeStore,
                 game,
                 opening,
@@ -908,6 +943,8 @@ export function createChessRiddleTrainingSessions(
                 phase: verdict.tooShort ? "solving" : "verdict",
                 // The verdict's tree holds the opening itself.
                 opening: verdict.tooShort ? entry.state.opening : null,
+                // The website keeps this puzzle's choice from the first submission on.
+                ...(verdict.tooShort && fixedChoice(verdict.rated, entry.state.source)),
                 frozenSubmission: null,
             });
         } catch (cause) {
@@ -960,6 +997,7 @@ export function createChessRiddleTrainingSessions(
             revealed: entry.state.revealed,
             game: puzzle.game,
         };
+        entry.submittedBy = summary.get().handle;
         await send(tabId, entry, request);
     };
     const hidesEntrance = (entry: Entry) =>
@@ -991,7 +1029,10 @@ export function createChessRiddleTrainingSessions(
                 state.rejectedTree
         );
     };
-    /** The toggle only applies before the first move and before a hint, as on the website. */
+    /**
+     * The toggle only applies before the first move and before a hint, as on the website, and never
+     * once the website has fixed the choice.
+     */
     const canChangeRated = (tabId: string, snapshot = get(tabId)) => {
         const state = snapshot;
         return (
@@ -1001,6 +1042,7 @@ export function createChessRiddleTrainingSessions(
             !!state.puzzle?.kind &&
             !state.hintUsed &&
             !state.unratedOnly &&
+            state.ratedPin === null &&
             !state.treeStore?.getState().root.children.length
         );
     };
@@ -1047,10 +1089,36 @@ export function createChessRiddleTrainingSessions(
             (entry.state.failedOperation !== "availability" && !retryable.has(entry.state.error))
         )
             return;
+        const { handle } = summary.get();
+        // Only a known other account rules the submission out: a new sign-in goes through `resume`,
+        // and a profile that could not be read must not cost the player the answer.
+        const sameAccount = !handle || !entry.submittedBy || handle === entry.submittedBy;
         if (entry.state.failedOperation === "submit" && entry.state.frozenSubmission)
-            await send(tabId, entry, entry.state.frozenSubmission);
+            await (sameAccount ? send(tabId, entry, entry.state.frozenSubmission) : next(tabId));
         else if (entry.state.failedOperation === "next") await next(tabId);
         else if (entry.state.failedOperation === "availability") await available(tabId);
+    };
+    /**
+     * Goes on after the account was connected again. A submission refused meanwhile is sent again
+     * under its own key, so the server counts it once, but only for the account it was made for;
+     * otherwise, also when either account is unknown, the next puzzle is loaded.
+     */
+    const resume = async (tabId: string) => {
+        const entry = entries.get(tabId);
+        if (!entry || entry.state.phase === "submitting") return;
+        const identity = begin(entry);
+        await Promise.all([settings.load(true), summary.load()]);
+        if (!current(tabId, entry, identity)) return;
+        const { failedOperation, frozenSubmission } = entry.state;
+        const { handle } = summary.get();
+        if (
+            failedOperation === "submit" &&
+            frozenSubmission &&
+            handle !== null &&
+            handle === entry.submittedBy
+        )
+            await send(tabId, entry, frozenSubmission);
+        else await next(tabId);
     };
     const actions = (tabId: string, snapshot = get(tabId)): ("retry" | "next" | "continue")[] => {
         const state = snapshot;
@@ -1105,6 +1173,7 @@ export function createChessRiddleTrainingSessions(
                 publish(entry, { engineAutoStarted: true });
         },
         retry,
+        resume,
         actions,
         subscribe(tabId: string, listener: () => void) {
             const entry = ensure(tabId);
@@ -1165,7 +1234,10 @@ export function createChessRiddleTrainingSessions(
             if (evaluationGuess !== entry.state.evaluationGuess)
                 publish(entry, { evaluationGuess });
         },
-        /** Shows or hides the pieces of a pieceless puzzle; having seen them costs the rating. */
+        /**
+         * Shows or hides the pieces of a pieceless puzzle; having seen them costs the rating while
+         * the choice is open.
+         */
         showPieces(tabId: string, piecesShown: boolean) {
             const entry = entries.get(tabId);
             if (
@@ -1176,7 +1248,7 @@ export function createChessRiddleTrainingSessions(
                 return;
             publish(entry, {
                 piecesShown,
-                ...(piecesShown && { revealed: true, rated: false, unratedOnly: true }),
+                ...(piecesShown && { revealed: true, ...unratedUnlessFixed(entry.state) }),
             });
         },
         /** After the verdict the board is free for analysis; moves join the same tree as variations. */
@@ -1205,9 +1277,10 @@ export function createChessRiddleTrainingSessions(
             const tree = entry.state.treeStore?.getState();
             if (!tree) return;
             const target = path ?? tree.position;
-            if (target.length) tree.deleteMove(target);
-            if (!target.length || !entry.state.treeStore?.getState().root.children.length)
-                clearLine(entry);
+            // Before the first move there is nothing to take back; the entered line stays.
+            if (!target.length) return;
+            tree.deleteMove(target);
+            if (!entry.state.treeStore?.getState().root.children.length) clearLine(entry);
             publish(entry, { inputNotice: null });
         },
         promote(tabId: string, path: number[]) {
@@ -1307,8 +1380,8 @@ export function createChessRiddleTrainingSessions(
             // There is no move to point at, and the website offers no hint either.
             if (puzzle.kind === "evaluation") return;
             if (puzzle.kind === "openingBlunder") {
-                // Studio names the blunder itself, so the attempt is sent as unrated.
-                publish(entry, { hintUsed: true, rated: false, unratedOnly: true });
+                // Studio names the blunder itself, so an attempt still open is sent as unrated.
+                publish(entry, { hintUsed: true, ...unratedUnlessFixed(entry.state) });
                 return;
             }
             const fen = tree.currentNode().fen;
@@ -1335,7 +1408,12 @@ export function createChessRiddleTrainingSessions(
                         hintUsed: entry.state.hintUsed || square !== null,
                         // The server does not rate it either; the choice shows so at once.
                         ...(square !== null &&
-                            visualizationType(puzzle.kind) && { rated: false, unratedOnly: true }),
+                            (entry.state.ratedPin !== null
+                                ? { ratedPin: false, rated: false }
+                                : visualizationType(puzzle.kind) && {
+                                      rated: false,
+                                      unratedOnly: true,
+                                  })),
                     });
             } catch (cause) {
                 if (live())
@@ -1371,6 +1449,7 @@ export function createChessRiddleTrainingSessions(
                 // The decision position is the same, so the tree, still empty, stays.
                 publish(entry, {
                     puzzle: result.puzzle,
+                    ...fixedChoice(result.puzzle.ratedPin, entry.state.source),
                     classification: {
                         classifiedAs: result.classifiedAs,
                         resolvedType: result.resolvedType,

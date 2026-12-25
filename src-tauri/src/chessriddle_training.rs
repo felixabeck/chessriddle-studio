@@ -602,6 +602,9 @@ pub(crate) struct TrainingPuzzle {
     pub kind: Option<TrainingPuzzleType>,
     // The game around a pre-moves or opening blunder puzzle; none for the other types.
     pub game: Option<TrainingGame>,
+    // Whether the server rates this puzzle, once a first submission, also one that was only too
+    // short, or a hint after it has fixed that for the account.
+    pub rated_pin: Option<bool>,
 }
 
 /// A game from the initial position, as a puzzle shows it: before a pre-moves puzzle the moves up
@@ -628,6 +631,7 @@ pub(crate) enum TrainingSide {
 struct PuzzleWire {
     id: i64,
     puzzle_type: String,
+    go_deeper_rated_pin: Option<bool>,
     tactic_puzzle: Option<TacticWire>,
     positional_puzzle: Option<PositionalWire>,
     mixed_puzzle: Option<MixedWire>,
@@ -865,6 +869,7 @@ fn training_puzzle(
         solution_ply_count: solution.len().min(MAX_TRAINING_SUBMISSION_PLIES) as u8,
         kind,
         game: None,
+        rated_pin: None,
     })
 }
 
@@ -896,6 +901,7 @@ fn evaluation_puzzle(
         solution_ply_count: 0,
         kind: Some(TrainingPuzzleType::Evaluation),
         game: None,
+        rated_pin: None,
     })
 }
 
@@ -929,7 +935,8 @@ fn puzzle_object(
         .ok()
         .filter(|id| *id > 0)
         .ok_or(AccountError::Server)?;
-    match wire.puzzle_type.as_str() {
+    let rated_pin = wire.go_deeper_rated_pin;
+    let puzzle = match wire.puzzle_type.as_str() {
         "TACTIC" => {
             let tactic = wire.tactic_puzzle.ok_or(AccountError::Server)?;
             let line: Vec<&str> = tactic.principal_variation.split_whitespace().collect();
@@ -1009,7 +1016,11 @@ fn puzzle_object(
             training_puzzle(id, source, mixed.fen_position, &[&entrance], None, None)
         }
         _ => Err(AccountError::Server),
-    }
+    }?;
+    Ok(TrainingPuzzle {
+        rated_pin,
+        ..puzzle
+    })
 }
 
 /// A next-puzzle answer. Each mode accepts only what it asked for: a mixed request may also get
@@ -2334,6 +2345,7 @@ mod tests {
                 "kind",
                 "preEntranceFen",
                 "puzzleRating",
+                "ratedPin",
                 "sideToMove",
                 "solutionPlyCount",
                 "source"
@@ -2765,6 +2777,33 @@ mod tests {
         assert_eq!(puzzle.game.unwrap().ply, 3);
         // The same pieces with the other side to move are another position.
         assert!(matches!(served_as("w"), Err(AccountError::Server)));
+    }
+
+    #[test]
+    fn a_served_puzzle_keeps_the_rated_choice_the_server_has_fixed() {
+        for mut wire in [
+            json!({"id": 13, "puzzle_type": "PIECELESS", "pieceless_puzzle": {
+                "fen_position": "4k3/8/8/8/8/8/4q3/R3K2R w KQ - 0 1",
+                "principal_variation": "e1e2 e8e7 a1a7", "rating": 1400
+            }}),
+            pre_moves_wire(),
+            opening_wire(),
+        ] {
+            let mode = match wire["puzzle_type"].as_str().unwrap() {
+                "PIECELESS" => TrainingMode::Pieceless,
+                "PRE_MOVES" => TrainingMode::PreMoves,
+                _ => TrainingMode::OpeningBlunder,
+            };
+            assert_eq!(served(&wire, mode).unwrap().unwrap().rated_pin, None);
+            for (sent, pin) in [
+                (json!(true), Some(true)),
+                (json!(false), Some(false)),
+                (json!(null), None),
+            ] {
+                wire["go_deeper_rated_pin"] = sent;
+                assert_eq!(served(&wire, mode).unwrap().unwrap().rated_pin, pin);
+            }
+        }
     }
 
     #[test]

@@ -1,10 +1,56 @@
 import type {
+    AccountStatus,
     EvaluationVerdict,
     TrainingExplanation,
     TrainingNextRequest,
     TrainingPuzzle,
+    TrainingVerdict,
 } from "@/bindings";
 import { trainingGameSteps } from "@/utils/trainingVisualization";
+
+/** The native side's answer for a connected account; a rating not named is not known. */
+export function connectedAccount(
+    handle: string,
+    ratings: Partial<
+        Record<
+            "tactic_rating" | "positional_rating" | "visualization_rating" | "evaluation_rating",
+            number
+        >
+    > = {},
+): Extract<AccountStatus, { status: "connected" }> {
+    return {
+        status: "connected",
+        account: {
+            handle,
+            username: "Player",
+            plan: "gold",
+            tactic_rating: null,
+            positional_rating: null,
+            visualization_rating: null,
+            evaluation_rating: null,
+            best_find_square_score: null,
+            best_name_square_score: null,
+            ...ratings,
+        },
+        durability_uncertain: false,
+    };
+}
+
+/** A solved puzzle that was rated and shows no line. */
+export const ratedVerdict: TrainingVerdict = {
+    isCorrect: true,
+    tooShort: false,
+    ratingChange: 8,
+    playerRating: 1508,
+    puzzleRating: 1500,
+    rated: true,
+    ratingPending: false,
+    feedback: { code: "correct" },
+    correctVariation: [],
+    incorrectMove: null,
+    correctMove: null,
+    incorrectMovePath: null,
+};
 
 /** A next request without the settings of the visualization modes. */
 export function nextRequest(
@@ -43,6 +89,7 @@ export const openingBlunderPuzzle: TrainingPuzzle = {
     solutionPlyCount: 3,
     kind: "openingBlunder",
     game: { moves: opening, ply: 4 },
+    ratedPin: null,
 };
 
 /** 1.e4 e5 2.Nf3 Nc6 3.Bb5, with Black to answer the bishop's move. */
@@ -57,6 +104,7 @@ export const preMovesPuzzle: TrainingPuzzle = {
     solutionPlyCount: 1,
     kind: "preMoves",
     game: { moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"], ply: 5 },
+    ratedPin: null,
 };
 
 /** Black to move after Kd2-e1: Ke8, Nc6 and the pawn b2 against Ke1 and Ra7. */
@@ -71,6 +119,7 @@ export const piecelessPuzzle: TrainingPuzzle = {
     solutionPlyCount: 1,
     kind: "pieceless",
     game: null,
+    ratedPin: null,
 };
 
 /** Black to move in an open game; nothing led into it. */
@@ -85,6 +134,7 @@ export const evaluationPuzzle: TrainingPuzzle = {
     solutionPlyCount: 0,
     kind: "evaluation",
     game: null,
+    ratedPin: null,
 };
 
 /** An estimate of -0.4 where the engine says +1.8. */
@@ -109,6 +159,7 @@ export const conversionPuzzle: TrainingPuzzle = {
     solutionPlyCount: 1,
     kind: "conversion",
     game: null,
+    ratedPin: null,
 };
 
 export const conversionExplanation: TrainingExplanation = {

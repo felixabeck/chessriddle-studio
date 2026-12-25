@@ -242,7 +242,7 @@ export default function VariationTreeCard({
             <IconAction
               label={t("Training.Undo")}
               className={classes.undo}
-              disabled={!tree.root.children.length}
+              disabled={!tree.position.length}
               onClick={() => sessions.undo(id)}
             >
               <Undo2 />

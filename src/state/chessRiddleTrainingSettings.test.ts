@@ -45,17 +45,34 @@ test("load is shared and waits for settings and a delayed catalogue", async () =
     expect(api.chessriddleTrainingSettings).toHaveBeenCalledOnce();
 });
 
-test.each(["updateRequired", "network"])(
-    "failed settings read %s runs at defaults",
-    async (code) => {
+test("settings the website does not open run at the defaults, without an error", async () => {
+    const { api, store } = fixture();
+    api.chessriddleTrainingSettings.mockRejectedValueOnce("updateRequired");
+    await store.load();
+    expect(store.get().status).toBe("unavailable");
+    expect(store.readError()).toBeNull();
+    expect(store.effective()).toEqual(defaultTrainingSettings);
+    await store.load();
+    expect(api.chessriddleTrainingSettings).toHaveBeenCalledOnce();
+    await store.load(true);
+    expect(store.get().status).toBe("ready");
+});
+
+test.each(["load", "refresh"] as const)(
+    "a failed settings read is named and %s reads again, with the catalogue",
+    async (again) => {
         const { api, store } = fixture();
-        api.chessriddleTrainingSettings.mockRejectedValueOnce(code);
+        api.chessriddleTrainingSettings.mockRejectedValueOnce("network");
+        api.chessriddleTrainingMotifs.mockRejectedValueOnce("network");
         await store.load();
-        expect(store.get().status).toBe("unavailable");
-        expect(store.get().error).toBe(code === "updateRequired" ? null : code);
-        expect(store.effective()).toEqual(defaultTrainingSettings);
-        await store.load(true);
+        expect(store.get()).toMatchObject({ status: "unavailable", error: "network" });
+        expect(store.readError()).toBe("network");
+        await store[again]();
+        expect(store.readError()).toBeNull();
         expect(store.get().status).toBe("ready");
+        expect(store.effective()).toMatchObject({ difficulty: 250, motif: "fork" });
+        await store.load();
+        expect(api.chessriddleTrainingSettings).toHaveBeenCalledTimes(2);
     },
 );
 
@@ -124,8 +141,10 @@ test.each([false, true])(
         expect(store.get().saveError).toBe("network");
         expect(store.get().values).toEqual({
             ...defaultTrainingSettings,
-            difficulty: readFails ? 0 : 500,
+            // The last confirmed values stay when the account cannot be read either.
+            ...(readFails ? { difficulty: 250, motif: "fork" } : { difficulty: 500 }),
         });
+        expect(store.readError()).toBe(readFails ? "server" : null);
         expect(store.get().error).toBe(readFails ? "server" : null);
         expect(store.get().status).toBe(readFails ? "unavailable" : "ready");
     },
@@ -261,8 +280,8 @@ test("refresh waits for loaded settings and a reset retires a running refresh", 
     await store.load();
     expect(store.get().status).toBe("unavailable");
     await store.refresh();
-    expect(api.chessriddleTrainingSettings).toHaveBeenCalledOnce();
-    await store.load(true);
+    expect(api.chessriddleTrainingSettings).toHaveBeenCalledTimes(2);
+    expect(store.get().status).toBe("ready");
     const read = deferred<TrainingSettings>();
     api.chessriddleTrainingSettings.mockReturnValueOnce(read.promise);
     const refresh = store.refresh();

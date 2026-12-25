@@ -44,6 +44,7 @@ const puzzle: TrainingPuzzle = {
     solutionPlyCount: 3,
     kind: "tactic",
     game: null,
+    ratedPin: null,
 };
 const verdict: TrainingVerdict = {
     isCorrect: true,
@@ -2394,10 +2395,10 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         }),
                     { commands, puzzle, error },
                 );
-                const tryAgain = panel.getByRole("button", {
-                    name: text("Training.TryAgain"),
-                    exact: true,
-                });
+                // The sign-in prompt's own button: in German it is called the same as Retry.
+                const tryAgain = panel
+                    .locator("[data-training-secondary-actions]")
+                    .getByRole("button", { name: text("Training.TryAgain"), exact: true });
                 if (await tryAgain.count()) await tryAgain.click();
                 else await chooseTrainingMode(page, /^(Mistakes|Fehler)/);
                 await panel
@@ -2476,6 +2477,9 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         request: { source: "mistakes", excludeIds: [puzzle.id] },
                     });
                 } else if (error === "dailyLimit") {
+                    await expect(
+                        panel.getByRole("button", { name: text("Training.Retry"), exact: true }),
+                    ).toBeVisible();
                     await captureTraining(page, panel, `${locale}-daily-limit.png`);
                     await panel
                         .getByRole("button", { name: text("Training.Upgrade"), exact: true })

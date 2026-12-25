@@ -58,6 +58,7 @@ const puzzle: TrainingPuzzle = {
     solutionPlyCount: 3,
     kind: "tactic",
     game: null,
+    ratedPin: null,
 };
 
 test("entrance replay and SAN are anchored to Black and the FEN move number", () => {
