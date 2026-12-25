@@ -38269,6 +38269,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** rule: function names instead of line numbers, the cache in the past tense, keep the line on `last_best_moves` (it still holds), add `src-tauri/src/game.rs` in all four places in one commit. Map: cut, do not update: no line numbers, no table of commands per component, no schema numbers. Name modules and types, and add the three search paths: interactive (`WarmEngine`), report and Coach (`AnalysisSession`), live game (`EngineActor`).
 * **Proof:** each named file and symbol is found by a text search. No permanent checker.
 * **Prior art:** f-20261222-71 extended the same four places for `src-tauri/src/pgn/**`.
+* **Addition (2026-12-25, review of "Training and practice"):** the module list in `CHESS_LOGIC_MAP.md` (lines 38-42 at cc962da09) names neither `practice`, nor `endgame`, nor `chessriddle_training`. Name them, and say that a repertoire file has one practice deck, built once from the older decks per chapter.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"bbd9a4ecc8c3cccb0b6463d3d1db598ff555e3150074519482c3b6d54a441672","input_sha256":"6375937e9d6fbdf2a85f4b9929067665a1fa3cd00cd4353c3f1a72ab6c6c0433","kind":"mutation-receipt","operation":"987c11f2459d657a74c8ad87c7e7e7de398f3eff4925db5822e1392322bb8a7b","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-34"],"target":"f-20261223-34","v":1} -->
 
 ---
 
