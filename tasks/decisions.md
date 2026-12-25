@@ -23213,3 +23213,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The same treatment a record gets whose storage key another file took over (`key_released`, d-20261204-03), whose clause that `load` refuses two live records at one place this replaces. Reversal path: drop `place_released` and match by place alone; `load` must keep accepting two records at one place.
 * **Decided by:** Claude Code (Opus 5.6), drain session 986d1db8, 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4c44ea36d48370bc12ef61ef0cf9e110510929dec8e78afefc26f7279645f5be","input_sha256":"d03f47c2e851c43cf6b942c65901e11319ccc94a6aefdf3153f9c50afc4a4a78","kind":"mutation-receipt","operation":"a78d4e0eff79ab0b3443c89a438b4d4510f65d0bacb609f0659a1447718900d7","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-21"],"target":"decisions-ledger","v":1} -->
+
+### d-20261225-22 — Which largest-lazy bundle ceiling holds the counted answers of a run that is left, and the practice dialogs' list?
+
+* **Question:** f-20261225-08 to f-20261225-11 pass the largest-lazy ceiling of d-20261225-15 by 604 B. The base has 261 B of it left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and total 5,322,000 B; largest lazy becomes 832,000 B. Base `18a0371e5`: 771,522 B Entry, 829,739 B largest lazy (`src/routes/index.lazy.tsx`), 5,320,900 B total; candidate on the same base, before its review: 771,525 B Entry, 830,604 B largest lazy (same route), 5,321,782 B total (gzip, `pnpm build-vite`, `buildBundleReport`, same installed dependencies). Deltas: +3 B Entry, +865 B largest lazy, +882 B total. No library and no text was added.
+* **Rejected:** Loading the two dialogs' lists on first opening: measured at 829,447 B largest lazy, but the split of shared chunks put Entry at 772,142 B and the total at 5,323,991 B, both above their ceilings.
+* **Reason:** The growth is the segment's running figures, the restored view, the summary's chapter and the windowed positions list. The two dialogs already share one card component. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-18.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"d0b49c25b43705b84d63c80d0599421bf9ed58ed804304a60838b313ed03b5a5","input_sha256":"13122586924fa6f4a1e11761143b5eca817dca6ca89d6861c10803e0fee2472f","kind":"mutation-receipt","operation":"c3e1addb7aacc9254b2249d78311867fb5705b8e537750366379ba9b96689757","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-22"],"target":"decisions-ledger","v":1} -->
