@@ -114,8 +114,12 @@ pub(crate) enum Block {
     /// The games digest, or a pattern review's packet.
     Games,
     OpenPage,
-    /// The board's game with the repertoire part and the player's kinds of mistake.
+    /// The board's game.
     Game,
+    /// What the repertoire plays from the position on the board.
+    PositionRepertoire,
+    /// The player's kinds of mistake.
+    MistakeKinds,
     /// The time left and spent per move of the board's game (f-20261215-18).
     ClockTimes,
     GameNote,
@@ -137,6 +141,8 @@ impl Block {
             Self::Games => "games",
             Self::OpenPage => "open page",
             Self::Game => "game",
+            Self::PositionRepertoire => "repertoire at the position",
+            Self::MistakeKinds => "kinds of mistake",
             Self::ClockTimes => "clock times",
             Self::GameNote => "game note",
             Self::Review => "review",

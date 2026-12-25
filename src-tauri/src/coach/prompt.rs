@@ -673,36 +673,37 @@ pub(crate) fn board_position_context(turn: &TurnPosition) -> String {
     context
 }
 
-/// The second part of the board's context: the game and what the repertoire plays from the
-/// position, each line ending in a newline; empty without a game and a repertoire.
-pub(crate) fn board_game_context(
-    game: &str,
-    repertoire: Option<&str>,
-    repertoire_partial: bool,
-) -> String {
-    let mut context = String::new();
-    if !game.trim().is_empty() {
-        context.push_str("The game on the board, as PGN:\n");
-        context.push_str(&fenced("game_pgn", game));
-        context.push('\n');
+/// The second part of the board's context: the game, ending in a newline; empty without its text.
+pub(crate) fn board_game_context(game: &str) -> String {
+    if game.trim().is_empty() {
+        return String::new();
     }
-    match (repertoire, repertoire_partial) {
-        (Some(repertoire), partial) => {
-            context.push_str("What the player's repertoire files play from this position:\n");
-            context.push_str(&fenced("repertoire", repertoire));
-            context.push('\n');
-            if partial {
-                context.push_str(
-                    "The repertoire files were only partly read, so they may hold more than \
-                     this.\n",
-                );
-            }
-        }
-        (None, true) => context.push_str(
+    format!(
+        "The game on the board, as PGN:\n{}\n",
+        fenced("game_pgn", game)
+    )
+}
+
+/// The third part: what the repertoire plays from the position, each line ending in a newline;
+/// empty when nothing was found.
+pub(crate) fn board_repertoire_context(repertoire: Option<&str>, partial: bool) -> String {
+    let Some(repertoire) = repertoire else {
+        return if partial {
             "The player's repertoire files were only partly read. Nothing was found for this \
-             position in the part that was read, which does not mean it is not in them.\n",
-        ),
-        (None, false) => {}
+             position in the part that was read, which does not mean it is not in them.\n"
+                .to_owned()
+        } else {
+            String::new()
+        };
+    };
+    let mut context = format!(
+        "What the player's repertoire files play from this position:\n{}\n",
+        fenced("repertoire", repertoire)
+    );
+    if partial {
+        context.push_str(
+            "The repertoire files were only partly read, so they may hold more than this.\n",
+        );
     }
     context
 }
@@ -1127,8 +1128,8 @@ mod tests {
     /// the question: the two parts the board context is built from, in one text to search.
     fn user_message(turn: &TurnPosition, request: &Asked) -> String {
         let mut context = board_position_context(turn);
-        context.push_str(&board_game_context(
-            &request.game,
+        context.push_str(&board_game_context(&request.game));
+        context.push_str(&board_repertoire_context(
             request.repertoire.as_deref(),
             request.repertoire_partial,
         ));

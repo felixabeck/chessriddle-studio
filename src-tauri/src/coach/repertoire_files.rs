@@ -79,8 +79,11 @@ impl PersonalColor {
     }
 }
 
-/// The block naming the repertoire files.
+/// The block naming the repertoire files; empty without one.
 pub(crate) fn format_repertoire_files_block(files: &[RepertoireFile]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
     const HEADING: &str = "The player's repertoire files, by alias:";
     let lines: Vec<String> = files
         .iter()
@@ -129,11 +132,11 @@ pub(crate) fn chapter_ref(file: &RepertoireFile, chapter: i32) -> CoachGameRef {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::infra::path_authority::PathRef;
 
-    fn input(id: &str, name: &str) -> RepertoireFileInput {
+    pub(crate) fn input(id: &str, name: &str) -> RepertoireFileInput {
         RepertoireFileInput {
             handle: FileWorkspaceHandle::new(PathRef { id: id.into() }),
             name: name.into(),

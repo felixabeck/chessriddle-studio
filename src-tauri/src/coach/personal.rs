@@ -21,7 +21,7 @@ use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    answer::{Answer, AnswerBoard, Segment},
+    answer::{line_words, Answer, AnswerBoard, Segment},
     answer_games::{AnswerGameSource, AnswerGames, PersonalAnswerGame},
     backend::{Message, ModelBackend, ToolCall, ToolNamespace, ToolSpec},
     conversation::{self, Block, ConversationStore, Exchange, Transcript, TurnCommit, TurnResult},
@@ -129,6 +129,14 @@ pub(crate) const NO_GAME_NOTE_LINE: &str = "There is no game note for this game 
 const GAME_NOTE_UNKNOWN_LINE: &str = "The game note for this game could not be looked up.";
 /// Sent only when the conversation holds the clock times of an earlier game or state.
 const NO_CLOCK_TIMES_LINE: &str = "The game on the board has no clock times.\n";
+/// Withdraws an earlier list of repertoire files.
+const NO_REPERTOIRE_FILES_LINE: &str = "No repertoire files of the player came with this question.";
+/// Withdraws an earlier position's repertoire part.
+const NO_REPERTOIRE_LINE: &str =
+    "Nothing from the player's repertoire files came with the position on the board.\n";
+/// Withdraws an earlier game: the renderer leaves out one whose bare moves are over the bound.
+const NO_GAME_TEXT_LINE: &str =
+    "The game on the board is too long to be sent, so its moves are not known here.\n";
 const NOT_REVIEWED_LINE: &str =
     "The game on the board has not been reviewed, or its review does not match these moves.";
 /// Sent when the tab shows no review and the stored ones could not be read.
@@ -1092,9 +1100,13 @@ fn compose_turn_body(
             | Block::Activity
             | Block::Games
             | Block::OpenPage => parts.push(text.clone()),
-            Block::Position | Block::Game | Block::ClockTimes | Block::GameNote | Block::Review => {
-                board.push_str(text);
-            }
+            Block::Position
+            | Block::Game
+            | Block::PositionRepertoire
+            | Block::MistakeKinds
+            | Block::ClockTimes
+            | Block::GameNote
+            | Block::Review => board.push_str(text),
         }
     }
     if !board.is_empty() {
@@ -1363,26 +1375,47 @@ pub(crate) async fn read_game_note_text(
     })
 }
 
+/// A block that may be missing: none for an empty `text`, unless the conversation already holds
+/// one (`sent`). That one would otherwise still count, so the line `withdrawal` replaces it.
+fn block_or_withdrawal(
+    block: Block,
+    text: String,
+    withdrawal: &str,
+    sent: impl Fn(Block) -> bool,
+) -> Option<(Block, String)> {
+    if text.is_empty() {
+        sent(block).then(|| (block, withdrawal.to_owned()))
+    } else {
+        Some((block, text))
+    }
+}
+
 /// The board part's blocks after the position (step 7, S4), each ending in a newline but the
-/// review: the game with the repertoire part and the player's kinds of mistake, the clock times,
-/// the game note, and the review packet, the stored review (`stored_read`) or a line saying that
-/// the game has not been reviewed or that this is not known. Clock times the board's copy lacks
-/// come from the stored game.
-/// A game without clock times has no such block, unless the conversation already holds one
-/// (`clock_times_sent`): it would otherwise still count for the game now on the board.
+/// review: the game, what the repertoire plays from the position, the player's kinds of mistake,
+/// the clock times, the game note, and the review packet, the stored review (`stored_read`) or a
+/// line saying that the game has not been reviewed or that this is not known. Clock times the
+/// board's copy lacks come from the stored game. The game's text, its clock times and the
+/// repertoire part may be missing ([`block_or_withdrawal`]).
 fn board_blocks(
     board: &PersonalBoardRequest,
     notebook_parts: &BoardNotebookParts,
     stored_read: &StoredReviewRead,
-    clock_times_sent: bool,
+    sent: impl Fn(Block) -> bool,
 ) -> Vec<(Block, String)> {
-    let game = format!(
-        "{}The player's kinds of mistake:\n{}\n",
-        prompt::board_game_context(
-            &board.game,
-            board.repertoire.as_deref(),
-            board.repertoire_partial
-        ),
+    let game = block_or_withdrawal(
+        Block::Game,
+        prompt::board_game_context(&board.game),
+        NO_GAME_TEXT_LINE,
+        &sent,
+    );
+    let repertoire = block_or_withdrawal(
+        Block::PositionRepertoire,
+        prompt::board_repertoire_context(board.repertoire.as_deref(), board.repertoire_partial),
+        NO_REPERTOIRE_LINE,
+        &sent,
+    );
+    let mistake_kinds = format!(
+        "The player's kinds of mistake:\n{}\n",
         notebook_parts.mistake_kinds
     );
     let stored = match stored_read {
@@ -1392,17 +1425,19 @@ fn board_blocks(
     let stored_clock_times =
         stored.and_then(|stored| Some((&stored.id, stored.clock_times.as_ref()?)));
     let clock_times = match (&board.clock_times, stored_clock_times) {
-        (Some(times), _) => Some(format!(
+        (Some(times), _) => format!(
             "Clock times of the game on the board (from its clock readings; data):\n{}\n",
             prompt::fenced("clock_times", times)
-        )),
-        (None, Some((id, times))) => Some(format!(
+        ),
+        (None, Some((id, times))) => format!(
             "Clock times of the game on the board (its copy here has none; these are from the \
              player's own copy, game [{id}]; data):\n{}\n",
             prompt::fenced("clock_times", times)
-        )),
-        (None, None) => clock_times_sent.then(|| NO_CLOCK_TIMES_LINE.to_owned()),
+        ),
+        (None, None) => String::new(),
     };
+    let clock_times =
+        block_or_withdrawal(Block::ClockTimes, clock_times, NO_CLOCK_TIMES_LINE, &sent);
     let game_note = format!(
         "The player's game note for this game:\n{}\n",
         notebook_parts.game_note
@@ -1424,8 +1459,9 @@ fn board_blocks(
         (None, StoredReviewRead::None) => NOT_REVIEWED_LINE.to_owned(),
         (None, StoredReviewRead::Unreadable) => REVIEW_UNKNOWN_LINE.to_owned(),
     };
-    let mut blocks = vec![(Block::Game, game)];
-    blocks.extend(clock_times.map(|text| (Block::ClockTimes, text)));
+    let mut blocks: Vec<(Block, String)> = game.into_iter().chain(repertoire).collect();
+    blocks.push((Block::MistakeKinds, mistake_kinds));
+    blocks.extend(clock_times);
     blocks.extend([(Block::GameNote, game_note), (Block::Review, review)]);
     blocks
 }
@@ -1441,7 +1477,7 @@ pub(crate) fn format_board_part(
     stored: &StoredReviewRead,
 ) -> String {
     let position = prompt::board_position_context(&board.position);
-    let rest = board_blocks(board, notebook_parts, stored, false);
+    let rest = board_blocks(board, notebook_parts, stored, |_| false);
     board_part(std::iter::once(position.as_str()).chain(rest.iter().map(|(_, text)| text.as_str())))
 }
 
@@ -1937,12 +1973,13 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             format_open_page_section(request.page, request.page_text.as_deref()),
         ),
     ];
-    if !request.repertoire_files.is_empty() {
-        blocks.push((
-            Block::Repertoire,
-            repertoire_files::format_repertoire_files_block(&request.repertoire_files),
-        ));
-    }
+    let sent = |block| transcript.is_some_and(|transcript| transcript.blocks.contains_key(&block));
+    blocks.extend(block_or_withdrawal(
+        Block::Repertoire,
+        repertoire_files::format_repertoire_files_block(&request.repertoire_files),
+        NO_REPERTOIRE_FILES_LINE,
+        sent,
+    ));
     // The board's blocks, the position first. Neither the engine nor the database is asked here:
     // the model decides what the question is about and looks up what it needs (f-20261215-17).
     if let (Some((board, _)), Some(parts)) = (&board, &notebook_parts) {
@@ -1950,9 +1987,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             Block::Position,
             prompt::board_position_context(&board.position),
         ));
-        let clock_times_sent =
-            transcript.is_some_and(|transcript| transcript.blocks.contains_key(&Block::ClockTimes));
-        blocks.extend(board_blocks(board, parts, &stored_review, clock_times_sent));
+        blocks.extend(board_blocks(board, parts, &stored_review, sent));
     }
     if cancellation.is_cancelled() {
         return cancelled_outcome();
@@ -2303,7 +2338,9 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
     let answer = PersonalAnswer {
         text,
-        segments,
+        // A bracket nothing resolved reads as its words, as it did while the answer was written;
+        // the text keeps it for the history.
+        segments: personal_game_links::rewrite_marks(segments, line_words),
         plan_proposal,
         tasks_proposal,
         board,
@@ -12100,7 +12137,8 @@ pub(crate) mod tests {
         let message = user_text(second.last().unwrap());
         assert!(message.ends_with(
             "Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, \
-             position, game, game note, review.\n\nPlayer's question:\nWhy that plan?"
+             position, game, repertoire at the position, kinds of mistake, game note, \
+             review.\n\nPlayer's question:\nWhy that plan?"
         ));
         assert!(!message.contains("The board (") && !message.contains("my idea"));
         println!(
@@ -12120,7 +12158,7 @@ pub(crate) mod tests {
             "The board (the analysis board the player is asking from):\nPosition the player is \
              looking at (FEN):"
         ));
-        assert!(message.contains("Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, game, game note, review."));
+        assert!(message.contains("Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, game, repertoire at the position, kinds of mistake, game note, review."));
         assert!(!message.contains("my idea"));
 
         // A new game sends the game, and the position is named as unchanged.
@@ -12132,7 +12170,7 @@ pub(crate) mod tests {
         let fourth = run(request, text).await;
         let message = user_text(fourth.last().unwrap());
         assert!(message.contains("a new idea"));
-        assert!(message.contains("Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, position, game note, review."));
+        assert!(message.contains("Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, position, repertoire at the position, kinds of mistake, game note, review."));
 
         // Another engine or reference database changes nothing the model was sent.
         let other_tools = |input: &mut PersonalBoardInput| {
@@ -12145,7 +12183,7 @@ pub(crate) mod tests {
         let (request, text) = ask("With another engine?", &other_tools, &mut earlier);
         let fifth = run(request, text).await;
         assert!(user_text(fifth.last().unwrap())
-            .contains("open page, position, game, game note, review."));
+            .contains("open page, position, game, repertoire at the position, kinds of mistake, game note, review."));
 
         // A turn away from the board sends no board block and names none; the board's next turn
         // still names its position as unchanged.
@@ -12169,49 +12207,114 @@ pub(crate) mod tests {
         let sent = run(request, text).await;
         assert!(user_text(sent.last().unwrap()).contains(
             "Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, position, \
-             game, game note, review."
+             game, repertoire at the position, kinds of mistake, game note, review."
         ));
     }
 
-    #[tokio::test]
-    async fn the_clock_times_are_their_own_block_and_never_outlive_their_game() {
+    /// The message of each of `requests`, asked in turn in one conversation.
+    async fn messages_in_turn(requests: Vec<PersonalTurnRequest>) -> Vec<String> {
         let talk = Talk::new();
-        let mut earlier: Vec<(&str, &str)> = Vec::new();
+        let mut earlier: Vec<String> = Vec::new();
         let mut messages = Vec::new();
-        for (question, times) in [
-            ("No clocks?", None),
-            ("Clocks?", Some("1. e4 1:30:00/0:30")),
-            ("The same?", Some("1. e4 1:30:00/0:30")),
-            ("Another game?", None),
-            ("Still none?", None),
-        ] {
-            let request = with_history(
-                board_question(question, |input| {
-                    input.clock_times = times.map(str::to_owned)
-                }),
-                &earlier,
-            );
-            earlier.push((question, "Answer"));
+        for request in requests {
+            earlier.push(request.question.clone());
+            let history: Vec<(&str, &str)> = earlier[..earlier.len() - 1]
+                .iter()
+                .map(|question| (question.as_str(), "Answer"))
+                .collect();
+            let request = with_history(request, &history);
             let backend = ScriptedBackend::new(vec![answer("Answer")]);
             let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
-            let outcome = talk
-                .turn(&backend, &request, board_tools(&mut analyst, None))
-                .await;
+            let tools = request
+                .board
+                .is_some()
+                .then(|| board_tools(&mut analyst, None))
+                .flatten();
+            let outcome = talk.turn(&backend, &request, tools).await;
             assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
             messages.push(
                 user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).to_owned(),
             );
         }
+        messages
+    }
+
+    /// A list of repertoire files sent earlier does not count once a question comes without one.
+    #[tokio::test]
+    async fn an_earlier_list_of_repertoire_files_is_withdrawn_once() {
+        let mut first = page_request("Files?");
+        first.repertoire_files =
+            repertoire_files::validate_repertoire_files(vec![repertoire_files::tests::input(
+                "a",
+                "Caro-Kann",
+            )])
+            .unwrap();
+        let messages =
+            messages_in_turn(vec![first, page_request("Now?"), page_request("Still?")]).await;
+        assert!(messages[0].contains("Caro-Kann"));
+        assert!(messages[1].contains(NO_REPERTOIRE_FILES_LINE));
+        assert!(!messages[2].contains(NO_REPERTOIRE_FILES_LINE));
+        assert!(messages[2].contains("repertoire files"));
+    }
+
+    /// f-20261224-87: several positions of one chapter send its text once, and an earlier
+    /// position's repertoire part never counts for a later one.
+    #[tokio::test]
+    async fn another_position_of_a_chapter_sends_its_repertoire_part_and_not_the_chapter_again() {
+        const CHAPTER: &str = "1. e4 { my idea } e5 *";
+        let asked = |question: &str, repertoire: Option<&str>, game: &str| {
+            board_question(question, |input| {
+                input.repertoire = repertoire.map(str::to_owned);
+                input.game = game.into();
+            })
+        };
+        let messages = messages_in_turn(vec![
+            asked("Here?", Some("Nf3 (main line)"), CHAPTER),
+            asked("And here?", Some("Nc6 (main line)"), CHAPTER),
+            asked("Outside it?", None, CHAPTER),
+            asked("Still outside?", None, CHAPTER),
+            asked("A very long game?", None, ""),
+        ])
+        .await;
+        assert!(messages[0].contains("my idea") && messages[0].contains("Nf3 (main line)"));
+        assert!(messages[1].contains("Nc6 (main line)"));
+        assert!(!messages[1].contains("my idea"), "{}", messages[1]);
+        assert!(messages[1].contains("position, game, kinds of mistake, game note, review."));
+        assert!(!messages[1].contains("The player's kinds of mistake:"));
+        // The part of the position before is withdrawn once.
+        assert!(messages[2].contains(NO_REPERTOIRE_LINE));
+        assert!(!messages[3].contains(NO_REPERTOIRE_LINE));
+        assert!(messages[3].contains("position, game, repertoire at the position, kinds"));
+        assert!(messages[4].contains(NO_GAME_TEXT_LINE));
+    }
+
+    #[tokio::test]
+    async fn the_clock_times_are_their_own_block_and_never_outlive_their_game() {
+        let asked = |question: &str, times: Option<&str>| {
+            board_question(question, |input| {
+                input.clock_times = times.map(str::to_owned)
+            })
+        };
+        let messages = messages_in_turn(vec![
+            asked("No clocks?", None),
+            asked("Clocks?", Some("1. e4 1:30:00/0:30")),
+            asked("The same?", Some("1. e4 1:30:00/0:30")),
+            asked("Another game?", None),
+            asked("Still none?", None),
+        ])
+        .await;
         assert!(!messages[0].to_lowercase().contains("clock times"));
         // Only the new block is sent, not the game again.
         assert!(messages[1].contains("<clock_times>\n1. e4 1:30:00/0:30\n</clock_times>"));
-        assert!(messages[1].contains("position, game, game note, review."));
+        assert!(messages[1].contains(
+            "position, game, repertoire at the position, kinds of mistake, game note, review."
+        ));
         assert!(!messages[1].contains("my idea"));
-        assert!(messages[2].contains("position, game, clock times, game note, review."));
+        assert!(messages[2].contains("position, game, repertoire at the position, kinds of mistake, clock times, game note, review."));
         assert!(!messages[2].contains("<clock_times>"));
         // The earlier game's times are withdrawn once.
         assert!(messages[3].contains("The game on the board has no clock times."));
-        assert!(messages[4].contains("position, game, clock times, game note, review."));
+        assert!(messages[4].contains("position, game, repertoire at the position, kinds of mistake, clock times, game note, review."));
         assert!(!messages[4].contains("has no clock times"));
     }
 
@@ -12793,7 +12896,7 @@ pub(crate) mod tests {
             let (cache, _dir) = seeded_cache().await;
             let written = format!(
                 "You lost to Elena [[game:{PREFIX}]]. The game [[game:ffffffffffff]] is not \
-                 there, [[game:nothex]] is no id, and [[Nf3]] stays."
+                 there, [[game:nothex]] is no id, and [[Nf3]] is a move."
             );
             let backend = ScriptedBackend::new(vec![final_round(&written)]);
             let context = TurnContext::default();
@@ -12837,7 +12940,7 @@ pub(crate) mod tests {
                         }
                     },
                     PersonalSegment::Text {
-                        text: ". The game  is not there,  is no id, and [[Nf3]] stays.".into()
+                        text: ". The game  is not there,  is no id, and Nf3 is a move.".into()
                     },
                 ]
             );
@@ -12960,8 +13063,11 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn an_answer_without_marks_reads_nothing_and_is_one_text_segment() {
-            // An unreadable cache would log when asked; no mark means it is never asked.
-            let backend = ScriptedBackend::new(vec![final_round("Keep going [[Nf3]].")]);
+            // An unreadable cache would log when asked; no mark means it is never asked. A move or
+            // line without a board reads as its words, as while the answer was written; the text
+            // keeps the model's own notation for the history.
+            let written = "Keep going [[Nf3]], then [[at:2. Nc3 Nf6 | Bb5]].";
+            let backend = ScriptedBackend::new(vec![final_round(written)]);
             let capture = crate::error::LogCaptureScope::start();
             let outcome = run(
                 &unavailable_review_cache(),
@@ -12975,7 +13081,11 @@ pub(crate) mod tests {
             let TurnOutcome::Completed(answer) = outcome else {
                 panic!("expected a completed turn, got {outcome:?}");
             };
-            assert_eq!(answer.segments, prose("Keep going [[Nf3]]."));
+            assert_eq!(answer.text, written);
+            assert_eq!(
+                answer.segments,
+                prose("Keep going Nf3, then 2. Nc3 Nf6 Bb5.")
+            );
             assert!(link_warnings(&capture).is_empty());
         }
 

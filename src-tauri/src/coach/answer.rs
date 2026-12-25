@@ -160,7 +160,7 @@ fn line_of(
 }
 
 /// A line's bracket as prose: its moves, without the notation of its start.
-fn line_words(written: &str) -> Bracket<Segment> {
+pub(crate) fn line_words<T>(written: &str) -> Bracket<T> {
     match written.strip_prefix(START_PREFIX) {
         None => Bracket::Inside,
         Some(named) => Bracket::Replaced(

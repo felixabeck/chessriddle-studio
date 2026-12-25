@@ -211,8 +211,10 @@ pub(crate) fn marked_targets<T: PartialEq>(
 }
 
 /// `segments` with the brackets in their prose rewritten by `resolve` (`brackets::split_segments`),
-/// the one pass the personal answer's marks go through: game marks here, moves of the board's game
-/// in [`super::personal_game_moves`]. Lines and links pass through.
+/// the pass a personal answer's segments go through after its lines are checked: for game, puzzle
+/// and repertoire marks ([`with_links`]), for moves of the board's game
+/// ([`super::personal_game_moves`]), and last for the brackets nothing resolved, which become their
+/// words (`personal.rs`). Lines and links pass through.
 pub(crate) fn rewrite_marks(
     segments: Vec<PersonalSegment>,
     mut resolve: impl FnMut(&str) -> Bracket<PersonalSegment>,
