@@ -40585,7 +40585,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The space shown for version history and its 2 GB limit leave out the copies of the practice progress
 
-* **ID:** f-20261225-32 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-32 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/version_history/store.rs:46`, `:586`, `:625-632`, `:739`, `:780`, `:913-919`, `:975`; `src-tauri/src/version_history/commands.rs:335-338`; `src-tauri/src/practice.rs:2497-2586`; `src/components/settings/VersionHistorySetting.tsx:200`; `src/components/library/VersionHistoryModal.tsx:292`
@@ -40594,6 +40594,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** a new field for the practice bytes with a default of 0, measured from the copied files, and the sum in the limit, in Settings and in the version list. Do NOT add the bytes to `size`: `stage()` and "Restore as copy" use it as the number of PGN bytes to copy. Sharing unchanged review files between versions is not worth its complexity.
 * **Proof:** store test: a version with practice files: the shown bytes contain them, and a store over its limit through them alone drops its oldest version (both red). Controls: restore and Restore as copy give the identical PGN; an index without the field loads.
 * **Prior art:** d-20261201-07 promises 2 GiB for PGN versions and says that decks are copied, without counting them; PRODUCT-DECISIONS promises that Settings shows the space used. Low priority.
+* **Resolution:** 2026-12-25, commit `209a06d3a` (hash before the rebase; subject "count practice copies in the space used and its limit"). `StoredVersion` records `practice_size` (serde default 0), measured from the copied files in `capture`; `stored_bytes()` (payload plus practice copy) feeds the budget eviction, `BucketSummary.bytes` (Settings) and `FileVersion.size` (version list, versions of removed files). `size` stays the payload bytes that `stage()`, the PGN restore and "Restore as copy" copy. The 2 GiB budget of d-20261201-07 keeps its value and now covers the practice copies.
+* **Beyond the fix direction:** `VersionStore::open` measures, in its existing startup sweep, versions with a practice copy and no recorded size, because an old history would otherwise show and count too little until newer versions replaced it. The next capture applies the limit to them. Reversal: remove `measure_practice_copies`.
+* **Rejected:** adding the practice bytes to `size` (restores use it as the copy length); sharing unchanged review files between versions (complexity).
+* **Proof:** store tests for the shown bytes, for eviction through practice copies alone and for an index without the field, the overview test and the "Restore as copy" test with a practice copy: all five red with the matching lines reverted, green with the fix (223 tests of version_history, db::version_restore and pgn). Not checked in the running app; the renderer is unchanged.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"eb8d1cfd93e8972f9c7942d25d9126b8b8f937173caf4ee8ef91e5947b42d7f6","header_sha256":"6ece8ecfdc5d7d27e976412e37af2ec38d13bab8604c22f72ce471114353ae01","header_status":"handled","input_sha256":"b11787b71746b8a3e9bd64f2f31a383a9deabe63054b997daac000b921a6c73f","kind":"mutation-receipt","operation":"497481b81048fb7f169cef84bc8a6a9afdf3a2921e749f075f6fc48518031b96","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-32"],"target":"f-20261225-32","v":1} -->
 
 ### Two of three endgame exercises in the default selection only ask to push a running pawn, and small groups repeat positions quickly
 
