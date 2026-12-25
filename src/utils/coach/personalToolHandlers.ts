@@ -157,8 +157,9 @@ function chapterCardStates(
 /**
  * The practice of one repertoire file from its file deck, read once through its deck step (A8).
  * With `chapters` (a colour split, a lookup) only those chapters' own cards count. With
- * `documents` (the overview) only what automatic training offers counts: the cards of paused
- * chapters are left out as Train openings leaves them out; look-ups and results count them all.
+ * `documents` (the overview) what automatic training offers counts (`trainablePositions`): also
+ * lines the deck does not hold yet, without paused or deleted chapters. Look-ups and results count
+ * the stored deck.
  */
 async function readFilePractice(
     file: IndexedRepertoireFile,

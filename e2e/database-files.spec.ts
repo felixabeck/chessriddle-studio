@@ -3,6 +3,7 @@ import {
     contrastRatio,
     databaseCommands,
     expect,
+    dueRepertoireCommands,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     paintedText,
@@ -36,7 +37,6 @@ import {
 } from "./fixtures";
 import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import type { Locator, Page } from "@playwright/test";
-import { createEmptyCard } from "ts-fsrs";
 
 /**
  * Types a name into Find player and clicks one of its W/B buttons, which first has to lie inside
@@ -226,33 +226,7 @@ test("database-files: a folder's pane summarises it, lists each repertoire's due
     await mockScenario({
         commands: filesWorkspaceCommands([], {
             list_file_workspace: { result: { entries: [folder], unread: [] } },
-            ...pgnFileCommands,
-            count_pgn_games: { result: 1 },
-            load_practice_deck: {
-                result: {
-                    epoch: "e2e-practice-epoch",
-                    deck: {
-                        positionsDocument: JSON.stringify({
-                            positions: [
-                                {
-                                    fen: "start",
-                                    answer: "e4",
-                                    card: {
-                                        ...createEmptyCard(),
-                                        reps: 1,
-                                        due: new Date("2020-01-01"),
-                                    },
-                                },
-                            ],
-                        }),
-                        revision: 1,
-                        generation: 0,
-                        migrated: true,
-                        unappliedReviews: 0,
-                        orphansAcknowledged: true,
-                    },
-                },
-            },
+            ...dueRepertoireCommands,
         }),
     });
     await page.goto("/library");

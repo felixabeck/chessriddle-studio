@@ -15,6 +15,7 @@ import {
   timedRunWeightsAtom,
 } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
+import { tauri } from "@/platform/tauri";
 import type { Position } from "@/utils/practicePosition";
 import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import { defaultPreparationSettings, withStartedPreparation } from "@/state/savedPreparations";
@@ -96,6 +97,8 @@ vi.mock("./fileDeckSources", async (importOriginal) => {
     ...actual,
     cardTrainingGames: (...args: Parameters<typeof actual.cardTrainingGames>) =>
       mocks.realTraining ? actual.cardTrainingGames(...args) : { get: () => 0 },
+    trainablePositions: (...args: Parameters<typeof actual.trainablePositions>) =>
+      mocks.realTraining ? actual.trainablePositions(...args) : args[1],
   };
 });
 vi.mock("./useReferenceResolution", async (importOriginal) => ({
@@ -472,6 +475,54 @@ test("a run over a whole repertoire leaves out the cards that are not due", asyn
     getBoardState(due.fen),
   ]);
   expect(launch?.reserve).toEqual([]);
+});
+
+test("a repertoire whose Practice was never opened trains its new cards", async () => {
+  mocks.realTraining = true;
+  const { buildDocument } = await import("@/state/repertoireDocument");
+  const { trainablePositions } = await import("./fileDeckSources");
+  const { document: single, deck, row } = await whiteRepertoire("file-a");
+  const document = buildDocument(
+    "r1",
+    [0, 1].map((index) => ({
+      index,
+      stamp: `s${index}`,
+      parsed: { tree: single.games[0].tree!, losses: [] },
+    })),
+    null,
+  );
+  mocks.documents.set("file-a", document);
+  // The stored deck is ready and empty: its cards come once the Practice panel is shown.
+  const empty: PracticeDeckValue = { ...deck, positions: [] };
+  store.set(deckAtomFamily(fileDeckKey("file-a")), empty);
+  await renderPopover(
+    dueState({
+      rows: [{ file: row, count: 0, failed: false }],
+      total: 0,
+      decks: new Map([["file-a", { ...empty, positions: trainablePositions(document, []) }]]),
+      documents: new Map([["file-a", document]]),
+    }),
+  );
+  const writes = (
+    ["syncPracticePositions", "recordPracticeReview", "resetPracticeDeck"] as const
+  ).map((command) => vi.spyOn(tauri, command));
+  await open();
+  expect(dropdown()?.textContent).not.toContain("Home.DuePractice.NothingDue");
+  const start = [...dropdown()!.querySelectorAll("button")].find(
+    (button) => button.textContent === "Home.TrainOpenings.Start",
+  )!;
+  expect(start.disabled).toBe(false);
+  await clickStart();
+  await vi.waitFor(() => expect(store.get(timedRunLaunchAtom)).not.toBeNull());
+  expect(
+    store.get(timedRunLaunchAtom)!.candidates.map(({ positionKey, kind }) => [positionKey, kind]),
+  ).toEqual(deck.positions.map(({ fen }) => [getBoardState(fen), "unseen"]));
+  // The run reads the deck; the tab that trains a card writes it.
+  expect(store.get(deckAtomFamily(fileDeckKey("file-a")))).toBe(empty);
+  for (const write of writes) {
+    expect(write).not.toHaveBeenCalled();
+    write.mockRestore();
+  }
 });
 
 test("the minute choice persists", async () => {

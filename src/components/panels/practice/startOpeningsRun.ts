@@ -2,7 +2,6 @@ import type { createStore } from "jotai";
 import type { FileMetadata } from "@/components/files/file";
 import { deckCountable } from "@/components/library/useLibraryDueCounts";
 import {
-    deckAtomFamily,
     practiceNewPerSessionAtom,
     practiceTrainMinutesAtom,
     referenceDbAtom,
@@ -11,9 +10,8 @@ import {
     type TimedRunChapter,
     type TimedRunWeightFile,
 } from "@/state/atoms";
-import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { currentRepertoireDocument } from "@/state/repertoireDocument";
-import { subscribeUntil } from "@/state/subscribeUntil";
+import { settledDeck } from "@/state/settledDeck";
 import { cardTrainingGames, trainablePositions } from "./fileDeckSources";
 import {
     collectRunCandidates,
@@ -66,23 +64,6 @@ export type OpeningsRunOutcome =
     | "refused"
     | "cancelled";
 
-/** The file's deck once it was read (whatever came of it). */
-function settledDeck(
-    store: JotaiStore,
-    file: string,
-    signal: AbortSignal,
-): Promise<PracticeDeckValue> {
-    const deck = deckAtomFamily(fileDeckKey(file));
-    return subscribeUntil(
-        signal,
-        (check) => store.sub(deck, check),
-        () => {
-            const value = store.get(deck);
-            return value.status === "loading" ? undefined : value;
-        },
-    );
-}
-
 /**
  * Starts a timed run over the due and new cards of `files`: all repertoires, a folder's, one, or
  * a picked part of one, which goes on with its other cards afterwards.
@@ -119,8 +100,8 @@ export async function startOpeningsRun({
                 skipped += 1;
                 continue;
             }
-            // Without a pick, cards only paused chapters train are left out; a wholly paused file
-            // offers nothing.
+            // Without a pick the file's unpaused chapters give the cards, also those its deck does
+            // not hold yet; a wholly paused file offers nothing.
             const parts = picked
                 ? picked(file, document, deck.positions)
                 : trainingGameChapters(

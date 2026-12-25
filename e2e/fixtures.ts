@@ -1,3 +1,4 @@
+import { createEmptyCard } from "ts-fsrs";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import type { KeyedNode } from "@lichess-org/chessground/types";
@@ -1340,6 +1341,42 @@ export const pgnFileCommands: NonNullable<MockScenario["commands"]> = {
             { type: "San", value: "c5" },
             { type: "Outcome", value: "*" },
         ],
+    },
+};
+
+/**
+ * A repertoire file of one Black game, 1. e4 c5, whose stored deck holds its one card, reviewed
+ * and due since 2020: due counts and runs offer only cards the file asks.
+ */
+export const dueRepertoireCommands: NonNullable<MockScenario["commands"]> = {
+    ...pgnFileCommands,
+    count_pgn_games: { result: 1 },
+    lex_pgn: {
+        result: [
+            { type: "Header", value: { tag: "Orientation", value: "black" } },
+            ...(pgnFileCommands.lex_pgn.result as unknown[]),
+        ],
+    },
+    load_practice_deck: {
+        result: {
+            epoch: "e2e-practice-epoch",
+            deck: {
+                positionsDocument: JSON.stringify({
+                    positions: [
+                        {
+                            fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                            answer: "c5",
+                            card: { ...createEmptyCard(), reps: 1, due: new Date("2020-01-01") },
+                        },
+                    ],
+                }),
+                revision: 1,
+                generation: 0,
+                migrated: true,
+                unappliedReviews: 0,
+                orphansAcknowledged: true,
+            },
+        },
     },
 };
 

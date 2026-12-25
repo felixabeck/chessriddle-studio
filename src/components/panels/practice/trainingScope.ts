@@ -8,7 +8,12 @@ import { isPrefix } from "@/utils/misc";
 import type { Position } from "@/utils/practicePosition";
 import { isInPracticeScope } from "@/utils/practiceScope";
 import { getBoardState, repertoireNodes, type TreeNode } from "@/utils/treeReducer";
-import { cardTrainingGames, type ReadyDocument } from "./fileDeckSources";
+import {
+    cardTrainingGames,
+    type ReadyDocument,
+    trainedSources,
+    withSchedules,
+} from "./fileDeckSources";
 import {
     trainingGameChapters,
     type TimedRunChapterPositions,
@@ -41,29 +46,12 @@ function sectionGames(document: ReadyDocument, index: number): number[] {
     return document.games.slice(index, next === -1 ? undefined : next).map((game) => game.index);
 }
 
-/**
- * `cards`, new as a tree gives them, with the deck's schedules. A card the deck does not hold yet (a
- * line just added, a file never practised) stays new; the deck has it once the tab that trains it
- * is synced.
- */
-function withSchedules(cards: readonly Position[], deck: readonly Position[]): Position[] {
-    const held = new Map(deck.map((position) => [getBoardState(position.fen), position]));
-    return cards.map((fresh) => {
-        const known = held.get(getBoardState(fresh.fen));
-        return known ? { ...fresh, card: known.card, weight: known.weight } : fresh;
-    });
-}
-
 /** The cards of one chapter or section, each in its own chapter's tab; paused chapters give none. */
 export function chapterCards({ kind, index, stamp }: ChapterScope): PickedCards {
     return (file, document, positions) => {
         if (document.games[index]?.stamp !== stamp) return null;
         const picked = new Set(kind === "chapter" ? [index] : sectionGames(document, index));
-        const cards = buildFromSources(
-            document.games.flatMap(({ index: game, tree, color, start }) =>
-                picked.has(game) && tree ? [{ root: tree.root, color, start, stable: true }] : [],
-            ),
-        );
+        const cards = buildFromSources(trainedSources(document, picked));
         return trainingGameChapters(
             file,
             withSchedules(cards, positions),

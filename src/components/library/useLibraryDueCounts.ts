@@ -20,8 +20,8 @@ import { libraryFileMetadata, type LibraryRow } from "./libraryData";
 // failed file shows its problem state and the others continue. The effect's identity includes
 // the file workspace: a workspace change aborts the run and nothing it started is published.
 export const LIBRARY_DECK_CONCURRENCY = 4;
-// Each repertoire's document is read too, at most two at once, for the chapters whose training
-// is paused (`trainingPause.ts`); a document that cannot be read leaves its deck counted whole.
+// Each repertoire's document is read too, at most two at once, for the cards its unpaused chapters
+// ask (`trainablePositions`); a document that cannot be read leaves its deck counted whole.
 const LIBRARY_DOCUMENT_CONCURRENCY = 2;
 type FileRow = Extract<LibraryRow, { kind: "file" }>;
 type FileDecks = Map<string, PracticeDeckValue>;
@@ -47,8 +47,8 @@ export function libraryRepertoires(rows: readonly LibraryRow[]): FileRow[] {
 }
 
 /**
- * The deck as automatic training sees it: without the cards only paused chapters train. The same
- * deck while its document is unread or no chapter is paused.
+ * The deck as automatic training sees it: the cards the file's unpaused chapters ask now, with the
+ * deck's schedules (`trainablePositions`). The same deck while its document is unread.
  */
 function trainableDeck(
     deck: PracticeDeckValue,
@@ -56,11 +56,11 @@ function trainableDeck(
 ): PracticeDeckValue {
     if (!document || !deckCountable(deck)) return deck;
     const positions = trainablePositions(document, deck.positions);
-    return positions.length === deck.positions.length ? deck : { ...deck, positions };
+    return positions === deck.positions ? deck : { ...deck, positions };
 }
 
 /**
- * Each repertoire's due count, from decks already reduced by `trainableDeck`. With `pauses` a
+ * Each repertoire's due count, from decks as automatic training sees them (`trainableDeck`). With `pauses` a
  * file whose pause state is not known yet has no count; without, every deck counts.
  */
 export function projectLibraryDueCounts(
@@ -225,12 +225,12 @@ export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
     const documents = current?.documents ?? EMPTY_FILE_DOCUMENTS;
     const pending = current?.pending ?? true;
     const { decks, pauses } = useMemo(() => {
-        const reduced: FileDecks = new Map();
+        const trainable: FileDecks = new Map();
         for (const [key, deck] of rawDecks)
-            reduced.set(key, trainableDeck(deck, documents.get(key)));
+            trainable.set(key, trainableDeck(deck, documents.get(key)));
         const states = new Map<string, FilePauseState>();
         for (const [key, document] of documents) states.set(key, filePauseState(document));
-        return { decks: reduced, pauses: states };
+        return { decks: trainable, pauses: states };
     }, [rawDecks, documents]);
     // Which cards are due, counted again once the next one falls due.
     const result = useDueFigures(

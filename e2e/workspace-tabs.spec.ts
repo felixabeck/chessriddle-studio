@@ -1,5 +1,6 @@
 import {
     expect,
+    dueRepertoireCommands,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     pgnFileCommands,
@@ -148,37 +149,12 @@ test("workspace-tabs: home has compact actions and one reachable Library list", 
     );
     await mockScenario({
         commands: {
-            count_pgn_games: { result: 1 },
+            ...dueRepertoireCommands,
             get_db_game: {
                 error: {
                     tag: "backend-error",
                     category: "database",
                     message: "Database unavailable",
-                },
-            },
-            load_practice_deck: {
-                result: {
-                    epoch: "e2e-practice-epoch",
-                    deck: {
-                        positionsDocument: JSON.stringify({
-                            positions: [
-                                {
-                                    fen: "start",
-                                    answer: "e4",
-                                    card: {
-                                        ...createEmptyCard(),
-                                        reps: 1,
-                                        due: new Date("2020-01-01"),
-                                    },
-                                },
-                            ],
-                        }),
-                        revision: 1,
-                        generation: 0,
-                        migrated: true,
-                        unappliedReviews: 0,
-                        orphansAcknowledged: true,
-                    },
                 },
             },
         },
@@ -378,33 +354,7 @@ for (const filter of ["All", "Due"] as const) {
         );
         await mockScenario({
             commands: filesWorkspaceCommands([[file]], {
-                ...pgnFileCommands,
-                count_pgn_games: { result: 1 },
-                load_practice_deck: {
-                    result: {
-                        epoch: "e2e-practice-epoch",
-                        deck: {
-                            positionsDocument: JSON.stringify({
-                                positions: [
-                                    {
-                                        fen: "start",
-                                        answer: "e4",
-                                        card: {
-                                            ...createEmptyCard(),
-                                            reps: 1,
-                                            due: new Date("2020-01-01"),
-                                        },
-                                    },
-                                ],
-                            }),
-                            revision: 1,
-                            generation: 0,
-                            migrated: true,
-                            unappliedReviews: 0,
-                            orphansAcknowledged: true,
-                        },
-                    },
-                },
+                ...dueRepertoireCommands,
             }),
         });
         await page.goto("/");

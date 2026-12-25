@@ -426,6 +426,20 @@ describe("candidate removal", () => {
 });
 
 describe("routing a file deck's cards to their training targets (A10, C6)", () => {
+    const read = (trees: TreeState[]) => {
+        const document = buildDocument(
+            "r1",
+            trees.map((tree, index) => ({
+                index,
+                stamp: `s${index}`,
+                parsed: { tree, losses: [] },
+            })),
+            null,
+        );
+        if (document.status !== "ready") throw new Error("not ready");
+        return document;
+    };
+
     function game(moves: string[], orientation: "white" | "black", fen?: string): TreeState {
         const store = createTreeStore(undefined, defaultTree(fen));
         expect(store.getState().makeMoves({ payload: moves }).success).toBe(true);
@@ -436,16 +450,7 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
     it("a card of the merged tree trains in the tree tab; a black game's card in that game, though its position stands in the white tree", () => {
         const white = game(["e4", "e5", "Nf3"], "white");
         const black = game(["e4", "e5", "Nf3", "Nc6"], "black");
-        const document = buildDocument(
-            "r1",
-            [white, black].map((tree, index) => ({
-                index,
-                stamp: `s${index}`,
-                parsed: { tree, losses: [] },
-            })),
-            null,
-        );
-        if (document.status !== "ready") throw new Error("not ready");
+        const document = read([white, black]);
         const due = (cards: Position[]) =>
             cards.map((position) => ({
                 ...position,
@@ -481,35 +486,13 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
     it("a card both games of the tree ask trains in the tree tab, once", () => {
         const first = game(["e4", "e5", "Nf3"], "white");
         const second = game(["e4", "e5", "Nf3", "Nc6", "Bb5"], "white");
-        const document = buildDocument(
-            "r1",
-            [first, second].map((tree, index) => ({
-                index,
-                stamp: `s${index}`,
-                parsed: { tree, losses: [] },
-            })),
-            null,
-        );
-        if (document.status !== "ready") throw new Error("not ready");
+        const document = read([first, second]);
         const shared = buildFromTree(first.root, "white", [])[0];
         const games = cardTrainingGames(document);
         expect(games.get(getBoardState(shared.fen))).toBe("tree");
     });
 
     it("names for each game that asks a card the place it is trained: the tree, or its own tab", () => {
-        const read = (trees: TreeState[]) => {
-            const document = buildDocument(
-                "r1",
-                trees.map((tree, index) => ({
-                    index,
-                    stamp: `s${index}`,
-                    parsed: { tree, losses: [] },
-                })),
-                null,
-            );
-            if (document.status !== "ready") throw new Error("not ready");
-            return document;
-        };
         const sicilian = game(["e4", "c5", "Nf3", "d6"], "black");
         const open = game(["e4", "c5", "Nf3", "e6"], "black");
         // The same position as a chapter of its own start, which the merged tree leaves out.
@@ -538,19 +521,6 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
             ...sicilian,
             headers: { ...sicilian.headers, other: { Training: "paused" } },
         };
-        const read = (trees: TreeState[]) => {
-            const document = buildDocument(
-                "r1",
-                trees.map((tree, index) => ({
-                    index,
-                    stamp: `s${index}`,
-                    parsed: { tree, losses: [] },
-                })),
-                null,
-            );
-            if (document.status !== "ready") throw new Error("not ready");
-            return document;
-        };
         const [afterE4, afterD4] = buildFromTree(caroKann.root, "black", []);
         const [, afterNf3] = buildFromTree(sicilian.root, "black", []);
         const key = (position: Position) => getBoardState(position.fen);
@@ -572,27 +542,56 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
 
         const deck = [afterE4, afterD4, afterNf3];
         expect(trainablePositions(document, deck)).toEqual([afterE4, afterD4]);
-        // With no chapter paused, or a pause that cannot be read, the deck stays whole.
-        expect(trainablePositions(read([caroKann, sicilian]), deck)).toBe(deck);
+        // With no chapter paused every card of the file is offered.
+        expect(trainablePositions(read([caroKann, sicilian]), deck)).toEqual(deck);
+        // A document that cannot be read in full leaves the stored deck whole.
         expect(trainablePositions({ ...document, complete: false }, deck)).toBe(deck);
+        expect(trainablePositions(null, deck)).toBe(deck);
         // A wholly paused file offers nothing.
         expect(trainablePositions(read([paused]), [afterNf3])).toEqual([]);
+    });
+
+    it("offers the cards the file asks now, with the deck's schedules, and loses none while a chapter is gone", () => {
+        const caroKann = game(["e4", "c6", "d4", "d5"], "black");
+        const dutch = game(["d4", "f5", "c4", "Nf6"], "black");
+        const practised = (position: Position, index: number): Position => ({
+            ...position,
+            card: { ...position.card, reps: index + 1 },
+            weight: 0.5,
+        });
+        const [caroCards, dutchCards] = [caroKann, dutch].map((tree) =>
+            buildFromTree(tree.root, "black", []).map(practised),
+        );
+        const deck = [...caroCards, ...dutchCards];
+        const both = read([caroKann, dutch]);
+        expect(trainablePositions(both, deck)).toEqual(deck);
+        expect(trainablePositions(read([caroKann]), deck)).toEqual(caroCards);
+        expect(trainablePositions(read([caroKann, dutch]), deck)).toEqual(deck);
+
+        // A line the deck does not hold yet is new; a card once out of scope is asked again.
+        const added = trainablePositions(both, [{ ...caroCards[0], outOfScope: true }]);
+        expect(added.map(({ card }) => card.reps)).toEqual([1, 0, 0, 0]);
+        expect(added.some((position) => position.outOfScope)).toBe(false);
+        // A game that lost moves when it was read is not trained, so its cards are not offered.
+        const lossy = buildDocument(
+            "r1",
+            [caroKann, dutch].map((tree, index) => ({
+                index,
+                stamp: `s${index}`,
+                parsed: { tree, losses: index === 1 ? ["variation"] : [] },
+            })),
+            null,
+        );
+        expect(trainablePositions(lossy, deck)).toEqual(caroCards);
+        // The same document and deck give the same cards, so a list of files is merged once.
+        expect(trainablePositions(both, deck)).toBe(trainablePositions(both, deck));
     });
 
     it("Home's due row trains in the tree tab when a due card is the tree's, else in the first due card's game", () => {
         const white = game(["e4", "e5", "Nf3"], "white");
         const whiteToo = game(["d4", "d5", "c4"], "white");
         const black = game(["c4", "e5", "Nc3", "Nf6"], "black");
-        const document = buildDocument(
-            "r1",
-            [white, whiteToo, black].map((tree, index) => ({
-                index,
-                stamp: `s${index}`,
-                parsed: { tree, losses: [] },
-            })),
-            null,
-        );
-        if (document.status !== "ready") throw new Error("not ready");
+        const document = read([white, whiteToo, black]);
         const dueNow = (position: Position): Position => ({
             ...position,
             card: { ...position.card, reps: 1, due: new Date(NOW.getTime() - 1000) },

@@ -7,9 +7,10 @@ import {
     TIMED_RUN_INITIAL_PACE_SECONDS,
     type TimedRunCandidate,
 } from "@/components/panels/practice/runPlanner";
-import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
-import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
-import { abortError, subscribeUntil } from "@/state/subscribeUntil";
+import type { TimedRunChapter } from "@/state/atoms";
+import type { PracticeDeckValue } from "@/state/practiceStorage";
+import { settledDeck } from "@/state/settledDeck";
+import { abortError } from "@/state/subscribeUntil";
 import { createConcurrencyLimit } from "@/utils/concurrency";
 import type { MoveOrder, PreparationView } from "@/utils/opponentPreparation";
 import type { Position } from "@/utils/practicePosition";
@@ -207,27 +208,7 @@ export function buildPreparationRunCandidates(
     return { candidates, chapters: [...chapters.values()], skippedChapters: skipped.size };
 }
 
-function readSingleDeck(
-    store: JotaiStore,
-    file: string,
-    signal: AbortSignal,
-): Promise<PracticeDeckValue> {
-    const deckAtom = deckAtomFamily(fileDeckKey(file));
-    return subscribeUntil(
-        signal,
-        (check) => store.sub(deckAtom, check),
-        () => {
-            const value = store.get(deckAtom);
-            return value.status === "loading" ? undefined : value;
-        },
-    );
-}
-
-/**
- * Reads the deck of each requested file through `deckAtomFamily` (the practice storage's own read
- * path, which runs the file's deck step), a few at a time, waiting while a deck is `loading` and
- * unsubscribing on settle or abort. Never writes to any deck.
- */
+/** Reads the deck of each requested file (`settledDeck`), a few at a time. */
 export async function readPreparationDecks(
     store: JotaiStore,
     files: readonly string[],
@@ -240,7 +221,7 @@ export async function readPreparationDecks(
         [...new Set(files)].map((file) =>
             run(async () => {
                 if (signal.aborted) throw abortError();
-                results.set(file, await readSingleDeck(store, file, signal));
+                results.set(file, await settledDeck(store, file, signal));
             }),
         ),
     );

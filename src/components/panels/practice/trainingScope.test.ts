@@ -117,6 +117,15 @@ test("a paused chapter gives no cards, and a chapter that was replaced is not tr
     ).toBeNull();
 });
 
+test("a section asks a shared position with the reply of its unpaused chapter", () => {
+    const document = documentOf([
+        chapter(["e4", "e5", "Nc3"], { Section: "Open", Training: "paused" }),
+        chapter(petrov),
+    ]);
+    const pick = chapterCards({ kind: "section", index: 0, stamp: "s0" });
+    expect(answers(pick("file", document, []))).toEqual([[1, ["Nf3", "Nxe5"]]]);
+});
+
 test("a part keeps the deck's schedules and takes a line the deck does not know yet as new", () => {
     const document = documentOf([chapter(italian)]);
     const deck = deckOf(document).map((position) => ({

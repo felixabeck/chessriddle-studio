@@ -22,7 +22,6 @@ import {
     isTreeTab,
     type Tab,
 } from "@/utils/tabs";
-import { filePauseState } from "@/utils/trainingPause";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 
 /**
@@ -259,18 +258,54 @@ export function cardTargetsByGame(document: ReadyDocument): CardTargets {
 }
 
 /**
- * The deck positions automatic training offers (Train openings, due counts): with a chapter
- * paused only the cards an unpaused chapter trains, so a position an unpaused chapter shares
- * stays; every position while no chapter is paused or the pause cannot be read.
+ * `cards`, new as a tree gives them, with the deck's schedules. A card the deck does not hold yet (a
+ * line just added, a file never practised) stays new; the deck has it once the tab that trains it
+ * is synced.
+ */
+export function withSchedules(cards: readonly Position[], deck: readonly Position[]): Position[] {
+    const held = new Map(deck.map((position) => [getBoardState(position.fen), position]));
+    return cards.map((fresh) => {
+        const known = held.get(getBoardState(fresh.fen));
+        return known ? { ...fresh, card: known.card, weight: known.weight } : fresh;
+    });
+}
+
+/** The trees of the file's usable, unpaused games, in file order (only the `picked` ones). */
+export function trainedSources(
+    document: ReadyDocument,
+    picked?: ReadonlySet<number>,
+): PracticeSource[] {
+    return document.games.flatMap(({ index, usable, tree, trainingPaused, color, start }) =>
+        usable && tree && !trainingPaused && (!picked || picked.has(index))
+            ? [{ root: tree.root, color, start, stable: true }]
+            : [],
+    );
+}
+
+/** The trainable cards of a document with a deck's schedules, kept while both are in use. */
+const trainableCards = new WeakMap<ReadyDocument, WeakMap<readonly Position[], Position[]>>();
+
+/**
+ * The cards automatic training offers (Train openings, due counts, the Coach's overview): those
+ * the file's usable, unpaused games ask, in file order, with the schedules of the stored deck
+ * `positions`. The deck itself follows the file only while its Practice panel is shown, so a line
+ * just added is offered as new and a deleted one is not offered, while the deck keeps its schedule.
+ * The stored deck as it is while the document cannot be read in full. The same document and deck
+ * give the same array.
  */
 export function trainablePositions(
     document: RepertoireDocument | null | undefined,
     positions: Position[],
 ): Position[] {
-    const pause = filePauseState(document);
-    if (pause === "none" || pause === "unknown" || document?.status !== "ready") return positions;
-    const targets = cardTrainingGames(document);
-    return positions.filter((position) => targets.has(getBoardState(position.fen)));
+    if (document?.status !== "ready" || !document.complete) return positions;
+    let byDeck = trainableCards.get(document);
+    if (!byDeck) trainableCards.set(document, (byDeck = new WeakMap()));
+    let cards = byDeck.get(positions);
+    if (!cards) {
+        cards = withSchedules(buildFromSources(trainedSources(document)), positions);
+        byDeck.set(positions, cards);
+    }
+    return cards;
 }
 
 /** The merged tree's own cards (user to move), by board state. Null without a merged tree. */
