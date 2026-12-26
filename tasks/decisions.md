@@ -23351,8 +23351,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Reusing "The service failed temporarily" for an answer that cannot be used: ChessDB also refuses a position for good, and the sentence would send the player waiting. The English fallback texts beside the two new keys were already dropped for the Entry ceiling.
 * **Reason:** The growth is two sentences in 20 languages and the code that shows ChessDB's scores before the continuations; the removals of f-20261223-33 are already counted. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
 * **Supersedes:** d-20261225-31.
-* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"b1eaf99c4e112757f858d27741d12d3bac6243fbabfc0849355140f0e1c07145","input_sha256":"f6160c45ccd4f1bb70cb30a9c52c59eb7cd5f728c92262b147849c91a468087a","kind":"mutation-receipt","operation":"6c8eefd2fda970834adc036a30d55a1e88b86d648fa111e853b3a8e1e6365e0f","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-02"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** d-20261226-03
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"93caa5ec1ec7ca9823e4c674f891f740df0f3d0474e0d1323be48049d66b3c31","input_sha256":"f6160c45ccd4f1bb70cb30a9c52c59eb7cd5f728c92262b147849c91a468087a","kind":"mutation-receipt","operation":"6c8eefd2fda970834adc036a30d55a1e88b86d648fa111e853b3a8e1e6365e0f","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-02"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261226-03 — Which bundle ceilings hold the named failures of online requests and ChessDB's early scores? (corrected)
 
