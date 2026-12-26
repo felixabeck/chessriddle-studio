@@ -40504,7 +40504,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### An open "My lessons" tab never notices new, edited or due lessons, and Start on the training day opens exactly this tab
 
-* **ID:** f-20261225-19 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-19 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/components/puzzles/LessonTraining.tsx:80-86`, `:180-185`; `src/state/lessonTraining.ts` (`present`, `load`, `chooseGroup`, `trainAhead`); `src/utils/coach/openTrainer.ts:69-86`; `src/components/coach/TrainingDueRows.tsx:85-130`, `:265-268`; `src/components/tabs/BoardsPage.tsx:30-50`
@@ -40513,6 +40513,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) When the view is mounted again, load anew if it was empty, caught up or failed; while a lesson is being thought about, replace the items and rebuild the queue but keep the queued ones (one rated Again waits before it is due); never touch a revealed or saving lesson. (2) While caught up, one timer at the next due time, with the same treatment of sleep as the due figures. (3) Load under the same rule when `coachNotebookRevisionAtom` changes; it is not raised by the player's own edits, so it cannot replace (1). (4) Start opens the tab with all groups, because the training day counts all of them.
 * **Proof:** `lessonTraining.test.ts` with a fake clock: empty, add a lesson, enter again: it is asked (red). Good, 15 minutes later, enter again: asked (red). Controls: a revealed lesson survives a remount without loading; a lesson rated Again stays queued.
 * **Prior art:** f-20261106-36 (handled) fixed the same class in the Practice panel only. d-20261221-13 promises a Start for what is due.
+* **Resolution (2026-12-26, Claude Code, Opus 5.6):** fixed in `27c91ee6f`. `lessonTrainingSessions.refresh` runs when the view is entered, when `coachNotebookRevisionAtom` or the tab's group changes, and when the next due time passes (`onClockReached` in `src/hooks/windowReturn.ts`, now shared with `useDueFigures`). Queued lessons stay queued and newly due ones join behind. A lesson with a committed move, revealed or being saved is not touched; the refresh follows with the next lesson. An answer read before a rating is dropped and read again. Start on the training day clears the tab's group.
+* **Also fixed (same cause, found by the root-cause lens):** the training day's own lessons row read its count once; it now follows the notebook and the clock.
+* **Proof:** `lessonTraining.test.ts` "entering lesson training again", `Puzzles.test.tsx` "lesson training reads the notebook again when entered, when it changed and when a lesson is due" (red with the old view and without the due timer), `TrainingCalendar.test.tsx` "today's lessons row follows the notebook and the clock". Not measured in the running app.
+* **Rejected alternative:** resetting the group in `openTrainer`, which the Coach's `open_in_studio` shares: only the training day's row promises every group.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"f8c7a625f429251fb2ba7dc31e67650da5fa00a214dd4c8dafc5a84c9ca201a0","header_sha256":"b6f010aa53a473c4cbf20654d10841c2209cb54a7ed1fcf0a573ca9881966438","header_status":"handled","input_sha256":"f8d3e74a6da617ecd285599ff3d9779a1eb3073537a4404441ac0a391a3a5afd","kind":"mutation-receipt","operation":"1ce0325cf2139b0b7534511ef0d5b05bd585983386ea8a52499009016e4ec04f","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-19"],"target":"f-20261225-19","v":1} -->
 
 ### "Analyze Position" on an offline puzzle with a promotion opens a line that stops before it, and clicking the chosen puzzle database again deselects it
 
