@@ -41414,6 +41414,14 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** `gh run view 52008893399 --log-failed`
 * **CI run:** 52008893399
 * **Repair owner:** 4c81062e-4c9f-4e2b-a7d8-99aeed2810c8 on tuxedo-atlas, 2026-12-26T21:27:44Z
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (4/5)`.
+* **Defect:** failed jobs: `e2e (4/5)` (first red run 52011219449 on `d87f615cec9a5a3c52c1b086ba203c3be18bdc1b`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/52011219449
+* **Proof:** `gh run view 52011219449 --log-failed`
+* **CI run:** 52011219449
+* **Repair owner:** 1c6602b9-d8a9-4b89-a8e3-5228e5ca190e on tuxedo-atlas, 2026-12-26T22:40:34Z
+<!-- ledger-meta {"command":"annotate","effect_lines":7,"effect_sha256":"f6da600340fe17e9dd5439280e9dd2e02a08c6c604d1b704ef55d6a50f1cf500","input_sha256":"7c39e0005746f09ce339fb6edd48058e04a7786f201c09b4205e0086894ddbab","kind":"mutation-receipt","operation":"c779c346a7576c9474b9b5380f037ea620b04f80f5028123626d44a796c9eb81","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-16"],"target":"f-20261226-16","v":1} -->
 
 ---
 
