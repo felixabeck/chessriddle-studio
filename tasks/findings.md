@@ -36491,7 +36491,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The interface may still connect to five Lichess and Chess.com addresses that it never uses
 
-* **ID:** f-20261222-30 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-30 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/platform/http.ts:53`; `src-tauri/tauri.conf.json:78` (`connect-src`)
@@ -36500,6 +36500,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** remove the five from both lists. `img-src` is a separate question and was not fully checked.
 * **Proof:** `src/platform/http.test.ts`: `remoteHttp` refuses lichess.org, plus an assertion on the configuration. Then `pnpm verify:app` for ChessDB, explorer, tablebase and accounts; the e2e suite applies no such policy.
 * **Related:** f-20260919-01 removed another address for the same reason.
+* **Done (2026-12-26):** the five Lichess and Chess.com addresses are gone from `remoteHttp` and from `connect-src`; ChessDB is the only one left. `img-src` is unchanged. Commit "fix(online): say why a Lichess or ChessDB request failed".
+* **Proof:** `src/platform/http.test.ts` refuses all five and reads the shipped policy. In the real window of a release build ChessDB answered, `lichess.org` and `api.chess.com` were blocked with a policy violation, and the native Lichess account, tablebase and cloud requests worked. The signed-in explorer was not driven: it takes the same native route and needs an account.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"6fd8c2438d1f2458316ba0ae04f6eacce644dcb8253efaf469f617142b3addac","header_sha256":"f2cf979a2a2641d4d3dded0ec7ec64a5d9ede56434444a9464f8410364c65f9e","header_status":"handled","input_sha256":"aad583f6c95ca640d6b747af1a92e583fb21211308696f5a97b3c05cf1d342e4","kind":"mutation-receipt","operation":"636e0333b7edb2c8ec8d124ea922b48d8de65e76e7d4cbeffd0df9b6bc40c003","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-30"],"target":"f-20261222-30","v":1} -->
 
 ---
 
