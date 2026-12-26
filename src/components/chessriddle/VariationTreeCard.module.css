@@ -3,6 +3,8 @@
    its header, result, step buttons and a readable list: a shorter column, or a larger text size,
    scrolls the column instead of clipping them out of the wheel's reach. */
 .card {
+  /* Room beside the moves for their scrollbar (Mantine's default size), kept in the Start row too. */
+  --tree-scrollbar-gutter: 0.75rem;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -73,6 +75,11 @@
   contain: size;
 }
 
+/* Kept without a scrollbar too, where Mantine drops it: the columns line up with the Start row's. */
+.notation :global(.mantine-ScrollArea-root) :global(.mantine-ScrollArea-viewport) {
+  padding-inline-end: var(--tree-scrollbar-gutter);
+}
+
 .result {
   flex-shrink: 0;
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-sm) 0;
@@ -85,6 +92,7 @@
   flex-shrink: 0;
   grid-template-columns: var(--notation-number-width) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
+  padding-inline-end: var(--tree-scrollbar-gutter);
   padding-bottom: var(--mantine-spacing-xs);
   border-bottom: 1px dashed var(--cf-border-strong);
 }

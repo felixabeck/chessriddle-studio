@@ -19,6 +19,7 @@ import {
     preMovesPuzzle,
 } from "../src/tests/trainingFixtures";
 import {
+    CURRENT_MOVE_FILL,
     activeWorkspaceTab,
     closeSelectedWorkspaceTab,
     expect,
@@ -450,6 +451,18 @@ for (const [locale, text] of [
             await expect(marked.locator(".mantine-Menu-itemSection svg")).toHaveCount(1);
         });
     });
+}
+
+/** The computed form of a CSS color, comparable with a computed style. */
+function resolvedColor(page: Page, color: string) {
+    return page.evaluate((value) => {
+        const element = document.createElement("span");
+        element.style.color = value;
+        document.body.append(element);
+        const resolved = getComputedStyle(element).color;
+        element.remove();
+        return resolved;
+    }, color);
 }
 
 /** Two moves a row: Black's move stands in the third cell of the row its number heads. */
@@ -2091,6 +2104,18 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     .locator('[class*="sideLine"]')
                     .filter({ hasText: /[B♗]c4/ });
                 await expect(sideLine).toBeVisible();
+                // The entrance move stands in the column of Black's moves, at every
+                // text size.
+                const expectEntranceInBlackColumn = async () => {
+                    const left = (cell: Locator) =>
+                        cell.evaluate((element) => element.getBoundingClientRect().left);
+                    const entranceMove = entranceRow.getByRole("button", { name: "e4" });
+                    const blackMove = notation.locator("td button").filter({ hasText: /^e5/ });
+                    expect(
+                        Math.abs((await left(entranceMove)) - (await left(blackMove))),
+                    ).toBeLessThan(1);
+                };
+                await expectEntranceInBlackColumn();
                 await expectBlackMoveOfRow(notation, /^[N♘]c6$/, "2");
                 expect(
                     await sideLine.evaluate((element) => getComputedStyle(element).paddingLeft),
@@ -2193,22 +2218,62 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         ),
                     ),
                 );
-                // A current wrong move keeps its own hue over the gold, as does the correction.
                 const ring = (mark: string) =>
                     solutionMark(mark).evaluate((cell) => getComputedStyle(cell).boxShadow);
-                const probe = (color: string) =>
-                    page.evaluate((value) => {
-                        const element = document.createElement("span");
-                        element.style.color = value;
-                        document.body.append(element);
-                        const resolved = getComputedStyle(element).color;
-                        element.remove();
-                        return resolved;
-                    }, color);
+                // Each mark is a chip around its own move, never a fill across the table cell, and
+                // the side line has no surface that would cut through them.
+                const chips = await page
+                    .locator("[data-training-tree] td [data-notation-solution-mark]")
+                    .evaluateAll((cells) =>
+                        cells.map((cell) => {
+                            const row = cell.closest("tr")!.getBoundingClientRect();
+                            const chip = cell.getBoundingClientRect();
+                            return {
+                                share: chip.width / cell.closest("td")!.clientWidth,
+                                grow: getComputedStyle(cell).flexGrow,
+                                gap: Math.min(chip.top - row.top, row.bottom - chip.bottom),
+                                radius: getComputedStyle(cell).borderRadius,
+                            };
+                        }),
+                    );
+                expect(chips.length).toBeGreaterThan(0);
+                for (const chip of chips) {
+                    expect(chip.grow).toBe("0");
+                    // A narrow or enlarged cell is hardly wider than its move.
+                    if (layout === "desktop") expect(chip.share).toBeLessThan(0.6);
+                    expect(chip.gap).toBeGreaterThanOrEqual(1.5);
+                    expect(chip.radius).toBe("4px");
+                }
+                expect(
+                    await sideLine.evaluate((row) => {
+                        const { backgroundColor, boxShadow } = getComputedStyle(row);
+                        return { backgroundColor, boxShadow };
+                    }),
+                ).toEqual({ backgroundColor: "rgba(0, 0, 0, 0)", boxShadow: "none" });
+                await expectEntranceInBlackColumn();
+                // A current accepted move is solid gold.
+                await solutionMark("correct").first().click();
+                expect(
+                    await solutionMark("correct")
+                        .first()
+                        .evaluate((cell) => {
+                            const { backgroundColor, color, boxShadow } = getComputedStyle(cell);
+                            return { backgroundColor, color, boxShadow };
+                        }),
+                ).toEqual({
+                    backgroundColor: await resolvedColor(page, "var(--cf-primary)"),
+                    color: await resolvedColor(page, "var(--cf-primary-foreground)"),
+                    boxShadow: "none",
+                });
+                // A current wrong move keeps its own hue instead of the gold, as does the correction.
                 await solutionMark("incorrect").click();
-                expect(await ring("incorrect")).toContain(await probe("var(--cf-move-incorrect)"));
+                expect(await ring("incorrect")).toContain(
+                    await resolvedColor(page, "var(--cf-move-incorrect)"),
+                );
                 await solutionMark("correction").click();
-                expect(await ring("correction")).toContain(await probe("var(--cf-move-correct)"));
+                expect(await ring("correction")).toContain(
+                    await resolvedColor(page, "var(--cf-move-correct)"),
+                );
                 await page
                     .getByRole("button", { name: text("Training.FirstPosition"), exact: true })
                     .click();
@@ -2685,6 +2750,14 @@ test("a hint marks the piece to move, and Show solution reveals the stored line"
     await expect(revealed.last()).toHaveText(
         new RegExp(`^[B♗]b5 ${en.translation["Notation.SolutionMark.Solution"]}$`),
     );
+    // A current revealed move keeps the quiet gold fill and its success ring.
+    await revealed.last().click();
+    const look = await revealed.last().evaluate((cell) => {
+        const { backgroundColor, boxShadow } = getComputedStyle(cell);
+        return { backgroundColor, boxShadow };
+    });
+    expect(look.backgroundColor).toBe(await resolvedColor(page, CURRENT_MOVE_FILL));
+    expect(look.boxShadow).toContain(await resolvedColor(page, "var(--cf-move-correct)"));
     await expect(panel.locator("[data-training-hint-used]")).toHaveCount(0);
     await expect(squareMark).toHaveCount(0);
 });

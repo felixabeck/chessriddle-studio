@@ -1,9 +1,8 @@
 /* Variable defaults keep played main-line and engine-line text unchanged; .sideLine (GameNotation.module.css) sets
    the move scale and weight, and the analysis-move rule below sets --notation-unannotated-move-color. */
 .cell {
-  /* Gold fill of the current move of a puzzle's variation tree, which looks as on chessriddle.com,
-     and of an unannotated previewed engine-line move. A game's notation fills its current move
-     solid below instead. It stays the same under the pointer: a stronger fill pulls the
+  /* Gold fill of the current move of a lesson's puzzle and of an unannotated previewed engine-line
+     move. A game's notation and the training tree fill their current move solid below instead. It stays the same under the pointer: a stronger fill pulls the
      annotation hues below 4.5:1 on an inset block. MoveCell.tsx never sets it inline, so it holds. */
   --move-current-fill: color-mix(in srgb, var(--cf-primary) 10%, transparent);
   appearance: none;
@@ -102,10 +101,18 @@
   box-shadow: inset 0 0 0 1px var(--cf-primary);
 }
 
-/* In the notation of a game the current move is solid gold, so it is found at a glance in a long
-   text. Its text takes the fill's own foreground in place of an annotation hue; the mark itself
-   ("??") still shows. */
-[data-notation-rows="game"] [data-notation-current="true"] .cell {
+/* In the notation of a game, and in the training tree as on chessriddle.com, the current move is
+   solid gold, so it is found at a glance. Its text takes the fill's own foreground in place of an annotation hue; the mark itself
+   ("??") still shows. In the training tree a wrong move, a correction and a revealed move keep their
+   own look, below. */
+[data-notation-rows="game"] [data-notation-current="true"] .cell,
+[data-training-tree]
+  [data-notation-current="true"]
+  .cell:not(
+    [data-notation-solution-mark="incorrect"],
+    [data-notation-solution-mark="correction"],
+    [data-notation-solution-mark="revealed"]
+  ) {
   --mantine-color-dimmed: var(--cf-primary-foreground);
   background: var(--cf-primary);
   box-shadow: none;
@@ -122,6 +129,13 @@
   gap: 8px;
   text-align: left;
   border-radius: 0;
+}
+
+/* In the training tree every fill is a chip around its own move, as on chessriddle.com: a solved
+   puzzle marks every accepted move, and filled cells would run together into one block. */
+[data-training-tree] .cellFullWidth {
+  flex-grow: 0;
+  border-radius: 4px;
 }
 
 .moveText {

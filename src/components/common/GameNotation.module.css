@@ -120,6 +120,11 @@
   width: 100%;
 }
 
+/* Keeps the filled moves of consecutive rows apart (MoveCell.module.css .cellFullWidth). */
+[data-training-tree] .tableMove {
+  padding-block: 2px;
+}
+
 /* The move comes first: its button never shrinks below its text (MoveCell.module.css), so a narrow
    cell takes the room from the clock time. A time that no longer fits whole is not cut: the whole
    time (one piece, `nowrap`) moves onto a second flex line, which the one-line height hides. The
@@ -187,6 +192,13 @@
   /* The list rounds a row's height to whole pixels: the surface reaches over the gap that can leave
      below it. */
   box-shadow: 0 1px 0 var(--cf-surface-inset);
+}
+
+/* In the training tree the guide line, the indent and the smaller text set a side line apart, as on
+   chessriddle.com: a surface would cut a band through the marked moves. */
+[data-training-tree] .sideLine {
+  background-color: transparent;
+  box-shadow: none;
 }
 
 /*
