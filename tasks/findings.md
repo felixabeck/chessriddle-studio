@@ -38069,6 +38069,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Not measured:** a real rate limit or an expired sign-in at Lichess.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"af6532d66374a122147a20ea20d1035cbd66ad2c76bd01f10d86229a415e785b","header_sha256":"7a4ec76d232bd97ac3a44f12527dffb80be515ffe12bbed39603aa9b9ead9abf","header_status":"handled","input_sha256":"3abe9c2ef83fc5c04eee6d6ef2f44ce5ee61528aff61db5060468c9f77a43f17","kind":"mutation-receipt","operation":"325bad50f8a47a521a4179cc8b9aecc9915c841e25dbf67046e27bc8523ca12d","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-24"],"target":"f-20261223-24","v":1} -->
 
+* **Correction (2026-12-26):** only one new sentence was kept, `Common.RemoteRequest.NoAnswer`. An answer that cannot be used shows the existing `Common.RemoteRequest.ServerFailed`, because the second new sentence gave the same advice.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"e00172c3f11afccfcb892051a3620929ab96112ef69143f4ed5b20beda55dc32","input_sha256":"aafe78034f3bec951aef483366336d2eed03a67965b0789b58b1c982ee95d0cb","kind":"mutation-receipt","operation":"74fe3783472287a4220f3728fa64b9730e66be54bb473ea2d1303ad0dff4f77e","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-24"],"target":"f-20261223-24","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
