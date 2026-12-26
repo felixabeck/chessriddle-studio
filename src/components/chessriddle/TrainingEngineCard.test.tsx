@@ -15,7 +15,10 @@ const mocks = vi.hoisted(() => ({
   markEngineAutoStarted: vi.fn(),
   listeners: 0,
 }));
-vi.mock("@tauri-apps/plugin-os", () => ({ platform: () => "linux" }));
+vi.mock("@/platform/native", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/native")>()),
+  platform: () => "linux",
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 // Engine list writes reconcile native attachments; the stub lets the store accept them.
 vi.mock("@/platform/tauri", async (importOriginal) => {
