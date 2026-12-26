@@ -94,7 +94,9 @@ for (const delivery of ["event", "snapshot"] as const) {
             });
         }
         const notice = page.getByRole("alert");
-        await expect(notice).toHaveText("Game interrupted: Invalid engine command");
+        await expect(notice).toHaveText(
+            "Game interrupted: Invalid engine command (Engine exited with code 1)",
+        );
         await emitTauriEvent({
             event: "game-over-event",
             payload: {
