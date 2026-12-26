@@ -1,7 +1,7 @@
 //! A rotating refresh token of one signed-in account.
 //!
-//! The session is plain state for a single owner (a worker task that serves its account's
-//! requests one after the other): it holds no lock and does no I/O of its own. What reaches the
+//! The session is plain state for a single owner (a worker task that hands out its account's
+//! access tokens one after the other): it holds no lock and does no I/O of its own. What reaches the
 //! provider and the keyring goes through a [`TokenAuthority`].
 //!
 //! The order it keeps: a rotated refresh token is stored before the access token that came with

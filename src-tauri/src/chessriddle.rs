@@ -30,7 +30,10 @@ use oauth2::TokenResponse;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::{sync::Arc, time::Duration};
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+    sync::{mpsc, oneshot},
+    task::{JoinError, JoinSet},
+};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) const API_ORIGIN: &str = "https://chessriddle.com";
@@ -391,21 +394,28 @@ struct Permissions {
     tier: Plan,
 }
 
-async fn response_parts(
-    response: reqwest::Response,
-    max_bytes: usize,
+/// A response whose body must have fitted its limit.
+fn whole_response(
+    (status, headers, body): RawResponse,
 ) -> Result<(u16, reqwest::header::HeaderMap, Vec<u8>), AccountError> {
-    let (status, headers, body) = bounded_response_parts(response, max_bytes).await?;
     body.map(|body| (status, headers, body))
         .ok_or(AccountError::Server)
 }
 
-/// Like [`response_parts`], but a body over `max_bytes` is `None` instead of a server error, for
-/// callers that report an oversized body per item.
+async fn send_bounded(
+    request: reqwest::RequestBuilder,
+    max_bytes: usize,
+) -> Result<RawResponse, AccountError> {
+    let response = request.send().await.map_err(|_| AccountError::Network)?;
+    bounded_response_parts(response, max_bytes).await
+}
+
+/// A body over `max_bytes` is `None`, for callers that report an oversized body per item; the
+/// others pass it through [`whole_response`].
 async fn bounded_response_parts(
     response: reqwest::Response,
     max_bytes: usize,
-) -> Result<(u16, reqwest::header::HeaderMap, library_wire::BoundedBody), AccountError> {
+) -> Result<RawResponse, AccountError> {
     let status = response.status().as_u16();
     let headers = response.headers().clone();
     match crate::infra::net::read_bounded_body(response, max_bytes).await {
@@ -416,8 +426,7 @@ async fn bounded_response_parts(
 }
 
 async fn response_bytes(response: reqwest::Response) -> Result<(u16, Vec<u8>), AccountError> {
-    response_parts(response, MAX_RESPONSE_BYTES)
-        .await
+    whole_response(bounded_response_parts(response, MAX_RESPONSE_BYTES).await?)
         .map(|(status, _, body)| (status, body))
 }
 
@@ -550,9 +559,37 @@ enum Reply {
     LibraryDelete(LibraryDeleteOutcome),
     LibraryContent(LibraryContentOutcome),
 }
+type ReplySender = oneshot::Sender<Result<Reply, AccountError>>;
 struct Request {
     action: Action,
-    reply: oneshot::Sender<Result<Reply, AccountError>>,
+    reply: ReplySender,
+}
+
+type RawResponse = (u16, reqwest::header::HeaderMap, library_wire::BoundedBody);
+
+/// The upload or download of one Library file. It can take many seconds, so it runs beside the
+/// queue and the other requests of the account do not wait for it.
+struct Transfer {
+    http: reqwest::Client,
+    max_bytes: usize,
+    /// Builds the request without its bearer; asked again for the one retry after a 401.
+    build: Box<dyn Fn(&reqwest::Client) -> reqwest::RequestBuilder + Send + Sync>,
+    read: Box<dyn FnOnce(Result<RawResponse, AccountError>) -> Reply + Send + Sync>,
+}
+
+/// The transfer whose exchange is in [`Worker::transfer_exchange`].
+struct RunningTransfer {
+    transfer: Transfer,
+    reply: ReplySender,
+    /// The access token it was sent with.
+    generation: u64,
+    retried: bool,
+}
+
+/// What became of an action: its answer, or a transfer that still has to run.
+enum Step {
+    Answer(Box<Reply>),
+    Transfer(Transfer),
 }
 
 #[derive(Clone)]
@@ -571,8 +608,13 @@ struct Worker {
     loaded: bool,
     reconnect_needed: bool,
     /// Monotonic epoch bumped on every connect, disconnect, and ended session so Library writes
-    /// can never reach another account than the one their list observed (P16a).
+    /// can never reach another account than the one their list observed (P16a). It changes only
+    /// in [`Worker::change_epoch`], which ends a running transfer, so none outlives its epoch.
     connection_epoch: u64,
+    /// At most one: a second one is refused as busy.
+    transfer: Option<RunningTransfer>,
+    /// The exchange of `transfer`, empty without one. Dropping the worker aborts it.
+    transfer_exchange: JoinSet<Result<RawResponse, AccountError>>,
 }
 
 impl AccountOwner {
@@ -581,27 +623,21 @@ impl AccountOwner {
         endpoints: Endpoints,
         http: reqwest::Client,
     ) -> Self {
-        let (sender, mut receiver) = mpsc::channel::<Request>(OWNER_QUEUE_CAPACITY);
+        Self::spawn(credentials, endpoints, http, attributed_client(true))
+    }
+
+    fn spawn(
+        credentials: Arc<ChessRiddleCredentials>,
+        endpoints: Endpoints,
+        http: reqwest::Client,
+        submit_http: Result<reqwest::Client, AccountError>,
+    ) -> Self {
+        let (sender, receiver) = mpsc::channel::<Request>(OWNER_QUEUE_CAPACITY);
         let available = endpoints.available;
         // The worker owns every accepted request through its terminal state even if IPC is dropped.
         // Dropping the final sender drains the bounded queue, then drops all native tokens.
-        tauri::async_runtime::spawn(async move {
-            let mut worker = Worker {
-                credentials,
-                endpoints,
-                http,
-                submit_http: attributed_client(true),
-                attempts: Arc::new(AttemptRegistry::default()),
-                session: None,
-                loaded: false,
-                reconnect_needed: false,
-                connection_epoch: 1,
-            };
-            while let Some(request) = receiver.recv().await {
-                let result = worker.execute(request.action).await;
-                let _ = request.reply.send(result);
-            }
-        });
+        let worker = Worker::new(credentials, endpoints, http, submit_http);
+        tauri::async_runtime::spawn(worker.serve(receiver));
         Self { sender, available }
     }
 
@@ -723,27 +759,7 @@ impl AccountOwner {
     ) -> Self {
         let endpoints = Endpoints::new("org.chessriddle.studio.dev", Some(origin), Some(origin))
             .expect("valid test origin");
-        let (sender, mut receiver) = mpsc::channel::<Request>(OWNER_QUEUE_CAPACITY);
-        let available = endpoints.available;
-        let submit_http = Ok(http.clone());
-        tauri::async_runtime::spawn(async move {
-            let mut worker = Worker {
-                credentials,
-                endpoints,
-                http,
-                submit_http,
-                attempts: Arc::new(AttemptRegistry::default()),
-                session: None,
-                loaded: false,
-                reconnect_needed: false,
-                connection_epoch: 1,
-            };
-            while let Some(request) = receiver.recv().await {
-                let result = worker.execute(request.action).await;
-                let _ = request.reply.send(result);
-            }
-        });
-        Self { sender, available }
+        Self::spawn(credentials, endpoints, http.clone(), Ok(http))
     }
 
     #[cfg(test)]
@@ -764,6 +780,116 @@ impl AccountOwner {
 }
 
 impl Worker {
+    fn new(
+        credentials: Arc<ChessRiddleCredentials>,
+        endpoints: Endpoints,
+        http: reqwest::Client,
+        submit_http: Result<reqwest::Client, AccountError>,
+    ) -> Self {
+        Self {
+            credentials,
+            endpoints,
+            http,
+            submit_http,
+            attempts: Arc::new(AttemptRegistry::default()),
+            session: None,
+            loaded: false,
+            reconnect_needed: false,
+            connection_epoch: 1,
+            transfer: None,
+            transfer_exchange: JoinSet::new(),
+        }
+    }
+
+    /// Serves the queue one request after the other, and the running transfer beside it, until
+    /// every sender is gone and both are done.
+    async fn serve(mut self, mut receiver: mpsc::Receiver<Request>) {
+        loop {
+            tokio::select! {
+                Some(response) = self.transfer_exchange.join_next() => {
+                    self.transfer_answered(response).await;
+                }
+                Some(Request { action, reply }) = receiver.recv() => {
+                    let answer = match self.execute(action).await {
+                        Ok(Step::Transfer(transfer)) => {
+                            self.start_transfer(transfer, reply).await;
+                            continue;
+                        }
+                        Ok(Step::Answer(answer)) => Ok(*answer),
+                        Err(error) => Err(error),
+                    };
+                    let _ = reply.send(answer);
+                }
+                else => break,
+            }
+        }
+    }
+
+    async fn start_transfer(&mut self, transfer: Transfer, reply: ReplySender) {
+        if self.transfer.is_some() {
+            let _ = reply.send(Err(AccountError::Busy));
+            return;
+        }
+        self.send_transfer(transfer, reply, false).await;
+    }
+
+    async fn send_transfer(&mut self, transfer: Transfer, reply: ReplySender, retried: bool) {
+        let bearer = match self.bearer().await {
+            Ok(bearer) => bearer,
+            Err(error) => {
+                let _ = reply.send(Ok((transfer.read)(Err(error))));
+                return;
+            }
+        };
+        let request = (transfer.build)(&transfer.http).bearer_auth(&bearer.token);
+        self.transfer_exchange
+            .spawn(send_bounded(request, transfer.max_bytes));
+        self.transfer = Some(RunningTransfer {
+            transfer,
+            reply,
+            generation: bearer.generation,
+            retried,
+        });
+    }
+
+    async fn transfer_answered(
+        &mut self,
+        response: Result<Result<RawResponse, AccountError>, JoinError>,
+    ) {
+        let Some(running) = self.transfer.take() else {
+            return;
+        };
+        let response = response.unwrap_or_else(|error| {
+            log::error!("chessriddle: a Library transfer ended abnormally: {error}");
+            Err(AccountError::Server)
+        });
+        if !running.retried && matches!(response, Ok((401, _, _))) {
+            self.reject(running.generation);
+            self.send_transfer(running.transfer, running.reply, true)
+                .await;
+            return;
+        }
+        let _ = running.reply.send(Ok((running.transfer.read)(response)));
+    }
+
+    /// The account changed. A running transfer belongs to the one before: it is stopped, its end
+    /// awaited, and its caller answered with `error`.
+    async fn change_epoch(&mut self, error: AccountError) {
+        self.connection_epoch = self.connection_epoch.wrapping_add(1);
+        self.transfer_exchange.shutdown().await;
+        if let Some(running) = self.transfer.take() {
+            let _ = running.reply.send(Ok((running.transfer.read)(Err(error))));
+        }
+    }
+
+    /// The server refused the access token of `generation`. A website revoke is terminal only
+    /// when the refresh this causes confirms `invalid_grant`.
+    fn reject(&mut self, generation: u64) {
+        if let Some(session) = self.session.as_mut() {
+            session.tokens.rejected(generation);
+        }
+    }
+
     async fn load(&mut self) -> Result<(), AccountError> {
         if self.loaded {
             return Ok(());
@@ -846,7 +972,7 @@ impl Worker {
             Err(BearerError::Ended) => {
                 self.session = None;
                 self.reconnect_needed = true;
-                self.connection_epoch = self.connection_epoch.wrapping_add(1);
+                self.change_epoch(AccountError::InvalidGrant).await;
                 Err(AccountError::InvalidGrant)
             }
             Err(BearerError::Failed(error)) => Err(error),
@@ -862,41 +988,23 @@ impl Worker {
         }
     }
 
+    /// One authenticated request with one retry after a 401.
     async fn authenticated_raw(
         &mut self,
         http: reqwest::Client,
         max_bytes: usize,
         build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
     ) -> Result<(u16, reqwest::header::HeaderMap, Vec<u8>), AccountError> {
-        let (status, headers, body) = self.authenticated_bounded(http, max_bytes, build).await?;
-        body.map(|body| (status, headers, body))
-            .ok_or(AccountError::Server)
-    }
-
-    /// One authenticated request with one retry after a 401; an over-cap body is `None`.
-    async fn authenticated_bounded(
-        &mut self,
-        http: reqwest::Client,
-        max_bytes: usize,
-        build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
-    ) -> Result<(u16, reqwest::header::HeaderMap, library_wire::BoundedBody), AccountError> {
         let mut bearer = self.bearer().await?;
         for retry in [false, true] {
-            let response = build(&http)
-                .bearer_auth(&bearer.token)
-                .send()
-                .await
-                .map_err(|_| AccountError::Network)?;
-            let (status, headers, body) = bounded_response_parts(response, max_bytes).await?;
-            if status == 401 && !retry {
-                // A website revoke is terminal only when refresh confirms invalid_grant.
-                if let Some(session) = self.session.as_mut() {
-                    session.tokens.rejected(bearer.generation);
-                }
+            let request = build(&http).bearer_auth(&bearer.token);
+            let response = send_bounded(request, max_bytes).await?;
+            if response.0 == 401 && !retry {
+                self.reject(bearer.generation);
                 bearer = self.bearer().await?;
                 continue;
             }
-            return Ok((status, headers, body));
+            return whole_response(response);
         }
         Err(AccountError::Server)
     }
@@ -927,8 +1035,8 @@ impl Worker {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn library_put(
-        &mut self,
+    fn library_put(
+        &self,
         epoch: u64,
         studio_file_id: String,
         name: String,
@@ -936,7 +1044,7 @@ impl Worker {
         source: library_wire::LibrarySource,
         bytes: Vec<u8>,
         precondition: LibraryPrecondition,
-    ) -> LibraryPutOutcome {
+    ) -> Result<Transfer, LibraryRequestError> {
         if self.connection_epoch != epoch {
             return Err(LibraryRequestError::AccountChanged);
         }
@@ -952,8 +1060,10 @@ impl Worker {
             .api(&format!("/library/studio-files/{studio_file_id}"));
         let (header_name, header_value) = precondition.header();
         let upload_name = format!("{name}.pgn");
-        match self
-            .authenticated_raw(http, MAX_RESPONSE_BYTES, |http| {
+        Ok(Transfer {
+            http,
+            max_bytes: MAX_RESPONSE_BYTES,
+            build: Box::new(move |http| {
                 let part =
                     reqwest::multipart::Part::bytes(bytes.clone()).file_name(upload_name.clone());
                 let part = match part.mime_str("application/x-chess-pgn") {
@@ -971,14 +1081,16 @@ impl Worker {
                 http.put(&url)
                     .header(header_name, header_value.as_str())
                     .multipart(form)
-            })
-            .await
-        {
-            Ok((status, headers, body)) => {
-                library_wire::parse_put_response(status, &headers, &body)
-            }
-            Err(error) => Err(LibraryRequestError::Account(error)),
-        }
+            }),
+            read: Box::new(|response| {
+                Reply::LibraryPut(match response.and_then(whole_response) {
+                    Ok((status, headers, body)) => {
+                        library_wire::parse_put_response(status, &headers, &body)
+                    }
+                    Err(error) => Err(LibraryRequestError::Account(error)),
+                })
+            }),
+        })
     }
 
     async fn library_delete(&mut self, epoch: u64, studio_file_id: String) -> LibraryDeleteOutcome {
@@ -1004,11 +1116,11 @@ impl Worker {
         }
     }
 
-    async fn library_content(
-        &mut self,
+    fn library_content(
+        &self,
         epoch: u64,
         studio_file_id: String,
-    ) -> LibraryContentOutcome {
+    ) -> Result<Transfer, LibraryRequestError> {
         if self.connection_epoch != epoch {
             return Err(LibraryRequestError::AccountChanged);
         }
@@ -1020,17 +1132,19 @@ impl Worker {
             .api(&format!("/library/studio-files/{studio_file_id}/content"));
         // The cap leaves room above the website's 5 MiB upload limit, so a slightly larger
         // re-encoded body is still read and then reported as too large for this one file.
-        match self
-            .authenticated_bounded(self.http.clone(), CONTENT_READ_CAP_BYTES, |http| {
-                http.get(&url)
-            })
-            .await
-        {
-            Ok((status, headers, body)) => {
-                library_wire::parse_content_response(status, &headers, body)
-            }
-            Err(error) => Err(LibraryRequestError::Account(error)),
-        }
+        Ok(Transfer {
+            http: self.http.clone(),
+            max_bytes: CONTENT_READ_CAP_BYTES,
+            build: Box::new(move |http| http.get(&url)),
+            read: Box::new(|response| {
+                Reply::LibraryContent(match response {
+                    Ok((status, headers, body)) => {
+                        library_wire::parse_content_response(status, &headers, body)
+                    }
+                    Err(error) => Err(LibraryRequestError::Account(error)),
+                })
+            }),
+        })
     }
 
     async fn read_status(&mut self) -> Result<AccountStatus, AccountError> {
@@ -1409,7 +1523,7 @@ impl Worker {
             durability_uncertain: false,
         });
         self.reconnect_needed = false;
-        self.connection_epoch = self.connection_epoch.wrapping_add(1);
+        self.change_epoch(AccountError::NotConnected).await;
         self.persist().await?;
         self.status().await
     }
@@ -1442,7 +1556,7 @@ impl Worker {
         };
         let session = self.session.take().ok_or(AccountError::Storage)?;
         self.reconnect_needed = false;
-        self.connection_epoch = self.connection_epoch.wrapping_add(1);
+        self.change_epoch(AccountError::NotConnected).await;
         let revoked = self.revoke_session(session).await;
         Ok(DisconnectOutcome::Removed {
             revocation_pending: !revoked,
@@ -1470,12 +1584,12 @@ impl Worker {
             .is_ok_and(|response| response.status().as_u16() == 204)
     }
 
-    async fn execute(&mut self, action: Action) -> Result<Reply, AccountError> {
+    async fn execute(&mut self, action: Action) -> Result<Step, AccountError> {
         if !self.endpoints.available {
             return Err(AccountError::Unavailable);
         }
         self.load().await?;
-        match action {
+        let reply = match action {
             Action::History(request) => self.history(request).await,
             Action::Next(request) => self.next(request).await,
             Action::Settings(settings) => self.settings(settings).await,
@@ -1504,18 +1618,22 @@ impl Worker {
                 source,
                 bytes,
                 precondition,
-            } => Ok(Reply::LibraryPut(
-                self.library_put(
-                    epoch,
-                    studio_file_id,
-                    name,
-                    kind,
-                    source,
-                    bytes,
-                    precondition,
+            } => {
+                return Ok(
+                    match self.library_put(
+                        epoch,
+                        studio_file_id,
+                        name,
+                        kind,
+                        source,
+                        bytes,
+                        precondition,
+                    ) {
+                        Ok(transfer) => Step::Transfer(transfer),
+                        Err(error) => Step::Answer(Box::new(Reply::LibraryPut(Err(error)))),
+                    },
                 )
-                .await,
-            )),
+            }
             Action::LibraryDelete {
                 epoch,
                 studio_file_id,
@@ -1525,10 +1643,14 @@ impl Worker {
             Action::LibraryContent {
                 epoch,
                 studio_file_id,
-            } => Ok(Reply::LibraryContent(
-                self.library_content(epoch, studio_file_id).await,
-            )),
-        }
+            } => {
+                return Ok(match self.library_content(epoch, studio_file_id) {
+                    Ok(transfer) => Step::Transfer(transfer),
+                    Err(error) => Step::Answer(Box::new(Reply::LibraryContent(Err(error)))),
+                })
+            }
+        };
+        reply.map(|reply| Step::Answer(Box::new(reply)))
     }
 }
 
@@ -1982,6 +2104,13 @@ mod tests {
         coordinates_bodies: Mutex<Vec<serde_json::Value>>,
         run_status: AtomicU16,
         run_requests: Mutex<Vec<String>>,
+        /// The access token of every Library transfer that arrived.
+        transfer_tokens: Mutex<Vec<String>>,
+        transfer_unauthorized: AtomicUsize,
+        /// Library transfers are answered while this is set to true.
+        transfers_open: tokio::sync::watch::Sender<bool>,
+        /// Library transfers that were answered or whose client went away.
+        transfers_ended: AtomicUsize,
         credentials: Arc<ChessRiddleCredentials>,
     }
 
@@ -2390,6 +2519,44 @@ mod tests {
         (StatusCode::from_u16(status).unwrap(), Json(answer)).into_response()
     }
 
+    const STUDIO_FILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+
+    /// Counts its transfer as ended when the handler returns, or is dropped with its connection.
+    struct EndedTransfer(Arc<ServerState>);
+
+    impl Drop for EndedTransfer {
+        fn drop(&mut self) {
+            self.0.transfers_ended.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    async fn library_transfer(
+        State(state): State<Arc<ServerState>>,
+        headers: HeaderMap,
+        _body: bytes::Bytes,
+    ) -> Response {
+        let _ended = EndedTransfer(state.clone());
+        let token = headers["Authorization"].to_str().unwrap().to_owned();
+        state.transfer_tokens.lock().unwrap().push(token);
+        let mut open = state.transfers_open.subscribe();
+        open.wait_for(|open| *open).await.unwrap();
+        let refused =
+            state
+                .transfer_unauthorized
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                });
+        if refused.is_ok() {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        Json(serde_json::json!({
+            "studio_file_id": STUDIO_FILE_ID, "name": "Alpha", "kind": "games",
+            "content_sha256": "0".repeat(64), "version": 1, "size_bytes": 7, "game_count": 1,
+            "updated_at": "2026-12-26T00:00:00Z",
+        }))
+        .into_response()
+    }
+
     struct Fixture {
         endpoints: Endpoints,
         state: Arc<ServerState>,
@@ -2426,6 +2593,10 @@ mod tests {
                 coordinates_bodies: Mutex::new(Vec::new()),
                 run_status: AtomicU16::new(200),
                 run_requests: Mutex::new(Vec::new()),
+                transfer_tokens: Mutex::new(Vec::new()),
+                transfer_unauthorized: AtomicUsize::new(0),
+                transfers_open: tokio::sync::watch::channel(false).0,
+                transfers_ended: AtomicUsize::new(0),
                 credentials,
             });
             let router = Router::new()
@@ -2450,6 +2621,14 @@ mod tests {
                 .route("/api/v1/puzzles/1/classify", post(training_classify))
                 .route("/api/v1/coordinates/submit", post(coordinates_submit))
                 .route("/api/v1/training/*rest", axum::routing::any(training_runs))
+                .route(
+                    "/api/v1/library/studio-files/:id",
+                    axum::routing::put(library_transfer),
+                )
+                .route(
+                    "/api/v1/library/studio-files/:id/content",
+                    get(library_transfer),
+                )
                 .with_state(state.clone());
             let server = test_server::serve(router);
             let origin = server.url("");
@@ -3590,6 +3769,197 @@ mod tests {
         assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 1);
     }
 
+    async fn upload(owner: &AccountOwner, epoch: u64) -> LibraryPutOutcome {
+        owner
+            .library_put(
+                epoch,
+                STUDIO_FILE_ID.into(),
+                "Alpha".into(),
+                LibraryFileKind::Games,
+                library_wire::LibrarySource::File,
+                b"1. e4 *".to_vec(),
+                LibraryPrecondition::Create,
+            )
+            .await
+    }
+
+    async fn soon<T>(what: &str, future: impl std::future::Future<Output = T>) -> T {
+        tokio::time::timeout(Duration::from_secs(5), future)
+            .await
+            .unwrap_or_else(|_| panic!("{what} waited for the held transfer"))
+    }
+
+    /// A connected account whose `transfer` the server has received and not answered yet.
+    async fn held_transfer<T, F>(
+        transfer: impl FnOnce(AccountOwner) -> F,
+    ) -> (
+        tempfile::TempDir,
+        Fixture,
+        AccountOwner,
+        tokio::task::JoinHandle<T>,
+    )
+    where
+        T: Send + 'static,
+        F: std::future::Future<Output = T> + Send + 'static,
+    {
+        let (temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        credentials
+            .store("user".into(), "initial-refresh".into())
+            .await
+            .unwrap();
+        let fixture = Fixture::new(credentials);
+        let owner = fixture.owner();
+        let running = tokio::spawn(transfer(owner.clone()));
+        soon("the transfer's arrival", async {
+            while fixture.state.transfer_tokens.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        (temp, fixture, owner, running)
+    }
+
+    async fn held_upload() -> (
+        tempfile::TempDir,
+        Fixture,
+        AccountOwner,
+        tokio::task::JoinHandle<LibraryPutOutcome>,
+    ) {
+        held_transfer(|owner| async move { upload(&owner, 1).await }).await
+    }
+
+    /// The server sees the end of its one transfer without having answered it.
+    async fn abandoned(fixture: &Fixture) {
+        assert!(!*fixture.state.transfers_open.borrow());
+        soon("the end of the exchange", async {
+            while fixture.state.transfers_ended.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_held_upload_keeps_no_other_request_waiting_and_a_second_transfer_is_busy() {
+        let (_temp, fixture, owner, running) = held_upload().await;
+        assert!(matches!(
+            soon(
+                "the next puzzle",
+                owner.request(next_action(TrainingSource::Tactics, vec![], None, None)),
+            )
+            .await,
+            Ok(Reply::Puzzle(Some(_)))
+        ));
+        assert!(matches!(
+            soon(
+                "the verdict",
+                owner.request(Action::Submit(training_submission())),
+            )
+            .await,
+            Ok(Reply::Verdict(_))
+        ));
+        assert_eq!(
+            soon("a second upload", upload(&owner, 1)).await,
+            Err(LibraryRequestError::Account(AccountError::Busy))
+        );
+        assert!(!running.is_finished());
+        fixture.state.transfers_open.send_replace(true);
+        assert!(matches!(
+            soon("the upload", running).await.unwrap(),
+            Ok(library_wire::LibraryPutResponse::Saved(_))
+        ));
+        assert_eq!(fixture.state.transfer_tokens.lock().unwrap().len(), 1);
+        assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_held_download_keeps_no_other_request_waiting() {
+        let (_temp, fixture, owner, running) =
+            held_transfer(
+                |owner| async move { owner.library_content(1, STUDIO_FILE_ID.into()).await },
+            )
+            .await;
+        assert!(matches!(
+            soon(
+                "the next puzzle",
+                owner.request(next_action(TrainingSource::Tactics, vec![], None, None)),
+            )
+            .await,
+            Ok(Reply::Puzzle(Some(_)))
+        ));
+        assert!(!running.is_finished());
+        fixture.state.transfers_open.send_replace(true);
+        // The fixture's answer has no version header.
+        assert_eq!(
+            soon("the download", running).await.unwrap(),
+            Ok(library_wire::LibraryContentResponse::Corrupt)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_upload_refused_as_unauthorized_is_sent_once_more_with_a_new_token() {
+        for refusals in [1, 2] {
+            let (_temp, fixture, _owner, running) = held_upload().await;
+            fixture
+                .state
+                .transfer_unauthorized
+                .store(refusals, Ordering::SeqCst);
+            fixture.state.transfers_open.send_replace(true);
+            let outcome = soon("the upload", running).await.unwrap();
+            assert_eq!(outcome.is_ok(), refusals == 1, "{outcome:?}");
+            assert_eq!(
+                *fixture.state.transfer_tokens.lock().unwrap(),
+                ["Bearer access-1", "Bearer access-2"]
+            );
+            assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn disconnect_stops_a_held_upload_and_nothing_is_sent_for_it_afterwards() {
+        let (_temp, fixture, owner, running) = held_upload().await;
+        assert_eq!(
+            soon("Disconnect", owner.disconnect_for_test())
+                .await
+                .unwrap(),
+            DisconnectOutcome::Removed {
+                revocation_pending: false,
+                durability_uncertain: false
+            }
+        );
+        assert_eq!(
+            soon("the stopped upload", running).await.unwrap(),
+            Err(LibraryRequestError::Account(AccountError::NotConnected))
+        );
+        abandoned(&fixture).await;
+        fixture.state.transfers_open.send_replace(true);
+        assert_eq!(
+            upload(&owner, 1).await,
+            Err(LibraryRequestError::AccountChanged)
+        );
+        assert_eq!(
+            *fixture.state.transfer_tokens.lock().unwrap(),
+            ["Bearer access-1"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_the_website_ended_stops_a_held_upload() {
+        let (_temp, fixture, owner, running) = held_upload().await;
+        fixture.state.profile_status.store(401, Ordering::SeqCst);
+        fixture.state.token_status.store(400, Ordering::SeqCst);
+        assert!(matches!(
+            soon("the status", owner.request(Action::Status)).await,
+            Ok(Reply::Status(AccountStatus::ReconnectNeeded))
+        ));
+        assert_eq!(
+            soon("the stopped upload", running).await.unwrap(),
+            Err(LibraryRequestError::Account(AccountError::InvalidGrant))
+        );
+        abandoned(&fixture).await;
+        assert_eq!(fixture.state.transfer_tokens.lock().unwrap().len(), 1);
+    }
+
     #[tokio::test]
     async fn failed_keyring_write_retains_rotated_tokens_and_retry_uses_them_without_refreshing_again(
     ) {
@@ -3958,17 +4328,12 @@ mod tests {
             .await
             .unwrap();
         let fixture = Fixture::new(credentials.clone());
-        let mut worker = Worker {
-            credentials: credentials.clone(),
-            endpoints: fixture.endpoints.clone(),
-            http: http_client().unwrap(),
-            submit_http: attributed_client(true),
-            attempts: Arc::new(AttemptRegistry::default()),
-            session: None,
-            loaded: false,
-            reconnect_needed: false,
-            connection_epoch: 1,
-        };
+        let mut worker = Worker::new(
+            credentials.clone(),
+            fixture.endpoints.clone(),
+            http_client().unwrap(),
+            attributed_client(true),
+        );
         worker.load().await.unwrap();
         assert!(matches!(
             worker.status().await.unwrap(),
