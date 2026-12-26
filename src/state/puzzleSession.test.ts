@@ -162,7 +162,7 @@ test("selection derives from stable identity and unresolved selection never gues
 });
 
 test.each(["KQkq e3", "HAha -"])(
-    "%s-equivalent puzzle attempts retain their selected UUID and require the actual played path",
+    "%s-equivalent puzzle attempts retain their selected UUID on and off the solution",
     (rightsAndEp) => {
         const board = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b";
         const fen = `${board} ${rightsAndEp} 0 1`;
@@ -203,16 +203,15 @@ test.each(["KQkq e3", "HAha -"])(
 
         memory.getState().goToStart();
         memory.getState().makeMove({ payload: "d5", changeHeaders: false });
-        const incompatible = {
+        const refuted = {
             ...tree,
             root: memory.getState().root,
             position: memory.getState().position,
         };
-        expect(puzzleOwnsTree(puzzle, incompatible)).toBe(false);
-        expect(restorePuzzleSession("ep-selected", incompatible)).toEqual({
-            ...restored,
-            selectedAttemptId: null,
-        });
+        expect(refuted.position).toEqual([1]);
+        // The path alone would not name the owner; the stored selection does.
+        expect(puzzleOwnsTree(puzzle, refuted)).toBe(false);
+        expect(restorePuzzleSession("ep-selected", refuted)).toBe(tree.puzzleSession);
         expect(tree.puzzleSession.selectedAttemptId).toBe(b);
     },
 );
@@ -266,4 +265,33 @@ test("puzzle restoration rejects a root with different legal EP capture rights",
     };
     expect(puzzleOwnsTree(puzzle, tree)).toBe(false);
     expect(restorePuzzleSession("ep-legal", tree).selectedAttemptId).toBeNull();
+});
+
+test.each([
+    { cursor: "a wrong move", line: ["e2e4", "a7a6"], position: [0, 1] },
+    {
+        cursor: "a side line after the right move",
+        line: ["e2e4", "e7e5", "d2d4"],
+        position: [0, 0, 0],
+    },
+])("a stored selection survives a cursor on $cursor", ({ line, position }) => {
+    const { puzzle } = attempt("selected");
+    const memory = createTreeStore(undefined, defaultTree(puzzle.fen));
+    const { makeMoves, goToStart } = memory.getState();
+    expect(makeMoves({ payload: puzzle.moves, changeHeaders: false }).success).toBe(true);
+    goToStart();
+    expect(makeMoves({ payload: line, changeHeaders: false }).success).toBe(true);
+    const { root, position: cursor } = memory.getState();
+    expect(cursor).toEqual(position);
+    const puzzleSession: PuzzleSession = {
+        version: 1,
+        attempts: [attempt("other"), attempt("selected")],
+        selectedAttemptId: "selected",
+    };
+    const tree = { ...defaultTree(puzzle.fen), root, position: cursor, puzzleSession };
+    expect(restorePuzzleSession("off-solution", tree)).toBe(puzzleSession);
+    // A cursor the tree does not hold still leaves the selection unresolved.
+    expect(
+        restorePuzzleSession("off-solution", { ...tree, position: [0, 9] }).selectedAttemptId,
+    ).toBeNull();
 });

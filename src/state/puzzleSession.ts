@@ -142,13 +142,17 @@ export function boundPuzzleSession(
 
 export const legacyPuzzleKey = (logicalId: string) => `${logicalId}${LEGACY_PUZZLE_SUFFIX}`;
 
-/** The saved played path establishes ownership without replacing annotations or variations. */
+/** The tree starts where the puzzle does and its cursor exists, whichever move it stands on. */
+function treeStartsPuzzle(puzzle: Puzzle, tree: TreeState): boolean {
+    return (
+        getBoardState(puzzle.fen) === getBoardState(tree.root.fen) &&
+        getResolvedPathLength(tree.root, tree.position) === tree.position.length
+    );
+}
+
+/** Legacy rows only: the saved played path infers the owner nothing recorded. */
 export function puzzleOwnsTree(puzzle: Puzzle, tree: TreeState): boolean {
-    if (
-        getBoardState(puzzle.fen) !== getBoardState(tree.root.fen) ||
-        getResolvedPathLength(tree.root, tree.position) !== tree.position.length
-    )
-        return false;
+    if (!treeStartsPuzzle(puzzle, tree)) return false;
     if (getPuzzleProgress(puzzle, tree.root, tree.position).step !== null) return true;
     // An accepted alternative checkmate also terminates the existing puzzle contract.
     const prefix = tree.position.slice(0, -1);
@@ -160,11 +164,15 @@ export function puzzleOwnsTree(puzzle: Puzzle, tree: TreeState): boolean {
     );
 }
 
-/** Legacy rows are independent. Infer before eviction, including duplicate database row IDs. */
+/**
+ * A stored session records its owner beside the tree, so a cursor on a refuted move or a side line
+ * keeps the selection. Legacy rows are independent: infer their owner before eviction, including
+ * duplicate database row IDs.
+ */
 export function restorePuzzleSession(logicalId: string, tree: TreeState): PuzzleSession {
     if (tree.puzzleSession) {
         const index = selectedPuzzleIndex(tree.puzzleSession);
-        return index >= 0 && !puzzleOwnsTree(tree.puzzleSession.attempts[index].puzzle, tree)
+        return index >= 0 && !treeStartsPuzzle(tree.puzzleSession.attempts[index].puzzle, tree)
             ? { ...tree.puzzleSession, selectedAttemptId: null }
             : tree.puzzleSession;
     }
