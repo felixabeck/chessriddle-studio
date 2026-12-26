@@ -100,7 +100,7 @@ pub(crate) const MAX_NOTE_CHARS: usize = 500;
 pub(crate) const MAX_ACTIVE_GAP_MS: i64 = 10 * MS_PER_MINUTE;
 /// A session's first response longer than this is an exercise left open, for example over night:
 /// its time says nothing about the training, so it counts none and the session starts at the answer.
-const LEFT_OPEN_RESPONSE_MS: i64 = 60 * MS_PER_MINUTE;
+pub(crate) const LEFT_OPEN_RESPONSE_MS: i64 = 60 * MS_PER_MINUTE;
 const MS_PER_MINUTE: i64 = 60_000;
 /// Sessions the tool lists at once without a session id.
 const LISTED_SESSIONS: u32 = 20;

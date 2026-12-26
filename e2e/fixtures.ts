@@ -2051,6 +2051,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         notebook_get_auto_log: { result: true },
         notebook_set_auto_log: { result: false },
         notebook_log_pending_sessions: { result: 0 },
+        notebook_log_account_training: { result: 0 },
         notebook_lesson_training_items: { result: { items: [], groups: [] } },
         notebook_create_tasks: {
             result: [

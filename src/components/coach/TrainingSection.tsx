@@ -169,22 +169,24 @@ export function TrainingSection({
   // store's open sweep closed, or one whose end hook failed) become log entries when the page opens
   // (#21). The pass runs beside the first reads, and the page reads again when it wrote or changed
   // an entry. A practice store that cannot be read logs nothing and the page reads on; an unusable
-  // notebook shows the same card as every other read.
+  // notebook shows the same card as every other read. The ChessRiddle puzzles solved on the website
+  // or in the app come over the network, so they have a pass of their own and hold nothing up.
   useEffect(() => {
     // Recovering a broken store (`reloadNonce`) runs the pass again.
     // An answer is kept while the page is mounted, even after a newer pass started (a plan
     // Retry): what an earlier pass wrote is read again either way.
     void reloadNonce;
-    tauri
-      .notebookLogPendingSessions()
-      .then((written) => {
-        if (mountedRef.current && written > 0) setSessionsReloadNonce((n) => n + 1);
-      })
-      .catch((error: unknown) => {
-        if (!mountedRef.current) return;
-        const code = notebookErrorCode(error);
-        if (isNotebookStoreFatalError(code)) setStoreFatal(code);
-      });
+    for (const pass of [tauri.notebookLogPendingSessions(), tauri.notebookLogAccountTraining()]) {
+      pass
+        .then((written) => {
+          if (mountedRef.current && written > 0) setSessionsReloadNonce((n) => n + 1);
+        })
+        .catch((error: unknown) => {
+          if (!mountedRef.current) return;
+          const code = notebookErrorCode(error);
+          if (isNotebookStoreFatalError(code)) setStoreFatal(code);
+        });
+    }
   }, [reloadNonce]);
 
   // A Coach turn that wrote the plan bumps the notebook revision (area 3).

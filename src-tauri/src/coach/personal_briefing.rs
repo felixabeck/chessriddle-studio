@@ -1616,6 +1616,7 @@ mod actual_training_tests {
             material_id: None,
             material_title: None,
             source: None,
+            solved_elsewhere: false,
             exercises: None,
             task_id: None,
             task_title: None,

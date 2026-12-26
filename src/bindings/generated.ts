@@ -3441,6 +3441,20 @@ async notebookLogPendingSessions() : Promise<Result<number, NotebookError>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Logs the ChessRiddle puzzles solved on the website or in the app, for the Training page that
+ * opens; answers how many training log entries were written or updated, so the page reads again
+ * when it is more than 0. Without a connected account, or with one that cannot be read now, 0; a
+ * notebook error is returned.
+ */
+async notebookLogAccountTraining() : Promise<Result<number, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_log_account_training") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookTrainingReviewOfferFacts(query: TrainingReviewOfferFactsQuery) : Promise<Result<TrainingReviewOfferFacts, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_training_review_offer_facts", { query }) };
@@ -7705,6 +7719,10 @@ export type TrainingSessionNote = { id: string; date: string; minutes: number; a
  * for one logged by hand.
  */
 source: PracticeSurface | null; 
+/**
+ * An automatic entry of ChessRiddle puzzles solved on the website or in the app.
+ */
+solvedElsewhere: boolean; 
 /**
  * How many exercises an automatic entry's session asked.
  */

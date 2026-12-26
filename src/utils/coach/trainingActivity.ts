@@ -29,11 +29,13 @@ export function activityLabel(t: TFunction, activity: PracticeSurface): string {
 /** The line under an entry Studio logged by itself (#21); `null` for one logged by hand. */
 export function automaticEntryLine(
     t: TFunction,
-    note: Pick<TrainingSessionNote, "source" | "exercises">,
+    note: Pick<TrainingSessionNote, "source" | "solvedElsewhere" | "exercises">,
 ): string | null {
     if (!note.source) return null;
     return t("Coach.Training.Session.Automatic", {
-        trainer: activityLabel(t, note.source),
+        trainer: note.solvedElsewhere
+            ? t("Coach.Training.Activity.ChessriddleElsewhere")
+            : activityLabel(t, note.source),
         count: note.exercises ?? 0,
     });
 }

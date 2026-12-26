@@ -25,9 +25,9 @@ use crate::{
 };
 
 /// 2023-11-15 00:00:00 UTC: the day every session below starts on.
-const DAY_START: i64 = 1_700_006_400_000;
-const DAY: &str = "2023-11-15";
-const MINUTE: i64 = 60_000;
+pub(super) const DAY_START: i64 = 1_700_006_400_000;
+pub(super) const DAY: &str = "2023-11-15";
+pub(super) const MINUTE: i64 = 60_000;
 
 fn clock(start: i64) -> ClockFn {
     let counter = Arc::new(AtomicI64::new(start));
@@ -75,7 +75,7 @@ async fn end(practice_store: &PracticeSessionStore, notebook: &Arc<NotebookStore
         .unwrap());
 }
 
-async fn entries(store: &Arc<NotebookStore>) -> Vec<TrainingSessionNote> {
+pub(super) async fn entries(store: &Arc<NotebookStore>) -> Vec<TrainingSessionNote> {
     store
         .list_session_notes(super::super::TrainingSessionNoteListQuery {
             start_date: None,
@@ -88,7 +88,7 @@ async fn entries(store: &Arc<NotebookStore>) -> Vec<TrainingSessionNote> {
         .notes
 }
 
-async fn task(
+pub(super) async fn task(
     store: &Arc<NotebookStore>,
     title: &str,
     minutes: Option<u32>,
@@ -109,7 +109,7 @@ async fn task(
         .remove(0)
 }
 
-async fn task_now(store: &Arc<NotebookStore>, id: &str) -> Option<TrainingTask> {
+pub(super) async fn task_now(store: &Arc<NotebookStore>, id: &str) -> Option<TrainingTask> {
     store
         .list_calendar(super::super::calendar::CalendarRangeQuery {
             start_date: "2023-11-01".into(),
@@ -122,7 +122,7 @@ async fn task_now(store: &Arc<NotebookStore>, id: &str) -> Option<TrainingTask> 
         .find(|task| task.id == id)
 }
 
-async fn logged_minutes_of_day(store: &Arc<NotebookStore>) -> u32 {
+pub(super) async fn logged_minutes_of_day(store: &Arc<NotebookStore>) -> u32 {
     store
         .training_minutes_summary(super::super::TrainingMinutesSummaryQuery {
             start_date: DAY.into(),

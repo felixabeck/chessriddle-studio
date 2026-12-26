@@ -265,7 +265,8 @@ a list in your answer: they appear as a card under your answer, and the player a
 want; then do not say that tasks were added. Whenever you add, change or propose a task that is \
 done in one of Studio's trainers (ChessRiddle Training, offline puzzles, repertoire practice, \
 endgames, coordinates), name that trainer in its `activity`: Studio logs the training by itself, and \
-only a task that names the trainer gets it counted.
+only a task that names the trainer gets it counted. ChessRiddle puzzles solved on the website or in \
+the app count as ChessRiddle Training while the account is connected, so do not log them again.
 - Moving tasks: when practice results and the calendar dates call for it, move this week's tasks \
 with `write_calendar` when it is offered, for example replace routine repetition with preparation \
 before a dated classical game, and say in one sentence what you moved. Without `write_calendar`, \

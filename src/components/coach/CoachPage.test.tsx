@@ -71,6 +71,7 @@ const mocks = vi.hoisted(() => ({
   notebookTrainingMinutesSummary: vi.fn(),
   notebookListCalendar: vi.fn(),
   notebookLogPendingSessions: vi.fn(),
+  notebookLogAccountTraining: vi.fn(),
   notebookGetAutoLog: vi.fn(),
   notebookSetAutoLog: vi.fn(),
   notebookCreateTasks: vi.fn(),
@@ -162,6 +163,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
     notebookListCalendar: mocks.notebookListCalendar,
     notebookLogPendingSessions: mocks.notebookLogPendingSessions,
+    notebookLogAccountTraining: mocks.notebookLogAccountTraining,
     notebookGetAutoLog: mocks.notebookGetAutoLog,
     notebookSetAutoLog: mocks.notebookSetAutoLog,
     notebookCreateTasks: mocks.notebookCreateTasks,
@@ -368,6 +370,7 @@ beforeEach(() => {
   mocks.notebookSkipTrainingReview.mockResolvedValue(undefined);
   mocks.notebookListTrainingReviews.mockResolvedValue({ reviews: [], total: 0 });
   mocks.notebookLogPendingSessions.mockResolvedValue(0);
+  mocks.notebookLogAccountTraining.mockResolvedValue(0);
   mocks.notebookGetAutoLog.mockResolvedValue(true);
   mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
   mocks.notebookListCalendar.mockResolvedValue({

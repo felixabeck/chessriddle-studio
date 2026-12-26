@@ -241,6 +241,8 @@ pub(crate) struct TrainingSessionNote {
     /// The trainer of an entry Studio wrote by itself when a practice session ended (#21); `None`
     /// for one logged by hand.
     pub(crate) source: Option<PracticeSurface>,
+    /// An automatic entry of ChessRiddle puzzles solved on the website or in the app.
+    pub(crate) solved_elsewhere: bool,
     /// How many exercises an automatic entry's session asked.
     pub(crate) exercises: Option<u32>,
     /// The task of the same day this entry counts toward.
@@ -2260,7 +2262,9 @@ pub(super) fn update_session_note_tx(
 /// read of a session note starts here, so a new column reaches each of them.
 pub(super) const SESSION_NOTE_SELECT: &str = "SELECT s.Id, s.Date, s.Minutes, s.AreaId, a.Name, \
         s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer, s.Source, s.Exercises, \
-        s.TaskId, t.Title \
+        s.TaskId, t.Title, \
+        EXISTS (SELECT 1 FROM AutoLoggedSessions l \
+            WHERE l.NoteId = s.Id AND l.PracticeSessionId GLOB 'account-*') \
      FROM TrainingSessionNotes s \
      LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
      LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
@@ -2280,6 +2284,7 @@ pub(super) fn row_to_session_note(
         exercises: exercises.and_then(|count| u32::try_from(count).ok()),
         task_id: row.get(13)?,
         task_title: row.get(14)?,
+        solved_elsewhere: row.get(15)?,
         id,
         date: row.get(1)?,
         minutes: u32::try_from(minutes.max(0)).unwrap_or(u32::MAX),

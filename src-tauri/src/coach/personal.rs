@@ -1840,6 +1840,21 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             return cancelled_outcome();
         }
     }
+    // The puzzles solved on the website or in the app come from the account, so a stopped turn does
+    // not wait for it. What cannot be read is written by a later pass.
+    let account_trigger = format!("the start of Coach turn {turn_id}");
+    let account_logged = tokio::select! {
+        biased;
+        () = cancellation.cancelled() => return cancelled_outcome(),
+        logged = crate::coach::notebook::auto_log::account::log_account_training(
+            context.chessriddle.as_deref(),
+            notebook,
+            &account_trigger,
+        ) => logged,
+    };
+    if let Err(crate::coach::notebook::NotebookError::Cancelled) = account_logged {
+        return cancelled_outcome();
+    }
 
     let briefing = match personal_briefing::build_briefing_parts(
         notebook,
@@ -8342,6 +8357,107 @@ pub(crate) mod tests {
         }
     }
 
+    /// A turn writes the day's puzzles from the website into the log before its briefing reads it,
+    /// and one stopped while the account answers ends at once.
+    #[tokio::test]
+    async fn a_turn_logs_puzzles_solved_elsewhere_before_its_briefing() {
+        use crate::coach::{
+            account_training::tests::{connected, Server},
+            notebook::auto_log::account::log_account_training,
+        };
+        let (store, _dir) = test_notebook();
+        // The migration switched logging on at the wall clock; start it at the store's own instead.
+        store.set_auto_log(false).await.unwrap();
+        store.set_auto_log(true).await.unwrap();
+        // The first pass sets where logging starts; the turn's is a later one.
+        let (first, _first_running, _first_dir) = connected(&Server::answering("{}")).await;
+        log_account_training(Some(&first), &store, "a test")
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+
+        let today = chrono::Local::now();
+        let attempts: Vec<_> = (0..4)
+            .map(|n| {
+                serde_json::json!({
+                    "id": n, "puzzle_id": n, "puzzle_type": "TACTIC",
+                    "created_at": (today + std::time::Duration::from_millis(n)).to_rfc3339(),
+                    "is_correct": true, "solution_shown": false, "is_rated": true,
+                    "rating_pending": false, "rating_change": 1, "time_taken_ms": 300_000,
+                    "puzzle_rating": 1500, "reject_code": null, "wrong_half_move": null,
+                    "client_surface": "web",
+                })
+            })
+            .collect();
+        let body = serde_json::json!({ "attempts": attempts, "truncated": false }).to_string();
+        let turn = |account, cancellation: CancellationToken| {
+            let store = Arc::clone(&store);
+            async move {
+                let backend = ScriptedBackend::new(vec![Ok(Round {
+                    text: "A good day.".into(),
+                    ..Default::default()
+                })]);
+                let context = TurnContext::new(None).with_chessriddle(account);
+                let outcome = run_turn_with_board_tools(
+                    "turn-log",
+                    &backend,
+                    &store,
+                    &Arc::new(ReviewCache::new()),
+                    &unavailable_material_files(),
+                    &base_request("How was my day?"),
+                    None,
+                    today.date_naive(),
+                    &context,
+                    &mut RecordedSink::default(),
+                    &cancellation,
+                )
+                .await;
+                let messages = format!("{:?}", backend.seen_messages.lock().unwrap());
+                (outcome, messages)
+            }
+        };
+
+        let stalled = Server::answering(&body);
+        stalled
+            .stalled
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        let (account, _stalled_running, _stalled_dir) = connected(&stalled).await;
+        let cancellation = CancellationToken::new();
+        let stop = async {
+            for _ in 0..1_000 {
+                if !stalled.asked().is_empty() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            assert!(
+                !stalled.asked().is_empty(),
+                "the turn asked the account nothing"
+            );
+            cancellation.cancel();
+            std::time::Instant::now()
+        };
+        let ((outcome, _), stopped) = tokio::join!(turn(account, cancellation.clone()), stop);
+        assert!(
+            matches!(
+                outcome,
+                TurnOutcome::Failed {
+                    error: CoachError::Cancelled,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+        assert!(stopped.elapsed() < std::time::Duration::from_secs(3));
+
+        let (account, _running, _account_dir) = connected(&Server::answering(&body)).await;
+        let (_, messages) = turn(account, CancellationToken::new()).await;
+        assert!(
+            messages.contains("ChessRiddle puzzles on the website or in the app, 4 exercises"),
+            "{messages}"
+        );
+    }
+
     /// An ordinary turn offers both look-ups and asks the context's account.
     #[tokio::test]
     async fn a_turn_reads_puzzles_solved_elsewhere() {
@@ -9768,6 +9884,7 @@ pub(crate) mod tests {
                 created_at: 0.0,
                 updated_at: 0.0,
                 coach_written: false,
+                solved_elsewhere: false,
                 source: None,
                 exercises: None,
                 task_id: None,

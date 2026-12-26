@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => ({
   notebookDeleteSessionNote: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
   notebookLogPendingSessions: vi.fn(),
+  notebookLogAccountTraining: vi.fn(),
   notebookGetAutoLog: vi.fn(),
   notebookSetAutoLog: vi.fn(),
   notebookListCalendar: vi.fn(),
@@ -126,6 +127,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookDeleteSessionNote: mocks.notebookDeleteSessionNote,
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
     notebookLogPendingSessions: mocks.notebookLogPendingSessions,
+    notebookLogAccountTraining: mocks.notebookLogAccountTraining,
     notebookGetAutoLog: mocks.notebookGetAutoLog,
     notebookSetAutoLog: mocks.notebookSetAutoLog,
     notebookListCalendar: mocks.notebookListCalendar,
@@ -228,6 +230,7 @@ function makeSessionNote(overrides: Partial<TrainingSessionNote> = {}): Training
     materialTitle: "Woodpecker Method",
     text: "Cycle 1 set A",
     source: null,
+    solvedElsewhere: false,
     exercises: null,
     taskId: null,
     taskTitle: null,
@@ -328,6 +331,7 @@ describe("TrainingSection", () => {
     });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
     mocks.notebookLogPendingSessions.mockResolvedValue(0);
+    mocks.notebookLogAccountTraining.mockResolvedValue(0);
     mocks.notebookGetAutoLog.mockResolvedValue(true);
     mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
     mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
@@ -2268,6 +2272,31 @@ describe("TrainingSection", () => {
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(before);
     // The day card too: its tasks' logged minutes and ticks come from the new entries.
     expect(dayReads()).toBeGreaterThan(dayBefore);
+  });
+
+  test("puzzles solved on the website reach the week without holding up the local pass", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    let answerLocal!: (written: number) => void;
+    let answerAccount!: (written: number) => void;
+    mocks.notebookLogPendingSessions.mockReturnValueOnce(
+      new Promise<number>((resolve) => {
+        answerLocal = resolve;
+      }),
+    );
+    mocks.notebookLogAccountTraining.mockReturnValueOnce(
+      new Promise<number>((resolve) => {
+        answerAccount = resolve;
+      }),
+    );
+    await renderTraining("week");
+    const reads = () => mocks.notebookListSessionNotes.mock.calls.length;
+    const opened = reads();
+    await act(async () => answerLocal(1));
+    const afterLocal = reads();
+    expect(afterLocal).toBeGreaterThan(opened);
+    await act(async () => answerAccount(1));
+    expect(mocks.notebookLogAccountTraining).toHaveBeenCalledTimes(1);
+    expect(reads()).toBeGreaterThan(afterLocal);
   });
 
   test("recovering a broken store runs the page's pass again (#21)", async () => {

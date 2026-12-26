@@ -159,6 +159,7 @@ function makeEntry(fields: Partial<TrainingSessionNote>): TrainingSessionNote {
     materialTitle: null,
     text: "",
     source: "chessriddle",
+    solvedElsewhere: false,
     exercises: 24,
     taskId: null,
     taskTitle: null,

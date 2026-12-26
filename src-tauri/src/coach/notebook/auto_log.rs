@@ -13,7 +13,8 @@
 //! switched on and writes what is missing in one notebook transaction. It runs, awaited, when a
 //! session ends, at the start of a Coach turn (which covers the Coach's `training_log` in that
 //! turn) and when the Training page opens ([`log_for_training_page`]). It never nests one store's
-//! blocking work inside the other's.
+//! blocking work inside the other's. [`account`] does the same for the ChessRiddle puzzles solved on
+//! the website or in the app.
 //!
 //! The ledger also says what became of an entry since Studio wrote it. While the entry has the
 //! minutes Studio wrote last (`Minutes`), it grows with its session, whatever else was changed.
@@ -42,7 +43,10 @@ use super::{
 };
 use crate::coach::practice_sessions::{
     active_minutes, LoggableSession, PracticeSessionStore, PracticeStoreError, PracticeSurface,
+    MAX_ACTIVE_GAP_MS,
 };
+
+pub(crate) mod account;
 
 /// The `NotebookMeta` key holding when automatic logging was switched on, in ms since the epoch.
 /// No row: switched off.
@@ -117,33 +121,50 @@ pub(super) fn surface_column(
 /// What an automatic entry records, in English for the Coach and the export ("logged by Studio:
 /// ChessRiddle Training, 24 exercises"); `None` for an entry logged by hand.
 pub(crate) fn entry_source_text(note: &super::TrainingSessionNote) -> Option<String> {
-    let surface = note.source?;
+    let trainer = if note.solved_elsewhere {
+        "ChessRiddle puzzles on the website or in the app"
+    } else {
+        note.source?.label()
+    };
     Some(match note.exercises {
         Some(count) => format!(
-            "logged by Studio: {}, {count} exercise{}",
-            surface.label(),
+            "logged by Studio: {trainer}, {count} exercise{}",
             if count == 1 { "" } else { "s" }
         ),
-        None => format!("logged by Studio: {}", surface.label()),
+        None => format!("logged by Studio: {trainer}"),
     })
 }
 
-/// When automatic logging was switched on, `None` when it is off.
-pub(super) fn auto_log_since(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+/// The moment `NotebookMeta` holds under `key`, in ms since the epoch; a value that is no time
+/// reads as none, with a warning.
+fn meta_ms(conn: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
     let raw: Option<String> = conn
         .query_row(
             "SELECT Value FROM NotebookMeta WHERE Key = ?1",
-            [AUTO_LOG_SINCE_KEY],
+            [key],
             |row| row.get(0),
         )
         .optional()?;
     Ok(raw.and_then(|value| match value.parse() {
-        Ok(since) => Some(since),
+        Ok(ms) => Some(ms),
         Err(_) => {
-            log::warn!("notebook: {AUTO_LOG_SINCE_KEY} holds no time ({value:?}); read as off");
+            log::warn!("notebook: {key} holds no time ({value:?}); read as missing");
             None
         }
     }))
+}
+
+fn set_meta_ms(conn: &Connection, key: &str, ms: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO NotebookMeta (Key, Value) VALUES (?1, ?2)",
+        params![key, ms.to_string()],
+    )?;
+    Ok(())
+}
+
+/// When automatic logging was switched on, `None` when it is off.
+pub(super) fn auto_log_since(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+    meta_ms(conn, AUTO_LOG_SINCE_KEY)
 }
 
 /// Switches automatic logging on from `now`, or off. Switching on while on keeps the first moment,
@@ -152,10 +173,7 @@ pub(super) fn set_auto_log_tx(conn: &Connection, on: bool, now: i64) -> rusqlite
     if on {
         // A stored moment stays; one that is not a time is replaced.
         if auto_log_since(conn)?.is_none() {
-            conn.execute(
-                "INSERT OR REPLACE INTO NotebookMeta (Key, Value) VALUES (?1, ?2)",
-                params![AUTO_LOG_SINCE_KEY, now.to_string()],
-            )?;
+            set_meta_ms(conn, AUTO_LOG_SINCE_KEY, now)?;
         }
     } else {
         conn.execute(

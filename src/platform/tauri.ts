@@ -165,6 +165,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookGetAutoLog", NotebookCommandError],
     ["notebookSetAutoLog", NotebookCommandError],
     ["notebookLogPendingSessions", NotebookCommandError],
+    ["notebookLogAccountTraining", NotebookCommandError],
     ["notebookTrainingReviewOfferFacts", NotebookCommandError],
     ["notebookCreateTrainingReview", NotebookCommandError],
     ["notebookSkipTrainingReview", NotebookCommandError],

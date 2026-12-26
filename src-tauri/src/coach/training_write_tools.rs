@@ -981,6 +981,7 @@ fn session_value(note: &TrainingSessionNote) -> Value {
         "id": note.id, "date": note.date, "minutes": note.minutes, "area": note.area_name,
         "text": note.text, "task_id": note.task_id,
         "source": note.source.map(PracticeSurface::key), "exercises": note.exercises,
+        "solved_elsewhere": note.solved_elsewhere,
     })
 }
 

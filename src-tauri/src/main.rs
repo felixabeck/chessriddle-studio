@@ -2317,6 +2317,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::auto_log::notebook_get_auto_log,
             coach::notebook::auto_log::notebook_set_auto_log,
             coach::notebook::auto_log::notebook_log_pending_sessions,
+            coach::notebook::auto_log::account::notebook_log_account_training,
             coach::notebook::notebook_training_review_offer_facts,
             coach::notebook::notebook_create_training_review,
             coach::notebook::notebook_skip_training_review,
@@ -7909,6 +7910,10 @@ mod blocking_offload_scans {
             (
                 "notebook_log_pending_sessions",
                 "reads ended and open practice sessions (coach/practice-sessions.db3) and writes training log entries in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_log_account_training",
+                "reads the connected account's attempts over the network and writes training log entries in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_training_review_offer_facts",
