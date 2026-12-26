@@ -1052,7 +1052,7 @@ async fn terminal_snapshot_production_child_killed_while_searching_has_no_startu
     let lines = STOCKFISH_STARTUP.join("\n");
     crate::infra::test_executable::publish_test_executable(
         &script,
-        &format!(
+        format!(
             "#!/bin/sh\nIFS= read -r line\ncat <<'EOF'\n{lines}\n{HEALTHY_LINE}\nEOF\nkill -9 $$\n"
         ),
         0o700,
