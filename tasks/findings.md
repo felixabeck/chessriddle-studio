@@ -38649,7 +38649,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Changing to another game or book diagram with unsaved changes asks about "closing"
 
-* **ID:** f-20261224-14 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-14 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/boards/FileChapterSwitch.tsx:677-692`; `src/components/panels/book/BookAnalyse.tsx:58`, `:106-122`; `src/components/tabs/ConfirmChangesModal.tsx:67-73`, `:198-236`; `src/components/tabs/TabCommands.tsx:114`
@@ -38657,6 +38657,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** in a book, Analyse a diagram, play one move, Analyse the next diagram: the wrong question every time, also with autosave on, because such a board belongs to no file. With games of a file only when autosave is off or a save failed.
 * **Fix direction:** the book passes the existing intent `newAnalysis`. The game switch gets its own intent with three texts ("before opening the other game?", "Continue without saving", "Save and continue"), chapter wording through the existing context. Replace the nested conditions in `ConfirmChangesModal.tsx` by one table from intent to its three keys.
 * **Proof:** `src/components/boards/FileChapterSwitch.test.tsx` expects the switch wording, a new test for `BookAnalyse` the new-analysis wording. Control: the closing texts in `src/components/tabs/ConfirmChangesModal.test.tsx`.
+* **Done:** commit "fix(tabs): name what follows in the question about unsaved changes". `ConfirmChangesModal` takes one required `intent` and reads question and buttons from one table. The game switch passes `switchGame` ("before opening the other game/chapter?", "Continue without saving", "Save and continue"), the book `newAnalysis`. The add-game question had the same defect ("before closing") and is now `addGame`; the dialog's second API (`opened`, `toggle`, `closeTab`, `preserveChanges`), whose default hid the defect, is removed, and the types refuse a missing intent. Bundle ceilings: d-20261226-05.
+* **Proof:** with the source reverted 28 of 214 tests in five files failed; with it 16,192 related tests pass. `FileChapterSwitch.test.tsx` expects the chapter wording, `BookPanel.test.tsx` the new-analysis intent, `BoardAnalysis.test.tsx` the add-game intent, `chapterWords.test.ts` the shipped English texts. Control: the closing texts in `ConfirmChangesModal.test.tsx`. The e2e snapshot `unsaved-changes-dialog` moved in its wording only.
+* **Rejected:** keeping an optional intent with "close" as its default: the next caller would repeat the defect unnoticed.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"980ab82686284859dc3299dc1278e00aee3dcf77c7f0e7fb1322960a62bc09db","header_sha256":"477ead59d9d2e3778900ee64ac72b9570a4768b8c2482c59e6526a74d2fce9e4","header_status":"handled","input_sha256":"561100b18e98fec65eb887c357b78c6dd27b968aa218e1d487dcf3dc35722644","kind":"mutation-receipt","operation":"a2d48188e8fdd0a41bb8807e8eac658c8d520bbade505ddd09d85fa38e30e3ff","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-14"],"target":"f-20261224-14","v":1} -->
 
 ---
 
