@@ -38307,6 +38307,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** every symbol named in the changed lines is found by a text search; two lenses checked the statements against the code and approved, and their four wording corrections are in.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1a06a0ba4533555023667e44871fc8f30942cc8e9c0aed46f7371db6109a4d44","header_sha256":"023cf3d649d9c99f89520ebffab62b7c5b353006b4a1a55ae8ddf00e7ba14ac8","header_status":"handled","input_sha256":"0b07e91bcdf79700435b15238cddc5a9a99e0eceb8e8bcf2da95269bedbc2c10","kind":"mutation-receipt","operation":"db41fbabf5766ae6bec69502141e5e2965eb16f004f8bcad7f327525773cd6f6","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-34"],"target":"f-20261223-34","v":1} -->
 
+* **Commit on master (2026-12-26):** d24089689 after the rebase, instead of 3f068bde7.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"ca739572209fffb23035e3077d29529069b535944b926b79b9b453e6aa9a24a9","input_sha256":"198b433fc72ae25762ce1918c47d46e45e9b29af93923d234059e0942f4a76fc","kind":"mutation-receipt","operation":"1b985db3755bfc8396ca5b27723d31b7dd59cb1abd38a047211b436f15b17925","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-34"],"target":"f-20261223-34","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
