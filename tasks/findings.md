@@ -40422,7 +40422,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Prepare for an opponent" trains from a partly read repertoire without saying so
 
-* **ID:** f-20261225-14 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-14 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/utils/quickPreparation.ts:195-209`; `src/components/panels/practice/PrepareOpponentModal.tsx:129-137`; right in `src/components/databases/PlayerPreparation.tsx:614-622` and `src/utils/coach/personalToolHandlers.ts:586`; flag `src/utils/opponentPreparation.ts:793-795`, `:828`
@@ -40431,6 +40431,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** return `partial` with the started result and show `Databases.Preparation.PartialRepertoire`, which exists in every language.
 * **Proof:** `quickPreparation.test.ts` with a partial snapshot carries the flag, and the dialog shows the notice (red). Control: a complete index shows none.
 * **Prior art:** no entry or decision on this notice.
+* **Done (2026-12-26, 3a0107ca3):** `quickPreparation` returns `partial` with a started result, and the dialog shows `Databases.Preparation.PartialRepertoire` as a warning beside the notices about skipped chapters and the online database.
+* **Proof:** `quickPreparation.test.ts` with a partial snapshot and `PrepareOpponent.test.tsx` were red on the old source; a complete index shows no notice. Seen in a container browser run.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"b57b56e413926e01e01b1df6b529894a63a20278e0b7871947c358bc5bd31528","header_sha256":"fdcfb0d5f03c794cec2c8c534331c9862c6c281ac0a0be98172184a969b8b386","header_status":"handled","input_sha256":"e6da0424e88447ed383e8f2c9e01acaa881c3180e926f99298b66ddd9a8bf37c","kind":"mutation-receipt","operation":"3ce97b4035be26333aa6d52e9e1485eb001cdd22561bd6c40996fe2ccb5329c2","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-14"],"target":"f-20261225-14","v":1} -->
 
 ### Studio says "This attempt is unrated" after pieces or moves were shown, but the website still rates it when a too short line was sent first
 
