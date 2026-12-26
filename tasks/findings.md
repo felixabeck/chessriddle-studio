@@ -39024,7 +39024,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The gap section never says that an opponent's move right at the start has no answer
 
-* **ID:** f-20261224-33 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-33 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen functions in Node; not in the running app.
 * **Where:** `src/utils/repertoire.ts:628`, `:665`; `src/components/panels/practice/RepertoireInfo.tsx:540-554`, `:1175-1189`, `:1217`, `:1256`; `src/utils/repertoire.test.ts` ("scoped startPath remains strictly excluded")
@@ -39041,6 +39041,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Product impact:** decides whether the panel tells a player that a whole first move of the opponent is unprepared, or stays silent about it.
   * **Session:** 586efdc9-93c3-4555-851b-640a6be5cc11
 * **Decision made:** Option A: yes, a row of its own above "Biggest gap" that names a common opponent move without an answer at the start of the repertoire, for example "No answer to 1.d4". The gaps deeper in the file stay visible below it. — Felix: Felix, 2026-12-24, in chat: "About your first decision, yes, let's do so.", accepting the recommendation. The strongest argument against it, that a file for a single opening always shows this row, was stated.
+* **Handled (Claude Code drain session 96f26166, 2026-12-26, inline):** Option A as decided. The gap section starts with a row "No answer to 2. Nc3" and its games when a common opponent move has no answer at the start position (the Start, or the file's first position without one). It shows above "Biggest gap" and also when there is no other gap. A click goes to the start position; while the board shows that position the row is plain text. Both gap finders and the "complete" notice are unchanged; the move comes from the coverage's `missingMovesMap`. An empty repertoire shows no row, because nothing in it is answered yet.
+* **Proof:** component tests in `RepertoireInfo.test.tsx`: row above the deeper gap, row alone, whole file without a Start, numbering from a custom start position, a trial move at the start; controls: own turn at the Start, all common moves answered, empty tree. The finder tests stay green. Checked in a browser with a throwaway spec (Playwright container, WebKit, both states of the row).
+* **Commits:** dda4f611b
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"af612919e4329b9d508ef6dbbb208f16adac55380d6fb6d14327ad8cb01dce84","header_sha256":"56e22b1a91a3ed4a47f65d4618fe0608033da75375bcae8e306e38dd7086fe7d","header_status":"handled","input_sha256":"417ade3cf49495c11ae3ba209218ac1cede291291966643f51926a3ea36eac56","kind":"mutation-receipt","operation":"88d9dbc21799304b679bf5a6a5fce9a96c272fa1f02a4d1d7afb163005585d9c","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-33"],"target":"f-20261224-33","v":1} -->
 
 ---
 
