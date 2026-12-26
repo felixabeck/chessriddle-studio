@@ -38072,7 +38072,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### ChessDB scores wait for a second round of requests that only lengthens the shown lines
 
-* **ID:** f-20261223-25 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-25 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/utils/chessdb/api.ts:122-173`; `src/components/boards/EvalListener.tsx:572-600`
@@ -38081,6 +38081,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** let `getBestMoves` hand over a first result with lines of one move and replace it with the full lines later, both through `publishLines` with the same attempt and after `isCurrentAttempt`. The first delivery must not set the progress to 100 %.
 * **Proof:** move list answered, one continuation pending: the scores are shown; when it answers, the same line grows. Controls: an old attempt shows neither; a failed continuation leaves the line of one move.
 * **Prior art:** d-20261029-13 and d-20261029-15 keep the continuations and say nothing about waiting for them.
+* **Done (2026-12-26):** `getBestMoves` of ChessDB hands over the ranked moves, one move long and with their scores, before it asks for the continuations. The panel shows them through `publishLines` with the same attempt; the complete lines replace them. The progress stays open until then. Lines already remembered for a position are complete and are not shortened. Commit "fix(online): say why a Lichess or ChessDB request failed".
+* **Proof:** with the continuations held back the scores arrive and the lines grow afterwards; an old position's scores are dropped; an answer without a playable move ends without lines; a failed continuation leaves the line of one move.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ea342445152ad9e018c9d1d8957f0e8a690cdfabfacf97d3b5f374bfbbe77e80","header_sha256":"4900eb0c8a54a1274036eb0e74cd71b1d2bf66b4780b9cd4febbd51db4334f9b","header_status":"handled","input_sha256":"529d668905edd5ca45222f0c395a95222f2d818c7b3bab44b864dc99f81bd011","kind":"mutation-receipt","operation":"4ffa55b7454158851688f13e3274c7b734b5f17eec65a935ac2e3f61860f152e","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-25"],"target":"f-20261223-25","v":1} -->
 
 ---
 
