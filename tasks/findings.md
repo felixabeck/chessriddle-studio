@@ -38951,7 +38951,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### On a touchscreen the pieces beside the position editor cannot be selected or dropped
 
-* **ID:** f-20261224-29 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-29 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the real component and touch events in headless Chromium; not in the running app.
 * **Where:** `src/components/common/Piece.tsx:41-98`; `src/components/boards/PiecesGrid.tsx`
@@ -38959,6 +38959,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** Edit position on a touchscreen, tap or drag the queen from the palette: nothing happens. Only touchscreens, mostly Windows laptops, but there every time.
 * **Fix direction:** take the position from the second callback argument of `react-draggable` or from `changedTouches[0]`. Rebuilding on `attachPointerDrag` would allow dropping `react-draggable`, whose only user is this file, but it needs selection and preview anew.
 * **Proof:** `src/components/boards/PiecesGrid.test.tsx`: a touch start and end selects the piece, and puts it down when it ends over the board. Control: the same with the mouse.
+* **Closed 2026-12-26:** `Piece.tsx` takes the position from `changedTouches[0]` on a touch event (`viewportPosition`), commit 5964ecf4e. Rejected: the second argument of `react-draggable`, because it is relative to the node's offset parent and not to the window; rebuilding on `attachPointerDrag`, because the defect needs no new selection and preview.
+* **Proof:** `Piece.test.tsx` taps and drags with mouse and finger (`PiecesGrid.test.tsx` mocks the piece, so the proof lives beside the real component); both finger tests fail without the fix. `e2e/board-keyboard.spec.ts` drags and taps with real touch input in Chromium. Not run on a touchscreen or in WebKitGTK.
+* **Found on the way and fixed in 58cf74f5c:** the board's screen-reader description called every square empty while a set-up position was not legal, Black to move counted as White there, and `setBoardFen` had its own copy of `withEditedBoard`.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"8681f08ba66d7d522f2d4d563883077e5c992743056ddb221d33f472bef76613","header_sha256":"2b9b720d8479a12422101d37f7d4748979e4babc6cdbc8a2e8f1d2062db956ae","header_status":"handled","input_sha256":"6e4e2858c000b7eeb3f49d2ef6c55f5ad117f22b13cf78d66ba56989065ccd68","kind":"mutation-receipt","operation":"09b4ab6058d70cc95abedf6ff88e166c9f14e5f7f8152ee30aa9551368f1e77d","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-29"],"target":"f-20261224-29","v":1} -->
 
 ---
 
