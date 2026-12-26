@@ -41290,3 +41290,18 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Open question:** which rule carries the paused line: a second reason beside `isOwnMistake` in `repertoireNodes` and `onOwnMistakeLine`, or a filter for the training readers alone? The mistake rule also takes a line out of coverage, gaps and preparation, while a paused line stays part of the repertoire. Does the coverage still count it, and may an opponent's move be paused too?
 * **Next step:** decide the question in the plan, then the PGN mark with its round trip, the training readers, the menu, the look in the notation, the Guide in every language, and a Coach tool or a named gap (`.claude/rules/coach-access.md`).
 * **Proof:** a new case in `src/components/files/opening.test.ts` over a tree with 5... e6 and a paused 5... Nc6: the deck holds no card below Nc6, the card after 5. Nc3 asks e6, and Nc6 is not rated wrong. It cannot pass today, because no such mark exists.
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### Ten screenshots were not re-recorded for the filter's new name "To train"
+
+* **ID:** f-20261226-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 51997144194
+* **Repair owner:** 42f760cf-8945-4011-97d2-cb6a63911c02 on tuxedo-atlas, 2026-12-26T19:58:45Z
+* **Found by:** the `Test` run of 7012b59f7: `e2e (1/5)` and `e2e (2/5)` red, both green on its parent 301792832.
+* **Where:** `e2e/assistant.spec.ts:171` and `:275`, `e2e/book-pdf.spec.ts:307`, `e2e/guide.spec.ts:61`, `e2e/chessriddle-training.spec.ts:2029` (six home screenshots)
+* **Defect:** ba9dfd5df renamed the New Tab filter from "Due" to "To train". Seven screenshots were re-recorded, the ten in these four specs were not, because the local browser run before the push covered only some of the specs.
+* **Proof:** the ten screenshots, re-recorded in the pinned container; every difference lies in the filter control or in the Guide's sentences about it.
