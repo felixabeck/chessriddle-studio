@@ -40530,7 +40530,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Stepping onto the wrong move and switching tabs makes an offline puzzle lose its selection
 
-* **ID:** f-20261225-21 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-21 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/state/puzzleSession.ts` (`puzzleOwnsTree`, `restorePuzzleSession`); `src/components/puzzles/Puzzles.tsx:173-193`; `src/components/puzzles/PuzzleBoard.tsx`; `src/components/puzzles/PuzzleSessionHistory.tsx:33-37`; `src/components/tabs/TabCommands.tsx:600-612`
@@ -40539,6 +40539,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** for a stored session with a version require only the same start position and a cursor that exists; keep the stricter rule for old rows without one.
 * **Proof:** `puzzleSession.test.ts`: first move of the opponent, wrong move, cursor on it: the selection stays (red), the same for a side line after the right move. Controls: another start position clears it; two fitting old rows stay unresolved. The second half of "%s-equivalent puzzle attempts retain their selected UUID and require the actual played path" pins the opposite and changes.
 * **Prior art:** f-20260920-08 and f-20261014-01 (handled) introduced the check for trees and histories stored apart; since d-20261015-21 both are one record.
+* **Handled:** 2026-12-26, Claude Code (Opus 5.6), drain session, commit 1d34c2e37. A stored session keeps its selection when the tree has the puzzle's start position and the cursor exists; the played-path check (`puzzleOwnsTree`) stays for legacy rows without an owner (d-20261015-23). This follows d-20261015-21: selection and tree are one record. A selection the old code had already cleared stays cleared; a click on the puzzle in the history selects it again.
+* **Proof:** `puzzleSession.test.ts`, four cases red with the old code (refuted move under both FEN spellings, wrong move, side line after the right move). Controls: another start position and a cursor outside the tree clear the selection, two fitting legacy rows stay unresolved. A throwaway browser run on the built renderer with mocked native commands: wrong move, step onto it, reload: Black's side, View Solution and the selection stay.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"dab8a81acf07eefa7430fab9367adf56812e2c95830af7c9696119596d1a9f95","header_sha256":"39aba72b57a22c713ce8d7eba5743c84e554eabdeb960fa76ffb92163750458e","header_status":"handled","input_sha256":"5a6bebc7aa9f5f7ec3c7be3e8b52bf64cc054b3b72e950cf0022d467308b7915","kind":"mutation-receipt","operation":"1827852dc25188b766b75f90e2a4a60adf3ac958f2d8d0f6c27878b47ffb21e8","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-21"],"target":"f-20261225-21","v":1} -->
 
 ### The Coach is told a wrong "expected" move when an offline puzzle was missed after its first move, and "0.0 s" when time is not tracked
 
