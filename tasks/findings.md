@@ -39140,7 +39140,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Printing a large repertoire freezes Studio for seconds, because every column renders the whole game
 
-* **ID:** f-20261224-38 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-38 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Measured with the frozen print component in headless Chromium and Playwright's WebKit on a busy machine; not in the running app.
 * **Where:** `src/components/boards/print/PrintDocument.tsx:238-262`, `:386-397`; `src/components/boards/print/PrintGame.tsx:53-67`; `src/components/boards/print/PrintPreview.tsx`
@@ -39149,6 +39149,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep the page breaks of d-20261215-01. Build the rows once per snapshot, measure top and bottom of every row in the hidden flow, and let each column render only the rows that touch its part, at the measured top. Do not add up heights, row margins collapse. The repeated rendering while an engine runs belongs to the finding about live scores in the tree; add no second snapshot for it.
 * **Proof:** `src/components/boards/print/PrintDocument.test.tsx` with a stubbed measurement of 40 columns over 2,000 moves: fewer than twice as many `[data-print-move]` elements as moves, about 40 times today. Controls: every move appears, in order; `e2e/print-game.spec.ts` prints the same pages.
 * **Decision to narrow:** d-20261215-01 chose "its own copy of the flow" and says nothing about size.
+* **Done:** 83a1e0c50. The rows of the printed game are built once per snapshot, each row's top and bottom is measured in the hidden flow, and a column renders only the rows that touch its part, the first at its measured top. The unit test lays 2,000 moves over 40 columns: fewer than 4,000 rendered moves, 80,000 with the filter switched off. The page breaks of d-20261215-01 stay. No wall time was measured after the fix; the proof is the count of rendered moves.
+* **Also fixed here, same files:** printed text went missing or printed twice at column breaks in WebKitGTK, from two causes: the print engine broke clipped rows at the sheet's edge (now `contain: size` on the page box), and at a fractional display scale line heights differ between screen and paper (now laid out at whole device pixels on screen, with whole-pixel line heights). Real print markup through WebKitGTK 2.52: 228 of 3,600 words not fully visible before at scale 1 and 203 at 1.7; none of 3,310 missing, cut or repeated after, at 1, 1.25, 1.5, 1.7 and 2. That PDF check was run by hand and is not in CI; e2e checks the geometry in Chromium and, new, in WebKit at scale 1.7.
+* **Review:** five lenses in round 1 on the orchestrator's own model family (agy quota spent), every closure round on agy.
+* **Rejected:** a second snapshot for live scores (belongs to its own finding); shrinking the document on screen, which hits minimum font sizes.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"a73e4637d799711eba365f7b0f1a583b8519da5b6e573223fcfb8448976c0a79","header_sha256":"93f4351713c48d0d4cf720cb9e8ab2d9711e1a0a746784b7c2524dc72b01c224","header_status":"handled","input_sha256":"30fb6ec62484961df3c14d417fb9b6f3e7a804952caa85904621e8b88becffdd","kind":"mutation-receipt","operation":"9f3ef9d603fd28843272441f2813cc31ace4c094ce4b5bada53dda4eb0f31194","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-38"],"target":"f-20261224-38","v":1} -->
 
 ---
 
