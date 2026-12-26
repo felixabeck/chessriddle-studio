@@ -23541,3 +23541,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** An update replaces the opponent's games, not what the player chose to look at; PRODUCT-DECISIONS (2026-12-09) already moves database tabs. Reversal path: remove `src/components/databases/opponentBoards.ts` and its call, and the read and restore of the choices, in `opponentImport.ts`.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"84b1ca27683597d3a092565fcfc6d5e6850f8a929ec0d61a8176aa8d873b6315","input_sha256":"80e97d9f4e9c3422c77d9fd4a51b63738d5f8c456d6796d9130107a7a7723af6","kind":"mutation-receipt","operation":"e5d3de405801f20da96506eac89be4e6c61931c803166b82d85fb29f5b3a82cb","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-20"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-23 — Which bundle ceilings hold the variation tree's move chips?
+
+* **Question:** The total ceiling of d-20261226-17 had 152 B left on the base. Drawing the training tree's move marks as chips, as on chessriddle.com, needs a few CSS rules. What is measured, and which ceilings hold it?
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B, largest lazy 835,000 B, and the total becomes 5,346,000 B; Felix approved this increase on 2026-12-26. Base `d9d06bbee`: 771,107 B Entry, 834,304 B largest lazy (`src/routes/index.lazy.tsx`), 5,343,848 B total; candidate on that base: 771,108 B Entry, 834,512 B largest lazy (same route), 5,344,106 B total (gzip, `vite build`, `buildBundleReport`, same worktree and installed dependencies). Deltas: +1 B Entry, +208 B largest lazy, +258 B total. No library and no string was added. Margins: Entry 892 B, largest lazy 488 B, total 1,894 B.
+* **Rejected:** Trimming the rules until they fit: five equivalent forms measured between 5,344,019 B and 5,344,106 B, and changed asset names alone move the total by tens of bytes. A fit within the old ceiling would have been chance and would have left the next change no room.
+* **Reason:** The growth is only the rules the look needs. The base had almost used up the ceiling. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** the total ceiling of d-20261226-17.
+* **Decided by:** Claude Code (Opus 5.6), interactive session, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"005ab6ca7ac55e08042ab187521664bbb7b2511d1560eacb6fc0e01f6403768f","input_sha256":"0767a1924822fb1f0894d07c8faa2a398d38cb3ed071b039b49f9113deac05ae","kind":"mutation-receipt","operation":"22033797d00099a44bf3b5a160fd5fd5ad6c0128832a36698a95240abc517f02","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-23"],"target":"decisions-ledger","v":1} -->
