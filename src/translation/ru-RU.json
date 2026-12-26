@@ -3766,6 +3766,7 @@
     "MistakePractice.Unchecked": "Не удалось проверить {{move}}. Убедитесь, что движок установлен, и попробуйте ещё раз или откройте решение.",
     "MistakePractice.WhiteMistakes": "Ошибки белых ({{moves}})",
     "MistakePractice.Wrong": "{{move}} недостаточно хорош. Попробуйте другой ход.",
+    "MoveInput.AmbiguousMove": "Подходят несколько ходов. Введите поля, например g1f3",
     "MoveInput.EnterMove": "Введите ход",
     "MoveInput.InvalidMove": "Недопустимый ход",
     "Navigation.AskCoach": "Спросить тренера",

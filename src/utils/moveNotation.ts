@@ -4,7 +4,8 @@ import { resolveSupportedLocale, type SupportedLocale } from "@/i18n";
  * How piece names appear in displayed moves. "letters" follows the app language (German "Sf3"),
  * "english" keeps the PGN letters ("Nf3"), "symbols" draws figurines ("♘f3").
  *
- * Display only: stored, exported, copied and engine- or AI-bound moves always stay English SAN.
+ * Stored, exported, copied and engine- or AI-bound moves always stay English SAN. A typed move is
+ * read in English and in the app language's letters, and this setting decides between the two.
  */
 export const MOVE_NOTATION_TYPES = ["symbols", "letters", "english"] as const;
 export type MoveNotationType = (typeof MOVE_NOTATION_TYPES)[number];
@@ -90,6 +91,43 @@ export function formatSanForDisplay(san: string, letters: PieceLetters): string 
         text = `${text.slice(0, promotion + 1)}${letters[promoted]}${text.slice(promotion + 2)}`;
     }
     return isSanPiece(text[0]) ? `${letters[text[0]]}${text.slice(1)}` : text;
+}
+
+/** The piece written at the start of `text` in `letters`, upper or lower case. */
+function leadingPiece(
+    text: string,
+    letters: PieceLetters,
+): { piece: SanPiece; rest: string } | undefined {
+    let found: { piece: SanPiece; rest: string } | undefined;
+    for (const [piece, letter] of Object.entries(letters) as [SanPiece, string][]) {
+        const start = text.slice(0, letter.length);
+        const rest = text.slice(letter.length);
+        // The longest letter wins: the Russian king "Кр" starts with the knight "К".
+        if (
+            start.toLowerCase() === letter.toLowerCase() &&
+            (!found || rest.length < found.rest.length)
+        ) {
+            found = { piece, rest };
+        }
+    }
+    return found;
+}
+
+/**
+ * Typed text as a pawn move for the SAN parser: a promotion piece written in `letters` becomes the
+ * English one, other text stays as it is. Null when it does not start with a file, as pawn moves do.
+ */
+export function readPawnSan(text: string, letters: PieceLetters): string | null {
+    if (!/^[a-h]/.test(text)) return null;
+    const promotion = /^(.*[a-h][18])=?(\p{L}+[+#]?)$/u.exec(text);
+    const promoted = promotion && leadingPiece(promotion[2], letters);
+    return promoted ? `${promotion[1]}=${promoted.piece}${promoted.rest}` : text;
+}
+
+/** English SAN of a typed piece move whose piece is written in `letters`. */
+export function readPieceSan(text: string, letters: PieceLetters): string | null {
+    const lead = leadingPiece(text, letters);
+    return lead ? `${lead.piece}${lead.rest}` : null;
 }
 
 /** A move in running text: castling, a piece move or a pawn move. A bare square counts as one. */

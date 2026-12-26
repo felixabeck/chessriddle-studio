@@ -3478,6 +3478,7 @@
     "MistakePractice.Unchecked": "{{move}} जाँची नहीं जा सकी। सुनिश्चित करें कि कोई इंजन इंस्टॉल है, फिर दोबारा कोशिश करें या हल दिखाएँ।",
     "MistakePractice.WhiteMistakes": "सफ़ेद की गलतियाँ ({{moves}})",
     "MistakePractice.Wrong": "{{move}} पर्याप्त अच्छी नहीं है। कोई और चाल आज़माएँ।",
+    "MoveInput.AmbiguousMove": "एक से अधिक चालें संभव हैं। खाने लिखें, जैसे g1f3",
     "MoveInput.EnterMove": "चाल लिखें",
     "MoveInput.InvalidMove": "अमान्य चाल",
     "Navigation.AskCoach": "कोच से पूछें",

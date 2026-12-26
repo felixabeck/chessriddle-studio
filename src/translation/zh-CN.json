@@ -3334,6 +3334,7 @@
     "MistakePractice.Unchecked": "无法检查 {{move}}。请确认已安装引擎，然后重试或显示答案。",
     "MistakePractice.WhiteMistakes": "白方的失误（{{moves}}）",
     "MistakePractice.Wrong": "{{move}} 不够好。请尝试其他着法。",
+    "MoveInput.AmbiguousMove": "有多种着法符合。请输入格子，例如 g1f3",
     "MoveInput.EnterMove": "输入着法",
     "MoveInput.InvalidMove": "无效着法",
     "Navigation.AskCoach": "询问教练",

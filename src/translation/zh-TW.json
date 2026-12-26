@@ -3334,6 +3334,7 @@
     "MistakePractice.Unchecked": "無法檢查 {{move}}。請確認已安裝引擎，然後重試或顯示答案。",
     "MistakePractice.WhiteMistakes": "白方的失誤（{{moves}}）",
     "MistakePractice.Wrong": "{{move}} 不夠好。請嘗試其他著法。",
+    "MoveInput.AmbiguousMove": "有多種著法符合。請輸入格子，例如 g1f3",
     "MoveInput.EnterMove": "輸入著法",
     "MoveInput.InvalidMove": "無效著法",
     "Navigation.AskCoach": "詢問教練",

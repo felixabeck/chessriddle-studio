@@ -3766,6 +3766,7 @@
     "MistakePractice.Unchecked": "Nie udało się sprawdzić {{move}}. Upewnij się, że silnik jest zainstalowany, a potem spróbuj ponownie lub pokaż rozwiązanie.",
     "MistakePractice.WhiteMistakes": "Błędy białych ({{moves}})",
     "MistakePractice.Wrong": "{{move}} nie jest wystarczająco dobre. Spróbuj innego posunięcia.",
+    "MoveInput.AmbiguousMove": "Pasuje kilka ruchów. Wpisz pola, np. g1f3",
     "MoveInput.EnterMove": "Wprowadź ruch",
     "MoveInput.InvalidMove": "Nieprawidłowy ruch",
     "Navigation.AskCoach": "Zapytaj Trenera",

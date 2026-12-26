@@ -3478,6 +3478,7 @@
     "MistakePractice.Unchecked": "{{move}} kontrol edilemedi. Bir motorun kurulu olduğundan emin ol, sonra tekrar dene ya da çözümü göster.",
     "MistakePractice.WhiteMistakes": "Beyazın hataları ({{moves}})",
     "MistakePractice.Wrong": "{{move}} yeterince iyi değil. Başka bir hamle dene.",
+    "MoveInput.AmbiguousMove": "Birden fazla hamle uyuyor. Kareleri girin, örn. g1f3",
     "MoveInput.EnterMove": "Hamle gir",
     "MoveInput.InvalidMove": "Geçersiz hamle",
     "Navigation.AskCoach": "Antrenöre sor",

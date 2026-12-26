@@ -3622,6 +3622,7 @@
     "MistakePractice.Unchecked": "{{move}} n'a pas pu être vérifié. Assurez-vous qu'un moteur est installé, puis réessayez ou affichez la solution.",
     "MistakePractice.WhiteMistakes": "Erreurs des Blancs ({{moves}})",
     "MistakePractice.Wrong": "{{move}} n'est pas assez bon. Essayez un autre coup.",
+    "MoveInput.AmbiguousMove": "Plusieurs coups possibles. Saisissez les cases, p. ex. g1f3",
     "MoveInput.EnterMove": "Saisir un coup",
     "MoveInput.InvalidMove": "Coup invalide",
     "Navigation.AskCoach": "Demander au Coach",

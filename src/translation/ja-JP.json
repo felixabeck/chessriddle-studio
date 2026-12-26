@@ -3334,6 +3334,7 @@
     "MistakePractice.Unchecked": "{{move}} を確認できませんでした。エンジンがインストールされていることを確認し、もう一度試すか、解答を表示してください。",
     "MistakePractice.WhiteMistakes": "白のミス（{{moves}}）",
     "MistakePractice.Wrong": "{{move}} は十分ではありません。別の手を試してください。",
+    "MoveInput.AmbiguousMove": "複数の手が当てはまります。g1f3のようにマスで入力してください",
     "MoveInput.EnterMove": "手を入力",
     "MoveInput.InvalidMove": "無効な手です",
     "Navigation.AskCoach": "コーチに質問",

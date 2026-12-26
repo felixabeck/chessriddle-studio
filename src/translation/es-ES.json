@@ -3622,6 +3622,7 @@
     "MistakePractice.Unchecked": "No se pudo comprobar {{move}}. Asegúrate de que haya un motor instalado y vuelve a intentarlo o muestra la solución.",
     "MistakePractice.WhiteMistakes": "Errores de las blancas ({{moves}})",
     "MistakePractice.Wrong": "{{move}} no es lo bastante buena. Prueba otra jugada.",
+    "MoveInput.AmbiguousMove": "Encajan varias jugadas. Introduce las casillas, p. ej. g1f3",
     "MoveInput.EnterMove": "Introducir jugada",
     "MoveInput.InvalidMove": "Jugada inválida",
     "Navigation.AskCoach": "Preguntar al Coach",

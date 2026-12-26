@@ -3622,6 +3622,7 @@
     "MistakePractice.Unchecked": "Impossibile verificare {{move}}. Assicurati che sia installato un motore, poi riprova o mostra la soluzione.",
     "MistakePractice.WhiteMistakes": "Errori del Bianco ({{moves}})",
     "MistakePractice.Wrong": "{{move}} non è abbastanza buona. Prova un'altra mossa.",
+    "MoveInput.AmbiguousMove": "Più mosse possibili. Inserisci le case, ad es. g1f3",
     "MoveInput.EnterMove": "Inserisci mossa",
     "MoveInput.InvalidMove": "Mossa non valida",
     "Navigation.AskCoach": "Chiedi al Coach",

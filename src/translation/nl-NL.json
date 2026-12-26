@@ -3478,6 +3478,7 @@
     "MistakePractice.Unchecked": "{{move}} kon niet worden gecontroleerd. Zorg dat er een engine is geïnstalleerd en probeer het opnieuw, of toon de oplossing.",
     "MistakePractice.WhiteMistakes": "Fouten van wit ({{moves}})",
     "MistakePractice.Wrong": "{{move}} is niet goed genoeg. Probeer een andere zet.",
+    "MoveInput.AmbiguousMove": "Meerdere zetten passen. Voer de velden in, bijv. g1f3",
     "MoveInput.EnterMove": "Voer een zet in",
     "MoveInput.InvalidMove": "Ongeldige zet",
     "Navigation.AskCoach": "Vraag het de Coach",

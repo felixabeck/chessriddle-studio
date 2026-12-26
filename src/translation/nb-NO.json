@@ -3478,6 +3478,7 @@
     "MistakePractice.Unchecked": "{{move}} kunne ikke sjekkes. Kontroller at en motor er installert, og prøv igjen eller vis løsningen.",
     "MistakePractice.WhiteMistakes": "Hvits feil ({{moves}})",
     "MistakePractice.Wrong": "{{move}} er ikke godt nok. Prøv et annet trekk.",
+    "MoveInput.AmbiguousMove": "Flere trekk passer. Skriv inn feltene, f.eks. g1f3",
     "MoveInput.EnterMove": "Skriv inn trekk",
     "MoveInput.InvalidMove": "Ugyldig trekk",
     "Navigation.AskCoach": "Spør treneren",

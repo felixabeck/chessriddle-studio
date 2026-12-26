@@ -3766,6 +3766,7 @@
     "MistakePractice.Unchecked": "Не вдалося перевірити {{move}}. Переконайтеся, що рушій установлено, і спробуйте ще раз або покажіть розв'язок.",
     "MistakePractice.WhiteMistakes": "Помилки білих ({{moves}})",
     "MistakePractice.Wrong": "{{move}} недостатньо добрий. Спробуйте інший хід.",
+    "MoveInput.AmbiguousMove": "Підходять кілька ходів. Введіть поля, наприклад g1f3",
     "MoveInput.EnterMove": "Введіть хід",
     "MoveInput.InvalidMove": "Некоректний хід",
     "Navigation.AskCoach": "Запитати тренера",

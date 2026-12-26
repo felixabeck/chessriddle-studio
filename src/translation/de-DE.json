@@ -3478,6 +3478,7 @@
     "MistakePractice.Unchecked": "{{move}} konnte nicht geprüft werden. Stell sicher, dass eine Engine installiert ist, und versuch es noch einmal oder zeig die Lösung an.",
     "MistakePractice.WhiteMistakes": "Fehler von Weiß ({{moves}})",
     "MistakePractice.Wrong": "{{move}} ist nicht gut genug. Versuch einen anderen Zug.",
+    "MoveInput.AmbiguousMove": "Mehrere Züge passen. Felder eingeben, z. B. g1f3",
     "MoveInput.EnterMove": "Zug eingeben",
     "MoveInput.InvalidMove": "Ungültiger Zug",
     "Navigation.AskCoach": "Coach fragen",

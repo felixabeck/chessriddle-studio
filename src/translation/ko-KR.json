@@ -3334,6 +3334,7 @@
     "MistakePractice.Unchecked": "{{move}}(을)를 확인할 수 없습니다. 엔진이 설치되어 있는지 확인한 뒤 다시 시도하거나 정답을 표시하세요.",
     "MistakePractice.WhiteMistakes": "백의 실수 ({{moves}})",
     "MistakePractice.Wrong": "{{move}}(은)는 충분히 좋지 않습니다. 다른 수를 시도해 보세요.",
+    "MoveInput.AmbiguousMove": "여러 수가 가능합니다. g1f3처럼 칸으로 입력하세요",
     "MoveInput.EnterMove": "수 입력",
     "MoveInput.InvalidMove": "잘못된 수",
     "Navigation.AskCoach": "코치에게 묻기",

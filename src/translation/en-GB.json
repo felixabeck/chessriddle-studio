@@ -3478,6 +3478,7 @@
     "MistakePractice.Unchecked": "{{move}} could not be checked. Make sure an engine is installed, then try again or show the solution.",
     "MistakePractice.WhiteMistakes": "White's mistakes ({{moves}})",
     "MistakePractice.Wrong": "{{move}} is not good enough. Try another move.",
+    "MoveInput.AmbiguousMove": "Several moves fit. Enter the squares, e.g. g1f3",
     "MoveInput.EnterMove": "Enter move",
     "MoveInput.InvalidMove": "Invalid move",
     "Navigation.AskCoach": "Ask the Coach",

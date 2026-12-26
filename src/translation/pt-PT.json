@@ -3622,6 +3622,7 @@
     "MistakePractice.Unchecked": "Não foi possível verificar {{move}}. Certifique-se de que há um motor instalado e tente novamente ou mostre a solução.",
     "MistakePractice.WhiteMistakes": "Erros das brancas ({{moves}})",
     "MistakePractice.Wrong": "{{move}} não é suficientemente bom. Tente outro lance.",
+    "MoveInput.AmbiguousMove": "Há vários lances possíveis. Introduza as casas, p. ex. g1f3",
     "MoveInput.EnterMove": "Introduzir lance",
     "MoveInput.InvalidMove": "Lance inválido",
     "Navigation.AskCoach": "Perguntar ao Coach",

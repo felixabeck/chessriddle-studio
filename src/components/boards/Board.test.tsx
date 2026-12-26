@@ -59,6 +59,7 @@ vi.mock("@/state/atoms", async () => {
     materialDisplayAtom: atom("diff"),
     moveHighlightAtom: atom(false),
     moveInputAtom: atom(false),
+    moveNotationTypeAtom: atom("symbols"),
     showArrowsAtom: atom(false),
     showConsecutiveArrowsAtom: atom(false),
     showCoordinatesAtom: atom("no"),
@@ -88,7 +89,9 @@ vi.mock("@/state/keybinds", async () => {
     }),
   };
 });
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+}));
 const boardFocus = vi.hoisted(() => ({ scheduleBoardFocusCheck: vi.fn() }));
 vi.mock("@/utils/boardFocus", () => boardFocus);
 const boardConfig = vi.hoisted(() => ({ current: {} as any }));

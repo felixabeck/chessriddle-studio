@@ -3334,6 +3334,7 @@
     "MistakePractice.Unchecked": "{{move}} tidak dapat diperiksa. Pastikan ada mesin yang terpasang, lalu coba lagi atau tampilkan solusinya.",
     "MistakePractice.WhiteMistakes": "Kesalahan Putih ({{moves}})",
     "MistakePractice.Wrong": "{{move}} belum cukup baik. Coba langkah lain.",
+    "MoveInput.AmbiguousMove": "Ada beberapa langkah yang cocok. Masukkan petaknya, mis. g1f3",
     "MoveInput.EnterMove": "Masukkan langkah",
     "MoveInput.InvalidMove": "Langkah tidak valid",
     "Navigation.AskCoach": "Tanya Pelatih",

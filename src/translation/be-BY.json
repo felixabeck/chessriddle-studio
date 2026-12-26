@@ -3766,6 +3766,7 @@
     "MistakePractice.Unchecked": "Не ўдалося праверыць {{move}}. Пераканайцеся, што рухавік усталяваны, і паспрабуйце яшчэ раз або пакажыце рашэнне.",
     "MistakePractice.WhiteMistakes": "Памылкі белых ({{moves}})",
     "MistakePractice.Wrong": "{{move}} недастаткова добры. Паспрабуйце іншы ход.",
+    "MoveInput.AmbiguousMove": "Падыходзяць некалькі хадоў. Увядзіце палі, напрыклад g1f3",
     "MoveInput.EnterMove": "Увядзіце ход",
     "MoveInput.InvalidMove": "Некарэктны ход",
     "Navigation.AskCoach": "Спытаць трэнера",
