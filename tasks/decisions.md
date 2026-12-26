@@ -23645,3 +23645,16 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Both directions move in the smallest possible step, and a miss at the easiest puzzle goes on without an error. Reversal path: drop `hardest` and the entries for missed and skipped puzzles in `progressiveDraws`.
 * **Decided by:** Claude Code (Opus 5.6), interactive session, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"6436acb4704b970930a42d9fe30f1786713f9ca5eb5fe0d8e7b777f97168e616","input_sha256":"86066c22b779a4197cdb790f8019b22cfd78dfee90329bd85a88f5889e46be73","kind":"mutation-receipt","operation":"b441cb34a553aaa6cebd18c7597e22f5b9c7f973e61daf635e0fa441ae4471cb","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-32"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-27 — recorded through the decisions lock
+
+### d-20261227-01 — How does Progressive avoid the puzzle that was just missed or skipped?
+
+* **Question:** d-20261226-32 compared the id in the renderer and went on to the next request when the random draw was the last puzzle itself. All of the review's lenses that looked at this found that it then leaves a level that holds other puzzles. What replaces it?
+* **Governs:** f-20261225-24
+* **Chosen:** `get_puzzle` takes `exclude`, the id of a puzzle a single request must not answer with, and the query leaves it out. The renderer sends the last puzzle's id only when that puzzle comes from the database that is asked, because row ids repeat across databases. The order of the requests in d-20261226-32 stays.
+* **Rejected:** Asking the same level again until another puzzle comes: with one puzzle there it never ends, and a bound only makes the wrong answer rarer. Leaving out every puzzle of the session: a small theme would run out.
+* **Reason:** With two puzzles of the same rating the old way said "no puzzle" half of the time. Reversal path: drop the parameter and its filter.
+* **Supersedes:** the rejected `exclude` parameter and the comparison in the renderer of d-20261226-32.
+* **Decided by:** Claude Code (Opus 5.6), interactive session, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"1924b3d4311f15c5d7ae61110d83e10a7cb36bbef425f1d1b70e51347a3299c8","input_sha256":"93edd875bfadfed035a4d2d0044bd15966f9129b8141c7009bff4845b94bb7ca","kind":"mutation-receipt","operation":"de5fc533923c987da8f8f15d9ac8745360e77e35273b182a2aa401798aae8180","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-01"],"target":"decisions-ledger","v":1} -->
