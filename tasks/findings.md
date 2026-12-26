@@ -40990,3 +40990,19 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Not known:** the peak of a compile that is not killed, and why it grew. The sibling checkout's compile of the same crate stood at 8.9 GiB RSS after 94 s, unfinished.
 * **Fix direction:** measure `memory.peak` of a cold `cargo test --bins --no-run` first. Then reduce it (`CARGO_PROFILE_TEST_DEBUG=line-tables-only` is known to work for runs in a session scope) or correct the charge and the cap to what was measured.
 * **Proof:** a cold build of the test binary in the gate scope with `oom_kill 0`, its `memory.peak` recorded beside the constant.
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261226-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (2/5)`.
+* **Defect:** failed jobs: `e2e (2/5)` (first red run 51917277045 on `e4113d0eb63ef4e61ea7eaee360dc33d4af974ed`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/51917277045
+* **Proof:** `gh run view 51917277045 --log-failed`
+* **CI run:** 51917277045
+* **Repair owner:** 4a8d1474-c411-4183-9910-d5d3c48f9b41 on tuxedo-atlas, 2026-12-26T07:57:39Z
