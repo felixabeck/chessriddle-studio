@@ -23635,3 +23635,13 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** the total ceiling of d-20261226-29.
 * **Decided by:** Claude Code (Opus 5.6), direct task, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"66d849baa97b8cecc280d04955356a6548bd98e8570bdfa1d7c9f20f4825d520","input_sha256":"94905737cf9e970cfc4b7e71244808980648768bb0559ae0ae2f42c268034085","kind":"mutation-receipt","operation":"0efeed3baba5ad79939032d2cada9191b3d9dd8a49bd4796c0367ecac53409e8","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-31"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-32 — Which puzzle does Progressive ask for after a missed or skipped one when its step holds none?
+
+* **Question:** Felix chose that a missed puzzle lowers the level and a skipped one keeps it. What is asked when that step holds no puzzle, and how does the player not get the same puzzle again?
+* **Governs:** f-20261225-24
+* **Chosen:** `PuzzlePick` gets `hardest`, the mirror of `easiest`. After a miss: 50 to 100 points below, then the hardest puzzle below, then the same level (50 points either way), then the easiest above. After a skip: the same level, then the easiest above, then the hardest below. The first request that finds a puzzle other than the last one wins. After a solved puzzle it stays as in d-20261225-27.
+* **Rejected:** A random puzzle from everything below: it can fall by 1,000 points, for the reason d-20261225-27 gives for the way up. An `exclude` parameter in `get_puzzle`: comparing the id in the renderer is enough, because only the narrow level band can hold the last puzzle. The player's rating range as the lower bound: its slider is off while Progressive is on.
+* **Reason:** Both directions move in the smallest possible step, and a miss at the easiest puzzle goes on without an error. Reversal path: drop `hardest` and the entries for missed and skipped puzzles in `progressiveDraws`.
+* **Decided by:** Claude Code (Opus 5.6), interactive session, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"6436acb4704b970930a42d9fe30f1786713f9ca5eb5fe0d8e7b777f97168e616","input_sha256":"86066c22b779a4197cdb790f8019b22cfd78dfee90329bd85a88f5889e46be73","kind":"mutation-receipt","operation":"b441cb34a553aaa6cebd18c7597e22f5b9c7f973e61daf635e0fa441ae4471cb","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-32"],"target":"decisions-ledger","v":1} -->
