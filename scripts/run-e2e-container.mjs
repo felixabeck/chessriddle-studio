@@ -34,9 +34,12 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const DOCKER_COMMAND_TERMINATION_TIMEOUT_MS = 2_000;
 // Cap container removal at ten seconds so a stuck Docker daemon cannot hang cleanup indefinitely.
 export const DOCKER_REMOVE_TIMEOUT_MS = 10_000;
-// Docker daemon discovery should respond within ten seconds; this also bounds preflight cleanup
-// after cancellation.
-export const DOCKER_INFO_TIMEOUT_MS = 10_000;
+// How long the daemon may take to answer `docker info`; this also bounds preflight cleanup after
+// cancellation. The limit only ends a hang, so it is generous: with ten seconds, two hosted shards
+// turned red before any test (job 147740843645, f-20261216-01; job 160806347049, f-20261226-16).
+// The second probe started 0.4 s after the same daemon had finished a pull. Why it answered slowly
+// there is not known.
+export const DOCKER_INFO_TIMEOUT_MS = 60_000;
 
 // Sized as the smallest whole GiB at or above 1.2 x the largest sampled cgroup `anon + kernel`
 // (not `memory.peak`, which includes page cache, d-20261002-03), measured at an uncommitted 12 GiB

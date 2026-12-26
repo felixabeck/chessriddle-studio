@@ -3572,8 +3572,6 @@ test("database-files: real double-click on database card outer padding opens the
 // preview hid BLACK, the Black player and Elo and part of the date (f-20261121-06). Every field must
 // sit inside the preview card's width at each of the header's three layout steps. Also runs in
 // WebKit.
-// One load per font scale and only viewport changes after it: a reload under WebKit can cancel the
-// logo request still in flight, which the page fixture reports as a failure.
 for (const { scale, surfaces } of [
     { scale: "100", surfaces: [{ width: 1440, columns: 3 }] },
     {

@@ -451,8 +451,8 @@ test("invalid Docker info timeout values are refused before Docker is started", 
 });
 
 test("docker info preflight has a bounded timeout that refuses with its cause", async (t) => {
-  assert.equal(DOCKER_INFO_TIMEOUT_MS, 10_000);
-  // In the contract lane, 50 ms expires before the Node fake docker records info when this file runs concurrently; the production timeout stays 10 seconds.
+  assert.equal(DOCKER_INFO_TIMEOUT_MS, 60_000);
+  // In the contract lane, 50 ms expires before the Node fake docker records info when this file runs concurrently; the production timeout stays 60 seconds.
   const harness = await makeHarness(t, { FAKE_DOCKER_INFO_MODE: "hold" });
   const moduleUrl = pathToFileURL(launcherPath).href;
   const source = [
