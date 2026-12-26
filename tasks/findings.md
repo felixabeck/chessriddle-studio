@@ -36527,7 +36527,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Split fs.rs and file_workspace.rs so that each job can be read in one go
 
-* **ID:** f-20261222-32 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261222-32 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/fs.rs`, `src-tauri/src/file_workspace.rs`, `src-tauri/src/infra/fs.rs` (tests only)
@@ -36539,6 +36539,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Order:** after the open bug fixes in these files and after the test-only installer code is removed.
 * **Open question:** do these cuts compile without wider visibility, and is step 2 still worth its coverage and scan changes once step 1 is done?
 * **Proof:** the same number of `#[test]` attributes and passed tests before and after, no changed production line, and each scan proven to read the moved code.
+* **Entry revalidation (2026-12-26):** build → lens. The open question had two halves. "Do these cuts compile without wider visibility": yes, measured, `pub(super)` is enough everywhere and clippy for Linux and Windows is clean. "Is step 2 worth it once step 1 is done": yes, the parents still had 3,900 and 4,200 production lines, and the coverage scope is one glob per file. The method for the scans was already settled by d-20261120-01, f-20261222-71 and f-20261222-72 are the same kind and were `lens`. Proof: the same test list plus one witness, and planted violations in the moved files.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"46b27181069459517e646d0c7782aeac87ffa19bdd6beb57f9aa863f51271d8c","header_sha256":"f48f21bae4d5922675d837dfd14b7c3c95473697d4a09b1d3faf712b62bcb7df","header_status":"open","input_sha256":"c681e40d1358c7732e2f4cc5ad7507ce8308d3ee2b336f9a29fa1d099cb4a6f6","kind":"mutation-receipt","operation":"371e3bff96bc04df68fff667fdd80b742e3e1816106575e01a54b15f445aeace","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261222-32"],"target":"f-20261222-32","v":1} -->
 
 ---
 
