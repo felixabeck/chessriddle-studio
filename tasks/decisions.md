@@ -23317,8 +23317,8 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Leaving out the reason for a download that is too large, or the Guide's clause: one string in 20 languages and one clause in 19 are most of the growth, and without the reason a very large account fails without saying what helps.
 * **Reason:** The growth is the required behaviour of both changes; the period and time controls are one shared component. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
 * **Supersedes:** d-20261225-28, d-20261225-30.
-* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"832b6f70930254e14d4c362eea9b8847ef4c05257eb941414f887d62a7f503cc","input_sha256":"a3886523d94f5d9549a9d3c174e0368a7dc34b8061304232dbd27ed3cf1f2bc2","kind":"mutation-receipt","operation":"fe02e8a3f3dcbbb8118333e435b8ff88802b6c61bddb6a963440544e4991064c","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-31"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** d-20261226-02
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"11ec5a0a43a90b5384e2d7bd6039b236d7a2a7abbca096beae038ca2f1aa3c1e","input_sha256":"a3886523d94f5d9549a9d3c174e0368a7dc34b8061304232dbd27ed3cf1f2bc2","kind":"mutation-receipt","operation":"fe02e8a3f3dcbbb8118333e435b8ff88802b6c61bddb6a963440544e4991064c","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-31"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261225-32 — How does the endgame trainer mix levels and techniques when the player leaves them open?
 
