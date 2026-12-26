@@ -9846,6 +9846,12 @@ mod native_tests {
                     identity: Some(identity),
                     folder: None,
                 });
+                // The file system may give the new file the inode number of the deleted one.
+                let gone = registry
+                    .records
+                    .iter_mut()
+                    .find(|record| record.id.to_string() == deleted);
+                gone.unwrap().identity = identity;
                 fixture.service.save(&mut guard, registry).unwrap();
                 id.to_string()
             } else {
@@ -9870,6 +9876,99 @@ mod native_tests {
             assert!(after
                 .iter()
                 .any(|current| current.name == "back.pgn" && current.id == renamed));
+        }
+    }
+
+    /// The new file of an account may get the inode number of a deleted one. A record that still
+    /// has its file, also in the trash, refuses a file with the same identity.
+    #[test]
+    fn only_a_record_that_has_its_file_keeps_its_identity_from_a_new_account_file() {
+        for (case, trashed, listed, gone) in [
+            ("live", false, false, false),
+            ("deleted, folder not listed since", false, false, true),
+            ("deleted, folder listed since", false, true, true),
+            ("in the trash", true, true, false),
+            ("deleted from the trash", true, false, true),
+        ] {
+            let fixture = Fixture::new();
+            let body = game(Some("1"), "e4 e5", "owner");
+            let owner = fixture.create("owner", &body, WorkspaceFileType::Game);
+            let owner_id = fixture.list().remove(0).id;
+            if trashed {
+                fixture.trash(&owner);
+                fixture.list();
+            }
+            if gone {
+                let trash = fixture
+                    .directory
+                    .path()
+                    .join("library")
+                    .join(crate::file_workspace::TRASH_DIRECTORY);
+                let place = if trashed {
+                    std::fs::read_dir(trash)
+                        .unwrap()
+                        .map(|bucket| bucket.unwrap().path().join("owner.pgn"))
+                        .find(|place| place.is_file())
+                        .unwrap()
+                } else {
+                    fixture.path("owner")
+                };
+                std::fs::remove_file(place).unwrap();
+            }
+            if listed {
+                fixture.list();
+            }
+            let file = fixture.create("games", &body, WorkspaceFileType::Game);
+            let identity = fixture
+                .state
+                .pgn_path_authority
+                .with_mut(|authority| {
+                    authority
+                        .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
+                        .pgn_snapshot()
+                })
+                .unwrap()
+                .unwrap()
+                .identity
+                .pair();
+            let mut registry = CollectionService::state(
+                &mut fixture.service.lock(&CancellationToken::new()).unwrap(),
+            )
+            .unwrap()
+            .clone();
+            let record = registry
+                .records
+                .iter_mut()
+                .find(|record| record.id.to_string() == owner_id);
+            record.unwrap().identity = identity;
+            let id = Uuid::new_v4();
+            registry.creations.push(CreationIntent {
+                id,
+                workspace: fixture.workspace.clone(),
+                name: "games".into(),
+                account: AccountIdentity {
+                    provider: "lichess".into(),
+                    account: "player".into(),
+                },
+                identity: Some(identity),
+                folder: None,
+            });
+            let found = registry.creation_for_source(
+                &fixture.state.pgn_path_authority,
+                &fixture.workspace,
+                &file,
+                &["games.pgn".into()],
+                &WorkspaceFileType::Game,
+            );
+            if gone {
+                assert_eq!(
+                    found.unwrap().map(|creation| creation.id),
+                    Some(id),
+                    "{case}"
+                );
+            } else {
+                assert!(matches!(found, Err(Error::Conflict(_))), "{case}");
+            }
         }
     }
 

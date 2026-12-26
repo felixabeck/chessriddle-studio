@@ -266,6 +266,22 @@ fn source_storage_key(
         .ok()
 }
 
+/// Whether nothing is left of a record's file at its place, so that the file system may have given
+/// the inode number in the record's identity to another file. Asks the disk, because the entry of a
+/// file deleted outside Studio stays until its folder is listed. A file that cannot be judged, on a
+/// folder that does not answer or without permission, is not gone.
+fn source_is_gone(authority: &SharedPathAuthority, file: &FileWorkspaceHandle) -> bool {
+    authority
+        .with_paths(&[Place::Stored(file.path_ref())], |authority| {
+            authority.resolve(file.path_ref(), PathOperation::ReadPgn, &[])
+        })
+        .and_then(|resolved| resolved.map(drop))
+        .is_err_and(|error| {
+            error.is_missing_or_replaced_file()
+                || matches!(error.unlabelled(), Error::UnknownPathCapability)
+        })
+}
+
 fn visit_file_entries(entries: &[WorkspaceEntry], visit: &mut impl FnMut(&WorkspaceEntry)) {
     for entry in entries {
         match entry.kind {
@@ -414,7 +430,7 @@ impl Registry {
                 || self.records.iter().any(|record| {
                     (record.id == creation.id
                         || record.file == *file
-                        || record.identity == identity
+                        || record.identity == identity && !source_is_gone(authority, &record.file)
                         || record.workspace == *workspace
                             && record.holds_place()
                             && record.locator == locator
