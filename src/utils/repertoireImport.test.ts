@@ -920,15 +920,19 @@ describe("mergeRepertoireGames (O2)", () => {
         expect(mergedC5.gameEnd).toBeUndefined();
     });
 
-    test("depth, node, and byte limits refuse", () => {
+    describe("limits", () => {
         // Knight moves out and back, so a line can be as long as a test needs. A merge replays
         // the moves, so only the root needs a real FEN.
         const shuffle = ["Nf3", "Nf6", "Ng1", "Ng8"];
+        const blank = defaultTree().root;
         const appendShuffle = (from: TreeNode, plies: number) => {
             let end = from;
             for (let i = 0; i < plies; i++) {
                 const next: TreeNode = {
-                    ...defaultTree().root,
+                    ...blank,
+                    children: [],
+                    nags: [],
+                    shapes: [],
                     san: shuffle[i % shuffle.length],
                     halfMoves: end.halfMoves + 1,
                 };
@@ -941,8 +945,6 @@ describe("mergeRepertoireGames (O2)", () => {
             appendShuffle(game.root, plies);
             return game;
         };
-        expect(merge(deep(MAX_TREE_DEPTH)).ok).toBe(true);
-        expect(merge(deep(MAX_TREE_DEPTH + 1))).toEqual({ ok: false, reason: "max-depth" });
 
         // Long lines behind different first moves, as many positions as asked for. No f-pawn
         // move: it would take the knights' square. The lines of one white move merge onto its node.
@@ -963,13 +965,28 @@ describe("mergeRepertoireGames (O2)", () => {
             }
             return game;
         };
-        expect(merge(wide(MAX_TREE_NODES)).ok).toBe(true);
-        expect(merge(wide(MAX_TREE_NODES + 1))).toEqual({ ok: false, reason: "max-nodes" });
 
-        const huge = buildGame(["e4", "c5"]);
-        huge.root.children[0].children[0].comment = "a".repeat(PGN_TEXT_MAX + 128);
-        expect(merge(buildGame(["e4"]), huge)).toEqual({ ok: false, reason: "max-bytes" });
-    }, 15_000);
+        test("depth refuses", () => {
+            expect(merge(deep(MAX_TREE_DEPTH)).ok).toBe(true);
+            expect(merge(deep(MAX_TREE_DEPTH + 1))).toEqual({ ok: false, reason: "max-depth" });
+        });
+
+        // One merge per test: each takes 2 to 3 s under local v8 coverage, on the CI runner more
+        // than twice as long.
+        test("as many positions as the limit merge", () => {
+            expect(merge(wide(MAX_TREE_NODES)).ok).toBe(true);
+        }, 15_000);
+
+        test("one position more refuses", () => {
+            expect(merge(wide(MAX_TREE_NODES + 1))).toEqual({ ok: false, reason: "max-nodes" });
+        }, 15_000);
+
+        test("bytes refuse", () => {
+            const huge = buildGame(["e4", "c5"]);
+            huge.root.children[0].children[0].comment = "a".repeat(PGN_TEXT_MAX + 128);
+            expect(merge(buildGame(["e4"]), huge)).toEqual({ ok: false, reason: "max-bytes" });
+        });
+    });
 
     test("the tree carries the colour it is played for", () => {
         const { root } = buildGame(["e4"]);
