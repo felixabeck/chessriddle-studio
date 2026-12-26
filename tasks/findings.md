@@ -41429,3 +41429,18 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Closed (2026-12-26, interactive session):** `localRequestFailure` exempts fonts, images, scripts and stylesheets that end with WebKit's "Load request cancelled". Unlike the fix direction above, Chromium's rule stays as it was: a probe with a held script, image, fetch and dynamic import showed that Chromium reports none of them on a reload.
 * **Proof:** "the browser-failure check exempts files a WebKit reload cuts off" (project `board-wood-texture-webkit`): red with the old classifier, green now; a refused script and a cancelled `fetch` stay failures. The test that failed in CI passes. `e2e (4/5)` of the pushed commit is the last word.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"4f93c1b5125675470a11358d81f1730f207188623f5bc6eba6ff7c1743f88a15","header_sha256":"a169d94df3fca600abedf737ce8e23a893534faa3a9ddede10cc0c4ef1b96094","header_status":"handled","input_sha256":"4ca8c9cce81421f56bd3d1f20dd84a86fccceb6ac12ea9031ffe25313c7ef9d6","kind":"mutation-receipt","operation":"25c21de9424fabcf011385f61401dd5125348b110dafc46704d5067be9932035","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-18"],"target":"f-20261226-18","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### Disabled icon buttons look enabled everywhere in Studio
+
+* **ID:** f-20261226-17 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, browser check of f-20261225-25; seen in screenshots at 1440 and 320 px.
+* **Where:** `src/styles/ActionIcon.module.css:1-4`; `src/styles/theme.ts:587-594`; compare `src/styles/Button.module.css:85-88`
+* **Defect:** the rule for the variants `transparent` (the default) and `subtle` sets `color: var(--ai-color, ...)` and beats Mantine's `:where(:disabled)` color. A disabled icon button keeps its full black icon and shows only a faint round background. Text buttons take 50% opacity.
+* **Failure scenario:** open a page with a disabled icon button, for example Analyze Position on an open offline puzzle: the icon looks clickable and nothing happens on a click.
+* **Fix direction:** dim `:disabled` and `[data-disabled]` in `ActionIcon.module.css` to 50% like `Button.module.css`, but not while `[data-loading]`; `IconAction` with `pending` is disabled too and shows a loader, so decide its look there. Then remove the local `opacity` on Analyze Position in `src/components/puzzles/Puzzles.tsx`, and name the look in `DESIGN.md`.
+* **Proof:** `pnpm test:e2e:container`: read each moved snapshot; only disabled icon buttons may differ.
