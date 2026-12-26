@@ -40636,7 +40636,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### "Analyze Position" shows the full solution of an unsolved offline puzzle, which then still counts as solved
 
-* **ID:** f-20261225-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** felix-decision
+* **ID:** f-20261225-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/puzzles/Puzzles.tsx:1006-1028`; compare `src/components/chessriddle/ChessRiddleTraining.tsx:266-267` and `src/components/puzzles/LessonTraining.tsx`
@@ -40653,6 +40653,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
   * **Recommend:** a. All trainers then behave alike, with one condition. The strongest case against it: a player who wants to analyse the bare position must give up first.
   * **Product impact:** with (a) the button is grey until the puzzle has a result, with (b) it opens a board without moves, with (c) a click costs the solve.
   * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
+* **Decision made:** (a) available only after the first result, as in ChessRiddle training and My lessons — Felix: accepted the recommendation, 2026-12-26: "Do everything as you recommend." The hover text says why: "Available once the puzzle has a result".
 
 ### Opening a saved opponent preparation shows "No player selected" when many players share the name
 
