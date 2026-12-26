@@ -38629,7 +38629,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### "Save to file or database" and "Add lines to repertoire" list files of the same name in different folders as identical entries
 
-* **ID:** f-20261224-13 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-13 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/boards/SaveToTargetModal.tsx:64-71`, `:114-125`, `:154-156`, `:198-211`; `src/components/tabs/AddLinesToRepertoireModal.tsx:155`; `src/components/library/libraryData.ts:27`; `src/components/panels/practice/openingsScope.ts:33-43`
@@ -38638,6 +38638,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** put the rule "name, plus folder when the name repeats" from `openingsScope.ts` into `libraryData.ts`, on top of `libraryFiles`, and use it there, in both pickers and in both notices.
 * **Proof:** two folders with a file of the same name give different option labels and a notice that names the folder. Control: a unique name stays bare.
 * **Prior art:** f-20261222-26 fixed the same fault in the Move, relink and migration pickers and left these two out.
+* **Closed:** 2026-12-26, commit `27c63d2a6`. `withLabels` and `labelledLibraryFiles` in `libraryData.ts` hold the rule "name, or path when the name repeats". Both pickers and both notices use it, counted over the whole Library, so a name shared with a file that is not offered (the board's own, one with a read error) shows its folder too. `openingsScope.ts` uses the same rule. In "Save a copy" a long path wraps instead of being cut and the type badge keeps its width.
+* **Proof:** tests in `libraryData`, `SaveToTargetModal`, `AddLinesToRepertoireModal` and `TrainOpeningsPopover`; 2886 related tests green; open lists of both dialogs read in a container browser run at 800x720.
+* **Not taken:** entries Studio cannot list at all are not counted, they are never offered. The same fault in the notice about repertoires without a colour is filed on its own.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"0c69e82aed30367f8c23fb6e643f87ccdc485896548e7a6fc5bb87a805cf93d1","header_sha256":"0861520f58663d5589e1e457670e4282f8639fbb0fa3a0ec28dd46e9f478a7dc","header_status":"handled","input_sha256":"1f71586e7603d996c225cd0147d16e80d60c63ce2395d15076ef6c0505120ba2","kind":"mutation-receipt","operation":"a99ea6b5836f0d2abe1b55ee3d33375ae1dcb983c27a9891b52495c217d44ce5","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-13"],"target":"f-20261224-13","v":1} -->
 
 ---
 
