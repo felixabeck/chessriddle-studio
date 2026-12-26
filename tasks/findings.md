@@ -38783,7 +38783,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### After a comment on White's move, Black's reply is shown and printed without "1..."
 
-* **ID:** f-20261224-21 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-21 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the frozen row model in Node; not in the running app.
 * **Where:** `src/components/common/notationRows.ts:587`, `:837-848`, `:871-882`, `:1129-1146`; `src/utils/format.ts:107-118`; `src/components/common/CompleteMoveCell.tsx:181`, `:356-358`; `src/components/common/GameNotation.tsx:2064`; `src/components/boards/print/PrintDocument.tsx:85`, `:107-113`
@@ -38791,6 +38791,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** 1. e4 with a comment, answer e5. The notation reads `1. e4 Best by test. Black has many replies e5 2. Nf3`. Every annotated game with a comment on a White move, in the default view and on paper.
 * **Fix direction:** one helper "prose was shown after this move" that feeds the flag at all three places. It uses `commentsShown`, the text part of `splitPgnComment` and the Coach comment; `hasMoveComment` also counts comments that hold only commands. A comment hidden in Read adds no number.
 * **Proof:** `src/components/common/notationRows.test.ts`: a comment on e4 repeats the number on e5, also in the Read line and after a row break at 32 moves. Controls: comments off, a comment with only commands, a hidden comment, a comment on a Black move. The test at `:536-552` pins the missing number by accident and changes; so do notation snapshots with White comments.
+* **Fixed 2026-12-26 (Claude Code, Opus 5.6).** `showsProseAfter` in `src/components/common/notationRows.ts` asks whether text stands after a move: its shown comment without commands (a Read line game's own comment included) or the Coach's. It feeds the `first` flag in the main and side lines, across the 32-move row limit, and in the lead-in and Read line. A reply after the game-end line repeats its number too, the same interruption. Print follows, because it uses the same rows. A comment hidden in Read, comments switched off and a comment holding only commands add no number.
+* **Proof:** `src/components/common/notationRows.test.ts` ("the number a Black move repeats after a comment") and `src/components/boards/print/PrintDocument.test.tsx`.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"69415224b32197a3373c7d1ce7236c46b52d4f2cc748e2933ca85dcd175ef2a6","header_sha256":"756a2cd10140a9d166158037172b0b03dc280dce3f6ad91f0ce84b06c8ed6b5b","header_status":"handled","input_sha256":"faca35d9a3e5bed83dee15afb9a8e4a2382902c31340d654b5f0b37ef79756bd","kind":"mutation-receipt","operation":"91e87def06fe90a7de476dbb10ba3aff5732c6a2577bbac29f0df02d0c29050d","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-21"],"target":"f-20261224-21","v":1} -->
 
 ---
 
