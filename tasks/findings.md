@@ -36548,6 +36548,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Decision:** d-20261226-25.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"d6145b1e50daf80cf14239e8e0ddf4180d12e8844655ed3d8800e3d4c83038eb","header_sha256":"d5044dcd1faa1948a192c5f3be7665b32ce08fcd43a1f29de3c160adcb531ec8","header_status":"handled","input_sha256":"d7dcf89ea14216ce41eecf0d61340b2148be8630b731b0ac5aed8190c595649a","kind":"mutation-receipt","operation":"076ff0b8ffb2f1fec851affb22915196c7c0b507202ec49e88b61a3aadea71f6","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-32"],"target":"f-20261222-32","v":1} -->
 
+* **Commit on master (2026-12-26):** 416b36e05 after the rebase, instead of 8b6784010.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a280245be00b413ce17a3349886417555347d83095a77ad8f2f05fb659d2d533","input_sha256":"8d6cc12ca121a90672fa4aca1722ecacdb5d3a1f48f46a152a92a6d4532dcc12","kind":"mutation-receipt","operation":"10697c0bb7992a37041b6992eb847752aabb94aa50ffe44293a3b02abd501d02","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-32"],"target":"f-20261222-32","v":1} -->
+
 ---
 
 ## 2026-12-22 — filed through the inbox spool
