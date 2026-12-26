@@ -1,4 +1,5 @@
 import {
+    type Board,
     Castles,
     Chess,
     type Color,
@@ -63,6 +64,17 @@ export function turnFromFen(fen: string): Color | undefined {
     if (text === "") return undefined;
     return parseFen(text).unwrap(
         (setup) => setup.turn,
+        () => undefined,
+    );
+}
+
+/**
+ * The pieces as the FEN places them, also for a setup chessops rejects as a position; `undefined`
+ * only when the text is no FEN.
+ */
+export function boardFromFen(fen: string): Board | undefined {
+    return parseFen(fen).unwrap(
+        (setup) => setup.board,
         () => undefined,
     );
 }

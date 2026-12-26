@@ -90,7 +90,12 @@ vi.mock("@/state/keybinds", async () => {
   };
 });
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+  useTranslation: () => ({
+    // A square's description keeps whether a piece stands on it; every other text is its key.
+    t: (key: string, options?: { square: string; piece: string }) =>
+      key === "Board.Aria.Square" ? `${options!.square} ${options!.piece}` : key,
+    i18n: { language: "en-US" },
+  }),
 }));
 const boardFocus = vi.hoisted(() => ({ scheduleBoardFocusCheck: vi.fn() }));
 vi.mock("@/utils/boardFocus", () => boardFocus);
@@ -888,6 +893,27 @@ test("editing mode ignores a selected square while the position does not parse",
   expect(tree.getState().currentNode().fen).toBe("not a fen");
 });
 
+test("editing mode moves a piece also in a position given by its pieces only", async () => {
+  tree.setState({ root: { ...tree.getState().root, fen: "4k3/8/8/8/8/8/8/4K3" } });
+  await render({ editingMode: true });
+  await act(async () => boardConfig.current.setBoardFen("4k3/8/8/8/8/8/8/3K4"));
+  expect(tree.getState().currentNode().fen).toBe("4k3/8/8/8/8/8/8/3K4 w - - 0 1");
+});
+
+const describedSquare = (square: string) =>
+  host.querySelector(`[role="cell"][aria-label^="${square} "]`)!.getAttribute("aria-label");
+
+test("a set-up position that is not legal keeps its description and side to move", async () => {
+  // Black to move with White in check.
+  const fen = "4k3/8/8/8/8/8/5q2/4K3 b - - 0 1";
+  tree.setState({ root: { ...tree.getState().root, fen } });
+  await render({ editingMode: true });
+  expect(boardConfig.current.turnColor).toBe("black");
+  expect(describedSquare("f2")).toBe("f2 Board.Aria.Piece");
+  expect(describedSquare("e1")).toBe("e1 Board.Aria.Piece");
+  expect(describedSquare("e2")).toBe("e2 Board.Aria.EmptySquare");
+});
+
 const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 
 test("a dropped move waiting for onMove stays on its square and is not replayed", async () => {
@@ -904,6 +930,8 @@ test("a dropped move waiting for onMove stays on its square and is not replayed"
   expect(boardConfig.current.lastMove).toEqual(["e2", "e4"]);
   expect(boardConfig.current.turnColor).toBe("black");
   expect(boardConfig.current.movable.dests.size).toBe(0);
+  expect(describedSquare("e4")).toBe("e4 Board.Aria.Piece");
+  expect(describedSquare("e2")).toBe("e2 Board.Aria.EmptySquare");
 
   // Native accepts and the tree takes the move: the board already shows that position.
   await act(async () => {

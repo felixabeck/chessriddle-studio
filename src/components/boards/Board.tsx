@@ -17,7 +17,11 @@ import {
 import { chessgroundDests } from "chessops/compat";
 import { makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
-import { freeEditingColor, withPlacedPiece } from "@/components/boards/freeBoardEdits";
+import {
+  freeEditingColor,
+  withEditedBoard,
+  withPlacedPiece,
+} from "@/components/boards/freeBoardEdits";
 import { atom, useAtom, useAtomValue } from "jotai";
 import {
   memo,
@@ -70,13 +74,14 @@ import { analysisSearch } from "@/utils/analysisSearch";
 import { displayedScore } from "@/utils/displayedScore";
 import { isVisibleContinuation } from "@/utils/treeReducer";
 import {
+  boardFromFen,
   lastMoveSquares,
   lastMoveTarget,
   type MoveSquares,
   moveSquares,
-  normalizeEditedFen,
   positionFromFen,
   translateChessopsError,
+  turnFromFen,
 } from "@/utils/chessops";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import ShowMaterial from "../common/ShowMaterial";
@@ -301,7 +306,10 @@ function Board({
     setPendingMove(null);
   }
 
-  const turn = shownPos?.turn || "white";
+  // chessops rejects a position that is not legal, as one being set up often is. The board still
+  // shows it, so its pieces and side to move come from the FEN then.
+  const shownPieces = shownPos?.board ?? boardFromFen(boardFen);
+  const turn = shownPos?.turn ?? turnFromFen(boardFen) ?? "white";
   const orientation = useBoardOrientation(headers.orientation || "white");
   const toggleOrientation = useToggleOrientation();
 
@@ -517,8 +525,7 @@ function Board({
       if (!fen || !editingMode) {
         return;
       }
-      const boardFen = `${fen} ${currentNode.fen.split(" ").slice(1).join(" ")}`;
-      const newFen = normalizeEditedFen(boardFen);
+      const newFen = withEditedBoard(currentNode.fen, fen);
       if (!newFen) return;
 
       if (newFen !== currentNode.fen) {
@@ -707,7 +714,7 @@ function Board({
                           aria-label={accessibleSquareLabel(
                             t,
                             square,
-                            pos?.board.get(parseSquare(square)!),
+                            shownPieces?.get(parseSquare(square)!),
                           )}
                         />
                       ))}

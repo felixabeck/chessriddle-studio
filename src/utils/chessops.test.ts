@@ -2,6 +2,7 @@ import { Chess, parseSquare, parseUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { describe, expect, test } from "vitest";
 import {
+    boardFromFen,
     dropInvalidEpSquare,
     hasCaptures,
     isOp1,
@@ -167,6 +168,23 @@ test.each([
 test("a node without a move has no last-move squares", () => {
     expect(lastMoveSquares({ move: null, san: null })).toBeUndefined();
     expect(lastMoveTarget({ move: null, san: null })).toBeUndefined();
+});
+
+describe("boardFromFen", () => {
+    test.each([
+        ["the wrong king in check", "4k3/8/6Q1/8/8/8/8/4K3 w - - 0 1"],
+        ["a missing king", "4k3/8/6Q1/8/8/8/8/8 w - - 0 1"],
+    ])("reads the pieces of a setup with %s", (_name, fen) => {
+        expect(positionFromFen(fen)[0]).toBeNull();
+        const board = boardFromFen(fen);
+        expect(board?.get(parseSquare("g6"))).toMatchObject({ role: "queen", color: "white" });
+        expect(board?.get(parseSquare("e8"))).toMatchObject({ role: "king", color: "black" });
+        expect(board?.get(parseSquare("g5"))).toBeUndefined();
+    });
+
+    test("is undefined for text that is no FEN", () => {
+        expect(boardFromFen("not a fen")).toBeUndefined();
+    });
 });
 
 describe("turnFromFen", () => {

@@ -3,11 +3,10 @@ import { defaults } from "@lichess-org/chessground/state";
 import { squareMarkBox } from "@lichess-org/chessground/svg";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
-import { parseFen } from "chessops/fen";
 import { parseSquare, squareFile, squareRank, type Square } from "chessops";
 import { lastMoveHighlightColorAtom, lastMoveHighlightOpacityAtom } from "@/state/atoms";
 import { lastMoveHighlightBackground } from "@/state/lastMoveHighlight";
-import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
+import { boardFromFen, lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { pgnDrawingBrushes } from "@/utils/drawings";
 import type { TreeNode } from "@/utils/treeReducer";
 import styles from "./PrintDocument.module.css";
@@ -96,21 +95,14 @@ export function PrintDiagramBoard({
 }) {
   const lastMoveColor = useAtomValue(lastMoveHighlightColorAtom);
   const lastMoveOpacity = useAtomValue(lastMoveHighlightOpacityAtom);
-  const setup = useMemo(
-    () =>
-      parseFen(node.fen).unwrap(
-        (value) => value,
-        () => undefined,
-      ),
-    [node.fen],
-  );
+  const board = useMemo(() => boardFromFen(node.fen), [node.fen]);
   const checkedKing = useMemo(() => {
     if (!moveHighlight) return undefined;
     const position = positionFromFen(node.fen)[0];
     return position?.isCheck() ? position.board.kingOf(position.turn) : undefined;
   }, [moveHighlight, node.fen]);
   const lastMove = moveHighlight ? lastMoveSquares(node) : undefined;
-  const pieces = setup ? [...setup.board] : [];
+  const pieces = board ? [...board] : [];
   return (
     <div className={styles.paperBoard} data-print-board>
       {lastMove?.map((key) => {

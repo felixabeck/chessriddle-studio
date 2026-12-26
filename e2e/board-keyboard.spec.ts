@@ -803,6 +803,20 @@ test("board-keyboard: dragging a palette piece onto the board leaves its grey ti
     await expect.poll(frame).toBe(unselected);
 });
 
+test("board-keyboard: a set-up position that is not legal is still described to screen readers", async ({
+    page,
+}) => {
+    const grid = await importAnalysisFen(page, "4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+    await chooseBoardMoreAction(page, /^Edit Position/);
+    // White to move with Black in check: no position chessops accepts.
+    const fen = page.locator("#bottomRight").getByPlaceholder("Enter FEN", { exact: true });
+    await fen.fill("4k3/8/6Q1/8/8/8/8/4K3 w - - 0 1");
+    await fen.press("Enter");
+    await expect(grid.getByRole("cell", { name: "g6, White Queen", exact: true })).toHaveCount(1);
+    await expect(grid.getByRole("cell", { name: "e8, Black King", exact: true })).toHaveCount(1);
+    await expect(grid.getByRole("cell", { name: "g5, empty", exact: true })).toHaveCount(1);
+});
+
 for (const fixture of [
     { name: "white-outer", fen: "4k3/8/8/8/8/8/8/3K1R1R w K - 17 23", checkbox: 0 },
     { name: "white-inner", fen: "4k3/8/8/8/8/8/8/3K1R1R w F - 17 23", checkbox: 0 },
