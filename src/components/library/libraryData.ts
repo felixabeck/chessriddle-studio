@@ -5,11 +5,7 @@ import type { RecentFile } from "@/state/recentFiles";
 import { databaseHandleKey, sameDatabaseHandle, type ManagedDatabaseInfo } from "@/utils/db";
 import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-
-/** "Openings / White": the path of the entry `name` in the folder at path `parent` ("" for the root). */
-export function childPath(parent: string, name: string): string {
-    return parent ? `${parent} / ${name}` : name;
-}
+import { childPath, withLabels } from "./fileLabels";
 
 /** A Library file and its path from the root, which tells files of the same name apart. */
 export type LibraryFile = { file: FileMetadata; path: string };
@@ -24,18 +20,6 @@ export function libraryFiles(entries: readonly Entry[], parent = ""): LibraryFil
 
 export function collectionFiles(entries: readonly Entry[]): FileMetadata[] {
     return libraryFiles(entries).map(({ file }) => file);
-}
-
-/** `files`, each with the label that tells it apart: its name, or its path when the name repeats. */
-export function withLabels<F extends { name: string; path: string }>(
-    files: readonly F[],
-): (F & { label: string })[] {
-    const uses = new Map<string, number>();
-    for (const { name } of files) uses.set(name, (uses.get(name) ?? 0) + 1);
-    return files.map((file) => ({
-        ...file,
-        label: uses.get(file.name) === 1 ? file.name : file.path,
-    }));
 }
 
 /**

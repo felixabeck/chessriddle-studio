@@ -1,7 +1,7 @@
 import { isTrainingPaused } from "@/utils/trainingPause";
 import type { FileWorkspaceHandle, WorkspaceEntry } from "@/bindings";
 import { type FileMetadata, workspaceEntryToEntry } from "@/components/files/file";
-import { childPath, withLabels } from "@/components/library/libraryData";
+import { childPath, withLabels } from "@/components/library/fileLabels";
 import { tauri } from "@/platform/tauri";
 import { hasNotes, scanChapterPositions } from "@/state/chapterScan";
 import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";

@@ -1,6 +1,7 @@
 import type { ComboboxData } from "@mantine/core";
 import type { TFunction } from "i18next";
-import { childPath, withLabels, type RepertoireFolder } from "@/components/library/libraryData";
+import { childPath, withLabels } from "@/components/library/fileLabels";
+import type { RepertoireFolder } from "@/components/library/libraryData";
 
 /** Every repertoire, one folder's (`folder:<key>`) or one file (`file:<key>`). */
 export const ALL_OPENINGS = "all";
