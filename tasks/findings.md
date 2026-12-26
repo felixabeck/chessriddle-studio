@@ -41217,3 +41217,18 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** tests in `PracticePanel.gameplay` (Library listed before the start, after it, after the first card, and gone again; a unique name stays bare), `PracticePanel.fileDeck`, `PracticePanel`, `practiceSessionRecorder` and `practice_sessions`, each red without its change. 1,624 related renderer tests and 40 native practice session tests green.
 * **Left:** a session stopped before a second card is stored keeps the bare name when the Library answers only after its first card. Sessions stored before this change keep their names.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"25319cc4b0620b162e4346b53f56ceceab67452153fa30a647ba5737eda8cade","header_sha256":"fa658f144eb7cb14cd293528c75dfdb954c7393ccf4c683f6966781abb14aa7c","header_status":"handled","input_sha256":"ce376be06a286ab62741940f47d39caa51def64254cfb6af1fa2ca2cc15d5d31","kind":"mutation-receipt","operation":"877f629c243b194c811fcafb459ae66aac15b3d4dbfec7a3447d270d80c3222d","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-08"],"target":"f-20261226-08","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### Stopping a Coach answer while it is still being prepared lets it start speaking anyway
+
+* **ID:** f-20261226-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Grok Bot 2026-12-26 (studio-code-review)
+* **Where:** `src/components/assistant/coachReading.ts:278` (`readAnswer`), `:345` (the update before `speechPlay` keeps a cleared reading cleared but does not return), `:359` (`tauri.speechPlay`), `:385` (`stopReading`); stop controls in `CoachReadingBar.tsx`, `CoachReadAloud.tsx`, `useCoachReading.ts` (Escape, unmount, conversation change) and `PersonalCoachPanel.tsx` (a new question)
+* **Failure scenario:** the player presses Read aloud, or an answer is read by itself. While the status is still "preparing" (catalog, installed voices, language, words and translation are being loaded), the player presses Stop, presses Escape, sends a new question, or leaves the conversation. `stopReading` clears `coachReadingAtom` and sends a native stop for a job the native side has not begun, so that stop returns false. `readAnswer` then reaches `speechPlay` without checking that its job is still the current reading, and the answer starts speaking. The bar and the Stop button are gone because the atom is null, and playback events for that job are dropped. The orphan reading runs until it ends, unless a later reading replaces it on the native side.
+* **Defect:** a stop during preparation is forgotten, because the job is registered natively only when `speechPlay` runs, and the renderer starts playback after the player already stopped it.
+* **Next step:** before `speechPlay`, and again if it is still preparing, return when `isCurrent(store, jobId)` is false; or remember a stop of a job that has not begun and refuse that job when it arrives.
+* **Proof:** read from the code. After the last `isCurrent` check (the translation), chunk building is synchronous and the atom update is `reading && { ... }`, which leaves null in place, then `speechPlay` is awaited unconditionally. `stopReading` only stops the job id held in the atom, so a later Stop cannot reach the orphan.
