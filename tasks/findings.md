@@ -41268,3 +41268,25 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Not proven:** the order of the two native calls was read from the code, not measured. A stop would have to overtake a `speech_play` that was sent earlier and is waiting for a free async worker. Nobody has observed that, so it is not kept as a finding (rule 4d).
   * **Rejected:** another `isCurrent` check directly before `speechPlay` (it could never be false there), and a native memory of stopped jobs that have not begun (machinery without an observed failure).
 <!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"4f087cbb4a9163bb5c08ed430bac44d053075a81ed95e37c8dd4b9e4315233af","header_sha256":"b5ee43c069e5280cfa1c0a151a3f1288a2ea9d4dfa00f34a7968f6770447cc7b","header_status":"handled","input_sha256":"d4e761204c94a2dc4ece2c600af506ff2405378842aa61ea60bb3995a571c312","kind":"mutation-receipt","operation":"b1235a88bb7597389378ca10b3eaa8b6238fe98fd940ac6e8e5617eb587b240a","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-07"],"target":"f-20261226-07","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### A single move with everything after it cannot be paused for training
+
+* **ID:** f-20261226-09 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** build · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Felix, 2026-12-26: "Sometimes I have two lines in my preparation. One is from maybe an older line and then I prepared a new line but I didn't delete the old one because I still might play it someday but currently I don't. Should there be the possibility to exclude a whole move and everything that follows from the training? For example, in this case, I would exclude knight c6 from training because I only want to play e6 from now on." On the recommendation: "So you want to include this as a right-click option on the move. Is this correct? If it doesn't belong into this task, then just file it at the end of your work so that the drain can pick it up later."
+* **Where:** `src/utils/trainingPause.ts` (file and chapter pause only), `src/utils/treeReducer.ts:585-647` (`practiceAnswer`, `isOwnMistake`, `repertoireNodes`, `practiceCardNodes`), `src/state/repertoireIndex.ts:151` (`onOwnMistakeLine`), `src/components/files/opening.ts` (`resolvePracticeCard`, `classifyPracticeAnswer`), `src/utils/pgnComment.ts` (`nodeMarkCommands`), `src/components/common/` (the move's right-click menu with "Train from here")
+* **Defect:** after 1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3 the chapter "Abtausch" holds 5... e6 (now played) and 5... Nc6 (older, kept for later). Training asks both lines and the "to train" number counts both. Only a whole file or chapter can be paused. Marking 5... Nc6 with ?! takes the line out, but then Studio treats it as a mistake: playing it counts as wrong and it no longer counts as prepared.
+* **Design recommended to Felix, who confirmed the place in the menu and asked for the filing:**
+  * The move's right-click menu offers "Pause training from here" directly below "Train from here", and "Resume training" on a paused move.
+  * The move and everything after it leave training, the "to train" number (`cardsToTrain` in `src/components/files/opening.ts`), Train openings and opponent preparation. After 5. Nc3 only e6 is asked.
+  * The line stays in the repertoire, shown dimmed with a pause sign. Playing the paused move in training is not wrong: Studio says that the line is paused and asks for the other move.
+  * The schedules stay and return on Resume. A position that an active line also reaches is still trained.
+  * The pause is a mark on the move in the PGN, so it travels and syncs like the chapter's `[Training "paused"]` tag.
+* **Replaces a decision:** PRODUCT-DECISIONS, 2026-12-20, ruled out pausing single moves. Record the new choice there with Felix's words above and name what it replaces.
+* **Open question:** which rule carries the paused line: a second reason beside `isOwnMistake` in `repertoireNodes` and `onOwnMistakeLine`, or a filter for the training readers alone? The mistake rule also takes a line out of coverage, gaps and preparation, while a paused line stays part of the repertoire. Does the coverage still count it, and may an opponent's move be paused too?
+* **Next step:** decide the question in the plan, then the PGN mark with its round trip, the training readers, the menu, the look in the notation, the Guide in every language, and a Coach tool or a named gap (`.claude/rules/coach-access.md`).
+* **Proof:** a new case in `src/components/files/opening.test.ts` over a tree with 5... e6 and a paused 5... Nc6: the deck holds no card below Nc6, the card after 5. Nc3 asks e6, and Nc6 is not rated wrong. It cannot pass today, because no such mark exists.
