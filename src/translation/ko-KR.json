@@ -3002,7 +3002,7 @@
     "Home.Card.PlayChess.Desc": "엔진이나 친구와 대국하세요",
     "Home.Card.Puzzle.Desc": "체스 실력을 훈련하세요",
     "Home.Card.Puzzle.Title": "퍼즐",
-    "Home.Card.TrainOpenings.Desc": "모든 레퍼토리의 복습 기한이 된 오프닝 수를 훈련합니다",
+    "Home.Card.TrainOpenings.Desc": "모든 레퍼토리의 오프닝 수를 훈련합니다",
     "Home.Card.TrainOpenings.Title": "오프닝 훈련",
     "Home.ChessRiddle.Connect": "연결",
     "Home.ChessRiddle.Connected": "연결됨",
