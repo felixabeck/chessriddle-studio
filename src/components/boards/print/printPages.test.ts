@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { legalCuts, paginate, type FlowMetrics, type Span } from "./printPages";
+import { expect, test, afterEach, vi } from "vitest";
+import { legalCuts, paginate, type FlowMetrics, type Span, screenZoom } from "./printPages";
 
 /** `count` lines of `height` pixels with `gap` pixels of leading between them. */
 function lines(count: number, height = 16, gap = 4, from = 0): Span[] {
@@ -76,4 +76,21 @@ test("one column takes twice the pages of two, and an empty flow still prints on
     expect(
         paginate({ height: 0, spans: [] }, { columns: 2, columnHeight: 100, firstColumnHeight: 0 }),
     ).toEqual([{ columns: [{ start: 0, end: 0 }] }]);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+test("the screen zoom makes a CSS pixel a whole number of device pixels and never shrinks", () => {
+    for (const [pixelRatio, devicePixels] of [
+        [1, 1],
+        [2, 2],
+        [1.25, 2],
+        [1.7, 2],
+        [2.5, 3],
+        [0.8, 1],
+    ]) {
+        vi.stubGlobal("devicePixelRatio", pixelRatio);
+        expect(screenZoom() * pixelRatio).toBeCloseTo(devicePixels, 10);
+        expect(screenZoom()).toBeGreaterThanOrEqual(1);
+    }
 });

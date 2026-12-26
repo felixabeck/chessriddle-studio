@@ -78,14 +78,44 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-/** Lets the measured flow report `height` pixels, so the game runs over several columns and pages. */
-function measureFlowAs(height: number) {
+/** Lets the measured flow report a height, so the game runs over several columns and pages. */
+function measureFlowAs(height: (flow: HTMLElement) => number) {
   const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
     function (this: HTMLElement) {
-      return this.hasAttribute("data-print-measure") ? height : offsetHeight.get!.call(this);
+      return this.hasAttribute("data-print-measure") ? height(this) : offsetHeight.get!.call(this);
     },
   );
+}
+
+/**
+ * Lays the measured rows out one under the other, each `rowHeight` pixels high; jsdom has no layout.
+ * The printed columns are not laid out.
+ */
+function layOutRows(rowHeight: number) {
+  const rowsOf = (flow: Element) => [...flow.querySelectorAll("[data-print-row]")];
+  measureFlowAs((flow) => rowsOf(flow).length * rowHeight);
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      const flow = this.closest("[data-print-measure]");
+      if (!flow || !this.hasAttribute("data-print-row")) return rect.call(this);
+      return new DOMRect(0, rowsOf(flow).indexOf(this) * rowHeight, 100, rowHeight);
+    },
+  );
+}
+
+/** A main line of `plies` moves, each with its ply as its name. */
+function longLine(plies: number): TreeNode {
+  const root = editableRoot();
+  const start = structuredClone(root);
+  let node = root;
+  for (let ply = 1; ply <= plies; ply++) {
+    const next = { ...structuredClone(start), halfMoves: ply, fen: `ply ${ply}`, san: `m${ply}` };
+    node.children = [next];
+    node = next;
+  }
+  return root;
 }
 
 const pages = () => [...host.querySelectorAll<HTMLElement>("[data-print-page]")];
@@ -129,7 +159,7 @@ async function render(snap: PrintSnapshot, onPaginated?: (pageCount: number) => 
     root.render(
       <MantineProvider env="test">
         <Provider store={jotai}>
-          <PagedPrintDocument snapshot={snap} onPaginated={onPaginated} />
+          <PagedPrintDocument snapshot={snap} zoom={1} onPaginated={onPaginated} />
         </Provider>
       </MantineProvider>,
     ),
@@ -481,7 +511,7 @@ test("text and board sizes set the document's own variables", async () => {
 
 test("a long game runs over pages of two columns, numbered, with the players from page 2", async () => {
   play("e4", "e5");
-  measureFlowAs(5000);
+  measureFlowAs(() => 5000);
   await render(snapshot());
   const printedPages = pages();
   expect(printedPages.length).toBeGreaterThan(1);
@@ -495,17 +525,55 @@ test("a long game runs over pages of two columns, numbered, with the players fro
   expect(footers[1]).toBe(`Anna – Ben2 / ${printedPages.length}`);
   // The game header prints once, on the first page.
   expect(host.querySelectorAll("[data-print-page] [data-print-header]")).toHaveLength(1);
-  // Each column shows the next slice of the same flow.
-  const offsets = [...host.querySelectorAll<HTMLElement>("[data-print-column] > div")].map(
-    (copy) => copy.style.marginTop,
+});
+
+test("a column renders only the rows that touch it, so a long game is not copied per column", async () => {
+  // A row holds 32 moves and a column is about 900 px high: 64 rows of this height fill 40 columns.
+  const plies = 2000;
+  const rowHeight = 555;
+  layOutRows(rowHeight);
+  await render(snapshot({ root: longLine(plies) }));
+
+  const columns = [...host.querySelectorAll<HTMLElement>("[data-print-page] [data-print-column]")];
+  expect(columns.length).toBeGreaterThanOrEqual(35);
+  const shown = columns.map((column) =>
+    [...column.querySelectorAll("[data-print-move] > :last-child")].map((san) =>
+      Number(san.textContent!.slice(1)),
+    ),
   );
-  expect(offsets[0]).toBe("0px");
-  expect(new Set(offsets).size).toBe(offsets.length);
+  expect(shown.flat().length).toBeLessThan(2 * plies);
+  // Every move prints, in the order of the game.
+  expect([...new Set(shown.flat())]).toEqual(Array.from({ length: plies }, (_, i) => i + 1));
+
+  // Each column shows its slice: the first row starts where it was measured, above the slice's
+  // top by the part the columns before it already showed.
+  // Each row's text names its moves or the result, so it identifies the row.
+  const measuredRows = [...host.querySelectorAll("[data-print-measure] [data-print-row]")].map(
+    (row) => row.textContent,
+  );
+  let sliceStart = 0;
+  for (const column of columns) {
+    const [flow] = column.children as unknown as HTMLElement[];
+    const [float, firstRow] = flow.children as unknown as HTMLElement[];
+    expect(firstRow.hasAttribute("data-print-row")).toBe(true);
+    const rowTop = parseFloat(flow.style.marginTop) + parseFloat(float.style.height);
+    const measuredTop = measuredRows.indexOf(firstRow.textContent) * rowHeight;
+    expect(rowTop).toBeCloseTo(measuredTop - sliceStart, 3);
+    const sliceEnd = sliceStart + parseFloat(column.style.height);
+    // Every row with a part in the slice is there: one cut by a column's end shows in both.
+    const rendered = [...flow.querySelectorAll("[data-print-row]")].map((row) => row.textContent);
+    const overlapping = measuredRows.filter(
+      (_, index) => index * rowHeight < sliceEnd && (index + 1) * rowHeight > sliceStart,
+    );
+    expect(rendered).toEqual(expect.arrayContaining(overlapping));
+    sliceStart = sliceEnd;
+  }
+  expect(sliceStart).toBeCloseTo(measuredRows.length * rowHeight, 3);
 });
 
 test("one column needs more pages than two, and page numbers off print no footer", async () => {
   play("e4", "e5");
-  measureFlowAs(5000);
+  measureFlowAs(() => 5000);
   await render(snapshot());
   const twoColumns = pages().length;
   await render(snapshot({ layout: { ...PRINT_LAYOUT_DEFAULT, columns: 1, pageNumbers: false } }));
@@ -609,6 +677,7 @@ test("measuring undoes a scaling transform around the flow and keeps a diagram w
   flow.append("1.e4");
   const diagram = document.createElement("figure");
   diagram.setAttribute("data-print-atomic", "");
+  diagram.setAttribute("data-print-row", "");
   diagram.append("Black to move");
   flow.append(diagram);
   host.append(flow);
@@ -627,6 +696,7 @@ test("measuring undoes a scaling transform around the flow and keeps a diagram w
       { top: 20, bottom: 40 },
       { top: 100, bottom: 200 },
     ],
+    extents: [{ top: 100, bottom: 200 }],
   });
 });
 

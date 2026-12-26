@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import Comment, { MoveComments } from "@/components/common/Comment";
@@ -26,8 +26,11 @@ import {
   PAGE_WIDTH_MM,
   PX_PER_MM,
   paginate,
+  screenZoom,
+  type ColumnSlice,
   type FlowMetrics,
   type PrintPage,
+  type Span,
 } from "./printPages";
 
 /** What a print shows, taken when the user pressed Print; later edits never change it. */
@@ -229,8 +232,9 @@ function columnWidthMm(columns: number): number {
 }
 
 /** The page geometry and sizes the stylesheet lays out, from the same numbers pagination uses. */
-function layoutStyle(layout: PrintLayout): React.CSSProperties {
+function layoutStyle(layout: PrintLayout, zoom: number): React.CSSProperties {
   return {
+    "--print-screen-zoom": zoom,
     "--print-font-size": TEXT_SIZE[layout.textSize],
     "--print-board": BOARD_SIZE[layout.boardSize],
     "--print-column-width": `${columnWidthMm(layout.columns)}mm`,
@@ -243,9 +247,11 @@ function layoutStyle(layout: PrintLayout): React.CSSProperties {
   } as React.CSSProperties;
 }
 
-/** Every line of the game with its comments, the marked diagrams and the result: one column. */
-function PrintFlow({ snapshot }: { snapshot: PrintSnapshot }) {
-  const formatSan = useFormatSan();
+/**
+ * Every line of the game with its comments, the marked diagrams and the result, one element per
+ * row. Each row has its own wrapper, so the measured rows and these elements share their indexes.
+ */
+function printRows(snapshot: PrintSnapshot, formatSan: (san: string) => string): ReactNode[] {
   // Every comment prints, whatever the notation currently shows; variations and diagrams follow
   // the layout, a report's lines also the notation's switch.
   const { rows } = buildNotationRows(snapshot.root, {
@@ -255,33 +261,71 @@ function PrintFlow({ snapshot }: { snapshot: PrintSnapshot }) {
     showDiagrams: snapshot.layout.diagrams,
     tableView: false,
   });
-  const hasGameEnd = rows.some((row) => row.type === "gameEnd");
+  const printed = rows.map((row, index) => (
+    <div key={index} data-print-row>
+      <PrintRow row={row} snapshot={snapshot} formatSan={formatSan} />
+    </div>
+  ));
+  if (!rows.some((row) => row.type === "gameEnd")) {
+    printed.push(
+      <div key="result" data-print-row data-print-atomic>
+        <ResultFallback result={snapshot.headers.result} />
+      </div>,
+    );
+  }
+  return printed;
+}
+
+/**
+ * The height of the float above a column's first row. The row clears it, which puts the row's top
+ * edge exactly at the float's bottom whatever the row's top margin, as long as the float is taller
+ * than that margin.
+ */
+const FLOW_TOP_PX = 200;
+
+/** One column's part of the flow: only the rows that touch the slice, at their measured places. */
+function FlowSlice({
+  rows,
+  extents,
+  slice,
+}: {
+  rows: ReactNode[];
+  /** The measured extent of each row, by the row's index. */
+  extents: Span[];
+  slice: ColumnSlice;
+}) {
+  // Both ends count: a row that only meets the cut may still paint into this column, and an empty
+  // row has no height to overlap with.
+  const touches = ({ top, bottom }: Span) => bottom >= slice.start && top <= slice.end;
+  const first = extents.findIndex(touches);
+  if (first < 0) return null;
   return (
-    <div className={styles.flow} data-print-flow>
-      {rows.map((row, index) => (
-        <PrintRow key={index} row={row} snapshot={snapshot} formatSan={formatSan} />
-      ))}
-      {!hasGameEnd && (
-        <div data-print-atomic>
-          <ResultFallback result={snapshot.headers.result} />
-        </div>
-      )}
+    <div
+      className={styles.flow}
+      style={{ marginTop: extents[first].top - slice.start - FLOW_TOP_PX }}
+    >
+      <div className={styles.flowTop} style={{ height: FLOW_TOP_PX }} />
+      {rows.filter((_, index) => touches(extents[index]))}
     </div>
   );
 }
 
 /**
- * Measures the laid-out flow: its height and every line box and atomic block, in unscaled CSS
- * pixels from its top (a running dialog transition scales the rectangles, `offsetHeight` not).
+ * Measures the laid-out flow: its height, every line box and atomic block, and every row, in
+ * unscaled CSS pixels from its top (a running dialog transition scales the rectangles,
+ * `offsetHeight` not).
  */
-export function measureFlow(flow: HTMLElement): FlowMetrics {
+export function measureFlow(flow: HTMLElement): FlowMetrics & { extents: Span[] } {
   const box = flow.getBoundingClientRect();
   const height = flow.offsetHeight;
   const scale = height > 0 && box.height > 0 ? box.height / height : 1;
-  const spans: FlowMetrics["spans"] = [];
+  const extent = (rect: DOMRect): Span => ({
+    top: (rect.top - box.top) / scale,
+    bottom: (rect.bottom - box.top) / scale,
+  });
+  const spans: Span[] = [];
   const add = (rect: DOMRect) => {
-    if (rect.height <= 0) return;
-    spans.push({ top: (rect.top - box.top) / scale, bottom: (rect.bottom - box.top) / scale });
+    if (rect.height > 0) spans.push(extent(rect));
   };
   const walker = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
@@ -293,10 +337,14 @@ export function measureFlow(flow: HTMLElement): FlowMetrics {
   for (const atomic of flow.querySelectorAll("[data-print-atomic]")) {
     add(atomic.getBoundingClientRect());
   }
-  return { height, spans };
+  const extents = [...flow.querySelectorAll("[data-print-row]")].map((row) =>
+    extent(row.getBoundingClientRect()),
+  );
+  return { height, spans, extents };
 }
 
-type Pagination = { snapshot: PrintSnapshot; pages: PrintPage[] };
+/** The pages of one set of rows, with the measured extent of each row. */
+type Pagination = { rows: ReactNode[]; extents: Span[]; pages: PrintPage[] };
 
 function fontsSettled(): boolean {
   const fonts = document.fonts as FontFaceSet | undefined;
@@ -311,21 +359,28 @@ function playerLine(headers: GameHeaders, t: (key: string) => string): string {
  * The printed game cut into fixed-size pages of one or two columns, with the game header on the
  * first page and, when page numbers print, a footer with "n / N" on every page and the players
  * from page 2.
- * The flow is laid out once out of view, measured, and each column shows its slice of a copy.
+ * The flow is laid out once out of view, measured, and each column renders only the rows
+ * that touch its slice, so the rendered rows grow with the game and not with its square.
  * `sheets` draws each page on a sheet of paper with its margin, for the preview.
  */
 export function PagedPrintDocument({
   snapshot,
   sheets = false,
+  zoom,
   onPaginated,
 }: {
   snapshot: PrintSnapshot;
   sheets?: boolean;
+  /** The size of the document on screen, from `screenZoom`; on paper it has its own size. */
+  zoom: number;
   /** Called once the pages for this snapshot are laid out, with their count. */
   onPaginated?: (pageCount: number) => void;
 }) {
   const { t } = useTranslation();
   const { layout } = snapshot;
+  const formatSan = useFormatSan();
+  // Built once and shared by the measured flow and the columns.
+  const rows = useMemo(() => printRows(snapshot, formatSan), [snapshot, formatSan]);
   const flowRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const [pagination, setPagination] = useState<Pagination | null>(null);
@@ -353,18 +408,21 @@ export function PagedPrintDocument({
     if (!flow || !header) return;
     const columnHeight = (PAGE_HEIGHT_MM - (layout.pageNumbers ? FOOTER_HEIGHT_MM : 0)) * PX_PER_MM;
     const firstColumnHeight = columnHeight - header.offsetHeight - HEADER_GAP_MM * PX_PER_MM;
+    const { extents, ...metrics } = measureFlow(flow);
     setPagination({
-      snapshot,
-      pages: paginate(measureFlow(flow), {
+      rows,
+      extents,
+      pages: paginate(metrics, {
         columns: layout.columns,
         columnHeight,
         firstColumnHeight,
       }),
     });
-  }, [snapshot, layout, fontsSettledCount]);
+  }, [rows, layout, fontsSettledCount]);
 
-  // Only pages measured for this snapshot show; a stale pagination waits for its replacement.
-  const pages = pagination?.snapshot === snapshot ? pagination.pages : null;
+  // Only pages measured for these rows show; a stale pagination waits for its replacement.
+  const current = pagination?.rows === rows ? pagination : null;
+  const pages = current?.pages;
   // Pages measured before the fonts arrived are provisional: the measurement after them reports.
   useEffect(() => {
     if (pages && (fontsSettledCount > 0 || fontsSettled())) onPaginatedRef.current?.(pages.length);
@@ -372,16 +430,16 @@ export function PagedPrintDocument({
 
   const players = playerLine(snapshot.headers, t);
   return (
-    <div className={styles.document} style={layoutStyle(layout)}>
+    <div className={styles.document} data-print-paged style={layoutStyle(layout, zoom)}>
       <div className={styles.measure} aria-hidden="true">
         <div className={styles.measureColumn} ref={flowRef} data-print-measure>
-          <PrintFlow snapshot={snapshot} />
+          <div className={styles.flow}>{rows}</div>
         </div>
         <div className={styles.measurePage} ref={headerRef}>
           <PrintHeader headers={snapshot.headers} />
         </div>
       </div>
-      {pages?.map((page, pageIndex) => (
+      {current?.pages.map((page, pageIndex) => (
         <div
           key={pageIndex}
           className={sheets ? `${styles.pageSlot} ${styles.sheet}` : styles.pageSlot}
@@ -400,9 +458,7 @@ export function PagedPrintDocument({
                   style={{ height: slice.end - slice.start }}
                   data-print-column
                 >
-                  <div style={{ marginTop: -slice.start }}>
-                    <PrintFlow snapshot={snapshot} />
-                  </div>
+                  <FlowSlice rows={rows} extents={current.extents} slice={slice} />
                 </div>
               ))}
             </div>
@@ -410,7 +466,7 @@ export function PagedPrintDocument({
               <footer className={styles.footer} data-print-footer>
                 <span>{pageIndex > 0 ? players : ""}</span>
                 <span>
-                  {pageIndex + 1} / {pages.length}
+                  {pageIndex + 1} / {current.pages.length}
                 </span>
               </footer>
             )}
@@ -432,9 +488,10 @@ export function PrintDocumentHost({
   snapshot: PrintSnapshot;
   onPaginated?: (pageCount: number) => void;
 }) {
+  const [zoom] = useState(screenZoom);
   return createPortal(
     <div className={styles.host} data-print-document aria-hidden="true" inert>
-      <PagedPrintDocument snapshot={snapshot} onPaginated={onPaginated} />
+      <PagedPrintDocument snapshot={snapshot} zoom={zoom} onPaginated={onPaginated} />
     </div>,
     document.body,
   );

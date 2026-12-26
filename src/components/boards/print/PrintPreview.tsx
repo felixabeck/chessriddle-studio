@@ -2,7 +2,7 @@ import { Text } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PagedPrintDocument, type PrintSnapshot } from "./PrintDocument";
-import { PAGE_HEIGHT_MM, PAGE_MARGIN_MM, PAGE_WIDTH_MM, PX_PER_MM } from "./printPages";
+import { PAGE_HEIGHT_MM, PAGE_MARGIN_MM, PAGE_WIDTH_MM, PX_PER_MM, screenZoom } from "./printPages";
 import styles from "./PrintPreview.module.css";
 
 /** A sheet on paper: the page box and its margins. */
@@ -19,6 +19,8 @@ export function PrintPreview({ snapshot }: { snapshot: PrintSnapshot }) {
   const paneRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
+  // The paged document is laid out this much larger on screen; the preview scales it back.
+  const [zoom] = useState(screenZoom);
   const [height, setHeight] = useState(0);
   const [pageCount, setPageCount] = useState<number | null>(null);
 
@@ -49,16 +51,20 @@ export function PrintPreview({ snapshot }: { snapshot: PrintSnapshot }) {
     <div className={styles.pane} ref={paneRef} data-print-preview>
       <div
         className={styles.frame}
-        style={{ width: SHEET_WIDTH_PX * scale, height: height * scale }}
+        style={{ width: SHEET_WIDTH_PX * scale, height: (height * scale) / zoom }}
       >
         <div
           className={styles.pages}
+          data-print-preview-pages
           ref={pagesRef}
-          style={{ transform: `scale(${scale})`, width: SHEET_WIDTH_PX }}
+          style={{
+            transform: `scale(${scale / zoom})`,
+            width: SHEET_WIDTH_PX * zoom,
+          }}
           aria-hidden="true"
           inert
         >
-          <PagedPrintDocument snapshot={snapshot} sheets onPaginated={setPageCount} />
+          <PagedPrintDocument snapshot={snapshot} sheets zoom={zoom} onPaginated={setPageCount} />
         </div>
       </div>
       {pageCount !== null && (

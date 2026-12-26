@@ -24,10 +24,38 @@
   --mantine-font-size-xs: 0.85em;
   --mantine-font-size-sm: 1em;
   --mantine-font-size-md: 1em;
+  /* The space under a paragraph of a comment, Mantine's 1.25rem in px: a `rem` would not follow
+     `--print-screen-zoom`. */
+  --mantine-spacing-lg: 20px;
   color: var(--print-text);
   font-family: var(--mantine-font-family);
   font-size: var(--print-font-size, 10pt);
   line-height: 1.45;
+}
+
+/*
+ * WebKit rounds line heights down to whole device pixels: at a display scale of 1.7 a line is
+ * 18.8 px high on screen and 19 px on paper, so the measured cuts would run through the printed
+ * lines. Two rules make both alike. On screen the document is enlarged to a whole number of device
+ * pixels per CSS pixel (enlarged, because browsers do not shrink small text below a minimum size).
+ * And the text has line heights of whole CSS pixels; the extra tenth keeps a computed
+ * value just under a whole device pixel from losing one.
+ */
+@media screen {
+  .document {
+    zoom: var(--print-screen-zoom);
+  }
+}
+
+.title,
+.details,
+.moves,
+.block,
+.caption,
+.sideToMove,
+.score,
+:is(.moves, .block, .caption) p {
+  line-height: calc(round(down, 1.45em, 1px) + 0.1px);
 }
 
 /* The flow is laid out once here, out of view, to be measured; it is never printed. */
@@ -49,14 +77,33 @@
   width: var(--print-page-width);
 }
 
-/* One column's copy of the flow: `flow-root` keeps the first row's margin inside the slice. */
+/* The measured flow and each column's part of it: `flow-root` keeps the first row's margin inside. */
 .flow {
   display: flow-root;
   width: var(--print-column-width);
 }
 
-/* A page box fits inside both A4 and Letter at the 15 mm margin (printPages.ts). */
+/*
+ * A column starts with a float and its first row clears it: clearance puts the row's top edge at
+ * the float's bottom without its top margin, so the row sits where it was measured. The other rows
+ * keep their collapsed margins below it.
+ */
+.flowTop {
+  float: left;
+  width: 0;
+}
+
+.flowTop + * {
+  clear: left;
+}
+
+/*
+ * A page box fits inside both A4 and Letter at the 15 mm margin (printPages.ts). Size containment
+ * keeps it in one piece on paper: without it WebKitGTK breaks the clipped rows inside the box at
+ * the sheet's edge, which repeats a line at the top of a column and cuts off its last one.
+ */
 .page {
+  contain: size;
   display: flex;
   flex-direction: column;
   width: var(--print-page-width);

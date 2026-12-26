@@ -19,6 +19,15 @@ export const PAGE_HEIGHT_MM = 247;
 export const PAGE_MARGIN_MM = 15;
 export const COLUMN_GAP_MM = 8;
 
+/**
+ * How much larger the paged document is laid out on screen, so that a CSS pixel of it is a whole
+ * number of device pixels (PrintDocument.module.css says why). 1 on a display with a whole scale.
+ */
+export function screenZoom(): number {
+    const pixelRatio = window.devicePixelRatio || 1;
+    return Math.ceil(pixelRatio) / pixelRatio;
+}
+
 /** A vertical extent in the measured flow, in CSS pixels from the flow's top. */
 export type Span = { top: number; bottom: number };
 

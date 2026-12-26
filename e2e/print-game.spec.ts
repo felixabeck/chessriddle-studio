@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Token } from "../src/bindings/generated";
 import {
+    chooseBoardMoreAction,
     expect,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
@@ -58,9 +59,11 @@ async function openGame(
     await expect(page).toHaveURL("/");
 }
 
+const zoomOf = (locator: Locator) =>
+    locator.evaluate((element) => Number(getComputedStyle(element).zoom));
+
 async function openPrintDialog(page: Page) {
-    await page.getByRole("button", { name: "More actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Print…/ }).click();
+    await chooseBoardMoreAction(page, /^Print…/);
     const dialog = page.getByRole("dialog", { name: "Print game", exact: true });
     await expect(dialog).toBeVisible();
     return dialog;
@@ -295,7 +298,7 @@ function longGameTokens(): Token[] {
             const diagram = ply % 16 === 0 ? "[#] " : "";
             tokens.push({
                 type: "Comment",
-                value: `${diagram}Move ${ply / 2 + 1}: the knight goes out and comes back, a quiet manoeuvre that keeps every option open and waits for the opponent to commit first.`,
+                value: `${diagram}Move ${ply / 2 + 1}: the knight goes out and comes back, a quiet manoeuvre that keeps every option open and waits for the opponent to commit first.${ply % 16 === 4 ? "\n\nA second paragraph follows." : ""}`,
             });
         }
     }
@@ -311,10 +314,54 @@ test("print-game: a long game prints on numbered pages of two columns, diagrams 
 
     let dialog = await openPrintDialog(page);
     await waitForFontsSettled(page);
+    // At every display scale the preview's sheets fill the frame the preview scrolls.
+    const pixelRatio = await page.evaluate(() => window.devicePixelRatio);
+    await expect
+        .poll(() =>
+            dialog.locator("[data-print-preview-pages]").evaluate((pages) => {
+                const drawn = pages.getBoundingClientRect();
+                const frame = pages.parentElement!.getBoundingClientRect();
+                return Math.max(
+                    Math.abs(pages.scrollWidth - pages.clientWidth),
+                    Math.abs(drawn.width - frame.width),
+                    Math.abs(drawn.height - frame.height),
+                );
+            }),
+        )
+        .toBeLessThanOrEqual(1);
+    const previewZoom = await zoomOf(dialog.locator("[data-print-paged]"));
     await dialog.getByRole("button", { name: "Print", exact: true }).click();
     await expect(dialog).toHaveCount(0);
 
+    // On screen a CSS pixel of the document is a whole number of device pixels, so WebKit rounds
+    // its line heights as it does on paper; on paper the document has its own size.
+    expect(previewZoom * pixelRatio).toBeCloseTo(Math.ceil(pixelRatio), 3);
+    const printed = printDocument(page).locator("[data-print-paged]");
+    expect(await zoomOf(printed)).toBe(previewZoom);
+    // Its text has line heights of whole CSS pixels and a tenth, and small text under a diagram its
+    // own; the gap under a comment's paragraph is the stylesheet's 20 CSS pixels.
+    const text = await printed.evaluate((paged) => {
+        const style = (selector: string) =>
+            getComputedStyle(paged.querySelector(`[data-print-page] ${selector}`)!);
+        const lineHeight = (selector: string) => Number.parseFloat(style(selector).lineHeight);
+        return {
+            sideToMove: lineHeight("[data-print-side-to-move]"),
+            moves: lineHeight("[data-print-row] :has(> [data-print-move])"),
+            lineHeights: [
+                "[data-print-header] h1",
+                "[data-print-header] p",
+                "[data-print-row] :has(> [data-print-move])",
+                "[data-print-row] p",
+                "[data-print-side-to-move]",
+            ].map((selector) => lineHeight(selector) % 1),
+            gap: Number.parseFloat(style("[data-print-row] p").marginBottom),
+        };
+    });
+    for (const fraction of text.lineHeights) expect(fraction).toBeCloseTo(0.1, 2);
+    expect(text.sideToMove).toBeLessThan(text.moves);
+    expect(text.gap).toBeCloseTo(20, 1);
     await page.emulateMedia({ media: "print" });
+    expect(await zoomOf(printed)).toBe(1);
     const pages = printedPages(page);
     const count = await pages.count();
     expect(count).toBeGreaterThan(1);
@@ -337,6 +384,7 @@ test("print-game: a long game prints on numbered pages of two columns, diagrams 
             );
             return {
                 breakAfter: getComputedStyle(current.parentElement!).breakAfter,
+                contain: getComputedStyle(current).contain,
                 clear: columns.every((bottom) => bottom <= footer.top + 0.5),
             };
         }),
@@ -346,11 +394,16 @@ test("print-game: a long game prints on numbered pages of two columns, diagrams 
         "auto",
     ]);
     expect(fit.every((current) => current.clear)).toBe(true);
+    // WebKitGTK breaks the rows inside a page box at the sheet's edge unless the box is contained.
+    expect(new Set(fit.map((current) => current.contain))).toEqual(new Set(["size"]));
     // The game header prints once, on the first page.
     await expect(printDocument(page).locator("[data-print-page] [data-print-header]")).toHaveCount(
         1,
     );
 
+    // Emulated print keeps the screen's pixel snapping, which paper has not: at a fractional scale
+    // only the screen layout, the one measured, has the geometry of the paper.
+    if (!Number.isInteger(pixelRatio)) await page.emulateMedia({ media: "screen" });
     // Every diagram that shows in a column lies wholly inside it, never cut by its edge.
     const cut = await page.evaluate(() => {
         const problems: string[] = [];
@@ -372,8 +425,64 @@ test("print-game: a long game prints on numbered pages of two columns, diagrams 
     expect(cut.problems).toEqual([]);
     expect(cut.shown).toBe(10);
 
-    // One column takes more pages.
+    // Every row sits in its column where the flow was measured: the rows before a column are not
+    // rendered in it, and no margin of its first row moves the rest.
     await page.emulateMedia({ media: "screen" });
+    const placement = await page.evaluate(() => {
+        const host = document.querySelector("[data-print-document]")!;
+        const measure = host.querySelector("[data-print-measure]")!;
+        const flowTop = measure.getBoundingClientRect().top;
+        const measured = [...measure.querySelectorAll("[data-print-row]")];
+        const extents = new Map(
+            measured.map((row) => {
+                const { top, bottom } = row.getBoundingClientRect();
+                return [row.textContent, { top: top - flowTop, bottom: bottom - flowTop }];
+            }),
+        );
+        const shown = new Set<string | null>();
+        let sliceStart = 0;
+        let rendered = 0;
+        let largestShift = 0;
+        let missing = 0;
+        for (const column of host.querySelectorAll("[data-print-page] [data-print-column]")) {
+            const box = column.getBoundingClientRect();
+            const inColumn = new Set<string | null>();
+            for (const row of column.querySelectorAll("[data-print-row]")) {
+                rendered++;
+                inColumn.add(row.textContent);
+                shown.add(row.textContent);
+                const top = row.getBoundingClientRect().top - box.top + sliceStart;
+                largestShift = Math.max(
+                    largestShift,
+                    Math.abs(top - extents.get(row.textContent)!.top),
+                );
+            }
+            const sliceEnd = sliceStart + box.height;
+            for (const [text, { top, bottom }] of extents) {
+                const overlaps = top < sliceEnd - 0.5 && bottom > sliceStart + 0.5;
+                if (overlaps && !inColumn.has(text)) missing++;
+            }
+            sliceStart = sliceEnd;
+        }
+        return {
+            measured: measured.length,
+            distinct: extents.size,
+            shown: shown.size,
+            rendered,
+            largestShift,
+            missing,
+        };
+    });
+    // Each row's text names its moves and comment, so it identifies the row.
+    expect(placement.distinct).toBe(placement.measured);
+    expect(placement.shown).toBe(placement.measured);
+    expect(placement.rendered).toBeLessThan(2 * placement.measured);
+    // Under a CSS pixel: WebKit snaps boxes to device pixels, and the cuts lie between the lines.
+    expect(placement.largestShift).toBeLessThan(1);
+    // A row cut by a column's end shows in both columns.
+    expect(placement.missing).toBe(0);
+
+    // One column takes more pages.
     dialog = await openPrintDialog(page);
     // Mantine's segment input is visually hidden; its label is what the user clicks.
     await dialog.locator("label[for]").filter({ hasText: /^1$/ }).click();

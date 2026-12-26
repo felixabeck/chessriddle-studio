@@ -168,6 +168,19 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },
         },
         {
+            // The desktop app prints from WebKitGTK; the long game asserts geometry only. A fractional
+            // display scale is where WebKit's line heights differ between screen and paper.
+            name: "print-game-webkit",
+            testMatch: /print-game\.spec\.ts/,
+            grep: /a long game prints/,
+            use: {
+                ...devices["Desktop Safari"],
+                deviceScaleFactor: 1.7,
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "notation-follow-scroll",
             testMatch: /notation-follow-scroll\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },

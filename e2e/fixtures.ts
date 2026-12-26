@@ -1039,7 +1039,8 @@ export async function chooseBoardMoreAction(page: Page, name: string | RegExp) {
         if ((await item.count()) === 0) {
             await more.click();
         }
-        await expect(item).toBeVisible();
+        // Short, so a click that opened no menu leaves time for further tries.
+        await expect(item).toBeVisible({ timeout: 2000 });
         await item.click({ timeout: 2000 });
     }).toPass({ timeout: 10_000, intervals: [100, 250, 500] });
 }
