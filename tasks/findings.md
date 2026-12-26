@@ -40996,7 +40996,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 ## 2026-12-26 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261226-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-01 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** drain remote-CI check (Claude Code)
@@ -41006,3 +41006,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** `gh run view 51917277045 --log-failed`
 * **CI run:** 51917277045
 * **Repair owner:** 4a8d1474-c411-4183-9910-d5d3c48f9b41 on tuxedo-atlas, 2026-12-26T07:57:39Z
+* **Resolution (2026-12-26):** `e2e/game-interruption.spec.ts` still expected the engine failure text from before `851e54b0e`, which on purpose added the exit signal or code in brackets after the reason (d-20261226-04). The spec now expects "Game interrupted: Invalid engine command (Engine exited with code 1)", and `game-interrupted` is re-recorded in the container: only the notice line moved. No application code changed. Commit `39a908bc9`.
+* **Siblings checked:** no other exact text expectation in `src/` or `e2e/` is stale.
+* **Proof:** `pnpm test:e2e:container --project=game-interruption` failed on the old snapshot, and passed 5 of 5 without `--update-snapshots` after the repair.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"51e353fa1c4b22d6e6b284581cd37dc0f52d87294f8790246e03eff6df441ef5","header_sha256":"df8ce7678acc670916749021220345d7d7e74483b937d4e69eaa1b5850ca15b8","header_status":"handled","input_sha256":"5581833156306fbe9f21da7c40642d4c5902cfdb6c2d1daac44bc208d63d07d5","kind":"mutation-receipt","operation":"8ad5d02f87439932c3e9c91116bf0bfc4ce988de6fa2f729717055ea3b884259","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-01"],"target":"f-20261226-01","v":1} -->
