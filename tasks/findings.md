@@ -39592,7 +39592,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Dropping a scan from a sleeping or missing network drive freezes the window
 
-* **ID:** f-20261224-63 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-63 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/scoresheet_photo.rs:341-359`, `:545-624`; `src-tauri/src/main.rs:2348-2362`; `src-tauri/src/infra/path_authority/answering.rs:15-17`, `:233-291`; right in `src-tauri/src/pgn_drop.rs:194-228` and `src-tauri/src/native_databases.rs:180-232`
@@ -39601,6 +39601,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** as the two neighbouring handlers do: only the position in the callback, the access in a blocking operation, then fill the slot and send the event, also when every file was refused. One helper for all three is reasonable.
 * **Proof:** like `drop_handler_returns_before_any_grant_runs`: the handler returns while the access is held (red today).
 * **Prior art:** d-20261130-54 rejected exactly this for dropped PGN files.
+* **Fixed 2026-12-26:** c6eb78a1e. The drop handler (`src-tauri/src/coach/scoresheet_photo.rs`) keeps only the dropped photo and PDF paths in the main window's slot, for five minutes, and sends `ScoresheetPhotosDropped` at once. `take_dropped` grants and reads the files on the blocking gateway through `process_files_with`, the picker's batch function. A drop nobody takes touches no disk, and a refused file is counted as failed and logged. Decision: d-20261226-18.
+* **Rejected:** the fix direction above (grant in a spawned operation, then send the event): a late event can hit another target or overwrite the slot of a later drop. One helper for all three handlers: the other two send grants to the renderer, this one does not.
+* **Proof:** `the_drop_handler_returns_without_asking_for_the_files` holds the path authority while the handler runs: red on the old source after 10 s ("the handler waited for the files"), green now. Not driven in the running app with a real network drive.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"44f0865382ddb902a65ba75cb14105c6f799bbec8df64643fbebdc5cce46ea2e","header_sha256":"dea3c68157c605bcd60666c4283d97de9596295a70d69222a26040d907325bd1","header_status":"handled","input_sha256":"79c1ea08a63ead5431fae2cea28565842a4814de47453a394e04e45c75c24979","kind":"mutation-receipt","operation":"35514ff01c6aecd4b3eefb108ca62d402346d6fdcfdb496dd33206df83dd8e20","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-63"],"target":"f-20261224-63","v":1} -->
 
 ### After a large batch of notes or comments the Coach does not learn what happened to the last games
 
