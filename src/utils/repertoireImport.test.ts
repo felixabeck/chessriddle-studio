@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { INITIAL_FEN, makeFen } from "chessops/fen";
+import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import type { LexedPgnGame, LexPgnGamesOutcome } from "@/bindings";
 import { errorUnlessCancelled } from "@/platform/errors";
@@ -8,9 +8,8 @@ import { MAX_TREE_DEPTH, MAX_TREE_NODES, PGN_TEXT_MAX } from "@/state/store/tabS
 import { getPGN } from "./chess";
 import { parseSanOrUci, positionFromFen } from "./chessops";
 import {
-    createRepertoireMerger,
     MAX_REPERTOIRE_IMPORT_GAMES,
-    mergeIntoRepertoire,
+    mergeRepertoireGames,
     readRepertoireSource,
     RepertoireImportError,
     type RepertoireImportSource,
@@ -18,7 +17,6 @@ import {
 import {
     createNode,
     defaultTree,
-    getBoardState,
     rootHalfMoves,
     type TreeNode,
     type TreeState,
@@ -99,6 +97,22 @@ function sanTokens(moves: string[], fen?: string) {
         tokens.push({ type: "San", value: san });
     }
     return tokens;
+}
+
+/** The merge of `games`, which start where the first one does. */
+function merge(...games: TreeState[]) {
+    return mergeRepertoireGames(
+        games[0].root.fen,
+        "white",
+        games.map((game) => game.root),
+    );
+}
+
+/** The root of the merge of `games`, which must fit. */
+function mergedRoot(...games: TreeState[]): TreeNode {
+    const result = merge(...games);
+    if (!result.ok) throw new Error(`Expected the merge to succeed: ${result.reason}`);
+    return result.tree.root;
 }
 
 async function collectRepertoireSource(
@@ -197,7 +211,6 @@ describe("readRepertoireSource (O1)", () => {
         const result = await readRepertoireSource(
             { kind: "file", file: { handle: FILE_HANDLE } },
             {
-                lossless: true,
                 onSkipped: (index) => leftOut.push(index),
                 onGame: (game) => {
                     games.push(game);
@@ -208,30 +221,6 @@ describe("readRepertoireSource (O1)", () => {
         expect(leftOut).toEqual([1, 2]);
         expect(result).toEqual({ read: 2, skipped: 2 });
         expect(games.map((game) => game.root.children[0].san)).toEqual(["e4", "c4"]);
-    });
-
-    test("without lossless a game that would lose content is still read", async () => {
-        mocks.lexPgnGames.mockResolvedValueOnce({
-            status: "games",
-            games: [
-                {
-                    status: "ok",
-                    tokens: [
-                        { type: "San", value: "d4" },
-                        { type: "Outcome", value: "1-0" },
-                        { type: "San", value: "d5" },
-                    ],
-                },
-                { status: "failed", message: "bad" },
-            ],
-        });
-        const leftOut: number[] = [];
-        const result = await readRepertoireSource(
-            { kind: "text", pgn: "x" },
-            { onSkipped: (index) => leftOut.push(index), onGame: () => null },
-        );
-        expect(result).toEqual({ read: 1, skipped: 1 });
-        expect(leftOut).toEqual([1]);
     });
 
     test("an empty page before the count refuses as a changed file (never loops)", async () => {
@@ -367,87 +356,14 @@ describe("readRepertoireSource (O1)", () => {
         );
 
         mocks.lexPgnGames.mockResolvedValueOnce({ status: "games", games: entries });
-        const merger = createRepertoireMerger(defaultTree());
-        const result = await readRepertoireSource(
-            { kind: "text", pgn: "course" },
-            { onGame: merger.add },
-        );
-        const merged = merger.finish();
+        const result = await collectRepertoireSource({ kind: "text", pgn: "course" });
+        const merged = merge(...result.games);
 
         expect(result.read).toBe(gameCount);
         expect(result.skipped).toBe(0);
         expect(merged.ok).toBe(true);
         // Measured ~3.1 s under local v8 coverage instrumentation (100,500 parsed plies); allow CI headroom.
     }, 15_000);
-
-    test("streaming readRepertoireSource + createRepertoireMerger matches direct mergeIntoRepertoire on order, dedup, unplaced count, and black orientation", async () => {
-        const nf3Fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
-        const unrelatedFen = "4k3/8/8/8/8/8/8/4K3 b - - 0 1";
-        const rawEntries = [
-            // Game 1: custom FEN not yet in target (1. e4 e5 2. Nf3) -> unplaced
-            { status: "ok" as const, tokens: sanTokens(["Nc6"], nf3Fen) },
-            // Game 2: comment dedup against target ("King pawn" already on target e4) + adds 2. Nf3
-            {
-                status: "ok" as const,
-                tokens: [
-                    { type: "San" as const, value: "e4" },
-                    { type: "Comment" as const, value: "King pawn" },
-                    { type: "San" as const, value: "e5" },
-                    { type: "San" as const, value: "Nf3" },
-                ],
-            },
-            // Game 3: adds "Extra note" to e4 and adds Black's 1... c5 beside 1... e5
-            {
-                status: "ok" as const,
-                tokens: [
-                    { type: "San" as const, value: "e4" },
-                    { type: "Comment" as const, value: "Extra note" },
-                    { type: "San" as const, value: "c5" },
-                ],
-            },
-            // Game 4: same custom FEN as Game 1, now placeable after Game 2 added 2. Nf3!
-            { status: "ok" as const, tokens: sanTokens(["d6"], nf3Fen) },
-            // Five unplaced games sharing one unrelated FEN -> must count all 5
-            ...Array.from({ length: 5 }, () => ({
-                status: "ok" as const,
-                tokens: sanTokens(["Kd7"], unrelatedFen),
-            })),
-        ];
-
-        const target = buildGame(["e4", "e5"]);
-        target.root.children[0].comment = "King pawn";
-
-        // Streamed path: readRepertoireSource -> createRepertoireMerger
-        mocks.lexPgnGames.mockResolvedValueOnce({ status: "games", games: rawEntries });
-        const merger = createRepertoireMerger(target);
-        const readResult = await readRepertoireSource(
-            { kind: "text", pgn: "multi" },
-            { onGame: merger.add },
-        );
-        const streamed = merger.finish();
-
-        // Direct path: collect raw games -> mergeIntoRepertoire
-        mocks.lexPgnGames.mockResolvedValueOnce({ status: "games", games: rawEntries });
-        const collected = await collectRepertoireSource({ kind: "text", pgn: "multi" });
-        const direct = mergeIntoRepertoire(target, collected.games);
-
-        expect(readResult.read).toBe(9);
-        expect(streamed.ok).toBe(true);
-        expect(direct.ok).toBe(true);
-        if (!streamed.ok || !direct.ok) throw new Error("Expected both merges to succeed");
-        expect(streamed.tree.root).toEqual(direct.tree.root);
-        expect(streamed.report).toEqual(direct.report);
-
-        // Explicit assertions on the closure-round counterexamples:
-        expect(streamed.report.unplaced).toBe(6); // Game 1 + 5 unrelated
-        expect(streamed.tree.root.children[0].comment).toBe("King pawn Extra note");
-        // Black's differing reply 1... c5 is added after the existing 1... e5.
-        expect(streamed.tree.root.children[0].children.map((c) => c.san)).toEqual(["e5", "c5"]);
-        // Game 4 placed 2... d6 under 2. Nf3 (order preserved after Game 2)
-        expect(
-            streamed.tree.root.children[0].children[0].children[0].children.map((c) => c.san),
-        ).toEqual(["d6"]);
-    });
 
     test.each(["invalid-input", "stale-game", "conflict"] as const)(
         "file change causing %s during readGames paging maps to file-changed (while count stays io)",
@@ -509,7 +425,7 @@ describe("readRepertoireSource (O1)", () => {
         expect(mocks.readGames).not.toHaveBeenCalled();
     });
 
-    test("an illegal-move game or invalid root FEN is skipped, not spliced; preservation losses are kept", async () => {
+    test("an illegal-move game or invalid root FEN is skipped, not spliced; so is one that saving would change", async () => {
         mocks.lexPgnGames.mockResolvedValueOnce({
             status: "games",
             games: [
@@ -524,6 +440,7 @@ describe("readRepertoireSource (O1)", () => {
                         { type: "San", value: "e5" },
                     ],
                 },
+                { status: "ok", tokens: sanTokens(["e4", "e5"]) },
             ],
         });
 
@@ -533,7 +450,7 @@ describe("readRepertoireSource (O1)", () => {
             MAX_REPERTOIRE_IMPORT_GAMES,
             undefined,
         );
-        expect(result.skipped).toBe(3);
+        expect(result.skipped).toBe(4);
         expect(result.games).toHaveLength(1);
         expect(result.games[0].root.children[0].san).toBe("e4");
         expect(result.games[0].root.children[0].children[0].san).toBe("e5");
@@ -797,24 +714,20 @@ describe("readRepertoireSource (O1)", () => {
     });
 });
 
-describe("mergeIntoRepertoire (O2)", () => {
+describe("mergeRepertoireGames (O2)", () => {
     // No "for review" marks on import, create-from-PGN or add-lines (2026-12-02): every own reply
     // counts in practice, so a differing one is simply added after the existing ones.
     test("a differing own reply is appended after the existing move without any mark", () => {
-        const target = buildGame(["e4", "e5", "Nf3"]);
-        const snapshot = structuredClone(target);
-        const imported = buildGame(["e4", "c5", "Nf3"]);
-        const differing = buildGame(["d4", "d5"]);
+        const first = buildGame(["e4", "e5", "Nf3"]);
+        const snapshot = structuredClone(first);
+        const second = buildGame(["e4", "c5", "Nf3"]);
+        const third = buildGame(["d4", "d5"]);
 
-        const result = mergeIntoRepertoire(target, [imported, differing]);
-        expect(target).toEqual(snapshot); // input never mutated
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-
-        expect(result.report).toEqual({ added: 4, unplaced: 0 });
-        expect(result.tree.root.children.map((c) => c.san)).toEqual(["e4", "d4"]);
-        expect(result.tree.root.children[0].children.map((c) => c.san)).toEqual(["e5", "c5"]);
-        expect(JSON.stringify(result.tree.root)).not.toMatch(/review|keep/i);
+        const root = mergedRoot(first, second, third);
+        expect(first).toEqual(snapshot); // the games are never mutated
+        expect(root.children.map((c) => c.san)).toEqual(["e4", "d4"]);
+        expect(root.children[0].children.map((c) => c.san)).toEqual(["e5", "c5"]);
+        expect(JSON.stringify(root)).not.toMatch(/review|keep/i);
     });
 
     test('empty commands count as none: a migrated tab\'s "" takes the source\'s, "" adds nothing', () => {
@@ -823,17 +736,12 @@ describe("mergeIntoRepertoire (O2)", () => {
         target.root.children[0].commands = "";
         const source = buildGame(["e4", "e5"]);
         source.root.children[0].commands = "[%evp 0,34]";
-        const merged = mergeIntoRepertoire(target, [source]);
-        if (!merged.ok) throw new Error(merged.message);
-        expect(merged.changed).toBe(true);
-        expect(merged.tree.root.children[0].commands).toBe("[%evp 0,34]");
+        expect(mergedRoot(target, source).children[0].commands).toBe("[%evp 0,34]");
 
         const emptySource = buildGame(["e4", "e5"]);
         emptySource.root.children[0].commands = "";
-        const unchanged = mergeIntoRepertoire(buildGame(["e4", "e5"]), [emptySource]);
-        if (!unchanged.ok) throw new Error(unchanged.message);
-        expect(unchanged.changed).toBe(false);
-        expect(unchanged.tree.root.children[0].commands).toBeUndefined();
+        const unchanged = mergedRoot(buildGame(["e4", "e5"]), emptySource);
+        expect(unchanged.children[0].commands).toBeUndefined();
     });
 
     test("names merge: new nodes take the source's and existing names win", () => {
@@ -846,10 +754,7 @@ describe("mergeIntoRepertoire (O2)", () => {
         const named = buildGame(["d4"]);
         named.root.children[0].positionName = "Queen's pawn";
 
-        const result = mergeIntoRepertoire(target, [imported, named]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-        const [e4, d4] = result.tree.root.children;
+        const [e4, d4] = mergedRoot(target, imported, named).children;
         expect(e4.positionName).toBe("King's pawn");
         expect(e4.children[0].positionName).toBe("Open game");
         expect(e4.children[0].children[0].children[0].positionName).toBe("Two knights");
@@ -865,9 +770,7 @@ describe("mergeIntoRepertoire (O2)", () => {
         ranked.root.children[0].children[0].positionOrder = 2;
         ranked.root.children[0].children[0].children[0].positionName = "Knight";
         ranked.root.children[0].children[0].children[0].positionOrder = 3;
-        const rankedResult = mergeIntoRepertoire(rankedTarget, [ranked]);
-        if (!rankedResult.ok) throw new Error(rankedResult.message);
-        const rankedE4 = rankedResult.tree.root.children[0];
+        const rankedE4 = mergedRoot(rankedTarget, ranked).children[0];
         expect(rankedE4.positionName).toBe("King's pawn");
         expect(rankedE4.positionOrder).toBeUndefined();
         expect(rankedE4.children[0].positionOrder).toBe(2);
@@ -879,22 +782,12 @@ describe("mergeIntoRepertoire (O2)", () => {
         const otherFolders = buildGame(["e4", "e5"]);
         otherFolders.root.children[0].folder = "Jones";
         otherFolders.root.children[0].children[0].folder = "";
-        const folderResult = mergeIntoRepertoire(foldered, [otherFolders]);
-        if (!folderResult.ok) throw new Error(folderResult.message);
-        expect(folderResult.changed).toBe(true);
-        expect(folderResult.tree.root.children[0].folder).toBe("Smith");
-        expect(folderResult.tree.root.children[0].children[0].folder).toBe("");
+        const [mergedFolder] = mergedRoot(foldered, otherFolders).children;
+        expect(mergedFolder.folder).toBe("Smith");
+        expect(mergedFolder.children[0].folder).toBe("");
         const newMove = buildGame(["d4"]);
         newMove.root.children[0].folder = "Jones";
-        const added = mergeIntoRepertoire(buildGame(["e4"]), [newMove]);
-        if (!added.ok) throw new Error(added.message);
-        expect(added.tree.root.children[1].folder).toBe("Jones");
-
-        // A merge that only adds a name still counts as a change.
-        const nameOnly = buildGame(["e4", "e5"]);
-        nameOnly.root.children[0].children[0].positionName = "Open";
-        const renamed = mergeIntoRepertoire(buildGame(["e4", "e5"]), [nameOnly]);
-        expect(renamed.ok && renamed.changed).toBe(true);
+        expect(mergedRoot(buildGame(["e4"]), newMove).children[1].folder).toBe("Jones");
     });
 
     test("the Coach's comments merge like names: new nodes take them, existing ones win", () => {
@@ -905,10 +798,7 @@ describe("mergeIntoRepertoire (O2)", () => {
         imported.root.children[0].children[0].coachComment = "Added to e5.";
         imported.root.children[0].children[0].children[0].coachComment = "On a new move.";
 
-        const result = mergeIntoRepertoire(target, [imported]);
-        expect(result.ok && result.changed).toBe(true);
-        if (!result.ok) return;
-        const [e4] = result.tree.root.children;
+        const [e4] = mergedRoot(target, imported).children;
         expect(e4.coachComment).toBe("Kept.");
         expect(e4.children[0].coachComment).toBe("Added to e5.");
         expect(e4.children[0].children[0].coachComment).toBe("On a new move.");
@@ -919,43 +809,41 @@ describe("mergeIntoRepertoire (O2)", () => {
         const target = buildGame(["e5"], blackToMoveFen);
         const imported = buildGame(["c5"], blackToMoveFen);
 
-        const result = mergeIntoRepertoire(target, [imported]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-        expect(result.report).toEqual({ added: 1, unplaced: 0 });
-        expect(result.tree.root.children.map((c) => c.san)).toEqual(["e5", "c5"]);
-        expect(result.tree.root.children[1].halfMoves).toBe(target.root.children[0].halfMoves);
+        const root = mergedRoot(target, imported);
+        expect(root.children.map((c) => c.san)).toEqual(["e5", "c5"]);
+        expect(root.children[1].halfMoves).toBe(target.root.children[0].halfMoves);
     });
 
-    test("grafted mid-tree game gets replayed FENs and parent.halfMoves + 1", () => {
-        // Target reaches 1. e4 e5 2. Nf3 (halfMoves = 3, fullmove = 2, Black to move).
-        const target = buildGame(["e4", "e5", "Nf3"]);
-        // Imported game starts from the same board state but with a custom fullmove counter (10).
-        const customFen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 10";
-        const imported = buildGame(["Nc6", "Bb5"], customFen);
+    test("a game whose start has other move counters lands on the root and gets replayed FENs", () => {
+        const afterNf3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+        const otherCounters = afterNf3.replace(/ 2$/, " 10");
 
-        const result = mergeIntoRepertoire(target, [imported]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-
-        expect(result.report).toEqual({ added: 2, unplaced: 0 });
-        const nc6 = result.tree.root.children[0].children[0].children[0].children[0];
-        const bb5 = nc6.children[0];
-        expect(nc6.san).toBe("Nc6");
+        const root = mergedRoot(
+            buildGame(["d6"], afterNf3),
+            buildGame(["Nc6", "Bb5"], otherCounters),
+        );
+        expect(root.fen).toBe(afterNf3);
+        expect(root.children.map((c) => c.san)).toEqual(["d6", "Nc6"]);
+        const nc6 = root.children[1];
         expect(nc6.halfMoves).toBe(4);
-        expect(nc6.fen).toContain(" 2 3"); // replayed from target's fullmove 2 -> 3, NOT 11
-        expect(bb5.san).toBe("Bb5");
-        expect(bb5.halfMoves).toBe(5);
+        expect(nc6.fen).toContain(" 2 3"); // replayed from the root's move 2, not from 10
+        expect(nc6.children[0].san).toBe("Bb5");
+        expect(nc6.children[0].halfMoves).toBe(5);
     });
 
-    test("empty target seeded from a custom Black-to-move FEN numbers its first move correctly", () => {
-        const emptyTarget = defaultTree();
+    test("a game from another position throws, it is never attached inside the tree", () => {
+        const afterE4E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+        expect(() => merge(buildGame(["e4", "e5"]), buildGame(["Nf3"], afterE4E5))).toThrow(
+            "starts from another position",
+        );
+    });
+
+    test("a tree from a custom Black-to-move FEN numbers its first move correctly", () => {
         const customFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 10";
         const imported = buildGame(["c5", "Nf3"], customFen);
 
-        const result = mergeIntoRepertoire(emptyTarget, [imported]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
+        const result = merge(imported);
+        if (!result.ok) throw new Error(result.reason);
 
         expect(result.tree.root.fen).toBe(customFen);
         expect(result.tree.headers.fen).toBe(customFen);
@@ -1005,11 +893,8 @@ describe("mergeIntoRepertoire (O2)", () => {
         impC5.clock = 295;
         impC5.gameEnd = { termination: "Abandoned" };
 
-        const result = mergeIntoRepertoire(target, [imported]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-
-        const mergedE4 = result.tree.root.children[0];
+        // The same game twice: its comment is not repeated.
+        const mergedE4 = mergedRoot(target, imported, imported).children[0];
         expect(mergedE4.comment).toBe("Main move Strong center");
         expect(mergedE4.nags).toEqual([1, 3]);
         expect(mergedE4.shapes).toEqual([
@@ -1033,160 +918,88 @@ describe("mergeIntoRepertoire (O2)", () => {
         expect(mergedC5.diagram).toBe(true);
         expect(mergedC5.clock).toBeUndefined();
         expect(mergedC5.gameEnd).toBeUndefined();
-
-        // Re-importing the same comment does not duplicate it.
-        const second = mergeIntoRepertoire(result.tree, [imported]);
-        expect(second.ok).toBe(true);
-        if (!second.ok) return;
-        expect(second.tree.root.children[0].comment).toBe("Main move Strong center");
     });
 
-    test("unplaced games are counted without modifying the target", () => {
-        const target = buildGame(["e4", "e5"]);
-        const unrelated = buildGame(["Kd7"], "4k3/8/8/8/8/8/8/4K3 b - - 0 1");
-
-        const result = mergeIntoRepertoire(target, [unrelated]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-        expect(result.report).toEqual({ added: 0, unplaced: 1 });
-        expect(result.changed).toBe(false);
-    });
-
-    test("depth, node, and byte limits refuse with nothing applied", () => {
-        // Depth limit: target has a chain of MAX_TREE_DEPTH moves, importing 1 more move refuses.
-        const deepTarget = defaultTree();
-        let cur: TreeNode = deepTarget.root;
-        const [pos] = positionFromFen(INITIAL_FEN);
-        if (!pos) throw new Error("Invalid start");
-        const cycle = ["Nf3", "Nf6", "Ng1", "Ng8"];
-        for (let i = 0; i < MAX_TREE_DEPTH - 1; i++) {
-            const san = cycle[i % cycle.length];
-            const move = parseSanOrUci(pos, san)!;
-            pos.play(move);
-            const next = createNode({
-                fen: makeFen(pos.toSetup()),
-                move,
-                san,
-                halfMoves: i + 1,
-            });
-            cur.children.push(next);
-            cur = next;
-        }
-        // Final ply at MAX_TREE_DEPTH reaches a unique position not seen earlier in the cycle.
-        const uniqueSan = pos.turn === "white" ? "e4" : "e5";
-        const uniqueMove = parseSanOrUci(pos, uniqueSan)!;
-        pos.play(uniqueMove);
-        const leaf = createNode({
-            fen: makeFen(pos.toSetup()),
-            move: uniqueMove,
-            san: uniqueSan,
-            halfMoves: MAX_TREE_DEPTH,
-        });
-        cur.children.push(leaf);
-        cur = leaf;
-
-        const deepExtra = buildGame([pos.turn === "white" ? "d4" : "d5"], cur.fen);
-        const deepResult = mergeIntoRepertoire(deepTarget, [deepExtra]);
-        expect(deepResult).toMatchObject({ ok: false, reason: "max-depth" });
-        expect(cur.children).toHaveLength(0);
-
-        // Node limit: target already has MAX_TREE_NODES nodes (root + children), importing 1 more refuses.
-        const wideTarget = defaultTree();
-        const [e4Pos] = positionFromFen(INITIAL_FEN);
-        const e4Move = parseSanOrUci(e4Pos!, "e4")!;
-        e4Pos!.play(e4Move);
-        const e4Fen = makeFen(e4Pos!.toSetup());
-        const d4Pos = positionFromFen(INITIAL_FEN)[0]!;
-        const d4Move = parseSanOrUci(d4Pos, "d4")!;
-        d4Pos.play(d4Move);
-        const d4Fen = makeFen(d4Pos.toSetup());
-        // Build a synthetic tree of exactly MAX_TREE_NODES nodes (1 root + MAX_TREE_NODES - 1 children).
-        const e4Node = createNode({ fen: e4Fen, move: e4Move, san: "e4", halfMoves: 1 });
-        wideTarget.root.children.push(e4Node);
-        for (let i = 2; i < MAX_TREE_NODES; i++) {
-            e4Node.children.push(
-                createNode({ fen: d4Fen, move: d4Move, san: `x${i}`, halfMoves: 2 }),
-            );
-        }
-        const oneMore = buildGame(["d4"]);
-        const nodeResult = mergeIntoRepertoire(wideTarget, [oneMore]);
-        expect(nodeResult).toMatchObject({ ok: false, reason: "max-nodes" });
-        expect(wideTarget.root.children).toHaveLength(1);
-
-        // Byte limit: merged serialized PGN > PGN_TEXT_MAX refuses.
-        const byteTarget = buildGame(["e4"]);
-        const hugeGame = buildGame(["e4", "c5"]);
-        hugeGame.root.children[0].children[0].comment = "a".repeat(PGN_TEXT_MAX + 128);
-        const byteResult = mergeIntoRepertoire(byteTarget, [hugeGame]);
-        expect(byteResult).toMatchObject({ ok: false, reason: "max-bytes" });
-        expect(byteTarget.root.children[0].children).toHaveLength(0);
-    });
-
-    test("empty target preserves existing root annotations when FEN is unchanged and when root is replaced", () => {
-        const makeAnnotatedEmpty = () => {
-            const target = defaultTree();
-            target.root.comment = "Opening plan";
-            target.root.startingComment = "Lead";
-            target.root.nags = [10];
-            target.root.shapes = [{ orig: "e2", dest: "e4", brush: "green" }];
-            target.root.commands = "[%evp 0,1]";
-            target.root.score = { value: { type: "cp", value: 15 }, wdl: null };
-            target.root.depth = 12;
-            target.root.diagram = true;
-            return target;
+    test("depth, node, and byte limits refuse", () => {
+        // Knight moves out and back, so a line can be as long as a test needs. A merge replays
+        // the moves, so only the root needs a real FEN.
+        const shuffle = ["Nf3", "Nf6", "Ng1", "Ng8"];
+        const appendShuffle = (from: TreeNode, plies: number) => {
+            let end = from;
+            for (let i = 0; i < plies; i++) {
+                const next: TreeNode = {
+                    ...defaultTree().root,
+                    san: shuffle[i % shuffle.length],
+                    halfMoves: end.halfMoves + 1,
+                };
+                end.children.push(next);
+                end = next;
+            }
         };
+        const deep = (plies: number) => {
+            const game = defaultTree();
+            appendShuffle(game.root, plies);
+            return game;
+        };
+        expect(merge(deep(MAX_TREE_DEPTH)).ok).toBe(true);
+        expect(merge(deep(MAX_TREE_DEPTH + 1))).toEqual({ ok: false, reason: "max-depth" });
 
-        // Case A: same start FEN (INITIAL_FEN)
-        const sameFenResult = mergeIntoRepertoire(makeAnnotatedEmpty(), [buildGame(["e4"])]);
-        expect(sameFenResult.ok).toBe(true);
-        if (!sameFenResult.ok) throw new Error("Expected same-FEN merge to succeed");
-        expect(sameFenResult.tree.root.comment).toBe("Opening plan");
-        expect(sameFenResult.tree.root.startingComment).toBe("Lead");
-        expect(sameFenResult.tree.root.nags).toEqual([10]);
-        expect(sameFenResult.tree.root.shapes).toEqual([
-            { orig: "e2", dest: "e4", brush: "green" },
-        ]);
-        expect(sameFenResult.tree.root.commands).toBe("[%evp 0,1]");
-        expect(sameFenResult.tree.root.score).toEqual({
-            value: { type: "cp", value: 15 },
-            wdl: null,
-        });
-        expect(sameFenResult.tree.root.depth).toBe(12);
-        expect(sameFenResult.tree.root.diagram).toBe(true);
+        // Long lines behind different first moves, as many positions as asked for. No f-pawn
+        // move: it would take the knights' square. The lines of one white move merge onto its node.
+        const whiteMoves = Array.from("abcdegh", (file) => [`${file}3`, `${file}4`]).flat();
+        const blackMoves = Array.from("abcdegh", (file) => `${file}6`);
+        const wide = (nodes: number) => {
+            const game = defaultTree();
+            const lines = whiteMoves.length * blackMoves.length;
+            const shuffled = nodes - 1 - whiteMoves.length - lines;
+            const plies = Math.floor(shuffled / lines);
+            for (const white of whiteMoves) {
+                for (const black of blackMoves) {
+                    const [move] = buildGame([white, black]).root.children;
+                    const extra = game.root.children.length === 0 ? shuffled % lines : 0;
+                    appendShuffle(move.children[0], plies + extra);
+                    game.root.children.push(move);
+                }
+            }
+            return game;
+        };
+        expect(merge(wide(MAX_TREE_NODES)).ok).toBe(true);
+        expect(merge(wide(MAX_TREE_NODES + 1))).toEqual({ ok: false, reason: "max-nodes" });
 
-        // Case B: custom start FEN replaces root and carries existing root annotations
-        const customFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 10";
-        const replacedResult = mergeIntoRepertoire(makeAnnotatedEmpty(), [
-            buildGame(["c5"], customFen),
-        ]);
-        expect(replacedResult.ok).toBe(true);
-        if (!replacedResult.ok) throw new Error("Expected custom-FEN merge to succeed");
-        expect(replacedResult.tree.root.fen).toBe(customFen);
-        expect(replacedResult.tree.root.halfMoves).toBe(rootHalfMoves(customFen));
-        expect(replacedResult.tree.root.comment).toBe("Opening plan");
-        expect(replacedResult.tree.root.startingComment).toBe("Lead");
-        expect(replacedResult.tree.root.nags).toEqual([10]);
-        expect(replacedResult.tree.root.shapes).toEqual([
-            { orig: "e2", dest: "e4", brush: "green" },
-        ]);
-        expect(replacedResult.tree.root.commands).toBe("[%evp 0,1]");
-        expect(replacedResult.tree.root.score).toEqual({
-            value: { type: "cp", value: 15 },
-            wdl: null,
+        const huge = buildGame(["e4", "c5"]);
+        huge.root.children[0].children[0].comment = "a".repeat(PGN_TEXT_MAX + 128);
+        expect(merge(buildGame(["e4"]), huge)).toEqual({ ok: false, reason: "max-bytes" });
+    }, 15_000);
+
+    test("the tree carries the colour it is played for", () => {
+        const { root } = buildGame(["e4"]);
+        for (const color of ["white", "black"] as const) {
+            const result = mergeRepertoireGames(root.fen, color, [root]);
+            expect(result.ok && result.tree.headers.orientation).toBe(color);
+        }
+    });
+
+    test("the games' annotations of the start position are merged onto the root", () => {
+        const first = buildGame(["e4"]);
+        first.root.comment = "Opening plan";
+        first.root.shapes = [{ orig: "e2", dest: "e4", brush: "green" }];
+        const second = buildGame(["d4"]);
+        second.root.comment = "Second plan";
+        second.root.nags = [10];
+        expect(mergedRoot(first, second)).toMatchObject({
+            comment: "Opening plan Second plan",
+            nags: [10],
+            shapes: [{ orig: "e2", dest: "e4", brush: "green" }],
         });
-        expect(replacedResult.tree.root.depth).toBe(12);
-        expect(replacedResult.tree.root.diagram).toBe(true);
     });
 
     test("merged comments forming a physical line >= 1 MiB refuse with max-line-bytes", () => {
-        const target = defaultTree();
         const game1 = buildGame(["e4"]);
         game1.root.children[0].comment = "a".repeat(600 * 1024);
         const game2 = buildGame(["e4"]);
         game2.root.children[0].comment = "b".repeat(600 * 1024);
 
-        const result = mergeIntoRepertoire(target, [game1, game2]);
-        expect(result).toMatchObject({ ok: false, reason: "max-line-bytes" });
+        expect(merge(game1, game2)).toEqual({ ok: false, reason: "max-line-bytes" });
     });
 
     test("existing score/depth, startingComment, and commands win on an existing node", () => {
@@ -1204,10 +1017,7 @@ describe("mergeIntoRepertoire (O2)", () => {
         impE4.startingComment = "Imported start";
         impE4.commands = "[%evp 0,99]";
 
-        const result = mergeIntoRepertoire(target, [imported]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) throw new Error("Expected merge to succeed");
-        const mergedE4 = result.tree.root.children[0];
+        const mergedE4 = mergedRoot(target, imported).children[0];
         expect(mergedE4.score).toEqual({ value: { type: "cp", value: 40 }, wdl: null });
         expect(mergedE4.depth).toBe(20);
         expect(mergedE4.startingComment).toBe("Existing start");
@@ -1215,20 +1025,16 @@ describe("mergeIntoRepertoire (O2)", () => {
     });
 
     test("new nodes clone source move objects instead of aliasing input moves", () => {
-        const target = defaultTree();
         const imported = buildGame(["e4"]);
-        const result = mergeIntoRepertoire(target, [imported]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) throw new Error("Expected merge to succeed");
-        expect(result.tree.root.children[0].move).toEqual(imported.root.children[0].move);
-        expect(result.tree.root.children[0].move).not.toBe(imported.root.children[0].move);
+        const [e4] = mergedRoot(imported).children;
+        expect(e4.move).toEqual(imported.root.children[0].move);
+        expect(e4.move).not.toBe(imported.root.children[0].move);
     });
 
     test("Chess960 Shredder-FEN castling falls back to SAN when source move encoding is not legal as-is", () => {
         // White king on d1 (sq 3), White rook on h1 (sq 7), Shredder-FEN castling right "H".
         // Legal Chess960 O-O is king-to-rook { from: 3, to: 7 }; king-to-destination { from: 3, to: 6 } is illegal as-is.
         const fen960 = "4k3/8/8/8/8/8/8/3K3R w H - 0 1";
-        const target = defaultTree(fen960);
         const imported = defaultTree(fen960);
         const [pos] = positionFromFen(fen960);
         expect(pos).not.toBeNull();
@@ -1242,13 +1048,11 @@ describe("mergeIntoRepertoire (O2)", () => {
             }),
         );
 
-        const result = mergeIntoRepertoire(target, [imported]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) throw new Error("Expected Chess960 merge to succeed");
-        expect(result.report.added).toBe(1);
-        expect(result.tree.root.children[0].san).toBe("O-O");
-        expect(result.tree.root.children[0].move).toEqual({ from: 3, to: 7 });
-        expect(result.tree.root.children[0].fen).toBe("4k3/8/8/8/8/8/8/5RK1 b - - 1 1");
+        const { children } = mergedRoot(imported);
+        expect(children).toHaveLength(1);
+        expect(children[0].san).toBe("O-O");
+        expect(children[0].move).toEqual({ from: 3, to: 7 });
+        expect(children[0].fen).toBe("4k3/8/8/8/8/8/8/5RK1 b - - 1 1");
     });
 
     test("promotion fast path distinguishes e8=N from e8=Q and follows matching e8=Q", () => {
@@ -1256,23 +1060,14 @@ describe("mergeIntoRepertoire (O2)", () => {
         const target = buildGame(["e8=Q"], promoFen);
 
         const underpromo = buildGame(["e8=N"], promoFen);
-        const res1 = mergeIntoRepertoire(target, [underpromo]);
-        expect(res1.ok).toBe(true);
-        if (!res1.ok) throw new Error("Expected underpromotion merge to succeed");
-        expect(res1.report).toEqual({ added: 1, unplaced: 0 });
-        expect(res1.tree.root.children.map((c) => c.san)).toEqual(["e8=Q+", "e8=N"]);
-
         const repeatQueen = buildGame(["e8=Q"], promoFen);
         repeatQueen.root.children[0].comment = "Queen promo";
-        const res2 = mergeIntoRepertoire(res1.tree, [repeatQueen]);
-        expect(res2.ok).toBe(true);
-        if (!res2.ok) throw new Error("Expected repeat promotion merge to succeed");
-        expect(res2.report).toEqual({ added: 0, unplaced: 0 });
-        expect(res2.tree.root.children).toHaveLength(2);
-        expect(res2.tree.root.children[0].comment).toBe("Queen promo");
+        const { children } = mergedRoot(target, underpromo, repeatQueen);
+        expect(children.map((c) => c.san)).toEqual(["e8=Q+", "e8=N"]);
+        expect(children[0].comment).toBe("Queen promo");
     });
 
-    test("variation order inside one game preserves main line then side lines in order (empty and non-empty target)", () => {
+    test("variation order inside one game preserves main line then side lines in order, alone and after another game", () => {
         // Build one game with 1. e4 followed by 3 variations: 1... e5, 1... c5, 1... d5
         // plus duplicate-prefix variations on 1... e5 (2. Nf3, 2. Bc4, 2. d4) to pin stack frame reversal.
         const game = buildGame(["e4", "e5", "Nf3"]);
@@ -1283,49 +1078,13 @@ describe("mergeIntoRepertoire (O2)", () => {
         const varE5D4 = buildGame(["e5", "d4"], gE4.fen).root.children[0];
         gE4.children.push(varC5, varD5, varE5Bc4, varE5D4);
 
-        const intoEmpty = mergeIntoRepertoire(defaultTree(), [game]);
-        expect(intoEmpty.ok).toBe(true);
-        if (!intoEmpty.ok) throw new Error("Expected empty-target merge to succeed");
-        expect(intoEmpty.tree.root.children[0].children.map((c) => c.san)).toEqual([
-            "e5",
-            "c5",
-            "d5",
-        ]);
-        expect(intoEmpty.tree.root.children[0].children[0].children.map((c) => c.san)).toEqual([
-            "Nf3",
-            "Bc4",
-            "d4",
-        ]);
+        const alone = mergedRoot(game).children[0];
+        expect(alone.children.map((c) => c.san)).toEqual(["e5", "c5", "d5"]);
+        expect(alone.children[0].children.map((c) => c.san)).toEqual(["Nf3", "Bc4", "d4"]);
 
-        const nonEmpty = buildGame(["e4", "e6"]);
-        const intoNonEmpty = mergeIntoRepertoire(nonEmpty, [game]);
-        expect(intoNonEmpty.ok).toBe(true);
-        if (!intoNonEmpty.ok) throw new Error("Expected non-empty-target merge to succeed");
-        expect(intoNonEmpty.tree.root.children[0].children.map((c) => c.san)).toEqual([
-            "e6",
-            "e5",
-            "c5",
-            "d5",
-        ]);
-        expect(intoNonEmpty.tree.root.children[0].children[1].children.map((c) => c.san)).toEqual([
-            "Nf3",
-            "Bc4",
-            "d4",
-        ]);
-    });
-
-    test("empty target seeded from a custom FEN anchors a second game from that FEN and marks an INITIAL_FEN game unplaced", () => {
-        const customFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 10";
-        const game1 = buildGame(["e5"], customFen);
-        const game2 = buildGame(["c5"], customFen);
-        const initialFenGame = buildGame(["d4"]);
-
-        const result = mergeIntoRepertoire(defaultTree(), [game1, game2, initialFenGame]);
-        expect(result.ok).toBe(true);
-        if (!result.ok) throw new Error("Expected custom-FEN multi-game merge to succeed");
-        expect(result.tree.root.fen).toBe(customFen);
-        expect(result.tree.root.children.map((c) => c.san)).toEqual(["e5", "c5"]);
-        expect(result.report).toEqual({ added: 2, unplaced: 1 });
+        const after = mergedRoot(buildGame(["e4", "e6"]), game).children[0];
+        expect(after.children.map((c) => c.san)).toEqual(["e6", "e5", "c5", "d5"]);
+        expect(after.children[1].children.map((c) => c.san)).toEqual(["Nf3", "Bc4", "d4"]);
     });
 
     test.each([
@@ -1380,21 +1139,17 @@ describe("mergeIntoRepertoire (O2)", () => {
             expected: { comment: "Note" },
         },
     ])(
-        "mergeAnnotationsOntoExistingNode merges when imported node carries only $label",
+        "an existing move takes the annotation when the added game carries only $label",
         ({ apply, expected }) => {
             const target = buildGame(["e4"]);
             const imported = buildGame(["e4"]);
             apply(imported.root.children[0]);
 
-            const result = mergeIntoRepertoire(target, [imported]);
-            expect(result.ok).toBe(true);
-            if (!result.ok) throw new Error("Expected merge to succeed");
-            expect(result.changed).toBe(true);
-            expect(result.tree.root.children[0]).toMatchObject(expected);
+            expect(mergedRoot(target, imported).children[0]).toMatchObject(expected);
         },
     );
 
-    test("SAN-only node and Chess960 castling follow an existing child in a non-empty target and recurse into continuations", () => {
+    test("SAN-only node and Chess960 castling follow an existing move and recurse into continuations", () => {
         // SAN-only (move: null, san: "e4") with continuation 1... e5 into target that already has 1. e4.
         const target = buildGame(["e4"]);
         const sanOnly = defaultTree();
@@ -1407,14 +1162,10 @@ describe("mergeIntoRepertoire (O2)", () => {
             children: [e5Cont],
         });
 
-        const sanResult = mergeIntoRepertoire(target, [sanOnly]);
-        expect(sanResult.ok).toBe(true);
-        if (!sanResult.ok) throw new Error("Expected SAN-only merge to succeed");
-        expect(sanResult.changed).toBe(true);
-        expect(sanResult.report.added).toBe(1);
-        expect(sanResult.tree.root.children).toHaveLength(1);
-        expect(sanResult.tree.root.children[0].comment).toBe("From SAN");
-        expect(sanResult.tree.root.children[0].children.map((c) => c.san)).toEqual(["e5"]);
+        const sanMerged = mergedRoot(target, sanOnly);
+        expect(sanMerged.children).toHaveLength(1);
+        expect(sanMerged.children[0].comment).toBe("From SAN");
+        expect(sanMerged.children[0].children.map((c) => c.san)).toEqual(["e5"]);
 
         // Chess960 castling encoded as king-to-destination { from: 3, to: 6 } with continuation 1... Kd7 into target with { from: 3, to: 7 }.
         const fen960 = "4k3/8/8/8/8/8/8/3K3R w H - 0 1";
@@ -1431,73 +1182,9 @@ describe("mergeIntoRepertoire (O2)", () => {
         node960.children.push(buildGame(["Kd7"], afterCastleFen).root.children[0]);
         imported960.root.children.push(node960);
 
-        const frcResult = mergeIntoRepertoire(target960, [imported960]);
-        expect(frcResult.ok).toBe(true);
-        if (!frcResult.ok) throw new Error("Expected Chess960 merge to succeed");
-        expect(frcResult.changed).toBe(true);
-        expect(frcResult.report.added).toBe(1);
-        expect(frcResult.tree.root.children).toHaveLength(1);
-        expect(frcResult.tree.root.children[0].comment).toBe("Castled");
-        expect(frcResult.tree.root.children[0].children.map((c) => c.san)).toEqual(["Kd7"]);
-    });
-
-    test("createRepertoireMerger counts games unplaced and changes nothing when target or added game has an illegal root FEN", () => {
-        // Target with illegal root FEN receiving a game with the same illegal root FEN -> unplaced, nothing changed.
-        const illegalTarget = defaultTree();
-        illegalTarget.root.fen = "not-a-legal-fen";
-        illegalTarget.headers.fen = "not-a-legal-fen";
-
-        const sameIllegalGame = defaultTree();
-        sameIllegalGame.root.fen = "not-a-legal-fen";
-        sameIllegalGame.headers.fen = "not-a-legal-fen";
-
-        const resIllegalTarget = mergeIntoRepertoire(illegalTarget, [sameIllegalGame]);
-        expect(resIllegalTarget.ok).toBe(true);
-        if (!resIllegalTarget.ok) throw new Error("Expected merge result");
-        expect(resIllegalTarget.changed).toBe(false);
-        expect(resIllegalTarget.report).toEqual({ added: 0, unplaced: 1 });
-        expect(resIllegalTarget.tree.root.fen).toBe("not-a-legal-fen");
-
-        // Valid empty target receiving a game with an illegal root FEN -> unplaced, not re-rooted, nothing changed.
-        const emptyTarget = defaultTree();
-        const resIllegalIntoEmpty = mergeIntoRepertoire(emptyTarget, [sameIllegalGame]);
-        expect(resIllegalIntoEmpty.ok).toBe(true);
-        if (!resIllegalIntoEmpty.ok) throw new Error("Expected merge result");
-        expect(resIllegalIntoEmpty.changed).toBe(false);
-        expect(resIllegalIntoEmpty.report).toEqual({ added: 0, unplaced: 1 });
-        expect(resIllegalIntoEmpty.tree.root.fen).toBe(emptyTarget.root.fen);
-
-        // Valid non-empty target receiving a game with an illegal root FEN -> unplaced, nothing changed.
-        const validTarget = buildGame(["e4"]);
-        const resIllegalGame = mergeIntoRepertoire(validTarget, [sameIllegalGame]);
-        expect(resIllegalGame.ok).toBe(true);
-        if (!resIllegalGame.ok) throw new Error("Expected merge result");
-        expect(resIllegalGame.changed).toBe(false);
-        expect(resIllegalGame.report).toEqual({ added: 0, unplaced: 1 });
-        expect(resIllegalGame.tree.root.children).toHaveLength(1);
-    });
-});
-
-describe("a merger with a fixed root", () => {
-    test("keeps the standard root: a game from another position attaches where it occurs or is unplaced", async () => {
-        const { lex } = await import("@/state/tests/lexPgn");
-        const { parseGameTokens } = await import("./chess");
-        const game = (pgn: string) => parseGameTokens(lex(pgn))!.tree;
-        const afterE4E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
-        const merger = createRepertoireMerger(defaultTree(), { fixedRoot: true });
-        const anchors: TreeNode[] = [];
-        // Listed first, into an empty tree: without the fixed root it would become the root.
-        merger.add(game(`[FEN "${afterE4E5}"]\n\n2. Nf3 *`), (anchor) => anchors.push(anchor));
-        merger.add(game("1. e4 e5 2. Bc4 *"), (anchor) => anchors.push(anchor));
-        merger.add(game(`[FEN "${afterE4E5}"]\n\n2. Nc3 *`), (anchor) => anchors.push(anchor));
-        const merged = merger.finish();
-        if (!merged.ok) throw new Error(merged.message);
-        expect(merged.tree.root.fen).toBe(defaultTree().root.fen);
-        expect(merged.report.unplaced).toBe(1);
-        // The standard game anchors at the root, the later one where 1. e4 e5 occurs.
-        expect(anchors).toHaveLength(2);
-        expect(anchors[0]).toBe(merged.tree.root);
-        expect(getBoardState(anchors[1].fen)).toBe(getBoardState(afterE4E5));
-        expect(anchors[1].children.map((child) => child.san)).toEqual(["Bc4", "Nc3"]);
+        const castled = mergedRoot(target960, imported960);
+        expect(castled.children).toHaveLength(1);
+        expect(castled.children[0].comment).toBe("Castled");
+        expect(castled.children[0].children.map((c) => c.san)).toEqual(["Kd7"]);
     });
 });

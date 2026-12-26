@@ -1,4 +1,4 @@
-import { makeFen } from "chessops/fen";
+import { INITIAL_FEN, makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import { createEmptyCard } from "ts-fsrs";
 import { describe, expect, test } from "vitest";
@@ -15,7 +15,7 @@ import {
     subtreeCountsFor,
 } from "./repertoireCounts";
 import { collectNamedPositions } from "./namedPositionNesting";
-import { mergeIntoRepertoire } from "./repertoireImport";
+import { mergeRepertoireGames } from "./repertoireImport";
 import {
     createNode,
     defaultTree,
@@ -95,8 +95,9 @@ describe("countRepertoireParts", () => {
     // 1. e4 e5 2. Nf3 Nc6 3. Bc4 and 1. Nf3 Nc6 2. e4 e5 3. Bb5 reach the same position after
     // four half-moves; its card belongs to the first occurrence in tree order (under 1. e4).
     function transposingTree() {
-        const merged = mergeIntoRepertoire(line(["e4", "e5", "Nf3", "Nc6", "Bc4"]), [
-            line(["Nf3", "Nc6", "e4", "e5", "Bb5"]),
+        const merged = mergeRepertoireGames(INITIAL_FEN, "white", [
+            line(["e4", "e5", "Nf3", "Nc6", "Bc4"]).root,
+            line(["Nf3", "Nc6", "e4", "e5", "Bb5"]).root,
         ]);
         if (!merged.ok) throw new Error("Expected the fixture to merge");
         const root = merged.tree.root;

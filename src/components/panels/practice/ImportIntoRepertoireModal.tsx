@@ -59,7 +59,6 @@ export function ImportIntoRepertoireModal({
         try {
           readResult = await readRepertoireSource(source, {
             signal,
-            lossless: true,
             onSkipped: (index) => leftOut.push(index),
             onGame: (tree) => {
               // No more of the source is held than a repertoire may hold.

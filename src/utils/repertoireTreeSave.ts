@@ -25,7 +25,7 @@ import {
 import { parseSanOrUci, positionFromFen } from "@/utils/chessops";
 import {
     cloneShape,
-    createRepertoireMerger,
+    mergeRepertoireGames,
     repertoireSizeRefusal,
     shapeKey,
     type RepertoireMergeResult,
@@ -258,9 +258,8 @@ type EditedGame = {
  * is not in it.
  */
 export function asSavedTree(edited: TreeNode, current: TreeNode): RepertoireMergeResult {
-    const merger = createRepertoireMerger(defaultTree(current.fen), { fixedRoot: true });
-    merger.add({ ...defaultTree(edited.fen), root: edited });
-    return merger.finish();
+    // The colour is only a header of the result, which holds the moves.
+    return mergeRepertoireGames(current.fen, "white", [edited]);
 }
 
 /** Merges `games` in order with the document's rules, recording which game nodes form each node. */
@@ -269,25 +268,18 @@ function mergeGames(
     rootFen: string,
     games: readonly EditedGame[],
 ): { tree: TreeNode; holders: Map<TreeNode, { game: EditedGame; node: TreeNode }[]> } | null {
-    const base = defaultTree(rootFen);
-    base.headers = { ...base.headers, orientation: document.color };
     const holders = new Map<TreeNode, { game: EditedGame; node: TreeNode }[]>();
-    let current: EditedGame | null = null;
-    const merger = createRepertoireMerger(base, {
-        fixedRoot: true,
-        onNode: (merged, source) => {
+    const result = mergeRepertoireGames(
+        rootFen,
+        document.color,
+        games.map((game) => game.root),
+        (merged, node, index) => {
             const list = holders.get(merged);
-            const entry = { game: current!, node: source };
+            const entry = { game: games[index], node };
             if (list) list.push(entry);
             else holders.set(merged, [entry]);
         },
-    });
-    for (const game of games) {
-        current = game;
-        const tree: TreeState = { ...defaultTree(game.root.fen), root: game.root };
-        if (merger.add(tree) !== null) return null;
-    }
-    const result = merger.finish();
+    );
     return result.ok ? { tree: result.tree.root, holders } : null;
 }
 

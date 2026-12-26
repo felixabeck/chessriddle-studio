@@ -61,7 +61,7 @@ export function repertoireImportErrorMessage(error: unknown, t: TFunction): stri
     }
 }
 
-/** Maps a `createRepertoireMerger` refusal reason to a translated user-facing message. */
+/** Maps a `mergeRepertoireGames` refusal reason to a translated user-facing message. */
 export function repertoireMergeRefusalMessage(
     reason: RepertoireMergeRefusalReason,
     t: TFunction,
@@ -355,7 +355,6 @@ export async function createRepertoireFromPgn({
                 const games: TreeState[] = [];
                 const result = await readRepertoireSource(source, {
                     signal,
-                    lossless: true,
                     onSkipped: (index) => leftOut.push(index),
                     onGame: (game) => {
                         game.headers = {

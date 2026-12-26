@@ -17,12 +17,8 @@ import {
 } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { mergeRepertoireGames, type RepertoireMergeRefusalReason } from "@/utils/repertoireImport";
 import {
-    createRepertoireMerger,
-    type RepertoireMergeRefusalReason,
-} from "@/utils/repertoireImport";
-import {
-    defaultTree,
     getBoardState,
     longestBoardStatePath,
     type TreeNode,
@@ -179,41 +175,31 @@ export function buildDocument(
     } else {
         return { ...base, tree: null, noTree: { reason: "starts" } };
     }
-    const target = defaultTree(startFen);
-    target.headers = { ...target.headers, orientation: color };
-    const membership = new Map<TreeNode, number[]>();
-    let adding = -1;
-    const merger = createRepertoireMerger(target, {
-        fixedRoot: true,
-        onNode: (merged) => {
-            const holders = membership.get(merged);
-            if (!holders) membership.set(merged, [adding]);
-            // A game reaches a merged node at most once per move, but the anchor can repeat.
-            else if (holders[holders.length - 1] !== adding) holders.push(adding);
-        },
-    });
     const members = candidates.filter((game) => {
         if (getBoardState(game.tree!.root.fen) === startKey) return true;
         game.outside = "start";
         return false;
     });
-    for (const game of members) {
-        adding = game.index;
-        const refusal = merger.add(game.tree!);
-        if (refusal !== null) return refused(refusal);
-        game.inTree = true;
+    const membership = new Map<TreeNode, number[]>();
+    const merged = mergeRepertoireGames(
+        startFen,
+        color,
+        members.map((game) => game.tree!.root),
+        (node, _source, member) => {
+            const holders = membership.get(node);
+            const { index } = members[member];
+            if (!holders) membership.set(node, [index]);
+            // Two moves of one game can be the same move twice, landing on one merged node.
+            else if (holders[holders.length - 1] !== index) holders.push(index);
+        },
+    );
+    if (!merged.ok) {
+        return { ...base, tree: null, noTree: { reason: "bound", bound: merged.reason } };
     }
-    const merged = merger.finish();
-    if (!merged.ok) return refused(merged.reason);
-    // Every placed game lands on the root; only a tree without member games has no entry yet.
+    for (const game of members) game.inTree = true;
+    // Every member lands on the root; only a tree without member games has no entry yet.
     if (!membership.has(merged.tree.root)) membership.set(merged.tree.root, []);
     return { ...base, tree: merged.tree, membership };
-
-    /** A refused merge has no tree, so no game is part of one; each keeps its own tree. */
-    function refused(bound: DocumentBound): Extract<RepertoireDocument, { status: "ready" }> {
-        for (const game of games) game.inTree = false;
-        return { ...base, tree: null, noTree: { reason: "bound", bound } };
-    }
 }
 
 async function revisionMoved(handle: FileWorkspaceHandle, revision: string): Promise<boolean> {

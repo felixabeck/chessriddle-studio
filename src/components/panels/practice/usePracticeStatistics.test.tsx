@@ -22,7 +22,7 @@ import {
   treeStatisticsFromCounts,
 } from "@/utils/repertoire";
 import { defaultTree, getBoardState, type TreeState } from "@/utils/treeReducer";
-import { mergeIntoRepertoire } from "@/utils/repertoireImport";
+import { mergeRepertoireGames } from "@/utils/repertoireImport";
 import { usePracticeStatistics, type PracticeStatistics } from "./usePracticeStatistics";
 
 installMatchMediaStub();
@@ -590,7 +590,7 @@ test.each(["reference", "document"])(
   },
 );
 
-test("an import that replaces the root (same document id) loads at once and shows loading, not older figures", async () => {
+test("a rebuilt tree with another root (same document id) loads at once and shows loading, not older figures", async () => {
   const jotai = jotaiStore();
   let tree!: TreeStore;
   const probe = newProbe();
@@ -599,14 +599,14 @@ test("an import that replaces the root (same document id) loads at once and show
   expect(latest(probe).statisticsStatus).toBe("success");
   expect(calls).toHaveLength(1);
   const documentId = tree.getState().documentId;
-  // A game that starts after 1.Nf3: importing it into the empty tree replaces the root.
+  // A game that starts after 1.Nf3: the tree rebuilt from it has another root.
   const game = defaultTree("rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1");
   const builder = createTreeStore(undefined, game);
   expect(builder.getState().makeMoves({ payload: ["Nf6", "Ng1"] }).success).toBe(true);
   const snapshot = tree.getState();
-  const merged = mergeIntoRepertoire(snapshot, [builder.getState()]);
+  const merged = mergeRepertoireGames(game.root.fen, "white", [builder.getState().root]);
   expect(merged.ok).toBe(true);
-  if (!merged.ok) throw new Error("Expected the import to merge");
+  if (!merged.ok) throw new Error("Expected the game to merge");
   holdCalls = true;
   await act(async () => {
     // The tree of the same document is replaced, as a rebuild from the file's games does.
