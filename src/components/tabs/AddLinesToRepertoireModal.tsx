@@ -4,11 +4,10 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi } from "zustand";
 import AppModal from "@/components/common/AppModal";
-import type { FileMetadata } from "@/components/files/file";
 import { LINE_SECTION_TAG } from "@/components/files/lineSection";
 import { listingFailure, rootFailureMessage } from "@/components/files/listingFailure";
 import { isRepertoireFile } from "@/components/files/repertoireColor";
-import { collectionFiles } from "@/components/library/libraryData";
+import { labelledLibraryFiles } from "@/components/library/libraryData";
 import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
@@ -75,20 +74,20 @@ export default function AddLinesToRepertoireModal({
     if (!workspace || failure !== "silent") return [];
     const own = getTabDestinationFile(tab);
     const ownKey = own ? fileWorkspaceKey(own.handle) : null;
-    return collectionFiles(listing.data ?? []).filter(
-      (file) =>
+    return labelledLibraryFiles(listing.data ?? []).filter(
+      ({ file }) =>
         isRepertoireFile(file) && !file.readError && fileWorkspaceKey(file.handle) !== ownKey,
     );
   }, [workspace, failure, listing.data, tab]);
   const filesByKey = useMemo(
-    () => new Map(files.map((file) => [fileWorkspaceKey(file.handle), file])),
+    () => new Map(files.map((target) => [fileWorkspaceKey(target.file.handle), target])),
     [files],
   );
-  const selected: FileMetadata | null = selectedKey ? (filesByKey.get(selectedKey) ?? null) : null;
+  const selected = selectedKey ? (filesByKey.get(selectedKey) ?? null) : null;
 
   async function submit() {
     if (!selected) return;
-    const file = selected;
+    const { file, label } = selected;
     const board = store.getState();
     await run(() =>
       runAbortable(async (signal) => {
@@ -111,7 +110,7 @@ export default function AddLinesToRepertoireModal({
           onAdded: (outcome) =>
             showGamesNotice(t("Repertoire.AddLines.Success.Title"), [
               t("Repertoire.AddLines.Success.NewGame", {
-                target: file.name,
+                target: label,
                 number: outcome.first + 1,
               }),
               ...outsideTreeLines(t, outcome.outside, outcome.noTree),
@@ -152,7 +151,10 @@ export default function AddLinesToRepertoireModal({
               setError("");
             }}
             disabled={pending || listingFailed}
-            data={files.map((file) => ({ value: fileWorkspaceKey(file.handle), label: file.name }))}
+            data={files.map(({ file, label }) => ({
+              value: fileWorkspaceKey(file.handle),
+              label,
+            }))}
             nothingFoundMessage={t("Repertoire.AddLines.NoTargets")}
             searchable
           />

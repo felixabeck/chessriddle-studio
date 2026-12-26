@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { StoreApi } from "zustand";
-import type { FileMetadata } from "@/components/files/file";
+import type { Entry, FileMetadata } from "@/components/files/file";
 import { initializeI18n } from "@/i18n";
 import { fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
 import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
@@ -227,6 +227,34 @@ test("the board is added as a new game in the repertoire's colour, without its s
     }),
   );
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+test("a target that shares its name with another file is offered and announced with its folder", async () => {
+  const folder = (name: string, children: FileMetadata[]): Entry => ({
+    type: "directory",
+    handle: { id: { id: name }, kind: "fileWorkspace" },
+    name,
+    children,
+    lastModified: 1,
+  });
+  // The other file of that name is the board's own, which is not offered.
+  const ownChapters = { ...chapters, name: "White tree" };
+  mocks.listing.mockReturnValue({
+    data: [folder("Black", [ownChapters]), folder("White", [tree, empty])],
+    error: undefined,
+    isLoading: false,
+  });
+  await render(chapterTab);
+  await openSelect("Repertoire");
+  expect(options("Repertoire")).toEqual(["White / White tree", "Empty"]);
+  await pick("Repertoire", "White / White tree");
+  await act(async () => submit().click());
+  expect(mocks.applyFileBatch.mock.calls[0][0]).toEqual(tree.handle);
+  expect(mocks.notify).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: expect.stringContaining("Added to “White / White tree” as chapter 2."),
+    }),
+  );
 });
 
 test("a target without a coloured game takes the board's colour", async () => {

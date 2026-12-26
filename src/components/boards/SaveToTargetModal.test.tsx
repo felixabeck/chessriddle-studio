@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { StoreApi } from "zustand";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { FileMetadata } from "@/components/files/file";
+import type { Entry, FileMetadata } from "@/components/files/file";
 import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { fileWorkspaceAtom } from "@/state/atoms";
@@ -36,7 +36,8 @@ vi.mock("@/components/common/AppModal", async () => ({
 vi.mock("@mantine/notifications", () => ({ notifications: { show: vi.fn() } }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key,
+    t: (key: string, options?: { defaultValue?: string; target?: string }) =>
+      options?.target ? `${key} ${options.target}` : (options?.defaultValue ?? key),
   }),
 }));
 
@@ -216,7 +217,9 @@ test("pending save prevents dismissal and repeated saves, then completes once an
   await act(async () => save.resolve("saved"));
 
   expect(onClose).toHaveBeenCalledOnce();
-  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({ message: "Board.SavedTo" });
+  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({
+    message: "Board.SavedTo Ready database",
+  });
   expect(mutate).toHaveBeenCalledOnce();
   expect(host.querySelector('[role="dialog"]')?.getAttribute("data-pending")).toBe("false");
   expect(host.querySelector('[aria-label="Close dialog"]')).not.toBeNull();
@@ -237,7 +240,9 @@ test("unmount during a pending save still announces success and skips late close
   await act(async () => save.resolve("saved"));
 
   expect(onClose).not.toHaveBeenCalled();
-  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({ message: "Board.SavedTo" });
+  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({
+    message: "Board.SavedTo Ready database",
+  });
   expect(mutate).not.toHaveBeenCalled();
 });
 
@@ -289,7 +294,7 @@ function mockDatabases(
   } as unknown as ReturnType<typeof useDatabaseList>);
 }
 
-function mockFiles(files: FileMetadata[], error?: unknown) {
+function mockFiles(files: Entry[], error?: unknown) {
   vi.mocked(useWorkspaceListing).mockReturnValue({
     data: error ? undefined : files,
     error,
@@ -340,7 +345,49 @@ test("saving a collection-backed file uses its real metadata", async () => {
   );
   expect(saveToDatabase).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalledOnce();
-  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({ message: "Board.SavedTo" });
+  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({
+    message: "Board.SavedTo Caro Kann",
+  });
+});
+
+test("files of the same name are offered and announced with their folder, others bare", async () => {
+  const sidelines = (id: string): FileMetadata => ({
+    ...repertoireFile,
+    handle: { id: { id }, kind: "fileWorkspace" },
+    name: "Sidelines",
+  });
+  const folder = (name: string, children: FileMetadata[]): Entry => ({
+    type: "directory",
+    handle: { id: { id: name }, kind: "fileWorkspace" },
+    name,
+    children,
+    lastModified: 1,
+  });
+  const black = sidelines("black");
+  const london: FileMetadata = { ...sidelines("london"), name: "London" };
+  // Not offered, but it shares the name of a file that is.
+  const unreadable: FileMetadata = { ...sidelines("broken"), name: "Games", readError: "io" };
+  mockFiles([
+    folder("White", [sidelines("white"), london]),
+    folder("Black", [black, otherFile]),
+    unreadable,
+  ]);
+  mockDatabases([]);
+  vi.mocked(saveToLibraryFile).mockResolvedValue("saved");
+  await renderModal(vi.fn(), workspace);
+  await act(async () => host.querySelector("input")!.click());
+  const labels = [...document.querySelectorAll('[role="option"] p')].map(
+    (item) => item.textContent,
+  );
+  expect(labels).toEqual(["White / Sidelines", "London", "Black / Sidelines", "Black / Games"]);
+  await chooseOption("Black / Sidelines");
+  await act(async () => saveButton().click());
+  expect(saveToLibraryFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ file: black }),
+  );
+  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({
+    message: "Board.SavedTo Black / Sidelines",
+  });
 });
 
 test("a files-only library can save to a file", async () => {
@@ -471,7 +518,9 @@ test("selecting the origin database updates in place via saveToFile", async () =
   expect(saveToDatabase).not.toHaveBeenCalled();
   expect(saveToLibraryFile).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalledOnce();
-  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({ message: "Board.SavedTo" });
+  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({
+    message: "Board.SavedTo Standalone",
+  });
 });
 
 test("selecting a different database keeps calling saveToDatabase", async () => {
@@ -523,7 +572,9 @@ test("selecting the origin file updates in place via saveToFile", async () => {
   expect(saveToLibraryFile).not.toHaveBeenCalled();
   expect(saveToDatabase).not.toHaveBeenCalled();
   expect(onClose).toHaveBeenCalledOnce();
-  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({ message: "Board.SavedTo" });
+  expect(notifications.show).toHaveBeenCalledExactlyOnceWith({
+    message: "Board.SavedTo Caro Kann",
+  });
 });
 
 test("selecting a different file keeps calling saveToLibraryFile", async () => {

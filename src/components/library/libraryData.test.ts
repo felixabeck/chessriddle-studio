@@ -6,6 +6,7 @@ import { fileWorkspaceKey, capabilityKey } from "@/utils/pathCapabilities";
 import {
     collectionFiles,
     joinLibraryCollections,
+    labelledLibraryFiles,
     projectLibrary,
     repertoireFolders,
     standaloneDatabases,
@@ -211,14 +212,15 @@ describe("Library projection", () => {
     });
 });
 
+const folder = (id: string, children: Entry[]): Entry => ({
+    type: "directory",
+    name: id,
+    handle: { kind: "fileWorkspace", id: { id } },
+    children,
+    lastModified: 1,
+});
+
 test("repertoire folders hold their own readable repertoire files, nested ones under their path", () => {
-    const folder = (id: string, children: Entry[]): Entry => ({
-        type: "directory",
-        name: id,
-        handle: { kind: "fileWorkspace", id: { id } },
-        children,
-        lastModified: 1,
-    });
     const broken = { ...file("broken", "repertoire"), readError: "io" as const };
     const entries = [
         file("top", "repertoire"),
@@ -236,4 +238,23 @@ test("repertoire folders hold their own readable repertoire files, nested ones u
     ];
     expect(repertoireFolders(entries)).toEqual(expected);
     expect(projectLibrary({ entries }).repertoireFolders).toEqual(expected);
+});
+
+test("a file is labelled with its path only when another file has its name", () => {
+    const named = (id: string, name: string): FileMetadata => ({ ...file(id), name });
+    const entries = [
+        named("root", "Sidelines"),
+        folder("Openings", [
+            folder("White", [named("white", "Sidelines"), named("london", "London")]),
+            folder("Black", [named("black", "Sidelines")]),
+        ]),
+    ];
+    expect(
+        labelledLibraryFiles(entries).map(({ file, label }) => [file.handle.id.id, label]),
+    ).toEqual([
+        ["root", "Sidelines"],
+        ["white", "Openings / White / Sidelines"],
+        ["london", "London"],
+        ["black", "Openings / Black / Sidelines"],
+    ]);
 });

@@ -1,6 +1,6 @@
 import type { ComboboxData } from "@mantine/core";
 import type { TFunction } from "i18next";
-import type { RepertoireFolder } from "@/components/library/libraryData";
+import { childPath, withLabels, type RepertoireFolder } from "@/components/library/libraryData";
 
 /** Every repertoire, one folder's (`folder:<key>`) or one file (`file:<key>`). */
 export const ALL_OPENINGS = "all";
@@ -30,17 +30,13 @@ export function openingsScopeData(
         .filter((folder) => files.some((file) => folder.files.includes(file.key)))
         .map((folder) => ({ value: folderScope(folder.key), label: folder.path }))
         .sort(byName);
-    const fileItems = files
-        .map((file) => {
-            const repeated = files.some(
-                (other) => other.key !== file.key && other.name === file.name,
-            );
-            const folder = repeated && folders.find((entry) => entry.files.includes(file.key));
-            return {
-                value: fileScope(file.key),
-                label: folder ? `${folder.path} / ${file.name}` : file.name,
-            };
-        })
+    const fileItems = withLabels(
+        files.map(({ key, name }) => {
+            const folder = folders.find((entry) => entry.files.includes(key));
+            return { key, name, path: childPath(folder?.path ?? "", name) };
+        }),
+    )
+        .map(({ key, label }) => ({ value: fileScope(key), label }))
         .sort(byName);
     return [
         { value: ALL_OPENINGS, label: t("Home.TrainOpenings.AllRepertoires") },

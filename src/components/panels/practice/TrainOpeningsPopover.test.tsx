@@ -1373,6 +1373,16 @@ test("scope options name repeated files with their folder, and a scope that is g
       ],
     },
   ]);
+  // Beside a file of the root, only the one in a folder is named with it; a unique one stays bare.
+  const mixed = [files[0], { key: "root", name: "Main" }, { key: "2", name: "Dutch" }];
+  expect(openingsScopeData(t, mixed, folders).at(-1)).toEqual({
+    group: "Home.Library.Repertoires",
+    items: [
+      { value: "file:2", label: "Dutch" },
+      { value: "file:root", label: "Main" },
+      { value: "file:1", label: "White / Main" },
+    ],
+  });
   expect(openingsScopeFiles("folder:b", files, folders)).toEqual(new Set(["2"]));
   expect(openingsScopeFiles("file:1", files, folders)).toEqual(new Set(["1"]));
   expect(openingsScopeFiles("folder:gone", files, folders)).toBeNull();

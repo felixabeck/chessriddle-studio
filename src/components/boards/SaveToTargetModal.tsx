@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Loader, Select, Stack, Text } from "@mantine/core";
+import { Alert, Box, Button, Group, Loader, Select, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
@@ -10,7 +10,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { listingFailure, rootFailureMessage } from "@/components/files/listingFailure";
 import { databaseLoadFailureMessage } from "@/components/databases/databaseLoadFailure";
 import type { FileMetadata } from "@/components/files/file";
-import { joinLibraryCollections } from "@/components/library/libraryData";
+import { labelledLibraryFiles } from "@/components/library/libraryData";
 import { LibraryTypeBadge } from "@/components/library/presentation";
 import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
@@ -63,14 +63,10 @@ export default function SaveToTargetModal({
   const { pending, run, isMounted } = useSingleFlight();
   const fileTargets = useMemo(() => {
     if (!workspace || filesFailure !== "silent") return [];
-    const { files } = joinLibraryCollections(
-      filesListing.data ?? [],
-      databasesListing.data?.collections ?? [],
-    );
-    return files.filter((file) => !file.readError);
-  }, [workspace, filesFailure, filesListing.data, databasesListing.data?.collections]);
+    return labelledLibraryFiles(filesListing.data ?? []).filter(({ file }) => !file.readError);
+  }, [workspace, filesFailure, filesListing.data]);
   const fileKeys = useMemo(
-    () => new Set(fileTargets.map((file) => fileWorkspaceKey(file.handle))),
+    () => new Set(fileTargets.map(({ file }) => fileWorkspaceKey(file.handle))),
     [fileTargets],
   );
   const databaseTargets = useMemo(() => {
@@ -83,14 +79,15 @@ export default function SaveToTargetModal({
     );
   }, [databasesFailure, databasesListing.data?.databases, fileKeys]);
   const filesByValue = useMemo(
-    () => new Map(fileTargets.map((file) => [fileValue(file), file])),
+    () => new Map(fileTargets.map((target) => [fileValue(target.file), target])),
     [fileTargets],
   );
   const databasesByValue = useMemo(
     () => new Map(databaseTargets.map((item) => [databaseValue(item), item])),
     [databaseTargets],
   );
-  const selectedFile = selected ? (filesByValue.get(selected) ?? null) : null;
+  const selectedFileTarget = selected ? filesByValue.get(selected) : undefined;
+  const selectedFile = selectedFileTarget?.file ?? null;
   const selectedDatabase = selected ? (databasesByValue.get(selected) ?? null) : null;
   const selectedDestination: SaveDestination | null = selectedFile
     ? { kind: "file", file: selectedFile.handle }
@@ -116,9 +113,9 @@ export default function SaveToTargetModal({
       ? [
           {
             group: t("Files.Title", { defaultValue: "Files" }),
-            items: fileTargets.map((file) => ({
+            items: fileTargets.map(({ file, label }) => ({
               value: fileValue(file),
-              label: file.name,
+              label,
             })),
           },
         ]
@@ -138,6 +135,7 @@ export default function SaveToTargetModal({
   async function submit() {
     const file = selectedFile;
     const database = selectedDatabase;
+    const targetLabel = selectedFileTarget?.label ?? database?.title;
     const destination = selectedDestination;
     if (!destination || (file ? filesListingFailed : database ? databasesListingFailed : true))
       return;
@@ -152,7 +150,7 @@ export default function SaveToTargetModal({
           if (isMounted()) notifyUnlessCancelled(t("Common.Error"), result.error);
         } else if (result === "saved") {
           notifications.show({
-            message: t("Board.SavedTo", { target: file ? file.name : database!.title }),
+            message: t("Board.SavedTo", { target: targetLabel }),
           });
           if (!isMounted()) return;
           onClose();
@@ -196,16 +194,18 @@ export default function SaveToTargetModal({
           nothingFoundMessage={t("Board.Database.NoTargets")}
           searchable
           renderOption={({ option }) => {
-            const file = filesByValue.get(option.value);
+            const file = filesByValue.get(option.value)?.file;
             if (!file) return option.label;
             return (
               <Group gap="xs" wrap="nowrap" justify="space-between" maw="100%" miw={0}>
-                <Text size="sm" truncate="end" miw={0}>
+                <Text size="sm" className="wrap-anywhere" miw={0}>
                   {option.label}
                 </Text>
-                <LibraryTypeBadge>
-                  {t(`Files.FileType.${capitalize(file.metadata.type)}`)}
-                </LibraryTypeBadge>
+                <Box flex="none">
+                  <LibraryTypeBadge>
+                    {t(`Files.FileType.${capitalize(file.metadata.type)}`)}
+                  </LibraryTypeBadge>
+                </Box>
               </Group>
             );
           }}

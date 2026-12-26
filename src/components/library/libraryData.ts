@@ -7,7 +7,7 @@ import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 
 /** "Openings / White": the path of the entry `name` in the folder at path `parent` ("" for the root). */
-function childPath(parent: string, name: string): string {
+export function childPath(parent: string, name: string): string {
     return parent ? `${parent} / ${name}` : name;
 }
 
@@ -24,6 +24,30 @@ export function libraryFiles(entries: readonly Entry[], parent = ""): LibraryFil
 
 export function collectionFiles(entries: readonly Entry[]): FileMetadata[] {
     return libraryFiles(entries).map(({ file }) => file);
+}
+
+/** `files`, each with the label that tells it apart: its name, or its path when the name repeats. */
+export function withLabels<F extends { name: string; path: string }>(
+    files: readonly F[],
+): (F & { label: string })[] {
+    const uses = new Map<string, number>();
+    for (const { name } of files) uses.set(name, (uses.get(name) ?? 0) + 1);
+    return files.map((file) => ({
+        ...file,
+        label: uses.get(file.name) === 1 ? file.name : file.path,
+    }));
+}
+
+/**
+ * Every listed Library file with its label. Filter the result, not `entries`: a name shared with a
+ * file that is not offered (the board's own, one with a read error) must still show its folder.
+ */
+export function labelledLibraryFiles(
+    entries: readonly Entry[],
+): { file: FileMetadata; label: string }[] {
+    return withLabels(
+        libraryFiles(entries).map(({ file, path }) => ({ file, name: file.name, path })),
+    );
 }
 
 /** Every Library folder below `entries` with its path from the root. */
