@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, memo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useHotkeyList, useHotkeys } from "./useHotkeys";
@@ -59,6 +59,90 @@ test.each([
   expect(run).toHaveBeenCalledOnce();
   act(() => root.render(null));
   press({ key: "ö", code: "Semicolon" });
+  expect(run).toHaveBeenCalledOnce();
+});
+
+test("a hook with a ref listens inside its element only, editors included", () => {
+  const run = vi.fn();
+  const options = { enableOnContentEditable: true };
+  function Inside() {
+    const ref = useHotkeys<HTMLDivElement>("tab", run, options);
+    return (
+      <div ref={ref}>
+        <span />
+      </div>
+    );
+  }
+  act(() => root.render(<Inside />));
+  const editor = host.querySelector("span")!;
+  // jsdom does not implement isContentEditable.
+  Object.defineProperty(editor, "isContentEditable", { value: true });
+  press({ key: "Tab", code: "Tab" });
+  expect(run).not.toHaveBeenCalled();
+  press({ key: "Tab", code: "Tab" }, editor);
+  expect(run).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ["input", "enableOnFormTags"],
+  ["textarea", "enableOnFormTags"],
+  ["select", "enableOnFormTags"],
+  ["div", "enableOnContentEditable"],
+] as const)("a %s keeps its keys unless %s is set", (tag, option) => {
+  const run = vi.fn();
+  const field = host.appendChild(document.createElement(tag));
+  if (tag === "div") Object.defineProperty(field, "isContentEditable", { value: true });
+  const mount = host.appendChild(document.createElement("div"));
+  const inner = createRoot(mount);
+  act(() => inner.render(<Single keys="ctrl+k" run={run} options={{ preventDefault: true }} />));
+  const left = press({ key: "k", code: "KeyK", ctrlKey: true }, field);
+  expect(left.defaultPrevented).toBe(false);
+  expect(run).not.toHaveBeenCalled();
+  act(() => inner.render(<Single keys="ctrl+k" run={run} options={{ [option]: true }} />));
+  press({ key: "k", code: "KeyK", ctrlKey: true }, field);
+  expect(run).toHaveBeenCalledOnce();
+  act(() => inner.unmount());
+});
+
+test("a disabled shortcut neither runs nor prevents, until it is enabled", () => {
+  const run = vi.fn();
+  const render = (enabled: boolean) =>
+    act(() =>
+      root.render(<Single keys="k" run={run} options={{ enabled, preventDefault: true }} />),
+    );
+  render(false);
+  expect(press({ key: "k", code: "KeyK" }).defaultPrevented).toBe(false);
+  render(true);
+  expect(press({ key: "k", code: "KeyK" }).defaultPrevented).toBe(true);
+  render(false);
+  press({ key: "k", code: "KeyK" });
+  expect(run).toHaveBeenCalledOnce();
+});
+
+test("a memo component's shortcut runs with the values of its latest render", () => {
+  const seen: number[] = [];
+  const Counter = memo(function Counter() {
+    const [count, setCount] = useState(0);
+    useHotkeys(
+      "k",
+      () => {
+        seen.push(count);
+        setCount(count + 1);
+      },
+      // The third press is ignored by the latest option.
+      { ignoreEventWhen: () => count === 2 },
+    );
+    return null;
+  });
+  act(() => root.render(<Counter />));
+  for (let presses = 0; presses < 3; presses++) press({ key: "k", code: "KeyK" });
+  expect(seen).toEqual([0, 1]);
+});
+
+test("ignoreModifiers takes a character however it is typed", () => {
+  const run = vi.fn();
+  act(() => root.render(<Single keys="?" run={run} options={{ ignoreModifiers: true }} />));
+  press({ key: "?", code: "Slash", shiftKey: true });
   expect(run).toHaveBeenCalledOnce();
 });
 

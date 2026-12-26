@@ -89,6 +89,17 @@ test("two keys recorded together by an earlier build fire only while both are he
     expect(matchesHotkey("a+b", second)).toBe(true);
     document.dispatchEvent(new KeyboardEvent("keyup", { key: "a", code: "KeyA" }));
     expect(matchesHotkey("a+b", second)).toBe(false);
+    // Without a keyup: the window lost the keyboard, or Cmd was held on macOS.
+    for (const end of [
+        () => window.dispatchEvent(new Event("blur")),
+        () => document.dispatchEvent(new KeyboardEvent("keyup", { key: "Meta" })),
+        () => document.dispatchEvent(press("c", "KeyC", { metaKey: true })),
+    ]) {
+        document.dispatchEvent(press("a", "KeyA"));
+        expect(matchesHotkey("a+b", second)).toBe(true);
+        end();
+        expect(matchesHotkey("a+b", second)).toBe(false);
+    }
 });
 
 test.each([

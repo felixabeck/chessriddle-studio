@@ -1,5 +1,3 @@
-import { isHotkeyPressed } from "react-hotkeys-hook";
-
 /**
  * The one rule for which key a press counts as. The keyboard hooks (`@/hooks/useHotkeys`), the
  * recorder in Settings and the check for shortcuts used twice all read it, so a shortcut that can
@@ -75,6 +73,26 @@ function heldModifiers(event: KeyboardEvent): Set<Modifier> {
     return held;
 }
 
+/**
+ * The keys held down now, for a shortcut of several keys. The page has one keyboard, so these
+ * listeners live as long as the module; the set never holds more than the keys pressed at once.
+ */
+const heldKeys = new Set<string>();
+if (typeof document !== "undefined") {
+    document.addEventListener("keydown", (event) => {
+        // macOS sends no keyup for a key released while Cmd is held.
+        if (event.metaKey) heldKeys.clear();
+        const pressed = pressedKey(event);
+        if (pressed !== null) heldKeys.add(pressed);
+    });
+    document.addEventListener("keyup", (event) => {
+        const released = pressedKey(event);
+        if (released !== null) heldKeys.delete(released);
+        if (event.key === "Meta") heldKeys.clear();
+    });
+    window.addEventListener("blur", () => heldKeys.clear());
+}
+
 /** The parts of one "+"-joined shortcut, modifiers and keys under their one name. */
 export function shortcutParts(shortcut: string): string[] {
     return shortcut
@@ -101,7 +119,7 @@ function matchesShortcut(shortcut: string, event: KeyboardEvent, ignoreModifiers
     // A shortcut may also name the character itself, like "?".
     const isPressed = (key: string) => key === pressed || key === event.key;
     // Earlier builds could record several keys held together.
-    return keys.some(isPressed) && keys.every((key) => isPressed(key) || isHotkeyPressed(key));
+    return keys.some(isPressed) && keys.every((key) => isPressed(key) || heldKeys.has(key));
 }
 
 /** Whether a press is one of the comma-separated shortcuts in `shortcuts`. */

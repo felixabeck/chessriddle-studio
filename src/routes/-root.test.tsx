@@ -711,7 +711,7 @@ test.runIf(bindsRendererF11)(
     const input = document.createElement("input");
     const editor = document.createElement("div");
     editor.contentEditable = "true";
-    // jsdom does not implement isContentEditable, which react-hotkeys-hook reads.
+    // jsdom does not implement isContentEditable, which useHotkeys reads.
     Object.defineProperty(editor, "isContentEditable", { value: true });
     document.body.append(input, editor);
     const targets: { name: string; focus: () => HTMLElement | undefined }[] = [

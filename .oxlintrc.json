@@ -16,11 +16,6 @@
             "name": "@mantine/hooks",
             "importNames": ["useHotkeys", "getHotkeyHandler", "HotkeyItem"],
             "message": "Use src/hooks/useHotkeys.ts: one rule decides which key a press is (f-20261224-24)."
-          },
-          {
-            "name": "react-hotkeys-hook",
-            "importNames": ["useHotkeys", "useRecordHotkeys"],
-            "message": "Use src/hooks/useHotkeys.ts: one rule decides which key a press is (f-20261224-24)."
           }
         ]
       }

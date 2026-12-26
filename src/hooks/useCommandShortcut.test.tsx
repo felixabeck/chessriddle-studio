@@ -48,7 +48,7 @@ function press(target: Element, init: KeyboardEventInit = {}) {
   return event;
 }
 
-/** A rich-text editor; jsdom does not derive `isContentEditable`, the hotkey library reads it. */
+/** A rich-text editor; jsdom does not derive `isContentEditable`, `useHotkeys` reads it. */
 function editor() {
   const element = document.createElement("div");
   element.contentEditable = "true";

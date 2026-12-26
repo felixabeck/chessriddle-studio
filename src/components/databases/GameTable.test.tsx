@@ -1343,7 +1343,7 @@ test("F2 opens Edit game data for a selected local game, ignores linked games, f
   }
 
   // Local selected game -> cancelable F2 on the focused row opens Edit game data modal
-  // (exercises react-hotkeys-hook's own preventDefault before invoking the callback).
+  // (exercises useHotkeys' own preventDefault before invoking the callback).
   row(0).focus();
   const f2 = new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true });
   await act(async () => {
