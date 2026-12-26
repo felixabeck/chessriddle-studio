@@ -41101,7 +41101,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Opponent preparation names two uncoloured repertoires of the same name identically
 
-* **ID:** f-20261226-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-02 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** ae2e4645-c266-4551-b5cd-1c777cb4f485
 * **Impact class:** ux
 * **Found by:** the root-cause review of f-20261224-13, 2026-12-26. Read from source, not reproduced in the running app.
@@ -41111,6 +41111,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep each file's path in the repertoire index and label it with `withLabels` from `src/components/library/libraryData.ts`, counted over all indexed files.
 * **Proof:** two folders with an uncoloured repertoire of the same name give different rows and a dialog title with the folder. Control: a unique name stays bare.
 * **Prior art:** f-20261224-13 and f-20261222-26 fixed the same fault in the other pickers.
+* **Done (2026-12-26, 3a0107ca3):** `IndexedRepertoireFile.label` is the name, or the path when any other Library file has the same name, as in the pickers of f-20261224-13. The notice, its dialog, the lines and gaps tables and the "You play" choice show it; the choice had merged two files of the same name into one. The label is part of the index's signature, so a kept preparation is read again when it changes.
+* **Rejected:** counting only the indexed files: a name shared with a file that is no repertoire would stay ambiguous.
+* **Proof:** tests in `repertoireIndex`, `RepertoireColorNotice` and `PlayerPreparationLines`, each red without its change; a unique name stays bare. 9,074 related tests green, the `opponent-preparation` snapshots unchanged, notice, dialog and rows seen in a container browser run.
+* **Left:** the Coach's texts name files bare too; filed as its own finding, "The Coach cannot tell two repertoire files of the same name apart".
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"34a51e298fd71a6a0717f3816cca1da1c6669c9bf5fdae012dd13902a11839ff","header_sha256":"d03af8fe34a1306b972bf1aa82e4b3735f4065acbe4ef229a071d08c1c964498","header_status":"handled","input_sha256":"663c3ab17be22c46b66a0676e00029d6eabe8180cdefb6703d838e7a00071ec3","kind":"mutation-receipt","operation":"7e70a48b32159582886d8c332fcc06713e66be72419c288127155d601f6113e0","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-02"],"target":"f-20261226-02","v":1} -->
 
 ### The entry bundle sits 11 bytes under its ceiling, so changed chunk hashes alone turn the gate red
 
