@@ -7761,7 +7761,7 @@ fn authorized_dir_has_no_arbitrary_path_constructor() {
 
     let private_authorizer = ["authorize_existing", "_dir(path: &Path)"].concat();
     let expected_authorizer_signature =
-        format!("fn {private_authorizer} -> Result<AuthorizedDir, Error> {{");
+        format!("pub(super) fn {private_authorizer} -> Result<AuthorizedDir, Error> {{");
     let authorize_signatures: Vec<_> = source
         .lines()
         .filter(|line| line.contains(&private_authorizer))
@@ -7821,7 +7821,7 @@ fn authorized_dir_has_no_arbitrary_path_constructor() {
 /// expression pinned so it cannot append `sound` (or any other component) twice.
 #[test]
 fn resource_dir_for_app_is_exactly_the_resource_root() {
-    let source = include_str!("mod.rs");
+    let source = include_str!("default_dirs.rs");
     let resource = source
         .split_once("impl ResourceDir {")
         .expect("ResourceDir implementation")
@@ -9719,6 +9719,7 @@ fn path_authority_module_split_proves_verified_file_provenance() {
     let module = include_str!("mod.rs");
     let resolved = include_str!("resolved.rs");
     let verified = include_str!("verified.rs");
+    let artifacts = include_str!("artifacts.rs");
 
     let public_resolved_struct = ["pub ", "struct ResolvedPath"].concat();
     assert!(resolved.contains(&public_resolved_struct));
@@ -9817,7 +9818,7 @@ fn path_authority_module_split_proves_verified_file_provenance() {
     )
     .contains("File::open"));
     assert!(!body_at_indent(
-        module,
+        artifacts,
         "pub(crate) async fn hash_staged_payload_cancellable("
     )
     .contains("File::open"));

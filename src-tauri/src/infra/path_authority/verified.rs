@@ -116,91 +116,15 @@ impl super::PathAuthority {
         self.open_image_path(image.path_ref(), max_bytes)
     }
 
-    /// Prepares exactly the artifact covered by a durable reservation after atomic replacement.
-    /// Retains the no-follow opened descriptor and validates the pending reservation, root,
-    /// payload bound, post-rename identity marker and replacement baseline before reading bytes.
-    /// Failed preparation leaves the durable intent in place so restart recovery can proceed
-    /// without losing a published file.
-    pub(super) fn prepare_download_artifact(
+    /// Resolves the leaf of a reserved download inside its root and retains its no-follow
+    /// descriptor. The mint stays in this file, see `mint`.
+    pub(super) fn open_download_artifact(
         &mut self,
-        reservation: &super::PendingArtifactReservation,
-    ) -> Result<super::PreparedArtifactActivation, super::Error> {
-        let pending = self
-            .pending_artifacts
-            .iter()
-            .find(|pending| pending.id == reservation.id)
-            .cloned()
-            .ok_or_else(|| {
-                super::Error::InvalidInput("unknown download artifact reservation".into())
-            })?;
-        if !pending.payload_bound {
-            return Err(super::Error::Conflict(
-                "download artifact payload differs from its durable reservation".into(),
-            ));
-        }
-        let root = self
-            .persistent
-            .get(&pending.root.id)
-            .cloned()
-            .ok_or_else(|| {
-                super::Error::Conflict(
-                    "download root disappeared before artifact activation".into(),
-                )
-            })?;
-        let acquired = super::acquire_stored_target(
-            &root.stored,
-            super::AcquireShape::Root,
-            "download root changed before artifact activation",
-        )?;
-        let root_path = acquired.path;
-        let root_identity = acquired.identity;
-        if pending.root_identity.as_ref() != Some(&root_identity) {
-            return Err(super::Error::Conflict(
-                "download root changed before artifact activation".into(),
-            ));
-        }
-        let filename = pending.filename.to_path()?;
-        let leaf = filename
-            .file_name()
-            .ok_or_else(|| super::Error::InvalidInput("artifact reservation has no leaf".into()))?
-            .to_os_string();
-        let mut resolved =
-            self.resolve(&pending.root, super::PathOperation::DownloadFile, &[leaf])?;
-        let descriptor = VerifiedFile::from_resolved(&mut resolved).ok_or_else(|| {
-            super::Error::Conflict("artifact target is not a regular file".into())
-        })?;
-        let (a, b) = super::opened_file_identity(descriptor.as_file())?;
-        let descriptor_identity = super::Identity { a, b };
-        let descriptor_change_stamp = super::opened_file_change_stamp(descriptor.as_file())?;
-        if pending.installed_identity.as_ref() != Some(&descriptor_identity)
-            || pending.installed_ctime_nanos != Some(descriptor_change_stamp)
-        {
-            return Err(super::Error::Conflict(
-                "download artifact has no durable post-rename identity marker".into(),
-            ));
-        }
-        if pending
-            .baseline
-            .as_ref()
-            .is_some_and(|baseline| baseline == &descriptor_identity)
-        {
-            return Err(super::Error::Conflict(
-                "download artifact target was not replaced before activation".into(),
-            ));
-        }
-        #[cfg(test)]
-        let observer = self.activation_observer.clone();
-
-        Ok(super::PreparedArtifactActivation {
-            descriptor,
-            pending,
-            root_id: root.stored.id.clone(),
-            root_path,
-            root_identity,
-            prepared_identity: descriptor_identity,
-            prepared_change_stamp: descriptor_change_stamp,
-            #[cfg(test)]
-            observer,
-        })
+        root: &super::PathRef,
+        leaf: std::ffi::OsString,
+    ) -> Result<VerifiedFile, super::Error> {
+        let mut resolved = self.resolve(root, super::PathOperation::DownloadFile, &[leaf])?;
+        VerifiedFile::from_resolved(&mut resolved)
+            .ok_or_else(|| super::Error::Conflict("artifact target is not a regular file".into()))
     }
 }

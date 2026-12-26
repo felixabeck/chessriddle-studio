@@ -2502,7 +2502,10 @@ fn phase_e_removed_rows_have_one_ungated_definition_without_refusals() {
     assert_removed_rows_are_ungated(
         "Phase E",
         &[
-            ("infra/path_authority/mod.rs", "fn authorize_existing_dir("),
+            (
+                "infra/path_authority/default_dirs.rs",
+                "fn authorize_existing_dir(",
+            ),
             (
                 "infra/path_authority/mod.rs",
                 "pub(crate) fn open_regular_relative(",
@@ -2512,7 +2515,7 @@ fn phase_e_removed_rows_have_one_ungated_definition_without_refusals() {
                 "pub(crate) fn remove_leaf_identified(",
             ),
             (
-                "infra/path_authority/mod.rs",
+                "infra/path_authority/default_dirs.rs",
                 "pub(crate) fn ensure_app_owned_default_dir(",
             ),
         ],
@@ -2949,7 +2952,7 @@ fn for_each_refusal_region(mut visit: impl FnMut(&str, &str, &str)) {
 fn production_refusal_inventory_matches_rows() {
     let mut expected = Vec::new();
     let routed_rows = [(
-        "infra/path_authority/mod.rs",
+        "infra/path_authority/artifacts.rs",
         "opened_file_change_stamp",
         "unsupported_plural",
         "post-rename marker timestamps",

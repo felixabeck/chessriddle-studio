@@ -110,7 +110,7 @@ const UNASKED: &[(&str, &str, usize, &str)] = &[
         AFTER_WORK,
     ),
     (
-        "infra/path_authority/mod.rs",
+        "infra/path_authority/artifacts.rs",
         "activate_download_artifact_runtime",
         2,
         AFTER_WORK,

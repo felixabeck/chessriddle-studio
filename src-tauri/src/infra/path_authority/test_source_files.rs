@@ -12,6 +12,10 @@ pub(crate) const PRODUCTION_FILES: &[(&str, &str)] = &[
         include_str!("answering.rs"),
     ),
     (
+        "infra/path_authority/artifacts.rs",
+        include_str!("artifacts.rs"),
+    ),
+    (
         "infra/path_authority/catalog_install.rs",
         include_str!("catalog_install.rs"),
     ),
@@ -26,6 +30,10 @@ pub(crate) const PRODUCTION_FILES: &[(&str, &str)] = &[
     (
         "infra/path_authority/databases.rs",
         include_str!("databases.rs"),
+    ),
+    (
+        "infra/path_authority/default_dirs.rs",
+        include_str!("default_dirs.rs"),
     ),
     (
         "infra/path_authority/dialogs.rs",

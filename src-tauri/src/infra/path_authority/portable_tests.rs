@@ -9,12 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[test]
 fn instance_admission_production_wires_all_per_user_roots() {
     use crate::infra::blocking::source_scan::{body_at_indent, normalise, Literals};
-    let mod_source = include_str!("mod.rs");
-    let (mod_production, _) = mod_source
-        .split_once("#[cfg(test)]\npub(crate) mod portable_tests;")
-        .expect("mod.rs declares portable_tests after its production items");
     let body = body_at_indent(
-        mod_production,
+        include_str!("default_dirs.rs"),
         "pub(crate) fn admit_instance<R: tauri::Runtime>(",
     );
     let compact = |text: &str| {

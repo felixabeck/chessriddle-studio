@@ -6476,7 +6476,7 @@ mod blocking_offload_scans {
     #[test]
     fn s5_staged_and_published_hash_leaves_the_guard_and_the_tokio_worker() {
         let path_authority = concat!(
-            include_str!("infra/path_authority/mod.rs"),
+            include_str!("infra/path_authority/artifacts.rs"),
             include_str!("infra/path_authority/verified.rs"),
         );
         let reserve = body_at_indent(path_authority, "fn reserve_download_artifact");
@@ -6489,13 +6489,15 @@ mod blocking_offload_scans {
             "reserve_download_artifact must not hash the staged payload: {reserve}"
         );
 
-        let prepare = body_at_indent(path_authority, "fn prepare_download_artifact");
-        assert!(
-            !prepare.contains("sha256_file")
-                && !prepare.contains("sha256_open_file")
-                && !prepare.contains(".read("),
-            "prepare_download_artifact must not read or hash payload: {prepare}"
-        );
+        for signature in ["fn prepare_download_artifact", "fn open_download_artifact"] {
+            let body = body_at_indent(path_authority, signature);
+            assert!(
+                !body.contains("sha256_file")
+                    && !body.contains("sha256_open_file")
+                    && !body.contains(".read("),
+                "{signature} must not read or hash payload: {body}"
+            );
+        }
 
         let commit = body_at_indent(path_authority, "fn commit_download_artifact");
         assert!(
