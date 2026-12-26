@@ -41415,7 +41415,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Test run 52011219449: a reload that cuts off script files still loading fails the test in WebKit
 
-* **ID:** f-20261226-18 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-18 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 52011219449
 * **Repair owner:** f682e8ef-f030-4c6f-acc7-9d548c4f7eed on tuxedo-atlas, 2026-12-26T22:27:28Z
@@ -41425,3 +41425,6 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario (observed):** the test passed all its steps and reloaded the page; 23 ms later `gameSources` and `insights`, loaded in the background, ended as "Load request cancelled" (trace of the run), and the test failed at teardown. The commit under test changed only records. The same event hit `logo.png` in run 44986736179.
 * **Fix direction:** exempt cancelled images and scripts in both wordings. A page has no call that cancels a script load, so only the end of its document does. Refused, reset, blocked and missing files stay failures, and so does every cancelled `fetch`.
 * **Proof:** the classifier test in `e2e/board-wood-texture.spec.ts` with a held script and a reload, in Chromium and in WebKit (red before the change).
+* **Closed (2026-12-26, interactive session):** `localRequestFailure` exempts fonts, images, scripts and stylesheets that end with WebKit's "Load request cancelled". Unlike the fix direction above, Chromium's rule stays as it was: a probe with a held script, image, fetch and dynamic import showed that Chromium reports none of them on a reload.
+* **Proof:** "the browser-failure check exempts files a WebKit reload cuts off" (project `board-wood-texture-webkit`): red with the old classifier, green now; a refused script and a cancelled `fetch` stay failures. The test that failed in CI passes. `e2e (4/5)` of the pushed commit is the last word.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"4f93c1b5125675470a11358d81f1730f207188623f5bc6eba6ff7c1743f88a15","header_sha256":"a169d94df3fca600abedf737ce8e23a893534faa3a9ddede10cc0c4ef1b96094","header_status":"handled","input_sha256":"4ca8c9cce81421f56bd3d1f20dd84a86fccceb6ac12ea9031ffe25313c7ef9d6","kind":"mutation-receipt","operation":"25c21de9424fabcf011385f61401dd5125348b110dafc46704d5067be9932035","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-18"],"target":"f-20261226-18","v":1} -->
