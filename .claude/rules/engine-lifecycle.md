@@ -2,6 +2,7 @@
 paths:
   - "src-tauri/src/engine/**"
   - "src-tauri/src/chess.rs"
+  - "src-tauri/src/game.rs"
   - "src/components/engines/**"
   - "src/components/panels/analysis/**"
   - "src/components/boards/EvalListener.tsx"
@@ -41,18 +42,18 @@ already left. Every incident below is a verified regression here.
   results from unloaded engines were consumed because `.filter((e) => e.loaded)` was missing.
   `749419f7` — a stale engine object was held after the engine list was edited.
 * **Info-line aggregation without a sequence guard.** `067311d1` — duplicated `info` messages were
-  pushed unconditionally; the fix accepts a line only when
-  `multipv as usize == proc.best_moves.len() + 1`, i.e. exactly the next expected line — live at
-  `src-tauri/src/chess.rs:419` and `:771`, each followed by the `real_multipv` check. `143b1817` —
-  the comparison used the configured `multipv` instead of `real_multipv`, which is clamped to the
-  number of legal moves (`src-tauri/src/chess.rs:134`). `64fad3d6` — scores flagged
-  `lowerbound`/`upperbound` were accepted as final results instead of being skipped.
+  pushed unconditionally; the fix accepts a line only when its `multipv` is the next expected one.
+  `ingest_info_line` in `src-tauri/src/chess.rs` owns that guard for every analysis search, and the
+  set is complete only at `real_multipv`. `143b1817` — the comparison used the configured `multipv`
+  instead of `real_multipv`, which is clamped to the number of legal moves. `64fad3d6` — scores
+  flagged `lowerbound`/`upperbound` were accepted as final results instead of being skipped.
 * **Processes without an owner.** `e5422566` — no `Drop` on `BaseEngine`, no handling of
   `RunEvent::ExitRequested`, so engine children outlived the application (issue #723). `1f60af1c`
   added kill-on-tab-close; `0189958b` removed a per-move spawn by reusing the process.
 * **Cached option state diverging from the real engine.** `f1896a79` mirrors the engine's options to
-  avoid redundant `setoption`; `2d7befb5` gates restarts on an equality check and returns
-  `last_best_moves` from cache. Both mean a wrong mirror silently yields stale analysis. `37757834`
+  avoid redundant `setoption`; `2d7befb5` answered a repeated request with
+  `last_best_moves` from cache, until `97c29addc` removed that branch. A wrong mirror silently
+  yields stale analysis. `WarmEngine::can_reuse` decides today whether a process is kept. `37757834`
   wrote Threads/Hash to a key that was never read back.
 
 ## Two engines that must both work

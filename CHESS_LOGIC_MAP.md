@@ -10,41 +10,41 @@ before trusting any line here, and correct the line rather than writing a third 
 
 ## 1. Backend state
 
-`AppState` — `src-tauri/src/main.rs:618`, registered via `.manage(AppState { … })`.
-It holds no bare collections; each concern is behind a type that owns its own cleanup:
+`AppState` in `src-tauri/src/main.rs` is registered with `.manage(…)`. It holds no bare
+collections: each concern is behind a type that owns its own cleanup. The struct is the list of
+its fields. The ones to know first:
 
-| Field | Type | Owns |
-| --- | --- | --- |
-| `database_repository` | `Arc<db::DatabaseRepository>` | Diesel/r2d2 SQLite pools |
-| `search_cache` | `SearchCache` | position-search results |
-| `pgn_repository` | `pgn::PgnRepository` | the cached byte-offset index over PGN files |
-| `pgn_path_authority` | `infra::path_authority::SharedPathAuthority` | PGN path grants and the linked collection service |
-| `engine_supervisor` | `EngineSupervisor` | UCI child processes and their lifetimes |
-| `auth` | `Arc<AuthLifecycle>` | OAuth flow state |
-| `credentials` | `Arc<CredentialManager>` | tokens, in the OS keyring — never in the renderer |
-| `coach` | `Arc<std::sync::OnceLock<coach::Coach>>` | AI Coach runtime state |
-| `review_cache` | `Arc<coach::ReviewCache>` | rebuildable SQLite cache (`coach/reviews.db3`) for own-game reviews |
-| `notebook` | `Arc<coach::NotebookStore>` | SQLite store (`coach/notebook.db3`, schema v4) for user principles, lessons, notes, Coach's notes (`coachNote`), change log (`CoachChanges`), game notes, mistake categories, training plan, materials, session notes, and reviews, with daily and pre-upgrade backups in `coach/backups/` |
-| `game_manager` | `Arc<GameManager>` | active games |
-| `progress_state` | `progress::ProgressStore` | background-task progress |
-| `puzzle_cache` | `Arc<tokio::sync::Mutex<PuzzleCache>>` | puzzle sets |
-| `http_transport` | `Arc<dyn infra::net::DownloadTransport>` | outbound HTTP, swappable in tests |
-| `download_registry` | `Arc<fs::DownloadRegistry>` | in-flight downloads |
+- `DatabaseRepository` (SQLite pools), `SearchCache`, `PgnRepository` (the byte-offset index over PGN
+  files) and `SharedPathAuthority` (path grants and the linked collection service).
+- `EngineSupervisor` (UCI child processes) and `GameManager` (live games against an engine).
+- `OperationRegistry` (accepted native jobs, downloads and their cancellation) and `ProgressStore`.
+- `AuthLifecycle` and `CredentialManager`: sign-in and tokens, in the OS keyring, never in the
+  renderer.
+- The Coach's stores: `ReviewCache` is rebuildable, `NotebookStore` is not.
 
-`sound::SoundServerPort` and `sound::SoundShutdownTx` are managed separately (`main.rs`),
-because the local sound server (Linux) may fail to bind and the app must still start.
+`SoundServerPort` and `SoundServerLifecycle` are managed separately, because the local sound server
+(Linux) may fail to bind and the app must still start.
 
-Modules: `chess` (engine analysis commands), `coach` (AI turns, Assistant, personal Coach (`personal`, `personal_briefing`, `personal_tools`, `game_note_proposal`; at an analysis board the personal turn carries a board part and runs under the tab's analysis reservation), scoresheet reading, `sqlite_store`, `review_cache`, and `notebook`), `engine/{process,types,uci}` (UCI supervision),
-`db/{mod,search,repository,ops,encoding,search_index,models,schema,migrations}`, `game` (active game
-lifecycle), `pgn` + `lexer` (parsing and the offset index), `opening`, `puzzle`, `fs`, `oauth`,
-`credentials`, `lichess`, `chesscom`, `progress`, `sound`, `file_workspace`, and `infra/*`
-(`path_authority`, `net`, `fs`, `blocking`, `runtime`, `validation`).
+Modules, by job:
+
+- Analysis and play: `chess` (engine analysis commands), `engine/{process,types,uci}` (UCI
+  supervision), `game` (live games).
+- Games and positions: `db`, `pgn` and `lexer` (parsing and the offset index), `opening`, `book`,
+  `ctg`, `native_databases`.
+- Training: `practice` (a repertoire file has one practice deck, built once from the older decks per
+  chapter), `puzzle`, `endgame` (positions judged with tablebases), `chessriddle_training` (the
+  puzzle modes, coordinates rounds and training history shared with the ChessRiddle account).
+- Coach: `coach`, with its connections, turns, tools and stores (`docs/coach.md`), `voice`, `speech`.
+- Accounts: `oauth`, `credentials`, `lichess`, `chesscom`, `chessriddle`, `library_sync`.
+- Files and system: `fs` (downloads and installs), `file_workspace` (the Library's folders and
+  trash), `workspace_commands`, `version_history`, `progress`, `sound`, and `infra/*`
+  (`path_authority`, `operations`, `blocking`, `net`, `fs`).
 
 ## 2. The renderer boundary
 
 Commands are `#[tauri::command] #[specta::specta]` functions, collected in
-`tauri_specta::collect_commands!` at `src-tauri/src/main.rs:1661-1892`; events in `collect_events!` at
-`main.rs:1893-1908`. Running the debug binary with `--export-bindings-only` (what
+`tauri_specta::collect_commands!` in `src-tauri/src/main.rs`; events in `collect_events!` in the same
+file. Running the debug binary with `--export-bindings-only` (what
 `pnpm bindings:generate` does) rewrites `src/bindings/generated.ts`; compiling alone does not.
 The export is behind `#[cfg(debug_assertions)]`, so a release build exports nothing at all.
 
@@ -56,18 +56,7 @@ The export is behind `#[cfg(debug_assertions)]`, so a release build exports noth
 - `pnpm bindings:check` re-runs the exporter and fails if the checked-in file differs by a byte.
   Never hand-edit it.
 
-Where the bindings are consumed:
-
-| Area | Files | Commands / events |
-| --- | --- | --- |
-| Active game | `src/components/boards/BoardGame.tsx` | `startGame`, `makeGameMove`, `takeBackGameMove`, `abortGame`, `resignGame`, `getGameState`, `getGameEngineLogs`; `gameMoveEvent`, `clockUpdateEvent`, `gameOverEvent` |
-| Databases / PGN | `src/components/databases/{DatabasesPage,AddDatabase}.tsx` | `clearGames`, `convertPgn`, `exportToPgn`, `deleteDatabase`, `mergePlayers`, `createIndexes`, `deleteIndexes` |
-| Analysis | `src/components/boards/EvalListener.tsx`, `src/components/panels/analysis/ReportPanel.tsx`, `src/components/engines/EngineSettings.tsx` | `getEngineConfig`, `cancelAnalysis`; `bestMovesPayload` |
-| Review cache & background review | `src/utils/coach/backgroundReviewer.ts`, `src/components/coach/CoachPage.tsx`, `src/components/panels/analysis/ReportPanel.tsx` | `reviewCacheReconcileSource`, `reviewCachePruneSources`, `reviewCacheGetAnalysis`, `reviewCachePutAnalysis`, `reviewCachePutGameSummary`, `reviewCacheReportInvalid`, `reviewCacheQueryReviewedWindow` (closed error codes via `src/platform/coach.ts`) |
-| Coach notebook | `src/components/coach/NotebookSection.tsx`, `src/components/coach/NotebookEntryDialog.tsx`, `src/components/coach/GameNoteDialog.tsx`, `src/components/coach/MistakeCategoriesDialog.tsx`, `src/components/coach/MistakeTallyCard.tsx`, `src/components/boards/SavePositionToNotebookModal.tsx`, `src/components/boards/GameNoteModal.tsx` | `notebookListEntries`, `notebookCreateEntry`, `notebookUpdateEntry`, `notebookSetEntryArchived`, `notebookSetPrincipleFocus`, `notebookDeleteEntry`, `notebookExportMarkdown`, `notebookDamagedStatus`, `notebookRestoreBackup`, `notebookStartEmpty`, `notebookListMistakeCategories`, `notebookCreateMistakeCategory`, `notebookRenameMistakeCategory`, `notebookReorderMistakeCategories`, `notebookDeleteMistakeCategory`, `notebookGetGameNote`, `notebookSaveGameNote`, `notebookDeleteGameNote`, `notebookListGameNotes`, `notebookMistakeTally`, `notebookPrincipleCounts` (closed error codes via `src/platform/coach.ts`) |
-| Coach training | `src/components/coach/CoachPage.tsx`, `src/components/coach/TrainingSection.tsx`, `src/components/coach/TrainingPlanDialog.tsx`, `src/components/coach/TrainingMaterialsView.tsx`, `src/components/coach/TrainingMaterialDialog.tsx`, `src/components/coach/TrainingThisWeekView.tsx`, `src/components/coach/TrainingSessionNoteDialog.tsx`, `src/components/coach/TrainingReviewsView.tsx`, `src/components/coach/TrainingReviewDialog.tsx` | `notebookGetTrainingPlan`, `notebookDismissTrainingSetup`, `notebookSaveTrainingPlan`, `notebookListMaterials`, `notebookCreateMaterial`, `notebookUpdateMaterial`, `notebookSetMaterialFinished`, `notebookDeleteMaterial`, `notebookListSessionNotes`, `notebookCreateSessionNote`, `notebookUpdateSessionNote`, `notebookDeleteSessionNote`, `notebookTrainingMinutesSummary`, `notebookTrainingReviewOfferFacts`, `notebookCreateTrainingReview`, `notebookSkipTrainingReview`, `notebookUpdateTrainingReview`, `notebookDeleteTrainingReview`, `notebookListTrainingReviews`, `notebookGetTrainingReview`, `notebookEarlierMonthlyRatings`, `notebookGameNoteFactsSummary` (closed error codes via `src/platform/coach.ts`) |
-| Personal Coach | `src/state/personalCoachTurns.ts`, `src/state/personalCoachBoard.ts`, `src/state/coachBoardContext.ts`, `src/state/coachAvailability.ts`, `src/state/dockMode.ts`, `src/components/assistant/PersonalCoachPanel.tsx`, `src/components/assistant/personalCoachStart.tsx`, `src/components/assistant/PersonalCoachTurnListener.tsx`, `src/state/savedConversations.ts`, `src/components/assistant/SavedConversationsHost.tsx`, `src/components/assistant/SavedConversationsMenu.tsx`, `src/components/panels/coach/BoardCoachPanel.tsx`, `src/components/coach/GameNoteProposalCard.tsx`, `src/components/coach/CoachChangeLine.tsx`, `src/components/coach/NotebookSection.tsx`, `src/utils/coach/reviewPacket.ts`, `src/utils/coach/gameNoteProposal.ts`, `src/utils/coach/gamesDigest.ts` | `personalTurn`, `coachConnectionHandles`, `notebookListCoachChanges`, `notebookUndoCoachChange`, `coachConversationsList`, `coachConversationRead`, `coachConversationSave`, `coachConversationDelete`; `personalTurnEvent` (closed error codes via `src/platform/coach.ts`) |
-| Progress | `src/hooks/useProgress.ts`, `src/components/home/AccountCard.tsx` | `progressEvent` |
+To find the consumer of a command, search `src/` for its camelCase name.
 
 ## 3. Engine connection and the UCI protocol
 
@@ -75,14 +64,26 @@ Implemented under `src-tauri/src/engine/process/`: `child.rs` (UCI I/O, child ow
 termination), `supervisor.rs` (supervision and admission), `registration.rs` (registration and
 launch), `actor.rs` (the actor and its command loop) and `logs.rs` (transcripts and redaction).
 
+An engine search runs in one of three ways. They share the actor and its supervision, not the loop
+that reads the output:
+
+- **Interactive** — `WarmEngine` in `src-tauri/src/chess.rs`: the engine of an analysis tab. It stays
+  alive between positions and streams `BestMovesPayload`.
+- **Report and Coach** — `AnalysisSession` in `src-tauri/src/chess.rs`: one private process for a
+  sequence of single-position searches, ended by its owner.
+- **Live game** — `src-tauri/src/game.rs` drives an `EngineActor` itself, one per engine player, and
+  asks it for one move at a time.
+
+The first two read `info` lines through `ingest_info_line`. The steps of an engine's life:
+
 1. **Spawn** — `tokio::process::Command` with `Stdio::piped()` for `stdin`/`stdout`/`stderr`, under
    a spawn deadline (`deadlines.spawn`).
 2. **Handshake** — `init_uci()` writes `uci` and `isready` and waits for `uciok` / `readyok`, each
    behind its own timeout (`deadlines.uciok`, `deadlines.readyok`).
 3. **Configuration** — `set_option` (e.g. `UCI_Chess960`, `Threads`), validated in `engine/types.rs`
    (`MAX_ENGINE_LIMIT`, `MAX_ENGINE_OPTION_RESOURCES`).
-4. **Search admission** — the renderer calls `prepare_engine_search`, which reserves one bounded,
-   generation-owned native admission for the exact tab, application engine id and executable
+4. **Search admission** (interactive) — the renderer calls `prepare_engine_search`, which reserves
+   one bounded, generation-owned native admission for the exact tab, application engine id and executable
    capability. The opaque generation is serialized as a string. `get_best_moves` consumes it once;
    tab close, exact stop, retirement and shutdown invalidate it before publication.
 5. **Search** — `set_position` takes a FEN plus follow-up moves; `go` is parameterised by `GoMode`
@@ -91,14 +92,14 @@ launch), `actor.rs` (the actor and its command loop) and `logs.rs` (transcripts 
 
 Output handling is asynchronous throughout: a dedicated `tokio::spawn` drains `stderr` line by line
 into `log::error!`, `stdout` is read through a `BufReader<ChildStdout>` by
-`read_bounded_engine_line` (`process.rs:149`), and each line is parsed by
+`read_bounded_engine_line`, and each line is parsed by
 `vampirc_uci::parse_one` into `UciMessage`. Reads are bounded by `deadlines.search` and
 `deadlines.stop`, so a hung engine does not park a task forever.
 
 Two different bounds, easily conflated. **Input is rejected, not trimmed:** a line longer than
 `MAX_ENGINE_LINE_BYTES` (64 KiB) makes `read_bounded_engine_line` return
 `Err(Error::ResourceLimit)`, and stderr is capped the same way at `MAX_ENGINE_STDERR_BYTES`
-(512 KiB). **Retained logs are trimmed:** `BoundedLogs` (`process.rs:36-39`) keeps at most
+(512 KiB). **Retained logs are trimmed:** `BoundedLogs` keeps at most
 `MAX_LOG_LINES` (2 000) entries and `MAX_LOG_BYTES` (512 KiB), truncating an oversized entry and
 reporting the exact dropped-entry count.
 
@@ -163,13 +164,11 @@ private application-owned `coach` root (`AppOwnedDefaultRoot::Coach`, `0o700` on
 and drop connections on shutdown. `ReviewCache` bounds storage (`20,000` analyses up to `64 KiB`,
 `50,000` game summaries up to `4 KiB`, LRU eviction by last write), removes and recreates corrupt or
 wrong-version databases with their side files, and exposes a closed error enum (`unavailable`,
-`invalidInput`, `tooLarge`, `storage`, `cancelled`). Its schema is at version 3: three tables,
-`Analyses`, `GameSummaries` and, since step 4b, `GameSheets` (one row per reviewed summary holding
-the game sheet the personal Coach's `find_games` / `read_game` read, or the record that the sheet of
-a sheet version could not be built; deleted with its summary by an `AFTER DELETE` trigger). An older
-file migrates in place through the ordered `CACHE_MIGRATION_STEPS` (`1 → 2` the step-3c rating and
-platform columns, `2 → 3` the sheets), one transaction per step on one connection, so no stored
-analysis is lost; a failed step resets the cache, any other version resets as before.
+`invalidInput`, `tooLarge`, `storage`, `cancelled`). Beside
+the analyses and the summaries it keeps the game sheet the personal Coach's `find_games` /
+`read_game` read, or the record that a sheet could not be built. An older file migrates in place through
+`CACHE_MIGRATION_STEPS`, one transaction per step, so no stored analysis is lost; damaged content or
+an unknown version resets the cache, a cancelled or unreadable open leaves the file alone.
 
 The background reviewer is renderer-driven (`src/components/coach/BackgroundReviewHost.tsx` mounted
 once in `src/routes/__root.tsx`, dynamically loading `src/utils/coach/backgroundReviewer.ts` after
@@ -189,16 +188,15 @@ board without a current report only shows its game's review (`StoredReviewLoader
 
 `src-tauri/src/coach/notebook/` (`mod.rs`) owns `NotebookStore` (`AppState.notebook`), storing user-authored
 `principle`, `lesson`, and `note` entries (`Entries`), Coach's notes (`coachNote`, `Writer = 'coach'`),
-the Coach change log (`CoachChanges`, schema v4), game notes and mistake categories
-(`NotebookMeta`, `MistakeCategories`, `GameNotes`, `GameNoteTakeaways`, `GameNotePrincipleMarks`,
-schema v2), and training plan, materials, session notes, and reviews (`TrainingPlan`, `TrainingAreas`,
-`TrainingReviewQuestions`, `TrainingMaterials`, `TrainingSessionNotes`, `TrainingReviews`, schema v3)
+the Coach change log (`CoachChanges`), game notes and mistake categories
+(`NotebookMeta`, `MistakeCategories`, `GameNotes`, `GameNoteTakeaways`, `GameNotePrincipleMarks`),
+and training plan, materials, session notes, and reviews (`TrainingPlan`, `TrainingAreas`,
+`TrainingReviewQuestions`, `TrainingMaterials`, `TrainingSessionNotes`, `TrainingReviews`)
 in `coach/notebook.db3` through `CoachSqliteStore`.
 Unlike `reviews.db3`, `notebook.db3` is never deleted or recreated automatically: an unopenable or
 corrupt file enters `Damaged` and a newer schema version enters `TooNew`, leaving the file untouched.
-Sequential migrations (`MIGRATION_STEPS` for v1→v2, v2→v3, and v3→v4) write staged pre-upgrade backups
-(`coach/backups/notebook-before-v2.db3`, `coach/backups/notebook-before-v3.db3`,
-`coach/backups/notebook-before-v4.db3`) before altering the schema. Before the first validated write
+Sequential migrations (`MIGRATION_STEPS`) write a staged pre-upgrade backup per step
+(`coach/backups/notebook-before-v<n>.db3`) before altering the schema. Before the first validated write
 of each local calendar day, `maybe_run_daily_backup` writes an online SQLite snapshot via
 `backup_connection_to_target` (`src-tauri/src/db/bound_sqlite.rs`) to
 `coach/backups/notebook-<yyyymmdd>.db3` and keeps the newest `7` backups. Explicit recovery commands
@@ -254,9 +252,9 @@ Lessons meet the chess tree in `src/utils/coach/notebook.ts`:
 IPC and the renderer subscribes through the platform facade.
 
 - `GameState` — full game status (id, FEN, moves, clocks, players).
-- `GameMoveEvent` (`game.rs:187`) — `game_id`, `session`, `revision`, `moves`, `fen`, `white_time`,
+- `GameMoveEvent` — `game_id`, `session`, `revision`, `moves`, `fen`, `white_time`,
   `black_time`.
-- `ClockUpdateEvent` (`game.rs:199`) — `game_id`, `session`, `revision`, both clocks.
+- `ClockUpdateEvent` — `game_id`, `session`, `revision`, both clocks.
 - `GameOverEvent` — mate, draw, or flag, carrying `GameResult`.
 
 `session` and `revision` are the correlation discriminators. A listener must match on them rather
@@ -268,7 +266,7 @@ than assuming the newest payload belongs to the newest request — that assumpti
 Two entries that stood here before the 2026-08-09 audit — unbounded engine logs and timeout-free
 reads — are fixed (§3) and were removed. What remains, each verified on 2026-08-29:
 
-1. **Threefold repetition keyed by FEN string** — `game.rs:248` holds
+1. **Threefold repetition keyed by FEN string** — `src-tauri/src/game.rs` holds
    `position_history: HashMap<String, u32>`. Building a FEN and hashing a string on every move is
    far more expensive than a Zobrist hash, and it makes position identity depend on exactly which
    FEN fields the key includes.

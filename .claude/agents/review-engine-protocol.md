@@ -1,6 +1,6 @@
 ---
 name: review-engine-protocol
-description: Adversarial review lens for UCI engine supervision — process spawn/kill/exit lifecycle, multipv info-line aggregation, option state cached apart from the real engine, and whether an asynchronous result is bound to the position, tab and engine that requested it. Invoked when the diff touches src-tauri/src/engine/**, src-tauri/src/chess.rs, src/components/engines/**, src/components/panels/analysis/**, src/components/boards/EvalListener.tsx or src/utils/engines.ts.
+description: Adversarial review lens for UCI engine supervision — process spawn/kill/exit lifecycle, multipv info-line aggregation, option state cached apart from the real engine, and whether an asynchronous result is bound to the position, tab and engine that requested it. Invoked when the diff touches src-tauri/src/engine/**, src-tauri/src/chess.rs, src-tauri/src/game.rs, src/components/engines/**, src/components/panels/analysis/**, src/components/boards/EvalListener.tsx or src/utils/engines.ts.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: sonnet
@@ -42,8 +42,8 @@ Every class below is a real, verified regression in this repository.
   `03826167` — results from unloaded engines were still consumed (`.filter((e) => e.loaded)` was
   missing). `749419f7` — a stale engine object was held after the engine list was edited.
 * **Info-line aggregation without a sequence guard.** `067311d1` — duplicated `info` messages were
-  pushed unconditionally; the fix only accepts a line when
-  `multipv as usize == proc.best_moves.len() + 1`, i.e. exactly the next expected line.
+  pushed unconditionally; the fix only accepts the next expected line (`ingest_info_line` in
+  `src-tauri/src/chess.rs`).
   `143b1817` — the comparison used the configured `multipv` instead of `real_multipv`, which is
   clamped to the number of legal moves. `64fad3d6` — scores flagged `lowerbound`/`upperbound` were
   accepted as final results instead of being skipped.
@@ -51,9 +51,10 @@ Every class below is a real, verified regression in this repository.
   `RunEvent::ExitRequested`, so engine children outlived the application (issue #723).
   `1f60af1c` added kill-on-tab-close; `0189958b` removed a per-move spawn by reusing the process.
 * **Cached option state diverging from the real engine.** `f1896a79` introduced a mirror of the
-  engine's options to avoid redundant `setoption`; `2d7befb5` gated restarts on an equality check
-  and returns `last_best_moves` from cache. Both mean a wrong mirror silently yields stale
-  analysis. `37757834` wrote Threads/Hash to a key that was never read back.
+  engine's options to avoid redundant `setoption`; `2d7befb5` answered a repeated
+  request with `last_best_moves` from cache, until `97c29addc` removed that branch. A wrong mirror
+  silently yields stale analysis. `WarmEngine::can_reuse` decides today whether a process is kept.
+  `37757834` wrote Threads/Hash to a key that was never read back.
 * **Cancellation.** `849ac5f0` added cancel flags for game reports; `06c23b6a` shows the adjacent
   search path checking cancellation too late.
 
