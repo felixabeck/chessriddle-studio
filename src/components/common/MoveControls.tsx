@@ -2,7 +2,7 @@ import { Group } from "@mantine/core";
 import { ChevronLeft, ChevronRight, ChevronFirst, ChevronLast } from "lucide-react";
 import { useAtomValue } from "jotai";
 import { memo, useContext, useRef } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { chooseVariationAtom, showEngineLinesAtom } from "@/state/atoms";

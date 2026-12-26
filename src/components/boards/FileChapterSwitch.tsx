@@ -1,7 +1,7 @@
 import { use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { notifications } from "@mantine/notifications";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { AdjacentDirection } from "@/bindings";

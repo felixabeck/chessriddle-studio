@@ -4,7 +4,7 @@ import type { Key } from "@lichess-org/chessground/types";
 import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";

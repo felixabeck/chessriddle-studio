@@ -5,7 +5,7 @@ import { getDefaultStore } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TabTreeStorageStatus } from "@/state/store/tabStorage";
 import type { Tab } from "@/state/workspaceTypes";
-import type { HotkeyItem } from "@mantine/hooks";
+import type { HotkeyItem } from "@/hooks/useHotkeys";
 import { TabCommandsProvider, useTabCommands, type TabCommands } from "./TabCommands";
 
 const fixtures = vi.hoisted(() => ({
@@ -201,13 +201,13 @@ vi.mock("@tanstack/react-router", async () => {
     },
   };
 });
-vi.mock("@mantine/hooks", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@mantine/hooks")>();
+vi.mock("@/hooks/useHotkeys", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useHotkeys")>();
   return {
     ...actual,
-    useHotkeys: (bindings: HotkeyItem[]) => {
+    useHotkeyList: (bindings: HotkeyItem[]) => {
       fixtures.hotkeyBindings = bindings;
-      actual.useHotkeys(bindings);
+      actual.useHotkeyList(bindings);
     },
   };
 });
@@ -531,6 +531,20 @@ test("CLOSE_TAB closes a board tab, leaves a temporary page, and ignores the Lib
   expect(fixtures.closeWorkspaceTab).not.toHaveBeenCalled();
 });
 
+test.each([
+  { layout: "Latin", key: "w" },
+  { layout: "Russian", key: "ц" },
+])("Ctrl with the W key of a $layout keyboard closes the tab", async ({ key }) => {
+  fixtures.pathname = "/";
+  await renderOwner();
+  await act(async () => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key, code: "KeyW", ctrlKey: true, bubbles: true }),
+    );
+  });
+  await vi.waitFor(() => expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("current"));
+});
+
 test("select and cycle do nothing when there is no tab", async () => {
   fixtures.createTab.mockReturnValue(new Promise(() => undefined));
   store.set(tabsAtom, []);
@@ -567,7 +581,7 @@ test("macOS meta+w capture closes a temporary item, the active tab on `/`, and n
   await renderOwner();
   await act(async () => {
     window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true, cancelable: true }),
+      new KeyboardEvent("keydown", { key: "ц", code: "KeyW", metaKey: true, bubbles: true }),
     );
   });
   await vi.waitFor(() => expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("current"));

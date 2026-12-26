@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { platform } from "@/platform/native";
 import { backgroundHotkeyOptions, BOARD_FOCUS_TARGET_SELECTOR } from "@/utils/keyboardOwnership";
 import { isTextField } from "@/utils/textField";

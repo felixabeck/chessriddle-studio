@@ -1,5 +1,4 @@
 import { Button, Group, TextInput } from "@mantine/core";
-import { useHotkeys } from "@mantine/hooks";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { getDefaultStore, useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import {
@@ -43,7 +42,8 @@ import {
 } from "@/state/store/tree";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { isKeyboardOwnedElsewhere, withKeyboardOwnership } from "@/utils/keyboardOwnership";
-import { useHotkeys as useDocumentHotkeys } from "react-hotkeys-hook";
+import { useHotkeyList, useHotkeys } from "@/hooks/useHotkeys";
+import { pressedKey } from "@/utils/hotkeys";
 import {
   isBoardsPath,
   isCoachPath,
@@ -685,7 +685,7 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
 
     const handler = (e: KeyboardEvent) => {
       if (isKeyboardOwnedElsewhere(e, null)) return;
-      if (e.metaKey && e.key.toLowerCase() === "w") {
+      if (e.metaKey && pressedKey(e) === "w") {
         e.preventDefault();
         e.stopPropagation();
         closeActiveOrPage();
@@ -698,16 +698,16 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   }, [closeActiveOrPage]);
 
   const keyMap = useAtomValue(keyMapAtom);
-  useDocumentHotkeys(keyMap.NEW_TAB.keys, () => newTab(), {
+  useHotkeys(keyMap.NEW_TAB.keys, () => newTab(), {
     ...backgroundHotkeyOptions,
     enabled: !firedByNativeMenu("NEW_TAB"),
   });
-  useDocumentHotkeys(keyMap.NEW_ANALYSIS.keys, () => newAnalysis(), {
+  useHotkeys(keyMap.NEW_ANALYSIS.keys, () => newAnalysis(), {
     ...backgroundHotkeyOptions,
     enabled: !firedByNativeMenu("NEW_ANALYSIS"),
     preventDefault: true,
   });
-  useHotkeys(
+  useHotkeyList(
     withKeyboardOwnership([
       [keyMap.CLOSE_TAB.keys, closeActiveOrPage],
       [keyMap.CYCLE_TABS.keys, () => cycleTabs()],

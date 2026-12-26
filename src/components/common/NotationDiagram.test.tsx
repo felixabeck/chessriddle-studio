@@ -13,7 +13,7 @@ import { TreeStateContext } from "./TreeStateContext";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@/hooks/useFormatSan", () => ({ useFormatSan: () => (san: string) => san }));
-vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
+vi.mock("@/hooks/useHotkeys", () => ({ useHotkeys: vi.fn() }));
 vi.mock("@/state/keybinds", async () => ({
   keyMapAtom: (await import("jotai")).atom({
     TOGGLE_BLUR: { keys: "ctrl+b" },

@@ -12,7 +12,7 @@ import { logFailureSafely, warnSafely } from "@/platform/errors";
 import { tauri, tauriSubscriptions } from "@/platform/tauri";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import AboutModal from "@/components/About";
 import ChessBaseGuide from "@/components/library/ChessBaseGuide";

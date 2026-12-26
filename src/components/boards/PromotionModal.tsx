@@ -5,6 +5,7 @@ import type { NormalMove, Role } from "chessops";
 import { memo, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { squareToCoordinates } from "@/utils/chessops";
+import { pressedKey } from "@/utils/hotkeys";
 import IconAction from "../common/IconAction";
 import Piece from "../common/Piece";
 
@@ -75,7 +76,7 @@ const PromotionModal = memo(function PromotionModal({
                   event.preventDefault();
                   cancelMove();
                 }
-                const index = Number.parseInt(event.key, 10) - 1;
+                const index = Number(pressedKey(event.nativeEvent)) - 1;
                 if (index >= 0 && index < promotionPieces.length) {
                   event.preventDefault();
                   confirmMove(promotionPieces[index]);

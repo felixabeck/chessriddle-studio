@@ -193,7 +193,7 @@ vi.mock("@/components/tabs/BoardTabLayout", async () => {
     }),
   };
 });
-vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
+vi.mock("@/hooks/useHotkeys", () => ({ useHotkeys: vi.fn() }));
 vi.mock("@/state/practiceStorage", () => ({
   PRACTICE_LOG_PAGE_SIZE: 100,
   loadPracticeReviews: fixtures.loadPracticeReviews,

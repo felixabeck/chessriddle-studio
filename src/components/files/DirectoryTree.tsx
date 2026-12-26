@@ -35,6 +35,7 @@ import { expandedDirectoriesAtom, tabsAtom } from "@/state/atoms";
 import { openFile } from "@/utils/openFile";
 import { runTabCreation } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { pressedKey } from "@/utils/hotkeys";
 import { FILE_TYPES, findEntry, type Directory, type Entry, type FileMetadata } from "./file";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import classes from "./DirectoryTree.module.css";
@@ -457,15 +458,16 @@ export default function DirectoryTree({
               else if (node.type === "file") openEntry(node);
             }
           }
-          if (event.key.toLowerCase() === "m" && !isPeer(node) && node.type !== "unreadable") {
+          const isMoveKey = pressedKey(event.nativeEvent) === "m";
+          if (isMoveKey && !isPeer(node) && node.type !== "unreadable") {
             event.preventDefault();
             onRequestMove?.(node);
           }
-          if (event.key.toLowerCase() === "m" && node.type === "databaseFolder") {
+          if (isMoveKey && node.type === "databaseFolder") {
             event.preventDefault();
             node.onMove();
           }
-          if (event.key.toLowerCase() === "m" && node.type === "database" && node.move) {
+          if (isMoveKey && node.type === "database" && node.move) {
             event.preventDefault();
             node.move.onMove();
           }

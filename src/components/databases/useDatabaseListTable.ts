@@ -1,4 +1,4 @@
-import { useHotkeys } from "@mantine/hooks";
+import { useHotkeyList } from "@/hooks/useHotkeys";
 import type { DataTableSortStatus } from "mantine-datatable";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -100,7 +100,7 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
     };
     // A nested list that owns its own rows (the tournament card's games) handles the arrow key
     // on the focused row first and prevents its default; this outer list then leaves it alone.
-    // Mantine would prevent the default itself before the handler runs, so it is done here.
+    // useHotkeyList would prevent the default before the handler runs, so it is done here.
     // A hidden list neither steps nor marks the key handled, so the visible one still gets it.
     // A key owned by an open dialog or a focused slider is left to it too: stepping the list
     // behind an Edit game data dialog would swap the tournament card and close the dialog.
@@ -109,7 +109,7 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
         event.preventDefault();
         step(direction);
     };
-    useHotkeys([
+    useHotkeyList([
         ["ArrowUp", (event) => stepUnlessHandled(event, -1), { preventDefault: false }],
         ["ArrowDown", (event) => stepUnlessHandled(event, 1), { preventDefault: false }],
     ]);

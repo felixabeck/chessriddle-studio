@@ -11,6 +11,16 @@
             "name": "mantine-flagpack",
             "allowTypeImports": true,
             "message": "mantine-flagpack is ~240 kB gzip; reach it only through the dynamic import in src/components/common/flagpack.ts (d-20260927-22)."
+          },
+          {
+            "name": "@mantine/hooks",
+            "importNames": ["useHotkeys", "getHotkeyHandler", "HotkeyItem"],
+            "message": "Use src/hooks/useHotkeys.ts: one rule decides which key a press is (f-20261224-24)."
+          },
+          {
+            "name": "react-hotkeys-hook",
+            "importNames": ["useHotkeys", "useRecordHotkeys"],
+            "message": "Use src/hooks/useHotkeys.ts: one rule decides which key a press is (f-20261224-24)."
           }
         ]
       }

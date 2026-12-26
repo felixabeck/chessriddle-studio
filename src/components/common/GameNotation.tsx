@@ -54,7 +54,7 @@ import {
 } from "react";
 import { NotationDiagramBoard } from "@/components/boards/NotationDiagramBoard";
 import { GameEndRow, ResultFallback } from "@/components/boards/GameResult";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import type { TreeStore } from "@/state/store/tree";

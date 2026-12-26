@@ -8,7 +8,7 @@ import { MantineProvider } from "@mantine/core";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { focusedDialogButton, press } from "@/tests/keyboard";
-import type { HotkeyItem } from "@mantine/hooks";
+import type { HotkeyItem } from "@/hooks/useHotkeys";
 
 const fixtures = vi.hoisted(() => ({
   abortGame: vi.fn(),
@@ -198,13 +198,13 @@ vi.mock("jotai/utils", async () => {
   const { atom } = await vi.importActual<typeof import("jotai")>("jotai");
   return { ...actual, atomWithStorage: (_key: string, initial: unknown) => atom(initial) };
 });
-vi.mock("@mantine/hooks", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@mantine/hooks")>();
+vi.mock("@/hooks/useHotkeys", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useHotkeys")>();
   return {
     ...actual,
-    useHotkeys: (bindings: HotkeyItem[]) => {
+    useHotkeyList: (bindings: HotkeyItem[]) => {
       fixtures.hotkeyBindings = bindings;
-      actual.useHotkeys(bindings);
+      actual.useHotkeyList(bindings);
     },
   };
 });

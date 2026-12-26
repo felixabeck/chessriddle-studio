@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { expect, test, vi } from "vitest";
 vi.mock("@/platform/native", () => ({ platform: () => "macos" }));
 vi.mock("@/components/files/notifyError", () => ({ notifyListenerError: vi.fn() }));

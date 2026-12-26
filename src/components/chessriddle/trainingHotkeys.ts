@@ -15,7 +15,7 @@ function pressesFocusedControl({ key, target }: KeyboardEvent): boolean {
 }
 
 /**
- * react-hotkeys-hook options shared by the trainings: a key is left
+ * `useHotkeys` options shared by the trainings: a key is left
  * alone while it repeats or carries a modifier, while a dialog is open or owns it, while the
  * engine panel's line preview (and its sliders) has it, or while a focused widget handles it.
  * `alsoIgnore` adds the training's own reasons, such as its open settings. `ownsEnter` is true

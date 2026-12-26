@@ -546,6 +546,18 @@ test("Ctrl+F focuses the settings search unless a dialog owns the keyboard", asy
     );
   });
   expect(document.activeElement).toBe(search);
+  // In the field itself the browser's own search stays closed, on a Russian keyboard too.
+  for (const key of ["f", "а"]) {
+    const event = new KeyboardEvent("keydown", {
+      key,
+      code: "KeyF",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => void search.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+  }
 });
 
 test("Advanced is the eighth and last settings category", async () => {

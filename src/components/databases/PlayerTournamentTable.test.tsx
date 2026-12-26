@@ -21,9 +21,9 @@ const mocks = vi.hoisted(() => ({
     onSortStatusChange: (value: { columnAccessor: string; direction: "asc" | "desc" }) => void;
   },
 }));
-vi.mock("@mantine/hooks", async (original) => ({
-  ...(await original<typeof import("@mantine/hooks")>()),
-  useHotkeys: (hotkeys: [string, (event: KeyboardEvent) => void][]) =>
+vi.mock("@/hooks/useHotkeys", async (original) => ({
+  ...(await original<typeof import("@/hooks/useHotkeys")>()),
+  useHotkeyList: (hotkeys: [string, (event: KeyboardEvent) => void][]) =>
     hotkeys.forEach(([key, callback]) => mocks.hotkeys.set(key, callback)),
 }));
 vi.mock("react-i18next", () => ({

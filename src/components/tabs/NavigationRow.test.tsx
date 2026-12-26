@@ -11,7 +11,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { HotkeyItem } from "@mantine/hooks";
+import type { HotkeyItem } from "@/hooks/useHotkeys";
 import type { Tab } from "@/state/workspaceTypes";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -44,7 +44,6 @@ const fixtures = vi.hoisted(() => ({
   closeReceipt: true,
   commitReceipt: true,
   hotkeyBindings: null as HotkeyItem[] | null,
-  newTabHotkey: null as (() => void) | null,
   platform: vi.fn(() => "linux"),
   killEngines: vi.fn(),
   invalidateReportOwner: vi.fn(),
@@ -156,21 +155,16 @@ vi.mock("@/hooks/useDatabaseList", () => ({ useDatabaseList: () => ({ data: unde
 vi.mock("@/hooks/useScaledMaxWidth", () => ({
   useScaledMaxWidth: () => fixtures.compact,
 }));
-vi.mock("@mantine/hooks", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@mantine/hooks")>();
+vi.mock("@/hooks/useHotkeys", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useHotkeys")>();
   return {
     ...actual,
-    useHotkeys: (bindings: HotkeyItem[]) => {
+    useHotkeyList: (bindings: HotkeyItem[]) => {
       fixtures.hotkeyBindings = bindings;
-      actual.useHotkeys(bindings);
+      actual.useHotkeyList(bindings);
     },
   };
 });
-vi.mock("react-hotkeys-hook", () => ({
-  useHotkeys: (_keys: string, cb: () => void) => {
-    fixtures.newTabHotkey = cb;
-  },
-}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { name?: string; defaultValue?: string }) =>
@@ -360,7 +354,6 @@ beforeEach(() => {
   fixtures.commitReceipt = true;
   fixtures.closeReceipt = true;
   fixtures.hotkeyBindings = null;
-  fixtures.newTabHotkey = null;
   fixtures.createTab.mockResolvedValue("created");
   fixtures.killEngines.mockResolvedValue(undefined);
   fixtures.invalidateReportOwner.mockReturnValue({ previous: {}, invalidated: {} });
@@ -465,9 +458,10 @@ test("New tab navigates to `/` when triggered away from `/` by the row button, t
     await router.navigate({ to: "/library" });
   });
   fixtures.createTab.mockClear();
-  expect(fixtures.newTabHotkey).toEqual(expect.any(Function));
   await act(async () => {
-    fixtures.newTabHotkey!();
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "t", code: "KeyT", ctrlKey: true, bubbles: true }),
+    );
   });
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/"));
   expect(fixtures.createTab).toHaveBeenCalledOnce();

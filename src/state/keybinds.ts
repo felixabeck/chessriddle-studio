@@ -1,13 +1,14 @@
 import { platform } from "@/platform/native";
 import { notifyListenerError } from "@/components/files/notifyError";
+import { shortcutParts } from "@/utils/hotkeys";
 import { i18nKey } from "@/utils/i18nKey";
 import type { TFunction } from "i18next";
 import { atomWithStorage } from "jotai/utils";
 import type { SyncStorage, SyncStringStorage } from "jotai/vanilla/utils/atomWithStorage";
 import { z } from "zod";
 
-// react-hotkeys-hook knows the Command key only as "meta"; it reads "cmd" as a plain key that
-// never matches, so a "cmd+…" binding never fires. The native menu wants "cmd" instead
+// `matchesHotkey` knows the Command key only as "meta"; it reads "cmd" as a plain key that never
+// matches, so a "cmd+…" binding never fires. The native menu wants "cmd" instead
 // (`nativeMenuAccelerator`).
 const meta = platform() === "macos" ? "meta" : "ctrl";
 
@@ -387,18 +388,12 @@ export function platformShortcut(keys: string): string {
     return [...new Set(replaceKeyToken(keys, "meta", meta).split("+"))].join("+");
 }
 
-/** The order- and spelling-independent form under which react-hotkeys-hook matches a binding. */
+/** The order- and spelling-independent form of a binding; `matchesHotkey` reads the same parts. */
 function normalizedShortcut(keys: string): string {
-    const tokens = keys
-        .toLowerCase()
-        .split("+")
-        .map((key) => {
-            if (key === "control") return "ctrl";
-            // See `platformShortcut`.
-            if (key === "meta" || key === "cmd" || key === "mod") return meta;
-            // The recorder stores "left" where the defaults say "arrowleft".
-            return key.replace(/key|digit|numpad|arrow/, "");
-        });
+    // See `platformShortcut` for the names of the platform modifier.
+    const tokens = shortcutParts(keys).map((key) =>
+        key === "meta" || key === "cmd" || key === "mod" ? meta : key,
+    );
     return [...new Set(tokens)].sort().join("+");
 }
 

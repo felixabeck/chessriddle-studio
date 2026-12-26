@@ -3,7 +3,7 @@ import { type Move, opposite, parseUci } from "chessops";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { ArrowLeft, ArrowRight, CircleCheck, CircleX, Eye, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import { continuationBrushes, reviewFocusArrows } from "@/components/boards/continuationArrows";
 import trainingClasses from "@/components/chessriddle/ChessRiddleTraining.module.css";

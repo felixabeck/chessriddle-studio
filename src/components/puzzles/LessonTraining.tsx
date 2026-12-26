@@ -11,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import GameNotation from "@/components/common/GameNotation";

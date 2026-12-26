@@ -3,7 +3,7 @@ import { parseUci } from "chessops";
 import { createInstance } from "i18next";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import type { FileOccurrenceLookup } from "@/state/transpositionTarget";
@@ -259,7 +259,7 @@ vi.mock("jotai", async () => {
     },
   };
 });
-vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
+vi.mock("@/hooks/useHotkeys", () => ({ useHotkeys: vi.fn() }));
 // The file's other chapters need the file index (Tauri): the test publishes a lookup in its place,
 // as the real index does once its build settles. The rule itself is the real one.
 const otherChapters = vi.hoisted(() => ({

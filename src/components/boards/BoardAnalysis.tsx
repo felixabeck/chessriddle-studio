@@ -8,7 +8,7 @@ import {
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { Menu, Paper, Portal, Stack, Tabs } from "@mantine/core";
-import { useHotkeys, useToggle, type HotkeyItem } from "@mantine/hooks";
+import { useToggle } from "@mantine/hooks";
 import { GripVertical, NotebookPen, PanelTop, X } from "lucide-react";
 import {
   AiChatIcon,
@@ -78,6 +78,7 @@ import { applyBoardLayoutToKind, boardLayoutListAtom } from "@/state/layoutStora
 import { hasScoresheetPhotoPanel } from "@/utils/scoresheet";
 import { positionFromFen } from "@/utils/chessops";
 import { clockEntryTarget } from "@/utils/clock";
+import { useHotkeyList, type HotkeyItem } from "@/hooks/useHotkeys";
 import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
 import { readEngineLines } from "../panels/analysis/engineLines";
 import { coachEnabledAtom } from "@/state/coach";
@@ -563,7 +564,7 @@ function BoardAnalysis() {
     setClockEntryFocus(target);
   };
 
-  useHotkeys(
+  useHotkeyList(
     withKeyboardOwnership([
       [
         keyMap.PLAY_BEST_ENGINE_MOVE.keys,
@@ -629,7 +630,7 @@ function BoardAnalysis() {
     if (drilling || treeTab) toggleEditingMode(false);
   }, [drilling, treeTab, toggleEditingMode]);
 
-  useHotkeys(
+  useHotkeyList(
     withKeyboardOwnership([
       ...(firedByNativeMenu("SAVE_FILE")
         ? []
@@ -641,7 +642,7 @@ function BoardAnalysis() {
   const annotate = (annotation: Annotation) => {
     if (!(practicing && practiceState.phase !== "idle")) setAnnotation(annotation);
   };
-  useHotkeys(
+  useHotkeyList(
     withKeyboardOwnership([
       ...(
         [

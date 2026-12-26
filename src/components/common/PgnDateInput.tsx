@@ -1,6 +1,7 @@
 import { Combobox, TextInput, useCombobox } from "@mantine/core";
 import { Calendar } from "@mantine/dates";
 import { type KeyboardEvent, useState } from "react";
+import { pressedKey } from "@/utils/hotkeys";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { canonicalPgnDate } from "@/utils/pgnDate";
 import { parseTypedPgnDate, pgnDateToCalendarDate } from "@/utils/typedPgnDate";
@@ -11,7 +12,7 @@ const UNKNOWN_DATE = "????.??.??";
 /** Text that names no part of a date: only question marks, dots and spaces, or nothing. */
 const isUnknownDate = (text: string) => /^[?.\s]*$/.test(text);
 
-/** Chords that edit the text or move in it; every other one may save or leave the game. */
+/** Keys whose chords edit the text or move in it; every other chord may save or leave the game. */
 const TEXT_CHORD_KEYS = new Set([
   "a",
   "c",
@@ -23,9 +24,11 @@ const TEXT_CHORD_KEYS = new Set([
   "delete",
   "home",
   "end",
+  "left",
+  "right",
+  "up",
+  "down",
 ]);
-const isTextChordKey = (key: string) =>
-  TEXT_CHORD_KEYS.has(key) || key.startsWith("arrow") || /^(control|meta|shift|alt)/.test(key);
 
 /**
  * The PGN date of a game: a text field that also holds partial dates (`1972.??.??`), with a
@@ -75,7 +78,9 @@ export function PgnDateInput({
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
     const escape = isPlainEscape(event.nativeEvent);
-    const chord = (event.ctrlKey || event.metaKey) && !isTextChordKey(event.key.toLowerCase());
+    // A modifier alone is no chord yet.
+    const key = pressedKey(event.nativeEvent);
+    const chord = (event.ctrlKey || event.metaKey) && key !== null && !TEXT_CHORD_KEYS.has(key);
     if (event.key === "Enter" || escape || chord) commit();
     if (escape) changeOpened(false);
   };

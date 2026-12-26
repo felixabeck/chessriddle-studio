@@ -3,7 +3,6 @@ import { Check, X } from "lucide-react";
 import cx from "clsx";
 import { useAtom, useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
-import { useRecordHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import {
   keybindLabel,
@@ -13,6 +12,7 @@ import {
   swapShortcuts,
 } from "@/state/keybinds";
 import { formatKeymap } from "@/utils/formatKeymap";
+import { recordedHotkey } from "@/utils/hotkeys";
 import { IconAction } from "../common/IconAction";
 import classes from "./KeybindInput.module.css";
 
@@ -31,26 +31,25 @@ function KeybindInput({
   const keyMap = useAtomValue(keyMapAtom);
   const conflicts = shortcutConflicts(keyMap, action, keybind.keys);
 
-  const [keys, { start, stop, isRecording }] = useRecordHotkeys();
-
-  // The recorder's document listener is only removed by stop().
-  useEffect(() => stop, [stop]);
+  /** The latest press while recording, "" before the first; null while not recording. */
+  const [recorded, setRecorded] = useState<string | null>(null);
+  const isRecording = recorded !== null;
+  const stop = () => setRecorded(null);
 
   useEffect(() => {
     if (!isRecording) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        stop();
-      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") setRecorded(null);
+      else setRecorded((previous) => recordedHotkey(event) ?? previous);
     };
 
-    // Capture Escape before the recorder's document bubble listener adds it.
+    // Capture: the press is recorded and does not also run the shortcut it already is.
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [isRecording, stop]);
+  }, [isRecording]);
 
   return (
     <>
@@ -64,14 +63,14 @@ function KeybindInput({
             aria-label={keybindLabel(t, action, keybind)}
             onMouseEnter={() => setHovering(true)}
             onMouseLeave={() => setHovering(false)}
-            onClick={() => start()}
+            onClick={() => setRecorded("")}
           >
             <KbdDisplay keys={keybind.keys} hovering={hovering} />
           </Button>
           <ConflictNote conflicts={conflicts} />
         </>
       ) : (
-        <ShortcutInput keys={keys} stop={stop} action={action} />
+        <ShortcutInput keys={recorded} stop={stop} action={action} />
       )}
     </>
   );
@@ -114,18 +113,10 @@ function ConflictNote({ conflicts }: { conflicts: string[] }) {
   );
 }
 
-function ShortcutInput({
-  keys,
-  action,
-  stop,
-}: {
-  keys: Set<string>;
-  action: string;
-  stop: () => void;
-}) {
+function ShortcutInput({ keys, action, stop }: { keys: string; action: string; stop: () => void }) {
   const { t } = useTranslation();
   const [keyMap, setKeymap] = useAtom(keyMapAtom);
-  const stringed = platformShortcut(Array.from(keys).join("+"));
+  const stringed = platformShortcut(keys);
   const conflicts = shortcutConflicts(keyMap, action, stringed);
   const swapped = swapShortcuts(keyMap, action, stringed);
 

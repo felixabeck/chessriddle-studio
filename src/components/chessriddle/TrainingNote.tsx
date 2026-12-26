@@ -1,6 +1,6 @@
 import { Button, Group, Select, Stack, Text, Textarea } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import type { MistakeCategory, NotebookError, PracticeAttemptNote } from "@/bindings";
 import AppModal from "@/components/common/AppModal";

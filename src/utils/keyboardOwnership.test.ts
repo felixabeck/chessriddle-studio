@@ -1,4 +1,4 @@
-import { useHotkeys, type HotkeyItem } from "@mantine/hooks";
+import { useHotkeyList, type HotkeyItem } from "@/hooks/useHotkeys";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -88,7 +88,7 @@ test("only surfaces inside the owner keep their shortcuts", () => {
 });
 
 function Shortcuts({ hotkeys }: { hotkeys: HotkeyItem[] }) {
-    useHotkeys(withKeyboardOwnership(hotkeys));
+    useHotkeyList(withKeyboardOwnership(hotkeys));
     return null;
 }
 
@@ -99,7 +99,7 @@ function renderShortcut(options?: HotkeyItem[2]) {
     return handler;
 }
 
-test("real Mantine hotkeys leave a focused dialog button's key and default untouched", () => {
+test("a hotkey list leaves a focused dialog button's key and default untouched", () => {
     const handler = renderShortcut();
     const { button } = focusedDialogButton(host);
     expect(document.activeElement).toBe(button);
@@ -114,9 +114,8 @@ test.each([
     { options: undefined, prevented: true },
     { options: { preventDefault: true }, prevented: true },
     { options: { preventDefault: false }, prevented: false },
-    { options: {}, prevented: false },
-    { options: { usePhysicalKeys: false }, prevented: false },
-])("real Mantine hotkeys preserve outside-key options $options", ({ options, prevented }) => {
+    { options: {}, prevented: true },
+])("a hotkey list preserves outside-key options $options", ({ options, prevented }) => {
     const handler = renderShortcut(options);
     focusedDialogButton(host);
     const button = document.createElement("button");
@@ -202,6 +201,16 @@ test.each([
     row.dispatchEvent(event);
 
     expect(isKeyHandledByFocusedWidget(event)).toBe(handled);
+});
+
+test("the M key of a Russian keyboard belongs to a focused tree row", () => {
+    const row = document.createElement("div");
+    row.setAttribute("role", "treeitem");
+    host.append(row);
+    const event = new KeyboardEvent("keydown", { key: "ь", code: "KeyM", bubbles: true });
+    row.dispatchEvent(event);
+
+    expect(isKeyHandledByFocusedWidget(event)).toBe(true);
 });
 
 test("withKeyboardOwnership does not call the handler for ArrowLeft on a slider", () => {

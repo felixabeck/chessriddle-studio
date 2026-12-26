@@ -788,6 +788,9 @@ test("a focused row leaves app shortcuts to their document listeners and keeps i
     expect(document.activeElement).toBe(item("Root"));
     await key(item("Root"), "m");
     expect(onRequestMove).toHaveBeenCalledWith(rootFile);
+    // The M key of a Russian keyboard
+    await key(item("Root"), "ь", { code: "KeyM" });
+    expect(onRequestMove).toHaveBeenCalledTimes(2);
     expect(reached).toEqual([]);
   } finally {
     document.removeEventListener("keydown", listener);

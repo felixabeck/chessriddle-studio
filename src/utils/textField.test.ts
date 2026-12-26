@@ -69,6 +69,7 @@ test("Ctrl/Cmd+V is the picture shortcut only outside a text field and without A
     const outside = target("<div data-target></div>");
     expect(press({ ctrlKey: true }, outside)).toBe(true);
     expect(press({ metaKey: true, key: "V" }, outside)).toBe(true);
+    expect(press({ ctrlKey: true, key: "м", code: "KeyV" }, outside)).toBe(true);
     expect(press({ ctrlKey: true, altKey: true }, outside)).toBe(false);
     expect(press({ key: "v" }, outside)).toBe(false);
     expect(press({ ctrlKey: true, key: "c" }, outside)).toBe(false);

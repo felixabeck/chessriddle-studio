@@ -1,6 +1,6 @@
 import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { Rating } from "ts-fsrs";
 import { useStore } from "zustand";
 import {

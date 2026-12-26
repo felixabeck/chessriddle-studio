@@ -21,7 +21,7 @@ import { useAtomValue } from "jotai";
 import equal from "fast-deep-equal";
 import type { marked } from "marked";
 import { useContext, useEffect, useId, useRef, useState } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";

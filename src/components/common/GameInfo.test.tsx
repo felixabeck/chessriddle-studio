@@ -632,6 +632,9 @@ test.each([
   expect(store.getState().headers.date).toBeUndefined();
   await pressKey(dateField(), { key: "Control", ctrlKey: true });
   await pressKey(dateField(), { key: "a", ctrlKey: true });
+  await pressKey(dateField(), { key: "ф", code: "KeyA", ctrlKey: true });
+  for (const arrow of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"])
+    await pressKey(dateField(), { key: arrow, code: arrow, ctrlKey: true });
   expect(store.getState().headers.date).toBeUndefined();
   await pressKey(dateField(), key);
   expect(store.getState().headers.date).toBe("1972.??.??");

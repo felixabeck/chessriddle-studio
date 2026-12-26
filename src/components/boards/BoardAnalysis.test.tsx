@@ -64,7 +64,8 @@ import {
   saveToFile,
 } from "@/utils/tabs";
 import * as tabs from "@/utils/tabs";
-import { useHotkeys } from "@mantine/hooks";
+import { useHotkeyList } from "@/hooks/useHotkeys";
+import { matchesHotkey } from "@/utils/hotkeys";
 import { MantineProvider } from "@mantine/core";
 import BoardAnalysis, { scoresheetPhotoPanelLoader } from "./BoardAnalysis";
 import { useFileChapterSwitch, type SwitchFileChapter } from "./gameSwitchContext";
@@ -141,8 +142,12 @@ vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.showNoti
 
 vi.mock("@mantine/hooks", () => ({
   useElementSize: () => ({ ref: { current: null }, width: 0, height: 0 }),
-  useHotkeys: vi.fn(),
   useToggle: () => [mocks.editingMode, mocks.toggleEditingMode],
+}));
+
+vi.mock("@/hooks/useHotkeys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHotkeys")>()),
+  useHotkeyList: vi.fn(),
 }));
 
 vi.mock("@mantine/core", async (importOriginal) => {
@@ -526,7 +531,7 @@ vi.mock("@/state/filePositionIndex", async (importOriginal) => ({
 vi.mock("./EvalListener", () => ({ default: () => null }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-const hotkeys = vi.mocked(useHotkeys);
+const hotkeys = vi.mocked(useHotkeyList);
 
 function expectNotification(error: AppError) {
   expect(mocks.showNotification).toHaveBeenCalledWith({
@@ -1581,9 +1586,9 @@ describe("BoardAnalysis", () => {
     const binding = hotkeys.mock.calls
       .flatMap(([bindings]) => bindings)
       .findLast(([bound]) => bound === keys)!;
-    const { getHotkeyHandler } =
-      await vi.importActual<typeof import("@mantine/hooks")>("@mantine/hooks");
-    const handler = getHotkeyHandler([binding]);
+    const handler = (event: KeyboardEvent) => {
+      if (matchesHotkey(keys, event)) binding[1](event);
+    };
     const { dialog, button } = focusedDialogButton(container);
     expect(document.activeElement).toBe(button);
     document.documentElement.addEventListener("keydown", handler);
@@ -2495,7 +2500,7 @@ describe("BoardAnalysis", () => {
 
   function latestSaveHotkey(): () => void {
     const keys = jotaiStore.get(keyMapAtom).SAVE_FILE.keys;
-    const hotkeys = vi.mocked(useHotkeys);
+    const hotkeys = vi.mocked(useHotkeyList);
     const binding = hotkeys.mock.calls
       .flatMap(([bindings]) => bindings)
       .findLast(([bound]) => bound === keys);

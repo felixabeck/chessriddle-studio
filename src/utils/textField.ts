@@ -1,4 +1,5 @@
 import { focusedDocument } from "@/secondWindow/realm";
+import { pressedKey } from "@/utils/hotkeys";
 
 /** Input types the user types text into. */
 const TEXT_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel", "password", "number"]);
@@ -48,6 +49,6 @@ export function isTextField(target: EventTarget | null): boolean {
  */
 export function isPictureShortcut(event: KeyboardEvent): boolean {
     if (event.altKey || !(event.ctrlKey || event.metaKey)) return false;
-    if (event.key.toLowerCase() !== "v") return false;
+    if (pressedKey(event) !== "v") return false;
     return !isTextField(focusedDocument().activeElement) && !isTextField(event.target);
 }

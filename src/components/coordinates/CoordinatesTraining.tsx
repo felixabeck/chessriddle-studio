@@ -14,7 +14,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useAtom } from "jotai";
 import { type ReactNode, useCallback, useEffect, useSyncExternalStore } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import type { PracticeSessionStart } from "@/bindings";
 import ChoiceRow from "@/components/common/ChoiceRow";

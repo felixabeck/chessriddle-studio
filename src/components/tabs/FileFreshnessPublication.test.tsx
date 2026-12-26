@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: mocks.translate, i18n: { language: "en-US" } }),
 }));
-vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
+vi.mock("@/hooks/useHotkeys", () => ({ useHotkeys: vi.fn(), useHotkeyList: vi.fn() }));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@/platform/native", async () => ({
   ...(await vi.importActual<typeof import("@/platform/native")>("@/platform/native")),

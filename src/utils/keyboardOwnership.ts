@@ -1,5 +1,6 @@
-import type { HotkeyItem } from "@mantine/hooks";
+import type { HotkeyItem } from "@/hooks/useHotkeys";
 import { openDocuments } from "@/secondWindow/realm";
+import { pressedKey } from "@/utils/hotkeys";
 
 /**
  * The event target decides keyboard ownership: a target inside an aria-modal dialog
@@ -67,7 +68,7 @@ const KEY_HANDLING_WIDGETS: {
     // open or select, M moves the entry
     {
         selector: '[role="treeitem"]',
-        keys: [...ARROW_KEYS, "Home", "End", "Enter", " ", "m", "M"],
+        keys: [...ARROW_KEYS, "Home", "End", "Enter", " ", "m"],
         unmodifiedOnly: true,
     },
 ];
@@ -77,10 +78,13 @@ export function isKeyHandledByFocusedWidget(event: KeyboardEvent): boolean {
     const target = event.target;
     if (!(target instanceof Element)) return false;
     const modified = event.ctrlKey || event.altKey || event.metaKey;
+    // Letters are listed under the name a shortcut gives them, the other keys under `event.key`.
+    const pressed = pressedKey(event);
     return KEY_HANDLING_WIDGETS.some(
         (widget) =>
             target.closest(widget.selector) !== null &&
-            widget.keys.includes(event.key) &&
+            (widget.keys.includes(event.key) ||
+                (pressed !== null && widget.keys.includes(pressed))) &&
             !(modified && widget.unmodifiedOnly),
     );
 }
@@ -90,25 +94,22 @@ export function isHotkeySuppressed(event: KeyboardEvent, surface: Element | null
     return isKeyboardOwnedElsewhere(event, surface) || isKeyHandledByFocusedWidget(event);
 }
 
-/** react-hotkeys-hook options for a surface that is never rendered inside a dialog: keys owned by an open dialog and keys a focused widget handles itself are ignored (not fired, not prevented, not stopped). */
+/** `useHotkeys` options for a surface that is never rendered inside a dialog: keys owned by an open dialog and keys a focused widget handles itself are ignored (not fired, not prevented, not stopped). */
 export const backgroundHotkeyOptions = {
     ignoreEventWhen: (event: KeyboardEvent) => isHotkeySuppressed(event, null),
 };
 
-/** Wraps each Mantine hotkey handler so keys suppressed by isHotkeySuppressed are ignored (not fired, not prevented); otherwise the handler runs and preventDefault is applied as its options request. */
+/** Wraps each `useHotkeyList` handler so keys suppressed by isHotkeySuppressed are ignored (not fired, not prevented); otherwise the handler runs and preventDefault is applied as its options request. */
 export function withKeyboardOwnership(hotkeys: HotkeyItem[]): HotkeyItem[] {
-    return hotkeys.map(([keys, handler, options]) => {
-        const resolvedOptions = options ?? { preventDefault: true, usePhysicalKeys: false };
-        return [
-            keys,
-            (event) => {
-                if (isHotkeySuppressed(event, null)) return;
-                if (resolvedOptions.preventDefault) event.preventDefault();
-                return handler(event);
-            },
-            { ...resolvedOptions, preventDefault: false },
-        ];
-    });
+    return hotkeys.map(([keys, handler, { preventDefault = true } = {}]) => [
+        keys,
+        (event) => {
+            if (isHotkeySuppressed(event, null)) return;
+            if (preventDefault) event.preventDefault();
+            handler(event);
+        },
+        { preventDefault: false },
+    ]);
 }
 
 const BOARD_FOCUS_TARGET_ATTRIBUTE = "data-board-focus-target";

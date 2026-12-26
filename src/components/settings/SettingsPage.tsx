@@ -14,7 +14,6 @@ import {
   VisuallyHidden,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useHotkeys } from "@mantine/hooks";
 import { RotateCcw, Search } from "lucide-react";
 import { useLoaderData, useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -102,6 +101,8 @@ import {
 } from "@/state/lastMoveHighlight";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { ensureFileWorkspace, usePlatform, writeDefaultFileWorkspace } from "@/utils/files";
+import { useHotkeyList } from "@/hooks/useHotkeys";
+import { pressedKey } from "@/utils/hotkeys";
 import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
 import type { FileWorkspaceHandle, FolderStatus, WorkspaceChoice } from "@/bindings";
 import type { RootFailureDomain } from "@/components/files/listingFailure";
@@ -737,7 +738,7 @@ export default function Page() {
     ],
   );
 
-  useHotkeys(withKeyboardOwnership([["mod+f", () => searchInputRef.current?.focus()]]));
+  useHotkeyList(withKeyboardOwnership([["mod+f", () => searchInputRef.current?.focus()]]));
 
   const categoryInfo: Record<
     SettingCategory,
@@ -1187,7 +1188,7 @@ export default function Page() {
             updateSearchQuery(e.currentTarget.value);
           }}
           onKeyDown={(e) => {
-            if (e.key === "f" && (e.metaKey || e.ctrlKey)) {
+            if (pressedKey(e.nativeEvent) === "f" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
             }
             if (e.key === "Escape") {

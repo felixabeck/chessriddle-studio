@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { hasCommandModifier } from "@/state/keybinds";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 

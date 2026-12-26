@@ -149,4 +149,9 @@ test("keeps queen focus and semantic shortcuts when promotion choices render in 
     dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true })),
   );
   expect(confirmMove).toHaveBeenNthCalledWith(2, "bishop");
+  // The French digit row types other characters.
+  await act(async () =>
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "é", code: "Digit2", bubbles: true })),
+  );
+  expect(confirmMove).toHaveBeenNthCalledWith(3, "knight");
 });

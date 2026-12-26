@@ -1,4 +1,4 @@
-import { useHotkeys } from "@mantine/hooks";
+import { useHotkeyList } from "@/hooks/useHotkeys";
 import { useEffect } from "react";
 import { useStore } from "zustand";
 import type { DatabaseHandle, GameListQuery, GameSelection } from "@/bindings";
@@ -147,10 +147,10 @@ export function useGameSelection({
         return false;
     };
 
-    // useHotkeys already leaves Ctrl/Cmd+A and Escape to text fields and editable content.
+    // useHotkeyList already leaves Ctrl/Cmd+A and Escape to text fields and editable content.
     const keyGuard = (event: KeyboardEvent) =>
         !isActive || event.defaultPrevented || isHotkeySuppressed(event, null);
-    useHotkeys([
+    useHotkeyList([
         [
             "mod+a",
             (event) => {

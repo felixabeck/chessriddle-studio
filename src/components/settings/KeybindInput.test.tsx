@@ -147,7 +147,7 @@ test("unmounting while recording releases the keyboard", async () => {
 });
 
 /** Renders the rows for both arrow shortcuts from the live store and records for "Next move". */
-async function recordForNextMove(press: { key: string; code: string }) {
+async function recordForNextMove(press: KeyboardEventInit) {
   localStorage.removeItem("keybinds");
   const i18n = await catalogueI18n("en-US");
   const store = createStore();
@@ -226,7 +226,7 @@ test("the Super key is kept as ctrl outside macOS, as it is shown", async () => 
   const { store, row, button } = await recordForNextMove({ key: "Meta", code: "MetaLeft" });
   await act(async () => {
     document.body.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "j", code: "KeyJ", bubbles: true }),
+      new KeyboardEvent("keydown", { key: "j", code: "KeyJ", metaKey: true, bubbles: true }),
     );
   });
   expect([...row.querySelectorAll("kbd")].map((keycap) => keycap.textContent)).toEqual([
@@ -254,4 +254,68 @@ test("a clash already in the keymap is shown on both rows", async () => {
   expect(host.querySelector('[data-action="PREVIOUS_MOVE"]')?.textContent).toContain(
     "Already used by: Next move",
   );
+});
+
+test("a German keyboard records Ctrl+Y for Redo although Y sits on the US Z key", async () => {
+  localStorage.removeItem("keybinds");
+  const store = createStore();
+  await act(async () => {
+    root.render(
+      <MantineProvider>
+        <Provider store={store}>
+          <KeybindInput action="REDO" keybind={store.get(keyMapAtom).REDO} />
+        </Provider>
+      </MantineProvider>,
+    );
+  });
+  await act(async () => host.querySelector("button")!.click());
+  for (const init of [
+    { key: "Control", code: "ControlLeft" },
+    { key: "y", code: "KeyZ" },
+  ]) {
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { ...init, ctrlKey: true, bubbles: true }),
+      );
+    });
+  }
+
+  expect([...host.querySelectorAll("kbd")].map((keycap) => keycap.textContent)).toEqual([
+    "ctrl",
+    "y",
+  ]);
+  const save = host.querySelector<HTMLButtonElement>('button[aria-label="Common.Save"]')!;
+  expect(save.disabled).toBe(false);
+  await act(async () => save.click());
+  expect(store.get(keyMapAtom).REDO.keys).toBe("ctrl+y");
+});
+
+test("a recorded press runs no shortcut, and a key that cannot be one keeps the last", async () => {
+  const { row } = await recordForNextMove({ key: "j", code: "KeyJ" });
+  const elsewhere = vi.fn();
+  document.addEventListener("keydown", elsewhere);
+  const press = async (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    await act(async () => void document.body.dispatchEvent(event));
+    return event;
+  };
+  try {
+    expect((await press({ key: "h", code: "KeyH" })).defaultPrevented).toBe(true);
+    await press({ key: "AltGraph", code: "AltRight" });
+  } finally {
+    document.removeEventListener("keydown", elsewhere);
+  }
+  expect(elsewhere).not.toHaveBeenCalled();
+  expect([...row.querySelectorAll("kbd")].map((keycap) => keycap.textContent)).toEqual(["h"]);
+});
+
+test("a second press replaces the first", async () => {
+  const { row, button } = await recordForNextMove({ key: "j", code: "KeyJ" });
+  await act(async () => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "h", code: "KeyH", bubbles: true }),
+    );
+  });
+  expect([...row.querySelectorAll("kbd")].map((keycap) => keycap.textContent)).toEqual(["h"]);
+  expect(button("Save")?.disabled).toBe(false);
 });

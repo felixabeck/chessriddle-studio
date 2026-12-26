@@ -121,6 +121,7 @@
         "src/utils/engineScores.ts",
         "src/utils/gameReview.ts",
         "src/utils/gameReviewRepertoire.ts",
+        "src/utils/hotkeys.ts",
         "src/utils/keyboardMove.ts",
         "src/utils/keyboardOwnership.ts",
         "src/utils/lruCache.ts",

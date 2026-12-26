@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { useHotkeys } from "@mantine/hooks";
+import { useHotkeyList } from "@/hooks/useHotkeys";
 import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -180,7 +180,7 @@ test("arrow keys resize the dock and do not trigger board move hotkeys", async (
   const movePrev = vi.fn();
   const moveNext = vi.fn();
   function BoardMoveHotkeys() {
-    useHotkeys(
+    useHotkeyList(
       withKeyboardOwnership([
         ["arrowleft", movePrev],
         ["arrowright", moveNext],

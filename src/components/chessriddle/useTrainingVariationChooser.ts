@@ -1,6 +1,6 @@
 import { useAtomValue } from "jotai";
 import { useEffect } from "react";
-import { useHotkeys } from "react-hotkeys-hook";
+import { useHotkeys } from "@/hooks/useHotkeys";
 import { useStore } from "zustand";
 import { useVariationChooserStore } from "@/components/common/TreeStateContext";
 import { chooseVariationAtom } from "@/state/atoms";
