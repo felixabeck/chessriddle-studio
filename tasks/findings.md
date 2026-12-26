@@ -41202,7 +41202,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The training log names a practised repertoire file without its folder
 
-* **ID:** f-20261226-08 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-08 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** cd8aa236-88b7-432d-8dca-f2c9941bed13
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6) while working f-20261226-06, 2026-12-26. Read from source, not reproduced in the running app.
@@ -41212,3 +41212,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** pass the file's Library label (`labelledLibraryFiles` in `src/components/library/libraryData.ts`: the name, or the path when the name repeats) as the panel's `fileName`. The repertoire index is no reliable source here, it may not be built when a session starts.
 * **Proof:** a session test with two files of the same name stores two different subjects. Control: a unique name stays bare.
 * **Prior art:** f-20261226-06 and f-20261226-02 fixed the same fault in the Coach's look-ups and the player's own views.
+* **Done (2026-12-26, commit "fix(practice): name the practised file with its folder beside a namesake"):** a practice session's subject uses the file's Library label (`labelledLibraryFiles`): the name, or the path when another Library file has the same name. A session can start before the Library is listed, so the newest subject of an attempt names the session, in `practiceSessionRecorder` and in `append_in` of `practice_sessions.rs`; a listing that is read again does not take a known label away. The Reset and Repair questions of the Practice panel show the same label.
+* **Rejected:** the label only at the session's start: a listing that answers later left the bare name stored for good. Waiting for the listing before the start: Practice never waits for its record.
+* **Proof:** tests in `PracticePanel.gameplay` (Library listed before the start, after it, after the first card, and gone again; a unique name stays bare), `PracticePanel.fileDeck`, `PracticePanel`, `practiceSessionRecorder` and `practice_sessions`, each red without its change. 1,624 related renderer tests and 40 native practice session tests green.
+* **Left:** a session stopped before a second card is stored keeps the bare name when the Library answers only after its first card. Sessions stored before this change keep their names.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"25319cc4b0620b162e4346b53f56ceceab67452153fa30a647ba5737eda8cade","header_sha256":"fa658f144eb7cb14cd293528c75dfdb954c7393ccf4c683f6966781abb14aa7c","header_status":"handled","input_sha256":"ce376be06a286ab62741940f47d39caa51def64254cfb6af1fa2ca2cc15d5d31","kind":"mutation-receipt","operation":"877f629c243b194c811fcafb459ae66aac15b3d4dbfec7a3447d270d80c3222d","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-08"],"target":"f-20261226-08","v":1} -->
