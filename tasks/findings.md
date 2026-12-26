@@ -41403,7 +41403,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Prior art:** f-20261225-38 (584d8e9ba) introduced the return of the keys after a click on a switch or menu.
 
 ### Remote CI repair: Test
-* **ID:** f-20261226-16 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-16 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
 
 * **Impact class:** tooling
@@ -41422,6 +41422,13 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **CI run:** 52011219449
 * **Repair owner:** 1c6602b9-d8a9-4b89-a8e3-5228e5ca190e on tuxedo-atlas, 2026-12-26T22:40:34Z
 <!-- ledger-meta {"command":"annotate","effect_lines":7,"effect_sha256":"f6da600340fe17e9dd5439280e9dd2e02a08c6c604d1b704ef55d6a50f1cf500","input_sha256":"7c39e0005746f09ce339fb6edd48058e04a7786f201c09b4205e0086894ddbab","kind":"mutation-receipt","operation":"c779c346a7576c9474b9b5380f037ea620b04f80f5028123626d44a796c9eb81","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-16"],"target":"f-20261226-16","v":1} -->
+
+* **Closed (2026-12-27, drain session e661b526):** the two red runs had separate causes.
+  * Run 52008893399, `e2e (5/5)`: `docker info` did not answer within 10 s, 0.4 s after the same daemon had finished pulling the Playwright image, so no test ran. Second occurrence after job 147740843645 (f-20261216-01). `DOCKER_INFO_TIMEOUT_MS` in `scripts/run-e2e-container.mjs` is now 60 s. The 10 s came from the push-gate schedule, which no longer runs e2e. Limit of the proof: why the daemon was slow, and how long it would have taken, cannot be measured afterwards.
+  * Run 52011219449, `e2e (4/5)`: WebKit reported two background chunks as "Load request cancelled" when the test reloaded the page. Repaired by d922482f5 (f-20261226-18), pushed from another session while this one worked on the same defect.
+* **Rejected:** this session's own version of the WebKit repair, an exemption bound to the running `page.goto` or `page.reload` call. It was reviewed and proven, but a page cannot cancel a script load itself, so the published rule by resource type does the same with less code. Measured on the way: WebKit cancels the old document's loads about 2 ms after the call, before the navigation request event, and lets that document start no further ones.
+* **Rejected:** a retry of the probe. A longer limit covers a slow daemon without another layer, and a third timeout at 60 s would show a daemon that hangs.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"60c4ece363ce900c141ff2e55f05b6a166596328adb25f1cdf4c7c05ea17cda7","header_sha256":"f8d19b4243ad2db72b238f72734e1afff1a94dc2477bce2a7dd10033707d94ab","header_status":"handled","input_sha256":"9d6e049a8bf5e987536134c2a24a214a1b307e341df9124307a636317cf33374","kind":"mutation-receipt","operation":"7ba60406dd912f3447ed3fa0eb258f6047543881a3ef549673b433e33dbe46ae","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-16"],"target":"f-20261226-16","v":1} -->
 
 ---
 
