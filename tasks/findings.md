@@ -38727,7 +38727,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### In a comment before a move, retyping the last word glues it to the word before it
 
-* **ID:** f-20261224-18 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-18 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the real editor and store mounted in jsdom; not in the running app.
 * **Where:** `src/components/panels/annotation/AnnotationEditor.tsx:165-167`, `:214-221`, `:257-264`; `src/state/store/tree.ts:1655-1666`; `src/utils/pgnComment.ts:437-440`
@@ -38735,6 +38735,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** Annotate, first move of a variation, "Before": type `good move`, delete `move`, type `idea`. Editor and game hold `goodidea`. Every correction of the last word, or deletion of the first, in a comment before a move.
 * **Fix direction:** compare what the store would hold for the editor's text: for the before slot trim the outer white space of the editor document before the comparison at `:257-261`. A "last written value" flag is not enough: undo followed by redo returns to that value while the editor shows another text.
 * **Proof:** `src/components/panels/annotation/AnnotationEditor.test.tsx`: the keys above give `good idea` with the caret unmoved. Controls: the same in the comment after a move; an undo of the before-comment still changes the editor.
+* **Handled:** 2026-12-26, commits `a320e3dfd` and `41da1eddd`. For the before slot `AnnotationEditor.tsx` compares the stored comment with what the store would hold for the editor's text (`startingCommentDocument`: serialized, then trimmed as the store's `replacePgnCommentText` does). Rejected: a "last written value" flag (undo and redo return to that value while the editor shows another text); trimming the flattened document (a space inside a link's text is stored, so it would differ again).
+* **Verified:** `AnnotationEditor.test.tsx`: retyping the first and last word in both slots with the caret unmoved, undo and redo, a refused draft. The before-slot case is red on the old code.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"828b6c155baaa7bf2262bd1d85702fa0103a29d0182e819987a63a020c3a0e27","header_sha256":"f9866248ac5e7e47f8a1364fadafd6a9bf72156d97dd1012b7d2c70a6225cfe8","header_status":"handled","input_sha256":"eaa554a751b60db168be741840757cbc19310c18e2589e275399bd3cf72b017a","kind":"mutation-receipt","operation":"ded61272bfc23ac1c316f6aa9121cc4ee7ca715f9d947bb62e74ab8eeb407ead","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-18"],"target":"f-20261224-18","v":1} -->
 
 ---
 
