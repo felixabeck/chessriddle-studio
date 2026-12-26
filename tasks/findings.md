@@ -41188,7 +41188,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### The repertoire merge limits test runs out of its 15 s on the CI runner
 
-* **ID:** f-20261226-05 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-05 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** f338fbb2-9a89-499f-9ea8-a77b41f97833
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-26, remote CI check before pushing f-20261224-42
@@ -41199,6 +41199,9 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Defect:** one test builds and merges several trees at the depth and node limit one after the other and shares a single time budget. Locally the whole file takes about 3 s; the runner under coverage needs about six times as long.
 * **Fix direction:** one test per limit, so each has its own budget. No limit and no assertion changes.
 * **Proof:** the same assertions in separate tests, each measured with coverage; then the `frontend` job green.
+
+Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and time budget`, 2026-12-26): split `src/utils/repertoireImport.test.ts`'s combined limits test into `describe("limits")` with four separate tests (`depth refuses`, `as many positions as the limit merge`, `one position more refuses`, `bytes refuse`), each with its own time budget, and hoisted `blank = defaultTree().root` so `appendShuffle` no longer allocates a default tree per ply. Verified offline with `pnpm vitest run src/utils/repertoireImport.test.ts` (49/49 passed, 5.56 s test time) and confirmed green on `master` CI `Test` runs `51980764528`, `51983426277`, `51984212112`, and `51986786314`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"7a1bc75892573a6383e1f1fd14293bc9f85851f55c1f45bfc71b6bbdc4a0040d","header_sha256":"870b292cb5f34f41130ed42d7e2ff18bc101ac2d4396ae061e23bd6ca6cd9195","header_status":"handled","input_sha256":"7a1bc75892573a6383e1f1fd14293bc9f85851f55c1f45bfc71b6bbdc4a0040d","kind":"mutation-receipt","operation":"bc6d3a06cbd012865f2a85d339a43c748f341ff8fbd1bc554c46958506a41e3e","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-05"],"target":"f-20261226-05","v":1} -->
 
 ---
 
