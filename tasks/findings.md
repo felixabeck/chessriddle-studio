@@ -39004,7 +39004,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Remove the repertoire merger's paths for merging into an existing tree, which only tests still reach
 
-* **ID:** f-20261224-32 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-32 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/utils/repertoireImport.ts:81-97`, `:412-769`; callers `src/state/repertoireDocument.ts:186-210`, `src/utils/repertoireTreeSave.ts:262-277`
@@ -39013,6 +39013,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `mergeRepertoireGames(startFen, color, games, onNode)` that starts from its own empty tree. Keep the comparison of the root by board state, the bounds and the size check; `onNode` must keep firing for the root. Many tests of `mergeIntoRepertoire` pin rules that are live (comments, names, marks, order, promotion, castling): convert them by passing the old target as the first game. Delete only tests of seeding, unplaced games, grafts inside the tree, `changed` and the unmutated target.
 * **Proof:** the tests of `src/state/repertoireDocument.ts`, `src/utils/repertoireTreeSave.ts` and the converted merge tests are green, and a search finds none of the removed names. Control: break one annotation rule on purpose, a converted test turns red.
 * **Decision to supersede:** d-20261126-19 governs `mergeIntoRepertoire`; keep its "merge by move sequence". d-20261212-06 (f) already replaced its rule for unplaced games.
+* **Handled:** 2026-12-26, 35512819b. `mergeRepertoireGames(startFen, color, games, onNode)` starts from its own empty tree and replaces `createRepertoireMerger` and `mergeIntoRepertoire`; seeding, anchoring inside the tree, `unplaced`, `added`, `changed`, the tree clones and the lossy read mode are gone. A game from another board state throws, both callers filter before.
+* **Kept:** the refusal path of `readRepertoireSource`, which Import PGN uses for its byte bound, and `asSavedTree`, which carries its caller's contract.
+* **Proof:** tests of the document and the tree save pass unchanged, the merge tests are converted, a search finds none of the removed names. Control: letting a later name win turns "names merge" red; counting nodes from 0 turns the bound test red.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"7988c8a28684fbb7c62ce19123c08a5a19b5411dd5c93b7ed823ba61a4312738","header_sha256":"0e526524a6305009ff5675231c3e102e8a8e3ca9e915e61afa4292cec6045ba2","header_status":"handled","input_sha256":"39a75d26d6731145a3a9040693f8160eb08991bc8f8ba40eef68c104a391360d","kind":"mutation-receipt","operation":"6f6516b95cb5c57563040bdfe90f116d15df6179d49c976c5d997c4cd499cc4e","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-32"],"target":"f-20261224-32","v":1} -->
 
 ---
 
