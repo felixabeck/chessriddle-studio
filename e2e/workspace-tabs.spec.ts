@@ -218,10 +218,10 @@ test("workspace-tabs: home has compact actions and one reachable Library list", 
     await rows.first().focus();
     await expect(rows.first()).toBeFocused();
     expect(await rows.first().evaluate((row) => row.matches(":focus-visible"))).toBe(true);
-    await page.getByText("Due", { exact: true }).click();
+    await page.getByText("To train", { exact: true }).click();
     await expect(rows).toHaveCount(4);
     await expect(
-        library.getByText("4 positions due across 4 repertoires", { exact: true }),
+        library.getByText("4 positions to train across 4 repertoires", { exact: true }),
     ).toBeVisible();
     await testInfo.attach("home-library-desktop.png", {
         body: await page.screenshot(),
@@ -239,7 +239,7 @@ test("workspace-tabs: home has compact actions and one reachable Library list", 
     });
     await page.addInitScript(() => localStorage.setItem("font-size", "200"));
     await page.reload();
-    await page.getByText("Due", { exact: true }).click();
+    await page.getByText("To train", { exact: true }).click();
     await expect(rows).toHaveCount(4);
     for (const row of await rows.all()) {
         await row.scrollIntoViewIfNeeded();
@@ -339,8 +339,8 @@ test("workspace-tabs: search opens a Library file outside recents and replaces o
     );
 });
 
-for (const filter of ["All", "Due"] as const) {
-    test(`workspace-tabs: Home ${filter} opens a repertoire on ${filter === "Due" ? "Practice" : "Repertoire"}`, async ({
+for (const filter of ["All", "To train"] as const) {
+    test(`workspace-tabs: Home ${filter} opens a repertoire on ${filter === "To train" ? "Practice" : "Repertoire"}`, async ({
         page,
         mockScenario,
     }) => {
@@ -362,7 +362,7 @@ for (const filter of ["All", "Due"] as const) {
         await page.locator("[data-library-row]").filter({ hasText: file.name }).click();
         await expect(
             page.getByRole("tab", {
-                name: filter === "Due" ? "Practice" : "Repertoire",
+                name: filter === "To train" ? "Practice" : "Repertoire",
                 exact: true,
             }),
         ).toHaveAttribute("aria-selected", "true");

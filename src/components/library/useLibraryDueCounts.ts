@@ -2,13 +2,13 @@ import type { TFunction } from "i18next";
 import { useAtomValue, useStore } from "jotai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFileWritesRevision } from "@/platform/fileWrites";
-import { deckAtomFamily, fileWorkspaceAtom } from "@/state/atoms";
+import { deckAtomFamily, fileWorkspaceAtom, practiceNewPerSessionAtom } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { currentRepertoireDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { filePauseState, type FilePauseState } from "@/utils/trainingPause";
 import type { FileMetadata } from "@/components/files/file";
-import { getStats } from "@/components/files/opening";
+import { cardsToTrain, getStats, introducesNewCards } from "@/components/files/opening";
 import { trainablePositions } from "@/components/panels/practice/fileDeckSources";
 import { useDueFigures } from "@/components/panels/practice/useDueFigures";
 import { libraryFileMetadata, type LibraryRow } from "./libraryData";
@@ -60,13 +60,15 @@ function trainableDeck(
 }
 
 /**
- * Each repertoire's due count, from decks as automatic training sees them (`trainableDeck`). With `pauses` a
- * file whose pause state is not known yet has no count; without, every deck counts.
+ * How many positions each repertoire has to train (`cardsToTrain`), from decks as automatic training
+ * sees them (`trainableDeck`), and how many of them are reviews (`reviews`). With `pauses` a file
+ * whose pause state is not known yet has no count; without, every deck counts.
  */
 export function projectLibraryDueCounts(
     repertoires: readonly FileRow[],
     decks: ReadonlyMap<string, PracticeDeckValue>,
     pending: boolean,
+    introduceNew: boolean,
     pauses?: ReadonlyMap<string, FilePauseState>,
 ) {
     const rows = repertoires.map((file) => {
@@ -80,7 +82,8 @@ export function projectLibraryDueCounts(
                 : null;
         return {
             file,
-            count: stats ? stats.due : null,
+            count: stats ? cardsToTrain(stats, introduceNew) : null,
+            reviews: stats?.due ?? 0,
             nextDue: stats?.nextDue ?? null,
             failed,
             pauseState: pauseState ?? ("unknown" as const),
@@ -133,6 +136,7 @@ export function dueTotalLabel(t: TFunction, positions: number, repertoires: numb
 export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
     const store = useStore();
     const workspace = useAtomValue(fileWorkspaceAtom);
+    const introduceNew = introducesNewCards(useAtomValue(practiceNewPerSessionAtom));
     const repertoires = libraryRepertoires(libraryRows);
     const writeRevision = useFileWritesRevision(repertoires.map((row) => row.file.handle));
     const identity = JSON.stringify([
@@ -232,9 +236,9 @@ export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
         for (const [key, document] of documents) states.set(key, filePauseState(document));
         return { decks: trainable, pauses: states };
     }, [rawDecks, documents]);
-    // Which cards are due, counted again once the next one falls due.
+    // Counted again once the next practised card falls due.
     const result = useDueFigures(
-        () => projectLibraryDueCounts(repertoires, decks, pending, pauses),
+        () => projectLibraryDueCounts(repertoires, decks, pending, introduceNew, pauses),
         (counts) => counts.nextDue,
         identity,
     );

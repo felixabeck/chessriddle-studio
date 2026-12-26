@@ -235,7 +235,7 @@ test("database-files: a folder's pane summarises it, lists each repertoire's due
     const pane = page.locator("[data-folder-detail]");
     await expect(pane.getByText("2 repertoires · 2 chapters", { exact: true })).toBeVisible();
     await expect(
-        pane.getByText("2 positions due across 2 repertoires", { exact: true }),
+        pane.getByText("2 positions to train across 2 repertoires", { exact: true }),
     ).toBeVisible();
     await expect(pane.getByRole("button", { name: "Train Schw_Caro Kann" })).toBeVisible();
     // Combine is a plain secondary action with its explanation, not the gold primary button.
@@ -268,13 +268,13 @@ test("database-files: a folder's pane summarises it, lists each repertoire's due
         .click();
     await page.getByRole("button", { name: /Train openings/ }).click();
     const popover = page.locator("[data-train-openings]");
-    await expect(popover).toContainText("2 positions due across 2 repertoires");
+    await expect(popover).toContainText("2 positions to train across 2 repertoires");
     await popover.locator('input[aria-label="What to train"]').click();
     await expect(page.getByRole("option").first()).toHaveText("All repertoires");
     await expect(page.getByRole("option", { name: folder.name, exact: true })).toBeVisible();
     await page.getByRole("option", { name: "Schw_Caro Kann", exact: true }).click();
     // Choosing keeps the popover open and counts only that repertoire.
-    await expect(popover).toContainText("1 position due across 1 repertoire");
+    await expect(popover).toContainText("1 position to train across 1 repertoire");
     await waitForFontsSettled(page);
     await page.mouse.move(0, 0);
     await expect(popover).toHaveScreenshot("train-openings-scope.png");

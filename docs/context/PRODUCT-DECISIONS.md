@@ -89,7 +89,8 @@ finding ids and date.
     player's name finds them. Large reference databases stay one row each and open their
     game table. All shows each collection as one row plus recently opened games.
   - Clicking a row turns this New Tab into that file.
-  - Due counts only overdue positions across every repertoire, never untrained ones.
+  - Due counts only overdue positions across every repertoire, never untrained ones. (Replaced on
+    2026-12-26: "One number for everything there is to train".)
   - A repertoire opens on Practice only from the Due filter, otherwise on Info.
 - **Ruled out:** Three cards (Library, Recent, Due), and two cards with Recent and Due
   merged, both of which keep two starting points. Collections only under Games, which
@@ -2216,3 +2217,29 @@ finding ids and date.
   start a new one; storing every week as its own date, because then changing the time or place means
   editing dozens of dates (d-20261205-08).
 - **Date:** 2026-12-24.
+
+## 2026-12-26 — One number for everything there is to train
+
+- **Question:** A freshly imported repertoire of 1,044 positions showed "2" on its Train button, because
+  only positions up for review counted. Should positions nobody has trained yet count too, and should
+  a run still stop after "New moves per session"?
+- **Choice (Felix, 2026-12-26, accepting the recommendation):** One number, "to train": every position
+  never trained plus every one up for review, without paused chapters and files. It falls as positions
+  are answered and rises when reviews come up. It is the same on the Train button, in folders, on New
+  Tab (filter "To train"), under Train openings and on the Coach's Training page. A run goes on until
+  its minutes are over: reviews first, then new positions, the most played first. The split into due,
+  new and learned stays in the Practice panel.
+- **Felix's words (verbatim, 2026-12-26):** "what I would expect as a new user who imports his files, I
+  would expect that all of them are due at the beginning, because I want to train all of them. Only when
+  I pause them, they are out of the training, but otherwise they are all my active repertoire. So I
+  don't understand this distinction very well." and "Do everything as you recommend."
+- **Replaces:** "Due counts only overdue positions" (2026-11-09) and the limit of "New moves per
+  session" on timed runs (2026-11-24).
+- **Decided by the implementing session with agy's answer to the open question (not Felix's words):** a
+  position shown or missed is asked again three positions later, so new moves come in waves of four and
+  a run that ends loses at most one wave; a segment holds at most eight new positions; "New moves per
+  session" still limits practice in a chapter without a time limit, and 0 still means reviews only, for
+  the number and the runs too; the "To train" list puts repertoires with waiting reviews first.
+- **Ruled out:** "2 due · 1,042 new" on the button and a due and new split on the Coach's page, because
+  that is the distinction Felix did not understand.
+- **Date:** 2026-12-26.

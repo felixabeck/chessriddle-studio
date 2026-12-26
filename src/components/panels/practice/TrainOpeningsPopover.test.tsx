@@ -474,7 +474,6 @@ test("a run over a whole repertoire leaves out the cards that are not due", asyn
   expect(launch?.candidates.map(({ positionKey }) => positionKey)).toEqual([
     getBoardState(due.fen),
   ]);
-  expect(launch?.reserve).toEqual([]);
 });
 
 test("a repertoire whose Practice was never opened trains its new cards", async () => {
@@ -497,8 +496,8 @@ test("a repertoire whose Practice was never opened trains its new cards", async 
   store.set(deckAtomFamily(fileDeckKey("file-a")), empty);
   await renderPopover(
     dueState({
-      rows: [{ file: row, count: 0, failed: false }],
-      total: 0,
+      rows: [{ file: row, count: 2, failed: false }],
+      total: 2,
       decks: new Map([["file-a", { ...empty, positions: trainablePositions(document, []) }]]),
       documents: new Map([["file-a", document]]),
     }),
@@ -717,16 +716,16 @@ test("Start launches at once and hands the files without weights to the backgrou
   await renderPopover(
     dueState({
       decks: new Map(files.map((file) => [file.row.key, file.deck])),
-      rows: files.map((file) => ({ file: file.row, count: 0, failed: false })),
+      rows: files.map((file) => ({ file: file.row, count: 2, failed: false })),
+      total: 4,
     }),
   );
   await open();
   await clickStart();
   const launched = store.get(timedRunLaunchAtom)!;
   expect(launched.newTabId).toBe("home");
-  // Two new cards per file: three are in the run, one waits for the count.
-  expect(launched.candidates).toHaveLength(3);
-  expect(launched.reserve).toHaveLength(1);
+  // Two new cards per file, all in the run: its minutes bound it, not the setting's 3.
+  expect(launched.candidates).toHaveLength(4);
   expect(store.get(timedRunWeightsAtom)).toEqual({
     launchId: launched.id,
     files: [{ file: unweighted.row.key, document: unweighted.document }],
@@ -789,7 +788,12 @@ test("Start trains no card only a paused chapter holds and leaves out a wholly p
   await renderPopover(
     dueState({
       decks: new Map(files.map((file) => [file.row.key, file.deck])),
-      rows: files.map((file) => ({ file: file.row, count: 0, failed: false })),
+      rows: files.map((file) => ({
+        file: file.row,
+        count: file === partly ? 2 : 0,
+        failed: false,
+      })),
+      total: 2,
     }),
   );
   await open();
@@ -972,8 +976,8 @@ test("Start stays enabled for unseen-only chapters and disabled when nothing is 
   await renderPopover(
     dueState({
       decks: new Map([[row.key, unseen]]),
-      total: 0,
-      rows: [{ file: row, count: 0, failed: false }],
+      total: 1,
+      rows: [{ file: row, count: 1, failed: false }],
     }),
   );
   await open();
@@ -1518,6 +1522,54 @@ test("files that all could not be read are not reported as nothing due", async (
   const both = directStart(new AbortController().signal, {}, ["file-a", "file-b"]);
   expect(await both.outcome).toBe("unreadable");
   expect(both.onSkipped).toHaveBeenCalledWith(2);
+});
+
+test("0 new moves per session starts a run over the reviews alone, or none", async () => {
+  const { deck } = await whiteRepertoire("file-a");
+  const [first, second] = deck.positions;
+  const reviewed = {
+    ...first,
+    card: { ...first.card, reps: 2, due: new Date(Date.now() - 1000) },
+  };
+  store.set(practiceNewPerSessionAtom, 0);
+  store.set(deckAtomFamily(fileDeckKey("file-a")), { ...deck, positions: [reviewed, second] });
+  const launchedKeys = () =>
+    store.get(timedRunLaunchAtom)?.candidates.map(({ positionKey }) => positionKey);
+  mocks.realTraining = true;
+  mocks.documents.set("file-a", (await whiteRepertoire("file-a")).document);
+  expect(await directStart(new AbortController().signal).outcome).toBe("started");
+  expect(launchedKeys()).toEqual([getBoardState(first.fen)]);
+
+  store.set(timedRunLaunchAtom, null);
+  store.set(deckAtomFamily(fileDeckKey("file-a")), deck);
+  expect(await directStart(new AbortController().signal).outcome).toBe("nothing");
+  store.set(practiceNewPerSessionAtom, 10);
+  expect(await directStart(new AbortController().signal).outcome).toBe("started");
+  expect(launchedKeys()).toHaveLength(2);
+});
+
+test("a picked chapter counts its new cards, unless only reviews are trained", async () => {
+  const { document, deck, row, cards } = await pausedRepertoire("file-a", [
+    { moves: ["e4", "e5", "Nf3", "Nc6", "Bc4"], paused: false },
+    { moves: ["d4", "d5", "c4"], paused: false },
+  ]);
+  mocks.realTraining = true;
+  await renderPopover(
+    dueState({
+      rows: [{ file: row, count: 3, failed: false }],
+      total: 3,
+      decks: new Map([[row.key, deck]]),
+      documents: new Map([[row.key, document]]),
+    }),
+  );
+  await open();
+  const chapters = 'input[aria-label="Repertoire.View.Games"]';
+  await act(async () => dropdown()!.querySelector<HTMLElement>(chapters)!.click());
+  const options = [...globalThis.document.querySelectorAll<HTMLElement>('[role="option"]')];
+  await act(async () => options.find((node) => node.textContent?.startsWith("1."))!.click());
+  expect(dropdown()!.textContent).toContain(`Home.DuePractice.Positions#${cards[0].length}`);
+  await act(async () => store.set(practiceNewPerSessionAtom, 0));
+  expect(dropdown()!.textContent).toContain("Home.DuePractice.Positions#0");
 });
 
 test("a tab that cannot be shown also takes back the background count", async () => {

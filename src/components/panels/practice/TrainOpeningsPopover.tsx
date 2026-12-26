@@ -30,7 +30,7 @@ import { practiceNewPerSessionAtom, practiceTrainMinutesAtom } from "@/state/ato
 import { savedPreparationsAtom } from "@/state/preparationPreferences";
 import type { PracticeDeckValue } from "@/state/practiceStorage";
 import type { RepertoireDocument } from "@/state/repertoireDocument";
-import { getStats } from "@/components/files/opening";
+import { cardsToTrain, getStats, introducesNewCards } from "@/components/files/opening";
 import type { FilePauseState } from "@/utils/trainingPause";
 import {
   ALL_OPENINGS,
@@ -38,7 +38,6 @@ import {
   openingsScopeData,
   openingsScopeFiles,
 } from "./openingsScope";
-import { collectRunCandidates } from "./runPlanner";
 import { ALL_CHAPTERS, chapterCards, chapterScopeData } from "./trainingScope";
 import type { TrainOpeningsLaunch } from "./startOpeningsRun";
 import { useOpeningsRun } from "./useOpeningsRun";
@@ -63,22 +62,6 @@ export type TrainOpeningsDue = {
   documents: ReadonlyMap<string, RepertoireDocument | null>;
 };
 
-export function trainOpeningsHasEligible(
-  decks: TrainOpeningsDue["decks"],
-  now: Date,
-  newPerSession: number,
-): boolean {
-  for (const [file, deck] of decks) {
-    if (!deckCountable(deck)) continue;
-    if (
-      collectRunCandidates([{ file, game: 0, positions: deck.positions }], now, newPerSession)
-        .candidates.length > 0
-    )
-      return true;
-  }
-  return false;
-}
-
 export default function TrainOpeningsPopover({
   launch,
   due,
@@ -99,7 +82,7 @@ export default function TrainOpeningsPopover({
   const jotaiStore = useStore();
   const navigate = useNavigate();
   const [minutes, setMinutes] = useAtom(practiceTrainMinutesAtom);
-  const newPerSession = useAtomValue(practiceNewPerSessionAtom);
+  const introduceNew = introducesNewCards(useAtomValue(practiceNewPerSessionAtom));
   const run = useOpeningsRun(launch);
   const resolution = useReferenceResolution();
   const hasSaved = useAtomValue(savedPreparationsAtom).length > 0;
@@ -159,9 +142,7 @@ export default function TrainOpeningsPopover({
 
   const inFlight = listingInFlight || due.discoveryPending;
   // A picked part goes on after its due and new cards, so any card of it is enough.
-  const hasEligible = pickedPositions
-    ? pickedPositions.length > 0
-    : trainOpeningsHasEligible(scopedDecks, new Date(), newPerSession);
+  const hasEligible = pickedPositions ? pickedPositions.length > 0 : scopedTotal > 0;
   const nothingDue = !inFlight && !hasEligible;
   const startDisabled = inFlight || nothingDue || run.preparing;
   const incomplete = due.incomplete || discoveryFailed;
@@ -257,7 +238,9 @@ export default function TrainOpeningsPopover({
             <TrainMinutesControl fullWidth value={minutes} onChange={setMinutes} />
             <Text size="sm" c="dimmed">
               {pickedPositions
-                ? t("Home.DuePractice.Positions", { count: getStats(pickedPositions).due })
+                ? t("Home.DuePractice.Positions", {
+                    count: cardsToTrain(getStats(pickedPositions), introduceNew),
+                  })
                 : dueTotalLabel(t, scopedTotal, dueRepertoireCount(scopedRows))}
               {scopeIncomplete && <> · {t("Home.DuePractice.Incomplete")}</>}
             </Text>

@@ -339,8 +339,9 @@ export function mergedTreeReachWeights(
 }
 
 /**
- * Where Home's due row trains the file (C6): the tree tab when any due card targets it, else the
- * game of the first due card, in deck order, that has a game; `null` when no due card has one.
+ * Where Home's "To train" row trains the file (C6): the tree tab when any due card targets it, else
+ * the game of the first due card, in deck order, that has a game. Without a due card that has one,
+ * the never trained cards decide the same way; `null` when none of them has one either.
  */
 export function dueTrainingTarget(
     document: ReadyDocument,
@@ -348,12 +349,15 @@ export function dueTrainingTarget(
     now: Date = new Date(),
 ): TrainingTarget | null {
     const targets = cardTrainingGames(document);
-    let first: number | null = null;
-    for (const position of inScopeCards(positions)) {
-        if (getCardStatus(position.card, now) !== "due") continue;
-        const target = targets.get(getBoardState(position.fen));
-        if (target === "tree") return "tree";
-        if (target !== undefined && first === null) first = target;
+    for (const asked of ["due", "unseen"] as const) {
+        let first: number | null = null;
+        for (const position of inScopeCards(positions)) {
+            if (getCardStatus(position.card, now) !== asked) continue;
+            const target = targets.get(getBoardState(position.fen));
+            if (target === "tree") return "tree";
+            if (target !== undefined && first === null) first = target;
+        }
+        if (first !== null) return first;
     }
-    return first;
+    return null;
 }

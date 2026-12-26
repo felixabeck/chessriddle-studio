@@ -1,13 +1,10 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
 import type { TFunction } from "i18next";
-import { useAtomValue } from "jotai";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { libraryButtonProps } from "@/components/library/presentation";
 import { dueTotalLabel } from "@/components/library/useLibraryDueCounts";
 import { TrainingPauseText } from "@/components/library/TrainingPauseText";
-import { trainOpeningsHasEligible } from "@/components/panels/practice/TrainOpeningsPopover";
-import { practiceNewPerSessionAtom } from "@/state/atoms";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import CombineRepertoireModal from "../tabs/CombineRepertoireModal";
 import type { Directory, Entry, FileMetadata } from "./file";
@@ -105,7 +102,7 @@ function folderSummary(t: TFunction, children: readonly Entry[]) {
   return parts.length > 0 ? parts.join(" · ") : t("Files.Folder.Empty");
 }
 
-/** Due practice of the folder's own repertoire files, each with a way to train it. */
+/** The positions to train in the folder's own repertoire files, each with a way to train it. */
 function FolderPractice({
   repertoires,
   unread,
@@ -119,8 +116,6 @@ function FolderPractice({
   const due = training.due;
   const fileOf = new Map(repertoires.map((file) => [fileWorkspaceKey(file.handle), file]));
   const dueRepertoires = due.rows.filter((row) => row.count !== null && row.count > 0).length;
-  const newPerSession = useAtomValue(practiceNewPerSessionAtom);
-  const folderTrainable = trainOpeningsHasEligible(due.decks, new Date(), newPerSession);
   // Loading only while decks are still being read: a deck that failed is final, and the total
   // then says it is incomplete instead (as Home's due list does).
   const loading = due.total === 0 && due.discoveryPending;
@@ -145,7 +140,7 @@ function FolderPractice({
           {...libraryButtonProps}
           size="sm"
           data-tooltip={training.hint}
-          disabled={training.preparing || due.discoveryPending || !folderTrainable}
+          disabled={training.preparing || due.discoveryPending || due.total === 0}
           aria-busy={training.preparing}
           onClick={() => void training.trainAll()}
           style={{ alignSelf: "flex-start" }}
@@ -167,7 +162,7 @@ function FolderPractice({
                 </Text>
                 <TrainingPauseText state={row.pauseState} />
               </Group>
-              {/* A wholly paused repertoire says Paused beside its name, never Nothing due. */}
+              {/* A wholly paused repertoire says Paused beside its name, never Nothing to train. */}
               {row.pauseState !== "all" && (
                 <Text c="dimmed" size="xs">
                   {row.failed

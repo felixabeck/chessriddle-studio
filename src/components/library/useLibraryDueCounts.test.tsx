@@ -25,14 +25,17 @@ const mocks = vi.hoisted(() => ({
   dueTrainingTargetOf: vi.fn(),
   family: vi.fn(),
   workspace: null as unknown as PrimitiveAtom<FileWorkspaceHandle | null>,
+  newPerSession: null as unknown as PrimitiveAtom<number>,
   readDocument: vi.fn(),
 }));
 vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
   mocks.workspace = atom<FileWorkspaceHandle | null>(null);
+  mocks.newPerSession = atom(10);
   return {
     deckAtomFamily: mocks.family,
     fileWorkspaceAtom: mocks.workspace,
+    practiceNewPerSessionAtom: mocks.newPerSession,
   };
 });
 vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
@@ -150,7 +153,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-test("hydrates twelve repertoires' file decks through four slots, keeps them live, and counts due only", async () => {
+test("hydrates twelve repertoires' file decks through four slots, keeps them live, and counts reviews and new cards", async () => {
   const rows = Array.from({ length: 12 }, (_, index) => repertoire(index));
   await render(rows);
   expect(pending.size).toBe(LIBRARY_DECK_CONCURRENCY);
@@ -165,11 +168,11 @@ test("hydrates twelve repertoires' file decks through four slots, keeps them liv
   }
   expect(peak).toBe(4);
   expect(mounted.size).toBe(12);
-  expect(latest.total).toBe(12);
-  expect(latest.rows[11].count).toBe(1);
+  expect(latest.total).toBe(24);
+  expect(latest.rows[11]).toMatchObject({ count: 2, reviews: 1 });
   expect(latest.incomplete).toBe(false);
   await act(async () => store.set(decks.get(rows[11].key)!, deck()));
-  expect(latest.total).toBe(11);
+  expect(latest.total).toBe(22);
   await render([]);
   expect(mounted.size).toBe(0);
 });
@@ -253,22 +256,29 @@ test("a workspace change alone starts the run over", async () => {
   expect(mocks.family).toHaveBeenCalledWith({ file: row.key, deck: "file" });
 });
 
-test("pure due projection excludes never-trained positions", () => {
+test("never-trained positions count until the player only reviews, in the live count too", async () => {
   const row = repertoire(0);
-  expect(
-    projectLibraryDueCounts(
-      [row],
-      new Map([[row.key, deck("ready", [position(Date.now() - 1, 0)])]]),
-      false,
-    ).total,
-  ).toBe(0);
+  const cards = deck("ready", [
+    position(Date.now() - 1, 0),
+    position(Date.now() - 1, 2),
+    position(Date.now() + 86_400_000, 2),
+  ]);
+  const count = (introduceNew: boolean) =>
+    projectLibraryDueCounts([row], new Map([[row.key, cards]]), false, introduceNew).rows[0];
+  expect(count(true)).toMatchObject({ count: 2, reviews: 1 });
+  expect(count(false)).toMatchObject({ count: 1, reviews: 1 });
+  await render([row]);
+  await settle(row.key, cards);
+  expect(latest.total).toBe(2);
+  await act(async () => store.set(mocks.newPerSession, 0));
+  expect(latest.total).toBe(1);
 });
 
 test("the due line pluralises each count on its own in the real en-US catalogue", async () => {
   const { t } = await catalogueI18n("en-US");
-  expect(dueTotalLabel(t, 1, 1)).toBe("1 position due across 1 repertoire");
-  expect(dueTotalLabel(t, 6, 1)).toBe("6 positions due across 1 repertoire");
-  expect(dueTotalLabel(t, 1, 3)).toBe("1 position due across 3 repertoires");
+  expect(dueTotalLabel(t, 1, 1)).toBe("1 position to train across 1 repertoire");
+  expect(dueTotalLabel(t, 6, 1)).toBe("6 positions to train across 1 repertoire");
+  expect(dueTotalLabel(t, 1, 3)).toBe("1 position to train across 3 repertoires");
 });
 
 test.each(shippedCatalogues())(
@@ -383,14 +393,15 @@ test("cards of a chapter the file no longer holds are not counted, new lines are
   // A chapter replaced by another with as many cards.
   expect(first).toHaveLength(second.length);
   await settle(replaced.key, deck("ready", first));
-  expect(latest.rows.map((row) => row.count)).toEqual([
-    first.length + second.length,
-    first.length,
-    first.length,
-    0,
-    0,
+  const all = first.length + second.length;
+  expect(latest.rows.map(({ count, reviews }) => [count, reviews])).toEqual([
+    [all, all],
+    [first.length, first.length],
+    [all, first.length],
+    [all, 0],
+    [second.length, 0],
   ]);
-  // Cards the deck does not hold yet are never trained: none is due, but a run is offered them.
+  // Cards the deck does not hold yet are never trained: they count, and a run is offered them.
   const offered = (row: { key: string }) =>
     latest.decks.get(row.key)?.positions.map(({ fen, card }) => [fen, card.reps > 0]);
   const trained = first.map(({ fen }) => [fen, true]);

@@ -71,8 +71,8 @@ export function useChapterTraining(file: FileMetadata) {
 }
 
 /**
- * Due counts of Library repertoires and the timed run that trains them, for the minutes last
- * chosen under Train openings. A single file with nothing to run (all practised, wholly paused,
+ * What Library repertoires have to train and the timed run that trains them, for the minutes last
+ * chosen under Train openings. A single file with nothing to run (everything answered for now, wholly paused,
  * or unreadable) opens with its Practice panel instead, which says why.
  */
 export function useRepertoireTraining(files: readonly FileMetadata[]) {
@@ -80,7 +80,7 @@ export function useRepertoireTraining(files: readonly FileMetadata[]) {
   const due = useLibraryDueCounts(files.map(repertoireRow));
   const run = useOpeningsRun(useOpenTabLaunch());
 
-  // The chapter where the due cards are, else the tree tab, with Practice shown.
+  // Where the cards to train are (`duePracticeChapterOf`), with Practice shown.
   const openPractice = async (file: FileMetadata, signal: AbortSignal) => {
     const chapter = await duePracticeChapterOf(file, due.decks.get(fileWorkspaceKey(file.handle)));
     if (signal.aborted) return;
@@ -99,7 +99,7 @@ export function useRepertoireTraining(files: readonly FileMetadata[]) {
   };
 }
 
-/** "Train" beside Open chapter on a repertoire's page, with the positions due now. */
+/** "Train" beside Open chapter on a repertoire's page, with the positions to train now. */
 export function TrainRepertoireButton({
   file,
   fullWidth,

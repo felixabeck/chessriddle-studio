@@ -2,10 +2,15 @@ import { inScopeCards } from "@/components/files/opening";
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
 import { getBoardState } from "@/utils/treeReducer";
-import { compareUnseenByWeight } from "./session";
+import { compareUnseenByWeight, PRACTICE_REASK_DISTANCE } from "./session";
 
 export const TIMED_RUN_INITIAL_PACE_SECONDS = 15;
 export const TIMED_RUN_PACE_SAMPLE_CARDS = 5;
+/**
+ * New cards one segment holds at most: two waves (`PRACTICE_REASK_DISTANCE`). Weights counted
+ * meanwhile and the measured pace take effect between segments.
+ */
+export const TIMED_RUN_SEGMENT_NEW_CARDS = 2 * (PRACTICE_REASK_DISTANCE + 1);
 
 export type TimedRunCandidateKind = "due" | "unseen";
 
@@ -77,57 +82,29 @@ export function sortRunCandidates(due: TimedRunCandidate[], unseen: TimedRunCand
     unseen.sort(compareUnseenCandidates);
 }
 
-/** What a run trains in its order, and the new cards the "New moves per session" cap leaves out. */
-export type RunCandidatePool = {
-    candidates: TimedRunCandidate[];
-    reserve: TimedRunCandidate[];
-};
-
 /**
  * The tiers a run over a part the player picked goes on with once its due and new cards are done:
- * the practised cards that are not due, then the new ones beyond the cap.
+ * the practised cards that are not due, then the new ones of a player who only reviews.
  */
 const PRACTISED_REST_TIER = 2;
 const NEW_REST_TIER = 3;
 
-/** The pool of a run over a picked part: its other cards follow as later tiers, none in reserve. */
-function withRest(
-    { candidates, reserve }: RunCandidatePool,
-    practised: TimedRunCandidate[],
-): RunCandidatePool {
-    const inTier = (tier: number) => (candidate: TimedRunCandidate) => ({ ...candidate, tier });
-    return {
-        candidates: [
-            ...candidates,
-            ...practised.sort(compareDue).map(inTier(PRACTISED_REST_TIER)),
-            ...reserve.map(inTier(NEW_REST_TIER)),
-        ],
-        reserve: [],
-    };
-}
+const inTier = (tier: number) => (candidate: TimedRunCandidate) => ({ ...candidate, tier });
 
-function rankPool(
-    due: TimedRunCandidate[],
-    unseen: TimedRunCandidate[],
-    newCards: number,
-): RunCandidatePool {
-    sortRunCandidates(due, unseen);
-    return {
-        candidates: [...due, ...unseen.slice(0, newCards)],
-        reserve: unseen.slice(newCards),
-    };
-}
-
-/** With `everyCard` (a picked part) the due and new cards are followed by all the others. */
+/**
+ * What a run trains, in its order: the due cards, then the new ones, the most played first. The
+ * run's minutes bound it, not "New moves per session"; without `introduceNew` (reviews only) the
+ * new cards are left out. With `everyCard` (a picked part) all its other cards follow.
+ */
 export function collectRunCandidates(
     chapters: readonly TimedRunChapterPositions[],
     now: Date,
-    newPerSession: number,
+    introduceNew: boolean,
     everyCard = false,
-): RunCandidatePool {
+): TimedRunCandidate[] {
     const due: TimedRunCandidate[] = [];
     const unseen: TimedRunCandidate[] = [];
-    const rest: TimedRunCandidate[] = [];
+    const practised: TimedRunCandidate[] = [];
     for (const chapter of chapters) {
         const scoped = inScopeCards(chapter.positions);
         scoped.forEach((position, treeIndex) => {
@@ -140,43 +117,40 @@ export function collectRunCandidates(
                 dueAt: new Date(position.card.due).getTime(),
                 treeIndex,
             };
-            if (candidate.kind === "due") {
-                if (new Date(position.card.due) <= now) due.push(candidate);
-                else rest.push(candidate);
-            } else {
-                unseen.push(candidate);
-            }
+            if (candidate.kind === "unseen") unseen.push(candidate);
+            else if (new Date(position.card.due) <= now) due.push(candidate);
+            else practised.push(candidate);
         });
     }
-    const pool = rankPool(due, unseen, Math.max(0, newPerSession));
-    return everyCard ? withRest(pool, rest) : pool;
+    sortRunCandidates(due, unseen);
+    return [
+        ...due,
+        ...(introduceNew ? unseen : []),
+        ...(everyCard ? practised.sort(compareDue).map(inTier(PRACTISED_REST_TIER)) : []),
+        ...(everyCard && !introduceNew ? unseen.map(inTier(NEW_REST_TIER)) : []),
+    ];
 }
 
 /**
- * Orders what is left of a run again by weights counted after it started. As many new cards stay
- * in the run as before; which ones is chosen again from the reserve too.
+ * Orders what is left of a run again, each tier in itself, by weights counted after it started.
+ * Only for a run of `collectRunCandidates`, whose tiers hold one kind of card each; a preparation
+ * brings its own weights and is never counted.
  */
 export function reweighRunCandidates(
-    { candidates, reserve }: RunCandidatePool,
+    candidates: readonly TimedRunCandidate[],
     weights: ReadonlyMap<string, ReadonlyMap<string, number>>,
-): RunCandidatePool {
-    const weighed = (candidate: TimedRunCandidate): TimedRunCandidate => ({
+): TimedRunCandidate[] {
+    const weighed = candidates.map((candidate) => ({
         ...candidate,
         weight:
             validWeight(weights.get(candidate.file)?.get(candidate.positionKey)) ??
             candidate.weight,
-    });
-    const later = (candidate: TimedRunCandidate) => candidateTier(candidate) >= PRACTISED_REST_TIER;
-    const known = candidates.filter((candidate) => candidate.kind === "due").map(weighed);
-    const due = known.filter((candidate) => !later(candidate));
-    const fresh = candidates.filter((candidate) => candidate.kind === "unseen");
-    const unseen = [...fresh, ...reserve].map((candidate) => ({
-        ...weighed(candidate),
-        tier: undefined,
     }));
-    const newCards = fresh.filter((candidate) => !later(candidate)).length;
-    const pool = rankPool(due, unseen, newCards);
-    return candidates.some(later) ? withRest(pool, known.filter(later)) : pool;
+    return weighed.sort(
+        (left, right) =>
+            candidateTier(left) - candidateTier(right) ||
+            (left.kind === "due" ? compareDue : compareUnseenCandidates)(left, right),
+    );
 }
 
 /**
@@ -224,9 +198,13 @@ export function planNextSegment(
         .slice(0, k);
     if (considered.length === 0) return null;
     const top = considered[0];
-    const chapterCards = considered.filter(
+    const ofChapter = considered.filter(
         (candidate) => candidate.file === top.file && candidate.game === top.game,
     );
+    // Cut before the first new card too many, not around it: in a preparation's tier the cards
+    // that follow it are less likely to come up, whatever their kind.
+    const cut = ofChapter.filter(({ kind }) => kind === "unseen")[TIMED_RUN_SEGMENT_NEW_CARDS];
+    const chapterCards = cut ? ofChapter.slice(0, ofChapter.indexOf(cut)) : ofChapter;
     chapterCards.sort((left, right) => left.treeIndex - right.treeIndex);
     const answers = new Map(
         chapterCards.flatMap((card) =>

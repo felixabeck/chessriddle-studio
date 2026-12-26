@@ -6,6 +6,11 @@ import { getBoardState } from "@/utils/treeReducer";
 
 export const PRACTICE_SLOW_ANSWER_MS = 10_000;
 export const PRACTICE_REPLAY_STEP_MS = 450;
+/**
+ * How many other cards come before one is asked again. New moves are thus shown and asked in waves
+ * of one more than this, and a session that ends early leaves at most a wave shown but not asked.
+ */
+export const PRACTICE_REASK_DISTANCE = 3;
 export const PRACTICE_RUN_COUNTDOWN_TICK_MS = 1_000;
 
 export function getAutomaticPracticeGrade(timeTaken: number): 2 | 3 {
@@ -61,7 +66,10 @@ export function buildPracticeQueue(
     return { remainingPositionKeys, reappendedPositionKeys: [] };
 }
 
-/** Consume the current card, optionally asking it once more (failed, introduced or rated Again). */
+/**
+ * Consume the current card, optionally asking it once more (failed, introduced or rated Again),
+ * `PRACTICE_REASK_DISTANCE` cards later or at the end of a shorter queue.
+ */
 export function advancePracticeQueue(
     queue: PracticeQueue,
     mode: PracticeSessionStats["mode"],
@@ -71,7 +79,11 @@ export function advancePracticeQueue(
     if (current === undefined) return queue;
     if (mode === "anki" && reappend && !queue.reappendedPositionKeys.includes(current)) {
         return {
-            remainingPositionKeys: [...remainingPositionKeys, current],
+            remainingPositionKeys: [
+                ...remainingPositionKeys.slice(0, PRACTICE_REASK_DISTANCE),
+                current,
+                ...remainingPositionKeys.slice(PRACTICE_REASK_DISTANCE),
+            ],
             reappendedPositionKeys: [...queue.reappendedPositionKeys, current],
         };
     }

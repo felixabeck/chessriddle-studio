@@ -1,5 +1,6 @@
 import type { createStore } from "jotai";
 import type { FileMetadata } from "@/components/files/file";
+import { introducesNewCards } from "@/components/files/opening";
 import { deckCountable } from "@/components/library/useLibraryDueCounts";
 import {
     practiceNewPerSessionAtom,
@@ -119,13 +120,13 @@ export async function startOpeningsRun({
             }
         }
         if (skipped > 0) onSkipped?.(skipped);
-        const run = collectRunCandidates(
+        const candidates = collectRunCandidates(
             sources,
             new Date(),
-            store.get(practiceNewPerSessionAtom),
+            introducesNewCards(store.get(practiceNewPerSessionAtom)),
             files.some((file) => file.picked),
         );
-        if (run.candidates.length === 0) {
+        if (candidates.length === 0) {
             return skipped > 0 && skipped === files.length ? "unreadable" : "nothing";
         }
 
@@ -153,7 +154,7 @@ export async function startOpeningsRun({
             deadline: startedAt + store.get(practiceTrainMinutesAtom) * 60 * 1000,
             startedAt,
             newTabId,
-            ...run,
+            candidates,
             chapters,
         });
         onLaunched?.();

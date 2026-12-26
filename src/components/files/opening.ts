@@ -243,6 +243,22 @@ export function getStats(positions: Position[], now: Date = new Date()) {
 }
 
 /**
+ * How many of the counted cards training asks now: the ones up for review and the ones never
+ * trained, without the latter for a player who only reviews (`introducesNewCards`).
+ */
+export function cardsToTrain(
+    { due, unseen }: Pick<Stats, "due" | "unseen">,
+    introduceNew: boolean,
+): number {
+    return due + (introduceNew ? unseen : 0);
+}
+
+/** Whether training introduces new cards: "New moves per session" at 0 asks for reviews only. */
+export function introducesNewCards(newPerSession: number): boolean {
+    return newPerSession > 0;
+}
+
+/**
  * How a move played at a card's position counts. At the card's own node: the card's answer; any
  * other reply of the player held there (`"own"`), which counts like the answer; or a reply marked
  * as a mistake (`?`, `??`, `?!`), which counts as wrong. Elsewhere at the same position in the

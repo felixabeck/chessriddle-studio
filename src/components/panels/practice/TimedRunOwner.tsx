@@ -179,7 +179,6 @@ export default function TimedRunOwner() {
       startedAt: launch.startedAt,
       newTabId: launch.newTabId,
       candidates: launch.candidates,
-      reserve: launch.reserve ?? [],
       chapters: launch.chapters,
       presentedCount: 0,
       correct: 0,
@@ -248,7 +247,6 @@ async function driveRun(options: {
     publish({
       ...run,
       candidates: removeChapterCandidates(run.candidates, file, game),
-      reserve: removeChapterCandidates(run.reserve, file, game),
       currentSegment: null,
       previous: openedTab,
       lastSegmentTabId: run.currentSegment?.tabId ?? run.lastSegmentTabId,
@@ -262,7 +260,7 @@ async function driveRun(options: {
     if (weighing?.launchId !== run.id || !weighing.weights) return;
     if (weighing.weights === appliedWeights) return;
     appliedWeights = weighing.weights;
-    publish({ ...run, ...reweighRunCandidates(run, weighing.weights) });
+    publish({ ...run, candidates: reweighRunCandidates(run.candidates, weighing.weights) });
   };
 
   try {

@@ -85,21 +85,25 @@ describe("a run over a picked part", () => {
         }
     };
 
-    it("asks due and new cards, then the practised ones, then the new ones beyond the cap", () => {
-        const pool = collectRunCandidates([chapter], NOW, 1, true);
-        expect(segments(pool.candidates)).toEqual([[2], [3], [0, 1], [4]]);
+    it("asks due and new cards, then the practised ones, the soonest due first", () => {
+        const pool = collectRunCandidates([chapter], NOW, true, true);
+        expect(segments(pool)).toEqual([[2], [3, 4], [0, 1]]);
         // Of the practised ones the soonest due come first when the time runs short.
-        expect(order(pool.candidates)).toEqual([2, 3, 1, 0, 4]);
+        expect(order(pool)).toEqual([2, 3, 4, 1, 0]);
+    });
+
+    it("comes to the new cards last for a player who only reviews", () => {
+        const pool = collectRunCandidates([chapter], NOW, false, true);
+        expect(segments(pool)).toEqual([[2], [0, 1], [3, 4]]);
     });
 
     it("is the only run that goes on", () => {
-        const pool = collectRunCandidates([chapter], NOW, 1);
-        expect(segments(pool.candidates)).toEqual([[2], [3]]);
-        expect(order(pool.reserve)).toEqual([4]);
+        expect(segments(collectRunCandidates([chapter], NOW, true))).toEqual([[2], [3, 4]]);
+        expect(segments(collectRunCandidates([chapter], NOW, false))).toEqual([[2]]);
     });
 
     it("keeps its order of tiers when weights are counted later", () => {
-        const pool = collectRunCandidates([chapter], NOW, 1, true);
+        const pool = collectRunCandidates([chapter], NOW, true, true);
         const weights = new Map([
             [
                 "a",
@@ -109,17 +113,13 @@ describe("a run over a picked part", () => {
                 ]),
             ],
         ]);
-        const weighed = reweighRunCandidates(pool, weights);
-        // The most played new card takes the one place under the cap; no other card moves up.
-        expect(order(weighed.candidates)).toEqual([2, 4, 0, 1, 3]);
-        expect(segments(weighed.candidates)).toEqual([[2], [4], [0, 1], [3]]);
-        expect(weighed.reserve).toEqual([]);
+        expect(order(reweighRunCandidates(pool, weights))).toEqual([2, 4, 3, 0, 1]);
     });
 });
 
 describe("collectRunCandidates", () => {
     it("orders weighted due first, then unweighted due by earliest date, then unseen by weight", () => {
-        const { candidates: collected } = collectRunCandidates(
+        const collected = collectRunCandidates(
             [
                 {
                     file: "a",
@@ -167,7 +167,7 @@ describe("collectRunCandidates", () => {
                 },
             ],
             NOW,
-            10,
+            true,
         );
         expect(
             collected.map((entry) => `${entry.file}:${entry.kind}:${entry.weight ?? "none"}`),
@@ -181,8 +181,8 @@ describe("collectRunCandidates", () => {
         ]);
     });
 
-    it("caps unseen cards for the whole run and ranks missing weights after weighted ones", () => {
-        const { candidates: collected } = collectRunCandidates(
+    it("offers every unseen card and ranks missing weights after weighted ones", () => {
+        const collected = collectRunCandidates(
             [
                 {
                     file: "a",
@@ -217,16 +217,18 @@ describe("collectRunCandidates", () => {
                 },
             ],
             NOW,
-            2,
+            true,
         );
         expect(collected.map((entry) => `${entry.file}:${entry.weight ?? "none"}`)).toEqual([
             "b:0.5",
             "b:0.2",
+            "a:0.1",
+            "a:none",
         ]);
     });
 
     it("ignores out-of-scope cards and future due cards", () => {
-        const { candidates: collected } = collectRunCandidates(
+        const collected = collectRunCandidates(
             [
                 {
                     file: "a",
@@ -249,7 +251,7 @@ describe("collectRunCandidates", () => {
                 },
             ],
             NOW,
-            10,
+            true,
         );
         expect(collected).toEqual([]);
     });
@@ -261,17 +263,15 @@ describe("reweighRunCandidates", () => {
     const keys = (entries: readonly TimedRunCandidate[]) =>
         entries.map((entry) => entry.positionKey);
 
-    it("chooses the same number of new cards again, from the reserve too", () => {
+    it("orders the due cards and the new ones each by the counted weights", () => {
         const next = reweighRunCandidates(
-            {
-                candidates: [
-                    candidate({ positionKey: "due-rare", dueAt: 1 }),
-                    candidate({ positionKey: "due-common", dueAt: 2 }),
-                    unseen("n0", 0),
-                    unseen("n1", 1),
-                ],
-                reserve: [unseen("n2", 2), unseen("n3", 3)],
-            },
+            [
+                candidate({ positionKey: "due-rare", dueAt: 1 }),
+                candidate({ positionKey: "due-common", dueAt: 2 }),
+                unseen("n0", 0),
+                unseen("n1", 1),
+                unseen("n2", 2),
+            ],
             new Map([
                 [
                     "a",
@@ -280,31 +280,20 @@ describe("reweighRunCandidates", () => {
                         ["due-common", 0.9],
                         ["n0", 0.2],
                         ["n1", 0.05],
-                        ["n2", 0.01],
-                        ["n3", 0.8],
+                        ["n2", 0.95],
                     ]),
                 ],
             ]),
         );
-        expect(keys(next.candidates)).toEqual(["due-common", "due-rare", "n3", "n0"]);
-        expect(keys(next.reserve)).toEqual(["n1", "n2"]);
+        expect(keys(next)).toEqual(["due-common", "due-rare", "n2", "n0", "n1"]);
     });
 
     it("keeps the weight of a card the count has none for", () => {
         const next = reweighRunCandidates(
-            { candidates: [unseen("n0", 0), unseen("n1", 1, 0.5)], reserve: [] },
+            [unseen("n0", 0), unseen("n1", 1, 0.5)],
             new Map([["a", new Map([["n0", 0.6]])]]),
         );
-        expect(next.candidates.map((entry) => entry.weight)).toEqual([0.6, 0.5]);
-    });
-
-    it("brings no new card back once the run has none left", () => {
-        const next = reweighRunCandidates(
-            { candidates: [candidate({ positionKey: "due" })], reserve: [unseen("n9", 0)] },
-            new Map([["a", new Map([["n9", 1]])]]),
-        );
-        expect(keys(next.candidates)).toEqual(["due"]);
-        expect(keys(next.reserve)).toEqual(["n9"]);
+        expect(next.map((entry) => entry.weight)).toEqual([0.6, 0.5]);
     });
 });
 
@@ -361,6 +350,26 @@ describe("planNextSegment", () => {
             positionKeys: ["b-due"],
         });
         expect(planNextSegment(afterB, 10_000, 0, 0)?.positionKeys).toEqual(["a-new-1", "a-new-2"]);
+    });
+
+    it("hands out new cards in small segments, the most played first, and due cards uncut", () => {
+        const many = (kind: TimedRunCandidate["kind"]) =>
+            Array.from({ length: 20 }, (_, index) =>
+                candidate({
+                    positionKey: `${kind}-${index}`,
+                    kind,
+                    weight: 1 - index / 100,
+                    treeIndex: 20 - index,
+                }),
+            );
+        const first = planNextSegment(many("unseen"), 10_000, 0, 0)!;
+        expect(first.positionKeys).toEqual(
+            Array.from({ length: 8 }, (_, index) => `unseen-${7 - index}`),
+        );
+        // A preparation mixes both kinds in one tier: no less likely card overtakes a new one.
+        const mixed = [...many("unseen"), ...many("due")].map((entry) => ({ ...entry, tier: 0 }));
+        expect(planNextSegment(mixed, 10_000, 0, 0)?.positionKeys).toEqual(first.positionKeys);
+        expect(planNextSegment(many("due"), 10_000, 0, 0)?.positionKeys).toHaveLength(20);
     });
 
     it("groups the first K considered cards and plays the highest-ranked chapter in tree order", () => {
@@ -463,7 +472,7 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
             ...due([{ ...buildFromTree(game(["d4", "d5"], "black").root, "black", [])[0] }]),
         ];
         const chapters = trainingGameChapters("file", deck, cardTrainingGames(document));
-        const { candidates } = collectRunCandidates(chapters, NOW, 10);
+        const candidates = collectRunCandidates(chapters, NOW, true);
         const byGame = new Map(
             candidates.map((candidate) => [candidate.positionKey, candidate.game]),
         );
@@ -587,7 +596,7 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
         expect(trainablePositions(both, deck)).toBe(trainablePositions(both, deck));
     });
 
-    it("Home's due row trains in the tree tab when a due card is the tree's, else in the first due card's game", () => {
+    it('Home\'s "To train" row trains where its due cards are, the tree tab first, else where its new ones are', () => {
         const white = game(["e4", "e5", "Nf3"], "white");
         const whiteToo = game(["d4", "d5", "c4"], "white");
         const black = game(["c4", "e5", "Nc3", "Nf6"], "black");
@@ -610,7 +619,12 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
         expect(
             dueTrainingTarget(document, [...blackCards.map(dueNow), dueNow(treeCards[0])], NOW),
         ).toBe("tree");
-        // Nothing due, or due cards no game asks: no target.
+        // Nothing due: the never trained cards decide the same way.
+        expect(dueTrainingTarget(document, [...treeCards.map(later), ...blackCards], NOW)).toBe(2);
+        expect(dueTrainingTarget(document, [...blackCards, treeCards[0]], NOW)).toBe("tree");
+        // A due card wins over a new one of the tree.
+        expect(dueTrainingTarget(document, [...treeCards, ...blackCards.map(dueNow)], NOW)).toBe(2);
+        // Neither due nor new: no target.
         expect(dueTrainingTarget(document, treeCards.map(later), NOW)).toBeNull();
     });
 });

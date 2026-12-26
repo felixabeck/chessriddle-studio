@@ -77,7 +77,7 @@ import { ChessBookIcon } from "@/components/common/iconCatalog";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import type { RecentBook } from "@/state/recentBooks";
 import { databaseMetadataFailureMessage, NAME_SEARCH_DEBOUNCE_MS, query_games } from "@/utils/db";
-import { formatRelativeTime } from "@/utils/format";
+import { formatNumber, formatRelativeTime } from "@/utils/format";
 
 type HomeRow =
   | LibraryRow
@@ -109,13 +109,13 @@ function rowFileType(row: HomeRow): FileType {
 
 const recentFileDateFormat = "YYYY-MM-DD HH:mm";
 
-function RecentFileDuePositions({ count }: { count: number | null }) {
+function PositionsToTrainBadge({ count }: { count: number | null }) {
   const { t } = useTranslation();
   if (!count) return null;
 
   return (
     <Badge className={classes.dueBadge} size="sm" variant="light" color="warning">
-      {count} {t("Board.Practice.Due")}
+      {formatNumber(count)} {t("Home.Library.Due")}
     </Badge>
   );
 }
@@ -167,7 +167,7 @@ function LibraryItemRow({
           <Text className={classes.rowName} size="sm" fw={500}>
             {name}
           </Text>
-          <RecentFileDuePositions count={count} />
+          <PositionsToTrainBadge count={count} />
         </Group>
         {secondary && (
           <Text size="xs" c="dimmed" className={classes.secondary}>
@@ -555,7 +555,13 @@ export default function NewTabHome({ id }: { id: string }) {
     rows = books.filter(matches);
   } else if (filter === "due") {
     rows = [...due.dueRows]
-      .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || compareLibraryRows(a.file, b.file))
+      // Waiting reviews first, so a large import nobody has trained yet does not bury them.
+      .sort(
+        (a, b) =>
+          b.reviews - a.reviews ||
+          (b.count ?? 0) - (a.count ?? 0) ||
+          compareLibraryRows(a.file, b.file),
+      )
       .map((row) => row.file)
       .filter(matches);
   } else if (filter === "repertoires") {

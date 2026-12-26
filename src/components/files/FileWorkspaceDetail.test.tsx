@@ -8,7 +8,6 @@ import { initializeI18n } from "@/i18n";
 import { tabsAtom } from "@/state/atoms";
 import { chooseLibraryMenuItem, libraryMenuItems, openLibraryMenuItem } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { createEmptyCard } from "ts-fsrs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Tab } from "@/utils/tabs";
 import type { Directory, Entry, FileMetadata } from "./file";
@@ -431,10 +430,10 @@ describe("the folder pane", () => {
     ]);
     // Black also holds a repertoire that cannot be read.
     expect(container.textContent).toContain(
-      "3 positions due across 1 repertoire · Total incomplete",
+      "3 positions to train across 1 repertoire · Total incomplete",
     );
-    expect(container.textContent).toContain("Open games3 positions due");
-    expect(container.textContent).toContain("King pawnNothing due");
+    expect(container.textContent).toContain("Open games3 positions to train");
+    expect(container.textContent).toContain("King pawnNothing to train");
   });
 
   test("a failed deck is final: nothing due, the total incomplete, and the row says why", async () => {
@@ -445,7 +444,7 @@ describe("the folder pane", () => {
     ];
     mocks.due.incomplete = true;
     await render(black, [black]);
-    expect(container.textContent).toContain("PracticeNothing due · Total incomplete");
+    expect(container.textContent).toContain("PracticeNothing to train · Total incomplete");
     expect(container.textContent).not.toContain("Loading");
     expect(container.textContent).toContain("Open gamesCould not be loaded");
   });
@@ -468,7 +467,7 @@ describe("the folder pane", () => {
     mocks.due.total = 2;
     await render(black, [black]);
     expect(container.textContent).toContain(
-      "Practice2 positions due across 1 repertoire · Total incomplete",
+      "Practice2 positions to train across 1 repertoire · Total incomplete",
     );
   });
 
@@ -513,17 +512,7 @@ describe("the folder pane", () => {
       )!;
     await render(black, [black]);
     expect(trainFolder().disabled).toBe(true);
-    mocks.due.decks = new Map([
-      [
-        key(openGames),
-        {
-          status: "ready",
-          positions: [
-            { fen: "8/8/8/8/8/8/8/K6k w - - 0 1", answer: "Ka2", card: createEmptyCard() },
-          ],
-        },
-      ],
-    ]);
+    mocks.due.total = 1;
     await render(black, [black]);
     expect(trainFolder().disabled).toBe(false);
     await act(async () => trainFolder().click());
@@ -678,17 +667,7 @@ describe("the folder pane", () => {
       onSkipped(2);
       return "unreadable";
     });
-    mocks.due.decks = new Map([
-      [
-        key(openGames),
-        {
-          status: "ready",
-          positions: [
-            { fen: "8/8/8/8/8/8/8/K6k w - - 0 1", answer: "Ka2", card: createEmptyCard() },
-          ],
-        },
-      ],
-    ]);
+    mocks.due.total = 1;
     await render(black, [black]);
     await act(async () =>
       [...container.querySelectorAll("button")]

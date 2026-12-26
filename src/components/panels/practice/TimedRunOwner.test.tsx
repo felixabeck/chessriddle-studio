@@ -291,7 +291,7 @@ test("advances to the next chapter after queue exhaustion and skips a failed ope
   expect(recording.auto).toHaveBeenCalledWith(store, "tab-a", run?.id, expect.any(Function));
 });
 
-/** Three one-card files a, b and c without weights; c is left in the reserve. */
+/** Three one-card files a, b and c without weights. */
 function unweightedLaunch(): TimedRunLaunch {
   const unseen = (fileId: string, treeIndex: number) => ({
     ...dueCandidate(fileId, `${fileId}1`),
@@ -300,8 +300,7 @@ function unweightedLaunch(): TimedRunLaunch {
     treeIndex,
   });
   return launch({
-    candidates: [unseen("a", 0), unseen("b", 1)],
-    reserve: [unseen("c", 2)],
+    candidates: [unseen("a", 0), unseen("b", 1), unseen("c", 2)],
     chapters: ["a", "b", "c"].map((id) => ({
       file: fileWorkspaceKey(metadata(id).handle),
       game: 0,
@@ -375,13 +374,14 @@ test("weights counted during a segment leave it alone and order the next one", a
 
   await endSegment("tab-a", "queue-exhausted");
   expect(openedFiles()).toEqual(["a.pgn", "c.pgn"]);
-  // c took b's place: the run had one new card left and still has one, not two.
+  // c went ahead of b, which follows.
   await endSegment("tab-c", "queue-exhausted");
+  await endSegment("tab-b", "queue-exhausted");
   expect(store.get(timedRunAtom)?.phase).toBe("finished");
-  expect(openedFiles()).toEqual(["a.pgn", "c.pgn"]);
+  expect(openedFiles()).toEqual(["a.pgn", "c.pgn", "b.pgn"]);
 });
 
-test("a skipped file's reserve does not come back with the counted weights", async () => {
+test("a skipped file's other cards do not come back with the counted weights", async () => {
   harness.openFile.mockImplementation(async (file: FileMetadata) => {
     const id = file.name[0];
     if (id === "a") return null;
@@ -389,17 +389,19 @@ test("a skipped file's reserve does not come back with the counted weights", asy
     return `tab-${id}`;
   });
   const base = unweightedLaunch();
-  // a's second new card waits in the reserve and is the most played of all.
-  const second = { ...base.candidates[0], positionKey: "a2", treeIndex: 3 };
+  // a's second new card comes last (any tier after the new cards' own) and is the most played of all.
+  const second = { ...base.candidates[0], positionKey: "a2", treeIndex: 3, tier: 3 };
   const weighing = countedWeights("run-1");
   weighing.weights.set(base.candidates[0].file, new Map([["a2", 1]]));
   await renderOwner();
-  await act(async () => store.set(timedRunLaunchAtom, { ...base, reserve: [second] }));
+  await act(async () =>
+    store.set(timedRunLaunchAtom, { ...base, candidates: [...base.candidates, second] }),
+  );
   await flush();
-  expect(store.get(timedRunAtom)?.reserve).toEqual([]);
   await act(async () => store.set(timedRunWeightsAtom, weighing));
   await endSegment("tab-b", "queue-exhausted");
-  expect(openedFiles()).toEqual(["a.pgn", "b.pgn"]);
+  await endSegment("tab-c", "queue-exhausted");
+  expect(openedFiles()).toEqual(["a.pgn", "b.pgn", "c.pgn"]);
   expect(store.get(timedRunAtom)?.phase).toBe("finished");
 });
 

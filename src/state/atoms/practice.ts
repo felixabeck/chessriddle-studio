@@ -6,7 +6,7 @@ import { createZodStorage, initializeBeforeUse } from "../utils";
 import { createPracticeDeckAtom, sameDeckIdentity } from "../practiceStorage";
 import type { PracticeDeckStatus, PracticeFileDeckKey } from "../practiceStorage";
 import { emptyPracticeStats, type PracticeSessionStats } from "../practiceSessionStats";
-import { initializeRendererState } from "./rendererState";
+import { documentPreferences, initializeRendererState } from "./rendererState";
 import { tabAtomFamily } from "./tabFamilies";
 import type { FileMetadata } from "@/components/files/file";
 import type { RepertoireDocument } from "@/state/repertoireDocument";
@@ -111,7 +111,8 @@ export const practiceGradingAtom = atomWithStorage<(typeof PRACTICE_GRADINGS)[nu
 
 export const PRACTICE_NEW_PER_SESSION = { min: 0, max: 100, default: 10 } as const;
 
-export const practiceNewPerSessionAtom = atomWithStorage<number>(
+/** Eager: a run started from a board reads it without a mounted reader. */
+export const practiceNewPerSessionAtom = documentPreferences.atomWithStorage<number>(
     "practice-new-per-session",
     PRACTICE_NEW_PER_SESSION.default,
     createZodStorage(
@@ -124,7 +125,8 @@ export const PRACTICE_TRAIN_MINUTES = [10, 15, 20, 30, 45, 60] as const;
 export type PracticeTrainMinutes = (typeof PRACTICE_TRAIN_MINUTES)[number];
 export const PRACTICE_TRAIN_MINUTES_DEFAULT: PracticeTrainMinutes = 30;
 
-export const practiceTrainMinutesAtom = atomWithStorage<PracticeTrainMinutes>(
+/** Eager: a run started from a board reads it without a mounted reader. */
+export const practiceTrainMinutesAtom = documentPreferences.atomWithStorage<PracticeTrainMinutes>(
     "practice-train-minutes",
     PRACTICE_TRAIN_MINUTES_DEFAULT,
     createZodStorage(
@@ -153,8 +155,6 @@ export type TimedRunLaunch = {
     /** The New Tab the run takes over; `null` when it was started from a board, which stays open. */
     newTabId: string | null;
     candidates: TimedRunCandidate[];
-    /** New cards beyond "New moves per session", which weights counted later can still move in. */
-    reserve?: TimedRunCandidate[];
     chapters: TimedRunChapter[];
     /** An opponent preparation's positions his games reach only in another order. */
     transpositions?: TimedRunTranspositions;
@@ -186,7 +186,6 @@ export type TimedRun = {
     startedAt: number;
     newTabId: string | null;
     candidates: TimedRunCandidate[];
-    reserve: TimedRunCandidate[];
     chapters: TimedRunChapter[];
     presentedCount: number;
     correct: number;

@@ -17,6 +17,7 @@ import {
     PRACTICE_REPLAY_STEP_MS,
     PRACTICE_SLOW_ANSWER_MS,
     type PracticeEvent,
+    type PracticeQueue,
     type PracticeSession,
 } from "./session";
 
@@ -395,6 +396,21 @@ describe("practice queue", () => {
         expect(next.remainingPositionKeys).toEqual([]);
         expect(next.reappendedPositionKeys).toEqual([keys[0], keys[5]]);
         expect(advancePracticeQueue(next, "anki", true)).toBe(next);
+    });
+
+    it("asks new cards in waves, each soon after it was shown", () => {
+        const cards = Array.from({ length: 9 }, (_, index) => `c${index}`);
+        let queue: PracticeQueue = { remainingPositionKeys: cards, reappendedPositionKeys: [] };
+        const presented: string[] = [];
+        while (queue.remainingPositionKeys.length > 0) {
+            const [key] = queue.remainingPositionKeys;
+            // Only a card shown for the first time is asked again.
+            const shown = presented.includes(key);
+            presented.push(key);
+            queue = advancePracticeQueue(queue, "anki", !shown);
+        }
+        const wave = [cards.slice(0, 4), cards.slice(4, 8), cards.slice(8)];
+        expect(presented).toEqual(wave.flatMap((keys) => [...keys, ...keys]));
     });
 
     it("never re-appends in full mode and resets the re-append record for a new session", () => {

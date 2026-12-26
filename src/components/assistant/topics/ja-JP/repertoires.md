@@ -2,7 +2,7 @@
 id: repertoires
 title: オープニングレパートリー
 summary: レパートリーを作り、章をツリーまたは一覧で見て、手順をグループに分け、手順をインポート・追加し、局面に名前を付けて一部分に取り組み、参照データベースに対するカバー率を高め、間隔反復で練習し、1 つの局面に自分の応手を複数持ち、未完成の変化と手順前後を把握します。一覧では、ある局面より先の手順と、自分の応手が複数ある局面を見られます。
-source: 83f458da0665c6c1
+source: 29c9a95a195e0705
 ---
 
 レパートリーは、種類が「レパートリー」の PGN ファイルで、分析盤に「{{label:Board.Tabs.Repertoire}}」タブと「{{label:Board.Tabs.Practice}}」タブが加わります。レパートリーのファイルの対局は「章」と呼びます。たとえば、変化ごとに 1 つの章にします。レパートリーのファイルを開くと、すべての章が 1 つのツリーにまとまって表示されます（下記参照）。レパートリーの盤は「{{label:Board.Tabs.Repertoire}}」で開きます。
@@ -19,16 +19,16 @@ source: 83f458da0665c6c1
 レパートリーは「{{label:Board.Tabs.Practice}}」タブで練習します。
 - 「{{label:Board.Practice.StartPractice}}」をクリックすると、復習予定の局面と新しい局面を間隔反復で練習します。「{{label:Board.Practice.PracticeFullRepertoire}}」では、レパートリーのすべての局面を練習します。
 - 章のタブではその章だけを練習します。「{{label:Board.Practice.PracticeWholeChapter}}」では章のすべての局面を、「{{label:Board.Practice.TrainWholeRepertoire}}」では全章の復習予定の局面と新しい局面を練習します。
-- [[page:library]] では、レパートリーの「{{label:Files.Folder.Train}}」とフォルダーの「{{label:Files.Folder.TrainFolder}}」ですぐに時間制の練習が始まります。長さは「{{label:Home.Card.TrainOpenings.Title}}」で最後に選んだ時間です。
+- [[page:library]] では、レパートリーの「{{label:Files.Folder.Train}}」とフォルダーの「{{label:Files.Folder.TrainFolder}}」ですぐに時間制の練習が始まります。長さは「{{label:Home.Card.TrainOpenings.Title}}」で最後に選んだ時間です。時間が終わるまで、まず復習予定の局面、次にまだ練習していない局面が出題されます。
 - 一部だけを練習するには、[[page:library]] の一覧で章を右クリックして「{{label:Files.Folder.Train}}」を選びます。名前のあるセクションの最初の章では、「{{label:Files.LineSection.Train}}」でセクション全体を練習できます。「{{label:Home.Card.TrainOpenings.Title}}」でも、レパートリーを1つ選ぶと同じように絞り込めます。棋譜では、手を右クリックして「{{label:Notation.TrainFromHere}}」を選ぶと、その手より後をすべて練習できます。ツリーのもっと前にも現れる局面は、そこで出題されます。まず復習時期が来た局面と新しい局面、次に残りの局面が、時間切れになるか、すべての局面が1回ずつ出題されるまで続きます。
 - 準備した手を盤で指します。間違えて分からなくなったら、「{{label:Board.Practice.ShowMove}}」をクリックします。
 - 「{{label:Board.Practice.ShowAll}}」ですべてのカードを、「{{label:Board.Practice.ShowLogs}}」で復習の履歴を見ます。「{{label:Common.Reset}}」で進み具合をリセットします。
 - 練習の進み具合はレパートリーのファイル全体のもので、すべての章が 1 組のカードを共有します。ツリーではツリー全体のカードを、章のタブではその章のカードを練習して数えます。章では、その章自身の色を使い、色のない章ではレパートリーの色を使います。「{{label:Common.Reset}}」はファイルのすべての章を最初からやり直し、「{{label:Board.Practice.ShowLogs}}」はファイル全体の復習を表示します。
-- 復習予定のカードがあるレパートリーは、[[page:new-tab]] の「{{label:Home.Library.Due}}」にも表示されます。クリックすると、復習予定のカードがツリーにあればツリーが、なければ最初の復習予定のカードがある章が開きます。時間制限付きの練習でも、各カードを同じ場所で練習します。
+- 練習する局面があるレパートリーは、[[page:new-tab]] の「{{label:Home.Library.Due}}」にも表示されます。数字は、まだ練習していない局面と復習予定の局面の合計で、休止中の章は含みません。答えた局面は次の復習まで数字から外れます。最初は数分、その後は数日、数週間と間隔が延びます。クリックすると、復習予定のカードがツリーにあればツリーが、なければ最初の復習予定のカードがある章が開きます。復習予定がないときは、まだ練習していないカードで決まります。時間制限付きの練習でも、各カードを同じ場所で練習します。
 - 間隔反復の評価方法と新しいカードの上限は、[[settings-category:repertoire]]（[[setting:practice-grading]]、[[setting:practice-new-per-session]]）で設定します。
 
 今は指していないレパートリーを一時停止する:
-[[page:library]]でレパートリーファイルを選び、その ⋯ メニューで{{label:Files.TrainingPause.Pause}}を選びます。1つの章だけを一時停止するには、一覧でその章を右クリックします。すると{{label:Home.Card.TrainOpenings.Title}}、期限の件数、相手対策はそれを除外し、ライブラリはファイルに{{label:Files.TrainingPause.Paused}}または{{label:Files.TrainingPause.PartlyPaused}}と表示します。手と練習の進み具合はそのまま残り、そのファイル自身のタブでは引き続き練習できます。一時停止していない章にもある局面はトレーニングに残ります。{{label:Files.TrainingPause.Resume}}で元に戻せます。その間に期限を迎えたカードはすぐに期限になります。一時停止は各章のPGNに[Training "paused"]として書き込まれるので、ファイルと一緒にほかの端末にも届きます。
+[[page:library]]でレパートリーファイルを選び、その ⋯ メニューで{{label:Files.TrainingPause.Pause}}を選びます。1つの章だけを一時停止するには、一覧でその章を右クリックします。すると{{label:Home.Card.TrainOpenings.Title}}、練習する局面の件数、相手対策はそれを除外し、ライブラリはファイルに{{label:Files.TrainingPause.Paused}}または{{label:Files.TrainingPause.PartlyPaused}}と表示します。手と練習の進み具合はそのまま残り、そのファイル自身のタブでは引き続き練習できます。一時停止していない章にもある局面はトレーニングに残ります。{{label:Files.TrainingPause.Resume}}で元に戻せます。その間に期限を迎えたカードはすぐに期限になります。一時停止は各章のPGNに[Training "paused"]として書き込まれるので、ファイルと一緒にほかの端末にも届きます。
 
 分析盤の棋譜では、次のように表示されます。
 - 1 手だけの枝の手順は、「{{label:Notation.OpenVariation}}」として破線の枠で囲まれ、途中の枝を見つけやすくなっています。「{{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}」のショートカットで次に移動します。この印が付くのはレパートリーだけです。対局やほかのファイルでは、1 手だけの枝の手順はそのまま表示されます。

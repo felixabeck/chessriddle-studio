@@ -5,6 +5,7 @@ import { Provider, createStore } from "jotai";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { formatNumber } from "@/utils/format";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import type { SupportedLocale } from "@/i18n";
 import type { CollectionDescriptor, DatabaseInfoResult, NormalizedGame } from "@/bindings";
@@ -31,7 +32,7 @@ const mocks = vi.hoisted(() => ({
     isLoading: false,
     error: undefined as unknown,
   },
-  due: {} as Record<string, { count: number | null; failed: boolean }>,
+  due: {} as Record<string, { count: number | null; reviews?: number; failed: boolean }>,
   discoveryPending: false,
   decks: new Map(),
   feed: { games: [] as OwnGame[], loading: false, hasMore: false, incompleteCount: 0 },
@@ -66,7 +67,11 @@ vi.mock("@/components/library/useLibraryDueCounts", async (original) => ({
           row.kind === "file" &&
           ("metadata" in row.file ? row.file.metadata.type : row.file.type) === "repertoire",
       )
-      .map((file) => ({ file, ...(mocks.due[file.name] ?? { count: 0, failed: false }) }));
+      .map((file) => ({
+        file,
+        reviews: 0,
+        ...(mocks.due[file.name] ?? { count: 0, failed: false }),
+      }));
     return {
       rows: values,
       dueRows: values.filter((row) => row.failed || (row.count ?? 0) > 0),
@@ -368,26 +373,29 @@ function mockedDueTotal(positions: number, repertoires: number) {
   );
 }
 
-test("Due sorts overdue counts, includes failed decks, and keeps their whole row operable", async () => {
+test("Due sorts waiting reviews before untrained positions, includes failed decks, and keeps their whole row operable", async () => {
   mocks.listing = {
-    data: ["Done", "Failed", "Two", "Five"].map((name) => file(name, "repertoire")),
+    data: ["Done", "Failed", "Import", "Two", "Five"].map((name) => file(name, "repertoire")),
     isLoading: false,
     error: undefined,
   };
   mocks.due = {
     Done: { count: 0, failed: false },
     Failed: { count: null, failed: true },
-    Two: { count: 2, failed: false },
-    Five: { count: 5, failed: false },
+    Import: { count: 1044, reviews: 0, failed: false },
+    Two: { count: 2, reviews: 2, failed: false },
+    Five: { count: 5, reviews: 2, failed: false },
   };
   await render();
   await filter("due");
   expect(rows().map((row) => row.querySelector("p")?.textContent)).toEqual([
     "Five",
     "Two",
+    "Import",
     "Failed",
   ]);
-  expect(host.textContent).toContain(mockedDueTotal(7, 2));
+  expect(host.textContent).toContain(mockedDueTotal(1051, 3));
+  expect(rows()[2].textContent).toContain(`${formatNumber(1044)} Home.Library.Due`);
   expect(host.textContent).toContain("Home.DuePractice.Incomplete");
   expect(rows().every((row) => row.tagName === "BUTTON" && !row.disabled)).toBe(true);
   await open("Failed");

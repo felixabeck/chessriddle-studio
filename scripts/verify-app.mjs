@@ -12154,6 +12154,33 @@ async function answerTimedRunGame(session, cards, countedBefore, pointerPrefix, 
 }
 
 /**
+ * Stores the files workspace as the renderer's own before the first start, in WebKitGTK's
+ * localStorage file (UTF-16 values). A registered folder no stored value names is dropped by the
+ * startup clean-up (`drop_unowned_entries`), unless something happened to use it earlier.
+ */
+async function claimFilesWorkspace(profileDirectory) {
+  const directory = join(profileDirectory, ".local/share/com.chessriddle.studio/localstorage");
+  await mkdir(directory, { recursive: true });
+  const database = new DatabaseSync(join(directory, "tauri_localhost_0.localstorage"));
+  try {
+    database.exec(
+      "CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB NOT NULL ON CONFLICT FAIL)",
+    );
+    database
+      .prepare("INSERT INTO ItemTable (key, value) VALUES (?, ?)")
+      .run(
+        "file-workspace",
+        Buffer.from(
+          JSON.stringify({ id: { id: filesWorkspaceId }, kind: "fileWorkspace" }),
+          "utf16le",
+        ),
+      );
+  } finally {
+    database.close();
+  }
+}
+
+/**
  * Seeds a throwaway profile with a database root and a PGN files workspace, whose files the caller
  * has written: registers both, then runs the app once to create a database from one of those files
  * and to store the renderer's settings. Returns the database handle.
@@ -12205,6 +12232,7 @@ async function seedDatabaseProfile(
     }),
   );
 
+  await claimFilesWorkspace(profileDirectory);
   const label = `${flow} seed`;
   console.log(`  .. opening ${label} WebDriver session`);
   const session = await openRestoreSession(label);
@@ -12544,7 +12572,7 @@ async function verifyTimedRun(
               const page = await timedRunPageText(session);
               if (!page.popover) return false;
               if (page.startDisabled !== false) return false;
-              if (!page.popover.includes(`${dueTotal} positions due`)) return false;
+              if (!page.popover.includes(`${dueTotal} positions to train`)) return false;
               if (!page.popover.includes("1 repertoires") && !page.popover.includes("1 repertoire"))
                 return false;
               return page.popover;
@@ -14565,7 +14593,8 @@ const COMBINE_CARRIED_FEN = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w K
 const COMBINE_CARRIED_REVIEW = "2026-11-20T10:00:00.000Z";
 const COMBINE_CARRIED_REPS = 4;
 // A folder of two repertoire files for the folder pane (RC11): one card of Caro's first chapter
-// was reviewed and fell due before today, so the pane counts it; Dutch has never been practised.
+// was reviewed and fell due before today; Dutch has never been practised. The pane counts both
+// files' two positions each, due or new.
 const COMBINE_FOLDER_NAME = "Black";
 const COMBINE_FOLDER_CARO_ID = "verify-combine-caro-00000000-0000-4000-8000-000000000002";
 const COMBINE_FOLDER_DUE_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
@@ -15177,9 +15206,9 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         console.log(`  .. repertoire-combine folder pane: ${pane}`);
         for (const part of [
           "2 repertoires · 2 chapters",
-          "1 position due across 1 repertoire",
-          "Caro 1 position due Train",
-          "Dutch Nothing due Train",
+          "4 positions to train across 2 repertoires",
+          "Caro 2 positions to train Train",
+          "Dutch 2 positions to train Train",
           "Combine into one repertoire…",
           "Your files stay unchanged.",
         ]) {
@@ -15233,7 +15262,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
 }
 
 // --training-pause: pausing a repertoire and one chapter for automatic training in the real app
-// (d-20261220-21). A folder of two Black repertoires, each with one card due: the folder pane counts
+// (d-20261220-21). A folder of two Black repertoires, each with one card due and four new: the folder pane counts
 // both (TP1); Pause training in Sicilian's ⋯ menu writes the Training tag into each of its chapters
 // and labels the row (TP2); the pane then counts only Caro and marks Sicilian paused (TP3); Pause
 // training in the chapter list's right-click menu writes the tag into that chapter only (TP4);
@@ -15417,13 +15446,16 @@ async function verifyTrainingPause(profileDirectory, screenshotDirectory) {
       [name],
     );
   try {
-    await tp("TP1 the folder pane counts the due card of each repertoire", async () => {
-      const pane = await folderPane("the folder pane with both due figures", (text) =>
-        text.includes("2 positions due across 2 repertoires"),
-      );
-      console.log(`  .. training-pause folder pane before: ${pane}`);
-      if (/Paused/.test(pane)) throw new Error(`a repertoire is marked paused: ${pane}`);
-    });
+    await tp(
+      "TP1 the folder pane counts the positions of each repertoire, due or new",
+      async () => {
+        const pane = await folderPane("the folder pane with both due figures", (text) =>
+          text.includes("10 positions to train across 2 repertoires"),
+        );
+        console.log(`  .. training-pause folder pane before: ${pane}`);
+        if (/Paused/.test(pane)) throw new Error(`a repertoire is marked paused: ${pane}`);
+      },
+    );
     await tp(
       "TP2 Pause training in Sicilian's ⋯ menu writes the tag into each chapter and labels the row",
       async () => {
@@ -15466,10 +15498,10 @@ async function verifyTrainingPause(profileDirectory, screenshotDirectory) {
     );
     await tp("TP3 the folder pane leaves the paused repertoire out of its due count", async () => {
       const pane = await folderPane("the folder pane without Sicilian's due card", (text) =>
-        text.includes("1 position due across 1 repertoire"),
+        text.includes("5 positions to train across 1 repertoire"),
       );
       console.log(`  .. training-pause folder pane paused: ${pane}`);
-      for (const part of ["Caro 1 position due", "Sicilian Paused Train"]) {
+      for (const part of ["Caro 5 positions to train", "Sicilian Paused Train"]) {
         if (!pane.includes(part)) throw new Error(`the folder pane lacks "${part}": ${pane}`);
       }
       await writeFlowScreenshot(
@@ -15515,10 +15547,11 @@ async function verifyTrainingPause(profileDirectory, screenshotDirectory) {
         const pane = await folderPane(
           "the folder pane with Caro still due",
           (text) =>
-            text.includes("1 position due across 1 repertoire") && text.includes("Partly paused"),
+            text.includes("3 positions to train across 1 repertoire") &&
+            text.includes("Partly paused"),
         );
-        if (!pane.includes("Caro Partly paused 1 position due")) {
-          throw new Error(`Caro's shared first move is no longer due: ${pane}`);
+        if (!pane.includes("Caro Partly paused 3 positions to train")) {
+          throw new Error(`Caro's unpaused chapter is not counted alone: ${pane}`);
         }
         await writeFlowScreenshot(
           "training-pause",
@@ -15543,7 +15576,7 @@ async function verifyTrainingPause(profileDirectory, screenshotDirectory) {
           session.execute(`
             const popover = document.querySelector('[data-train-openings]');
             const text = popover ? popover.innerText.replace(/\\s+/g, ' ').trim() : '';
-            return text.includes('1 position due across 1 repertoire') ? text : false;
+            return text.includes('3 positions to train across 1 repertoire') ? text : false;
           `),
         { timeoutMs: PAUSE_TIMEOUT_MS },
       );
@@ -15631,7 +15664,7 @@ async function verifyTrainingPause(profileDirectory, screenshotDirectory) {
         throw new Error("the files changed across the restart");
       }
       await folderPane("the folder pane after the restart", (text) =>
-        text.includes("1 position due across 1 repertoire"),
+        text.includes("3 positions to train across 1 repertoire"),
       );
       await selectFile("Sicilian");
       await waitFor(
@@ -15651,7 +15684,7 @@ async function verifyTrainingPause(profileDirectory, screenshotDirectory) {
         timeoutMs: PAUSE_TIMEOUT_MS,
       });
       const pane = await folderPane("the folder pane with both due again", (text) =>
-        text.includes("2 positions due across 2 repertoires"),
+        text.includes("8 positions to train across 2 repertoires"),
       );
       console.log(`  .. training-pause folder pane resumed: ${pane}`);
       await writeFlowScreenshot("training-pause", screenshotDirectory, "resumed.png", session);

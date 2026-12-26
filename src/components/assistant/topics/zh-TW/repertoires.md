@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將章節顯示為單一樹狀結構或清單、將變化歸入分組、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: 83f458da0665c6c1
+source: 29c9a95a195e0705
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫檔案中的對局稱為章節，例如每個變例一章。開啟開局庫檔案時，其所有章節會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -19,16 +19,16 @@ source: 83f458da0665c6c1
 在 {{label:Board.Tabs.Practice}} 分頁中練習你的開局庫：
 - 點擊 {{label:Board.Practice.StartPractice}} 透過間隔重複練習到期與新局面，或點擊 {{label:Board.Practice.PracticeFullRepertoire}} 練習開局庫中的所有局面。
 - 章節的分頁只練習該章節：{{label:Board.Practice.PracticeWholeChapter}} 練習其中所有局面，{{label:Board.Practice.TrainWholeRepertoire}} 訓練所有章節中到期和新的局面。
-- 在 [[page:library]] 中，開局庫的 {{label:Files.Folder.Train}} 和資料夾的 {{label:Files.Folder.TrainFolder}} 會立即開始限時訓練，時長為上次在 {{label:Home.Card.TrainOpenings.Title}} 中選擇的時間。
+- 在 [[page:library]] 中，開局庫的 {{label:Files.Folder.Train}} 和資料夾的 {{label:Files.Folder.TrainFolder}} 會立即開始限時訓練，時長為上次在 {{label:Home.Card.TrainOpenings.Title}} 中選擇的時間。訓練先問待複習的局面，再問從未訓練過的局面，直到時間結束。
 - 若只想訓練一部分，請在 [[page:library]] 的清單中以右鍵點選某一章節並選擇 {{label:Files.Folder.Train}}；在已命名分節的第一個章節上，{{label:Files.LineSection.Train}} 會訓練整個分節。在 {{label:Home.Card.TrainOpenings.Title}} 中選定一個開局庫後，也可以這樣選擇。在棋譜中以右鍵點選某一著並選擇 {{label:Notation.TrainFromHere}}，即可訓練其後的所有著法。在樹中更早出現過的局面，會在那裡提問。訓練先出現到期的和新的局面，然後是該部分的其餘局面，直到時間用完或每個局面都出現過一次。
 - 在棋盤上走出您準備好的著法。若走錯後卡住，請點擊 {{label:Board.Practice.ShowMove}}。
 - 使用 {{label:Board.Practice.ShowAll}} 檢視所有卡片、使用 {{label:Board.Practice.ShowLogs}} 檢視紀錄，或使用 {{label:Common.Reset}} 重設進度。
 - 練習進度屬於整個開局庫檔案：檔案中的所有章節共用一套卡片。樹狀結構會練習並統計整棵樹的卡片；某個章節的分頁會練習並統計該章節的卡片，使用章節自己的顏色；章節沒有顏色時，使用開局庫的顏色。{{label:Common.Reset}} 會讓檔案中的所有章節重新開始，{{label:Board.Practice.ShowLogs}} 顯示整個檔案的複習記錄。
-- 有到期卡片的開局庫也會顯示在 [[page:new-tab]] 上的 {{label:Home.Library.Due}} 篩選條件下。點擊其中一項時，若有到期卡片屬於這棵樹，就會開啟樹狀結構；否則開啟包含第一張到期卡片的章節。限時練習也會在同一處訓練每張卡片。
+- 有待訓練局面的開局庫也會顯示在 [[page:new-tab]] 上的 {{label:Home.Library.Due}} 篩選條件下。這個數字包括所有從未訓練過的局面和所有待複習的局面，不含已暫停的章節。回答過的局面會從數字中移除，直到下次複習：起初是幾分鐘，之後是幾天、幾週。點擊開局庫時，若有待複習卡片屬於這棵樹，就會開啟樹狀結構；否則開啟包含第一張待複習卡片的章節。沒有待複習卡片時，由從未訓練過的卡片決定。限時練習也會在同一處訓練每張卡片。
 - 在 [[settings-category:repertoire]]（[[setting:practice-grading]]、[[setting:practice-new-per-session]]）中設定間隔重複評分與每次練習的新卡片上限。
 
 暫停你現在不下的開局庫：
-在 [[page:library]] 中選擇一個開局庫檔案，然後在它的 ⋯ 選單中選擇 {{label:Files.TrainingPause.Pause}}；若只想暫停一個章節，就在清單中右鍵點擊該章節。之後 {{label:Home.Card.TrainOpenings.Title}}、到期計數和對手備戰都會將其排除，資料庫會將該檔案標為 {{label:Files.TrainingPause.Paused}} 或 {{label:Files.TrainingPause.PartlyPaused}}。它的著法和你的練習進度都會保留，你仍可以在它自己的分頁中練習它。未暫停的章節也有的局面仍留在訓練中。{{label:Files.TrainingPause.Resume}} 可將其恢復；期間到期的卡片會立即到期。暫停以 [Training "paused"] 寫入每個章節的 PGN，因此會隨檔案同步到你的其他裝置。
+在 [[page:library]] 中選擇一個開局庫檔案，然後在它的 ⋯ 選單中選擇 {{label:Files.TrainingPause.Pause}}；若只想暫停一個章節，就在清單中右鍵點擊該章節。之後 {{label:Home.Card.TrainOpenings.Title}}、待訓練局面數和對手備戰都會將其排除，資料庫會將該檔案標為 {{label:Files.TrainingPause.Paused}} 或 {{label:Files.TrainingPause.PartlyPaused}}。它的著法和你的練習進度都會保留，你仍可以在它自己的分頁中練習它。未暫停的章節也有的局面仍留在訓練中。{{label:Files.TrainingPause.Resume}} 可將其恢復；期間到期的卡片會立即到期。暫停以 [Training "paused"] 寫入每個章節的 PGN，因此會隨檔案同步到你的其他裝置。
 
 在分析棋盤的記譜中：
 - 只有一步長的旁支會以虛線框標示為 {{label:Notation.OpenVariation}}，方便您找出尚未完成的分支。按下 {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} 快捷鍵可跳至下一個未完成分支。只有開局庫會顯示此標記；在對局和其他檔案中，只有一步的旁支不會被標示。
