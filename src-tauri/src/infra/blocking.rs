@@ -527,6 +527,43 @@ pub(crate) mod source_scan {
             .next_back()
     }
 
+    /// `fs.rs` and the production files split out of it.
+    pub(crate) const FS_FILES: &[(&str, &str)] = &[
+        ("fs.rs", include_str!("../fs.rs")),
+        ("fs/archive.rs", include_str!("../fs/archive.rs")),
+        ("fs/install.rs", include_str!("../fs/install.rs")),
+    ];
+
+    /// `file_workspace.rs` and the production files split out of it.
+    pub(crate) const FILE_WORKSPACE_FILES: &[(&str, &str)] = &[
+        ("file_workspace.rs", include_str!("../file_workspace.rs")),
+        (
+            "file_workspace/listing.rs",
+            include_str!("../file_workspace/listing.rs"),
+        ),
+        (
+            "file_workspace/trash.rs",
+            include_str!("../file_workspace/trash.rs"),
+        ),
+    ];
+
+    fn joined(files: &[(&str, &str)]) -> String {
+        let sources: Vec<_> = files.iter().map(|(_, source)| *source).collect();
+        sources.join("\n")
+    }
+
+    /// All of `FS_FILES`, so that a scan keeps finding an item that moves between them.
+    pub(crate) fn fs_source() -> &'static str {
+        static JOINED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        JOINED.get_or_init(|| joined(FS_FILES))
+    }
+
+    /// All of `FILE_WORKSPACE_FILES`, for the same reason as `fs_source`.
+    pub(crate) fn file_workspace_source() -> &'static str {
+        static JOINED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        JOINED.get_or_init(|| joined(FILE_WORKSPACE_FILES))
+    }
+
     pub(crate) fn rust_source_paths() -> Vec<std::path::PathBuf> {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         let mut paths = Vec::new();

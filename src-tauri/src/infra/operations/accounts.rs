@@ -772,7 +772,7 @@ mod tests {
     fn reload_completion_provider_runtimes_share_receipt_recording() {
         for (source, signature) in [
             (
-                include_str!("../../fs.rs"),
+                crate::infra::blocking::source_scan::fs_source(),
                 "async fn download_lichess_games_runtime<",
             ),
             (

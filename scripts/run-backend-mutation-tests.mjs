@@ -613,6 +613,20 @@ test("a selected non-encoding package runs without encoding containment tools", 
   assert.equal(await readFile(join(state, "core-suppression"), "utf8"), "");
 });
 
+test("a package with several files passes each of them to cargo-mutants", async () => {
+  const { root, bin, state } = await fixture();
+  const result = run(root, {
+    ...environment({ bin, state }),
+    BACKEND_MUTATION_PACKAGE: "download-policy",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const args = (await readFile(join(state, "arguments"), "utf8")).trim().split("\n");
+  assert.deepEqual(
+    args.filter((_, index) => args[index - 1] === "--file"),
+    ["src/fs.rs", "src/fs/archive.rs"],
+  );
+});
+
 test("selection and side-effect-free routes do not require containment tools", async () => {
   const { root, bin, state } = await fixture();
   const isolatedBin = join(root, "empty-bin");

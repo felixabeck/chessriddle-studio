@@ -85,10 +85,20 @@ const UNASKED: &[(&str, &str, usize, &str)] = &[
         1,
         OWN_FOLDER,
     ),
-    ("file_workspace.rs", "remove_trash_blocking", 2, AFTER_WORK),
-    ("file_workspace.rs", "remove_trash_bucket", 1, AFTER_WORK),
     (
-        "file_workspace.rs",
+        "file_workspace/trash.rs",
+        "remove_trash_blocking",
+        2,
+        AFTER_WORK,
+    ),
+    (
+        "file_workspace/trash.rs",
+        "remove_trash_bucket",
+        1,
+        AFTER_WORK,
+    ),
+    (
+        "file_workspace/trash.rs",
         "remove_workspace_target",
         1,
         AFTER_WORK,

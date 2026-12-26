@@ -601,11 +601,11 @@ fn enumeration_consumers_use_no_direct_pathname_producer() {
             concat!("pub(crate) fn read_directory_entries_at(", "\n    dir:"),
         ),
         (
-            include_str!("../../file_workspace.rs"),
+            crate::infra::blocking::source_scan::file_workspace_source(),
             concat!("fn collect_tree_entries(", "\n    pgn_path_authority"),
         ),
         (
-            include_str!("../../file_workspace.rs"),
+            crate::infra::blocking::source_scan::file_workspace_source(),
             concat!("fn metadata_from(", "\n    directory"),
         ),
     ];

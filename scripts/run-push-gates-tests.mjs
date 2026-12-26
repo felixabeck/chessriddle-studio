@@ -1694,6 +1694,32 @@ test("buildRelatedTestCommands returns exact vitest and cargo commands for chang
   assert.deepEqual(buildRelatedTestCommands(["src/utils/deleted.ts", "README.md"], { root }), []);
 });
 
+test("buildRelatedTestCommands runs the parent module's tests for a Rust file without own tests", async (t) => {
+  const root = await temporarySchedulerRoot(t);
+  for (const [path, source] of [
+    ["fs/archive.rs", "fn unpack() {}\n"],
+    ["fs/tests.rs", "#[tokio::test]\nasync fn unpacks() {}\n"],
+    ["db/search.rs", "#[test]\nfn finds() {}\n"],
+    ["db/collections.rs", "mod tests;\n"],
+    ["db/collections/tests.rs", "#[test]\nfn lists() {}\n"],
+    ["lexer.rs", "fn lex() {}\n"],
+  ]) {
+    await mkdir(dirname(join(root, "src-tauri/src", path)), { recursive: true });
+    await writeFile(join(root, "src-tauri/src", path), source);
+  }
+  const filters = (...paths) =>
+    buildRelatedTestCommands(
+      paths.map((path) => `src-tauri/src/${path}`),
+      { root },
+    ).map(({ display }) => display.split(" -- ")[1]);
+
+  assert.deepEqual(filters("fs/archive.rs"), ["fs::"]);
+  assert.deepEqual(filters("fs/tests.rs"), ["fs::tests::"]);
+  assert.deepEqual(filters("db/search.rs", "db/collections.rs", "lexer.rs"), [
+    "db::collections:: db::search:: lexer::",
+  ]);
+});
+
 test("buildRelatedTestCommands hands changed src JSON files to Vitest (f-20261216-05)", async (t) => {
   const root = await temporarySchedulerRoot(t);
   for (const path of ["src/translation/de-DE.json", "src-tauri/tauri.conf.json", "package.json"]) {

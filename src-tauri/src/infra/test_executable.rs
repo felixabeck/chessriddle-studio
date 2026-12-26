@@ -557,8 +557,9 @@ pub(crate) mod tests {
                 "authority-windows-parent-tests",
                 include_str!("path_authority/windows_parent_identity_tests.rs"),
             ),
-            ("archives", include_str!("../fs.rs")),
+            ("archives", include_str!("../fs/tests.rs")),
         ];
+        sources.extend_from_slice(crate::infra::blocking::source_scan::FS_FILES);
         sources
             .extend_from_slice(crate::infra::path_authority::test_source_files::PRODUCTION_FILES);
         // An allowlisted fixture that moves to a file outside `sources` would leave this audit

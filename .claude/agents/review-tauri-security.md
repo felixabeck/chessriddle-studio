@@ -1,6 +1,6 @@
 ---
 name: review-tauri-security
-description: Adversarial review lens for native security boundaries — OAuth token acquisition, credential storage and refresh, renderer-session sanitization, path containment and recursive deletion, signed download manifest verification, and bearer-token or raw-diagnostic egress. Invoked when the diff touches src-tauri/src/oauth.rs, src-tauri/src/credentials.rs, src/utils/session.ts, src-tauri/src/fs.rs, src-tauri/src/infra/** or docs/signed-download-manifests.md.
+description: Adversarial review lens for native security boundaries — OAuth token acquisition, credential storage and refresh, renderer-session sanitization, path containment and recursive deletion, signed download manifest verification, and bearer-token or raw-diagnostic egress. Invoked when the diff touches src-tauri/src/oauth.rs, src-tauri/src/credentials.rs, src/utils/session.ts, src-tauri/src/fs.rs, src-tauri/src/fs/**, src-tauri/src/infra/** or docs/signed-download-manifests.md.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: sonnet
@@ -57,9 +57,9 @@ These are real trust transitions in this repository, not a generic security chec
   The mutation layer's recursive removal is descriptor-relative, refuses links and special files,
   and bounds descent at `src-tauri/src/infra/fs.rs:448-566`.
 * Signed artifact verification is a security boundary: `fs.rs` requires integrity metadata for
-  engine, database and puzzle operations and verifies a Minisign payload at
-  `src-tauri/src/fs.rs:206-239`; the downloaded bytes are hashed and compared before commit at
-  `src-tauri/src/fs.rs:454-463`. The exact URL/hash payload and rejection of unsigned legacy
+  engine, database and puzzle operations and verifies a Minisign payload in
+  `validate_artifact_integrity_with`; the downloaded bytes are hashed and compared before commit
+  in `download_payload_network`. The exact URL/hash payload and rejection of unsigned legacy
   entries are part of the "Signed payload" and "Authentication scope" sections of
   `docs/signed-download-manifests.md`.
 
@@ -75,7 +75,7 @@ one for the same native-only storage and lifetime guarantees as the existing acc
    metadata, session storage, URL/query, log message, panic, or error payload. Check both the
    native command and its renderer caller: the handle-only account shape at
    `src-tauri/src/credentials.rs:47-51` and the handle-only authenticated download at
-   `src-tauri/src/fs.rs:871-927` are the intended boundary. A token accepted for migration is
+   `download_lichess_games` in `src-tauri/src/fs.rs` are the intended boundary. A token accepted for migration is
    not a token allowed to come back out.
 2. **Credential storage and lifetime.** For changes to keyring or session persistence, prove that
    secrets use the OS credential store, that the on-disk registry contains only metadata/journal
@@ -105,7 +105,7 @@ one for the same native-only storage and lifetime guarantees as the existing acc
    identity change; a write or replacement must revalidate the intended parent and target at the
    mutation boundary. For archives, validate each entry before joining it under the private
    staging directory and install only the completed tree; the current archive path and atomic
-   install boundaries are at `src-tauri/src/fs.rs:1045-1133` and
+   install boundaries are in `src-tauri/src/fs/archive.rs`, `src-tauri/src/fs/install.rs` and
    `src-tauri/src/infra/fs.rs:570-713`. Include symlink, TOCTOU, target-substitution and partial
    deletion cases, not only `..` strings.
 6. **Manifest signatures and digests are enforced, not ceremonial.** For every production
@@ -117,13 +117,13 @@ one for the same native-only storage and lifetime guarantees as the existing acc
    and that the digest comparison gates extraction and atomic installation. Reject non-cryptographic
    comparisons, computed-but-unused digests, URL normalisation that changes the signed bytes, and
    unsigned legacy entries. Lichess exports are intentionally the one operation class without
-   artifact metadata in `src-tauri/src/fs.rs:211-222`; do not call that absence a manifest defect,
+   artifact metadata in `validate_artifact_integrity_with` in `src-tauri/src/fs.rs`; do not call that absence a manifest defect,
    but do check its bearer-origin restriction and token stripping on redirects.
 7. **Backend diagnostics remain renderer-safe.** A command may map a failure to a stable,
    user-safe error, but must not serialize provider response bodies, authorization material, local
    native paths, keyring/OS details, staging names, stack text or raw filesystem diagnostics into
    a renderer-facing payload. Trace `map_err`, formatted errors and logs around changed code; the
-   redacted download log at `src-tauri/src/fs.rs:173-180` is the minimum expected treatment for
+   redacted download log (`redact_url` in `src-tauri/src/fs.rs`) is the minimum expected treatment for
    URL-bearing diagnostics. Do not re-report the IPC registry or binding mechanics — this hunt is
    about the sensitivity of the data that crosses an otherwise valid boundary.
 

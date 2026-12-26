@@ -3918,7 +3918,10 @@ mod tests {
             ),
             ("native_databases.rs", include_str!("native_databases.rs")),
             ("puzzle.rs", include_str!("puzzle.rs")),
-            ("file_workspace.rs", include_str!("file_workspace.rs")),
+            (
+                "file_workspace.rs",
+                crate::infra::blocking::source_scan::file_workspace_source(),
+            ),
         ] {
             for (offset, _) in source.match_indices(&needle) {
                 sites += 1;
@@ -3952,10 +3955,10 @@ mod tests {
 
     #[test]
     fn create_workspace_file_publishes_through_exclusive_create() {
-        use crate::infra::blocking::source_scan::body_at_indent;
+        use crate::infra::blocking::source_scan::{body_at_indent, file_workspace_source};
 
         let body = body_at_indent(
-            include_str!("file_workspace.rs"),
+            file_workspace_source(),
             "fn create_owned_workspace_file_blocking(",
         );
         assert!(body.contains("atomic_create_at_identified_with_precommit("));
@@ -4653,7 +4656,7 @@ mod tests {
 
 #[cfg(test)]
 mod blocking_offload_scans {
-    use crate::infra::blocking::source_scan::body_at_indent;
+    use crate::infra::blocking::source_scan::{body_at_indent, file_workspace_source, fs_source};
 
     /// The `db` command modules followed by `db/mod.rs`, scanned as one source: the
     /// command surface is split across these files, and each definition exists once.
@@ -4841,7 +4844,7 @@ mod blocking_offload_scans {
 
     #[test]
     fn download_claims_record_their_progress_id_and_webview_owner_once() {
-        let fs = include_str!("fs.rs");
+        let fs = fs_source();
         let file_command = body_at_indent(fs, "pub async fn download_file(");
         assert_eq!(
             file_command.matches("download_file_runtime(").count(),
@@ -5070,7 +5073,7 @@ mod blocking_offload_scans {
             ),
             (
                 "file_workspace.rs",
-                include_str!("file_workspace.rs"),
+                file_workspace_source(),
                 &[
                     "create_workspace_file",
                     "create_workspace_directory",
@@ -5130,7 +5133,7 @@ mod blocking_offload_scans {
             assert_eq!(body.matches(route).count(), 1, "{command}: {body}");
         }
 
-        let fs = include_str!("fs.rs");
+        let fs = fs_source();
         let file_runtime = body_at_indent(fs, "async fn download_file_runtime<");
         assert_eq!(
             file_runtime
@@ -5892,7 +5895,7 @@ mod blocking_offload_scans {
         ] {
             assert_offloads(puzzle, signature, worker);
         }
-        let file_workspace = include_str!("file_workspace.rs");
+        let file_workspace = file_workspace_source();
         for (signature, worker) in [
             (
                 "pub async fn issue_file_workspace(",
@@ -5943,7 +5946,7 @@ mod blocking_offload_scans {
         ] {
             assert_offloads(file_workspace, signature, worker);
         }
-        let fs = include_str!("fs.rs");
+        let fs = fs_source();
         assert_offloads(fs, "pub async fn file_exists(", "file_exists_blocking");
         for signature in [
             "async fn save_board_snapshot(",
@@ -6028,7 +6031,7 @@ mod blocking_offload_scans {
             "issue_engine_image must run the picker before BLOCKING_GATEWAY: {image}"
         );
 
-        let file_workspace = include_str!("file_workspace.rs");
+        let file_workspace = file_workspace_source();
         let puzzle = include_str!("puzzle.rs");
         for (source, signature, picker) in [
             (
@@ -6121,7 +6124,7 @@ mod blocking_offload_scans {
 
     #[test]
     fn s3_workspace_mutation_is_on_the_blocking_signatures() {
-        let source = include_str!("file_workspace.rs");
+        let source = file_workspace_source();
         for signature in [
             "fn create_workspace_directory_inner(",
             "fn trash_entry(",
@@ -6505,7 +6508,7 @@ mod blocking_offload_scans {
             "{cancellable_hash}"
         );
 
-        let fs = include_str!("fs.rs");
+        let fs = fs_source();
         for signature in [
             "async fn download_to_destination_inner",
             "pub(crate) async fn install_staged_pgn_artifact",
@@ -6606,8 +6609,8 @@ mod blocking_offload_scans {
                 include_str!("workspace_commands.rs"),
             ),
             ("puzzle.rs", include_str!("puzzle.rs")),
-            ("file_workspace.rs", include_str!("file_workspace.rs")),
-            ("fs.rs", include_str!("fs.rs")),
+            ("file_workspace.rs", file_workspace_source()),
+            ("fs.rs", fs_source()),
             ("db", DB_SOURCES),
             ("db/search.rs", include_str!("db/search.rs")),
             ("chess.rs", include_str!("chess.rs")),
@@ -6661,7 +6664,7 @@ mod blocking_offload_scans {
         // while holding a gateway permit, so wrapping any of them in `BLOCKING_GATEWAY.spawn`
         // would take a second permit and stall. A glob cannot find them because they carry
         // no `_blocking` suffix — commit `a22bbdf4` made them synchronous for that reason.
-        let file_workspace = include_str!("file_workspace.rs");
+        let file_workspace = file_workspace_source();
         let db = DB_SOURCES;
         let search = include_str!("db/search.rs");
         let pgn = include_str!("pgn.rs");
@@ -6746,7 +6749,7 @@ mod blocking_offload_scans {
 
     #[test]
     fn s9_nested_awaits_stay_on_the_async_side() {
-        let source = include_str!("file_workspace.rs");
+        let source = file_workspace_source();
         for (signature, token) in [
             (
                 "pub(crate) async fn list_file_workspace_core(",
@@ -6864,7 +6867,7 @@ mod blocking_offload_scans {
     fn app_owned_default_roots_are_pinned_to_their_call_sites() {
         let workspace_commands = include_str!("workspace_commands.rs");
         let puzzle = include_str!("puzzle.rs");
-        let file_workspace = include_str!("file_workspace.rs");
+        let file_workspace = file_workspace_source();
         let workspace_authority = include_str!("infra/path_authority/workspace.rs");
         for (source, name) in [
             (workspace_commands, "get_database_workspace"),
@@ -7243,9 +7246,9 @@ mod blocking_offload_scans {
             coach_stats_search,
         );
 
-        let fs_src = read_rel("fs.rs");
+        let fs_src = fs_source();
         let engine_install_rt = body_at_indent(
-            &fs_src,
+            fs_src,
             "pub(crate) async fn install_engine_workflow_runtime<",
         );
         assert!(
@@ -7256,7 +7259,7 @@ mod blocking_offload_scans {
         );
         assert_gate_precedes_claims("fs.rs::install_engine_workflow_runtime", engine_install_rt);
 
-        let download_file_rt = body_at_indent(&fs_src, "async fn download_file_runtime<");
+        let download_file_rt = body_at_indent(fs_src, "async fn download_file_runtime<");
         assert!(
             download_file_rt.contains("wait_for_reserved_migration(")
                 && download_file_rt.contains("ReservationKind::Download"),

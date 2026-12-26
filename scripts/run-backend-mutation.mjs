@@ -44,49 +44,49 @@ const suppressMutationCoreEnvironment = "CHESSFABLE_ENCODING_MUTATION_SUPPRESS_C
 export const backendMutationPackages = Object.freeze([
   {
     id: "database-encoding",
-    file: "src/db/encoding.rs",
+    files: ["src/db/encoding.rs"],
     functions:
       "encode_move|decode_move|encode_comment|encode_nag|MainlineMoveBytesIter|try_iter_mainline_move_bytes|decode_game|render_nodes",
     test: "db::encoding::tests",
   },
   {
     id: "database-search",
-    file: "src/db/search.rs",
+    files: ["src/db/search.rs"],
     functions:
       "PositionQuery::matches|MaterialQuery::is_reachable_by|MaterialQuery::can_reach|is_end_reachable|is_material_reachable|is_contained|matches_date|parse_wanted_result",
     test: "db::search::tests",
   },
   {
     id: "engine-protocol",
-    file: "src/engine/types.rs",
+    files: ["src/engine/types.rs"],
     functions: "validate_uci_text",
     test: "engine::types::tests",
   },
   {
     id: "download-policy",
-    file: "src/fs.rs",
+    files: ["src/fs.rs", "src/fs/archive.rs"],
     functions:
-      "DownloadOperation::from_id|DownloadOperation::max_size|DownloadOperation::payload_format|DownloadOperation::limits|validate_download_url|is_bearer_origin|validate_archive_path",
+      "OpClass::from_operations|OpClass::payload_format|validate_download_url|is_bearer_origin|validate_archive_path",
     test: "fs::tests",
   },
   {
     id: "game-rules",
-    file: "src/game.rs",
+    files: ["src/game.rs"],
     functions:
       "validate_time_controls|GameController::apply_move|GameController::check_game_end|GameController::settle_active_clock|GameController::get_current_times|GameController::end_game|split_epd_position_and_operations|validate_epd_operations|choose_weighted_index|choose_weighted_target|opening_book_ext",
     test: "game::tests",
   },
   {
     id: "path-authority",
-    file: "src/infra/path_authority/mod.rs",
+    files: ["src/infra/path_authority/mod.rs"],
     functions:
       "class_is_root|is_write_operation|validate_persisted_shape|PathAuthority::validate_components",
     test: "infra::path_authority::tests",
   },
-  { id: "lexer", file: "src/lexer.rs", functions: "Lexer|lex_pgn_sync", test: "lexer::tests" },
+  { id: "lexer", files: ["src/lexer.rs"], functions: "Lexer|lex_pgn_sync", test: "lexer::tests" },
   {
     id: "pgn-parser",
-    file: "src/pgn.rs",
+    files: ["src/pgn.rs"],
     functions:
       "is_tag_header|update_brace_comment|read_bounded_line|validate_game_count|scan_games|checked_index|checked_range",
     test: "pgn::tests",
@@ -445,8 +445,7 @@ function cargoArguments(mutationPackage, containmentCargoArguments, snapshot, li
     "--caught",
     "--unviable",
     "--no-config",
-    "--file",
-    mutationPackage.file,
+    ...mutationPackage.files.flatMap((file) => ["--file", file]),
     "--re",
     mutationPackage.functions,
     "--minimum-test-timeout",

@@ -131,7 +131,7 @@ covers the current catalog's distinct executables and setup. Reassess this outer
 if the catalog grows, without replacing native cleanup with timeout abandonment.
 
 Trigger manual dispatch, weekly schedule and pushes/pull requests changing
-`src/catalogs/**`, `src-tauri/Cargo.toml`, `src-tauri/src/fs.rs`, `package.json`,
+`src/catalogs/**`, `src-tauri/Cargo.toml`, `src-tauri/src/fs.rs`, `src-tauri/src/fs/**`, `package.json`,
 `scripts/verify-catalog-engines.mjs`, the workflow, and the exercised production
 installer, authority, network, operation and engine paths. Include
 `src-tauri/src/infra/path_authority/**`, `src-tauri/src/infra/fs.rs`,

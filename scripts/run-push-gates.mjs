@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { availableParallelism as defaultAvailableParallelism } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -401,6 +401,22 @@ function isVitestCoveredPath(path) {
   );
 }
 
+/**
+ * The test filter for a changed Rust file. A file without tests of its own, such as one split out of
+ * a larger module, is covered by the tests of its parent module: its own filter would run nothing.
+ */
+function rustTestFilter(rustModule, root) {
+  const segments = rustModule.replace(/\/mod$/u, "").split("/");
+  const hasTests =
+    rustModule.endsWith("/mod") ||
+    existsSync(resolve(root, "src-tauri/src", rustModule)) ||
+    /#\[(?:tokio::)?test\b/u.test(
+      readFileSync(resolve(root, `src-tauri/src/${rustModule}.rs`), "utf8"),
+    );
+  if (!hasTests && segments.length > 1) segments.pop();
+  return `${segments.join("::")}::`;
+}
+
 /** Build the exact Vitest and Cargo commands for the push gate's related-tests lane. */
 export function buildRelatedTestCommands(changedPaths, { root = process.cwd() } = {}) {
   const existingPaths = [...new Set(changedPaths)]
@@ -430,10 +446,7 @@ export function buildRelatedTestCommands(changedPaths, { root = process.cwd() } 
     }
     const rustModule = /^src-tauri\/src\/(.+)\.rs$/u.exec(path)?.[1];
     if (!rustModule) continue;
-    const modulePath = rustModule.endsWith("/mod")
-      ? rustModule.slice(0, -4).replaceAll("/", "::")
-      : rustModule.replaceAll("/", "::");
-    if (modulePath) rustFilters.add(`${modulePath}::`);
+    rustFilters.add(rustTestFilter(rustModule, root));
   }
 
   if (runFullRustBins) {

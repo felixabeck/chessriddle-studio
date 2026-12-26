@@ -2680,7 +2680,7 @@ fn source_for(file: &str) -> &'static str {
             include_str!("../path_authority/windows_tests.rs")
         }
         "infra/fs.rs" => include_str!("../fs.rs"),
-        "fs.rs" => include_str!("../../fs.rs"),
+        "fs.rs" => crate::infra::blocking::source_scan::fs_source(),
         "native_databases.rs" => include_str!("../../native_databases.rs"),
         "chesscom.rs" => include_str!("../../chesscom.rs"),
         "credentials.rs" => include_str!("../../credentials.rs"),
@@ -2701,7 +2701,7 @@ fn source_for(file: &str) -> &'static str {
         "db/linked_collections/migration.rs" => {
             include_str!("../../db/linked_collections/migration.rs")
         }
-        "file_workspace.rs" => include_str!("../../file_workspace.rs"),
+        "file_workspace.rs" => crate::infra::blocking::source_scan::file_workspace_source(),
         "pgn.rs" => include_str!("../../pgn.rs"),
         "pgn/tests.rs" => include_str!("../../pgn/tests.rs"),
         "workspace_commands.rs" => include_str!("../../workspace_commands.rs"),
@@ -3185,6 +3185,39 @@ fn path_authority_test_source_files_match_production_directory_and_disk_bytes() 
         expected_production,
         "path_authority::test_source_files::production_source() must equal the production regions of PRODUCTION_FILES joined by newline"
     );
+}
+
+/// A production file split out of `fs.rs` or `file_workspace.rs` must join the list its scans
+/// read, or the scans for absent code pass without reading it.
+#[test]
+fn split_file_lists_match_the_production_files() {
+    use crate::infra::blocking::source_scan::{FILE_WORKSPACE_FILES, FS_FILES};
+    use std::collections::BTreeSet;
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for (parent, files) in [
+        ("fs.rs", FS_FILES),
+        ("file_workspace.rs", FILE_WORKSPACE_FILES),
+    ] {
+        let directory = format!("{}/", parent.trim_end_matches(".rs"));
+        let mut visited = BTreeSet::new();
+        for_each_production_region(|key, _, _| {
+            if key == parent || key.starts_with(&directory) {
+                visited.insert(key.to_owned());
+            }
+        });
+        let listed: BTreeSet<_> = files.iter().map(|(key, _)| (*key).to_owned()).collect();
+        assert_eq!(listed, visited, "the list of {parent}");
+        assert_eq!(
+            listed.len(),
+            files.len(),
+            "{parent}: a file is listed twice"
+        );
+        for (key, included) in files {
+            let on_disk = std::fs::read_to_string(root.join(key)).unwrap();
+            assert!(*included == on_disk, "{key} lists the text of another file");
+        }
+    }
 }
 
 /// The half of `check_helper` that pins the *shape* of a helper: exactly one declaration of

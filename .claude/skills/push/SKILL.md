@@ -238,7 +238,7 @@ runs every `scripts/*-tests.mjs`.
 The lane, every pre-commit check (git skill) and build phase proofs (agent-kit build skill) use the same two commands:
 
 - JavaScript, TypeScript and JSON files under `src/**` (a changed translation catalogue selects about 550 test files, 75 to 80 s), and `scripts/**/*.mjs` other than `*-tests.mjs`: `agent-gate pnpm exec vitest related --run --passWithNoTests <paths>`. Vitest loads every core, so it waits for a machine-wide heavy-gate slot like the lane's own Vitest command (`d-20261125-13`); a wait behind other sessions' gates is expected, and exit 125 means nothing ran.
-- `src-tauri/src/**/*.rs`: one `cargo test --manifest-path src-tauri/Cargo.toml --locked --bins -- <module>:: ...` command with one filter per changed module (`src-tauri/src/a/b.rs` → `a::b::`, `mod.rs` → its directory module), under the shared Rust allocator. A changed `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`, `src-tauri/build.rs`, `Cargo.toml` or `Cargo.lock` runs the whole `--bins` suite without filters. The crate has only a binary target, so `--lib` does not apply. If `cargo` is missing, prefix with `PATH="$HOME/.cargo/bin:$PATH"`.
+- `src-tauri/src/**/*.rs`: one `cargo test --manifest-path src-tauri/Cargo.toml --locked --bins -- <module>:: ...` command with one filter per changed module (`src-tauri/src/a/b.rs` → `a::b::`, `mod.rs` → its directory module, a file without tests of its own → its parent module), under the shared Rust allocator. A changed `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`, `src-tauri/build.rs`, `Cargo.toml` or `Cargo.lock` runs the whole `--bins` suite without filters. The crate has only a binary target, so `--lib` does not apply. If `cargo` is missing, prefix with `PATH="$HOME/.cargo/bin:$PATH"`.
 
 Pre-commit checks and build phase proofs additionally run, for a changed `scripts/<name>.mjs`, `node --test` on every matching `scripts/*-tests.mjs` file (`git grep -l <name> -- 'scripts/*-tests.mjs'`) plus changed `*-tests.mjs` files themselves; at push the contract lane covers these.
 
@@ -294,6 +294,7 @@ src-tauri/capabilities/**
 src-tauri/tauri.conf.json
 src-tauri/src/oauth.rs
 src-tauri/src/fs.rs
+src-tauri/src/fs/**
 src-tauri/src/pgn.rs
 src-tauri/src/pgn/**
 src-tauri/src/puzzle.rs
@@ -325,6 +326,7 @@ src-tauri/src/oauth.rs
 src-tauri/src/credentials.rs
 src/utils/session.ts
 src-tauri/src/fs.rs
+src-tauri/src/fs/**
 src-tauri/src/infra/**
 docs/signed-download-manifests.md
 ```
@@ -519,7 +521,7 @@ lenses live in `~/.claude/agents/`, ChessRiddle Studio-specific ones in `.claude
 | `review-ipc-contract` | bare-string events vs. the Specta registry, correlation ids on broadcasts, stale generated bindings, listener lifetimes, capability scope | `src-tauri/src/main.rs`, any `#[tauri::command]`, any emit/listen call, `src/bindings/**`, `src/platform/**`, `src-tauri/capabilities/**`, `src-tauri/tauri.conf.json` |
 | `review-persisted-state` | `sessionStorage`/`localStorage` size and quota, write/read symmetry, keys shared across tabs, hydration of corrupt or absent data | `src/state/**`, `src/hooks/**`, `src/utils/tabs.ts`, `src/components/tabs/**`, any direct web-storage access |
 | `review-pgn-index` | game-boundary detection, the cached byte-offset index, reader position, `CastlingMode` symmetry across encode/decode, whole-file materialisation | `src-tauri/src/pgn.rs`, `src-tauri/src/pgn/**`, `src-tauri/src/lexer.rs`, `src-tauri/src/db/**`, `src-tauri/src/opening.rs`, `src-tauri/src/puzzle.rs`, `src/components/tabs/ImportModal.tsx`, `src/utils/db.ts` |
-| `review-tauri-security` | OAuth token acquisition, credential storage and refresh, renderer-session sanitization, path containment and recursive deletion, signed download manifest verification, bearer-token and raw-diagnostic egress | `src-tauri/src/oauth.rs`, `src-tauri/src/credentials.rs`, `src/utils/session.ts`, `src-tauri/src/fs.rs`, `src-tauri/src/infra/**`, `docs/signed-download-manifests.md` |
+| `review-tauri-security` | OAuth token acquisition, credential storage and refresh, renderer-session sanitization, path containment and recursive deletion, signed download manifest verification, bearer-token and raw-diagnostic egress | `src-tauri/src/oauth.rs`, `src-tauri/src/credentials.rs`, `src/utils/session.ts`, `src-tauri/src/fs.rs`, `src-tauri/src/fs/**`, `src-tauri/src/infra/**`, `docs/signed-download-manifests.md` |
 | `review-platform-semantics` | OS behavior of filesystem, handle, process and FFI code; platform-gated test parity across Linux, macOS and Windows | `src-tauri/src/**` with `cfg` on `target_os`, `windows` or `unix`, or filesystem/process/handle/FFI code; tests with platform-specific fixtures or cfg-gated helpers |
 
 Which lenses review a staged diff is decided by `~/.claude/references/push-review-policy.md`; this table
