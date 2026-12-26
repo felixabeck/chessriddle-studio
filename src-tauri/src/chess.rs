@@ -24,10 +24,10 @@ use vampirc_uci::{
 use crate::{
     db::{DatabaseRepository, GameQuery, PositionQueryJs},
     engine::{
-        is_bestmove_line, resolve_launch, resolve_option_leases, spawn_registered,
-        verify_option_resources, AdmissionLease, EngineActor, EngineDeadlines, EngineKey,
-        EngineLog, EngineOption, EngineRequestId, GoMode, RegistrationGuard, ResolvedEngineOption,
-        SupervisedEngine,
+        combine_shutdown_results, is_bestmove_line, resolve_launch, resolve_option_leases,
+        spawn_registered, verify_option_resources, AdmissionLease, EngineActor, EngineDeadlines,
+        EngineKey, EngineLog, EngineOption, EngineRequestId, GoMode, RegistrationGuard,
+        ResolvedEngineOption, SupervisedEngine,
     },
     error::{cancelled_search_error, Error},
     infra::{
@@ -49,12 +49,10 @@ pub struct EngineProcess {
     last_depth: u32,
     best_moves: Vec<BestMoves>,
     last_best_moves: Vec<BestMoves>,
-    last_progress: f32,
     options: EngineOptions,
     /// Keeps option resource leases alive for the engine process lifetime.
     resource_leases: Vec<Arc<crate::infra::path_authority::EngineResourceLease>>,
     go_mode: GoMode,
-    running: bool,
     request_id: Option<EngineRequestId>,
     real_multipv: u16,
     start: Instant,
@@ -192,7 +190,6 @@ impl WarmEngine {
         self.process
             .set_options_inner(options, resolved, None, Some(cancelled))
             .await?;
-        self.process.last_progress = 0.0;
         #[cfg(all(test, unix))]
         run_interactive_before_go_hook().await;
         if cancelled.load(Ordering::SeqCst) {
@@ -228,12 +225,10 @@ impl EngineProcess {
             last_depth: 0,
             best_moves: Vec::new(),
             last_best_moves: Vec::new(),
-            last_progress: 0.0,
             options: EngineOptions::default(),
             resource_leases: Vec::new(),
             real_multipv: 0,
             go_mode: GoMode::Infinite,
-            running: false,
             request_id: None,
             start: Instant::now(),
         }
@@ -397,7 +392,6 @@ impl EngineProcess {
         observe_interactive_go_attempt();
         self.go_mode = mode.clone();
         self.request_id = Some(self.base.start_search(mode).await?);
-        self.running = true;
         self.start = Instant::now();
         Ok(())
     }
@@ -669,23 +663,23 @@ pub async fn kill_engine(
     let key = EngineKey::new(tab, engine)?;
     state.engine_supervisor.kill_engine(&key).await
 }
+
+fn parse_search_generation(value: &str) -> Result<u64, Error> {
+    value
+        .parse()
+        .map_err(|_| Error::InvalidInput("invalid engine generation".into()))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_engine(
     engine: String,
     tab: String,
-    expected_generation: Option<String>,
+    generation: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, Error> {
     let key = EngineKey::new(tab, engine)?;
-    let generation = expected_generation
-        .as_deref()
-        .map(|value| {
-            value
-                .parse::<u64>()
-                .map_err(|_| Error::InvalidInput("invalid engine generation".into()))
-        })
-        .transpose()?;
+    let generation = parse_search_generation(&generation)?;
     state.engine_supervisor.stop_search(&key, generation).await
 }
 
@@ -698,9 +692,7 @@ pub async fn release_engine_search(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
     let key = EngineKey::new(tab, engine)?;
-    let generation = generation
-        .parse::<u64>()
-        .map_err(|_| Error::InvalidInput("invalid engine generation".into()))?;
+    let generation = parse_search_generation(&generation)?;
     state
         .engine_supervisor
         .release_generation(&key, generation)
@@ -753,7 +745,7 @@ fn interactive_best_moves_payload(
     }
 }
 
-/// Sends the search's retained result. `false` means the search was cancelled and nothing was sent.
+/// Sends the search's retained result, or nothing once the search is cancelled.
 fn emit_live_interactive_best_moves<R: tauri::Runtime>(
     process: &EngineProcess,
     engine: &str,
@@ -761,7 +753,7 @@ fn emit_live_interactive_best_moves<R: tauri::Runtime>(
     supervised: &SupervisedEngine,
     app: &tauri::AppHandle<R>,
     progress: f64,
-) -> Result<bool, Error> {
+) -> Result<(), Error> {
     let payload = interactive_best_moves_payload(
         process,
         engine,
@@ -772,10 +764,11 @@ fn emit_live_interactive_best_moves<R: tauri::Runtime>(
     );
     // Publication barrier: the same lock `mark_cancelled` takes. Stop/kill
     // cannot return while a dequeued line is still free to emit.
-    supervised.try_publish(|| {
+    supervised.try_publish(|| -> Result<(), Error> {
         payload.emit(app)?;
         Ok(())
-    })
+    })?;
+    Ok(())
 }
 
 /// The shortest time between two intermediate results of one interactive search.
@@ -851,7 +844,6 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
                                     supervised.try_publish(|| -> Result<(), Error> {
                                         process.last_depth = set.depth;
                                         process.last_best_moves = set.lines;
-                                        process.last_progress = progress as f32;
                                         Ok(())
                                     })?;
                                 if retained {
@@ -883,11 +875,7 @@ async fn process_interactive_search_output<R: tauri::Runtime>(
                         return Err(error);
                     }
                 }
-                let published =
-                    emit_live_interactive_best_moves(process, engine, tab, supervised, app, 100.0)?;
-                if published {
-                    process.last_progress = 100.0;
-                }
+                emit_live_interactive_best_moves(process, engine, tab, supervised, app, 100.0)?;
             }
             _ => {}
         }
@@ -931,7 +919,7 @@ pub async fn get_best_moves(
     generation: String,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
-) -> Result<Option<(f32, Vec<BestMoves>)>, Error> {
+) -> Result<(), Error> {
     get_best_moves_core(
         id,
         engine,
@@ -957,7 +945,7 @@ async fn get_best_moves_core<R: tauri::Runtime>(
     generation: String,
     app: tauri::AppHandle<R>,
     state: AppState,
-) -> Result<Option<(f32, Vec<BestMoves>)>, Error> {
+) -> Result<(), Error> {
     let executable_ref = engine.id.clone();
     let key = EngineKey::new(tab.clone(), id.clone())?;
     let admission = state
@@ -1000,19 +988,7 @@ async fn get_best_moves_core<R: tauri::Runtime>(
         Ok(())
     };
     guard.disarm();
-    complete_interactive_search(run_result, cleanup)
-}
-
-fn complete_interactive_search(
-    run_result: Result<(), Error>,
-    cleanup: Result<(), Error>,
-) -> Result<Option<(f32, Vec<BestMoves>)>, Error> {
-    match (run_result, cleanup) {
-        (Ok(()), Ok(())) => Ok(None),
-        (Err(primary), Ok(())) => Err(primary),
-        (Ok(()), Err(cleanup)) => Err(cleanup),
-        (Err(primary), Err(cleanup)) => Err(Error::with_cleanup(primary, Err(cleanup))),
-    }
+    combine_shutdown_results(run_result, cleanup)
 }
 
 /// Why a report position has no legal continuation worth searching, decided by the native chess
@@ -2109,6 +2085,106 @@ async fn report_sacrifices(
     }
 }
 
+#[derive(Clone, Type, Default, Serialize, Debug)]
+pub struct EngineConfig {
+    pub name: String,
+    pub options: Vec<UciOptionConfig>,
+}
+
+const MAX_ENGINE_OPTIONS: usize = 512;
+
+async fn collect_engine_configuration(base: Arc<EngineActor>) -> Result<EngineConfig, Error> {
+    collect_engine_configuration_inner(base, None).await
+}
+
+fn ensure_search_not_cancelled(cancelled: Option<&AtomicBool>) -> Result<(), Error> {
+    if cancelled.is_some_and(|cancelled| cancelled.load(Ordering::SeqCst)) {
+        Err(Error::Cancellation)
+    } else {
+        Ok(())
+    }
+}
+
+async fn collect_engine_configuration_inner(
+    base: Arc<EngineActor>,
+    cancelled: Option<&AtomicBool>,
+) -> Result<EngineConfig, Error> {
+    ensure_search_not_cancelled(cancelled)?;
+    base.start_uci_configuration().await?;
+    ensure_search_not_cancelled(cancelled)?;
+
+    // The per-line timeout in `next_configuration_line` only protects a
+    // silent process. A chatty process which never sends `uciok` must be
+    // bounded too, otherwise it can keep this command alive indefinitely.
+    tokio::time::timeout(EngineDeadlines::default().uciok, async {
+        let mut config = EngineConfig::default();
+        while let Some(line) = base.next_configuration_line().await? {
+            ensure_search_not_cancelled(cancelled)?;
+            if let UciMessage::Id {
+                name: Some(name),
+                author: _,
+            } = parse_one(&line)
+            {
+                config.name = name;
+            }
+            if let UciMessage::Option(opt) = parse_one(&line) {
+                if config.options.len() == MAX_ENGINE_OPTIONS {
+                    return Err(Error::ResourceLimit(format!(
+                        "engine advertised more than {MAX_ENGINE_OPTIONS} options"
+                    )));
+                }
+                config.options.push(opt);
+            }
+            if let UciMessage::UciOk = parse_one(&line) {
+                return Ok(config);
+            }
+        }
+        Err(Error::EngineDisconnected)
+    })
+    .await
+    .map_err(|_| Error::EngineTimeout("collecting engine configuration".into()))?
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_engine_config(
+    engine: EngineHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<EngineConfig, Error> {
+    get_engine_config_core(engine, state.inner()).await
+}
+
+pub(crate) async fn get_engine_config_core(
+    engine: EngineHandle,
+    state: &AppState,
+) -> Result<EngineConfig, Error> {
+    let executable_ref = engine.id.clone();
+    let probe_id = uuid::Uuid::new_v4().to_string();
+    let key = EngineKey::new("engine-config".into(), probe_id.clone())?;
+    let admission = state
+        .engine_supervisor
+        .admit_for_launch(key.clone(), probe_id.clone(), executable_ref.clone())
+        .await?;
+    let (executable, _) = resolve_launch(
+        state.pgn_path_authority.clone(),
+        engine,
+        PathOperation::EngineConfigure,
+        &[],
+        &admission,
+    )
+    .await?;
+    let (_, guard, config) = spawn_registered(
+        state.engine_supervisor.clone(),
+        key.clone(),
+        executable,
+        admission,
+        collect_engine_configuration,
+    )
+    .await?;
+    guard.terminate_now().await?;
+    Ok(config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2146,7 +2222,7 @@ mod tests {
             .release_generation(&key, current.generation)
             .await;
         assert!(cleanup.is_err());
-        let error = complete_interactive_search(Err(error), cleanup).unwrap_err();
+        let error = combine_shutdown_results(Err(error), cleanup).unwrap_err();
         let payload = serde_json::to_value(&error).unwrap();
         assert_eq!(payload["tag"], "engine-failure");
         assert_eq!(payload["category"], "operation-and-cleanup");
@@ -2262,11 +2338,9 @@ mod tests {
             last_depth: 0,
             best_moves: Vec::new(),
             last_best_moves: Vec::new(),
-            last_progress: 0.0,
             options: EngineOptions::default(),
             resource_leases: Vec::new(),
             go_mode: GoMode::Infinite,
-            running: false,
             request_id: None,
             real_multipv: 0,
             start: Instant::now(),
@@ -2471,7 +2545,6 @@ mod tests {
             last_depth: 0,
             best_moves: Vec::new(),
             last_best_moves: Vec::new(),
-            last_progress: 0.0,
             options: EngineOptions {
                 fen: start_fen().to_string(),
                 moves: Vec::new(),
@@ -2479,7 +2552,6 @@ mod tests {
             },
             resource_leases: Vec::new(),
             go_mode: GoMode::Depth(1),
-            running: false,
             request_id: None,
             real_multipv: REPORT_MULTIPV,
             start: Instant::now(),
@@ -2570,11 +2642,9 @@ mod tests {
             last_depth: 0,
             best_moves: Vec::new(),
             last_best_moves: Vec::new(),
-            last_progress: 0.0,
             options: EngineOptions::default(),
             resource_leases: Vec::new(),
             go_mode: GoMode::Depth(1),
-            running: false,
             request_id: None,
             real_multipv: 0,
             start: Instant::now(),
@@ -2643,11 +2713,9 @@ mod tests {
             last_depth: 0,
             best_moves: Vec::new(),
             last_best_moves: Vec::new(),
-            last_progress: 0.0,
             options: EngineOptions::default(),
             resource_leases: Vec::new(),
             go_mode: GoMode::Depth(1),
-            running: false,
             request_id: None,
             real_multipv: 1,
             start: Instant::now(),
@@ -3638,7 +3706,7 @@ done
     }
 
     #[tokio::test]
-    async fn stop_engine_command_forwards_qualified_and_broad_generations() {
+    async fn stop_engine_command_stops_only_the_named_generation() {
         let app = engine_test_app();
         let state = app.state::<AppState>();
         let key = EngineKey::new("tab".into(), "engine".into()).unwrap();
@@ -3667,7 +3735,7 @@ done
         stop_engine(
             "engine".into(),
             "tab".into(),
-            Some(old.generation.to_string()),
+            old.generation.to_string(),
             app.state(),
         )
         .await
@@ -3680,24 +3748,24 @@ done
         stop_engine(
             "engine".into(),
             "tab".into(),
-            Some(replacement.generation.to_string()),
+            replacement.generation.to_string(),
             app.state(),
         )
         .await
         .unwrap();
         assert!(state.engine_supervisor.get_exact(&key).is_none());
 
-        let (broad_actor, _) = EngineActor::recording_test_actor(&[]);
-        let broad = state
+        let (kept_actor, _) = EngineActor::recording_test_actor(&[]);
+        let kept = state
             .engine_supervisor
-            .replace_handle(key.clone(), broad_actor, "engine".into(), executable)
+            .replace_handle(key.clone(), kept_actor, "engine".into(), executable)
             .await
             .unwrap();
         assert!(matches!(
             stop_engine(
                 "engine".into(),
                 "tab".into(),
-                Some("not-a-generation".into()),
+                "not-a-generation".into(),
                 app.state(),
             )
             .await,
@@ -3705,10 +3773,10 @@ done
         ));
         assert_eq!(
             state.engine_supervisor.get_exact(&key).unwrap().generation,
-            broad.generation
+            kept.generation
         );
 
-        stop_engine("engine".into(), "tab".into(), None, app.state())
+        kill_engine("engine".into(), "tab".into(), app.state())
             .await
             .unwrap();
         assert!(state.engine_supervisor.get_exact(&key).is_none());
@@ -3763,7 +3831,6 @@ done
                 last_depth: 0,
                 best_moves: Vec::new(),
                 last_best_moves: Vec::new(),
-                last_progress: 0.0,
                 options: EngineOptions {
                     fen: start_fen().to_string(),
                     moves: Vec::new(),
@@ -3771,7 +3838,6 @@ done
                 },
                 resource_leases: Vec::new(),
                 go_mode,
-                running: true,
                 request_id: Some(request_id),
                 real_multipv: 1,
                 start: Instant::now(),
@@ -4351,7 +4417,7 @@ done
         .unwrap();
 
         assert!(probe.emitted.lock().unwrap().is_empty());
-        assert_eq!(probe.process.last_progress, 0.0);
+        assert!(probe.process.last_best_moves.is_empty());
         probe.actor.terminate().await.unwrap();
     }
 
@@ -4380,7 +4446,7 @@ done
         .unwrap();
 
         assert!(probe.emitted.lock().unwrap().is_empty());
-        assert_eq!(probe.process.last_progress, 0.0);
+        assert!(probe.process.last_best_moves.is_empty());
         ANALYSIS_LINE_DEQUEUED_HOOK.with(|slot| {
             slot.replace(None);
         });
@@ -4417,7 +4483,7 @@ done
             assert_eq!(payloads[0]["progress"], 50.0);
             assert_eq!(payloads[0]["generation"], probe.generation.to_string());
         }
-        assert_eq!(probe.process.last_progress, 50.0);
+        assert_eq!(probe.process.last_best_moves.len(), 1);
         ANALYSIS_LINE_DEQUEUED_HOOK.with(|slot| {
             slot.replace(None);
         });
@@ -4504,11 +4570,9 @@ done
             last_depth: 0,
             best_moves: Vec::new(),
             last_best_moves: Vec::new(),
-            last_progress: 0.0,
             options: EngineOptions::default(),
             resource_leases: Vec::new(),
             go_mode: GoMode::Infinite,
-            running: false,
             request_id: None,
             real_multipv: 0,
             start: Instant::now(),
@@ -4563,11 +4627,9 @@ done
             last_depth: 0,
             best_moves: Vec::new(),
             last_best_moves: Vec::new(),
-            last_progress: 0.0,
             options: EngineOptions::default(),
             resource_leases: Vec::new(),
             go_mode: GoMode::Infinite,
-            running: false,
             request_id: None,
             real_multipv: 0,
             start: Instant::now(),
@@ -4956,11 +5018,10 @@ done
         .unwrap();
         let (logs, result) =
             collect_barriered_resource_logs(&_directory, &supervisor, &key, core).await;
-        let result = result.unwrap();
-        assert!(result.is_none());
+        result.unwrap();
         assert_safe_resource_logs(&logs);
         assert!(supervisor.get_exact(&key).is_some());
-        supervisor.stop_generation(&key, None).await.unwrap();
+        supervisor.kill_engine(&key).await.unwrap();
         assert_resource_wire_capture(&_directory, "resource-bytes");
     }
 
@@ -5025,7 +5086,7 @@ done
             if let Some(previous) = previous_generation {
                 state
                     .engine_supervisor
-                    .stop_generation(&key, Some(previous))
+                    .stop_generation(&key, previous)
                     .await
                     .unwrap();
                 state
@@ -5042,7 +5103,7 @@ done
             }
             state
                 .engine_supervisor
-                .stop_generation(&key, Some(generation.parse().unwrap()))
+                .stop_generation(&key, generation.parse().unwrap())
                 .await
                 .unwrap();
             assert!(state.engine_supervisor.get_exact(&key).is_some());
@@ -5115,7 +5176,6 @@ done
             .await
             .unwrap();
         assert!(first.next_line().await.unwrap().is_some());
-        warm.process.last_progress = 100.0;
         warm.process.last_depth = 100;
         let options = EngineOptions {
             fen: start_fen().to_string(),
@@ -5127,7 +5187,6 @@ done
             .await
             .unwrap();
         assert_ne!(first.request_id, next.request_id);
-        assert_eq!(next.last_progress, 0.0);
         assert_eq!(next.last_depth, 0);
         assert!(next.next_line().await.unwrap().is_some());
         assert_eq!(
@@ -5316,7 +5375,7 @@ done
     #[cfg(unix)]
     #[tokio::test]
     async fn warm_actor_release_paths_reap_every_owner() {
-        for release in ["unscoped", "kill", "tab", "retire", "binary", "all"] {
+        for release in ["search", "kill", "tab", "retire", "binary", "all"] {
             let (directory, app, engine, _resource) = resource_engine_fixture();
             std::fs::write(directory.path().join("release"), b"").unwrap();
             let state = app.state::<AppState>().inner().clone();
@@ -5335,7 +5394,7 @@ done
                     fen: start_fen().to_string(),
                     ..EngineOptions::default()
                 },
-                generation,
+                generation.clone(),
                 app.clone(),
                 state.clone(),
             )
@@ -5343,11 +5402,14 @@ done
             .unwrap();
             let actor = state.engine_supervisor.get_exact(&key).unwrap().actor;
             match release {
-                "unscoped" => {
-                    stop_engine(key.engine.clone(), key.tab.clone(), None, app.state())
-                        .await
-                        .unwrap();
-                }
+                "search" => release_engine_search(
+                    key.engine.clone(),
+                    key.tab.clone(),
+                    generation,
+                    app.state(),
+                )
+                .await
+                .unwrap(),
                 "kill" => kill_engine(key.engine.clone(), key.tab.clone(), app.state())
                     .await
                     .unwrap(),
@@ -5934,7 +5996,7 @@ done
         let stop_generation = generation.parse().unwrap();
         let stop = tokio::spawn(async move {
             stop_supervisor
-                .stop_generation(&stop_key, Some(stop_generation))
+                .stop_generation(&stop_key, stop_generation)
                 .await
         });
         tokio::time::timeout(Duration::from_secs(2), async {
@@ -6025,7 +6087,7 @@ done
         let stop_generation = generation.parse().unwrap();
         let stop = tokio::spawn(async move {
             stop_supervisor
-                .stop_generation(&stop_key, Some(stop_generation))
+                .stop_generation(&stop_key, stop_generation)
                 .await
         });
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -6056,7 +6118,7 @@ done
             std::fs::read_to_string(directory.path().join("capture.log")).unwrap_or_default();
         assert!(capture.contains("eval=") && !capture.contains("go-ready"));
         supervisor
-            .stop_generation(&EngineKey::new(tab.into(), id.into()).unwrap(), None)
+            .kill_engine(&EngineKey::new(tab.into(), id.into()).unwrap())
             .await
             .unwrap();
     }
@@ -6616,7 +6678,6 @@ done
             last_depth: 0,
             best_moves: Vec::new(),
             last_best_moves: Vec::new(),
-            last_progress: 0.0,
             options: EngineOptions {
                 fen: start_fen().to_string(),
                 moves: Vec::new(),
@@ -6624,7 +6685,6 @@ done
             },
             resource_leases: Vec::new(),
             go_mode: GoMode::Depth(8),
-            running: false,
             request_id: None,
             real_multipv: 1,
             start: Instant::now(),
@@ -7097,106 +7157,6 @@ done
             "{result:?}"
         );
     }
-}
-
-#[derive(Clone, Type, Default, Serialize, Debug)]
-pub struct EngineConfig {
-    pub name: String,
-    pub options: Vec<UciOptionConfig>,
-}
-
-const MAX_ENGINE_OPTIONS: usize = 512;
-
-async fn collect_engine_configuration(base: Arc<EngineActor>) -> Result<EngineConfig, Error> {
-    collect_engine_configuration_inner(base, None).await
-}
-
-fn ensure_search_not_cancelled(cancelled: Option<&AtomicBool>) -> Result<(), Error> {
-    if cancelled.is_some_and(|cancelled| cancelled.load(Ordering::SeqCst)) {
-        Err(Error::Cancellation)
-    } else {
-        Ok(())
-    }
-}
-
-async fn collect_engine_configuration_inner(
-    base: Arc<EngineActor>,
-    cancelled: Option<&AtomicBool>,
-) -> Result<EngineConfig, Error> {
-    ensure_search_not_cancelled(cancelled)?;
-    base.start_uci_configuration().await?;
-    ensure_search_not_cancelled(cancelled)?;
-
-    // The per-line timeout in `next_configuration_line` only protects a
-    // silent process. A chatty process which never sends `uciok` must be
-    // bounded too, otherwise it can keep this command alive indefinitely.
-    tokio::time::timeout(EngineDeadlines::default().uciok, async {
-        let mut config = EngineConfig::default();
-        while let Some(line) = base.next_configuration_line().await? {
-            ensure_search_not_cancelled(cancelled)?;
-            if let UciMessage::Id {
-                name: Some(name),
-                author: _,
-            } = parse_one(&line)
-            {
-                config.name = name;
-            }
-            if let UciMessage::Option(opt) = parse_one(&line) {
-                if config.options.len() == MAX_ENGINE_OPTIONS {
-                    return Err(Error::ResourceLimit(format!(
-                        "engine advertised more than {MAX_ENGINE_OPTIONS} options"
-                    )));
-                }
-                config.options.push(opt);
-            }
-            if let UciMessage::UciOk = parse_one(&line) {
-                return Ok(config);
-            }
-        }
-        Err(Error::EngineDisconnected)
-    })
-    .await
-    .map_err(|_| Error::EngineTimeout("collecting engine configuration".into()))?
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn get_engine_config(
-    engine: EngineHandle,
-    state: tauri::State<'_, AppState>,
-) -> Result<EngineConfig, Error> {
-    get_engine_config_core(engine, state.inner()).await
-}
-
-pub(crate) async fn get_engine_config_core(
-    engine: EngineHandle,
-    state: &AppState,
-) -> Result<EngineConfig, Error> {
-    let executable_ref = engine.id.clone();
-    let probe_id = uuid::Uuid::new_v4().to_string();
-    let key = EngineKey::new("engine-config".into(), probe_id.clone())?;
-    let admission = state
-        .engine_supervisor
-        .admit_for_launch(key.clone(), probe_id.clone(), executable_ref.clone())
-        .await?;
-    let (executable, _) = resolve_launch(
-        state.pgn_path_authority.clone(),
-        engine,
-        PathOperation::EngineConfigure,
-        &[],
-        &admission,
-    )
-    .await?;
-    let (_, guard, config) = spawn_registered(
-        state.engine_supervisor.clone(),
-        key.clone(),
-        executable,
-        admission,
-        collect_engine_configuration,
-    )
-    .await?;
-    guard.terminate_now().await?;
-    Ok(config)
 }
 
 /// A scripted engine process with the application state it runs under, for tests of what other

@@ -275,7 +275,6 @@ export function OpponentForm({
             <EngineSettingsForm
               engine={opponent.engine}
               remote={false}
-              gameMode
               settings={{
                 go: opponent.go,
                 settings: gameEngineSettings(opponent.engine.settings, opponent.engineSettings),

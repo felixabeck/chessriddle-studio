@@ -65,11 +65,11 @@ describe("engine IPC controllers", () => {
         native.stopEngine.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         native.killEngine.mockResolvedValue(undefined);
 
-        await expect(stopEngine(engine, "tab-1")).resolves.toBe(false);
+        await expect(stopEngine(engine, "tab-1", "42")).resolves.toBe(false);
         await expect(stopEngine(engine, "tab-1", "9007199254740993")).resolves.toBe(true);
         await expect(killEngine(engine, "tab-1")).resolves.toBeUndefined();
 
-        expect(native.stopEngine).toHaveBeenNthCalledWith(1, "engine-1", "tab-1", null);
+        expect(native.stopEngine).toHaveBeenNthCalledWith(1, "engine-1", "tab-1", "42");
         expect(native.stopEngine).toHaveBeenNthCalledWith(
             2,
             "engine-1",
@@ -102,12 +102,12 @@ describe("engine IPC controllers", () => {
         expect(native.retireEngine).toHaveBeenCalledWith("engine-1");
     });
 
-    it("returns native analysis results and preserves native failures", async () => {
-        native.getBestMoves.mockResolvedValue([12, []]);
+    it("starts the search of its generation and preserves native failures", async () => {
+        native.getBestMoves.mockResolvedValue(null);
 
         await expect(
             getBestMoves(engine, "tab-2", { t: "Depth", c: 12 }, {} as never, "42"),
-        ).resolves.toEqual([12, []]);
+        ).resolves.toBeNull();
         expect(native.getBestMoves).toHaveBeenCalledWith(
             "engine-1",
             engine.handle,

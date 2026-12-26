@@ -1186,84 +1186,35 @@ impl EngineSupervisor {
     }
 
     #[cfg(test)]
-    pub async fn stop_exact(&self, key: &EngineKey) -> Result<(), Error> {
-        self.stop_generation(key, None).await
-    }
-
-    #[cfg(test)]
-    pub async fn stop_generation(
-        &self,
-        key: &EngineKey,
-        generation: Option<u64>,
-    ) -> Result<(), Error> {
-        self.stop_or_release(key, generation, generation.is_none())
-            .await
-            .map(|_| ())
+    pub async fn stop_generation(&self, key: &EngineKey, generation: u64) -> Result<(), Error> {
+        self.stop_search(key, generation).await.map(|_| ())
     }
 
     /// Whether this exact stop retained an actor serving the requested search.
-    pub async fn stop_search(
-        &self,
-        key: &EngineKey,
-        generation: Option<u64>,
-    ) -> Result<bool, Error> {
-        self.stop_or_release(key, generation, generation.is_none())
-            .await
+    pub async fn stop_search(&self, key: &EngineKey, generation: u64) -> Result<bool, Error> {
+        self.stop_or_release(key, generation, false).await
     }
 
     pub async fn release_generation(&self, key: &EngineKey, generation: u64) -> Result<(), Error> {
-        self.stop_or_release(key, Some(generation), true)
+        self.stop_or_release(key, generation, true)
             .await
             .map(|_| ())
     }
 
-    pub(super) async fn stop_or_release(
+    async fn stop_or_release(
         &self,
         key: &EngineKey,
-        generation: Option<u64>,
+        generation: u64,
         release: bool,
     ) -> Result<bool, Error> {
-        let (owner_generation, captured_admission, pending_owners) = {
-            let _coordination = self
-                .admission_coordination
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let owner_generation = self.actors.get(key).map(|entry| entry.owner_generation());
-            let captured_admission = if generation.is_none() {
-                self.admissions.get(key).map(|entry| entry.clone())
-            } else {
-                None
-            };
-            let pending_owners = if generation.is_none() {
-                self.pending_actors
-                    .iter()
-                    .filter(|entry| &entry.key == key)
-                    .map(|entry| entry.owner_generation)
-                    .collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            };
-            (owner_generation, captured_admission, pending_owners)
-        };
-        let mut target_generations = HashSet::new();
-        if let Some(generation) = generation {
-            target_generations.insert(generation);
-        } else {
-            target_generations.extend(owner_generation);
-            target_generations.extend(pending_owners);
-            target_generations.extend(captured_admission.as_ref().map(|entry| entry.generation));
-        }
-        if target_generations.is_empty() {
-            return Ok(false);
-        }
         let selected_actor = self
             .get_exact(key)
-            .filter(|current| target_generations.contains(&current.owner_generation()))
+            .filter(|current| current.owner_generation() == generation)
             .map(|current| current.generation);
         if let Some(current) = self.get_exact(key) {
             if let Some(search) = current
                 .current_search()
-                .filter(|search| target_generations.contains(&search.generation))
+                .filter(|search| search.generation == generation)
             {
                 search.mark_cancelled();
             }
@@ -1274,20 +1225,17 @@ impl EngineSupervisor {
                 .admission_coordination
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let admission = match generation {
-                Some(generation) => self
-                    .admissions
-                    .get(key)
-                    .map(|entry| entry.clone())
-                    .filter(|entry| entry.generation == generation),
-                None => captured_admission,
-            };
+            let admission = self
+                .admissions
+                .get(key)
+                .map(|entry| entry.clone())
+                .filter(|entry| entry.generation == generation);
             if let Some(admission) = &admission {
                 self.cancel_admission(key, admission);
             }
             if let Some(current) = self
                 .get_exact(key)
-                .filter(|entry| target_generations.contains(&entry.owner_generation()))
+                .filter(|entry| entry.owner_generation() == generation)
             {
                 if release {
                     current.mark_cancelled();
@@ -1298,7 +1246,7 @@ impl EngineSupervisor {
             // Warm stop keeps serving the actor. Physical release, a terminal
             // actor, or an already handed-off owner binds cleanup before waiting.
             let physical = self.get_exact(key).filter(|current| {
-                target_generations.contains(&current.owner_generation())
+                current.owner_generation() == generation
                     && (release || current.actor.terminal_snapshot().is_some())
             });
             let mut generations = self
@@ -1306,7 +1254,7 @@ impl EngineSupervisor {
                 .iter()
                 .filter_map(|entry| {
                     (&entry.key == key
-                        && (target_generations.contains(&entry.owner_generation)
+                        && (entry.owner_generation == generation
                             || selected_actor == Some(entry.generation)))
                     .then_some(entry.generation)
                 })
@@ -1329,18 +1277,18 @@ impl EngineSupervisor {
                 .map(|_| false);
         }
         let Some(current) = self.actors.get(key).map(|entry| entry.clone()) else {
-            if let Some(generation) = selected_actor {
-                self.reap_published(key, generation).await?;
+            if let Some(selected) = selected_actor {
+                self.reap_published(key, selected).await?;
             }
             return Ok(false);
         };
-        if !target_generations.contains(&current.owner_generation()) {
+        if current.owner_generation() != generation {
             // Equal actor generations mean the published actor now serves another search.
             // Leave that actor published so a stale exact stop cannot reap its new owner.
-            if let Some(generation) =
-                selected_actor.filter(|generation| *generation != current.generation)
+            if let Some(selected) =
+                selected_actor.filter(|selected| *selected != current.generation)
             {
-                self.reap_published(key, generation).await?;
+                self.reap_published(key, selected).await?;
             }
             return Ok(false);
         }

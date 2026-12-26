@@ -415,9 +415,7 @@ function terminal(moves: string[] = [], engine: Engine = displayEngine) {
     type: "completed-without-lines" as const,
     searchedKey: analysisSearch(INITIAL_FEN, moves, false).key!,
     context: engineLineContext(h.store.get(h.settingsAtom), engine),
-    fingerprint: "attempt",
     engineIdentity: engineIdentity(engine),
-    generation: "generation",
     retry: 0,
   };
 }

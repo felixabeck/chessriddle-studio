@@ -342,8 +342,8 @@ test("engine-gap: warm actor contract preserves ownership and isolates searches"
                 error: { tag: "backend-error", category: "cancellation", message: "Cancellation" },
             },
         ]);
-    const stop = (engine: string, tab: string, expectedGeneration: string | null) =>
-        invoke("stop_engine", { engine, tab, expectedGeneration });
+    const stop = (engine: string, tab: string, generation: string) =>
+        invoke("stop_engine", { engine, tab, generation });
     const release = (engine: string, tab: string, generation: string) =>
         invoke("release_engine_search", { engine, tab, generation });
 
@@ -403,13 +403,13 @@ test("engine-gap: warm actor contract preserves ownership and isolates searches"
         await pending("isolation-4", "isolation-7");
 
         expect(await stop("engine-1", "tab-2", "isolation-7")).toBe(true);
-        expect(await stop("engine-1", "tab-2", null)).toBe(false);
+        expect(await release("engine-1", "tab-2", "isolation-7")).toBeNull();
         await cancelled("isolation-7");
         expect(await stop("engine-1", "tab-2", "isolation-7")).toBe(false);
         await pending("isolation-4");
 
         expect(await stop("engine-2", "tab-2", "isolation-4")).toBe(true);
-        expect(await stop("engine-2", "tab-2", null)).toBe(false);
+        expect(await release("engine-2", "tab-2", "isolation-4")).toBeNull();
         await cancelled("isolation-4");
         expect(await stop("engine-2", "tab-2", "isolation-4")).toBe(false);
         await pending();
@@ -417,7 +417,7 @@ test("engine-gap: warm actor contract preserves ownership and isolates searches"
         expect(finalState.settled).toHaveLength(9);
         expect(
             finalState.stops
-                .filter(({ expectedGeneration }) => expectedGeneration === "contract-B")
+                .filter(({ generation }) => generation === "contract-B")
                 .map(({ result }) => result),
         ).toEqual([true, true, false]);
     });
@@ -647,16 +647,14 @@ test("engine-gap: A lines stay dimmed and inert at B until explicitly emitted B 
     expect(engineSearchState.pending).toEqual([searchB.generation]);
     expect(
         engineSearchState.stops.filter(
-            ({ engine, tab, expectedGeneration }) =>
-                engine === searchA.id &&
-                tab === searchA.tab &&
-                expectedGeneration === searchA.generation,
+            ({ engine, tab, generation }) =>
+                engine === searchA.id && tab === searchA.tab && generation === searchA.generation,
         ),
     ).toEqual([
         {
             engine: searchA.id,
             tab: searchA.tab,
-            expectedGeneration: searchA.generation,
+            generation: searchA.generation,
             result: true,
         },
     ]);
@@ -1155,7 +1153,7 @@ test("engine-gap: legal threat after a double push becomes unavailable in check 
     expect(state.stops).toContainEqual({
         engine: request.id,
         tab: request.tab,
-        expectedGeneration: request.generation,
+        generation: request.generation,
         result: true,
     });
     expect(state.pending).toEqual([]);

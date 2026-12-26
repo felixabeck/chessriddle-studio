@@ -6,7 +6,7 @@ import { type Chess, normalizeMove } from "chessops/chess";
 import { INITIAL_FEN, makeFen, parseFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import { match } from "ts-pattern";
-import type { FileWorkspaceHandle, Outcome, Score, Token } from "@/bindings";
+import type { FileWorkspaceHandle, Outcome, Token } from "@/bindings";
 import {
     type BasicAnnotation,
     isBasicAnnotation,
@@ -53,15 +53,6 @@ import {
 } from "./treeReducer";
 
 const MAX_START_PATH_LENGTH = 512;
-
-export interface BestMoves {
-    depth: number;
-    score: Score;
-    uciMoves: string[];
-    sanMoves: string[];
-    multipv: number;
-    nps: number;
-}
 
 // copied from chessops
 export const makeClk = (seconds: number): string => {

@@ -1728,8 +1728,6 @@ describe("BoardAnalysis", () => {
             context: setup.context,
             searchedKey: setup.searchedKey,
             retry: 0,
-            fingerprint: "attempt",
-            generation: "generation",
             engineIdentity: engineIdentity(displayEngine),
           });
         if (reason === "threat") jotaiStore.set(threatFamily(tabId), true);
@@ -1789,8 +1787,6 @@ describe("BoardAnalysis", () => {
           context: setup.context,
           searchedKey: setup.searchedKey,
           retry: 0,
-          fingerprint: "attempt",
-          generation: "generation",
           engineIdentity: engineIdentity(displayEngine),
         });
         jotaiStore.set(engineRetryFamily({ tab: tabId, engine: displayEngine.id }), 1);

@@ -88,8 +88,6 @@ function fail(tab = "tab-1", engineId = engine.id) {
   store.set(engineTerminalFamily({ tab, engine: engineId }), {
     type: "failed",
     searchedKey: "position:",
-    fingerprint: "attempt",
-    generation: "generation",
     retry: 0,
     context: engineLineContext(settings, engine),
     engineIdentity: engineIdentity(engine),

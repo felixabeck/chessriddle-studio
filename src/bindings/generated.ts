@@ -1546,7 +1546,7 @@ async deleteWorkspaceTrashItem(workspace: FileWorkspaceHandle, item: TrashItemId
     else return { status: "error", error: e  as any };
 }
 },
-async getBestMoves(id: string, engine: EngineHandle, tab: string, goMode: GoMode, options: EngineOptions, generation: string) : Promise<Result<[number, BestMoves[]] | null, ErrorPayload>> {
+async getBestMoves(id: string, engine: EngineHandle, tab: string, goMode: GoMode, options: EngineOptions, generation: string) : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_best_moves", { id, engine, tab, goMode, options, generation }) };
 } catch (e) {
@@ -1590,9 +1590,9 @@ async reportSacrificeFlags(fen: string, moves: string[]) : Promise<Result<boolea
     else return { status: "error", error: e  as any };
 }
 },
-async stopEngine(engine: string, tab: string, expectedGeneration: string | null) : Promise<Result<boolean, ErrorPayload>> {
+async stopEngine(engine: string, tab: string, generation: string) : Promise<Result<boolean, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("stop_engine", { engine, tab, expectedGeneration }) };
+    return { status: "ok", data: await TAURI_INVOKE("stop_engine", { engine, tab, generation }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

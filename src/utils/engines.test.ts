@@ -25,6 +25,7 @@ vi.mock("@/platform/tauri", async () => {
         },
     };
 });
+import { installCatalogEngine } from "./engineInstall";
 import {
     bundledEngineImagePath,
     defaultEngineManifestSchema,
@@ -35,8 +36,6 @@ import {
     boundedGoModeSchema,
     isEngineResourcePathOptionName,
     isManifestEngineInstalled,
-    installDefaultEngine,
-    installCatalogEngine,
     installedEngineFromCompletion,
     requiredEngineSettingsDefaults,
     manifestEngineInstallCard,
@@ -265,7 +264,7 @@ describe("engine persistence", () => {
         const error = new Error("Cancellation");
         installMocks.installEngineWorkflow.mockReset().mockRejectedValue(error);
         await expect(
-            installDefaultEngine(
+            installCatalogEngine(
                 { ...manifestEntry, path: "stockfish" } as never,
                 "progress",
                 "ticket",

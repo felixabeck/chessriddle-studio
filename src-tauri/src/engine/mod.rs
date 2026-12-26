@@ -10,8 +10,9 @@ pub(crate) use process::CLEANUP_FAILURE_LOG;
 #[cfg(all(test, unix))]
 pub(crate) use process::REGISTRATION_GUARD_DROPS;
 pub(crate) use process::{
-    log_registration_cleanup_error, resolve_launch, resolve_option_leases, spawn_registered,
-    verify_option_resources, AdmissionLease, RegistrationGuard,
+    combine_shutdown_results, log_registration_cleanup_error, resolve_launch,
+    resolve_option_leases, spawn_registered, verify_option_resources, AdmissionLease,
+    RegistrationGuard,
 };
 pub use process::{EngineActor, EngineLog, EngineSupervisor, SupervisedEngine};
 pub use types::*;

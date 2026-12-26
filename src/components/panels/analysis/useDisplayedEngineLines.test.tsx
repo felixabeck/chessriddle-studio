@@ -67,9 +67,7 @@ function terminal(moves: string[] = []) {
     type: "completed-without-lines" as const,
     searchedKey: analysisSearch(INITIAL_FEN, moves, false).key!,
     context: engineLineContext(h.store.get(h.settingsAtom), displayEngine),
-    fingerprint: "attempt",
     engineIdentity: engineIdentity(displayEngine),
-    generation: "generation",
     retry: 0,
   };
 }
@@ -122,7 +120,6 @@ test.each(["not-in-database", "completed-without-lines"] as const)(
       h.store.set(terminalAtom, {
         ...terminal(),
         type,
-        generation: null,
         context: memory.context!,
         engineIdentity: engineIdentity(remote),
       }),
@@ -579,7 +576,6 @@ test.each(["not-in-database", "completed-without-lines", "failed"] as const)(
     const current = {
       ...terminal(),
       type,
-      generation: null,
       engineIdentity: engineIdentity(remote),
       context: engineLineContext(h.store.get(h.settingsAtom), remote),
       message: "Remote request failed",

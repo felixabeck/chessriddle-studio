@@ -182,9 +182,7 @@ test("a failed analysis of the engine is tried again, others are left alone", as
     const failed = {
         searchedKey: "",
         context: "",
-        fingerprint: "",
         engineIdentity: "",
-        generation: null,
         retry: 0,
         type: "failed" as const,
     };

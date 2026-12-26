@@ -79,7 +79,7 @@ export type MockScenario = {
 type MockEngineSearchState = {
     pending: unknown[];
     settled: { generation: unknown; outcome: "cancelled" | "failed"; error: ErrorPayload }[];
-    stops: { engine: unknown; tab: unknown; expectedGeneration: unknown; result: unknown }[];
+    stops: { engine: unknown; tab: unknown; generation: unknown; result: unknown }[];
 };
 
 export type AnalysisRequest = {
@@ -2823,16 +2823,11 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             if (
                 actor &&
                 (command === "kill_engine" ||
-                    (command === "stop_engine" && args.expectedGeneration === null) ||
                     (command === "release_engine_search" && args.generation === actor.owner))
             ) {
                 cancelSearch(actor);
                 actors.delete(key);
-            } else if (
-                actor &&
-                command === "stop_engine" &&
-                args.expectedGeneration === actor.owner
-            ) {
+            } else if (actor && command === "stop_engine" && args.generation === actor.owner) {
                 retainedSearch = true;
                 cancelSearch(actor);
             }
@@ -2892,7 +2887,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             state.stops.push({
                 engine: args.engine,
                 tab: args.tab,
-                expectedGeneration: args.expectedGeneration,
+                generation: args.generation,
                 result,
             });
         }

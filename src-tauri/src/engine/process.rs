@@ -67,9 +67,9 @@ const MAX_PENDING_ENGINE_SEARCHES: usize = 256;
 const STDERR_REAP_TIMEOUT: Duration = Duration::from_millis(200);
 
 /// Folds a primary shutdown step and the step that follows it (stop then terminate, termination
-/// then reap or join) into one result; a failed primary keeps the follow-up as its cleanup. The
-/// actor, the supervisor and pending-actor registration all call it.
-fn combine_shutdown_results(
+/// then reap or join, a search then the release of its engine) into one result; a failed primary
+/// keeps the follow-up as its cleanup.
+pub(crate) fn combine_shutdown_results(
     stop: Result<(), Error>,
     terminate: Result<(), Error>,
 ) -> Result<(), Error> {

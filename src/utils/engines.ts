@@ -6,7 +6,6 @@ import { CatalogVerificationError, loadSignedCatalog } from "@/utils/signedCatal
 import useSWR from "swr";
 import { z } from "zod";
 import type {
-    BestMoves,
     EngineHandle,
     EngineImageHandle,
     EngineResourceHandle,
@@ -328,9 +327,9 @@ export function parsePersistedEngineJson(value: string) {
 export async function stopEngine(
     engine: LocalEngine,
     tab: string,
-    expectedGeneration: string | null = null,
+    generation: string,
 ): Promise<boolean> {
-    return tauri.stopEngine(engine.id, tab, expectedGeneration);
+    return tauri.stopEngine(engine.id, tab, generation);
 }
 
 export function prepareEngineSearch(engine: LocalEngine, tab: string): Promise<string> {
@@ -353,13 +352,14 @@ export async function retireEngine(engine: LocalEngine): Promise<void> {
     await tauri.retireEngine(engine.id);
 }
 
+/** Runs the search to its end; its lines arrive as `best_moves` events. */
 export function getBestMoves(
     engine: LocalEngine,
     tab: string,
     goMode: GoMode,
     options: EngineOptions,
     generation: string,
-): Promise<[number, BestMoves[]] | null> {
+): Promise<null> {
     return tauri.getBestMoves(engine.id, engine.handle, tab, goMode, options, generation);
 }
 
@@ -436,11 +436,6 @@ export function useDefaultEngines(os: Platform | undefined, opened: boolean) {
         isLoading,
     };
 }
-
-export {
-    installCatalogEngine,
-    installCatalogEngine as installDefaultEngine,
-} from "./engineInstall";
 
 export type EngineCatalogMetadata = Pick<
     DefaultEngine,

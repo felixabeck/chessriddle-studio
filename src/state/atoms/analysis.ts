@@ -29,9 +29,7 @@ export const engineProgressFamily = tabEngineAtomFamily("engine", () => atom<num
 export type AnalysisTerminal = {
     searchedKey: string;
     context: string;
-    fingerprint: string;
     engineIdentity: string;
-    generation: string | null;
     retry: number;
 } & (
     | { type: "completed-without-lines" }

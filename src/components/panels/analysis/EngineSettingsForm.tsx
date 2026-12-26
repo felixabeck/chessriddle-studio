@@ -1,5 +1,5 @@
 import { useOwnerTabId } from "@/state/tabScope";
-import { Checkbox, Group, type MantineColor, Stack, Text } from "@mantine/core";
+import { Checkbox, Group, Stack, Text } from "@mantine/core";
 import { Square, Settings } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
@@ -23,20 +23,16 @@ interface EngineSettingsProps {
   engine: Engine;
   settings: Settings;
   setSettings: (fn: (prev: Settings) => Settings) => void;
-  color?: MantineColor;
   minimal?: boolean;
   remote: boolean;
-  gameMode?: boolean;
 }
 
 function EngineSettingsForm({
   engine,
   settings,
   setSettings,
-  color,
   minimal,
   remote,
-  gameMode,
 }: EngineSettingsProps) {
   const { t } = useTranslation();
 
@@ -59,10 +55,9 @@ function EngineSettingsForm({
     <Stack>
       {!remote && !minimal && (
         <GoModeInput
-          gameMode={gameMode}
           goMode={settings.go}
           setGoMode={setGoMode}
-          help={searchLimitHelp(t, "analysis", settings.go, { gameMode })}
+          help={searchLimitHelp(t, "analysis", settings.go)}
         />
       )}
 
@@ -81,7 +76,6 @@ function EngineSettingsForm({
                 };
               })
             }
-            color={color}
             ariaLabel={t("Engines.Settings.NumOfLines")}
           />
         </Group>
@@ -105,7 +99,6 @@ function EngineSettingsForm({
                   ),
                 }))
               }
-              color={color}
               ariaLabel={t("Engines.Options.Threads.Label")}
             />
           </Group>
@@ -127,7 +120,6 @@ function EngineSettingsForm({
                     ),
                   }))
                 }
-                color={color}
                 ariaLabel={t("Engines.Settings.SizeOfHash")}
               />
             </Group>

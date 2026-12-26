@@ -491,9 +491,7 @@ function EngineListener({
     const terminalIdentity = (key: string) => ({
       searchedKey: key,
       context: lineContext,
-      fingerprint: attempt.fingerprint,
       engineIdentity: attempt.engineIdentity,
-      generation: attempt.nativeOwner?.generation ?? null,
       retry,
     });
     const finishWithoutLines = (

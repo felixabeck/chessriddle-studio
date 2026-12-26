@@ -249,9 +249,7 @@ async function finishWithoutLines(engine: typeof cloud) {
       type: "not-in-database",
       searchedKey: analysisSearch(INITIAL_FEN, E4, false).key!,
       context: engineLineContext(h.store.get(settings), engine as never),
-      fingerprint: "",
       engineIdentity: engineIdentity(engine as never),
-      generation: null,
       retry: 0,
     }),
   );

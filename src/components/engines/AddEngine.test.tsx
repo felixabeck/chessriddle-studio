@@ -93,7 +93,6 @@ vi.mock("@/utils/engines", async () => {
       error: undefined,
       isLoading: false,
     }),
-    installDefaultEngine: mocks.installDefaultEngine,
   };
 });
 vi.mock("@/utils/files", () => ({

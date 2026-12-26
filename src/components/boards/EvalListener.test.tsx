@@ -399,7 +399,6 @@ test("a typed ChessDB absence reaches its exact display key and navigation clear
   expect(store.get(noLinesAtom("tab-1", chessdbEngine.id))).toMatchObject({
     type: "not-in-database",
     searchedKey: `${INITIAL_FEN}:`,
-    generation: null,
     retry: 0,
   });
   expect(display?.terminal?.type).toBe("not-in-database");
@@ -2065,11 +2064,9 @@ test.each([false, true])(
     expect(terminal).toMatchObject({
       type: "failed",
       searchedKey: `${INITIAL_FEN}:`,
-      generation: "generation-1",
       snapshot: terminalFailure.engineFailure,
       retry: 0,
     });
-    expect(terminal!.fingerprint).toContain(`"fen":"${INITIAL_FEN}"`);
     expect(terminal!.context).toBe((store.get(movesAtom()) as any).context);
     await broadcast(payload("generation-1", { progress: 99 }));
     expect(store.get(progressAtom())).toBe(0);

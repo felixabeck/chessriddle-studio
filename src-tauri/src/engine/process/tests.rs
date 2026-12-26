@@ -763,10 +763,7 @@ async fn terminal_restart_case(stop_first: bool) {
         Some("failure from A")
     );
     if stop_first {
-        assert!(!supervisor
-            .stop_or_release(&key, Some(old.generation), false)
-            .await
-            .unwrap());
+        assert!(!supervisor.stop_search(&key, old.generation).await.unwrap());
         assert!(supervisor.get_exact(&key).is_none());
     }
     let fresh = EngineActor::new(
@@ -1940,16 +1937,8 @@ async fn retained_cleanup_supervisor_callers_bind_before_lifecycle_wait() {
         [None, Some("first"), Some("second")]
             .into_iter()
             .flat_map(move |cancelled| {
-                [
-                    "exact",
-                    "release",
-                    "stop",
-                    "unscoped",
-                    "kill",
-                    "drain",
-                    "replacement",
-                ]
-                .map(|caller| (held, cancelled, caller))
+                ["exact", "release", "stop", "kill", "drain", "replacement"]
+                    .map(|caller| (held, cancelled, caller))
             })
     }) {
         let supervisor = Arc::new(EngineSupervisor::default());
@@ -1995,11 +1984,10 @@ async fn retained_cleanup_supervisor_callers_bind_before_lifecycle_wait() {
             "release" => Box::pin(supervisor.release_generation(&key, current.generation)),
             "stop" => Box::pin(async {
                 supervisor
-                    .stop_search(&key, Some(current.generation))
+                    .stop_search(&key, current.generation)
                     .await
                     .map(|_| ())
             }),
-            "unscoped" => Box::pin(async { supervisor.stop_search(&key, None).await.map(|_| ()) }),
             "kill" => Box::pin(supervisor.kill_engine(&key)),
             "drain" => Box::pin(supervisor.terminate_tab(&key.tab)),
             "replacement" => Box::pin(async {
@@ -5331,7 +5319,7 @@ async fn stale_exact_stop_leaves_reused_actor_published() {
     let stop = tokio::spawn({
         let supervisor = supervisor.clone();
         let key = key.clone();
-        async move { supervisor.stop_search(&key, Some(first.generation)).await }
+        async move { supervisor.stop_search(&key, first.generation).await }
     });
     wait_for_flag(&first.cancelled, "stale stop to capture the first search").await;
     assert!(!stop.is_finished());
@@ -5580,7 +5568,7 @@ async fn warm_search_barriers_cancel_dequeued_info_and_terminal_payloads_before_
         assert!(!old_snapshot.try_publish(|| Ok::<_, Error>(())).unwrap());
     }
     assert!(current.try_publish(|| Ok::<_, Error>(())).unwrap());
-    supervisor.stop_generation(&key, Some(100)).await.unwrap();
+    supervisor.stop_generation(&key, 100).await.unwrap();
     supervisor.release_generation(&key, 100).await.unwrap();
     assert!(!b.cancelled.load(Ordering::SeqCst));
     assert!(supervisor.get_exact(&key).is_some());
@@ -5609,7 +5597,7 @@ async fn warm_qualified_stop_and_release_failures_remove_the_actor() {
         let result = if release {
             supervisor.release_generation(&key, 100).await
         } else {
-            supervisor.stop_generation(&key, Some(100)).await
+            supervisor.stop_generation(&key, 100).await
         };
         assert!(result.is_err());
         assert!(supervisor.get_exact(&key).is_none());
@@ -6444,31 +6432,6 @@ async fn exact_generation_cleanup_cannot_remove_replacement() {
 }
 
 #[tokio::test]
-async fn stop_generation_unscoped_stops_actor_and_cancels_pending_admission() {
-    let supervisor = EngineSupervisor::default();
-    let key = EngineKey::new("tab".into(), "engine".into()).unwrap();
-    let ((actor, _), terminated) = actor_with(&[], false, None);
-    let live = supervisor.replace(key.clone(), actor).await.unwrap();
-    let executable = path_ref("test-engine");
-    let pending_generation = supervisor
-        .prepare_engine_search(key.clone(), "engine".into(), executable)
-        .await
-        .unwrap()
-        .parse::<u64>()
-        .unwrap();
-    let pending = supervisor.admissions.get(&key).unwrap().clone();
-
-    supervisor.stop_generation(&key, None).await.unwrap();
-
-    assert_eq!(terminated.load(AtomicOrdering::SeqCst), 1);
-    assert!(live.cancelled.load(AtomicOrdering::SeqCst));
-    assert_eq!(pending.generation, pending_generation);
-    assert!(pending.cancelled.load(AtomicOrdering::SeqCst));
-    assert!(!supervisor.admissions.contains_key(&key));
-    assert!(supervisor.get_exact(&key).is_none());
-}
-
-#[tokio::test]
 async fn stop_generation_exact_actor_leaves_different_pending_admission() {
     let supervisor = EngineSupervisor::default();
     let key = EngineKey::new("tab".into(), "engine".into()).unwrap();
@@ -6483,7 +6446,7 @@ async fn stop_generation_exact_actor_leaves_different_pending_admission() {
     let pending = supervisor.admissions.get(&key).unwrap().clone();
 
     supervisor
-        .stop_generation(&key, Some(live.generation))
+        .stop_generation(&key, live.generation)
         .await
         .unwrap();
 
@@ -6494,7 +6457,7 @@ async fn stop_generation_exact_actor_leaves_different_pending_admission() {
     assert!(supervisor.admissions.contains_key(&key));
 
     supervisor
-        .stop_generation(&key, Some(pending_generation))
+        .stop_generation(&key, pending_generation)
         .await
         .unwrap();
 }
@@ -6514,7 +6477,7 @@ async fn stop_generation_exact_pending_admission_preserves_live_actor() {
     let pending = supervisor.admissions.get(&key).unwrap().clone();
 
     supervisor
-        .stop_generation(&key, Some(pending_generation))
+        .stop_generation(&key, pending_generation)
         .await
         .unwrap();
 
@@ -6527,7 +6490,7 @@ async fn stop_generation_exact_pending_admission_preserves_live_actor() {
     assert!(!supervisor.admissions.contains_key(&key));
 
     supervisor
-        .stop_generation(&key, Some(live.generation))
+        .stop_generation(&key, live.generation)
         .await
         .unwrap();
 }
@@ -6541,11 +6504,7 @@ async fn stop_generation_exact_cancels_admission_added_while_registration_waits(
     let stop = tokio::spawn({
         let supervisor = supervisor.clone();
         let key = key.clone();
-        async move {
-            supervisor
-                .stop_generation(&key, Some(expected_generation))
-                .await
-        }
+        async move { supervisor.stop_generation(&key, expected_generation).await }
     });
     tokio::task::yield_now().await;
 
@@ -6579,64 +6538,6 @@ async fn stop_generation_exact_cancels_admission_added_while_registration_waits(
 }
 
 #[tokio::test]
-async fn broad_stop_snapshots_empty_and_never_targets_a_later_actor() {
-    let supervisor = Arc::new(EngineSupervisor::default());
-    let key = EngineKey::new("tab".into(), "engine".into()).unwrap();
-    supervisor.stop_generation(&key, None).await.unwrap();
-
-    let ((actor, _), terminated) = actor_with(&[], false, None);
-    let replacement = supervisor.replace(key.clone(), actor).await.unwrap();
-    assert_eq!(terminated.load(AtomicOrdering::SeqCst), 0);
-    assert_eq!(
-        supervisor.get_exact(&key).unwrap().generation,
-        replacement.generation
-    );
-    supervisor.terminate_all().await.unwrap();
-}
-
-#[tokio::test]
-async fn stop_generation_unscoped_preserves_replacement_after_target_capture() {
-    use std::future::Future;
-
-    let supervisor = Arc::new(EngineSupervisor::default());
-    let key = EngineKey::new("tab".into(), "engine".into()).unwrap();
-    let (first, _) = actor(&[]);
-    supervisor.replace(key.clone(), first).await.unwrap();
-    let lifecycle = supervisor.lifecycle_lease(&key);
-    let transition = lifecycle.lock().await;
-    let registration = supervisor.registration.lock().await;
-    let mut stop = std::pin::pin!(supervisor.stop_generation(&key, None));
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    assert!(matches!(
-        stop.as_mut().poll(&mut context),
-        std::task::Poll::Pending
-    ));
-
-    let ((replacement_actor, _), replacement_terminated) = actor_with(&[], false, None);
-    let replacement_generation = supervisor.allocate_generation().unwrap();
-    supervisor.actors.insert(
-        key.clone(),
-        SupervisedEngine::new(
-            replacement_generation,
-            "engine".into(),
-            path_ref("replacement-path"),
-            Arc::new(replacement_actor),
-            Arc::new(AtomicBool::new(false)),
-        ),
-    );
-    drop(registration);
-    drop(transition);
-
-    stop.await.unwrap();
-    assert_eq!(replacement_terminated.load(AtomicOrdering::SeqCst), 0);
-    assert_eq!(
-        supervisor.get_exact(&key).unwrap().generation,
-        replacement_generation
-    );
-    supervisor.terminate_all().await.unwrap();
-}
-
-#[tokio::test]
 async fn generation_stop_waiting_on_lifecycle_cannot_stop_replacement() {
     let supervisor = Arc::new(EngineSupervisor::default());
     let key = EngineKey::new("tab".into(), "engine".into()).unwrap();
@@ -6648,11 +6549,7 @@ async fn generation_stop_waiting_on_lifecycle_cannot_stop_replacement() {
     let stop = tokio::spawn({
         let supervisor = supervisor.clone();
         let key = key.clone();
-        async move {
-            supervisor
-                .stop_generation(&key, Some(first.generation))
-                .await
-        }
+        async move { supervisor.stop_generation(&key, first.generation).await }
     });
     tokio::task::yield_now().await;
 
@@ -6688,7 +6585,7 @@ async fn exact_stop_reaps_an_idle_published_actor_before_it_can_search() {
     let supervised = supervisor.replace(key.clone(), actor).await.unwrap();
 
     supervisor
-        .stop_generation(&key, Some(supervised.generation))
+        .stop_generation(&key, supervised.generation)
         .await
         .unwrap();
 
@@ -6870,7 +6767,7 @@ async fn generation_stop_cancels_pending_reservation_before_start() {
         .unwrap();
 
     supervisor
-        .stop_generation(&key, Some(generation.parse().unwrap()))
+        .stop_generation(&key, generation.parse().unwrap())
         .await
         .unwrap();
 
@@ -7242,7 +7139,7 @@ async fn lifecycle_leases_are_reclaimed_after_distinct_missing_engine_operations
     for index in 0..2_000 {
         let key = EngineKey::new(format!("tab-{index}"), format!("engine-{index}")).unwrap();
         supervisor.terminate_exact(&key, 1).await.unwrap();
-        supervisor.stop_exact(&key).await.unwrap();
+        supervisor.release_generation(&key, 1).await.unwrap();
     }
     assert_eq!(supervisor.lifecycle.len(), 0);
 }
@@ -7390,9 +7287,12 @@ async fn failed_stop_removes_entry_and_allows_replacement() {
     let key = EngineKey::new("tab".into(), "engine".into()).unwrap();
     let ((old, _), terminated) = actor_with_stop_failure(&[]);
     old.start_search(&GoMode::Depth(1)).await.unwrap();
-    supervisor.replace(key.clone(), old).await.unwrap();
+    let failing = supervisor.replace(key.clone(), old).await.unwrap();
 
-    assert!(supervisor.stop_exact(&key).await.is_err());
+    assert!(supervisor
+        .release_generation(&key, failing.generation)
+        .await
+        .is_err());
     assert_eq!(terminated.load(AtomicOrdering::SeqCst), 1);
     assert!(supervisor.get_exact(&key).is_none());
 

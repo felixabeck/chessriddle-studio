@@ -14,7 +14,6 @@ function hashSize(exponent: number): number {
 export default function HashSlider(props: {
   value: number;
   setValue: (v: number) => void;
-  color?: string;
   ariaLabel?: string;
 }) {
   const [tempValue, setTempValue] = useState(Math.log2(props.value));
@@ -37,7 +36,6 @@ export default function HashSlider(props: {
         flex={1}
         min={0}
         max={max}
-        color={props.color}
         value={tempValue}
         onChange={(v) => setTempValue(withinLimit(v))}
         onChangeEnd={(v) => props.setValue(hashSize(withinLimit(v)))}

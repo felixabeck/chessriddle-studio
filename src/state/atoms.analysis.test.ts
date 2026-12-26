@@ -336,9 +336,7 @@ function terminal(searchedKey: string): AnalysisTerminal {
         type: "completed-without-lines",
         searchedKey,
         context: "context",
-        fingerprint: "attempt",
         engineIdentity: "engine",
-        generation: "generation",
         retry: 0,
     };
 }

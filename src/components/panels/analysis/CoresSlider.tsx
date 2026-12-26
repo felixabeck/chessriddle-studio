@@ -20,7 +20,6 @@ function coreCountOptions(hardwareConcurrency: number, value: number): number[] 
 export default function CoresSlider(props: {
   value: number;
   setValue: (v: number) => void;
-  color?: string;
   ariaLabel?: string;
 }) {
   const theme = useMantineTheme();
@@ -30,7 +29,7 @@ export default function CoresSlider(props: {
     <SegmentedControl
       size="xs"
       aria-label={props.ariaLabel}
-      color={props.color || theme.primaryColor}
+      color={theme.primaryColor}
       value={props.value.toString()}
       onChange={(v) => props.setValue(Number.parseInt(v))}
       data={values.map((v) => v.toString())}

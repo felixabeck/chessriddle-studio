@@ -7,7 +7,6 @@ import {
     formatMoveNumber,
     formatNumberedMove,
     MOVE_NUMBER_NO_BREAK,
-    formatNodes,
     formatRelativeTime,
     formatSkippedAndFailed,
     formatReviewInterval,
@@ -154,26 +153,6 @@ describe("roundKeepSum", () => {
 
     test("shares whose floored sum already exceeds the target are only floored", () => {
         expect(roundKeepSum([60.7, 50.2])).toEqual([60, 50]);
-    });
-});
-
-describe("formatNodes", () => {
-    test.each([
-        [0, 0, "0"],
-        [999, 0, "999"],
-        [1000, 0, "1k"],
-        [999_999, 2, "1000.00k"],
-        [1_000_000, 2, "1.00M"],
-        [1_500_000, 1, "1.5M"],
-        [2_000_000_000, 0, "2B"],
-        [3_000_000_000_000, 0, "3T"],
-        [5_000_000_000_000_000, 0, "5000T"],
-    ])("formats %d nodes with %d decimals as %s", (nodes, decimals, expected) => {
-        expect(formatNodes(nodes, decimals)).toBe(expected);
-    });
-
-    test("accepts a bigint node count", () => {
-        expect(formatNodes(12_345_678n, 2)).toBe("12.35M");
     });
 });
 

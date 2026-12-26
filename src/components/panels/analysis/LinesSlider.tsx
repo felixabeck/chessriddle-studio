@@ -15,14 +15,14 @@ interface LineCountProps {
   ariaLabel?: string;
 }
 
-export default function LinesSlider(props: LineCountProps & { color?: string }) {
+export default function LinesSlider(props: LineCountProps) {
   const theme = useMantineTheme();
 
   return (
     <SegmentedControl
       size="xs"
       aria-label={props.ariaLabel}
-      color={props.color || theme.primaryColor}
+      color={theme.primaryColor}
       data={LINE_COUNT_DATA}
       value={props.value.toString()}
       onChange={(v) => props.setValue(Number.parseInt(v))}

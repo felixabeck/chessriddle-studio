@@ -190,19 +190,6 @@ export function formatThemeLabel(theme: string) {
         .join(" ");
 }
 
-export function formatNodes(nodes: number | bigint, decimals = 0) {
-    const units = ["", "k", "M", "B", "T"];
-    let i = 0;
-    let value = Number(nodes);
-
-    while (value >= 1000 && i < units.length - 1) {
-        value /= 1000;
-        i++;
-    }
-
-    return `${value.toFixed(decimals)}${units[i]}`;
-}
-
 export function formatTime(ms: number, locale: string): string {
     const totalSeconds = Math.floor(ms / MILLISECONDS_PER_SECOND);
     const minutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE);
