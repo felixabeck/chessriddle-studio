@@ -2,13 +2,15 @@ import { MantineProvider } from "@mantine/core";
 import { Provider, createStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { WorkspaceEntry, WorkspaceListing } from "@/bindings";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { createEmptyCard } from "ts-fsrs";
 import { buildFromTree, updateCardPerformance } from "@/components/files/opening";
 import {
   activeTabAtom,
   autoSaveAtom,
+  fileWorkspaceAtom,
   deckAtomFamily,
   practiceMoveControllerFamily,
   practiceGradingAtom,
@@ -43,6 +45,7 @@ const mocks = vi.hoisted(() => ({
     syncPracticePositions: vi.fn(),
     loadPracticeReviews: vi.fn(),
     listPracticeDecks: vi.fn(),
+    listFileWorkspace: vi.fn(),
   },
 }));
 // The Continue prompt names its key for the platform.
@@ -1262,6 +1265,101 @@ test("a right move graded Again by hand comes back once after the other cards", 
     "right",
   ]);
   append.mockRestore();
+});
+
+describe("the stored session's file name (f-20261226-08)", () => {
+  const handle = (id: string) => ({ id: { id }, kind: "fileWorkspace" as const });
+  const entry = (id: string, name: string): WorkspaceEntry => ({
+    handle: handle(id),
+    kind: "file",
+    name,
+    children: [],
+    metadata: { type: "repertoire", tags: [] },
+    readError: null,
+    gameCount: 1,
+    lastModified: 1n,
+  });
+  const folder = (name: string, children: WorkspaceEntry[]): WorkspaceEntry => ({
+    ...entry(`folder-${name}`, name),
+    kind: "directory",
+    children,
+    metadata: null,
+    gameCount: null,
+  });
+
+  type Listed =
+    | "before the start"
+    | "after the start"
+    | "after the first card"
+    | "before the start, and gone before the first card";
+
+  /**
+   * Practises both cards of the tab's file, whose Library listing holds `entries`, and answers the
+   * last subject given to the recorder, which the store keeps.
+   */
+  async function storedSubject(
+    entries: (tabFile: WorkspaceEntry) => WorkspaceEntry[],
+    listed: Listed,
+  ) {
+    const append = vi.spyOn(practiceSessionRecorder, "append");
+    let answerListing: (listing: WorkspaceListing) => void = () => undefined;
+    mocks.native.listFileWorkspace.mockReturnValue(
+      new Promise<WorkspaceListing>((resolve) => (answerListing = resolve)),
+    );
+    await mountStudy({ ...cases[0], moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"] }, undefined, false, {
+      startPractice: false,
+    });
+    // Listings are cached by workspace across tests.
+    await act(async () => atoms.set(fileWorkspaceAtom, handle(crypto.randomUUID())));
+    const { id } = getTabFile(owner)!.handle.id;
+    const list = () =>
+      act(async () => answerListing({ entries: entries(entry(id, "Practice")), unread: [] }));
+    const answerCard = async () => {
+      await answer(tree.getState().currentNode().children[0].san!);
+      await tick(300);
+    };
+    if (listed.startsWith("before the start")) await list();
+    await click("Board.Practice.StartPractice");
+    await settleReplay();
+    if (listed === "after the start") await list();
+    // A listing that is read again is empty until it answers.
+    if (listed.endsWith("gone before the first card"))
+      await act(async () => atoms.set(fileWorkspaceAtom, null));
+    await answerCard();
+    if (listed === "after the first card") await list();
+    await settleReplay();
+    await answerCard();
+    expect(append).toHaveBeenCalledTimes(2);
+    const { subject } = append.mock.calls[1][0];
+    append.mockRestore();
+    return subject;
+  }
+
+  test.each<Listed>([
+    "before the start",
+    "after the start",
+    "after the first card",
+    "before the start, and gone before the first card",
+  ])("two files of the same name store two subjects, the Library listed %s", async (listed) => {
+    const other = entry("other", "Practice");
+    expect(
+      await storedSubject((file) => [folder("White", [file]), folder("Black", [other])], listed),
+    ).toBe("White / Practice, chapter 1, due and new cards");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    expect(
+      await storedSubject((file) => [folder("White", [other]), folder("Black", [file])], listed),
+    ).toBe("Black / Practice, chapter 1, due and new cards");
+  });
+
+  test("a unique name stays bare", async () => {
+    expect(
+      await storedSubject(
+        (file) => [folder("White", [file]), entry("other", "Vienna")],
+        "before the start",
+      ),
+    ).toBe("Practice, chapter 1, due and new cards");
+  });
 });
 
 test.each(cases)(

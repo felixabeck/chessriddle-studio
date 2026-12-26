@@ -3,11 +3,13 @@ import { Provider, createStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { WorkspaceEntry, WorkspaceListing } from "@/bindings";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { buildFromTree } from "@/components/files/opening";
 import {
   activeTabAtom,
   deckAtomFamily,
+  fileWorkspaceAtom,
   practiceMoveControllerFamily,
   practiceSessionStatsFamily,
   practiceStateFamily,
@@ -35,6 +37,7 @@ const mocks = vi.hoisted(() => ({
     listPracticeDecks: vi.fn(),
     searchPositionsCounts: vi.fn(),
     collectionForDatabase: vi.fn(async () => null),
+    listFileWorkspace: vi.fn(),
   },
   document: null as RepertoireDocument | null,
   /** The checked revision the panel last asked the document at. */
@@ -63,7 +66,11 @@ vi.mock("./useRepertoireDocument", () => ({
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: vi.fn() } }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
+  useTranslation: () => ({
+    t: (key: string, options?: { name?: string }) =>
+      options?.name === undefined ? key : `${key}:${options.name}`,
+    i18n: { language: "en-US" },
+  }),
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -268,6 +275,51 @@ test("Reset from a game tab starts every game of the file again and says so", as
   const written = JSON.parse(positionsDocument).positions as Position[];
   expect(keys(written).sort()).toEqual(keys(all).sort());
   expect(written.every((card) => card.card.reps === 0)).toBe(true);
+});
+
+test("the Reset question names the folder of a file another Library file shares its name with", async () => {
+  const entry = {
+    handle: HANDLE,
+    kind: "file",
+    name: "fixture.pgn",
+    children: [],
+    metadata: { type: "repertoire", tags: [] },
+    readError: null,
+    gameCount: 1,
+    lastModified: 1n,
+  } satisfies WorkspaceEntry;
+  const handle = (id: string) => ({ id: { id }, kind: "fileWorkspace" as const });
+  mocks.native.listFileWorkspace.mockResolvedValue({
+    entries: [
+      {
+        ...entry,
+        handle: handle("white"),
+        kind: "directory",
+        name: "White",
+        children: [entry],
+        metadata: null,
+        gameCount: null,
+      },
+      { ...entry, handle: handle("other") },
+    ],
+    unread: [],
+  } satisfies WorkspaceListing);
+  const games = FILE();
+  await mount({
+    games,
+    gameNumber: 1,
+    stored: due(games.flatMap((tree) => cardsOf(tree, "white"))),
+  });
+  // Listings are cached by workspace across tests.
+  await act(async () => atoms.set(fileWorkspaceAtom, handle(crypto.randomUUID())));
+
+  await click("Common.Reset");
+  // The listing answers outside act.
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain(
+      "Board.Practice.Reset.FileDescription:White / fixture.pgn",
+    ),
+  );
 });
 
 test("Reset waits for the file: it is off while the file's games cannot be read", async () => {

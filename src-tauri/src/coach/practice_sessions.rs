@@ -1185,10 +1185,11 @@ fn append_in(
         stored += 1;
         last = Some(*at);
     }
+    // The newest subject counts: the renderer may know a file's folder only after the first append.
     tx.execute(
         "UPDATE PracticeSessions SET Attempts = ?2, LastAt = MAX(LastAt, COALESCE(?3, LastAt)), \
-         Cut = Cut OR ?4 WHERE Id = ?1",
-        params![start.id, count, last, cut],
+         Cut = Cut OR ?4, Subject = ?5 WHERE Id = ?1",
+        params![start.id, count, last, cut, start.subject],
     )?;
     tx.commit()?;
     Ok(PracticeAppendResult {

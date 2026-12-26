@@ -100,10 +100,13 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
     const pending = new Map<string, () => void>();
 
     const entryOf = (start: PracticeSessionStart): Entry => {
+        const sent = { ...start, subject: storedSubject(start.subject) };
         let entry = live.get(start.id);
-        if (!entry) {
+        if (entry) {
+            entry.start = sent;
+        } else {
             entry = {
-                start: { ...start, subject: storedSubject(start.subject) },
+                start: sent,
                 chain: Promise.resolve(),
                 outcome: kept.get(start.id) ?? { stored: 0, cut: false, failed: false },
                 logged: false,
@@ -135,8 +138,9 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
 
     return {
         /**
-         * Queues one attempt of session `start.id`; the first one creates the session. Answers the
-         * attempt's number in the session once it is stored, `null` when it was not.
+         * Queues one attempt of session `start.id`; the first one creates the session, and the
+         * newest subject names it: a file's folder may be known only after the first attempt.
+         * Answers the attempt's number in the session once it is stored, `null` when it was not.
          */
         append(start: PracticeSessionStart, attempt: PracticeAttemptInput): Promise<number | null> {
             const entry = entryOf(start);

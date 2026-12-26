@@ -66,6 +66,7 @@ const fixtures = vi.hoisted(() => ({
   loadPracticeReviews: vi.fn(),
   repertoireFileColor: vi.fn(async (): Promise<"white" | "black" | null> => null),
   tabFile: undefined as unknown,
+  libraryEntries: undefined as unknown[] | undefined,
   treeTab: false,
   destinationFile: undefined as unknown,
   node: { halfMoves: 0, san: "e4" },
@@ -97,6 +98,7 @@ const fixtures = vi.hoisted(() => ({
 }));
 
 vi.mock("@/state/atoms", () => ({
+  fileWorkspaceAtom: Symbol("file-workspace"),
   evalOpenFamily: () => fixtures.atoms.currentEvalOpen,
   invisibleFamily: () => fixtures.atoms.currentInvisible,
   practiceStartRequestFamily: () => fixtures.atoms.practiceStartRequest,
@@ -206,6 +208,9 @@ vi.mock("@/components/files/opening", async (importOriginal) => ({
   getStats: () => fixtures.stats,
   syncDeck: fixtures.syncDeck,
   updateCardPerformance: fixtures.updateCardPerformance,
+}));
+vi.mock("@/components/library/useWorkspaceListing", () => ({
+  useWorkspaceListing: () => ({ data: fixtures.libraryEntries }),
 }));
 vi.mock("./TrainWholeRepertoire", () => ({
   default: ({ tabId, file }: { tabId: string; file: { name: string } }) => (
@@ -468,6 +473,7 @@ beforeEach(() => {
   });
   fixtures.tree.headers = { orientation: "white", start: [] };
   fixtures.tabFile = practiceFile;
+  fixtures.libraryEntries = undefined;
   fixtures.treeTab = false;
   fixtures.repertoireDocument = {
     status: "ready",
@@ -651,7 +657,11 @@ test("dispatches retry without repair for an unreadable deck", async () => {
   expect(fixtures.setDeck).not.toHaveBeenCalledWith({ type: "repair" });
 });
 
-test("dispatches repair only after confirmation", async () => {
+test("dispatches repair only after confirmation, naming the file with its folder beside a namesake", async () => {
+  fixtures.libraryEntries = [
+    { type: "directory", name: "White", children: [{ ...practiceFile, type: "file" }] },
+    { ...practiceFile, type: "file", handle: { id: { id: "namesake" } } },
+  ];
   fixtures.deck = deck({ positions: [], status: "read-failed", error: { message: "read failed" } });
   await rerenderPracticePanel();
 
@@ -660,7 +670,7 @@ test("dispatches repair only after confirmation", async () => {
   );
   await act(async () => repair?.click());
   const dialog = container?.querySelector('[role="alertdialog"]');
-  expect(dialog).toBeTruthy();
+  expect(dialog?.textContent).toContain("Board.Practice.Repair.Description:White / opening.pgn");
   await act(async () => dialog?.querySelector<HTMLButtonElement>("button:last-child")?.click());
   expect(fixtures.setDeck).not.toHaveBeenCalledWith({ type: "repair" });
 

@@ -34,11 +34,14 @@ import { IconAction } from "@/components/common/IconAction";
 import { buildFromSources, firstPracticeCards, getStats } from "@/components/files/opening";
 import { useFocusLabel, useNotationFocus } from "@/components/boards/useNotationFocus";
 import { resolveFocusPath } from "@/components/common/notationRows";
+import { labelledLibraryFiles } from "@/components/library/libraryData";
+import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { partCardKeys } from "@/utils/repertoireCounts";
 import { folderCardKeys } from "@/utils/repertoireFolders";
 import { formatKeymap } from "@/utils/formatKeymap";
 import { getBoardState } from "@/utils/treeReducer";
 import {
+  fileWorkspaceAtom,
   notationFocusFamily,
   practiceRunSummaryFamily,
   practiceStartRequestFamily,
@@ -53,6 +56,7 @@ import { practiceColorOf } from "@/state/repertoireDocument";
 import { selectStripTab } from "@/state/stripTab";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
 import { getTabDestinationFile, getTabStoredFile, isTreeTab } from "@/utils/tabs";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { filePauseState, isTrainingPaused } from "@/utils/trainingPause";
 import { ChapterColorNotice } from "./ChapterColorNotice";
 import { collectOpenTabTrees, currentTabTree, fileDeckSources } from "./fileDeckSources";
@@ -133,6 +137,21 @@ function PracticePanel() {
 
   const [currentTab] = useOwnerTab();
   const tabFile = getTabStoredFile(currentTab);
+  const { data: libraryEntries } = useWorkspaceListing(useAtomValue(fileWorkspaceAtom));
+  const libraryLabels = useMemo(
+    () =>
+      new Map(
+        labelledLibraryFiles(libraryEntries ?? []).map(({ file, label }) => [
+          fileWorkspaceKey(file.handle),
+          label,
+        ]),
+      ),
+    [libraryEntries],
+  );
+  // The file's name, with its folder when another Library file has the same name; absent while the
+  // Library is not listed.
+  const fileLabel = tabFile && libraryLabels.get(fileWorkspaceKey(tabFile.handle));
+  const shownFileName = fileLabel ?? tabFile?.name;
   const [resetModal, toggleResetModal] = useToggle();
   const [repairModal, toggleRepairModal] = useToggle();
   const [positionsOpen, setPositionsOpen] = useToggle();
@@ -269,6 +288,7 @@ function PracticePanel() {
     clearSyncMessageTimer,
     syncedWithTreeAndScope,
     fileName: tabFile?.name,
+    fileLabel,
     repertoireDocument,
   });
   const answerCommented = answerComment !== "" || answerCoachComment !== "";
@@ -832,7 +852,7 @@ function PracticePanel() {
       <ConfirmModal
         title={t("Board.Practice.Reset.Title")}
         description={t("Board.Practice.Reset.FileDescription", {
-          name: tabFile?.name,
+          name: shownFileName,
         })}
         opened={resetModal}
         onClose={toggleResetModal}
@@ -855,7 +875,7 @@ function PracticePanel() {
       />
       <ConfirmModal
         title={t("Board.Practice.Repair.Title")}
-        description={t("Board.Practice.Repair.Description", { name: tabFile?.name })}
+        description={t("Board.Practice.Repair.Description", { name: shownFileName })}
         opened={repairModal}
         onClose={toggleRepairModal}
         onConfirm={async () => {

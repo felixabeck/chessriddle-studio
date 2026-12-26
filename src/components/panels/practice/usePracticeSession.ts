@@ -56,11 +56,21 @@ const MAX_RESPONSE_MS = 4_294_967_295;
 /** The stored practice session (for the Coach) a running quiz writes to (f-20261212-03). */
 type StoredPracticeSession = {
     id: string;
-    subject: string;
+    /** The trained file's Library label, or its name until the Library is listed. */
+    fileName: string;
+    /** What of that file is trained; a timed run trains several files and names none. */
+    scope: string;
     timed: boolean;
     /** The chapter trained; the tab may already show another one when the session ends. */
     deck: DeckIdentity;
 };
+
+/** What the training log and the Coach read as the session's subject. */
+function storedSessionSubject({ timed, fileName, scope }: StoredPracticeSession): string {
+    return timed
+        ? "Timed run over the repertoire's chapters"
+        : `${fileName || "Repertoire"}, ${scope}`;
+}
 
 /** One card presentation as it is recorded when it ends. */
 type Presentation = {
@@ -133,6 +143,8 @@ export type UsePracticeSessionParams = {
     syncedWithTreeAndScope?: boolean;
     /** The repertoire file's name, for the stored session's subject. */
     fileName?: string;
+    /** Its Library label, which replaces the name; absent while the Library is not listed. */
+    fileLabel?: string;
     /**
      * The repertoire file's document: the colour a game without its own `Orientation` is trained
      * in, and the replies the file's other games hold.
@@ -153,6 +165,7 @@ export function usePracticeSession({
     clearSyncMessageTimer,
     syncedWithTreeAndScope = false,
     fileName = "",
+    fileLabel,
     repertoireDocument = null,
 }: UsePracticeSessionParams) {
     const repertoireColor = practiceColorOf(undefined, repertoireDocument);
@@ -259,6 +272,13 @@ export function usePracticeSession({
         [publishStats, setSegmentProgress],
     );
 
+    // A session can start before the Library is listed: its next stored card brings the label.
+    useEffect(() => {
+        const record = recordRef.current;
+        if (fileLabel !== undefined && record?.deck.file === deckIdentity.file)
+            record.fileName = fileLabel;
+    }, [deckIdentity.file, fileLabel]);
+
     /**
      * Stores the current presentation once, when it ends, if anything happened in it (a move, a
      * shown answer, or a new card shown first).
@@ -273,7 +293,7 @@ export function usePracticeSession({
         presentation.recorded = true;
         const { deck } = record;
         void practiceSessionRecorder.append(
-            { id: record.id, surface: "practice", subject: record.subject },
+            { id: record.id, surface: "practice", subject: storedSessionSubject(record) },
             {
                 exercise: `${deck.file}#${deck.game}#${presentation.positionKey}`,
                 fen: presentation.fen,
@@ -769,12 +789,10 @@ export function usePracticeSession({
             id,
             timed: runId !== undefined,
             deck: deckIdentity,
-            subject:
-                runId !== undefined
-                    ? "Timed run over the repertoire's chapters"
-                    : `${fileName || "Repertoire"}, chapter ${deckIdentity.game + 1}, ${
-                          mode === "full" ? "all cards" : "due and new cards"
-                      }${part ? ", one part" : ""}`,
+            fileName: fileLabel ?? fileName,
+            scope: `chapter ${deckIdentity.game + 1}, ${
+                mode === "full" ? "all cards" : "due and new cards"
+            }${part ? ", one part" : ""}`,
         };
 
         const positions = cards

@@ -204,6 +204,27 @@ async fn an_append_creates_the_session_and_an_end_closes_it_once() {
 }
 
 #[tokio::test]
+async fn a_later_append_renames_the_session() {
+    let (store, _dir) = store();
+    for (subject, at) in [("Sidelines", T0), ("White / Sidelines", T0 + 9000.0)] {
+        let start = PracticeSessionStart {
+            subject: subject.into(),
+            ..practice("s1")
+        };
+        append_session(&store, start, vec![right(at)])
+            .await
+            .unwrap();
+    }
+    let (summary, _) = store
+        .read("s1".into(), 0, 50, &CancellationToken::new())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.subject, "White / Sidelines");
+    assert_eq!(summary.attempts, 2);
+}
+
+#[tokio::test]
 async fn an_ended_session_and_another_surface_refuse_an_append() {
     let (store, _dir) = store();
     append_session(&store, practice("s1"), vec![right(T0)])

@@ -272,6 +272,18 @@ describe("practiceSessionRecorder", () => {
         await expect(recorder.settled("s1")).resolves.not.toBeNull();
     });
 
+    test("a later attempt's subject renames the session", async () => {
+        const { api, releaseAll } = gatedApi();
+        const recorder = createPracticeSessionRecorder(api);
+        void recorder.append({ ...start("s1"), subject: "Sidelines" }, attempt("e4"));
+        await releaseAll();
+        void recorder.append({ ...start("s1"), subject: "White / Sidelines" }, attempt("d4"));
+        await releaseAll();
+        expect(
+            api.coachPracticeSessionAppend.mock.calls.map(([session]) => session.subject),
+        ).toEqual(["Sidelines", "White / Sidelines"]);
+    });
+
     test("a subject is sent as the store takes it: no control character, cut to its bound", async () => {
         const { api, releaseAll } = gatedApi();
         const recorder = createPracticeSessionRecorder(api);

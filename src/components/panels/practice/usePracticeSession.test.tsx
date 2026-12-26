@@ -915,7 +915,10 @@ test("a timed run's segment writes to the run's session and ends nothing of it",
   });
   expect(session.atoms.get(practiceSessionEndAtom)?.reason).toBe("queue-exhausted");
   expect(recording.append).toHaveBeenCalledTimes(1);
-  expect(recording.append.mock.calls[0][0]).toMatchObject({ id: "run-coach" });
+  expect(recording.append.mock.calls[0][0]).toMatchObject({
+    id: "run-coach",
+    subject: "Timed run over the repertoire's chapters",
+  });
   expect(recording.end).not.toHaveBeenCalled();
   expect(recording.auto).not.toHaveBeenCalled();
   expect(
