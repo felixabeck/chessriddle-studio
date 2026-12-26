@@ -630,6 +630,11 @@ test.each([
   ["lichess.org:443/study", "https://lichess.org:443/study"],
   ["lichess.org/@/user", "https://lichess.org/@/user"],
   ["x.y?mail=a@b", "https://x.y?mail=a@b"],
+  ["user@x.y/a", "https://user@x.y/a"],
+  ["x.y/a@b", "https://x.y/a@b"],
+  // The browser removes only plain spaces around an address.
+  ["\u00a0https://x.y\u00a0", "https://x.y"],
+  ["x.y//a", "https://x.y//a"],
   ["//lichess.org", "https://lichess.org"],
   ["https://x.y/a b", "https://x.y/a%20b"],
   ["https://x.y/<a>\\b", "https://x.y/%3Ca%3E%5Cb"],
@@ -645,7 +650,7 @@ test.each([
   expect(editorElement().querySelector("a")!.getAttribute("href")).toBe(stored);
 });
 
-test.each(["ftp://x.y", "javascript:alert(1)", " ", "/study", "///study", "?a", "#a"])(
+test.each(["ftp://x.y", "javascript:alert(1)", "\u00a0", "/study", "///study", "?a", "#a"])(
   "the link button takes no address the notation would refuse: %j",
   async (entered) => {
     await enterLink(entered);

@@ -34,7 +34,7 @@ import {
   flattenCommentDocument,
   normalizeCommentDocument,
 } from "@/utils/commentSerializer";
-import { replacePgnCommentText, splitPgnComment } from "@/utils/pgnComment";
+import { splitPgnComment } from "@/utils/pgnComment";
 import { acceptsStartingComment, getNodeAtPath } from "@/utils/treeReducer";
 import { formatKeymap } from "@/utils/formatKeymap";
 
@@ -169,14 +169,12 @@ function readEditorComment(editor: Editor) {
 }
 
 /**
- * The editor's document as the comment before a move holds it: without white space around it.
+ * The editor's document as the comment before a move holds it: `replacePgnCommentText` trims it.
  * A draft that cannot be saved is in no comment, so it stays as it is.
  */
 function startingCommentDocument(editor: Editor): JSONContent {
   const result = readEditorComment(editor);
-  return result.saved
-    ? parseNotationComment(replacePgnCommentText("", result.source))
-    : editor.getJSON();
+  return result.saved ? parseNotationComment(result.source.trim()) : editor.getJSON();
 }
 
 /**
