@@ -41334,3 +41334,72 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** the ten screenshots, re-recorded in the pinned container; every difference lies in the filter control or in the Guide's sentences about it.
 * **Handled (2026-12-26):** repaired in "fix(training): drop "due" from the timed run's descriptions". The ten screenshots were re-recorded in the pinned container (99 passed) and each compared with its predecessor; agy approved them. The same commit corrects two texts that still said a timed run trains only the due moves.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"bbb5b42a7f9b1ae14885172491eece487abbe5d778654fe4013b05bd6c380f49","header_sha256":"bd5e9dc20dc3e8f23796621c86b307d00e1b7ce0bc6e4aba0af00ae1a0cf6ee8","header_status":"handled","input_sha256":"8f0a9ed0b167700367b3af5cd1d2a286d3a203c205d532a40c564210fb4565c1","kind":"mutation-receipt","operation":"96823433e5942e8557779cdfe2e7c9027aff820098007a468b8914241b71402b","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-11"],"target":"f-20261226-11","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### The weekly backend mutation check never finishes: seven of its eight packages are cancelled after two hours
+
+* **ID:** f-20261226-12 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, while working f-20261222-32
+* **CI run:** 50607867131 (2026-12-20; only `backend (engine-protocol)` finished, after 20 minutes)
+* **Where:** `.github/workflows/mutation.yml` (`backend`, `timeout-minutes: 120`), `scripts/run-backend-mutation.mjs` (`backendMutationPackages`), `src-tauri/.cargo/mutants.toml`
+* **Defect:** the jobs `database-encoding`, `database-search`, `download-policy`, `game-rules`, `path-authority`, `lexer` and `pgn-parser` all ended `cancelled` two hours after their start. A cancelled job counts as no result, so nothing turns red. Two function lists also name code that no longer exists, so nothing there is mutated: `MaterialQuery::is_reachable_by`, `MaterialQuery::can_reach` and `is_material_reachable` in `database-search` (the first two are methods of `PositionQuery` in `src-tauri/src/db/search.rs` today), and `validate_game_count` in `pgn-parser`.
+* **Failure scenario:** a weakened test of the PGN scanner, the search predicates or the download rules passes unnoticed, although the weekly check exists to report it. Each run also spends about 14 runner hours without a result.
+* **Open question:** keep the check and make it finish (sharding, fewer functions, a faster build per mutant), or remove it because no result was used for months?
+* **Fix direction:** measure the minutes per mutant from a cancelled job's log first. If the check stays, correct the names. f-20261222-32 already replaced the dead `DownloadOperation` names in `download-policy` and left out the size constants of `OpClass`, whose 58 arithmetic mutants would only lengthen the job.
+* **Proof:** one scheduled or dispatched run in which every kept package ends `success` or with named survivors, and `cargo mutants --list` shows mutants for every listed function.
+
+### The fake `docker` of the e2e launcher tests says "run" before it handles signals, the race that just turned a push gate red elsewhere
+
+* **ID:** f-20261226-13 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, a review lens of the push for f-20261222-32. Read from source, not reproduced.
+* **Where:** `scripts/run-e2e-launchers-tests.mjs` (`FAKE_DOCKER`; the tests that call `waitForEvent` for `run` and then stop the launcher)
+* **Defect:** the stand-in program records its action first and installs its SIGTERM and SIGINT handlers afterwards. A test waits for that record and then sends the signal.
+* **Failure scenario:** on a loaded machine the signal arrives in between. The process dies from the signal instead of exiting 143 or recording `run-settled`, and the contract gate refuses a push that changed nothing there. The same order in `scripts/run-frontend-mutation-tests.mjs` failed the push gate on 2026-12-26 and is repaired there and in `scripts/run-backend-mutation-tests.mjs`.
+* **Fix direction:** install the handlers of the `hold` and `delayed-term` modes before `record({ action, args })`.
+* **Proof:** block 300 ms right after the record: the tests that stop a held run are red before the change and green after it.
+
+### Test run 52001545709: the coordinates keyboard test presses Enter before the board has the focus back
+
+* **ID:** f-20261226-14 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
+* **Impact class:** tooling
+* **CI run:** 52001545709
+* **Repair owner:** b71c7395-c656-4bee-a13b-1746d501a82a on tuxedo-atlas, 2026-12-26T20:25:44Z
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, remote check before the push of f-20261222-32
+* **Where:** `e2e/coordinates-training.spec.ts` ("Enter starts a round after clicks on the choices, and a name keeps the keyboard"), job `e2e (1/5)`
+* **Defect:** after a click `src/utils/boardFocus.ts` moves the focus to the board in a zero-delay timer. The test pressed Enter without waiting for that, so on a slow runner the clicked choice got the key and no round started. The sibling tests in `e2e/chessriddle-training.spec.ts` wait for the board's focus. No user presses a key within that time.
+* **Repair:** the test waits for the focused board. `git log -S"The board takes the keyboard back only after the click"` names the commit. Close this entry once `e2e (1/5)` of the pushed commit is green.
+* **Proof:** with the timer slowed to 300 ms the old test fails 2 of 2 and the new one passes 2 of 2; unchanged timers 6 of 6, in the pinned container.
+
+### Enter pressed in the instant after a click is lost, and the board then stays without the keyboard until the next click
+
+* **ID:** f-20261226-15 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, two review lenses of the repair for `Test` run 52001545709, which hit it with synthetic input
+* **Where:** `src/utils/boardFocus.ts` (`scheduleBoardFocusCheck`, `isKeyboardActivation`, the keydown listener), `src/hooks/useHotkeys.ts`
+* **Defect:** a click hands the focus back to the board in a zero-delay timer. A key that arrives before the timer runs still has the clicked choice or switch as its target. The hotkey ignores it, and for Enter or Space the listener also takes it for keyboard navigation, so the pending check then leaves the focus where it is.
+* **Failure scenario:** in the coordinates trainer, click "Black" while the application is busy and press Enter at once: no round starts, and further Enter presses do nothing until the next click. On an idle machine the timer runs within a few milliseconds, so this needs a slow moment.
+* **Fix direction:** a keydown that finds a check pending from a pointer release is not keyboard navigation. Run the check first, then let the hotkeys see the key as pressed on the board.
+* **Proof:** a case in `src/utils/boardFocus.test.ts`: pointer release on a radio, Enter before the timers run, then the focus is on the board and the next Enter reaches the hotkeys. Tab and a control reached with Tab keep their behaviour.
+* **Prior art:** f-20261225-38 (584d8e9ba) introduced the return of the keys after a click on a switch or menu.
+
+### Remote CI repair: Test
+* **ID:** f-20261226-16 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (5/5)`.
+* **Defect:** failed jobs: `e2e (5/5)` (first red run 52008893399 on `a153092819f86c70c53022c88a7c01ee4c90cd3e`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/52008893399
+* **Proof:** `gh run view 52008893399 --log-failed`
+* **CI run:** 52008893399
+* **Repair owner:** 4c81062e-4c9f-4e2b-a7d8-99aeed2810c8 on tuxedo-atlas, 2026-12-26T21:27:44Z
