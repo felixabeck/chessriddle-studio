@@ -23562,3 +23562,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix, 2026-12-26: "when I am in analysis mode in a training session and the engine is running and I press space, then I expect the best move from the engine to be executed". Reversal path: remove the hook call from `TrainingEngineCard`.
 * **Decided by:** Claude Code (Opus 5.6), direct task, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"642e30db0f040b53538339409955c413acb9658be523088d3bd11e65eb8cc128","input_sha256":"26326a014648be50b8c53fc3f8a6abc69b08eff68db1eecba2c69c88fda9125d","kind":"mutation-receipt","operation":"85ef5cba90a67045b179427adb532f0ec80d1988e510c987fe58c785cd7b9b75","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-21"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-24 — Which bundle ceilings hold the engine's shortcuts in the trainings?
+
+* **Question:** The largest-lazy ceiling had 533 B left on the base. The engine's Space and X in the trainings (d-20261226-21) need a shared hook, two rows in the list of shortcuts and one style rule. What is measured, and which ceilings hold it?
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B and the total 5,346,000 B, largest lazy becomes 836,000 B. Base `e4eef769a`, built in a detached worktree: 771,172 B Entry, 834,467 B largest lazy (`src/routes/index.lazy.tsx`), 5,344,013 B total; candidate on that base after its review repairs: 771,191 B Entry, 835,091 B largest lazy (same route), 5,344,744 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +19 B Entry, +624 B largest lazy, +731 B total. No library and no string was added. Margins: Entry 809 B, largest lazy 909 B, total 1,256 B.
+* **Rejected:** Leaving the two keys out of the training's list of shortcuts to stay below the ceiling: the player would not learn that they work there.
+* **Reason:** The code moved out of the board is now shared with the trainings, which load with the same route; the growth is its second use. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** the largest-lazy ceiling of d-20261226-23.
+* **Decided by:** Claude Code (Opus 5.6), direct task, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"b83e81afcb563b53fe313e8bbe9307cdfe88932b84875f7179ad79c39a524d83","input_sha256":"3b3bbaeac82f5d07f8abea8fe44057f4d6023adb68d56f67b153d39d31cf9944","kind":"mutation-receipt","operation":"764d5475c0531785ed1ad0cc2343cb9bd56c160b73984d9dcca4130d73a0f21a","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-24"],"target":"decisions-ledger","v":1} -->
