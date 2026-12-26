@@ -41195,3 +41195,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** tests in `personalToolHandlers`, `repertoireIndex`, `openRepertoireLink`, `openDepartureInRepertoire`, `studioTools` and `gameReviewRepertoire`; the round-1 tests were red on the old source. A unique name stays bare. Links and the departure list seen in a container browser run at 1440 and 320 px with long paths.
 * **Left:** the stored practice session's subject still has the bare name; filed as its own finding, "The training log names a practised repertoire file without its folder".
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"484fa5598105fb962655b6525b3b5ca3a4d2be51cef8cd830816d2ecc1dde531","header_sha256":"aa5efe8fe96a3647f11f38bd6f56bea855985b67360e84975cab2e43f3e985e3","header_status":"handled","input_sha256":"2f4b7e02c6c73ba9077a4d4dcd6dcc9b48e657d2612231572896fd79db4822f0","kind":"mutation-receipt","operation":"4e6cfd2c1d550cc733dc88e3dc554a6436da7086eec81327de267b2e4f4b5879","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-06"],"target":"f-20261226-06","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### The training log names a practised repertoire file without its folder
+
+* **ID:** f-20261226-08 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** cd8aa236-88b7-432d-8dca-f2c9941bed13
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6) while working f-20261226-06, 2026-12-26. Read from source, not reproduced in the running app.
+* **Where:** `src/components/panels/practice/usePracticeSession.ts:775` (the stored session's `subject`); `src/components/panels/practice/PracticePanel.tsx` (`fileName: tabFile?.name`)
+* **Defect:** a practice session is stored with the bare file name as its subject. The training log and the Coach read that text.
+* **Failure scenario:** the player practises `White/Sidelines.pgn` and then `Black/Sidelines.pgn`: both sessions are stored as "Sidelines, chapter 1, due and new cards", and neither the player nor the Coach can tell which file was practised.
+* **Fix direction:** pass the file's Library label (`labelledLibraryFiles` in `src/components/library/libraryData.ts`: the name, or the path when the name repeats) as the panel's `fileName`. The repertoire index is no reliable source here, it may not be built when a session starts.
+* **Proof:** a session test with two files of the same name stores two different subjects. Control: a unique name stays bare.
+* **Prior art:** f-20261226-06 and f-20261226-02 fixed the same fault in the Coach's look-ups and the player's own views.
