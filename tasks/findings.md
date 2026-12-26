@@ -38844,7 +38844,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Many keyboard shortcuts do nothing on Russian or French keyboards, and Settings records shortcuts that can never fire
 
-* **ID:** f-20261224-24 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-24 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with both installed key matchers in Node; not in the running app.
 * **Where:** `src/components/boards/BoardAnalysis.tsx:568-720`; `src/components/tabs/TabCommands.tsx:706-730`; `src/utils/keyboardOwnership.ts:99-113`; `src/components/settings/KeybindInput.tsx:34`, `:128-152`; `src/state/keybinds.ts:390-411`; `src/components/boards/Board.tsx:305`, `:523`; `src/components/boards/BoardControls.tsx:175-202`; `src/components/common/MoveControls.tsx:115-172`
@@ -38853,6 +38853,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one matcher and one recorder in the repository, used by both kinds of handler and by the conflict check. A Latin letter on the pressed key counts as that letter; without one the physical key counts. Digits match by character or by digit key, named and punctuation keys by physical key, so stored values such as `right` and `semicolon` keep working. Settings shows the character. Moving everything to react-hotkeys-hook alone repairs Russian and French digits, but not Y and Z. Stored `y` and `z` are read as the character.
 * **Proof:** `src/components/tabs/TabCommands.test.tsx`, which uses the real Mantine hook: character `ц` on `KeyW` with Ctrl closes the tab. `src/components/settings/KeybindInput.test.tsx`: character `y` on `KeyZ` with Ctrl for Redo gives `ctrl+y` with Save enabled. Controls: `w` on `KeyW`, `j` on `KeyJ`. `src/components/boards/BoardAnalysis.test.tsx` mocks the hook and cannot show it. Check on a device: Option with digits on macOS, Ctrl+Alt+2 and 3 on German Windows.
 * **Prior art:** f-20261215-07 built the conflict check on the matching rule of react-hotkeys-hook only.
+* **Fixed 2026-12-26 (Claude Code, Opus 5.6), commit `fix(shortcuts): one rule decides which key a press is`.** `src/utils/hotkeys.ts` gives each press one name; both kinds of handler (`src/hooks/useHotkeys.ts`), the recorder and the conflict check read it. The same cause sat in the promotion digits, picture paste, the date field's chords and the Library's move key; fixed there too. Lint refuses the libraries' own hooks.
+* **Differs from the fix direction:** Settings shows the stored name, so a letter or digit appears as its character, but a recorded umlaut still reads "semicolon": WebKit offers no way to ask for a key's character later. Enter, arrows and other named keys count as what they do, not by place, so a keypad without NumLock and remapped keys work.
+* **Proof:** `hotkeys.test.ts`, `useHotkeys.test.tsx`, `TabCommands.test.tsx` (Russian Ctrl+W), `KeybindInput.test.tsx` (German Ctrl+Y for Redo). With the old character-only rule and the old place-only rule put back, the matching tests fail. 221 browser tests of keyboard surfaces green in the container.
+* **Not checked on a device:** Option with digits on macOS, Ctrl+Alt+2 and 3 on German Windows; both key events are unit tested in the shape browsers document.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"ef735b687659040ba3d182613bfc5db77509b48ef6da85b681c5cbda520a3e6c","header_sha256":"a2aeacb9b9c4a56503070ba04464d41b693501832b4bca6b9bb96a6cb861c915","header_status":"handled","input_sha256":"cb63c38089952710686396412c21e7aacc85a14bc59db2e4365fb22d5461b141","kind":"mutation-receipt","operation":"3decec8f221ff7aac1eaafc72722b0cc7637899f5d2d37a83485b737dec7facb","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-24"],"target":"f-20261224-24","v":1} -->
 
 ---
 
