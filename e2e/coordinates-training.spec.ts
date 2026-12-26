@@ -129,6 +129,8 @@ test("Enter starts a round after clicks on the choices, and a name keeps the key
     const panel = await openTrainer(page);
     for (const choice of ["Coordinates.Name", "Endgames.Black"] as const)
         await panel.getByText(text[choice], { exact: true }).click();
+    // The board takes the keyboard back only after the click.
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeFocused();
     await page.keyboard.press("Enter");
     const names = page.locator("[data-coordinates-choice]");
     await expect(names.first()).toBeFocused();
