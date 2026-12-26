@@ -23,7 +23,13 @@ const mocks = vi.hoisted(() => ({
   tab: { current: null as Tab | null },
   setTab: vi.fn(),
   replaceTabGame: vi.fn(),
-  confirm: { current: null as null | { onCancel?: () => void; onDiscard?: () => void } },
+  confirm: {
+    current: null as null | {
+      pendingClose: unknown;
+      onCancel?: () => void;
+      onDiscard?: () => void;
+    },
+  },
 }));
 
 vi.mock("react-i18next", () => ({
@@ -458,6 +464,8 @@ describe("the Book panel", () => {
     await act(async () => (query("mock-analyse") as HTMLButtonElement).click());
     expect(mocks.replaceTabGame).not.toHaveBeenCalled();
     expect(query("mock-confirm")).not.toBeNull();
+    // The question speaks of a new analysis: the tab stays open.
+    expect(mocks.confirm.current!.pendingClose).toMatchObject({ intent: "newAnalysis" });
     await act(async () => mocks.confirm.current!.onCancel!());
     expect(query("mock-confirm")).toBeNull();
     expect(query("mock-dialog")).not.toBeNull();

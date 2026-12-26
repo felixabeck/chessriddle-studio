@@ -912,11 +912,14 @@ function BoardAnalysis() {
         </Suspense>
       )}
       <ConfirmChangesModal
-        opened={addGameConfirm}
-        toggle={() => setAddGameConfirm(false)}
+        pendingClose={
+          addGameConfirm && currentTab
+            ? { tabId: currentTab.value, store, intent: "addGame" }
+            : null
+        }
         tab={currentTab}
         updateTab={updateTab}
-        preserveChanges
+        onCancel={() => setAddGameConfirm(false)}
         onSaved={() => {
           setAddGameConfirm(false);
           void appendGame();

@@ -353,7 +353,7 @@ describe("GameSwitchProvider database steps", () => {
     // Discard confirms, but nothing changes until the replacement commits.
     press("PageDown");
     await settle();
-    await act(async () => modalButton("Tab.CloseWithoutSaving").click());
+    await act(async () => modalButton("Tab.ContinueWithoutSaving").click());
     await settle();
 
     expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
@@ -384,7 +384,7 @@ describe("GameSwitchProvider database steps", () => {
     expect(mocks.getAdjacentGame).not.toHaveBeenCalled();
 
     await act(async () => {
-      modalButton("Tab.CloseWithoutSaving").dispatchEvent(
+      modalButton("Tab.ContinueWithoutSaving").dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
     });
@@ -430,7 +430,7 @@ describe("GameSwitchProvider database steps", () => {
 
     press("PageDown");
     await settle();
-    await act(async () => modalButton("Tab.SaveAndClose").click());
+    await act(async () => modalButton("Tab.SaveAndContinue").click());
     await settle();
 
     expect(mocks.writeDbGame).toHaveBeenCalledOnce();

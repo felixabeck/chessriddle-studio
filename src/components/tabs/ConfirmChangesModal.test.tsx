@@ -54,7 +54,12 @@ vi.mock("@tanstack/react-router", () => ({
     select: (state: { location: { pathname: string } }) => unknown;
   }) => select({ location: { pathname: "/" } }),
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { context?: string }) =>
+      options?.context ? `${key}_${options.context}` : key,
+  }),
+}));
 vi.mock("@mantine/core", () => ({
   Button: ({ children, ...props }: any) => <button {...props}>{children}</button>,
   Group: ({ children }: any) => <div>{children}</div>,
@@ -116,6 +121,25 @@ const backgroundTab: Tab = {
   name: "Background",
   value: "22222222-2222-4222-8222-222222222222",
 };
+
+function fileBackedTab(value: string, type: "game" | "repertoire" = "game"): Tab {
+  return {
+    ...currentTab,
+    value,
+    gameOrigin: {
+      kind: "file",
+      gameNumber: 0,
+      file: {
+        type: "file",
+        name: "source.pgn",
+        handle: { id: { id: `file-${value}` }, kind: "fileWorkspace" },
+        numGames: 1,
+        metadata: { type, tags: [] },
+        lastModified: 1,
+      },
+    },
+  };
+}
 
 let host: HTMLDivElement;
 let root: Root;
@@ -204,7 +228,7 @@ test("a successful background save forwards the receipt to the captured pending 
     root.render(
       <Owner>
         <ConfirmChangesModal
-          pendingClose={{ tabId: backgroundTab.value, store: treeStore }}
+          pendingClose={{ tabId: backgroundTab.value, store: treeStore, intent: "close" }}
           tab={backgroundTab}
           updateTab={updateTab}
           onCancel={vi.fn()}
@@ -236,7 +260,7 @@ test("the dialog shows a close button and its title, and closing it cancels the 
     root.render(
       <Owner>
         <ConfirmChangesModal
-          pendingClose={{ tabId: backgroundTab.value, store: treeStore }}
+          pendingClose={{ tabId: backgroundTab.value, store: treeStore, intent: "close" }}
           tab={backgroundTab}
           onCancel={onCancel}
           onDiscard={onDiscard}
@@ -257,7 +281,6 @@ test("the dialog shows a close button and its title, and closing it cancels the 
 });
 
 test.each([
-  [undefined, "Tab.UnsavedChangesConfirm", "Tab.CloseWithoutSaving", "Tab.SaveAndClose"],
   ["close", "Tab.UnsavedChangesConfirm", "Tab.CloseWithoutSaving", "Tab.SaveAndClose"],
   [
     "newAnalysis",
@@ -266,6 +289,12 @@ test.each([
     "Tab.SaveAndStartNew",
   ],
   ["paste", "Tab.UnsavedChangesConfirmPaste", "Tab.ReplaceWithoutSaving", "Tab.SaveAndReplace"],
+  [
+    "switchGame",
+    "Tab.UnsavedChangesConfirmSwitchGame",
+    "Tab.ContinueWithoutSaving",
+    "Tab.SaveAndContinue",
+  ],
 ] as const)(
   "a pending %s speaks of what follows the choice",
   async (intent, question, discardLabel, saveLabel) => {
@@ -297,13 +326,62 @@ test.each([
   },
 );
 
+test.each([
+  ["game", ""],
+  ["repertoire", "_chapter"],
+] as const)(
+  "switching and adding in a %s file ask about the game or chapter, not about closing",
+  async (type, suffix) => {
+    const tab = fileBackedTab(backgroundTab.value, type);
+    const onCancel = vi.fn();
+    const common = { tab, onCancel, onSaved: vi.fn() };
+    const pending = { tabId: tab.value, store: treeStore };
+    const render = (modal: React.ReactNode) => act(async () => root.render(<Owner>{modal}</Owner>));
+    const texts = () => {
+      const dialog = document.querySelector('[role="dialog"]')!;
+      return [
+        dialog.querySelector("p")!.textContent,
+        ...[...dialog.querySelectorAll("button:not([data-testid])")].map((b) => b.textContent),
+      ];
+    };
+
+    await render(
+      <ConfirmChangesModal
+        {...common}
+        pendingClose={{ ...pending, intent: "switchGame" }}
+        onDiscard={vi.fn()}
+      />,
+    );
+    expect(texts()).toEqual([
+      `Tab.UnsavedChangesConfirmSwitchGame${suffix}`,
+      "Tab.ContinueWithoutSaving",
+      "Tab.SaveAndContinue",
+    ]);
+
+    await render(
+      <ConfirmChangesModal {...common} pendingClose={{ ...pending, intent: "addGame" }} />,
+    );
+    expect(texts()).toEqual([
+      `Tab.UnsavedChangesConfirmAddGame${suffix}`,
+      "Common.Cancel",
+      `Tab.SaveAndAddGame${suffix}`,
+    ]);
+    await act(async () =>
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Common.Cancel")!
+        .click(),
+    );
+    expect(onCancel).toHaveBeenCalledOnce();
+  },
+);
+
 test("a cleared newAnalysis request keeps its wording while the dialog fades out", async () => {
-  const render = (pendingClose: React.ComponentProps<typeof ConfirmChangesModal>["pendingClose"]) =>
+  const render = (intent: "newAnalysis" | null) =>
     act(async () =>
       root.render(
         <Owner>
           <ConfirmChangesModal
-            pendingClose={pendingClose}
+            pendingClose={intent ? { tabId: backgroundTab.value, store: treeStore, intent } : null}
             tab={backgroundTab}
             onCancel={vi.fn()}
             onDiscard={vi.fn()}
@@ -312,7 +390,7 @@ test("a cleared newAnalysis request keeps its wording while the dialog fades out
         </Owner>,
       ),
     );
-  await render({ tabId: backgroundTab.value, store: treeStore, intent: "newAnalysis" });
+  await render("newAnalysis");
   mocks.modalPropsLog.length = 0;
   await render(null);
 
@@ -365,7 +443,9 @@ test("first-save pending close retains a no-throw subscriber edit and saves it l
     const [pending, setPending] = useState(true);
     return (
       <ConfirmChangesModal
-        pendingClose={pending ? { tabId: backgroundTab.value, store: treeStore } : null}
+        pendingClose={
+          pending ? { tabId: backgroundTab.value, store: treeStore, intent: "close" } : null
+        }
         tab={liveTab}
         onCancel={onCancel}
         onDiscard={vi.fn()}
@@ -445,7 +525,7 @@ test("a failed fresh background append keeps its captured pending close open", a
     root.render(
       <Owner>
         <ConfirmChangesModal
-          pendingClose={{ tabId: backgroundTab.value, store: treeStore }}
+          pendingClose={{ tabId: backgroundTab.value, store: treeStore, intent: "close" }}
           tab={backgroundTab}
           updateTab={updateTab}
           onCancel={onCancel}
@@ -489,14 +569,16 @@ test("a typed current-tab save failure is shown and keeps the modal open", async
   const currentTreeStore = createTreeStore(currentTab.value);
   const save = vi.spyOn(currentTreeStore.getState(), "save");
   mocks.writeGame.mockRejectedValueOnce(new Error("typed write failure"));
-  const closeTab = vi.fn();
-  const toggle = vi.fn();
+  const onSaved = vi.fn();
+  const onCancel = vi.fn();
   await act(async () =>
     root.render(
       <Owner>
-        <TreeStateContext.Provider value={currentTreeStore}>
-          <ConfirmChangesModal opened toggle={toggle} closeTab={closeTab} />
-        </TreeStateContext.Provider>
+        <ConfirmChangesModal
+          pendingClose={{ tabId: currentTab.value, store: currentTreeStore, intent: "addGame" }}
+          onCancel={onCancel}
+          onSaved={onSaved}
+        />
       </Owner>,
     ),
   );
@@ -506,29 +588,10 @@ test("a typed current-tab save failure is shown and keeps the modal open", async
   expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toEqual({ kind: "none" });
   expect(mocks.writeGame).toHaveBeenCalledOnce();
   expect(save).not.toHaveBeenCalled();
-  expect(closeTab).not.toHaveBeenCalled();
-  expect(toggle).not.toHaveBeenCalled();
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(onCancel).not.toHaveBeenCalled();
   expect(host.querySelector('[role="dialog"]')?.textContent).toContain("typed write failure");
 });
-
-function fileBackedTab(value: string): Tab {
-  return {
-    ...currentTab,
-    value,
-    gameOrigin: {
-      kind: "file",
-      gameNumber: 0,
-      file: {
-        type: "file",
-        name: "source.pgn",
-        handle: { id: { id: `file-${value}` }, kind: "fileWorkspace" },
-        numGames: 1,
-        metadata: { type: "game", tags: [] },
-        lastModified: 1,
-      },
-    },
-  };
-}
 
 async function startUnavailableRecoveryClose() {
   const sourceTab = fileBackedTab(backgroundTab.value);
@@ -555,7 +618,9 @@ async function startUnavailableRecoveryClose() {
           <div>board</div>
         </FileFreshnessGate>
         <ConfirmChangesModal
-          pendingClose={pending ? { tabId: sourceTab.value, store: treeStore } : null}
+          pendingClose={
+            pending ? { tabId: sourceTab.value, store: treeStore, intent: "close" } : null
+          }
           tab={liveTab}
           onCancel={onCancel}
           onDiscard={vi.fn()}
@@ -563,7 +628,6 @@ async function startUnavailableRecoveryClose() {
             onSaved();
             setPending(false);
           }}
-          closeTab={closeTab}
         />
       </TreeStateContext.Provider>
     );
@@ -700,7 +764,8 @@ test("close-tab conflict closes the dialog, keeps the tab, and activates it", as
     const [pendingClose, setPendingClose] = useState<{
       tabId: string;
       store: TreeStore;
-    } | null>({ tabId: sourceTab.value, store: treeStore });
+      intent: "close";
+    } | null>({ tabId: sourceTab.value, store: treeStore, intent: "close" });
     return (
       <Owner>
         <ConfirmChangesModal
@@ -743,35 +808,33 @@ test("page-switch conflict leaves the tree and selected game in place", async ()
     category: "stale-game",
     message: "The game changed on disk",
   });
-  const toggle = vi.fn();
-  const changePage = vi.fn();
+  const onCancel = vi.fn();
+  const onSaved = vi.fn();
 
   await act(async () =>
     root.render(
       <Owner>
-        <TreeStateContext.Provider value={currentTree}>
-          <ConfirmChangesModal
-            opened
-            toggle={toggle}
-            closeTab={changePage}
-            tab={sourceTab}
-            updateTab={(tabId, update) =>
-              jotaiStore.set(tabsAtom, (tabs) =>
-                tabs.map((tab) =>
-                  tab.value === tabId ? (typeof update === "function" ? update(tab) : update) : tab,
-                ),
-              )
-            }
-          />
-        </TreeStateContext.Provider>
+        <ConfirmChangesModal
+          pendingClose={{ tabId: sourceTab.value, store: currentTree, intent: "switchGame" }}
+          onCancel={onCancel}
+          onDiscard={vi.fn()}
+          onSaved={onSaved}
+          tab={sourceTab}
+          updateTab={(tabId, update) =>
+            jotaiStore.set(tabsAtom, (tabs) =>
+              tabs.map((tab) =>
+                tab.value === tabId ? (typeof update === "function" ? update(tab) : update) : tab,
+              ),
+            )
+          }
+        />
       </Owner>,
     ),
   );
   await saveAndClose();
 
-  expect(toggle).toHaveBeenCalledOnce();
-  expect(changePage).not.toHaveBeenCalled();
-  expect(mocks.navigate).not.toHaveBeenCalled();
+  expect(onCancel).toHaveBeenCalledOnce();
+  expect(onSaved).not.toHaveBeenCalled();
   expect(currentTree.getState()).toMatchObject({ dirty: true, sourceStamp: "a".repeat(64) });
   expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 0 });
 });
@@ -786,7 +849,7 @@ test("Save on an unavailable tab runs the registered append action", async () =>
     root.render(
       <Owner>
         <ConfirmChangesModal
-          pendingClose={{ tabId: backgroundTab.value, store: treeStore }}
+          pendingClose={{ tabId: backgroundTab.value, store: treeStore, intent: "close" }}
           tab={backgroundTab}
           onCancel={vi.fn()}
           onDiscard={vi.fn()}
@@ -813,7 +876,7 @@ test("Save for an unavailable tab with no registered action shows the tab and st
     root.render(
       <Owner>
         <ConfirmChangesModal
-          pendingClose={{ tabId: backgroundTab.value, store: treeStore }}
+          pendingClose={{ tabId: backgroundTab.value, store: treeStore, intent: "close" }}
           tab={backgroundTab}
           onCancel={onCancel}
           onDiscard={vi.fn()}
@@ -844,7 +907,7 @@ test("Save for an unavailable tab keeps today's failure when the registered acti
     root.render(
       <Owner>
         <ConfirmChangesModal
-          pendingClose={{ tabId: backgroundTab.value, store: treeStore }}
+          pendingClose={{ tabId: backgroundTab.value, store: treeStore, intent: "close" }}
           tab={backgroundTab}
           onCancel={onCancel}
           onDiscard={vi.fn()}
@@ -891,7 +954,7 @@ test("Save shows the real Gate append failure inside the unavailable-tab modal",
             <div>board</div>
           </FileFreshnessGate>
           <ConfirmChangesModal
-            pendingClose={{ tabId: unavailableTab.value, store: unavailableStore }}
+            pendingClose={{ tabId: unavailableTab.value, store: unavailableStore, intent: "close" }}
             tab={unavailableTab}
             updateTab={updateTab}
             onCancel={vi.fn()}
@@ -930,7 +993,8 @@ test("pending save ignores dialog dismiss and still completes onSaved", async ()
     const [pendingClose, setPendingClose] = useState<{
       tabId: string;
       store: TreeStore;
-    } | null>({ tabId: backgroundTab.value, store: treeStore });
+      intent: "close";
+    } | null>({ tabId: backgroundTab.value, store: treeStore, intent: "close" });
     return (
       <Owner>
         <ConfirmChangesModal
@@ -992,7 +1056,7 @@ test("closing a new line asks for its name and saves it under that name", async 
     root.render(
       <Owner>
         <ConfirmChangesModal
-          pendingClose={{ tabId: draftTab.value, store: treeStore }}
+          pendingClose={{ tabId: draftTab.value, store: treeStore, intent: "close" }}
           tab={draftTab}
           onCancel={vi.fn()}
           onDiscard={vi.fn()}
@@ -1022,7 +1086,7 @@ test("closing a stored game shows no name fields", async () => {
     root.render(
       <Owner>
         <ConfirmChangesModal
-          pendingClose={{ tabId: backgroundTab.value, store: treeStore }}
+          pendingClose={{ tabId: backgroundTab.value, store: treeStore, intent: "close" }}
           tab={backgroundTab}
           onCancel={vi.fn()}
           onDiscard={vi.fn()}

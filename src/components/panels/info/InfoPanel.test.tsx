@@ -698,7 +698,7 @@ describe("InfoPanel game loading and cancellation", () => {
 
   test("saved rename survives a line switch", async () => {
     const { previousRow, pageReads } = await prepareRenamedRepertoireLineSwitch();
-    await act(async () => modalButton("Tab.SaveAndClose").click());
+    await act(async () => modalButton("Tab.SaveAndContinue").click());
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     expect(mocks.readGames.mock.calls.length).toBeGreaterThan(pageReads);
     expect(treeStore.getState().dirty).toBe(false);
@@ -739,7 +739,7 @@ describe("InfoPanel game loading and cancellation", () => {
       return written;
     });
 
-    await act(async () => modalButton("Tab.SaveAndClose").click());
+    await act(async () => modalButton("Tab.SaveAndContinue").click());
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     expect(getFileFreshness(tabAId).verifiedRevision).toBe("saved-revision");
     expect(mocks.readGames.mock.calls.length).toBeGreaterThan(pageReads);
@@ -872,7 +872,7 @@ describe("InfoPanel game loading and cancellation", () => {
   }
 
   async function discardActualPage() {
-    await act(async () => modalButton("Tab.CloseWithoutSaving").click());
+    await act(async () => modalButton("Tab.ContinueWithoutSaving").click());
   }
 
   async function expectPageConfirmation() {
@@ -1000,7 +1000,7 @@ describe("InfoPanel game loading and cancellation", () => {
     await openActualPageConfirmation();
     const original = treeStore.getState();
     await act(async () => {
-      modalButton("Tab.CloseWithoutSaving").dispatchEvent(
+      modalButton("Tab.ContinueWithoutSaving").dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
     });
@@ -1161,7 +1161,7 @@ describe("InfoPanel game loading and cancellation", () => {
   test("switching Jotai owner before discard acceptance starts no read for either owner", async () => {
     await openActualPageConfirmation();
     const original = treeStore.getState();
-    const discard = modalButton("Tab.CloseWithoutSaving");
+    const discard = modalButton("Tab.ContinueWithoutSaving");
     await act(async () => {
       jotaiStore.set(activeTabAtom, tabBId);
       discard.click();
@@ -1176,7 +1176,7 @@ describe("InfoPanel game loading and cancellation", () => {
     const write = deferred<{ stamp: string; revision: string }>();
     mocks.writeGame.mockReturnValueOnce(write.promise);
     await openActualPageConfirmation();
-    await act(async () => modalButton("Tab.SaveAndClose").click());
+    await act(async () => modalButton("Tab.SaveAndContinue").click());
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     await act(async () => root.unmount());
     await act(async () => write.resolve({ stamp: "c".repeat(64), revision: "saved-revision" }));
@@ -1189,7 +1189,7 @@ describe("InfoPanel game loading and cancellation", () => {
     const read = deferred<Awaited<ReturnType<typeof loadFileGame>>>();
     mocks.loadFileGame.mockReturnValueOnce(read.promise);
     await openActualPageConfirmation();
-    await act(async () => modalButton("Tab.SaveAndClose").click());
+    await act(async () => modalButton("Tab.SaveAndContinue").click());
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     expect(mocks.loadFileGame).toHaveBeenCalledOnce();
     expect(treeStore.getState().dirty).toBe(false);
@@ -1384,7 +1384,7 @@ describe("InfoPanel game loading and cancellation", () => {
       expect(treeStore.getState()).toBe(before);
       expect(jotaiStore.get(currentTabAtom)).toBe(tab);
       expect(document.body.textContent).not.toContain("Tab.UnsavedChanges");
-      expect(document.body.textContent).not.toContain("Tab.CloseWithoutSaving");
+      expect(document.body.textContent).not.toContain("Tab.ContinueWithoutSaving");
     },
   );
 

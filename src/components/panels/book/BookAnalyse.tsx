@@ -104,7 +104,9 @@ export function BookAnalyse({
         onAnalyseMoves={(moves) => void analyseMoves(moves)}
       />
       <ConfirmChangesModal
-        pendingClose={confirm !== null ? { tabId: tab.value, store: treeStore } : null}
+        pendingClose={
+          confirm !== null ? { tabId: tab.value, store: treeStore, intent: "newAnalysis" } : null
+        }
         tab={tab}
         onCancel={() => {
           setConfirm(null);

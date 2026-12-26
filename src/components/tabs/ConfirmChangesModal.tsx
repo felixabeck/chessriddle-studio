@@ -1,6 +1,6 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
 import { useAtom, useSetAtom, useStore as useJotaiStore } from "jotai";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { currentTabAtom, tabsAtom, updateTabById } from "@/state/atoms";
 import { normalizeError } from "@/platform/errors";
@@ -14,7 +14,6 @@ import {
   type UpdateTab,
 } from "@/utils/tabs";
 import { getFileFreshness, saveFileConflictVersion, useFileFreshness } from "@/state/fileFreshness";
-import { TreeStateContext } from "../common/TreeStateContext";
 import AppModal from "../common/AppModal";
 import { GameNameFields } from "../boards/GameNameModal";
 import { useTabCommands, type RetireIntent } from "./TabCommands";
@@ -25,6 +24,20 @@ import {
   type GameNames,
 } from "../boards/gameNames";
 
+/** What follows the answer: the end of the tab's owner, another game shown, or a game added. */
+type ConfirmIntent = RetireIntent | "switchGame" | "addGame";
+
+/**
+ * What waits for the answer. `intent` "close": the tab closes; "newAnalysis": its game is replaced
+ * by a new analysis; "paste": by a pasted game; "switchGame": the tab shows another game;
+ * "addGame": a game is added to the tab's file after the save.
+ */
+type PendingChange<Intent extends ConfirmIntent> = {
+  tabId: string;
+  store: TreeStore;
+  intent: Intent;
+};
+
 function ConfirmChangesModal({
   pendingClose,
   tab,
@@ -32,45 +45,34 @@ function ConfirmChangesModal({
   onCancel,
   onDiscard,
   onSaved,
-  opened,
-  toggle,
-  closeTab,
-  preserveChanges = false,
 }: {
-  /**
-   * `intent` "newAnalysis": the tab is replaced by an empty analysis board instead of closing;
-   * "paste": by an analysis board holding a pasted game.
-   */
-  pendingClose?: { tabId: string; store: TreeStore; intent?: RetireIntent } | null;
   tab?: Tab;
   updateTab?: UpdateTab;
-  onCancel?: () => void;
-  onDiscard?: () => void;
-  onSaved?: () => void;
-  /** Compatibility for save-before-navigation flows; tab close uses pendingClose. */
-  opened?: boolean;
-  toggle?: () => void;
-  closeTab?: () => void;
-  /** Continue the current operation after saving, without closing or replacing the tab. */
-  preserveChanges?: boolean;
-}) {
+  onCancel: () => void;
+  onSaved: () => void;
+} & (
+  | {
+      pendingClose: PendingChange<Exclude<ConfirmIntent, "addGame">> | null;
+      /** Goes on without the changes. */
+      onDiscard: () => void;
+    }
+  // Adding a game needs the save, so the button beside it cancels.
+  | { pendingClose: PendingChange<"addGame"> | null; onDiscard?: undefined }
+)) {
   const { t } = useTranslation();
   const { showTab } = useTabCommands();
   const [currentTab] = useAtom(currentTabAtom);
   const setTabs = useSetAtom(tabsAtom);
   const jotaiStore = useJotaiStore();
-  const contextStore = useContext(TreeStateContext);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [savePending, setSavePending] = useState(false);
   const targetTab = tab ?? currentTab;
-  const targetStore = pendingClose?.store ?? contextStore;
-  const modalOpen = pendingClose !== undefined ? pendingClose !== null : (opened ?? false);
+  const targetStore = pendingClose?.store;
+  const modalOpen = pendingClose !== null;
   // The dialog keeps its wording while it fades out after pendingClose has been cleared.
-  const [shownIntent, setShownIntent] = useState<RetireIntent | undefined>(undefined);
+  const [shownIntent, setShownIntent] = useState<ConfirmIntent>("close");
   if (pendingClose && pendingClose.intent !== shownIntent) setShownIntent(pendingClose.intent);
-  const intent = pendingClose ? pendingClose.intent : shownIntent;
-  const startsNewAnalysis = intent === "newAnalysis";
-  const replacesWithPaste = intent === "paste";
+  const intent = pendingClose?.intent ?? shownIntent;
   const freshness = useFileFreshness(targetTab?.value ?? "");
   // A new game is named before its first save here too, with the fields of the Save dialog.
   const naming = !!targetTab && isDraftGameOrigin(targetTab.gameOrigin) && !!targetStore;
@@ -82,23 +84,6 @@ function ConfirmChangesModal({
   const updateTabs: UpdateTab =
     updateTab ?? ((tabId, update, onAdmitted) => updateTabById(setTabs, tabId, update, onAdmitted));
 
-  const cancel = () => {
-    if (pendingClose !== undefined) onCancel?.();
-    else toggle?.();
-  };
-
-  const discard = () => {
-    if (preserveChanges) {
-      cancel();
-      return;
-    }
-    if (pendingClose !== undefined) onDiscard?.();
-    else {
-      closeTab?.();
-      toggle?.();
-    }
-  };
-
   async function save() {
     if (!targetTab || !targetStore) return;
     if (savePending) return;
@@ -109,8 +94,7 @@ function ConfirmChangesModal({
         const saved = await saveFileConflictVersion(targetTab.value);
         if (saved === "unregistered") {
           showTab(targetTab.value);
-          if (pendingClose !== undefined) onCancel?.();
-          else toggle?.();
+          onCancel();
           return;
         }
         const current = jotaiStore
@@ -119,11 +103,7 @@ function ConfirmChangesModal({
         const currentOwner = sameTabOwner(current, targetTab);
         const dirty = targetStore.getState().dirty;
         if (saved && currentOwner && !dirty) {
-          if (pendingClose !== undefined) onSaved?.();
-          else {
-            closeTab?.();
-            toggle?.();
-          }
+          onSaved();
         } else {
           setSaveMessage(
             t(
@@ -156,24 +136,13 @@ function ConfirmChangesModal({
     });
     if (result === "saved") {
       setSavePending(false);
-      if (preserveChanges) {
-        onSaved?.();
-        toggle?.();
-      } else if (pendingClose !== undefined) onSaved?.();
-      else {
-        closeTab?.();
-        toggle?.();
-      }
+      onSaved();
       return;
     }
     if (result === "conflict") {
       setSavePending(false);
-      if (pendingClose !== undefined) {
-        showTab(targetTab.value);
-        onCancel?.();
-      } else {
-        toggle?.();
-      }
+      showTab(targetTab.value);
+      onCancel();
       return;
     }
     if (result === "superseded") {
@@ -187,22 +156,47 @@ function ConfirmChangesModal({
     setSavePending(false);
   }
 
+  const context = isRepertoireTab(targetTab) ? "chapter" : undefined;
+  const textsByIntent: Record<ConfirmIntent, { question: string; discard: string; save: string }> =
+    {
+      close: {
+        question: t("Tab.UnsavedChangesConfirm"),
+        discard: t("Tab.CloseWithoutSaving"),
+        save: t("Tab.SaveAndClose"),
+      },
+      newAnalysis: {
+        question: t("Tab.UnsavedChangesConfirmNewAnalysis"),
+        discard: t("Tab.StartNewWithoutSaving"),
+        save: t("Tab.SaveAndStartNew"),
+      },
+      paste: {
+        question: t("Tab.UnsavedChangesConfirmPaste"),
+        discard: t("Tab.ReplaceWithoutSaving"),
+        save: t("Tab.SaveAndReplace"),
+      },
+      switchGame: {
+        question: t("Tab.UnsavedChangesConfirmSwitchGame", { context }),
+        discard: t("Tab.ContinueWithoutSaving"),
+        save: t("Tab.SaveAndContinue"),
+      },
+      addGame: {
+        question: t("Tab.UnsavedChangesConfirmAddGame", { context }),
+        discard: t("Common.Cancel"),
+        save: t("Tab.SaveAndAddGame", { context }),
+      },
+    };
+  const texts = textsByIntent[intent];
+
   return (
     <AppModal
       opened={modalOpen}
-      onClose={cancel}
+      onClose={onCancel}
       pending={savePending}
       title={t("Tab.UnsavedChanges")}
     >
       <Stack>
         <div>
-          <Text>
-            {replacesWithPaste
-              ? t("Tab.UnsavedChangesConfirmPaste")
-              : startsNewAnalysis
-                ? t("Tab.UnsavedChangesConfirmNewAnalysis")
-                : t("Tab.UnsavedChangesConfirm")}
-          </Text>
+          <Text>{texts.question}</Text>
           {saveMessage && <Text c="danger">{saveMessage}</Text>}
         </div>
         {naming && names && (
@@ -214,25 +208,11 @@ function ConfirmChangesModal({
         )}
 
         <Group justify="right">
-          <Button variant="default" onClick={discard} disabled={savePending}>
-            {preserveChanges
-              ? t("Common.Cancel")
-              : replacesWithPaste
-                ? t("Tab.ReplaceWithoutSaving")
-                : startsNewAnalysis
-                  ? t("Tab.StartNewWithoutSaving")
-                  : t("Tab.CloseWithoutSaving")}
+          <Button variant="default" onClick={onDiscard ?? onCancel} disabled={savePending}>
+            {texts.discard}
           </Button>
           <Button onClick={() => void save()} disabled={savePending}>
-            {preserveChanges
-              ? t("Tab.SaveAndAddGame", {
-                  context: isRepertoireTab(targetTab) ? "chapter" : undefined,
-                })
-              : replacesWithPaste
-                ? t("Tab.SaveAndReplace")
-                : startsNewAnalysis
-                  ? t("Tab.SaveAndStartNew")
-                  : t("Tab.SaveAndClose")}
+            {texts.save}
           </Button>
         </Group>
       </Stack>

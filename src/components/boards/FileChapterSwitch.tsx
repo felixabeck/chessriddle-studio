@@ -677,7 +677,11 @@ export function GameSwitchProvider({ children }: { children: ReactNode }) {
             <ConfirmChangesModal
               pendingClose={
                 switchConfirmation
-                  ? { tabId: switchConfirmation.tab.value, store: switchConfirmation.store }
+                  ? {
+                      tabId: switchConfirmation.tab.value,
+                      store: switchConfirmation.store,
+                      intent: "switchGame",
+                    }
                   : null
               }
               tab={switchConfirmation?.tab}

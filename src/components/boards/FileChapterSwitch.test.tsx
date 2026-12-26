@@ -40,7 +40,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", async (original) => ({
   ...(await original<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { context?: string }) =>
+      options?.context ? `${key}_${options.context}` : key,
+  }),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -683,7 +686,7 @@ describe("GameSwitchProvider", () => {
     expect(mocks.loadFileGame).not.toHaveBeenCalled();
     expect(treeStore.getState().report).toMatchObject({ inProgress: true, operationId: "op-1" });
 
-    await act(async () => modalButton("Tab.CloseWithoutSaving").click());
+    await act(async () => modalButton("Tab.ContinueWithoutSaving").click());
     expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 1 });
     expect(treeStore.getState().report).toMatchObject({ inProgress: false, operationId: null });
   });
@@ -712,11 +715,13 @@ describe("GameSwitchProvider", () => {
     await act(async () => {
       await capturedSwitch!(1, landing);
     });
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Tab.UnsavedChangesConfirmSwitchGame_chapter",
+    );
     expect(mocks.loadFileGame).not.toHaveBeenCalled();
 
     await act(async () => {
-      modalButton("Tab.CloseWithoutSaving").dispatchEvent(
+      modalButton("Tab.ContinueWithoutSaving").dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
     });
@@ -729,7 +734,7 @@ describe("GameSwitchProvider", () => {
       await capturedSwitch!(1, landing);
     });
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    await act(async () => modalButton("Tab.CloseWithoutSaving").click());
+    await act(async () => modalButton("Tab.ContinueWithoutSaving").click());
     expect(mocks.writeGame).not.toHaveBeenCalled();
     expect(mocks.loadFileGame).toHaveBeenCalledOnce();
     expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 1 });
@@ -757,7 +762,7 @@ describe("GameSwitchProvider", () => {
       await capturedSwitch!(2, thirdLanding);
     });
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    await act(async () => modalButton("Tab.SaveAndClose").click());
+    await act(async () => modalButton("Tab.SaveAndContinue").click());
     expect(mocks.writeGame).toHaveBeenCalledOnce();
     expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ gameNumber: 2 });
     expect(treeStore.getState().position).toEqual([0, 0]);

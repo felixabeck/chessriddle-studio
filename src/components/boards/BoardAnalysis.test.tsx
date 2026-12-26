@@ -355,19 +355,19 @@ vi.mock("@/utils/chess", async (importOriginal) => ({
 
 vi.mock("@/components/tabs/ConfirmChangesModal", () => ({
   default: ({
-    opened,
-    toggle,
+    pendingClose,
+    onCancel,
     onSaved,
   }: {
-    opened: boolean;
-    toggle: () => void;
+    pendingClose: { intent: string } | null;
+    onCancel: () => void;
     onSaved: () => void;
   }) => {
     const saved = useRef(onSaved);
-    if (!opened) saved.current = onSaved;
-    return opened ? (
-      <div role="dialog">
-        <button type="button" onClick={toggle}>
+    if (!pendingClose) saved.current = onSaved;
+    return pendingClose ? (
+      <div role="dialog" data-intent={pendingClose.intent}>
+        <button type="button" onClick={onCancel}>
           Cancel
         </button>
         <button type="button" onClick={saved.current}>
@@ -2166,7 +2166,7 @@ describe("BoardAnalysis", () => {
     expect(treeStore.getState().root).toEqual(treeBefore);
     expect(reset).not.toHaveBeenCalled();
     expect(mocks.writeGame).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Save and add game");
+    expect(container.querySelector('[role="dialog"]')?.getAttribute("data-intent")).toBe("addGame");
 
     await act(async () => {
       Array.from(container.querySelectorAll("button"))

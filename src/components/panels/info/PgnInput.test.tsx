@@ -461,9 +461,11 @@ test.each([true, false])(
         <Provider store={fixture.workspace}>
           <TabCommandsProvider>
             <ConfirmChangesModal
-              pendingClose={{ tabId: fixture.id, store: cold }}
+              pendingClose={{ tabId: fixture.id, store: cold, intent: "close" }}
               tab={fixture.getTab(fixture.id)}
               updateTab={fixture.updateTab}
+              onCancel={vi.fn()}
+              onDiscard={vi.fn()}
               onSaved={onSaved}
             />
           </TabCommandsProvider>

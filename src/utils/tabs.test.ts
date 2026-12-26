@@ -1176,9 +1176,11 @@ test.for(
                                 TabCommandsProvider,
                                 null,
                                 createElement(ConfirmChangesModal, {
-                                    pendingClose: { tabId: id, store: cold },
+                                    pendingClose: { tabId: id, store: cold, intent: "close" },
                                     tab: getTab(id),
                                     updateTab,
+                                    onCancel: vi.fn(),
+                                    onDiscard: vi.fn(),
                                     onSaved,
                                 }),
                             ),
