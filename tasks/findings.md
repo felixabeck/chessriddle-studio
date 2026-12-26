@@ -40779,7 +40779,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### Five of six "Easy" king and pawn positions only ask to push the pawn
 
-* **ID:** f-20261225-34 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261225-34 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Computed from the committed pool.
 * **Where:** `src-tauri/src/endgame/builder.rs:229`, `:250-262`; `src-tauri/src/endgame/select.rs:91-108`; `src-tauri/data/endgame/pawn-win.pool`
@@ -40795,6 +40795,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
   * **Recommend:** b. The point of the exercise is to use the king, and counting whether a pawn runs is learned after a few. The strongest case against it: Easy becomes a little harder for complete beginners.
   * **Product impact:** with (a) someone on Easy mostly pushes the pawn, with (b) two of three positions need the king.
   * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
+* **Decision made:** (b) in about a third of the Easy exercises; the rest are the easier positions in which the king has to help — Felix: Felix, 2026-12-26, accepting the recommendation: "Do everything as you recommend."
 
 ### "Show a correct move" in Endgames can point at the very move that was just refused, because the arrow does not name the promotion piece
 
