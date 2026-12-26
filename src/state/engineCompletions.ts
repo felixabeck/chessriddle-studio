@@ -148,6 +148,7 @@ export function applyEngineCompletion(
                             return upgradeOpponentEngine(
                                 opponent,
                                 intent.engine_id,
+                                live.name,
                                 installed.config,
                                 (engine) => upgradeEngineFromCatalog(engine, catalog, installed),
                             );

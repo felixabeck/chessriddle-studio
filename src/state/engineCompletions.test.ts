@@ -862,3 +862,26 @@ test("an upgrade judges the engine after a save that is still running", async ()
     expect(native.admit.mock.calls.map(([, program]) => program.id.id)).toEqual(["binary-b"]);
     expect(durable("engines")).toMatchObject({ value: [{ handle: { id: { id: "binary-b" } } }] });
 });
+
+test.each([
+    ["a name the user gave", "My engine", "My engine"],
+    ["the name of the old program", a.filename, "B"],
+])(
+    "an upgrade of an engine with %s names the list and Play alike",
+    async (_label, name, expected) => {
+        const engine = { ...a, name };
+        localStorage.setItem("engines", serializeStorageValue([engine]));
+        // Play holds the name from before any rename in the engine list.
+        const chosen = serializeStorageValue(player({ ...a, name: a.filename }));
+        localStorage.setItem("game-player1-settings", chosen);
+        localStorage.setItem("game-player2-settings", chosen);
+        const run = await runtime();
+        const completion = workflow(true);
+        retain(completion);
+        await run.completions.applyEngineCompletion(completion, run.store);
+        const upgraded = { name: expected, handle: { id: { id: "binary-b" } } };
+        expect(durable("engines").value).toMatchObject([upgraded]);
+        for (const key of ["game-player1-settings", "game-player2-settings"])
+            expect(durable(key).value).toMatchObject({ engine: upgraded });
+    },
+);

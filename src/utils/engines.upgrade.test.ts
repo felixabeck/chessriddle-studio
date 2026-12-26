@@ -1,8 +1,10 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import engineCatalog from "@/catalogs/engines.json";
 import { inspectEngineOwnerValue } from "@/state/engineOwnerStorage";
 import { upgradeOpponentEngine, type OpponentSettings } from "@/state/opponentSettings";
 import { toPlayerConfig } from "@/components/boards/playerConfig";
 import {
+    installedEngineFromCompletion,
     upgradeEngineFromCatalog,
     upgradeEngineSettings,
     withPickedProgram,
@@ -103,11 +105,87 @@ test("a picked program keeps the entry and drops what described the old build", 
     expect(inspectEngineOwnerValue("engines", [changed])).not.toBeNull();
 });
 
-test("a name the user edited stays with a picked program", () => {
-    expect(withPickedProgram({ ...oldEngine, name: "My engine" }, picked)).toMatchObject({
-        name: "My engine",
-        filename: "Stockfish 19",
+/** The two ways an entry gets another program name it by the same rule. */
+const programChanges = [
+    [
+        "catalog build",
+        (engine: LocalEngine, name: string) =>
+            upgradeEngineFromCatalog(engine, catalog, {
+                ...installed,
+                config: { ...config, name },
+            }),
+    ],
+    [
+        "picked program",
+        (engine: LocalEngine, name: string) =>
+            withPickedProgram(engine, { ...picked, config: { ...config, name } }),
+    ],
+] as const;
+
+describe.each(programChanges)("the name after a %s", (_label, change) => {
+    test("stays when the user edited it, also through later changes", () => {
+        const once = change({ ...oldEngine, name: "My engine" }, "Stockfish 19");
+        expect(once.name).toBe("My engine");
+        expect(change(once, "Maia").name).toBe("My engine");
     });
+
+    test("follows the program of an engine added from a file", () => {
+        expect(change(oldEngine, "Maia").name).toBe("Maia");
+    });
+
+    // An engine that joins the catalog needs its line in `CATALOG_ENGINE_NAMES`.
+    test.each([...new Map(engineCatalog.map((e) => [`${e.name} ${e.version} ${e.path}`, e]))])(
+        "follows the program after a catalog install of %s",
+        (_title, entry) => {
+            const added = installedEngineFromCompletion("new", entry, {
+                ...installed,
+                filename: entry.path.split("/").at(-1)!,
+            });
+            expect(added.name).toBe(entry.name);
+            expect(change(added, "New 1").name).toBe("New 1");
+            expect(change({ ...added, name: "My engine" }, "New 1").name).toBe("My engine");
+        },
+    );
+
+    test.each([
+        ["stockfish-windows-x86-64-universal.exe", "19", "Stockfish 19"],
+        ["lc0.exe", "0.32.1", "Lc0 v0.32.1"],
+        ["lc0.exe", "0.30.0", "Lc0 v0.30.0+git.ee6866911"],
+        ["RubiChess-20240817_x86-64-avx2", "20240817", "RubiChess"],
+        ["RubiChess-20240817_x86-64-avx2", "20240817", "RubiChess 20240817 (avx2)"],
+        ["RubiChess-20240817_x86-64-modern", "20240817", "RubiChess 20240817 (popcnt)"],
+    ])("follows the program of %s %s, listed as %s", (filename, version, name) => {
+        expect(change({ ...oldEngine, filename, version, name }, "New 1").name).toBe("New 1");
+    });
+
+    test.each([
+        ["stockfish-linux-x86-64-universal", "19", "Stockfish 19 (Copy)"],
+        ["stockfish-linux-x86-64-universal", "19", "Stockfish 17"],
+        ["lc0.exe", "0.32.1", "Lc0 v0.32.1 fast"],
+        ["maia3", "3", "Maia 1500"],
+        ["RubiChess-20240817_x86-64-avx2", "20240817", "RubiChess (Copy)"],
+        // Another engine's name was typed by the user.
+        ["maia3", "3", "Stockfish"],
+        // An engine from a file, whose program reported this name.
+        ["Stockfish 18", "", "Stockfish"],
+    ])("stays for %s %s, listed as %s", (filename, version, name) => {
+        expect(change({ ...oldEngine, filename, version, name }, "New 1").name).toBe(name);
+    });
+});
+
+test("a catalog build after another follows the name the first one reported", () => {
+    const first = toCatalog({
+        ...oldEngine,
+        filename: "stockfish-linux-x86-64",
+        name: "Stockfish",
+    });
+    expect(first).toMatchObject({ name: "Stockfish 19", filename: installed.filename });
+    expect(
+        upgradeEngineFromCatalog(first, catalog, {
+            ...installed,
+            config: { ...config, name: "Maia" },
+        }).name,
+    ).toBe("Maia");
 });
 
 test("adds missing required defaults and retains advertised resource preferences", () => {
@@ -137,17 +215,20 @@ test("rewrites same-id player engine and keeps only the player's own overrides, 
         timeControl: { seconds: 3000 },
         engineSettings: [...oldEngine.settings!.filter((option) => option.name !== "Hash"), elo],
     };
-    const next = upgradeOpponentEngine(snapshot, oldEngine.id, config, toCatalog);
+    const next = upgradeOpponentEngine(snapshot, oldEngine.id, "My engine", config, toCatalog);
     expect(next).toMatchObject({
         go: snapshot.go,
         timeControl: snapshot.timeControl,
-        engine: { handle: installed.handle },
+        // Renamed in the engine list after it was chosen in Play.
+        engine: { handle: installed.handle, name: "My engine" },
     });
     if (next.type !== "engine") throw new Error("expected engine player");
     // Hash was never changed in Play, so it is not added and keeps following the engine.
     expect(next.engineSettings).toEqual([{ type: "string", name: "Threads", value: "20" }]);
     expect(inspectEngineOwnerValue("game-player1-settings", next)).not.toBeNull();
-    expect(upgradeOpponentEngine(snapshot, "another-id", config, toCatalog)).toBe(snapshot);
+    expect(upgradeOpponentEngine(snapshot, "another-id", "My engine", config, toCatalog)).toBe(
+        snapshot,
+    );
 });
 
 test.each([
@@ -179,6 +260,7 @@ test.each([
         const next = upgradeOpponentEngine(
             snapshot,
             oldEngine.id,
+            live.name,
             upgradedInstall.config,
             (engine) => upgradeEngineFromCatalog(engine, catalog, upgradedInstall),
         );

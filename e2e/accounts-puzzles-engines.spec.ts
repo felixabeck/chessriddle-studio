@@ -3793,7 +3793,8 @@ for (const kind of ["add", "upgrade"] as const) {
             name: "Original Engine",
             version: "1",
             handle: { id: { id: "original-binary" }, kind: "engine" },
-            filename: "old",
+            // The name its program reported, so the user never edited it and the upgrade renames it.
+            filename: "Original Engine",
             settings: [],
         };
         const seed = {
@@ -3904,7 +3905,11 @@ for (const kind of ["add", "upgrade"] as const) {
             for (const key of ["game-player1-settings", "game-player2-settings"]) {
                 const raw = await page.evaluate((key) => localStorage.getItem(key), key);
                 expect((decodeCompressedOrJson(raw!) as { value: unknown }).value).toMatchObject({
-                    engine: { id: old.id, handle: { id: { id: "recovered-binary" } } },
+                    engine: {
+                        id: old.id,
+                        name: "Recovered Engine",
+                        handle: { id: { id: "recovered-binary" } },
+                    },
                 });
             }
         }

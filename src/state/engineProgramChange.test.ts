@@ -66,7 +66,8 @@ beforeEach(async () => {
     native.reconcile.mockReset().mockResolvedValue(null);
     store = createStore();
     await store.set(enginesAtom, [engine, copy]);
-    await store.set(gamePlayer1SettingsAtom, player(engine));
+    // Chosen in Play before the engine list renamed it.
+    await store.set(gamePlayer1SettingsAtom, player({ ...engine, name: engine.filename }));
     await store.set(gamePlayer2SettingsAtom, player(copy));
 });
 
@@ -93,9 +94,16 @@ test("the entry and its copy in Play take the new program, then the old one stop
     expect(native.retire).toHaveBeenCalledExactlyOnceWith("own", engine.handle, picked.handle);
     expect(store.get(gamePlayer1SettingsAtom)).toMatchObject({
         go: { c: 12 },
-        engine: { id: "own", handle: picked.handle },
+        engine: { id: "own", name: "My Stockfish", handle: picked.handle },
     });
     expect(store.get(gamePlayer2SettingsAtom)).toMatchObject({ engine: { handle: copy.handle } });
+});
+
+test("an engine the user never renamed follows the program in the list and in Play", async () => {
+    await store.set(enginesAtom, [{ ...engine, name: engine.filename }]);
+    await changeEngineProgram("own", picked, store);
+    expect(store.get(enginesAtom)).toMatchObject([{ name: "Stockfish 19" }]);
+    expect(store.get(gamePlayer1SettingsAtom)).toMatchObject({ engine: { name: "Stockfish 19" } });
 });
 
 test.each([gamePlayer1SettingsAtom, gamePlayer2SettingsAtom])(

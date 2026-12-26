@@ -120,17 +120,22 @@ export function updateGameEngineSettings(
     return { ...opponent, engineSettings };
 }
 
-/** Moves a player's copy of the engine to its new program, which offers the options in `config`. */
+/**
+ * Moves a player's copy of the engine to its new program, which offers the options in `config`.
+ * `name` is the one in the engine list: a rename there does not reach the copy, so the copy cannot
+ * tell whether the user edited it.
+ */
 export function upgradeOpponentEngine(
     opponent: OpponentSettings,
     engineId: string,
+    name: string,
     config: EngineConfig,
     upgrade: (engine: LocalEngine) => LocalEngine,
 ): OpponentSettings {
     if (opponent.type !== "engine" || opponent.engine?.id !== engineId) return opponent;
     return {
         ...opponent,
-        engine: upgrade(opponent.engine),
+        engine: { ...upgrade(opponent.engine), name },
         ...(opponent.engineSettings == null
             ? {}
             : {

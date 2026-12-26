@@ -26,24 +26,26 @@ export async function changeEngineProgram(
     store = getDefaultStore(),
 ): Promise<boolean> {
     let previous: LocalEngine | undefined;
+    let changed: LocalEngine | undefined;
     const receipt = await store.set(enginesAtom, async (engines) => {
         const target = engines.find((engine) => engine.id === engineId);
         if (target?.type !== "local") return engines;
         // An open analysis asks for the new program as soon as the record names it.
         await tauri.admitEngineBinary(engineId, picked.handle);
+        const next = withPickedProgram(target, picked);
         previous = target;
-        return engines.map((engine) =>
-            engine === target ? withPickedProgram(target, picked) : engine,
-        );
+        changed = next;
+        return engines.map((engine) => (engine === target ? next : engine));
     });
-    if (!receipt.saved || !previous) return false;
+    if (!receipt.saved || !previous || !changed) return false;
+    const { name } = changed;
     // Neither step may keep the other from running: a program that does not stop is no reason to
     // leave Play with the old one.
     const steps = await Promise.allSettled([
         tauri.retireEngineBinary(engineId, previous.handle, picked.handle),
         ...[gamePlayer1SettingsAtom, gamePlayer2SettingsAtom].map(async (owner) => {
             const saved = await store.set(owner, (opponent) =>
-                upgradeOpponentEngine(opponent, engineId, picked.config, (engine) =>
+                upgradeOpponentEngine(opponent, engineId, name, picked.config, (engine) =>
                     withPickedProgram(engine, picked),
                 ),
             );

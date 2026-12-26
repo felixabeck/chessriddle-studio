@@ -189,6 +189,7 @@ export const localEngineSchema = z.object({
     name: z.string(),
     version: z.string(),
     handle: engineHandleSchema,
+    // A catalog build's file name, or the name the program from the user's own file reported.
     filename: z.string().min(1),
     imageHandle: engineImageHandleSchema.nullish(),
     color: engineColorSchema.nullish(),
@@ -486,6 +487,48 @@ export function upgradeEngineSettings(
     ];
 }
 
+/** The name a program reports for itself, "Engine" when it reports none. */
+export function reportedEngineName(config: EngineConfig): string {
+    return config.name || "Engine";
+}
+
+/**
+ * The names Studio gives the engines of its catalog: the catalog's own at the install, the one the
+ * program reports after an upgrade. Entries hold the program's file name and version, but not
+ * which name was given, so each engine the catalog has offered needs its line here.
+ */
+const CATALOG_ENGINE_NAMES: readonly {
+    file: RegExp;
+    given: (name: string, version: string) => boolean;
+}[] = [
+    {
+        file: /^stockfish-/,
+        given: (name, version) => name === "Stockfish" || name === `Stockfish ${version}`,
+    },
+    {
+        file: /^lc0(\.exe)?$/,
+        // Some builds append their revision, as in "Lc0 v0.30.0+git.ee68669".
+        given: (name, version) =>
+            name === "Leela Chess Zero" || name.replace(/\+\S+$/, "") === `Lc0 v${version}`,
+    },
+    {
+        file: /^RubiChess-/,
+        given: (name, version) =>
+            name === "RubiChess" ||
+            name === `RubiChess ${version} (avx2)` ||
+            name === `RubiChess ${version} (popcnt)`,
+    },
+    { file: /^maia3(\.exe)?$/, given: (name) => name === "Maia" },
+];
+
+/** The name of an entry that gets another program: one the user edited stays. */
+function nameWithProgram({ name, filename, version }: LocalEngine, config: EngineConfig): string {
+    const unedited =
+        name === filename ||
+        CATALOG_ENGINE_NAMES.some(({ file, given }) => file.test(filename) && given(name, version));
+    return unedited ? reportedEngineName(config) : name;
+}
+
 /** Swaps binary metadata while retaining this entry's identity and user preferences. */
 export function upgradeEngineFromCatalog(
     engine: LocalEngine,
@@ -496,7 +539,7 @@ export function upgradeEngineFromCatalog(
         ...engine,
         handle: installed.handle,
         filename: installed.filename,
-        name: installed.config.name,
+        name: nameWithProgram(engine, installed.config),
         version: catalogEntry.version,
         elo: catalogEntry.elo,
         downloadLink: catalogEntry.downloadLink,
@@ -508,24 +551,14 @@ export function upgradeEngineFromCatalog(
 /** A program picked on this computer, with what it reported when it was asked for its options. */
 export type PickedEngineProgram = { handle: EngineHandle; config: EngineConfig };
 
-/** The name an engine added from a file is listed under until the user edits it. */
-export function reportedEngineName(config: EngineConfig): string {
-    return config.name || "Engine";
-}
-
-/**
- * Gives the entry another program and keeps its identity and the user's preferences.
- * `filename` holds the name the previous program reported, so a `name` that still equals it was
- * never edited and follows the new program.
- */
+/** Gives the entry another program and keeps its identity and the user's preferences. */
 export function withPickedProgram(engine: LocalEngine, picked: PickedEngineProgram): LocalEngine {
     const { downloadLink: _link, downloadSize: _size, elo: _elo, ...kept } = engine;
-    const filename = reportedEngineName(picked.config);
     return localEngineSchema.parse({
         ...kept,
         handle: picked.handle,
-        filename,
-        name: engine.name === engine.filename ? filename : engine.name,
+        filename: reportedEngineName(picked.config),
+        name: nameWithProgram(engine, picked.config),
         version: "",
         settings: upgradeEngineSettings(engine.settings, picked.config),
     });
