@@ -23353,3 +23353,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261225-31.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"b1eaf99c4e112757f858d27741d12d3bac6243fbabfc0849355140f0e1c07145","input_sha256":"f6160c45ccd4f1bb70cb30a9c52c59eb7cd5f728c92262b147849c91a468087a","kind":"mutation-receipt","operation":"6c8eefd2fda970834adc036a30d55a1e88b86d648fa111e853b3a8e1e6365e0f","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-02"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-03 — Which bundle ceilings hold the named failures of online requests and ChessDB's early scores? (corrected)
+
+* **Question:** d-20261226-02 justified a second new sentence for an answer that cannot be used, but that sentence said "Try again later" like the existing one. What is measured without it?
+* **Governs:** bundle-budgets.json
+* **Chosen:** The second sentence is gone; such an answer shows `Common.RemoteRequest.ServerFailed`. Entry stays 772,000 B; largest lazy becomes 833,000 B and the total 5,332,000 B. Base `5e0acc456`, built in a detached worktree: 771,878 B Entry, 831,741 B largest lazy (`src/routes/index.lazy.tsx`), 5,328,906 B total; candidate on that base: 771,931 B Entry, 832,009 B largest lazy (same route), 5,330,012 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +53 B Entry, +268 B largest lazy, +1,106 B total; it passes the ceilings of d-20261225-31 by 9 B and 12 B. No library was added. Margins: Entry 69 B, largest lazy 991 B, total 1,988 B.
+* **Rejected:** Shortening code until the 9 and 12 bytes fit: the next change would start without any room. Dropping the sentence for a request without an answer: being offline is the everyday case of f-20261223-24.
+* **Reason:** The growth is one sentence in 20 languages and the code that shows ChessDB's scores before the continuations; the removals of f-20261223-33 are already counted. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261226-02.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"0d32027d6200a9b0b7c60b901a5763031e8848aacf63973b34eca572262c72ea","input_sha256":"39f8662e91aaccc2e7a5299295f1bea5e500e02fe62f76e97a3a5a5e2c192467","kind":"mutation-receipt","operation":"1e6769c5938929b0bf6a6040ce6eda5848130e9f104cda757db413df31952d40","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-03"],"target":"decisions-ledger","v":1} -->
