@@ -38298,7 +38298,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### After a crash or timeout Studio names a harmless Stockfish startup line as the reason
 
-* **ID:** f-20261223-35 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-35 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. The engine behaviour was measured with the real Stockfish binaries; the app side is read from source and not reproduced in the running app.
 * **Where:** `src-tauri/src/engine/process/actor.rs:602-618`, `:1799`; `src-tauri/src/engine/process/logs.rs` (`push`, `snapshot`); `src/components/panels/analysis/engineFailure.ts:14`
@@ -38307,6 +38307,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** an `info string` counts only when no healthy search line (`info` with score or depth, or `bestmove`) came after it. Such a line clears the stored error output too, and the newer of the two remaining candidates wins; that needs a shared order between the two readers. For a timeout, say which wait ran out. Show the exit signal or code beside the reason. No list of known startup texts.
 * **Proof:** actor test: four startup lines, `info depth 1 ... pv e2e4`, end with signal 9: no startup line as reason. Second case: the same, then an error line: that line. Control: "CRITICAL ERROR" directly before the end stays the reason. `terminal_snapshot_selects_info_then_stderr_then_kind` pins the present order and has to change.
 * **Prior art:** f-20261001-07 introduced this reason for "CRITICAL ERROR" lines and did not consider startup lines.
+* **Resolution (2026-12-26, drain session 30f9cb9e):** fixed in 94a7f4725, decision d-20261226-04. The reason of a failure is the last text that no healthy search line (`bestmove`, or `info` with a depth or score) came after (`TerminalDiagnostics::reason`). The exit signal or code stands in brackets after it. After a timeout the UCI command left unanswered stands there (`unansweredCommand`), in all 20 languages.
+* **Different from the fix direction:** not "the newer line wins". Measured with Stockfish 19, raising Threads and Hash prints "Using 2 threads" on stdout directly before the failed allocation on stderr, and the two pipes have no common order. An stderr reason therefore gives way to a stdout line only when that is read at least one second later, and never to one drained after the failure.
+* **Proof:** the three cases of this entry, a child process killed with signal 9 after its first search line, and the unanswered commands. With the mechanism switched off exactly the five new tests fail, one with "Network replica 1: Shared memory.".
+* **Limit:** an engine that fails after printing its lines for a new search and before its first `info depth` still has the last of them named, now with the exit signal or code beside it.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"039c2cd61dbb38159b71eb1988a5e2a71c5218d25c9593e2879052d407ff1a8d","header_sha256":"71d6583b0d373ca40ffa1370190ea2fd80c55f042ecf77609bd63691b17d559f","header_status":"handled","input_sha256":"70948bad1297b23d28e14f2ceff78c5abd8fd488a3f2202623aa7530faa0a963","kind":"mutation-receipt","operation":"f8fbcf27b908631ab578be6768fed19f15d4b2bf166d83668e0d51cafc7849df","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-35"],"target":"f-20261223-35","v":1} -->
 
 ---
 
