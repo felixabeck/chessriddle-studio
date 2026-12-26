@@ -25,6 +25,7 @@ import {
     bestMovesPayload,
     closeSelectedWorkspaceTab,
     expect,
+    expectCurrentMoveFrameFits,
     narrowTrainingPanelBesideBoard,
     playOrientedBoardMove as playBoardMove,
     preserveStorageForReload,
@@ -2172,6 +2173,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     ).toBeLessThan(1);
                 };
                 await expectEntranceInBlackColumn();
+                await expectCurrentMoveFrameFits(sideLine);
                 await expectBlackMoveOfRow(notation, /^[N♘]c6$/, "2");
                 expect(
                     await sideLine.evaluate((element) => getComputedStyle(element).paddingLeft),

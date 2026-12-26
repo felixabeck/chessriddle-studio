@@ -3298,6 +3298,52 @@ export async function gameContentId(game: {
 /** The training panels' narrow layout starts at 22rem, at the default 16px root font. */
 const NARROW_TRAINING_PANEL_PX = 22 * 16;
 
+/** Room above and below a move in a puzzle's running notation text (GameNotation.module.css). */
+const PUZZLE_MOVE_ROOM_REM = 0.1875;
+
+/**
+ * The current move's fill or ring in a puzzle's running notation text keeps its room above and below
+ * the move, clear of its piece symbol, the list's edge does not cut it off, and its row is no taller
+ * than without that room, at small and large text sizes alike. A row with a bin (the training tree
+ * while solving) cannot show the latter: the bin is taller than the line.
+ */
+export async function expectCurrentMoveFrameFits(notation: Locator) {
+    const frames = await notation.locator('button[aria-current="true"]').evaluate((cell) => {
+        const root = document.documentElement;
+        const row = cell.closest<HTMLElement>("[data-notation-text]")!;
+        const viewport = cell.closest(".mantine-ScrollArea-viewport")!;
+        const rootFontSize = root.style.fontSize;
+        const measured = ["50%", "90%", "100%", "200%"].map((textSize) => {
+            root.style.fontSize = textSize;
+            const box = cell.getBoundingClientRect();
+            const text = cell.querySelector("span")!.getBoundingClientRect();
+            const rowHeight = row.getBoundingClientRect().height;
+            row.style.setProperty("--notation-move-padding", "0 4px");
+            row.style.setProperty("--notation-move-margin", "0 0 0 -4px");
+            const rowHeightWithoutRoom = row.getBoundingClientRect().height;
+            row.style.removeProperty("--notation-move-padding");
+            row.style.removeProperty("--notation-move-margin");
+            return {
+                textSize,
+                above: text.top - box.top,
+                below: box.bottom - text.bottom,
+                belowViewportTop: box.top - viewport.getBoundingClientRect().top,
+                growth: rowHeight - rowHeightWithoutRoom,
+                rem: parseFloat(getComputedStyle(root).fontSize),
+            };
+        });
+        root.style.fontSize = rootFontSize;
+        return measured;
+    });
+    for (const frame of frames) {
+        const detail = JSON.stringify(frame);
+        expect(Math.abs(frame.above - PUZZLE_MOVE_ROOM_REM * frame.rem), detail).toBeLessThan(0.1);
+        expect(Math.abs(frame.below - PUZZLE_MOVE_ROOM_REM * frame.rem), detail).toBeLessThan(0.1);
+        expect(frame.belowViewportTop, detail).toBeGreaterThanOrEqual(0);
+        expect(frame.growth, detail).toBeLessThan(0.1);
+    }
+}
+
 /**
  * Narrows the window until the training panel is below its narrow limit while the board still
  * stands beside it, so the whole board area is wider than that limit.

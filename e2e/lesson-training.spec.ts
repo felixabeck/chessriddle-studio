@@ -4,6 +4,7 @@ import {
     waitForAnalysisRequest,
     bestMovesPayload,
     expect,
+    expectCurrentMoveFrameFits,
     narrowTrainingPanelBesideBoard,
     playOrientedBoardMove,
     seedAnalysisEngines,
@@ -125,8 +126,10 @@ test("lesson training: hidden title, one move, reveal, self-rating", async ({
         card.getByRole("button", { name: text[`Training.${key}`], exact: true });
     const current = card.locator('[data-notation-current="true"] button');
     await card.getByRole("button", { name: "c5" }).click();
+    await expectCurrentMoveFrameFits(card);
     await playOrientedBoardMove(page, board, "d2", "d4");
     await expect(current).toHaveText("d4");
+    await expectCurrentMoveFrameFits(card);
     await lineStep("PreviousPosition").click();
     await lineStep("NextPosition").click();
     const chooser = page.getByRole("listbox", {

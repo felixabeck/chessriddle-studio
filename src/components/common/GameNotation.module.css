@@ -264,6 +264,21 @@
   line-height: 1.65;
 }
 
+/* A puzzle's tree frames or fills its current and marked moves, and a piece symbol reaches almost to
+   the top of the text line, so the frame stands further off the move. The margins take that room back
+   from the line: the frame reaches into the space between the lines and never makes a row taller. */
+[data-notation-rows="puzzle"] .movesRow {
+  --notation-move-padding: 0.1875rem 4px;
+  --notation-move-margin: -0.1875rem 0 -0.1875rem -4px;
+}
+
+/* Above the list's first line (a lesson's: the training tree starts with a table row) there is no such
+   space, and the scroll area would cut the frame off. The line's own leading holds most of the frame;
+   this holds the rest, about 1px at the default text size. */
+[data-notation-rows="puzzle"] [data-index="0"] > .movesRow {
+  padding-top: 0.125rem;
+}
+
 .movesRow .comment {
   line-height: inherit;
 }
