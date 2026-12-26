@@ -36551,6 +36551,9 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Commit on master (2026-12-26):** 416b36e05 after the rebase, instead of 8b6784010.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a280245be00b413ce17a3349886417555347d83095a77ad8f2f05fb659d2d533","input_sha256":"8d6cc12ca121a90672fa4aca1722ecacdb5d3a1f48f46a152a92a6d4532dcc12","kind":"mutation-receipt","operation":"10697c0bb7992a37041b6992eb847752aabb94aa50ffe44293a3b02abd501d02","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-32"],"target":"f-20261222-32","v":1} -->
 
+* **Commit (2026-12-26):** the hashes above predate a rebase. `git log --grep="Finding: f-20261222-32"` names the commit on master.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"874ee0434c9da41d3f5abe636b0d76056ab0532b9dfd2ee734783b15351c8d80","input_sha256":"600bcd2727d8ef881d3578efca9bcac33b03ce33ba111eac9c8913297b8f670e","kind":"mutation-receipt","operation":"54dd9fdcbac9aac88d8345e7bed9e24fce745fd9272d7c44f938ad6a7c00ac30","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-32"],"target":"f-20261222-32","v":1} -->
+
 ---
 
 ## 2026-12-22 — filed through the inbox spool
