@@ -23342,3 +23342,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20260927-14.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"6c1bd2ba1bc99adcea8f761ae68c272dc93cb310722834608c92fbfab9cf63be","input_sha256":"4eb84d7d11691420aa8e6f5c3f796f3ebdcebade60e0aaa99dc5c85e5a9be013","kind":"mutation-receipt","operation":"b93356cdb7563f18d261846a342851489b6d9e86229cdbefef9b318f6afcd00f","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-01"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-02 — Which bundle ceilings hold the named failures of online requests and ChessDB's early scores?
+
+* **Question:** f-20261223-24, f-20261223-25, f-20261222-30 and f-20261223-33 pass the largest-lazy ceiling of d-20261225-31 by 64 B and its total by 456 B. The base has 259 B and 1,094 B of them left.
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B; largest lazy becomes 833,000 B and the total 5,332,000 B. Base `5e0acc456`, built in a detached worktree: 771,878 B Entry, 831,741 B largest lazy (`src/routes/index.lazy.tsx`), 5,328,906 B total; candidate, reviewed and rebased onto that base: 771,973 B Entry, 832,064 B largest lazy (same route), 5,330,456 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +95 B Entry, +323 B largest lazy, +1,550 B total. No library was added. Margins: Entry 27 B, largest lazy 936 B, total 1,544 B.
+* **Rejected:** Reusing "The service failed temporarily" for an answer that cannot be used: ChessDB also refuses a position for good, and the sentence would send the player waiting. The English fallback texts beside the two new keys were already dropped for the Entry ceiling.
+* **Reason:** The growth is two sentences in 20 languages and the code that shows ChessDB's scores before the continuations; the removals of f-20261223-33 are already counted. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** d-20261225-31.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"b1eaf99c4e112757f858d27741d12d3bac6243fbabfc0849355140f0e1c07145","input_sha256":"f6160c45ccd4f1bb70cb30a9c52c59eb7cd5f728c92262b147849c91a468087a","kind":"mutation-receipt","operation":"6c8eefd2fda970834adc036a30d55a1e88b86d648fa111e853b3a8e1e6365e0f","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-02"],"target":"decisions-ledger","v":1} -->
