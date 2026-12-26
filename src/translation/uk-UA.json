@@ -848,6 +848,7 @@
     "Coach.Composer.TooLong_few": "На {{count}} символи більше, ніж можна надіслати",
     "Coach.Composer.TooLong_many": "На {{count}} символів більше, ніж можна надіслати",
     "Coach.Composer.TooLong_other": "На {{count}} символу більше, ніж можна надіслати",
+    "Coach.Connecting": "З’єднання…",
     "Coach.Connection": "Підключення",
     "Coach.Conversations": "Попередні розмови",
     "Coach.Conversations.Current": "Відкрита зараз · {{when}}",

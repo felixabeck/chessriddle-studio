@@ -612,7 +612,7 @@ function SourceStep({
             </Button>
           </Group>
           {selectionHint && (
-            <AiSelectionHint text={selectionHint} onRetry={modelSelection.retryModels} />
+            <AiSelectionHint text={selectionHint} onRetry={modelSelection.reconnect} />
           )}
         </Stack>
       )}

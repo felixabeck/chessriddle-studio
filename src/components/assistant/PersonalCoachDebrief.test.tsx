@@ -536,6 +536,32 @@ async function settleFor(ms: number) {
   });
 }
 
+test.each([true, false])(
+  "a question that waited for the connection asks about the position Send was pressed on (notice accepted: %s)",
+  async (accepted) => {
+    mocks.personalTurn.mockReturnValue(new Promise(() => {}));
+    mocks.coachModels.mockRejectedValueOnce(new Error("network"));
+    const later = deferred<typeof MODEL_LIST>();
+    mocks.coachModels.mockReturnValueOnce(later.promise);
+    const store = await readyStore();
+    const { tab, tree } = boardTab(["e4", "e5"]);
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    if (!accepted) await act(async () => store.set(personalCoachNoticeAcceptedAtom, []));
+    const asked = tree.getState().currentNode().fen;
+    await act(async () => store.set(personalDraftAtom, "What now?"));
+    await click(el.querySelector('form button[type="submit"]'));
+    await act(async () => tree.getState().goToStart());
+    expect(tree.getState().currentNode().fen).not.toBe(asked);
+    await act(async () => later.resolve(MODEL_LIST));
+    await act(async () => {});
+    expect(mocks.personalTurn.mock.calls.length > 0).toBe(accepted);
+    await act(async () => store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]));
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+    expect(input.board?.moves).toEqual(["e2e4", "e7e5"]);
+  },
+);
+
 describe("a model list read before the panel mounts (plan 13, T1 and T2)", () => {
   for (const reread of ["slow", "instant", "failing"] as const) {
     test(`a debrief from an empty conversation is sent once with a known list (${reread} re-read)`, async () => {

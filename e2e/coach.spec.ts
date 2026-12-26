@@ -273,6 +273,42 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
     await expect(modelButton).toHaveScreenshot("coach-model-button-narrow.png");
 });
 
+test("Send with a model list that cannot be read names the reason above the question and in the model menu", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    await mockScenario({ commands: { ...commands, coach_models: { error: "network" } } });
+    await seedAnalysisEngines(page, [
+        { id: "coach-engine", name: "Coach Stockfish", handleId: "coach-engine-handle" },
+    ]);
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await page.getByRole("tab", { name: "Coach", exact: true }).click();
+    const composer = page.locator("form").filter({ has: page.getByRole("textbox") });
+    const problem = composer.getByRole("alert");
+    await expect(problem).toContainText("Retry");
+    await composer.getByRole("textbox").fill("What is the plan here?");
+    await composer.getByRole("button", { name: "Send", exact: true }).click();
+
+    await expect(problem).toBeVisible();
+    await expect(composer.getByRole("textbox")).toHaveValue("What is the plan here?");
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(composer).toHaveScreenshot("coach-connection-problem.png");
+
+    await page.getByRole("button", { name: /^AI model: / }).click();
+    const menu = page.getByRole("dialog").filter({ hasText: "Effort" });
+    await expect(menu.getByRole("alert")).toContainText("Retry");
+    // The message wraps: it does not widen the menu.
+    expect((await menu.boundingBox())!.width).toBeLessThan(400);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(menu).toHaveScreenshot("coach-connection-problem-menu.png");
+});
+
 test("Settings → AI offers the download of a picked Coach voice and keeps the present one until then", async ({
     page,
     mockScenario,

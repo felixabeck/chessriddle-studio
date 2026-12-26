@@ -73,6 +73,16 @@
   width: 18rem;
 }
 
+/* The message wraps to the width around it: without this it would widen the model menu. */
+.connectionProblem {
+  width: 0;
+  min-width: 100%;
+}
+
+.connectionProblem p {
+  flex: 1 1 10rem;
+}
+
 .fields {
   min-width: 14rem;
 }

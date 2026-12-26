@@ -482,7 +482,7 @@ function ImportPhotoPane({
       {selectionHint && (
         <AiSelectionHint
           text={selectionHint}
-          onRetry={modelSelection.retryModels}
+          onRetry={modelSelection.reconnect}
           data-scoresheet-selection-hint
         />
       )}

@@ -29,9 +29,7 @@ function selection(over: {
             effort: null,
         },
         connection,
-        modelsState: over.modelsFailed
-            ? { status: "failed", connection }
-            : { status: "ready", connection, models: [] },
+        problem: over.modelsFailed ? "network" : null,
     } as unknown as AiModelSelectionState;
 }
 
@@ -50,7 +48,7 @@ describe("startBlocker (step 4, K3 and K5)", () => {
 
     test("names the first missing thing in the plan's order", () => {
         const all = {
-            selection: selection({ connection: false, model: false, modelsFailed: true }),
+            selection: selection({ connection: false, model: false }),
             connectionAccepted: false,
             board: { ...board, engine: null },
             running: true,
@@ -58,6 +56,13 @@ describe("startBlocker (step 4, K3 and K5)", () => {
         expect(startBlocker(all)).toBe("noConnection");
         expect(
             startBlocker({ ...all, selection: selection({ model: false, modelsFailed: true }) }),
+        ).toBe("modelsFailed");
+        // The keyring does not answer for the chosen connection: one is chosen, but not usable.
+        expect(
+            startBlocker({
+                ...all,
+                selection: selection({ connection: false, model: false, modelsFailed: true }),
+            }),
         ).toBe("modelsFailed");
         expect(startBlocker({ ...all, selection: selection({ model: false }) })).toBe(
             "noticeNotAccepted",

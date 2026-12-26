@@ -788,6 +788,7 @@
     "Coach.ChooseModel": "モデルを選択",
     "Coach.Composer.Count": "{{length}} / {{limit}} 文字",
     "Coach.Composer.TooLong_other": "{{count}} 文字超過のため送信できません",
+    "Coach.Connecting": "接続中…",
     "Coach.Connection": "接続",
     "Coach.Conversations": "以前の会話",
     "Coach.Conversations.Current": "表示中 · {{when}}",

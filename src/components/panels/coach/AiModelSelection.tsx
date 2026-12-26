@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, Select, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Button, Group, Select, Stack, Text } from "@mantine/core";
 import { useAtom, useAtomValue } from "jotai";
 import { ChevronDown, MessageSquarePlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -34,11 +34,18 @@ export type AiModelSelectionState = {
   connections: ConnectionSummary[];
   connection: string | null;
   modelsState: CoachModelsState;
-  /** Set only while the chosen connection's model list failed: reads that list again. */
-  retryModels: (() => void) | undefined;
+  /**
+   * Why no model can answer although one is chosen: the keyring did not answer for the chosen
+   * connection, or its model list could not be read. `null` while that is tried again.
+   */
+  problem: CoachError | null;
+  /** The chosen connection or its model list is being read; a model may be there in a moment. */
+  connecting: boolean;
+  /** Set only while there is a `problem`: tries the connection again. */
+  reconnect: (() => void) | undefined;
   /**
    * Whether the chosen connection's model list is settled enough to take a start request: no
-   * connection is chosen, its list is ready, or it failed and a read this hook started has
+   * connection is chosen and the keyring is not asked for them again, its list is ready, or it failed and a read this hook started has
    * answered since. A failure from before this panel mounted is not settled: the panel's own read
    * may still bring the list (plan 13, T1).
    */
@@ -57,7 +64,8 @@ export type AiModelSelectionState = {
  * sole connection counts as chosen without a click, so the model list is matched to it, not only
  * to the stored one), its model catalog, and the selection checked against both, with the
  * connection's recommended model while none is chosen. The catalog is kept while its inputs stay,
- * so `chosen.model` keeps its identity between renders.
+ * so `chosen.model` keeps its identity between renders. `unreachable` says that the keyring did not
+ * answer for the stored connection.
  */
 function useResolvedAiSelection(
   connectionsState: CoachConnectionsState,
@@ -65,14 +73,19 @@ function useResolvedAiSelection(
   selection: CoachSelection,
   defaultEffort: string | undefined,
 ) {
-  const connections = useMemo(
-    () =>
-      connectionsState.status === "ready"
-        ? connectionsState.connections.filter((connection) => connection.status === "ready")
-        : [],
+  const listedConnections = useMemo(
+    () => (connectionsState.status === "ready" ? connectionsState.connections : []),
     [connectionsState],
   );
-  const effective = effectiveCoachConnection(selection.connection, connections);
+  const connections = useMemo(
+    () => listedConnections.filter((connection) => connection.status === "ready"),
+    [listedConnections],
+  );
+  const unreachable = listedConnections.some(
+    (connection) =>
+      connection.handle === selection.connection && connection.status === "storageUnavailable",
+  );
+  const effective = effectiveCoachConnection(selection.connection, listedConnections);
   const connection = effective?.handle ?? null;
   const listed =
     modelsState.status === "ready" && modelsState.connection === connection
@@ -84,12 +97,12 @@ function useResolvedAiSelection(
   );
   const chosen = effectiveCoachSelection(
     selection,
-    connections,
+    listedConnections,
     catalog?.models ?? null,
     catalog?.startingEffort ?? defaultEffort,
     catalog?.defaultModel ?? null,
   );
-  return { connections, connection, catalog, chosen };
+  return { connections, connection, unreachable, catalog, chosen };
 }
 
 /**
@@ -105,17 +118,17 @@ export function useAiModelSelection({
   const [connectionsState, reloadConnections] = useAtom(coachConnectionsAtom);
   const [modelsState, loadModels] = useAtom(coachModelsAtom);
   const [selection, setSelection] = useAtom(coachSelectionAtom);
-  const { connections, connection, catalog, chosen } = useResolvedAiSelection(
+  const { connections, connection, unreachable, catalog, chosen } = useResolvedAiSelection(
     connectionsState,
     modelsState,
     selection,
     defaultEffort,
   );
   const models = catalog?.models ?? null;
-  const modelsFailed =
-    Boolean(chosen.connection) &&
-    modelsState.status === "failed" &&
-    modelsState.connection === connection;
+  const modelsError =
+    connection !== null && modelsState.status === "failed" && modelsState.connection === connection
+      ? modelsState.error
+      : null;
 
   // The connection for which the newest model list read this hook started has answered. Only the
   // newest read counts: an older one that answers late must not name its connection.
@@ -137,11 +150,17 @@ export function useAiModelSelection({
     },
     [loadModels],
   );
+  const [reconnecting, setReconnecting] = useState(false);
+  // The keyring did not answer for the connections, and it is asked again.
+  const retryingList =
+    reconnecting || (connectionsState.status !== "loading" && connectionsState.retrying === true);
+  const retryingConnection = unreachable && retryingList;
   // A read that was superseded answers without writing the state, so the state's connection and
   // status decide as well, not the answer alone.
   const modelsSettled =
-    connection === null ||
-    (modelsState.connection === connection &&
+    (connection === null && !retryingList) ||
+    (connection !== null &&
+      modelsState.connection === connection &&
       (modelsState.status === "ready" ||
         (modelsState.status === "failed" && answeredFor === connection)));
 
@@ -150,13 +169,26 @@ export function useAiModelSelection({
     void readModels(connection);
   }, [connection, readModels]);
 
+  const problem = reconnecting || retryingConnection ? null : unreachable ? "storage" : modelsError;
+  const reconnect = () => {
+    setReconnecting(true);
+    void (unreachable ? reloadConnections() : readModels(connection)).finally(() => {
+      if (mounted.current) setReconnecting(false);
+    });
+  };
+
   return {
     connectionsState,
     reloadConnections,
     connections,
     connection,
     modelsState,
-    retryModels: modelsFailed ? () => void readModels(connection) : undefined,
+    problem,
+    connecting:
+      reconnecting ||
+      retryingConnection ||
+      (connection !== null && models === null && modelsError === null),
+    reconnect: problem === null ? undefined : reconnect,
     modelsSettled,
     models,
     recommended: catalog?.recommended ?? [],
@@ -241,22 +273,28 @@ export function AiConnectionGate({
   const { t } = useTranslation();
 
   if (connectionsState.status === "loading") return null;
-  if (connectionsState.status === "failed") {
+  if (connectionsState.retrying && readyConnections.length === 0) {
     return (
-      <Text className={classes.empty} c="danger" role="alert">
-        {errors[connectionsState.error]}
+      <Text className={classes.empty} c="dimmed" role="status">
+        {t("Coach.Connecting")}
       </Text>
     );
   }
-  if (
-    readyConnections.length === 0 &&
-    connectionsState.connections.some((connection) => connection.status === "storageUnavailable")
-  ) {
-    // There are connections, but the keyring did not answer: that is not "no connection".
+  const problem =
+    connectionsState.status === "failed"
+      ? connectionsState.error
+      : readyConnections.length === 0 &&
+          connectionsState.connections.some(
+            (connection) => connection.status === "storageUnavailable",
+          )
+        ? "storage"
+        : null;
+  if (problem) {
+    // The list could not be read, or the keyring did not answer: that is not "no connection".
     return (
       <Stack className={classes.empty} align="flex-start" gap="sm">
         <Text c="danger" role="alert">
-          {errors.storage}
+          {errors[problem]}
         </Text>
         <Button variant="default" onClick={onReload}>
           {t("Common.Retry")}
@@ -279,19 +317,46 @@ export function AiConnectionGate({
 }
 
 /**
- * The hint under the composer while Send cannot be used: what is still to be chosen, or why the
- * model list is missing. The selectors live in a popover and in Settings, so the composer says it.
+ * The hint while nothing can be sent: what is still to be chosen, or why the model list is
+ * missing. The selectors live in a popover and in Settings, so the place that sends says it.
  */
 export function aiSelectionHint(
   state: AiModelSelectionState,
   errors: Record<CoachError, string>,
   t: (key: string) => string,
 ): string | null {
-  const { chosen, models, modelsState, connection } = state;
+  const { chosen, models, problem, connecting } = state;
+  if (problem) return errors[problem];
+  if (connecting) return null;
   if (!chosen.connection) return t("Coach.Hint.ChooseConnection");
-  if (modelsState.status === "failed" && modelsState.connection === connection)
-    return errors[modelsState.error];
   return models && !chosen.model ? t("Coach.Hint.ChooseModel") : null;
+}
+
+/**
+ * Why no model can answer, in red with Retry: above a composer's question field and in the model
+ * menu, so the player never has to look for it in Settings.
+ */
+export function AiConnectionProblem({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Alert
+      className={classes.connectionProblem}
+      color="danger"
+      p="xs"
+      mb="xs"
+      role="alert"
+      data-testid="ai-connection-problem"
+    >
+      <Group justify="space-between" gap="xs">
+        <Text size="sm">{text}</Text>
+        {onRetry && (
+          <Button variant="default" size="xs" onClick={onRetry}>
+            {t("Common.Retry")}
+          </Button>
+        )}
+      </Group>
+    </Alert>
+  );
 }
 
 function useEffortLabel() {
@@ -437,6 +502,9 @@ export function AiModelFields({
 
   return (
     <Stack className={classes.fields} gap="xs">
+      {state.problem && (
+        <AiConnectionProblem text={errors[state.problem]} onRetry={state.reconnect} />
+      )}
       <Select
         size="xs"
         label={t("Coach.Connection")}
@@ -492,11 +560,6 @@ export function AiModelFields({
         value={chosen.model?.id ?? null}
         allowDeselect={false}
         disabled={!models}
-        error={
-          modelsState.status === "failed" && modelsState.connection === connection
-            ? errors[modelsState.error]
-            : undefined
-        }
         onChange={(model) => {
           if (!isListSwitch(model)) setSelection({ connection, model, effort: null });
         }}
@@ -524,6 +587,8 @@ export function AiModelFields({
   );
 }
 
+export type AiModelMenu = { opened: boolean; onChange: (opened: boolean) => void };
+
 /**
  * The shared model selector button and its popover (connection, model, effort, and ChatGPT plan
  * notice). Used by the Coach, the Assistant, and the scoresheet photo import pane.
@@ -533,22 +598,32 @@ export function AiModelButton({
   errors,
   position = "top-end",
   disabled = false,
+  menu,
 }: {
   state: AiModelSelectionState;
   errors: Record<CoachError, string>;
   position?: "top-start" | "top-end";
   disabled?: boolean;
+  /** Whether the popover is open, where the place that sends opens it too. */
+  menu?: AiModelMenu;
 }) {
   const { t } = useTranslation();
   const effortLabel = useEffortLabel();
+  const [ownOpened, setOwnOpened] = useState(false);
+  const { opened, onChange } = menu ?? { opened: ownOpened, onChange: setOwnOpened };
+  // Looking at the menu of a connection that failed tries it again.
+  const setOpened = (next: boolean) => {
+    if (next) state.reconnect?.();
+    onChange(next);
+  };
   const { chosen } = state;
   const shown = chosen.model
     ? [chosen.model.name, ...(chosen.effort ? [effortLabel(chosen.effort)] : [])].join(" · ")
-    : t("Coach.ChooseModel");
+    : t(state.connecting ? "Coach.Connecting" : "Coach.ChooseModel");
   const full = [chosen.connection?.label, shown].filter(Boolean).join(" · ");
 
   return (
-    <AppPopover position={position} shadow="md" withinPortal>
+    <AppPopover position={position} shadow="md" withinPortal opened={opened} onChange={setOpened}>
       <AppPopover.Target>
         <Button
           className={classes.modelButton}
@@ -557,6 +632,7 @@ export function AiModelButton({
           color="gray"
           size="compact-sm"
           disabled={disabled}
+          onClick={() => setOpened(!opened)}
           aria-label={t("Coach.ModelSettings", { model: full })}
           rightSection={<ChevronDown size="0.875rem" aria-hidden />}
         >
@@ -589,12 +665,14 @@ export function AiModelButton({
 export function AiModelControls({
   state,
   errors,
+  menu,
   newConversationDisabled,
   onNewConversation,
   conversations,
 }: {
   state: AiModelSelectionState;
   errors: Record<CoachError, string>;
+  menu: AiModelMenu;
   newConversationDisabled: boolean;
   onNewConversation: () => void;
   /** The list of saved conversations beside "New conversation", where a panel keeps them. */
@@ -604,7 +682,7 @@ export function AiModelControls({
 
   return (
     <>
-      <AiModelButton state={state} errors={errors} />
+      <AiModelButton state={state} errors={errors} menu={menu} />
       <IconAction
         label={t("Coach.NewConversation")}
         variant="subtle"

@@ -54,9 +54,13 @@ export type PersonalCoachSend = {
     /**
      * Lets a question from the composer wait for the running answer (2026-12-10); it goes out
      * when that answer ends. Returns why it could not wait, or `null` when it waits. A board
-     * question carries the board as it is now.
+     * question carries the board as it is now, or `boardSend` when it was asked earlier.
      */
-    wait: (text: string, pictures?: string[]) => WaitingQuestionRefusal | "notReady" | null;
+    wait: (
+        text: string,
+        pictures?: string[],
+        boardSend?: PersonalBoardSend,
+    ) => WaitingQuestionRefusal | "notReady" | null;
 };
 
 export type PersonalSendOptions = {
@@ -173,8 +177,8 @@ export function usePersonalCoachSend(
     );
 
     const wait = useCallback(
-        (text: string, pictures?: string[]) => {
-            const request = requestOf(text, { pictures });
+        (text: string, pictures?: string[], boardSend?: PersonalBoardSend) => {
+            const request = requestOf(text, { pictures, boardSend });
             if (!request) return "notReady" as const;
             const refusal = addWaitingQuestion(atoms, request);
             if (refusal === null) board?.onSent?.();

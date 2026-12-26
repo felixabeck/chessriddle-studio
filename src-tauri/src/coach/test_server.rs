@@ -1,7 +1,7 @@
 //! Test doubles: a loopback HTTP server that plays the remote side, also for the ChessRiddle account
 //! and OAuth tests, and a keyring that can be made to fail.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use axum::Router;
 use tokio::sync::oneshot;
@@ -12,17 +12,20 @@ use crate::{
 };
 
 /// A keyring whose reads can be made to fail, as when the secret service does not answer, and
-/// whose next write can be made to fail once.
+/// that can be made to refuse writes.
 #[derive(Default)]
 pub(crate) struct FaultyStore {
     inner: MemoryCredentialStore,
     pub silent: AtomicBool,
-    pub fail_next_write: AtomicBool,
+    pub refuse_writes: AtomicBool,
+    /// How many writes `refuse_writes` refused.
+    pub refused_writes: AtomicUsize,
 }
 
 impl CredentialStore for FaultyStore {
     fn set(&self, key: &str, secret: &str) -> Result<(), Error> {
-        if self.fail_next_write.swap(false, Ordering::SeqCst) {
+        if self.refuse_writes.load(Ordering::SeqCst) {
+            self.refused_writes.fetch_add(1, Ordering::SeqCst);
             return Err(Error::CredentialRecoveryRequired);
         }
         self.inner.set(key, secret)

@@ -788,6 +788,7 @@
     "Coach.ChooseModel": "모델 선택",
     "Coach.Composer.Count": "{{length}} / {{limit}}자",
     "Coach.Composer.TooLong_other": "보내기에는 {{count}}자 깁니다",
+    "Coach.Connecting": "연결 중…",
     "Coach.Connection": "연결",
     "Coach.Conversations": "이전 대화",
     "Coach.Conversations.Current": "지금 열림 · {{when}}",

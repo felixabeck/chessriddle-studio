@@ -788,6 +788,7 @@
     "Coach.ChooseModel": "选择模型",
     "Coach.Composer.Count": "{{length}} / {{limit}} 个字符",
     "Coach.Composer.TooLong_other": "超出 {{count}} 个字符，无法发送",
+    "Coach.Connecting": "正在连接…",
     "Coach.Connection": "连接",
     "Coach.Conversations": "以前的对话",
     "Coach.Conversations.Current": "当前打开 · {{when}}",

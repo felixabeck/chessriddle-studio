@@ -101,11 +101,9 @@ function CoachIntroCardBody({ cardState }: { cardState: IntroCardState }) {
   const [selection, setSelection] = useAtom(coachSelectionAtom);
   const [noticeOpen, setNoticeOpen] = useState(false);
 
-  const readyConnections =
-    connectionsState.status === "ready"
-      ? connectionsState.connections.filter((connection) => connection.status === "ready")
-      : [];
-  const chosenConnection = effectiveCoachConnection(selection.connection, readyConnections);
+  const listed = connectionsState.status === "ready" ? connectionsState.connections : [];
+  const readyConnections = listed.filter((connection) => connection.status === "ready");
+  const chosenConnection = effectiveCoachConnection(selection.connection, listed);
   const choice = chooseIntroCard(
     chosenConnection?.handle ?? null,
     readyConnections.map((connection) => connection.handle),

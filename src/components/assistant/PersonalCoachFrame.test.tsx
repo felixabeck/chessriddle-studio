@@ -38,6 +38,7 @@ import {
 import {
   PERSONAL_COACH_NOTICE_VERSION,
   personalCoachNoticeAcceptedAtom,
+  personalAttachmentsAtom,
   personalConversationAtom,
   personalDraftAtom,
   personalRunningTurnAtom,
@@ -314,6 +315,222 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
     const sentInput = mocks.personalTurn.mock.calls[0][2] as { question: string };
     expect(sentInput.question).toBe("What should I train?");
+  });
+
+  describe("Send while no model can answer", () => {
+    const sendButton = (el: HTMLElement) =>
+      el.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+    const connecting = (el: HTMLElement) =>
+      el.querySelector('[data-testid="ai-composer-connecting"]');
+    const problem = () => document.querySelector('[data-testid="ai-connection-problem"]');
+    const MODELS = {
+      models: [{ id: "gpt-test", name: "GPT Test", effortLevels: [], defaultEffort: null }],
+    };
+
+    /** The Coach whose model list failed; the next read of it answers when the test says so. */
+    async function failedPanel() {
+      let answer!: (list: typeof MODELS) => void;
+      let refuse!: (cause: unknown) => void;
+      mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("network"));
+      mocks.coachModels.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          answer = resolve;
+          refuse = reject;
+        }),
+      );
+      mocks.personalTurn.mockReturnValue(new Promise<PersonalTurnUpdate>(() => {}));
+      const store = createStore();
+      await store.set(coachConnectionsAtom);
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      expect(problem()).not.toBeNull();
+      await act(async () => typeDraft(el, "What should I train?"));
+      return { el, store, answer, refuse };
+    }
+
+    test("the question stays in the field while the connection is tried and goes out once by itself", async () => {
+      const { el, answer } = await failedPanel();
+      await click(sendButton(el));
+      expect(connecting(el)).not.toBeNull();
+      expect(problem()).toBeNull();
+      expect(el.querySelector("textarea")!.value).toBe("What should I train?");
+      expect(sendButton(el).disabled).toBe(true);
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+
+      await act(async () => answer(MODELS));
+      await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+      expect(mocks.personalTurn.mock.calls[0][2]).toMatchObject({
+        question: "What should I train?",
+      });
+      expect(el.querySelector("textarea")!.value).toBe("");
+      expect(connecting(el)).toBeNull();
+    });
+
+    test("an edited question is not sent by itself", async () => {
+      const { el, answer } = await failedPanel();
+      await click(sendButton(el));
+      await act(async () => typeDraft(el, "What should I train today?"));
+      expect(connecting(el)).toBeNull();
+      await act(async () => answer(MODELS));
+      await act(async () => {});
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+      expect(el.querySelector("textarea")!.value).toBe("What should I train today?");
+      expect(sendButton(el).disabled).toBe(false);
+    });
+
+    test("another chosen model lets the question go", async () => {
+      const { el, store, answer } = await failedPanel();
+      await click(sendButton(el));
+      await act(async () =>
+        store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null }),
+      );
+      await act(async () => answer(MODELS));
+      await act(async () => {});
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+      expect(el.querySelector("textarea")!.value).toBe("What should I train?");
+    });
+
+    test("a connection that fails again keeps the question and says why with Retry", async () => {
+      const { el, refuse } = await failedPanel();
+      await click(sendButton(el));
+      await act(async () => refuse(new CoachCommandError("network")));
+      await act(async () => {});
+      expect(connecting(el)).toBeNull();
+      expect(problem()?.textContent).toContain(translations["Coach.Error.Network"]);
+      expect(problem()?.querySelector("button")?.textContent).toBe(translations["Common.Retry"]);
+      expect(el.querySelector("textarea")!.value).toBe("What should I train?");
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+      // A later recovery does not send what the player no longer waits for.
+      await click(problem()!.querySelector("button"));
+      await act(async () => {});
+      expect(problem()).toBeNull();
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+    });
+
+    test("Send while the first model list still loads waits for it", async () => {
+      let answer!: (list: typeof MODELS) => void;
+      mocks.coachModels.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      mocks.personalTurn.mockReturnValue(new Promise<PersonalTurnUpdate>(() => {}));
+      const store = createStore();
+      await store.set(coachConnectionsAtom);
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await act(async () => typeDraft(el, "What should I train?"));
+      await click(sendButton(el));
+      expect(connecting(el)).not.toBeNull();
+      expect(mocks.coachModels).toHaveBeenCalledTimes(1);
+      await act(async () => answer(MODELS));
+      await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    });
+
+    test("opening the model menu tries the failed connection again", async () => {
+      const { el, answer } = await failedPanel();
+      const reads = mocks.coachModels.mock.calls.length;
+      await click(el.querySelector('form button[aria-label^="AI model: "]'));
+      expect(mocks.coachModels).toHaveBeenCalledTimes(reads + 1);
+      await act(async () => answer(MODELS));
+      await act(async () => {});
+      expect(problem()).toBeNull();
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+    });
+
+    test("pictures stay when the connection fails again, and a picture taken away lets the question go", async () => {
+      const { el, store, refuse } = await failedPanel();
+      const pictures = () => store.get(personalAttachmentsAtom).pictures;
+      await act(async () =>
+        store.set(personalAttachmentsAtom, (state) => ({ ...state, pictures: ["data:a"] })),
+      );
+      await click(sendButton(el));
+      await act(async () => refuse(new CoachCommandError("network")));
+      await act(async () => {});
+      expect(pictures()).toEqual(["data:a"]);
+
+      let answer!: (list: typeof MODELS) => void;
+      mocks.coachModels.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await click(sendButton(el));
+      expect(connecting(el)).not.toBeNull();
+      await act(async () =>
+        store.set(personalAttachmentsAtom, (state) => ({ ...state, pictures: [] })),
+      );
+      await act(async () => answer(MODELS));
+      await act(async () => {});
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+    });
+
+    test("another conversation lets the question go", async () => {
+      const { el, store, answer } = await failedPanel();
+      await click(sendButton(el));
+      await act(async () =>
+        store.set(personalConversationAtom, (current) => ({ ...current, id: "another" })),
+      );
+      await act(async () => answer(MODELS));
+      await act(async () => {});
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+    });
+
+    test("a connection list that cannot be read says Connecting… first, then why with Retry", async () => {
+      vi.useFakeTimers();
+      try {
+        mocks.coachConnections.mockRejectedValue(new CoachCommandError("storage"));
+        const store = createStore();
+        const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        expect(el.querySelector('[role="alert"]')).toBeNull();
+        expect(el.textContent).toContain(translations["Coach.Connecting"]);
+        await act(async () => vi.runAllTimersAsync());
+        expect(el.querySelector('[role="alert"]')?.textContent).toBe(
+          translations["Coach.Error.Storage"],
+        );
+        mocks.coachConnections.mockResolvedValue([CONN_1]);
+        const retry = [...el.querySelectorAll("button")].find(
+          (candidate) => candidate.textContent === translations["Common.Retry"],
+        );
+        await click(retry ?? null);
+        expect(el.querySelector("textarea")).not.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("with no connection chosen, Send opens the model menu", async () => {
+      mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+      const store = createStore();
+      await store.set(coachConnectionsAtom);
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await act(async () => typeDraft(el, "What should I train?"));
+      const menu = el.querySelector('form button[aria-label^="AI model: "]')!;
+      expect(menu.getAttribute("aria-expanded")).toBe("false");
+      await click(sendButton(el));
+      expect(menu.getAttribute("aria-expanded")).toBe("true");
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+    });
+
+    test("a chosen connection the keyring does not answer for is not replaced by another one", async () => {
+      mocks.coachConnections.mockResolvedValue([
+        { ...CONN_1, status: "storageUnavailable" },
+        CONN_2,
+      ]);
+      const store = createStore();
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1", "conn-2"]);
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      // It is still asked again by itself: nothing is red yet.
+      expect(problem()).toBeNull();
+      expect(mocks.coachModels).not.toHaveBeenCalled();
+      await act(async () => typeDraft(el, "What should I train?"));
+
+      // It answers again: Send reaches the connection the player chose.
+      mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+      mocks.personalTurn.mockReturnValue(new Promise<PersonalTurnUpdate>(() => {}));
+      await click(sendButton(el));
+      expect(connecting(el)).not.toBeNull();
+      await act(async () => store.set(coachConnectionsAtom));
+      await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+      expect(mocks.coachModels).toHaveBeenCalledWith("conn-1");
+      expect(mocks.coachModels).not.toHaveBeenCalledWith("conn-2");
+    });
   });
 
   test("a picture dropped on the conversation goes out alone, and one dropped while the Coach answers waits", async () => {

@@ -411,7 +411,7 @@ function PictureAiReading({
           </Button>
         )}
       </Group>
-      {hint && <AiSelectionHint text={hint} onRetry={read.modelSelection.retryModels} />}
+      {hint && <AiSelectionHint text={hint} onRetry={read.modelSelection.reconnect} />}
       {read.noBoard && (
         <Text size="sm" role="status">
           {reading.noBoardText}

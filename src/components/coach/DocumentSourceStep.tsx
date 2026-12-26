@@ -239,7 +239,7 @@ export function DocumentSourceStep({
             </Button>
           </Group>
           {selectionHint && (
-            <AiSelectionHint text={selectionHint} onRetry={modelSelection.retryModels} />
+            <AiSelectionHint text={selectionHint} onRetry={modelSelection.reconnect} />
           )}
         </Stack>
       )}

@@ -21,8 +21,33 @@ export { coachEnabledAtom };
 
 export type CoachConnectionsState =
     | { status: "loading" }
-    | { status: "ready"; connections: ConnectionSummary[] }
-    | { status: "failed"; error: CoachError };
+    /** `retrying`: the keyring did not answer, and the list is read again by itself. */
+    | { status: "ready"; connections: ConnectionSummary[]; retrying?: true }
+    | { status: "failed"; error: CoachError; retrying?: true };
+
+/**
+ * When a read the keyring did not answer is made again by itself. A keyring that is busy for a
+ * moment (the start of the app) then needs no click; after the last one the player retries.
+ */
+export const KEYRING_RETRY_DELAYS_MS = [1_000, 4_000] as const;
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function keyringDidNotAnswer(
+    state: Exclude<CoachConnectionsState, { status: "loading" }>,
+): boolean {
+    return state.status === "ready"
+        ? state.connections.some((connection) => connection.status === "storageUnavailable")
+        : state.error === "storage";
+}
+
+async function readConnections(): Promise<Exclude<CoachConnectionsState, { status: "loading" }>> {
+    try {
+        return { status: "ready", connections: await tauri.coachConnections() };
+    } catch (cause) {
+        return { status: "failed", error: coachErrorCode(cause) };
+    }
+}
 
 const connectionsStateAtom = atom<CoachConnectionsState>({ status: "loading" });
 const connectionsRequestAtom = atom(0);
@@ -30,21 +55,25 @@ const connectionsRequestAtom = atom(0);
 /**
  * The native connection list. It is the only source: nothing about a connection is persisted
  * here. Mounting reads it, writing re-reads it (after a save or removal); the list shown stays in
- * place while a re-read runs, and only the newest read is accepted.
+ * place while a re-read runs, and only the newest read is accepted. A list with a connection the
+ * keyring did not answer for shows at once and is read again (`KEYRING_RETRY_DELAYS_MS`); the
+ * returned promise settles after the last of these reads.
  */
 export const coachConnectionsAtom = atom(
     (get) => get(connectionsStateAtom),
     async (get, set) => {
         const request = get(connectionsRequestAtom) + 1;
         set(connectionsRequestAtom, request);
-        let next: CoachConnectionsState;
-        try {
-            next = { status: "ready", connections: await tauri.coachConnections() };
-        } catch (cause) {
-            next = { status: "failed", error: coachErrorCode(cause) };
+        const isNewest = () => get(connectionsRequestAtom) === request;
+        for (const delay of [...KEYRING_RETRY_DELAYS_MS, null]) {
+            const next = await readConnections();
+            const retry = delay !== null && keyringDidNotAnswer(next);
+            if (isNewest()) set(connectionsStateAtom, retry ? { ...next, retrying: true } : next);
+            if (get(coachEnabledAtom)) void set(refreshAssistantAvailabilityAtom);
+            if (!retry || !isNewest()) return;
+            await pause(delay);
+            if (!isNewest()) return;
         }
-        if (get(connectionsRequestAtom) === request) set(connectionsStateAtom, next);
-        if (get(coachEnabledAtom)) void set(refreshAssistantAvailabilityAtom);
     },
 );
 coachConnectionsAtom.onMount = (reload) => {
@@ -56,6 +85,17 @@ export type CoachModelsState =
     | { connection: string; status: "ready"; models: ModelInfo[]; truncated: boolean }
     | { connection: string; status: "failed"; error: CoachError };
 
+async function readModelList(
+    connection: string,
+): Promise<Extract<CoachModelsState, { status: "ready" | "failed" }>> {
+    try {
+        const list = await tauri.coachModels(connection);
+        return { connection, status: "ready", models: list.models, truncated: list.truncated };
+    } catch (cause) {
+        return { connection, status: "failed", error: coachErrorCode(cause) };
+    }
+}
+
 const modelsStateAtom = atom<CoachModelsState>({ connection: null, status: "idle" });
 const modelsRequestAtom = atom(0);
 
@@ -66,8 +106,9 @@ const modelsRequestAtom = atom(0);
  * stays in place while it is read again, and a failed re-read keeps it (the failure is logged):
  * every panel mounts with a re-read, and a known list that vanished for that moment made a start
  * request read "no model" (plan 13, T1). `"loading"` is set only when there is no ready list for
- * that connection. The returned promise settles once this request has answered, also when a newer
- * request made its answer irrelevant.
+ * that connection. A list the keyring kept from being read stays `"loading"` while it is read
+ * again (`KEYRING_RETRY_DELAYS_MS`), unless a known one is shown. The returned promise settles once
+ * this request has answered, also when a newer request made its answer irrelevant.
  */
 export const coachModelsAtom = atom(
     (get) => get(modelsStateAtom),
@@ -81,14 +122,16 @@ export const coachModelsAtom = atom(
         const current = get(modelsStateAtom);
         const known = current.status === "ready" && current.connection === connection;
         if (!known) set(modelsStateAtom, { connection, status: "loading" });
-        let next: CoachModelsState;
-        try {
-            const list = await tauri.coachModels(connection);
-            next = { connection, status: "ready", models: list.models, truncated: list.truncated };
-        } catch (cause) {
-            next = { connection, status: "failed", error: coachErrorCode(cause) };
+        const isNewest = () => get(modelsRequestAtom) === request;
+        let next = await readModelList(connection);
+        for (const delay of KEYRING_RETRY_DELAYS_MS) {
+            if (known || next.status === "ready" || next.error !== "storage") break;
+            if (!isNewest()) return;
+            await pause(delay);
+            if (!isNewest()) return;
+            next = await readModelList(connection);
         }
-        if (get(modelsRequestAtom) !== request) return;
+        if (!isNewest()) return;
         // Nothing else writes the state, so while this is the newest request the known list is
         // still the one shown.
         if (next.status === "failed" && known) {
@@ -214,18 +257,21 @@ export function selectCoachConnection(connection: string | null): CoachSelection
 }
 
 /**
- * The connection the Coach uses among the ready ones: the stored one while it exists, otherwise
- * the only ready connection when there is exactly one, otherwise none. With several connections a
- * gone one is never replaced by a guess. A connection that was not chosen explicitly still has its
+ * The connection the Coach uses: the stored one while it is ready, otherwise the only ready
+ * connection when there is exactly one, otherwise none. With several connections a gone one is
+ * never replaced by a guess, and a stored one the keyring did not answer for by none at all: a
+ * question must not go to a provider the player did not choose. A connection that was not chosen explicitly still has its
  * own notice, so nothing is sent to it before the user accepted that.
  */
 export function effectiveCoachConnection(
     stored: string | null,
-    readyConnections: readonly ConnectionSummary[],
+    connections: readonly ConnectionSummary[],
 ): ConnectionSummary | null {
-    const found = readyConnections.find((candidate) => candidate.handle === stored);
-    if (found) return found;
-    return readyConnections.length === 1 ? readyConnections[0] : null;
+    const found = connections.find((candidate) => candidate.handle === stored);
+    if (found?.status === "ready") return found;
+    if (found?.status === "storageUnavailable") return null;
+    const ready = connections.filter((candidate) => candidate.status === "ready");
+    return ready.length === 1 ? ready[0] : null;
 }
 
 /**
@@ -239,12 +285,12 @@ export function effectiveCoachConnection(
  */
 export function effectiveCoachSelection(
     selection: CoachSelection,
-    readyConnections: readonly ConnectionSummary[],
+    connections: readonly ConnectionSummary[],
     models: readonly ModelInfo[] | null,
     preferredEffort: string = DEFAULT_COACH_EFFORT,
     defaultModel: string | null = null,
 ): EffectiveCoachSelection {
-    const connection = effectiveCoachConnection(selection.connection, readyConnections);
+    const connection = effectiveCoachConnection(selection.connection, connections);
     if (!connection || !models) return { connection, model: null, effort: null };
     const chosen = connection.handle === selection.connection ? selection.model : null;
     const model = models.find((candidate) => candidate.id === (chosen ?? defaultModel)) ?? null;

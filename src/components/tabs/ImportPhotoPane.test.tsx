@@ -61,7 +61,7 @@ const mocks = vi.hoisted(() => ({
     model: null as ModelInfo | null,
     effort: null as string | null,
     hint: null as string | null,
-    retryModels: undefined as (() => void) | undefined,
+    reconnect: undefined as (() => void) | undefined,
   },
   dropRegistrationError: null as Error | null,
   dropListeners: new Set<
@@ -131,7 +131,7 @@ vi.mock("@/components/panels/coach/AiModelSelection", () => ({
       models: mocks.modelSelection.model ? [mocks.modelSelection.model] : [],
     },
     models: mocks.modelSelection.model ? [mocks.modelSelection.model] : [],
-    retryModels: mocks.modelSelection.retryModels,
+    reconnect: mocks.modelSelection.reconnect,
     chosen: {
       connection: mocks.modelSelection.connection,
       model: mocks.modelSelection.model,
@@ -280,7 +280,7 @@ beforeEach(() => {
     model: MODEL,
     effort: null,
     hint: null,
-    retryModels: undefined,
+    reconnect: undefined,
   };
   mocks.buildScoresheetTree.mockImplementation(async () => {
     const tree = defaultTree();
@@ -968,7 +968,7 @@ test("missing model or connection shows selection hint and disables Read game", 
     model: null,
     effort: null,
     hint: "Coach.Hint.ChooseModel",
-    retryModels: undefined,
+    reconnect: undefined,
   };
   await renderPane({ hasConnection: true });
   await addOnePhoto();
@@ -982,7 +982,7 @@ test("missing model or connection shows selection hint and disables Read game", 
     model: null,
     effort: null,
     hint: "Coach.Hint.ChooseConnection",
-    retryModels: undefined,
+    reconnect: undefined,
   };
   await renderPane({ hasConnection: true });
   await addOnePhoto();
@@ -996,13 +996,13 @@ test("missing model or connection shows selection hint and disables Read game", 
 });
 
 test("a failed model list offers Retry beside the hint, which reads the list again", async () => {
-  const retryModels = vi.fn();
+  const reconnect = vi.fn();
   mocks.modelSelection = {
     connection: CONNECTION,
     model: null,
     effort: null,
     hint: "Coach.Error.Storage",
-    retryModels,
+    reconnect,
   };
   await renderPane({ hasConnection: true });
   await addOnePhoto();
@@ -1010,7 +1010,7 @@ test("a failed model list offers Retry beside the hint, which reads the list aga
     "Coach.Error.Storage",
   );
   await act(async () => buttonByText("Common.Retry").click());
-  expect(retryModels).toHaveBeenCalledTimes(1);
+  expect(reconnect).toHaveBeenCalledTimes(1);
 });
 
 test("Escape on the first-use notice closes only the notice and keeps the enclosing dialog and photos", async () => {

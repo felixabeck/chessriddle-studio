@@ -848,6 +848,7 @@
     "Coach.Composer.TooLong_few": "На {{count}} символа больше, чем можно отправить",
     "Coach.Composer.TooLong_many": "На {{count}} символов больше, чем можно отправить",
     "Coach.Composer.TooLong_other": "На {{count}} символа больше, чем можно отправить",
+    "Coach.Connecting": "Подключение…",
     "Coach.Connection": "Подключение",
     "Coach.Conversations": "Прежние разговоры",
     "Coach.Conversations.Current": "Открыт сейчас · {{when}}",

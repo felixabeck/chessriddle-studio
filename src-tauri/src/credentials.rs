@@ -450,25 +450,25 @@ impl CredentialStore for OsCredentialStore {
     }
 }
 
-/// One keyring write, retried on a failed session. A write replaces the item, so repeating it is
+/// One keyring write, retried on a passing failure. A write replaces the item, so repeating it is
 /// safe.
 fn write_secret(call: impl FnMut() -> keyring::Result<()>) -> Result<(), Error> {
-    with_session_retry("write", call).map_err(keyring_failure)
+    with_one_retry("write", call).map_err(keyring_failure)
 }
 
-/// One keyring read, retried on a failed session; an absent entry is `None`.
+/// One keyring read, retried on a passing failure; an absent entry is `None`.
 fn read_secret(call: impl FnMut() -> keyring::Result<String>) -> Result<Option<String>, Error> {
-    match with_session_retry("read", call) {
+    match with_one_retry("read", call) {
         Ok(secret) => Ok(Some(secret)),
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(source) => Err(keyring_failure(source)),
     }
 }
 
-/// One keyring delete, retried on a failed session; an absent entry is already deleted, so
+/// One keyring delete, retried on a passing failure; an absent entry is already deleted, so
 /// repeating the delete is safe.
 fn delete_secret(call: impl FnMut() -> keyring::Result<()>) -> Result<(), Error> {
-    match with_session_retry("delete", call) {
+    match with_one_retry("delete", call) {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(source) => Err(keyring_failure(source)),
     }
@@ -478,18 +478,18 @@ fn keyring_failure(source: keyring::Error) -> Error {
     Error::CredentialFailure(source.to_string())
 }
 
-/// Runs one keyring call, and runs it once more when its Secret Service session failed. Each call
-/// builds a new entry and with it a new session, so the second attempt negotiates new keys; if it
-/// fails too, that failure is returned. Every other outcome is returned at once. Callers make
+/// Runs one keyring call, and runs it once more after a failure that passes: its Secret Service
+/// session failed, or the keyring did not answer in time. Each call builds a new entry and with it
+/// a new session, so the second attempt negotiates new keys; if it fails too, that failure is returned. Every other outcome is returned at once. Callers make
 /// only calls that are safe to repeat.
-fn with_session_retry<T>(
+fn with_one_retry<T>(
     operation: &'static str,
     mut call: impl FnMut() -> keyring::Result<T>,
 ) -> keyring::Result<T> {
     match call() {
-        Err(error) if is_secret_session_failure(&error) => {
+        Err(error) if is_passing_keyring_failure(&error) => {
             log::warn!(
-                "credentials: a keyring {operation} failed in its Secret Service session ({error}); trying once more"
+                "credentials: a keyring {operation} failed in passing ({error}); trying once more"
             );
             call()
         }
@@ -505,8 +505,12 @@ const DBUS_INVALID_ARGS: &str = "org.freedesktop.DBus.Error.InvalidArgs";
 #[cfg(target_os = "linux")]
 const DBUS_UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 
-/// Whether a keyring failure is a failure of the call's own Secret Service session, which a new
-/// session can avoid:
+/// The D-Bus error name of a call the keyring did not answer in time (dbus-secret-service waits
+/// two seconds).
+#[cfg(target_os = "linux")]
+const DBUS_NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
+
+/// Whether a second call with a new Secret Service session can avoid a keyring failure:
 /// * `Crypto error: Unpad Error`, a session that could not decrypt the answer (logged against
 ///   KWallet on 2026-11-25/26, a later read of the same entry succeeded);
 /// * `InvalidArgs: Client public key size is invalid` from opening the session. dbus-secret-service
@@ -514,14 +518,19 @@ const DBUS_UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
 ///   bytes long and KWallet refuses it (f-20261204-04);
 /// * `UnknownObject: Can't find session …`, a session KWallet dropped between opening it and the
 ///   call (logged on 2026-12-17: the renewed ChessRiddle sign-in was not stored, and Library sync
-///   stopped with a local error).
-fn is_secret_session_failure(error: &keyring::Error) -> bool {
+///   stopped with a local error);
+/// * `NoReply`, a keyring that was too busy to answer in time (logged on 2026-12-26, nine seconds
+///   after the start of the app: a renewed ChatGPT sign-in was not stored).
+fn is_passing_keyring_failure(error: &keyring::Error) -> bool {
     #[cfg(target_os = "linux")]
     if let keyring::Error::PlatformFailure(source) = error {
         return match source.downcast_ref::<dbus_secret_service::Error>() {
             Some(dbus_secret_service::Error::Crypto(_)) => true,
             Some(dbus_secret_service::Error::Dbus(error)) => {
-                matches!(error.name(), Some(DBUS_INVALID_ARGS | DBUS_UNKNOWN_OBJECT))
+                matches!(
+                    error.name(),
+                    Some(DBUS_INVALID_ARGS | DBUS_UNKNOWN_OBJECT | DBUS_NO_REPLY)
+                )
             }
             _ => false,
         };
@@ -2427,6 +2436,17 @@ pub(crate) mod tests {
         )))
     }
 
+    /// What a keyring answered on 2026-12-26 that was too busy at the start of the app.
+    #[cfg(target_os = "linux")]
+    fn no_reply() -> keyring::Error {
+        keyring::Error::PlatformFailure(Box::new(dbus_secret_service::Error::Dbus(
+            dbus::Error::new_custom(
+                "org.freedesktop.DBus.Error.NoReply",
+                "Did not receive a reply",
+            ),
+        )))
+    }
+
     /// A keyring call that answers with the given outcomes in turn and counts its calls.
     fn scripted_call<T>(
         outcomes: Vec<keyring::Result<T>>,
@@ -2452,11 +2472,12 @@ pub(crate) mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_read_write_or_delete_whose_session_failed_is_made_again() {
+    fn a_read_write_or_delete_that_failed_in_passing_is_made_again() {
         for failure in [
             session_decrypt_failure,
             session_key_refused,
             session_not_found,
+            no_reply,
         ] {
             let (read, calls) = scripted_call(vec![Err(failure()), Ok("secret".to_string())]);
             assert_eq!(read_secret(read).unwrap().as_deref(), Some("secret"));
@@ -2536,15 +2557,9 @@ pub(crate) mod tests {
         assert_eq!(call_count(&calls), 1);
 
         #[cfg(target_os = "linux")]
-        for failure in [
-            dbus_secret_service::Error::Unavailable,
-            dbus_secret_service::Error::Dbus(dbus::Error::new_custom(
-                "org.freedesktop.DBus.Error.NoReply",
-                "Did not receive a reply",
-            )),
-        ] {
+        {
             let (write, calls) = scripted_call(vec![Err(keyring::Error::PlatformFailure(
-                Box::new(failure),
+                Box::new(dbus_secret_service::Error::Unavailable),
             ))]);
             assert!(matches!(
                 write_secret(write),

@@ -808,6 +808,7 @@
     "Coach.Composer.Count": "{{length}} / {{limit}} karakter",
     "Coach.Composer.TooLong_one": "Göndermek için {{count}} karakter fazla",
     "Coach.Composer.TooLong_other": "Göndermek için {{count}} karakter fazla",
+    "Coach.Connecting": "Bağlanıyor…",
     "Coach.Connection": "Bağlantı",
     "Coach.Conversations": "Önceki konuşmalar",
     "Coach.Conversations.Current": "Şu an açık · {{when}}",

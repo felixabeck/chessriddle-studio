@@ -467,9 +467,7 @@ function PictureReader({
         />
         {removeButton}
       </Group>
-      {selectionHint && (
-        <AiSelectionHint text={selectionHint} onRetry={modelSelection.retryModels} />
-      )}
+      {selectionHint && <AiSelectionHint text={selectionHint} onRetry={modelSelection.reconnect} />}
       {reading ? (
         <Group gap="xs" wrap="wrap" role="status" data-testid="notebook-dialog-picture-reading">
           <Loader size="xs" aria-hidden />

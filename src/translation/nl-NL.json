@@ -808,6 +808,7 @@
     "Coach.Composer.Count": "{{length}} / {{limit}} tekens",
     "Coach.Composer.TooLong_one": "{{count}} teken te lang om te versturen",
     "Coach.Composer.TooLong_other": "{{count}} tekens te lang om te versturen",
+    "Coach.Connecting": "Verbinden…",
     "Coach.Connection": "Verbinding",
     "Coach.Conversations": "Eerdere gesprekken",
     "Coach.Conversations.Current": "Nu geopend · {{when}}",

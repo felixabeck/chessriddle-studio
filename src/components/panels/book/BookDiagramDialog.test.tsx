@@ -37,7 +37,7 @@ vi.mock("@/components/panels/coach/AiModelSelection", () => ({
       model: mocks.chosenConnection.current ? { id: "vision-1", name: "Vision" } : null,
       effort: null,
     },
-    retryModels: undefined,
+    reconnect: undefined,
   }),
   aiSelectionHint: () => null,
   AiModelButton: () => <div data-testid="mock-model-button" />,

@@ -67,7 +67,7 @@ export function CoachCallGate({
           <AiModelButton state={modelSelection} errors={errors} position="top-start" />
           <AiSelectionHint
             text={aiSelectionHint(modelSelection, errors, t) ?? t("Coach.Hint.ChooseConnection")}
-            onRetry={modelSelection.retryModels}
+            onRetry={modelSelection.reconnect}
           />
         </Stack>
       ) : noticeNeeded ? (

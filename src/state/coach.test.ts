@@ -1,5 +1,5 @@
 import { createStore } from "jotai";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ConnectionSummary, ModelInfo } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import type { Engine } from "@/utils/engines";
@@ -23,6 +23,7 @@ const {
     defaultCoachEffort,
     effectiveCoachEngine,
     effectiveCoachSelection,
+    KEYRING_RETRY_DELAYS_MS,
     openCoachUsage,
 } = await import("./coach");
 
@@ -56,6 +57,10 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
     vi.resetAllMocks();
+});
+
+afterEach(() => {
+    vi.useRealTimers();
 });
 
 test("the Coach counts as off until the native side confirms it, and stays off when the read fails", async () => {
@@ -224,11 +229,112 @@ test("an older re-read's late answer is ignored while a known list is kept (plan
     expect(atoms.get(coachModelsAtom)).toMatchObject({ models: [model("newer")] });
 });
 
-test("a failed connection read carries the native error code", async () => {
+test("a model list the keyring kept back is read again by itself and fails only after the last try", async () => {
+    vi.useFakeTimers();
+    const atoms = createStore();
+    mocks.coachModels
+        .mockRejectedValueOnce(new CoachCommandError("storage"))
+        .mockResolvedValueOnce({ models: [model("m")], truncated: false });
+    const read = atoms.set(coachModelsAtom, "a");
+    await vi.advanceTimersByTimeAsync(KEYRING_RETRY_DELAYS_MS[0] - 1);
+    expect(atoms.get(coachModelsAtom)).toEqual({ connection: "a", status: "loading" });
+    await vi.advanceTimersByTimeAsync(1);
+    await read;
+    expect(atoms.get(coachModelsAtom)).toMatchObject({ status: "ready", models: [model("m")] });
+
+    mocks.coachModels.mockClear();
+    mocks.coachModels.mockRejectedValue(new CoachCommandError("storage"));
+    void atoms.set(coachModelsAtom, "b");
+    await vi.runAllTimersAsync();
+    expect(mocks.coachModels).toHaveBeenCalledTimes(1 + KEYRING_RETRY_DELAYS_MS.length);
+    expect(atoms.get(coachModelsAtom)).toEqual({
+        connection: "b",
+        status: "failed",
+        error: "storage",
+    });
+});
+
+test("a retry of a model list ends when another connection is chosen meanwhile", async () => {
+    vi.useFakeTimers();
+    const atoms = createStore();
+    mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("storage"));
+    void atoms.set(coachModelsAtom, "a");
+    await vi.advanceTimersByTimeAsync(0);
+    await atoms.set(coachModelsAtom, null);
+    await vi.runAllTimersAsync();
+    expect(mocks.coachModels).toHaveBeenCalledTimes(1);
+    expect(atoms.get(coachModelsAtom)).toEqual({ connection: null, status: "idle" });
+});
+
+test("a connection the keyring did not answer for shows at once and is read again by itself", async () => {
+    vi.useFakeTimers();
+    const atoms = createStore();
+    const away = { ...connection("a"), status: "storageUnavailable" as const };
+    mocks.coachConnections.mockResolvedValueOnce([away]).mockResolvedValueOnce([connection("a")]);
+    const read = atoms.set(coachConnectionsAtom);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(atoms.get(coachConnectionsAtom)).toEqual({
+        status: "ready",
+        connections: [away],
+        retrying: true,
+    });
+    await vi.runAllTimersAsync();
+    await read;
+    expect(atoms.get(coachConnectionsAtom)).toEqual({
+        status: "ready",
+        connections: [connection("a")],
+    });
+    expect(mocks.coachConnections).toHaveBeenCalledTimes(2);
+});
+
+test("a connection list the keyring kept back is read again and fails after the last try", async () => {
+    vi.useFakeTimers();
+    const atoms = createStore();
     mocks.coachConnections.mockRejectedValue(new CoachCommandError("storage"));
+    void atoms.set(coachConnectionsAtom);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(atoms.get(coachConnectionsAtom)).toEqual({
+        status: "failed",
+        error: "storage",
+        retrying: true,
+    });
+    await vi.runAllTimersAsync();
+    expect(mocks.coachConnections).toHaveBeenCalledTimes(1 + KEYRING_RETRY_DELAYS_MS.length);
+    expect(atoms.get(coachConnectionsAtom)).toEqual({ status: "failed", error: "storage" });
+});
+
+test("a newer connection read ends the retries of an older one", async () => {
+    vi.useFakeTimers();
+    const atoms = createStore();
+    mocks.coachConnections.mockRejectedValueOnce(new CoachCommandError("storage"));
+    void atoms.set(coachConnectionsAtom);
+    await vi.advanceTimersByTimeAsync(0);
+    mocks.coachConnections.mockResolvedValue([connection("a")]);
+    await atoms.set(coachConnectionsAtom);
+    await vi.runAllTimersAsync();
+    expect(mocks.coachConnections).toHaveBeenCalledTimes(2);
+    expect(atoms.get(coachConnectionsAtom)).toEqual({
+        status: "ready",
+        connections: [connection("a")],
+    });
+});
+
+test("a stored connection the keyring did not answer for is not replaced by the only ready one", () => {
+    const away = { ...connection("a"), status: "storageUnavailable" as const };
+    const stored = { connection: "a", model: null, effort: null };
+    expect(effectiveCoachSelection(stored, [away, connection("b")], null).connection).toBeNull();
+    const broken = { ...away, status: "needsRepair" as const };
+    expect(effectiveCoachSelection(stored, [broken, connection("b")], null).connection).toEqual(
+        connection("b"),
+    );
+});
+
+test("a failed connection read carries the native error code", async () => {
+    mocks.coachConnections.mockRejectedValue(new CoachCommandError("keyRejected"));
     const store = createStore();
     await store.set(coachConnectionsAtom);
-    expect(store.get(coachConnectionsAtom)).toEqual({ status: "failed", error: "storage" });
+    expect(store.get(coachConnectionsAtom)).toEqual({ status: "failed", error: "keyRejected" });
+    expect(mocks.coachConnections).toHaveBeenCalledTimes(1);
 });
 
 test("a stored selection is honoured only while its connection and model exist", () => {

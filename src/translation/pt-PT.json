@@ -828,6 +828,7 @@
     "Coach.Composer.TooLong_one": "{{count}} carácter a mais para enviar",
     "Coach.Composer.TooLong_many": "{{count}} caracteres a mais para enviar",
     "Coach.Composer.TooLong_other": "{{count}} caracteres a mais para enviar",
+    "Coach.Connecting": "A ligar…",
     "Coach.Connection": "Ligação",
     "Coach.Conversations": "Conversas anteriores",
     "Coach.Conversations.Current": "Aberta agora · {{when}}",

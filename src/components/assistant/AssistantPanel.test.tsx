@@ -75,6 +75,7 @@ vi.mock("@/state/coach", async (original) => ({
 }));
 
 const {
+  assistantDraftAtom,
   assistantConversationAtom,
   assistantNoticeAcceptedAtom,
   assistantRunningTurnAtom,
@@ -327,19 +328,31 @@ test("streamed text renders, finished links use registry labels, and clicking li
   });
 });
 
-test("a model list the keyring could not read offers Retry under the composer, and Retry recovers it", async () => {
+test("a model list that failed says so in the composer with Retry, and Retry recovers it", async () => {
   const { CoachCommandError } = await import("@/platform/coach");
-  mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("storage"));
+  mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("network"));
   await renderPanel();
   const form = host.querySelector<HTMLElement>("form")!;
-  expect(form.textContent).toContain("Coach.Error.Storage");
+  expect(form.querySelector('[role="alert"]')?.textContent).toContain("Coach.Error.Network");
   expect(button("Coach.Send").disabled).toBe(true);
   const reads = mocks.coachModels.mock.calls.length;
   await act(async () => button("Common.Retry", form).click());
   await act(async () => {});
   expect(mocks.coachModels.mock.calls.length).toBe(reads + 1);
-  expect(form.textContent).not.toContain("Coach.Error.Storage");
+  expect(form.querySelector('[role="alert"]')).toBeNull();
   expect(button("Common.Retry", form)).toBeUndefined();
+});
+
+test("Send while the model list failed tries it again and then sends the question", async () => {
+  const { CoachCommandError } = await import("@/platform/coach");
+  mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("network"));
+  mocks.assistantTurn.mockReturnValue(new Promise(() => {}));
+  await renderPanel();
+  await act(async () => atoms.set(assistantDraftAtom, "Where is the clock?"));
+  await act(async () => button("Coach.Send").click());
+  await act(async () => {});
+  await vi.waitFor(() => expect(mocks.assistantTurn).toHaveBeenCalledTimes(1));
+  expect(atoms.get(assistantDraftAtom)).toBe("");
 });
 
 test("panel load failure shows retry in place, keeps shell mounted, and retry loads the panel", async () => {

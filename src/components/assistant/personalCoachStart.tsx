@@ -27,8 +27,8 @@ import {
 } from "./usePersonalCoachSend";
 
 /**
- * Why a piece of work cannot start now (step 4, K3 and K5), in the order the body names them: no
- * connection chosen, the models could not be loaded, the chosen connection has not accepted the
+ * Why a piece of work cannot start now (step 4, K3 and K5), in the order the body names them: the
+ * chosen connection or its models could not be loaded, no connection chosen, the chosen connection has not accepted the
  * Coach's notice, no model, no engine (at the board), a running answer.
  */
 export type StartBlocker =
@@ -50,11 +50,9 @@ export function startBlocker({
   board: PersonalCoachBoardContext | undefined;
   running: boolean;
 }): StartBlocker | null {
-  const { chosen, modelsState, connection } = selection;
+  const { chosen, problem } = selection;
+  if (problem) return "modelsFailed";
   if (!chosen.connection) return "noConnection";
-  if (modelsState.connection === connection && modelsState.status === "failed") {
-    return "modelsFailed";
-  }
   if (!connectionAccepted) return "noticeNotAccepted";
   if (!chosen.model) return "noModel";
   if (board && !board.engine) return "noEngine";

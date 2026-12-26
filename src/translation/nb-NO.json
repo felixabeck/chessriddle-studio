@@ -808,6 +808,7 @@
     "Coach.Composer.Count": "{{length}} / {{limit}} tegn",
     "Coach.Composer.TooLong_one": "{{count}} tegn for langt til å sendes",
     "Coach.Composer.TooLong_other": "{{count}} tegn for langt til å sendes",
+    "Coach.Connecting": "Kobler til…",
     "Coach.Connection": "Tilkobling",
     "Coach.Conversations": "Tidligere samtaler",
     "Coach.Conversations.Current": "Åpen nå · {{when}}",

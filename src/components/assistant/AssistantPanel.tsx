@@ -13,6 +13,7 @@ import {
 import { AiNoticeModal } from "@/components/panels/coach/AiNoticeModal";
 import { AiTranscriptFrame } from "@/components/panels/coach/AiTranscriptFrame";
 import { ChatDropArea } from "@/components/panels/coach/ChatDropArea";
+import { useSendWhenConnected } from "@/components/panels/coach/useSendWhenConnected";
 import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { useAssistantErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
@@ -150,14 +151,31 @@ function AssistantPanel({
     });
   };
 
+  const sending = useSendWhenConnected({
+    selection: modelSelection,
+    question: {
+      conversation: conversation.id,
+      text: draft,
+      pictures: attachments.pictures,
+      busy: attachments.busy,
+    },
+    ready: ready && !running,
+    send: () => submit(),
+  });
+
   const submit = () => {
+    if (sending.blocked && !running && asksSomething) {
+      if (!sending.waiting) sending.holdOrChoose();
+      return;
+    }
     if (!ready || running || !asksSomething || !chosen.connection) return;
     // Nothing leaves this computer for a connection before the Assistant's own notice is accepted.
     if (!accepted.includes(chosen.connection.handle)) setNotice(question);
     else send(question);
   };
 
-  const missingChoice = aiSelectionHint(modelSelection, errors, t);
+  const { problem } = modelSelection;
+  const missingChoice = problem ? null : aiSelectionHint(modelSelection, errors, t);
 
   return (
     <AiConnectionGate
@@ -191,16 +209,19 @@ function AssistantPanel({
             onStop={() => stopAssistantTurn(atoms)}
             running={Boolean(running)}
             stopping={running?.stopping ?? false}
-            canSend={ready && asksSomething}
+            canSend={(ready || sending.blocked) && !sending.waiting && asksSomething}
             placeholder={t("Assistant.Ask")}
             ariaLabel={t("Assistant.Ask")}
             missingChoice={missingChoice}
-            onRetryModels={modelSelection.retryModels}
+            problem={problem && errors[problem]}
+            connecting={sending.waiting}
+            onReconnect={modelSelection.reconnect}
             attachments={attachments}
             controls={
               <AiModelControls
                 state={modelSelection}
                 errors={errors}
+                menu={sending.menu}
                 newConversationDisabled={messages.length === 0 && !running}
                 onNewConversation={() => startNewAssistantConversation(atoms)}
               />

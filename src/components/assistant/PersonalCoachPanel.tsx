@@ -54,6 +54,7 @@ import { markAskedByVoice } from "./coachVoiceInput";
 import { useCoachVoiceInput } from "./useCoachVoiceInput";
 import { questionBefore, useCoachReading } from "./useCoachReading";
 import { ChatDropArea } from "@/components/panels/coach/ChatDropArea";
+import { useSendWhenConnected } from "@/components/panels/coach/useSendWhenConnected";
 import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";
 import { MAX_CHAT_PICTURES } from "@/state/aiTurnController";
 import {
@@ -128,7 +129,12 @@ import {
   startBlocker,
   useStartProcedure,
 } from "./personalCoachStart";
-import { type PersonalCoachBoardContext, usePersonalCoachSend } from "./usePersonalCoachSend";
+import type { PersonalBoardSend } from "@/state/personalCoachBoard";
+import {
+  personalBoardSend,
+  type PersonalCoachBoardContext,
+  usePersonalCoachSend,
+} from "./usePersonalCoachSend";
 
 export type PersonalCoachPanelProps = {
   openSettings: () => void | Promise<unknown>;
@@ -913,12 +919,39 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     connectionsState.status !== "loading" &&
     modelSelection.modelsSettled;
 
+  // At the board the Coach needs an engine (D12).
+  const noEngine = board !== undefined && board.engine === null;
   const question = draft.trim();
   const asksSomething = question !== "" || attachments.pictures.length > 0;
-  const missingChoice = aiSelectionHint(modelSelection, errors, t);
+  const { problem } = modelSelection;
+  const missingChoice = problem ? null : aiSelectionHint(modelSelection, errors, t);
 
-  const submit = () => {
+  // The board as it was when Send was pressed, for a question that waits for the connection: the
+  // player may step on meanwhile.
+  const heldBoard = useRef<PersonalBoardSend | null>(null);
+  // The same board while the notice is open for such a question.
+  const noticeBoard = useRef<PersonalBoardSend | undefined>(undefined);
+  const sending = useSendWhenConnected({
+    selection: modelSelection,
+    question: {
+      conversation: conversation.id,
+      text: draft,
+      pictures: attachments.pictures,
+      busy: attachments.busy,
+    },
+    ready: (ready || (needsNotice && !running)) && !start.starting,
+    send: () => submit(heldBoard.current ?? undefined),
+  });
+
+  const submit = (boardSend?: PersonalBoardSend) => {
+    if (sending.blocked && !noEngine && !start.starting && asksSomething) {
+      if (sending.waiting) return;
+      heldBoard.current = board ? personalBoardSend(atoms, board, false) : null;
+      sending.holdOrChoose();
+      return;
+    }
     if (needsNotice && !running && !start.starting && asksSomething && chosen.connection) {
+      noticeBoard.current = boardSend;
       setSendAfterNotice(chosen.connection.handle);
       setNoticeOpen(true);
       return;
@@ -932,7 +965,11 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     const byVoice = voice.askedByVoice();
     const pictures = [...attachments.pictures];
     if (running) {
-      const refusal = waitWithQuestion(question, pictures.length > 0 ? pictures : undefined);
+      const refusal = waitWithQuestion(
+        question,
+        pictures.length > 0 ? pictures : undefined,
+        boardSend,
+      );
       if (refusal === "notReady") return;
       setWaitRefusal(refusal);
       if (refusal !== null) return;
@@ -945,7 +982,10 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     if (byVoice) markAskedByVoice(atoms, question);
     setDraft("");
     attachments.clear();
-    sendMessageText(question, pictures.length > 0 ? { pictures } : undefined);
+    sendMessageText(question, {
+      ...(pictures.length > 0 ? { pictures } : {}),
+      ...(boardSend ? { boardSend } : {}),
+    });
   };
 
   const submitRef = useRef(submit);
@@ -966,15 +1006,13 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     if (!connectionAccepted) return;
     setSendAfterNotice(null);
     // Accepted, but something else is missing now (a model, the engine): nothing is sent later.
-    if (ready) submitRef.current();
+    if (ready) submitRef.current(noticeBoard.current);
   }, [chosenHandle, connectionAccepted, ready, sendAfterNotice]);
 
   const canOfferSetup = setupCheck.status === "needsSetup" && ready && !running;
   const startSetup = () => sendMessageText(t("PersonalCoach.Setup.FirstMessage"));
   // The start card shows in the dock only; the board's Coach tab keeps the small button (U3).
   const inDock = board === undefined;
-  // At the board the Coach needs an engine (D12).
-  const noEngine = board !== undefined && board.engine === null;
   const emptyContent = (
     <Stack gap="sm" className={coachClasses.empty} data-testid="personal-coach-empty">
       <Text c="dimmed">{t("PersonalCoach.Empty")}</Text>
@@ -1123,18 +1161,25 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               <AiComposer
                 draft={draft}
                 onDraftChange={setDraft}
-                onSubmit={submit}
+                onSubmit={() => submit()}
                 onStop={stopAnswer}
                 running={Boolean(running)}
                 stopping={running?.stopping ?? false}
-                canSend={(ready || (needsNotice && !running)) && !start.starting && asksSomething}
+                canSend={
+                  (ready || (needsNotice && !running) || sending.blocked) &&
+                  !sending.waiting &&
+                  !start.starting &&
+                  asksSomething
+                }
                 sendWhileRunning
                 onRecall={editWaiting}
                 onSendNow={sendWaitingNow}
                 placeholder={t("PersonalCoach.Ask")}
                 ariaLabel={t("PersonalCoach.Ask")}
                 missingChoice={missingChoice}
-                onRetryModels={modelSelection.retryModels}
+                problem={problem && errors[problem]}
+                connecting={sending.waiting}
+                onReconnect={modelSelection.reconnect}
                 attachments={attachments}
                 voiceInput={voice.control}
                 inputRef={questionInput}
@@ -1142,6 +1187,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   <AiModelControls
                     state={modelSelection}
                     errors={errors}
+                    menu={sending.menu}
                     newConversationDisabled={messages.length === 0 && !running}
                     onNewConversation={() => startNewPersonalConversation(atoms)}
                     conversations={<SavedConversationsMenu />}

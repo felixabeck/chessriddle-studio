@@ -7,7 +7,8 @@
 //! The order it keeps: a rotated refresh token is stored before the access token that came with
 //! it is handed out, and a rotation that could not be stored is stored before anything else
 //! happens. The rotated tokens stay in memory meanwhile, so a failed write costs one failed
-//! request, not the sign-in.
+//! request, not the sign-in. An authority may let a token be used although its rotation could not
+//! be stored ([`TokenAuthority::may_use_unsaved`]); its owner then goes on storing it.
 
 use std::time::{Duration, Instant};
 
@@ -39,6 +40,13 @@ pub(crate) trait TokenAuthority: Send {
 
     /// Stores the refresh token where it survives a restart.
     async fn persist(&mut self, refresh: &str) -> Result<(), Self::Error>;
+
+    /// Whether the access token may be handed out although `error` kept its rotation from being
+    /// stored. An owner that allows it stores the rotation later with [`TokenSession::persist`],
+    /// while [`TokenSession::is_unsaved`].
+    fn may_use_unsaved(&self, _error: &Self::Error) -> bool {
+        false
+    }
 
     /// Removes the stored refresh token after the provider ended the session.
     async fn forget(&mut self) -> Result<(), Self::Error>;
@@ -91,14 +99,6 @@ impl TokenSession {
         session
     }
 
-    /// A session from a sign-in whose refresh token the caller has stored already, together with
-    /// what else belongs to the account.
-    pub(crate) fn stored_sign_in(tokens: IssuedTokens) -> Self {
-        let mut session = Self::signed_in(tokens);
-        session.unsaved = false;
-        session
-    }
-
     fn rotate(&mut self, tokens: IssuedTokens) {
         self.refresh = tokens.refresh;
         self.access = Some((tokens.access, Instant::now() + tokens.expires_in));
@@ -118,12 +118,29 @@ impl TokenSession {
         Ok(())
     }
 
+    /// The refresh token in memory still has to be stored.
+    pub(crate) fn is_unsaved(&self) -> bool {
+        self.unsaved
+    }
+
+    /// Stores the refresh token before an access token is handed out, unless the authority lets
+    /// the token be used without that.
+    async fn persist_before_use<A: TokenAuthority>(
+        &mut self,
+        authority: &mut A,
+    ) -> Result<(), BearerError<A::Error>> {
+        match self.persist(authority).await {
+            Err(error) if !authority.may_use_unsaved(&error) => Err(BearerError::Failed(error)),
+            Ok(()) | Err(_) => Ok(()),
+        }
+    }
+
     /// An access token that is good for at least [`REFRESH_MARGIN`], refreshed if need be.
     pub(crate) async fn bearer<A: TokenAuthority>(
         &mut self,
         authority: &mut A,
     ) -> Result<Bearer, BearerError<A::Error>> {
-        self.persist(authority).await.map_err(BearerError::Failed)?;
+        self.persist_before_use(authority).await?;
         let fresh = self
             .access
             .as_ref()
@@ -132,7 +149,7 @@ impl TokenSession {
             match authority.refresh(&self.refresh).await {
                 Ok(tokens) => {
                     self.rotate(tokens);
-                    self.persist(authority).await.map_err(BearerError::Failed)?;
+                    self.persist_before_use(authority).await?;
                 }
                 Err(RefreshError::Terminal) => {
                     // The session stays as it is until its stored token is gone, so a failed
@@ -195,6 +212,7 @@ mod tests {
         terminal: bool,
         refresh_fails: bool,
         persist_fails: u32,
+        use_unsaved: bool,
         forget_fails: bool,
     }
 
@@ -229,6 +247,10 @@ mod tests {
             }
             self.log.push(format!("persist:{refresh}"));
             Ok(())
+        }
+
+        fn may_use_unsaved(&self, _error: &&'static str) -> bool {
+            self.use_unsaved
         }
 
         async fn forget(&mut self) -> Result<(), &'static str> {
@@ -316,28 +338,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sign_in_the_caller_stored_is_not_stored_again() {
-        let mut authority = Scripted::default();
-        let mut session = TokenSession::stored_sign_in(IssuedTokens {
-            access: "first-access".into(),
-            refresh: "first-refresh".into(),
-            expires_in: Duration::from_secs(3600),
-        });
-        assert_eq!(
-            token(&mut session, &mut authority).await,
-            ("first-access".into(), 1)
-        );
-        assert!(authority.log.is_empty());
-        // Its first rotation is stored like any other.
-        session.expire_access();
-        token(&mut session, &mut authority).await;
-        assert_eq!(
-            authority.log,
-            ["refresh:first-refresh", "persist:refresh-1"]
-        );
-    }
-
-    #[tokio::test]
     async fn a_rotation_that_could_not_be_stored_fails_the_request_and_is_stored_before_the_next() {
         let mut authority = Scripted {
             persist_fails: 1,
@@ -358,6 +358,36 @@ mod tests {
             authority.log,
             [
                 "refresh:stored",
+                "persist-failed:refresh-1",
+                "persist:refresh-1"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_authority_may_let_a_rotation_be_used_before_it_is_stored() {
+        let mut authority = Scripted {
+            persist_fails: 2,
+            use_unsaved: true,
+            ..Default::default()
+        };
+        let mut session = TokenSession::restored("stored".into());
+        for _ in 0..2 {
+            assert_eq!(
+                token(&mut session, &mut authority).await,
+                ("access-1".into(), 1)
+            );
+            assert!(session.is_unsaved());
+        }
+        // The rotation is still stored, and once only.
+        session.persist(&mut authority).await.unwrap();
+        assert!(!session.is_unsaved());
+        token(&mut session, &mut authority).await;
+        assert_eq!(
+            authority.log,
+            [
+                "refresh:stored",
+                "persist-failed:refresh-1",
                 "persist-failed:refresh-1",
                 "persist:refresh-1"
             ]

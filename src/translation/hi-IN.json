@@ -808,6 +808,7 @@
     "Coach.Composer.Count": "{{length}} / {{limit}} अक्षर",
     "Coach.Composer.TooLong_one": "भेजने की सीमा से {{count}} अक्षर अधिक",
     "Coach.Composer.TooLong_other": "भेजने की सीमा से {{count}} अक्षर अधिक",
+    "Coach.Connecting": "कनेक्ट हो रहा है…",
     "Coach.Connection": "कनेक्शन",
     "Coach.Conversations": "पिछली बातचीत",
     "Coach.Conversations.Current": "अभी खुली है · {{when}}",

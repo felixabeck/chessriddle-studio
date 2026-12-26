@@ -4,11 +4,17 @@
 //! turns that find the same access token refused cause one refresh, and no lock is held while the
 //! provider or the keyring is being talked to. A caller gets an access token and does its request
 //! itself; the worker is never busy with a model's answer.
+//!
+//! A keyring that does not take a rotated refresh token does not keep the player from asking: the
+//! access token is used, and the worker goes on storing the rotation ([`SAVE_RETRY_DELAYS`]).
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::Instant,
+};
 
 use super::{
     chatgpt::ChatGpt,
@@ -25,6 +31,18 @@ use crate::{
 
 /// Requests that may wait for the worker; a further one is refused as `busy`.
 const QUEUE_CAPACITY: usize = 16;
+
+/// When the worker tries again to store a rotation the keyring did not take. After the last one
+/// the next use of the connection tries it, so a keyring that stays away is not asked forever.
+const SAVE_RETRY_DELAYS: [Duration; 3] = if cfg!(test) {
+    [Duration::from_millis(50); 3]
+} else {
+    [
+        Duration::from_secs(2),
+        Duration::from_secs(10),
+        Duration::from_secs(60),
+    ]
+};
 
 enum Action {
     /// A usable access token of the connection.
@@ -68,6 +86,7 @@ pub(crate) enum SignInProvider {
 
 /// A signed-in connection as the worker holds it.
 struct Signed {
+    handle: CoachConnectionHandle,
     provider: SignInProvider,
     tokens: TokenSession,
 }
@@ -100,6 +119,12 @@ impl TokenAuthority for Keeper<'_> {
             .await
     }
 
+    /// The keyring being out of reach says nothing about the sign-in. The cause is logged where
+    /// the write failed.
+    fn may_use_unsaved(&self, error: &CoachError) -> bool {
+        *error == CoachError::Storage
+    }
+
     /// The connection stays where it is, without its refresh token: it is listed as "sign in
     /// again" and a new sign-in takes its place.
     async fn forget(&mut self) -> Result<(), CoachError> {
@@ -115,9 +140,93 @@ struct Worker {
     grok: Arc<Grok>,
     /// By handle. An entry exists from the first use after a start, or from a sign-in.
     sessions: HashMap<String, Signed>,
+    /// The next attempt to store the rotations the keyring did not take.
+    next_save: Option<SaveRetry>,
+}
+
+struct SaveRetry {
+    at: Instant,
+    /// How many of [`SAVE_RETRY_DELAYS`] came before this one.
+    attempt: usize,
+}
+
+impl SaveRetry {
+    fn after(attempt: usize) -> Option<Self> {
+        SAVE_RETRY_DELAYS.get(attempt).map(|delay| Self {
+            at: Instant::now() + *delay,
+            attempt,
+        })
+    }
 }
 
 impl Worker {
+    /// Takes every request to its end, and stores what the keyring did not take in between.
+    async fn run(mut self, mut receiver: mpsc::Receiver<Request>) {
+        loop {
+            let request = match self.next_save.as_ref().map(|retry| retry.at) {
+                None => receiver.recv().await,
+                Some(at) => tokio::select! {
+                    biased;
+                    request = receiver.recv() => request,
+                    () = tokio::time::sleep_until(at) => {
+                        self.retry_save().await;
+                        continue;
+                    }
+                },
+            };
+            let Some(Request { action, reply }) = request else {
+                break;
+            };
+            let result = self.execute(action).await;
+            let _ = reply.send(result);
+            if !self.has_unsaved() {
+                self.next_save = None;
+            } else if self.next_save.is_none() {
+                self.next_save = SaveRetry::after(0);
+            }
+        }
+        self.save_unsaved().await;
+    }
+
+    fn has_unsaved(&self) -> bool {
+        self.sessions
+            .values()
+            .any(|signed| signed.tokens.is_unsaved())
+    }
+
+    async fn retry_save(&mut self) {
+        let Some(SaveRetry { attempt, .. }) = self.next_save.take() else {
+            return;
+        };
+        self.save_unsaved().await;
+        if self.has_unsaved() {
+            self.next_save = SaveRetry::after(attempt + 1);
+        }
+    }
+
+    /// Stores every rotation the keyring did not take. One that fails again stays unsaved, also
+    /// when its connection was just removed: the removal asks for the held token to withdraw it.
+    async fn save_unsaved(&mut self) {
+        for signed in self.sessions.values_mut() {
+            if !signed.tokens.is_unsaved() {
+                continue;
+            }
+            let mut keeper = Keeper {
+                chatgpt: &self.chatgpt,
+                grok: &self.grok,
+                connections: &self.connections,
+                handle: &signed.handle,
+                provider: &signed.provider,
+            };
+            match signed.tokens.persist(&mut keeper).await {
+                Ok(()) => log::info!("coach: a sign-in's refresh token was stored"),
+                Err(error) => {
+                    log::warn!("coach: a sign-in's refresh token is still not stored: {error:?}");
+                }
+            }
+        }
+    }
+
     async fn bearer(&mut self, handle: CoachConnectionHandle) -> Result<Bearer, CoachError> {
         if !self.sessions.contains_key(&handle.0) {
             let (provider, refresh) = match self.connections.secret(handle.clone()).await? {
@@ -139,6 +248,7 @@ impl Worker {
             self.sessions.insert(
                 handle.0.clone(),
                 Signed {
+                    handle: handle.clone(),
                     provider,
                     tokens: TokenSession::restored(refresh),
                 },
@@ -180,12 +290,16 @@ impl Worker {
             }
             Action::SignedIn(handle, provider, tokens) => {
                 self.sessions.insert(
-                    handle.0,
+                    handle.0.clone(),
                     Signed {
+                        handle,
                         provider,
-                        tokens: TokenSession::stored_sign_in(tokens),
+                        tokens: TokenSession::signed_in(tokens),
                     },
                 );
+                // The sign-in stored its secret from outside the worker, so a token of the
+                // session before it may have been written over it. The worker writes last.
+                self.save_unsaved().await;
                 Ok(Reply::Done)
             }
             Action::Forget(handle) => Ok(Reply::Forgotten(self.sessions.remove(&handle.0).map(
@@ -206,20 +320,18 @@ pub(crate) struct Accounts {
 
 impl Accounts {
     pub(crate) fn start(connections: Connections, chatgpt: Arc<ChatGpt>, grok: Arc<Grok>) -> Self {
-        let (sender, mut receiver) = mpsc::channel::<Request>(QUEUE_CAPACITY);
+        let (sender, receiver) = mpsc::channel::<Request>(QUEUE_CAPACITY);
         // The worker takes every accepted request to its end even if the caller is gone. Dropping
         // the last sender drains the queue, then drops every token.
         tauri::async_runtime::spawn(async move {
-            let mut worker = Worker {
+            let worker = Worker {
                 connections,
                 chatgpt,
                 grok,
                 sessions: HashMap::new(),
+                next_save: None,
             };
-            while let Some(request) = receiver.recv().await {
-                let result = worker.execute(request.action).await;
-                let _ = request.reply.send(result);
-            }
+            worker.run(receiver).await;
         });
         Self { sender }
     }
@@ -325,7 +437,7 @@ mod tests {
         credentials::{CoachCredentials, CredentialStore},
     };
     use axum::http::StatusCode;
-    use std::{sync::atomic::Ordering, time::Duration};
+    use std::sync::atomic::Ordering;
 
     struct Fixture {
         provider: Provider,
@@ -380,6 +492,16 @@ mod tests {
             .map(str::to_owned)
     }
 
+    async fn wait_until_stored(fixture: &Fixture, refresh: &str) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while stored_refresh(fixture).as_deref() != Some(refresh) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the worker stores the rotated token");
+    }
+
     fn refreshes(fixture: &Fixture) -> usize {
         fixture.provider.forms.lock().unwrap().len()
     }
@@ -415,13 +537,7 @@ mod tests {
             assert!(futures_util::poll!(asked.as_mut()).is_pending());
         }
         // Nothing asks again: only the dropped request can have stored the rotation.
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while stored_refresh(&fixture).as_deref() != Some("refresh-1") {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("the worker stores the rotated token");
+        wait_until_stored(&fixture, "refresh-1").await;
         assert_eq!(refreshes(&fixture), 1);
     }
 
@@ -454,16 +570,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_rotation_that_could_not_be_stored_fails_once_and_is_stored_by_the_next_use() {
+    async fn a_rotation_the_keyring_did_not_take_is_used_and_stored_without_another_use() {
         let fixture = fixture().await;
         rotation(&fixture.provider, 1);
-        fixture.store.fail_next_write.store(true, Ordering::SeqCst);
-        assert_eq!(
-            fixture.accounts.bearer(fixture.handle.clone()).await.err(),
-            Some(CoachError::Storage)
-        );
+        fixture.store.refuse_writes.store(true, Ordering::SeqCst);
+        let bearer = fixture
+            .accounts
+            .bearer(fixture.handle.clone())
+            .await
+            .unwrap();
+        assert_eq!(bearer.token, "access-1");
         assert_eq!(stored_refresh(&fixture).as_deref(), Some("refresh-0"));
-        // The rotated tokens were kept: no second exchange with the token that is spent.
+
+        // The keyring answers again; nobody asks for a token meanwhile.
+        fixture.store.refuse_writes.store(false, Ordering::SeqCst);
+        wait_until_stored(&fixture, "refresh-1").await;
+        assert_eq!(refreshes(&fixture), 1);
+    }
+
+    #[tokio::test]
+    async fn a_keyring_that_stays_away_is_asked_again_by_the_next_use_only() {
+        let fixture = fixture().await;
+        rotation(&fixture.provider, 1);
+        fixture.store.refuse_writes.store(true, Ordering::SeqCst);
+        fixture
+            .accounts
+            .bearer(fixture.handle.clone())
+            .await
+            .unwrap();
+        // The use itself and every later attempt of the worker were refused.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while fixture.store.refused_writes.load(Ordering::SeqCst) <= SAVE_RETRY_DELAYS.len() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the worker tries as often as it says");
+        fixture.store.refuse_writes.store(false, Ordering::SeqCst);
+        tokio::time::sleep(SAVE_RETRY_DELAYS.iter().sum::<Duration>()).await;
+        assert_eq!(stored_refresh(&fixture).as_deref(), Some("refresh-0"));
+
+        // No second exchange with the token that is spent.
         let bearer = fixture
             .accounts
             .bearer(fixture.handle.clone())
@@ -617,11 +764,12 @@ mod tests {
 
         // A rotation whose write to the keyring fails stays in memory only.
         rotation(&fixture.provider, 1);
-        fixture.store.fail_next_write.store(true, Ordering::SeqCst);
-        assert_eq!(
-            fixture.accounts.bearer(fixture.handle.clone()).await.err(),
-            Some(CoachError::Storage)
-        );
+        fixture.store.refuse_writes.store(true, Ordering::SeqCst);
+        fixture
+            .accounts
+            .bearer(fixture.handle.clone())
+            .await
+            .unwrap();
         assert_eq!(stored_refresh(&fixture).as_deref(), Some("refresh-0"));
         let held = fixture
             .accounts
@@ -642,6 +790,86 @@ mod tests {
             .await
             .unwrap()
             .is_none());
+    }
+
+    #[tokio::test]
+    async fn a_rotation_the_keyring_did_not_take_is_stored_when_the_worker_ends() {
+        let mut fixture = fixture().await;
+        rotation(&fixture.provider, 1);
+        fixture.store.refuse_writes.store(true, Ordering::SeqCst);
+        fixture
+            .accounts
+            .bearer(fixture.handle.clone())
+            .await
+            .unwrap();
+        // Every timed attempt is refused, so only the end of the worker can store it.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while fixture.store.refused_writes.load(Ordering::SeqCst) <= SAVE_RETRY_DELAYS.len() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the worker tries as often as it says");
+        fixture.store.refuse_writes.store(false, Ordering::SeqCst);
+        fixture.accounts = Accounts::start(
+            fixture.connections.clone(),
+            Arc::new(fixture.provider.chatgpt(Duration::from_secs(1))),
+            Arc::new(grok(&fixture.provider.server)),
+        );
+        wait_until_stored(&fixture, "refresh-1").await;
+    }
+
+    #[tokio::test]
+    async fn a_new_sign_in_is_stored_over_a_late_save_of_the_one_before() {
+        let fixture = fixture().await;
+        // What a late save of the old session leaves behind after the new sign-in stored itself.
+        fixture
+            .connections
+            .set_refresh_token(fixture.handle.clone(), Some("refresh-old".into()))
+            .await
+            .unwrap();
+        fixture
+            .accounts
+            .signed_in(
+                fixture.handle.clone(),
+                SignInProvider::ChatGpt {
+                    client_id: "oaiapp_issued".into(),
+                },
+                IssuedTokens {
+                    access: "access-new".into(),
+                    refresh: "refresh-new".into(),
+                    expires_in: Duration::from_secs(3600),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(stored_refresh(&fixture).as_deref(), Some("refresh-new"));
+    }
+
+    #[tokio::test]
+    async fn a_later_save_leaves_the_token_of_a_removed_connection_for_its_withdrawal() {
+        let fixture = fixture().await;
+        rotation(&fixture.provider, 1);
+        fixture.store.refuse_writes.store(true, Ordering::SeqCst);
+        fixture
+            .accounts
+            .bearer(fixture.handle.clone())
+            .await
+            .unwrap();
+        fixture
+            .connections
+            .remove(fixture.handle.clone())
+            .await
+            .unwrap();
+        // The worker's attempts to store the rotation find the connection gone.
+        tokio::time::sleep(SAVE_RETRY_DELAYS.iter().sum::<Duration>() * 2).await;
+        let held = fixture
+            .accounts
+            .forget(fixture.handle.clone())
+            .await
+            .unwrap()
+            .expect("the session was held");
+        assert_eq!(held.refresh, "refresh-1");
     }
 
     #[tokio::test]

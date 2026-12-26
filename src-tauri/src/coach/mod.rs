@@ -2385,13 +2385,11 @@ mod tests {
             StatusCode::OK,
             crate::coach::chatgpt::tests::tokens(2, None, ""),
         );
-        store.fail_next_write.store(true, Ordering::SeqCst);
-        assert_eq!(
-            coach.models(handle.clone()).await.err(),
-            Some(CoachError::Storage)
-        );
+        store.refuse_writes.store(true, Ordering::SeqCst);
+        coach.models(handle.clone()).await.unwrap();
         store.silent.store(true, Ordering::SeqCst);
         let removed = coach.remove(handle.clone()).await.unwrap();
+        store.refuse_writes.store(false, Ordering::SeqCst);
         // Withdrawn with the token in memory, the newest one; the stored one is spent.
         assert!(!removed.revocation_pending);
         let revocations = provider.revocations.lock().unwrap().clone();

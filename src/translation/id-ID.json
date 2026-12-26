@@ -788,6 +788,7 @@
     "Coach.ChooseModel": "Pilih model",
     "Coach.Composer.Count": "{{length}} / {{limit}} karakter",
     "Coach.Composer.TooLong_other": "{{count}} karakter terlalu panjang untuk dikirim",
+    "Coach.Connecting": "Menghubungkan…",
     "Coach.Connection": "Koneksi",
     "Coach.Conversations": "Percakapan sebelumnya",
     "Coach.Conversations.Current": "Sedang dibuka · {{when}}",

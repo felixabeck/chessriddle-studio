@@ -788,6 +788,7 @@
     "Coach.ChooseModel": "選擇模型",
     "Coach.Composer.Count": "{{length}} / {{limit}} 個字元",
     "Coach.Composer.TooLong_other": "超出 {{count}} 個字元，無法傳送",
+    "Coach.Connecting": "正在連線…",
     "Coach.Connection": "連線",
     "Coach.Conversations": "先前的對話",
     "Coach.Conversations.Current": "目前開啟 · {{when}}",

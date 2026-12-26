@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
 vi.mock("@/platform/native", () => ({ warn: vi.fn(() => Promise.resolve()), error: vi.fn() }));
 
-const { coachConnectionsAtom, coachSelectionAtom } = await import("@/state/coach");
+const { coachConnectionsAtom, coachSelectionAtom, KEYRING_RETRY_DELAYS_MS } =
+  await import("@/state/coach");
 const { CoachCommandError } = await import("@/platform/coach");
 const { useAiModelSelection } = await import("./AiModelSelection");
 
@@ -62,6 +63,33 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+});
+
+test("a start request waits while the keyring is asked again for the connections", async () => {
+  vi.useFakeTimers();
+  try {
+    const atoms = createStore();
+    mocks.coachConnections
+      .mockRejectedValueOnce(new CoachCommandError("storage"))
+      .mockResolvedValueOnce([{ ...connection("conn-1"), status: "storageUnavailable" }]);
+    mocks.coachModels.mockResolvedValue({ models: [], truncated: false });
+    await act(async () =>
+      root.render(
+        <Provider store={atoms}>
+          <Probe />
+        </Provider>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(settled.at(-1)).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(KEYRING_RETRY_DELAYS_MS[0]));
+    expect(mocks.coachConnections).toHaveBeenCalledTimes(2);
+    expect(settled.at(-1)).toBe(false);
+    await act(async () => vi.runAllTimersAsync());
+    expect(settled.at(-1)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("an older model list read that answers late does not unsettle the newer connection (plan 13, T1)", async () => {
