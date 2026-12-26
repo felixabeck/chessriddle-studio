@@ -23670,3 +23670,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix keeps the line because he may play it again; it is prepared, only not trained now. Reversal path: read `trainedNodes` in the coverage walks, or `repertoireNodes` in the training ones; the mark in the files stays the same.
 * **Decided by:** Claude Code (Opus 5.6), drain build run, 2026-12-27 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"6c3925c17773dad2f61095d61769d39ae0cf9f2f6dc1b74d256b4f7878c70823","input_sha256":"05e409d23720eab532a7f3ae759fe985a0cb011ecacc49c4ba46e3a084ded5c1","kind":"mutation-receipt","operation":"79b54b316a69842afee7e52d41714444870df33448170c1a45fffc53198881c0","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-02"],"target":"decisions-ledger","v":1} -->
+
+### d-20261227-03 — Which largest-lazy and total bundle ceilings does the training pause of a single move ship with?
+
+* **Question:** Pausing the training from one move on (f-20261226-09, d-20261227-02; three new strings and one paragraph of the Guide in each of the 20 languages, the mark, the readers, the menu entries and the pause sign, no new library) exceeds the total ceiling.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry stays 772,000 B; largest lazy rises to 837,000 B and total to 5,360,000 B, superseding those of d-20261226-31. Base `0d068bc56`, built in a detached worktree: 771,254 B Entry, 835,251 B largest lazy (`src/routes/index.lazy.tsx`), 5,350,802 B total. Candidate: 771,639 B Entry, 835,931 B largest lazy (same route), 5,357,154 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +385 B Entry, +680 B largest lazy, +6,352 B total.
+* **Rejected:** A shorter Guide paragraph: it says what leaves training, what stays and how to resume, which nothing in the menu explains. Loading the menu entries apart: they are a few lines in a menu that is loaded anyway.
+* **Reason:** Most of the growth is text in 20 languages; every required behaviour is kept. Reversal path: restore the previous ceilings if the feature goes.
+* **Decided by:** Claude Code (Opus 5.6), drain build run, 2026-12-27 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a48b6ea99a6b0bb47172d92c25c18c39108d8ae42ea54dc938e67927dd8bbc39","input_sha256":"7f3ecb20c9068bbe6f95661d092a66138e391275d8ff180127a44c7e3cde8b51","kind":"mutation-receipt","operation":"b8e959571ea7b2e6294e568a7a25d72ae80c6181b7ae7f659809c786079f483a","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-03"],"target":"decisions-ledger","v":1} -->
