@@ -41588,3 +41588,20 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** `gh run rerun 52045097328 --failed` (attempt 2, job 160934629483) ran `e2e (1/5)` from 03:10:37 to 03:23:44 UTC and succeeded on the same commit. Every other job of the run was already green. The same job was also green in the next run 52045256030 on f0a74b3c0, which differs from the red commit 1a3b8d028 only in `tasks/findings.md`.
 * **Rejected:** a retry or a pinned uv version in `.github/actions/setup-ci/action.yml`. The ledger records no earlier failure of this download, and the push skill's single rerun covers a one-off. A second 503 in this step is the evidence that would justify a change there.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"b435beb55150c6a4da2723b01d93d454fe33607ae11ec794cbdba9ac8f585727","header_sha256":"05fc7fe3cfd074cf4c0f044b30d6f407ac4808e4b9f05266ebac03748a5dd4d7","header_status":"handled","input_sha256":"621da0ef3c46bf2fc2200469b1ae8dd481c8b6665f67f205dd163fa47c0fca74","kind":"mutation-receipt","operation":"0a34dc68756f985de36ec602c943b59af5294f821270407243c1820f32690293","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-02"],"target":"f-20261227-02","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261226-10 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 076a1a4e-57d9-413e-bfa0-bcf351e4fbfa
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (1/5), e2e (2/5)`.
+* **Defect:** failed jobs: `e2e (1/5), e2e (2/5)` (first red run undetermined (older run 51996219351 is not completed)).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/51997144194
+* **Proof:** `gh run view 51997144194 --log-failed`
+* **CI run:** 51997144194
+* **Repair owner:** 4a8d1474-c411-4183-9910-d5d3c48f9b41 on tuxedo-atlas, 2026-12-26T19:53:30Z
