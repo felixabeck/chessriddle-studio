@@ -1,9 +1,9 @@
 import type { Color, Piece, Square } from "chessops";
 import { EMPTY_BOARD_FEN, INITIAL_BOARD_FEN, makeFen, parseFen } from "chessops/fen";
-import { normalizeEditedFen } from "@/utils/chessops";
+import { boardFromFen, normalizeEditedFen } from "@/utils/chessops";
 
 /**
- * The edits of a free board editor (`FreeBoardEditor`, `PiecesGrid`). Each `with…` function takes the
+ * The edits of a free board editor (`Board`, `FreeBoardEditor`, `PiecesGrid`). Each `with…` function takes the
  * current FEN and answers the edited one, or `null` when the current FEN or the edit does not parse, so an
  * edit of a broken FEN is ignored instead of thrown. Every answer goes through
  * `normalizeEditedFen`: castling rights follow the board, no en-passant square, the side to move
@@ -18,12 +18,17 @@ export function freeEditingColor(chosen: Piece | null | undefined): "both" | und
     return chosen ? undefined : "both";
 }
 
-/** The board after a move, a removal or a drop on the board itself, as chessground reports it. */
+/**
+ * The board after a move, a removal or a drop on the board itself, as chessground reports it. A
+ * castling right belongs to its rook's square: read again from its letter on the edited board, it
+ * would pass to another rook.
+ */
 export function withEditedBoard(fen: string, boardFen: string): string | null {
     const parsed = parseFen(fen);
     if (parsed.isErr) return null;
-    const rest = makeFen(parsed.value).split(" ").slice(1).join(" ");
-    return normalizeEditedFen(`${boardFen} ${rest}`);
+    const board = boardFromFen(boardFen);
+    if (!board) return null;
+    return normalizeEditedFen(makeFen({ ...parsed.value, board }));
 }
 
 /** A piece put on `square` (from the pieces grid or by selection), replacing what stood there. */
