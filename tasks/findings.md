@@ -38288,7 +38288,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The engine rule and the architecture map describe code that has moved or is gone
 
-* **ID:** f-20261223-34 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-34 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, full review "engines and analysis" at 8f7b85b76; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `.claude/rules/engine-lifecycle.md:2-9`, `:43-56`; `CLAUDE.md:36`; `.claude/skills/push/SKILL.md:514`; `.claude/agents/review-engine-protocol.md:3`, `:43-56`; `CHESS_LOGIC_MAP.md:13-70`, `:94-101`, `:166`, `:181-201`, `:257-271`
@@ -38299,6 +38299,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Prior art:** f-20261222-71 extended the same four places for `src-tauri/src/pgn/**`.
 * **Addition (2026-12-25, review of "Training and practice"):** the module list in `CHESS_LOGIC_MAP.md` (lines 38-42 at cc962da09) names neither `practice`, nor `endgame`, nor `chessriddle_training`. Name them, and say that a repertoire file has one practice deck, built once from the older decks per chapter.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"bbd9a4ecc8c3cccb0b6463d3d1db598ff555e3150074519482c3b6d54a441672","input_sha256":"6375937e9d6fbdf2a85f4b9929067665a1fa3cd00cd4353c3f1a72ab6c6c0433","kind":"mutation-receipt","operation":"987c11f2459d657a74c8ad87c7e7e7de398f3eff4925db5822e1392322bb8a7b","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-34"],"target":"f-20261223-34","v":1} -->
+
+* **Handled (2026-12-26, drain):** 3f068bde7. The engine rule and its lens name `ingest_info_line` instead of line numbers and put the cached answer in the past. `src-tauri/src/game.rs` is in all four places. `CHESS_LOGIC_MAP.md` has no line numbers, command table or schema numbers left, names the training modules and the practice deck of a repertoire file, and describes the three ways an engine search runs.
+* **Proof:** every symbol named in the changed lines is found by a text search; two lenses checked the statements against the code and approved, and their four wording corrections are in.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1a06a0ba4533555023667e44871fc8f30942cc8e9c0aed46f7371db6109a4d44","header_sha256":"023cf3d649d9c99f89520ebffab62b7c5b353006b4a1a55ae8ddf00e7ba14ac8","header_status":"handled","input_sha256":"0b07e91bcdf79700435b15238cddc5a9a99e0eceb8e8bcf2da95269bedbc2c10","kind":"mutation-receipt","operation":"db41fbabf5766ae6bec69502141e5e2965eb16f004f8bcad7f327525773cd6f6","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-34"],"target":"f-20261223-34","v":1} -->
 
 ---
 
