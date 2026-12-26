@@ -2,7 +2,7 @@ import { makeUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { describe, expect, test } from "vitest";
 import { supportedLocales } from "@/i18n";
-import { parseKeyboardMove } from "../chess";
+import { parseKeyboardMove } from "../keyboardMove";
 import { localePieceLetters, MOVE_NOTATION_TYPES, type MoveNotationType } from "../moveNotation";
 
 /** White king g1, rook a1: both can go to f1. */

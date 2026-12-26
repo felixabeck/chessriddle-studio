@@ -4,7 +4,7 @@ import { useAtomValue } from "jotai";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { moveNotationTypeAtom } from "@/state/atoms";
-import { parseKeyboardMove } from "@/utils/chess";
+import { parseKeyboardMove } from "@/utils/keyboardMove";
 import { localePieceLetters } from "@/utils/moveNotation";
 import type { TreeNode } from "@/utils/treeReducer";
 

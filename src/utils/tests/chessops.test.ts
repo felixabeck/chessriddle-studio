@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import { expect, test } from "vitest";
 import type { SupportedLocale } from "@/i18n";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
-import { parseKeyboardMove } from "../chess";
+import { parseKeyboardMove } from "../keyboardMove";
 import {
     getCastlingSquare,
     normalizeEditedFen,
