@@ -39397,7 +39397,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A weekly date in the training calendar cannot leave out a single week
 
-* **ID:** f-20261224-51 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-51 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/notebook/calendar.rs` (`expand_occurrences`, the `.ics` export); `src-tauri/src/coach/training_write_tools.rs:145-168`; `src/components/coach/TrainingEventDialog.tsx`; `src/translation/en-US.json:1555`
@@ -39413,6 +39413,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
   * **Product impact:** with (a) a player can cancel one club evening and keep the others; with (b) the calendar keeps showing an evening that does not take place, or the player rebuilds the series.
   * **Session:** full review "Coach backend", Claude Code, 2026-12-24 (28f7ac41-41f2-4ab5-94ef-50135b67d756)
 * **Decision made:** (a) One week of a weekly date can be left out, by hand ("only this week" when deleting) and through the Coach. — Felix: Felix, 2026-12-24: "yes, allow leaving out a single week". He accepted the recommendation and gave no further reason.
+* **Fixed 2026-12-26 (drain session, Claude Code), commit "feat(calendar): leave one week out of a weekly date".** Deleting a weekly date asks "Only this week" or "All weeks". The days left out are kept in the row (`CalendarEvents.SkippedDays`, notebook schema 23); the calendar, the `.ics` file (`EXDATE`), the Markdown export and the Coach's lines honour them, and the date's dialog lists them and puts one back. The Coach has `skip_week` and `restore_week`, with undo. Google's add-event page takes no exceptions; the dialog and a message after the click say so.
+* **Decisions:** d-20261226-16 (storage, and what happens when the date moves), d-20261226-17 (total bundle ceiling; the change has six new strings per language, not the seven that entry names).
+* **Limits:** a new weekday drops the weeks left out, because the date no longer falls on those days; the dialog shows which stay. Leaving out the last week that is left deletes the date.
+* **Proof:** `a_left_out_week_is_gone_from_the_calendar_and_every_export`, `one_week_of_a_weekly_date_is_left_out_put_back_and_undone`, `a_v22_notebook_keeps_its_weekly_dates_whole`; control: the `.ics` file without a left-out week has no `EXDATE`. Browser test "leave one week out of a weekly date" in `e2e/coach-page.spec.ts`.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"7658edebb1d2699de2f7d5dd9799b82f69692fd511f231099d034197a152595e","header_sha256":"6e8a2a62a72668aaf9b622c29a8f6032ae2c0e3b87a5596feab2f303460e1891","header_status":"handled","input_sha256":"f5f2aee72ae8783979b82e7972dfa16492bb82cc653c5dfba7b23e0ba136e96c","kind":"mutation-receipt","operation":"d8383115f8d55f7fd439a17ffb78fed36c4ca8e3e555b4bcc7e3c6e5822f0c86","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-51"],"target":"f-20261224-51","v":1} -->
 
 ### The Coach cannot save a weekly review without a plan's questions, and a review saved before its week is over keeps unfinished figures
 
