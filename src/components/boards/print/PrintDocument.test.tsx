@@ -569,7 +569,9 @@ test("a column renders only the rows that touch it, so a long game is not copied
     sliceStart = sliceEnd;
   }
   expect(sliceStart).toBeCloseTo(measuredRows.length * rowHeight, 3);
-});
+  // Renders 2,000 moves. Measured 0.7 s alone; it passed 5 s in a push gate on a machine whose
+  // load average was above 60.
+}, 30_000);
 
 test("one column needs more pages than two, and page numbers off print no footer", async () => {
   play("e4", "e5");

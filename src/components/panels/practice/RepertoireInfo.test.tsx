@@ -2021,13 +2021,16 @@ test("Build shows lines and due cards per repertoire move and lists the named po
 });
 
 test("a card falling due shows in the due counts once the deck's next due time has passed", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
   const builder = createTreeStore();
   expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
   builder.getState().goToStart();
   builder.getState().save();
   const initial = builder.getState();
   const e5 = initial.root.children[0].children[0];
-  const dueAt = Date.now() + 300;
+  const untilDue = 1_000;
+  const dueAt = Date.now() + untilDue;
   const practiced = { ...createEmptyCard(), reps: 1, due: new Date(dueAt) };
   const deck = buildFromTree(initial.root, "white", []).map((position) =>
     getBoardState(position.fen) === getBoardState(e5.fen)
@@ -2048,8 +2051,11 @@ test("a card falling due shows in the due counts once the deck's next due time h
     deck,
   );
   expect(dueOf()).toBe("0");
-  // The panel re-renders at the deck's next due time.
-  await vi.waitFor(() => expect(dueOf()).toBe("1"), { timeout: 3000 });
+  await act(async () => vi.advanceTimersByTimeAsync(untilDue - 1));
+  expect(dueOf()).toBe("0");
+  // The panel re-renders just after the deck's next due time.
+  await act(async () => vi.advanceTimersByTimeAsync(2));
+  expect(dueOf()).toBe("1");
 });
 
 test("equal names in the named-position list show their moves, numbered from a Black-to-move start", async () => {
