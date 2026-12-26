@@ -23459,3 +23459,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix, 2026-11-28 (`docs/context/PRODUCT-DECISIONS.md`): focus belongs to the board whenever a board tab is shown. Reversal path: drop `takesKeyboard` at its four callers and the closed-select line in `shouldReturnFocusToBoard`.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20261224-24, full auto on Felix's order · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"27e9b1a5d1a1d78ca73839525c88203aeb8cd1fe92a10b264352bda4e5b014c6","input_sha256":"b6d3bb06ea3f68edc2e0f84afecaa68bda3f453b880056e491f9723c03574e9a","kind":"mutation-receipt","operation":"fd6c4aaf84d24d78e24b43a1622862c0f8ed2596da75cf7cf9e76d74bc27598c","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-09"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-13 — Raise the entry bundle ceiling for the key rule, or drop react-hotkeys-hook?
+
+* **Question:** After its rebase f-20261224-24 measured 772,107 B Entry against the ceiling of 772,000 B, with 105 B left in the total. d-20261226-08 had kept react-hotkeys-hook for its listener and options.
+* **Governs:** src/hooks/useHotkeys.ts, src/utils/hotkeys.ts, package.json, bundle-budgets.json, d-20261226-08
+* **Chosen:** Drop the library; `useHotkeys` listens itself with the same options and order of checks. Entry 770,533 B, largest lazy 833,877 B, total 5,334,250 B (gzip, `pnpm build-vite`, `buildBundleReport`); all ceilings stay. This replaces the sentence of d-20261226-08 that keeps the library; its key rule stands.
+* **Rejected:** Raising the ceiling (the library no longer did the part it was there for). `useEffectEvent` for the latest handler: in a `memo` component React 19.2.4 keeps the first render's closure, measured with a probe; the variation chooser broke.
+* **Reason:** One rule and one listener in the repository, and room under the ceilings. Reversal path: revert the commit "drop react-hotkeys-hook, the shared hook listens itself"; the wrapper before it is complete.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261224-24, full auto on Felix's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f10f971591981e792953f15ec719f7b2d5ec6b0a9ebf0438e8b1b2008c6f70d2","input_sha256":"7f1de79c014246f2bd186aedd8e0e523d237c529280025cef545cdcca9c41f68","kind":"mutation-receipt","operation":"7bf463a41ea6a1119f0d5dcfb5a5707b6d50fef3b213875d643882ad6b6df824","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-13"],"target":"decisions-ledger","v":1} -->
