@@ -83,6 +83,7 @@ function makeSnapshot(
       {
         workspaceKey: "ws-1",
         label: "My Repertoire",
+        path: "My Repertoire",
         file: {
           type: "file",
           name: "My Repertoire",

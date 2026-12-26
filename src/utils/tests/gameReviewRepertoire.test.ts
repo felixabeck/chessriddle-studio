@@ -71,6 +71,7 @@ function makeRepertoireFile(
     return {
         workspaceKey: "ws-1",
         label: name,
+        path: name,
         file: {
             type: "file",
             name,
@@ -262,6 +263,15 @@ describe("compareGameToRepertoire", () => {
                 move: { san: "Qh5", mainlineIndex: 3 },
                 repertoireMoves: [],
                 fileName: "Open Games",
+            });
+            // Files of the same name are told apart by their label.
+            expect(compare(WHY_NOT, { ...file, label: "White / Open Games" })).toMatchObject({
+                fileName: "White / Open Games",
+            });
+            const held = whyNotFile([["e4", "e5", "Nf3"]]);
+            expect(compare(WHY_NOT, { ...held, label: "Black / Open Games" })).toMatchObject({
+                repertoireMoves: ["Nf3"],
+                fileName: "Black / Open Games",
             });
             expect(compare(["e4", "e5", "Nf3"], file)).toMatchObject({
                 kind: "followed",

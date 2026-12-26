@@ -17,7 +17,6 @@ import { openingBooks } from "@/utils/coach/openingBooksTool";
 import { ownGames } from "@/utils/coach/ownGamesTool";
 import { openInStudio, studioSettings } from "@/utils/coach/studioTools";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import type { FileMetadata } from "@/components/files/file";
 import type { Atoms } from "@/state/aiTurnController";
 import { isLookupOn, lookupSourceOf } from "@/state/coachLookup";
 import {
@@ -34,6 +33,7 @@ import {
     onOwnMistakeLine,
     repertoireContextWith,
     indexedRepertoireColor,
+    repertoireFilesNamed,
 } from "@/state/repertoireIndex";
 import { currentRepertoireDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { settledRepertoire } from "@/state/settledRepertoire";
@@ -329,7 +329,7 @@ export async function buildCoachOverview(
                 pause === "all"
                     ? "training paused: left out of Train openings and preparations"
                     : practiceText(practice);
-            const fileLine = `- "${clean(file.file.name)}" ${repertoireMark(file.workspaceKey)}: ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceState}`;
+            const fileLine = `- "${clean(file.label)}" ${repertoireMark(file.workspaceKey)}: ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceState}`;
             const chapterLines: string[] = [];
             const withPaused = (paused: string) =>
                 pausedNames.length > 0 ? `${fileLine}; training paused for ${paused}` : fileLine;
@@ -397,7 +397,7 @@ export async function coachRepertoireFiles(
     }
     return snapshot.files.slice(0, MAX_REPERTOIRE_FILES).map((file) => ({
         handle: file.file.handle,
-        name: file.file.name,
+        name: file.label,
         color: indexedRepertoireColor(file),
         chapters: file.file.numGames,
     }));
@@ -444,13 +444,13 @@ async function createRepertoire(
 async function repertoireFileOf(
     workspace: FileWorkspaceHandle | null,
     handle: FileWorkspaceHandle,
-): Promise<FileMetadata | null> {
+): Promise<IndexedRepertoireFile | null> {
     if (workspace === null) return null;
     const key = fileWorkspaceKey(handle);
     const snapshot = await settledRepertoire(workspace);
     // An unreadable repertoire is not a missing file: the answer is then `unavailable`.
     if (!snapshot || unreadable(snapshot)) throw new Error("the repertoire could not be read");
-    return snapshot.files.find((file) => fileWorkspaceKey(file.file.handle) === key)?.file ?? null;
+    return snapshot.files.find((file) => fileWorkspaceKey(file.file.handle) === key) ?? null;
 }
 
 /** The answer when the repertoire has nothing to read: unreadable, or no files at all. */
@@ -494,7 +494,7 @@ async function repertoireLookup(
         const practice = await readFilePractice(file, chapters);
         const card = practice.cards.get(position);
         states.push(
-            `"${clean(file.file.name)}": ${card ? `this position is a practice card (${cardText(card)})` : "this position is no practice card"}; ${practiceText(practice)}`,
+            `"${clean(file.label)}": ${card ? `this position is a practice card (${cardText(card)})` : "this position is no practice card"}; ${practiceText(practice)}`,
         );
     }
     return ok(
@@ -508,7 +508,7 @@ async function repertoireLookup(
 
 /** What a link of an answer needs to name, preview and find `place` again later. */
 function linkOf({ file, chapter }: RepertoirePlace): PersonalRepertoireLink {
-    const link = { fileKey: file.workspaceKey, fileName: file.file.name };
+    const link = { fileKey: file.workspaceKey, fileName: file.label };
     if (!chapter) return { ...link, chapter: null };
     const { indexed, nodeIndex } = chapter;
     const { boardState, halfMoves, path } = indexed.nodes[nodeIndex];
@@ -563,7 +563,7 @@ function preparationLineText(
     // The practice card at the line's last position, when the player practises it.
     const card = cards.get(line.workspaceKey)?.get(line.boardState);
     const title = clean(titleText(line.chapterTitle, line.chapter));
-    return `- "${clean(line.file.name)}", ${title}: ${formatNumberedLine(line.moves, line.startHalfMoves)} — chance ${chanceText(line.chance)}, ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
+    return `- "${clean(line.label)}", ${title}: ${formatNumberedLine(line.moves, line.startHalfMoves)} — chance ${chanceText(line.chance)}, ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
 }
 
 /** Behind the heading of a list, how many of its entries are shown when it is cut. */
@@ -587,7 +587,7 @@ function preparationText(
         ...(gaps.length > 0
             ? gaps.map(
                   (gap) =>
-                      `- "${clean(gap.file.name)}" after ${formatNumberedLine(gap.moves, gap.startHalfMoves) || "the start"}: ${gap.move}${gap.kind === "noReply" ? " (in the repertoire, but without a reply)" : ""} — chance ${chanceText(gap.chance)}, ${gap.games} games, last ${gap.lastPlayed ?? "unknown"}`,
+                      `- "${clean(gap.label)}" after ${formatNumberedLine(gap.moves, gap.startHalfMoves) || "the start"}: ${gap.move}${gap.kind === "noReply" ? " (in the repertoire, but without a reply)" : ""} — chance ${chanceText(gap.chance)}, ${gap.games} games, last ${gap.lastPlayed ?? "unknown"}`,
               )
             : ["- none"]),
     ];
@@ -690,14 +690,20 @@ async function practiceResults(
         return noRepertoire(snapshot);
     }
     const files = request.file
-        ? snapshot.files.filter((file) => file.file.name === request.file)
+        ? repertoireFilesNamed(snapshot.files, request.file)
         : snapshot.files;
     if (files.length === 0) return error("notFound");
+    if (request.file && files.length > 1) {
+        const labels = files.map((file) => `"${clean(file.label)}"`).join(", ");
+        return ok(
+            `Several repertoire files are called "${clean(request.file)}": ${labels}. Ask again with one of these names.`,
+        );
+    }
     const since = Date.now() - request.days * 24 * 60 * 60 * 1000;
     const out: string[] = [`Practice over the last ${request.days} days:`];
     for (const file of files) {
         if (file.chapters.length === 0) {
-            out.push(`- "${clean(file.file.name)}": could not be read`);
+            out.push(`- "${clean(file.label)}": could not be read`);
             continue;
         }
         const practice = await readFilePractice(file);
@@ -728,7 +734,7 @@ async function practiceResults(
             }
         }
         out.push(
-            `- "${clean(file.file.name)}": ${practiceText(practice)}; ${reviews} reviews${reviews > 0 ? `, ${Math.round((100 * right) / reviews)}% answered right` : ""}${cut ? ` (the newest ${MAX_REVIEWS_PER_DECK} reviews of the file)` : ""}${failed ? "; the file's reviews could not be read" : ""}`,
+            `- "${clean(file.label)}": ${practiceText(practice)}; ${reviews} reviews${reviews > 0 ? `, ${Math.round((100 * right) / reviews)}% answered right` : ""}${cut ? ` (the newest ${MAX_REVIEWS_PER_DECK} reviews of the file)` : ""}${failed ? "; the file's reviews could not be read" : ""}`,
         );
         const worst = [...wrong.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_LISTED);
         for (const [state, count] of worst) {

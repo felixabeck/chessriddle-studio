@@ -233,6 +233,7 @@ function twoChapterSnapshot(): RepertoireSnapshot {
       {
         workspaceKey: keyA,
         label: repFileA.name,
+        path: repFileA.name,
         file: repFileA,
         partial: false,
         chapters: [
@@ -271,6 +272,7 @@ function twoChapterSnapshot(): RepertoireSnapshot {
       {
         workspaceKey: keyB,
         label: repFileB.name,
+        path: repFileB.name,
         file: repFileB,
         partial: false,
         chapters: [

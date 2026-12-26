@@ -402,6 +402,7 @@ describe("reviewDocuments (O6)", () => {
                 {
                     workspaceKey: "ws:white.pgn",
                     label: "White Repertoire",
+                    path: "White Repertoire",
                     file: {
                         type: "file",
                         name: "White Repertoire",

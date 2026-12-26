@@ -7,7 +7,7 @@ import type {
     StudioSettingsRequest,
     StudioTarget,
 } from "@/bindings";
-import type { FileMetadata } from "@/components/files/file";
+import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import {
     activateOrOpenTab,
     findReviewedGame,
@@ -72,7 +72,9 @@ export async function openInStudio(
     atoms: Atoms,
     target: StudioTarget,
     signal: AbortSignal,
-    fileOf: (handle: FileWorkspaceHandle) => Promise<FileMetadata | null>,
+    fileOf: (
+        handle: FileWorkspaceHandle,
+    ) => Promise<Pick<IndexedRepertoireFile, "file" | "label"> | null>,
 ): Promise<PersonalToolOutcome> {
     const host = atoms.get(coachToolHostAtom);
     if (!host) return error("unavailable");
@@ -137,8 +139,9 @@ export async function openInStudio(
         case "repertoireFile":
         case "practice":
         case "chapter": {
-            const file = await fileOf(target.file);
-            if (!file) return error("unknownTarget");
+            const found = await fileOf(target.file);
+            if (!found) return error("unknownTarget");
+            const { file, label } = found;
             if (target.kind === "chapter") {
                 if (target.gameNumber >= file.numGames) return error("unknownTarget");
                 if (signal.aborted) return stopped();
@@ -155,7 +158,7 @@ export async function openInStudio(
                     navigateToBoard: toBoard,
                     signal,
                 });
-                return opened(result, signal, `"${file.name}" is shown at that chapter.`);
+                return opened(result, signal, `"${label}" is shown at that chapter.`);
             }
             if (signal.aborted) return stopped();
             // A repertoire file opens as its tree, in the tree tab it already has.
@@ -177,8 +180,8 @@ export async function openInStudio(
             await toBoard();
             return ok(
                 target.kind === "practice"
-                    ? `"${file.name}" is shown and its practice starts.`
-                    : `"${file.name}" is shown.`,
+                    ? `"${label}" is shown and its practice starts.`
+                    : `"${label}" is shown.`,
             );
         }
     }

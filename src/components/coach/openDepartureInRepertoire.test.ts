@@ -89,6 +89,7 @@ function file(name: string, chapters: IndexedRepertoireChapter[]): IndexedRepert
     return {
         workspaceKey: fileWorkspaceKey(handle),
         label: name,
+        path: name,
         file: {
             type: "file",
             handle,
@@ -152,6 +153,27 @@ describe("findRepertoirePosition", () => {
         const found = findRepertoirePosition(snapshot(files), AFTER_E4_E5, "white", "e4.pgn");
         expect(found?.file.file.name).toBe("e4.pgn");
         expect(found?.chapter).toBe(3);
+    });
+
+    test("among files of one name the label the review stored decides, an older bare name fits each", () => {
+        const labelled = (folder: string, number: number) => ({
+            ...file(`${folder}/e4.pgn`, [whiteLine(number)]),
+            label: `${folder} / e4.pgn`,
+            path: `${folder} / e4.pgn`,
+        });
+        const files = [labelled("A", 0), labelled("B", 1)].map((entry) => ({
+            ...entry,
+            file: { ...entry.file, name: "e4.pgn" },
+        }));
+        const chapterFor = (repertoire: IndexedRepertoireFile[], name: string) =>
+            findRepertoirePosition(snapshot(repertoire), AFTER_E4_E5, "white", name)?.chapter;
+        expect(chapterFor(files, "B / e4.pgn")).toBe(1);
+        // The file in the Library's root is called by its bare name, also beside a namesake.
+        expect(chapterFor([...files, file("e4.pgn", [whiteLine(5)])], "e4.pgn")).toBe(5);
+        // Its namesake is gone since the review: the path still tells the file.
+        const alone = { ...files[1], label: "e4.pgn" };
+        expect(chapterFor([file("other.pgn", [whiteLine(7)]), alone], "B / e4.pgn")).toBe(1);
+        expect(chapterFor([file("other.pgn", [whiteLine(7)]), ...files], "e4.pgn")).toBe(0);
     });
 
     test("within the named file, or without it, a place the chapter goes on from wins", () => {

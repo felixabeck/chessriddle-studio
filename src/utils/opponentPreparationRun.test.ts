@@ -38,6 +38,7 @@ const snapshot: RepertoireSnapshot = {
         {
             workspaceKey: "file-1",
             label: "White.pgn",
+            path: "White.pgn",
             file: {
                 name: "White.pgn",
                 numGames: 1,

@@ -153,6 +153,7 @@ function makeSnapshot(overrides?: Partial<RepertoireSnapshot>): RepertoireSnapsh
       {
         workspaceKey: fileWorkspaceKey(repFile.handle),
         label: repFile.name,
+        path: repFile.name,
         file: repFile,
         partial: false,
         chapters: [
@@ -493,6 +494,7 @@ describe("PlayerPreparation", () => {
           {
             workspaceKey: fileWorkspaceKey(uncoloredFile.handle),
             label: uncoloredFile.name,
+            path: uncoloredFile.name,
             file: uncoloredFile,
             partial: false,
             chapters: [
@@ -1107,6 +1109,7 @@ describe("PlayerPreparation", () => {
           {
             workspaceKey: fileWorkspaceKey(whiteFile.handle),
             label: whiteFile.name,
+            path: whiteFile.name,
             file: whiteFile,
             partial: false,
             chapters: [
@@ -1662,6 +1665,7 @@ describe("PlayerPreparation", () => {
           {
             workspaceKey: fileWorkspaceKey(repFile.handle),
             label: repFile.name,
+            path: repFile.name,
             file: repFile,
             partial: false,
             chapters: [
@@ -1728,6 +1732,7 @@ describe("PlayerPreparation", () => {
           {
             workspaceKey: fileWorkspaceKey(repFile.handle),
             label: repFile.name,
+            path: repFile.name,
             file: repFile,
             partial: false,
             chapters: [

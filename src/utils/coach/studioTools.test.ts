@@ -69,7 +69,8 @@ const caro: FileMetadata = {
     metadata: { type: "repertoire", tags: [] },
     lastModified: 1,
 };
-const fileOf = async (wanted: FileWorkspaceHandle) => (wanted === handle ? caro : null);
+const fileOf = async (wanted: FileWorkspaceHandle) =>
+    wanted === handle ? { file: caro, label: "Black / Caro" } : null;
 
 let store: ReturnType<typeof createStore>;
 let navigate: Mock<StudioNavigate>;
@@ -210,7 +211,10 @@ describe("open_in_studio", () => {
         });
         expect(store.get(practiceStartRequestFamily("t0"))).toBeNull();
         mocks.openFile.mockResolvedValueOnce("t1");
-        expect(await open({ kind: "practice", file: handle })).toMatchObject({ kind: "ok" });
+        expect(await open({ kind: "practice", file: handle })).toEqual({
+            kind: "ok",
+            text: '"Black / Caro" is shown and its practice starts.',
+        });
         expect(mocks.openFile).toHaveBeenLastCalledWith(caro, expect.any(Function), {
             store,
             signal: expect.any(AbortSignal),
@@ -238,8 +242,9 @@ describe("open_in_studio", () => {
             gameOrigin: { kind: "file", file: caro, gameNumber: 2 },
         };
         withShownOther(chapter);
-        expect(await open({ kind: "chapter", file: handle, gameNumber: 2 })).toMatchObject({
+        expect(await open({ kind: "chapter", file: handle, gameNumber: 2 })).toEqual({
             kind: "ok",
+            text: '"Black / Caro" is shown at that chapter.',
         });
         expect(store.get(activeTabAtom)).toBe(chapter.value);
         expect(mocks.openFile).not.toHaveBeenCalled();

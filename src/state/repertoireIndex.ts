@@ -105,9 +105,23 @@ export type IndexedRepertoireFile = {
     file: FileMetadata;
     /** The file's name, or its path when another Library file has the same name. */
     label: string;
+    /** The file's path from the Library's root. */
+    path: string;
     chapters: readonly IndexedRepertoireChapter[];
     partial: boolean;
 };
+
+/**
+ * The files `name` can mean: the one with that label or path, else every file with that bare name.
+ * A stored name may be older than the labels, or than a namesake that came or went since.
+ */
+export function repertoireFilesNamed(
+    files: readonly IndexedRepertoireFile[],
+    name: string,
+): readonly IndexedRepertoireFile[] {
+    const exact = files.find(({ label, path }) => label === name || path === name);
+    return exact ? [exact] : files.filter(({ file }) => file.name === name);
+}
 
 const indexedColors = new WeakMap<readonly IndexedRepertoireChapter[], RepertoireColor>();
 
@@ -199,11 +213,13 @@ type IndexedFile = {
     boundReached: boolean;
 };
 
+type FileNames = Pick<IndexedRepertoireFile, "label" | "path">;
+
 type IndexState = {
     workspace: string;
     files: Map<string, IndexedFile>;
-    /** Each listed repertoire file's label by its key; a kept file can get another one. */
-    labels: Map<string, string>;
+    /** Each listed repertoire file's label and path by its key; a kept file can get others. */
+    names: Map<string, FileNames>;
     /** A bound cut the list of files, or a file is only partly indexed. */
     partial: boolean;
     /** Why `partial` is true, or `null` when the index is complete. */
@@ -228,9 +244,7 @@ function listedFiles(entries: readonly WorkspaceEntry[], parent = ""): ListedFil
 }
 
 /** The listing's repertoire files, labelled among all its files as in the Library's pickers. */
-function repertoireFiles(
-    entries: readonly WorkspaceEntry[],
-): { entry: WorkspaceEntry; label: string }[] {
+function repertoireFiles(entries: readonly WorkspaceEntry[]): (ListedFile & FileNames)[] {
     return withLabels(listedFiles(entries)).filter(
         ({ entry }) => entry.metadata?.type === "repertoire",
     );
@@ -428,6 +442,10 @@ async function refresh(
     const listing = await tauri.listFileWorkspace(workspace);
     if (state !== target) return;
     const listed = repertoireFiles(listing.entries);
+    // Set before any file is read: a question asked during the build names the files already read.
+    target.names = new Map(
+        listed.map(({ entry, label, path }) => [fileWorkspaceKey(entry.handle), { label, path }]),
+    );
     const entries = listed.slice(0, bounds.files).map(({ entry }) => entry);
     let boundReached = listed.length > entries.length;
     let readFailed = listing.unread.length > 0;
@@ -476,9 +494,6 @@ async function refresh(
         boundReached ||= file.boundReached;
     }
     target.files = next;
-    target.labels = new Map(
-        listed.map(({ entry, label }) => [fileWorkspaceKey(entry.handle), label]),
-    );
     target.partial = partial;
     target.partialReason = readFailed ? "read-failed" : boundReached ? "bound-reached" : null;
 }
@@ -502,7 +517,7 @@ export function refreshRepertoireIndex(
         state = {
             workspace: key,
             files: new Map(),
-            labels: new Map(),
+            names: new Map(),
             partial: true,
             partialReason: null,
             refreshing: null,
@@ -520,13 +535,18 @@ export function refreshRepertoireIndex(
     return target.refreshing;
 }
 
+/** How an indexed file is named. */
+function namesOf({ names }: IndexState, { handle, name }: IndexedFile): FileNames {
+    return names.get(fileWorkspaceKey(handle)) ?? { label: name, path: name };
+}
+
 /** `RepertoireSnapshot.signature` of the indexed files, in listing order. */
-function signatureOf({ files, labels }: IndexState): string | null {
+function signatureOf({ files, names }: IndexState): string | null {
     const parts: unknown[] = [];
     for (const [key, file] of files) {
         if (file.revision === null) return null;
         // A game that could not be read before may be readable under the same revision.
-        parts.push([key, labels.get(key), file.revision, file.partial, file.chapters.length]);
+        parts.push([key, names.get(key)?.label, file.revision, file.partial, file.chapters.length]);
     }
     return JSON.stringify(parts);
 }
@@ -551,7 +571,7 @@ export function readRepertoireIndex(
         files.push({
             workspaceKey,
             file: file.metadata,
-            label: index.labels.get(workspaceKey) ?? file.name,
+            ...namesOf(index, file),
             chapters: file.chapters,
             partial: file.partial,
         });
@@ -664,6 +684,7 @@ const BOARD_TURN_CONTEXT: RepertoireContextOptions = {
  * `path`, when the index does not tell where the place is, it has no code.
  */
 function placeHeading(
+    index: IndexState,
     file: IndexedFile,
     chapter: IndexedRepertoireChapter,
     path: readonly number[] | null,
@@ -673,13 +694,13 @@ function placeHeading(
         nodeIndex < 0
             ? ""
             : ` ${repertoireMark(fileWorkspaceKey(file.handle), chapter, nodeIndex)}`;
-    return `Repertoire file "${file.name}", chapter "${chapterLabel(chapter)}"${mark}`;
+    return `Repertoire file "${namesOf(index, file).label}", chapter "${chapterLabel(chapter)}"${mark}`;
 }
 
 /**
  * What the user's repertoire plays from `fen`: for up to `maxGames` games in which the position
  * occurs (only chapters of `color`, when given), the position's own comment, arrows and square marks
- * and the continuation below it as PGN with the file's name, within `budget` bytes. A place whose
+ * and the continuation below it as PGN with the file's label, within `budget` bytes. A place whose
  * line ends, or whose moves another game of the file already plays, is told by its own notes, up to
  * `maxGames` too; with `lineEnds` a line's end is also told without notes. When the arrows below the
  * position do not fit, they are left out and the text says so. Every place comes with the code that
@@ -703,9 +724,11 @@ export async function repertoireContextWith(
         indexedRepertoireColor(file);
     const ofColor = (file: IndexedFile, game: number) =>
         options.color === undefined || colorOfGame(file, game) === options.color;
-    const label = (file: IndexedFile, game: number, path: readonly number[] | null) => {
+    const heading = (file: IndexedFile, game: number, path: readonly number[] | null) => {
         const chapter = file.chapters.find((item) => item.chapter === game);
-        return chapter ? placeHeading(file, chapter, path) : `Repertoire file "${file.name}"`;
+        return chapter
+            ? placeHeading(index, file, chapter, path)
+            : `Repertoire file "${namesOf(index, file).label}"`;
     };
     const games: FoundPlace[] = [];
     // Places told by their own notes only: a line ends there, or its moves are told already.
@@ -757,7 +780,7 @@ export async function repertoireContextWith(
                 }
             }
             if (options.lineEnds && bareEnd && !seen.has(chapter.chapter)) {
-                ends.push(`${label(file, chapter.chapter, bareEnd)}: the line ends here.`);
+                ends.push(`${heading(file, chapter.chapter, bareEnd)}: the line ends here.`);
             }
         }
     }
@@ -819,7 +842,7 @@ export async function repertoireContextWith(
         const { node, path } = read;
         const notes = notesText(node);
         told.add(noteKey(place.file, notes));
-        const head = `${label(place.file, place.occurrence.game, path)}:${notesLine(notes)}\n`;
+        const head = `${heading(place.file, place.occurrence.game, path)}:${notesLine(notes)}\n`;
         const drawn = `${head}${continuationText(node, true)}`;
         const plain = `${head}${LATER_DRAWINGS_LEFT_OUT}\n${continuationText(node, false)}`;
         // Without arrows, or with so few that saying they are missing takes as much room, they stay.
@@ -839,7 +862,7 @@ export async function repertoireContextWith(
         told.add(key);
         accounted.add(chapterKey(place));
         atPosition.push(
-            `${label(place.file, place.occurrence.game, read.path)}: ${
+            `${heading(place.file, place.occurrence.game, read.path)}: ${
                 place.lineEnds ? "the line ends here." : "this chapter reaches the position too."
             }${notesLine(notes)}`,
         );
@@ -847,6 +870,7 @@ export async function repertoireContextWith(
     atPosition.push(...ends);
 
     const others = otherPlaces(
+        index,
         held.filter((place) => !accounted.has(chapterKey(place))),
         options.budget * OTHER_PLACES_SHARE,
     );
@@ -891,10 +915,14 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
 }
 
 /** The line naming `places` within `bytes`, as many as fit, and counting the rest; `null` without any. */
-function otherPlaces(places: readonly FoundPlace[], bytes: number): string | null {
+function otherPlaces(
+    index: IndexState,
+    places: readonly FoundPlace[],
+    bytes: number,
+): string | null {
     const headings = places.flatMap(({ file, occurrence }) => {
         const chapter = file.chapters.find((item) => item.chapter === occurrence.game);
-        return chapter ? [placeHeading(file, chapter, occurrence.path)] : [];
+        return chapter ? [placeHeading(index, file, chapter, occurrence.path)] : [];
     });
     let line: string | null = null;
     for (let named = 1; named <= Math.min(headings.length, MAX_OTHER_PLACES); named += 1) {

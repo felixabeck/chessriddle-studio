@@ -58,7 +58,14 @@ function indexed(
   chapters: IndexedRepertoireChapter[],
   label = name,
 ): IndexedRepertoireFile {
-  return { workspaceKey: `key:${label}`, file: file(name), label, chapters, partial: false };
+  return {
+    workspaceKey: `key:${label}`,
+    file: file(name),
+    label,
+    path: label,
+    chapters,
+    partial: false,
+  };
 }
 
 describe("uncoloredRepertoires", () => {

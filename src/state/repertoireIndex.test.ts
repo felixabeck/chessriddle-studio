@@ -173,12 +173,17 @@ test("files of the same name are labelled with their folder, also a file that is
         serve(entries);
         await refreshRepertoireIndex(workspace);
         const { files, signature } = readRepertoireIndex(workspace)!;
-        return { labels: files.map(({ label }) => label), signature };
+        return {
+            labels: files.map(({ label }) => label),
+            paths: files.map(({ path }) => path),
+            signature,
+        };
     };
     const white = folder("Openings", [folder("White", [sidelines("white")])]);
     const vienna = file("Vienna", "repertoire", 1);
     const alone = await read([white, vienna]);
     expect(alone.labels).toEqual(["Sidelines", "Vienna"]);
+    expect(alone.paths).toEqual(["Openings / White / Sidelines", "Vienna"]);
 
     mocks.readGame.mockClear();
     const both = await read([white, folder("Black", [sidelines("black")]), vienna]);
@@ -189,6 +194,40 @@ test("files of the same name are labelled with their folder, also a file that is
     const beside = await read([white, sidelines("game", "game"), vienna]);
     expect(beside.labels).toEqual(["Openings / White / Sidelines", "Vienna"]);
     expect(beside.signature).not.toBe(alone.signature);
+});
+
+test("the look-up names files of the same name with their folder, a unique name stays bare (f-20261226-06)", async () => {
+    games.white = ["1. e4 e5 2. Bc4 *", "1. e4 e5 2. Bc4 *"];
+    games.black = ["1. e4 e5 {Mine.} *"];
+    const sidelines = (id: string) => ({
+        ...file("Sidelines", "repertoire", games[id].length),
+        handle: { id: { id }, kind: "file" } as unknown as FileWorkspaceHandle,
+    });
+    serve([
+        folder("White", [sidelines("white")]),
+        folder("Black", [sidelines("black")]),
+        file("Vienna", "repertoire", 1),
+    ]);
+    // Asked while the last file is still read: the files read by then have their labels already.
+    let during: Promise<{ text: string | null }> | undefined;
+    const readGame = mocks.readGame.getMockImplementation()!;
+    mocks.readGame.mockImplementation(async (handle: { id: { id: string } }, index: number) => {
+        if (handle.id.id === "Vienna") during ??= repertoireContext(AFTER_E4_E5);
+        return readGame(handle, index);
+    });
+    await refreshRepertoireIndex(workspace);
+    expect((await during!).text).toContain('Repertoire file "White / Sidelines", chapter');
+
+    const text = withoutCodes((await repertoireContext(AFTER_E4_E5)).text);
+    expect(text).toContain('Repertoire file "White / Sidelines", chapter "Chapter 1":');
+    expect(text).toContain(
+        'The position is also in: Repertoire file "White / Sidelines", chapter "Chapter 2"',
+    );
+    expect(text).toContain(
+        'Repertoire file "Black / Sidelines", chapter "Chapter 1": the line ends here.',
+    );
+    expect(text).toContain('Repertoire file "Vienna", chapter "Chapter 1":');
+    expect(text).not.toContain('"Sidelines"');
 });
 
 test("a file is read again only when its revision changed", async () => {

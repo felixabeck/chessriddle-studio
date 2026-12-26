@@ -72,7 +72,13 @@ function file(key: string, name: string, chapters = [chapter(1, "Dutch")], parti
         metadata: { type: "repertoire", tags: [] },
         lastModified: 1,
     } as FileMetadata;
-    return { workspaceKey: key, file: metadata, label: metadata.name, chapters, partial };
+    return { workspaceKey: key, file: metadata, label: name, path: name, chapters, partial };
+}
+
+/** A "Holland" beside a namesake: labelled with its folder. */
+function inFolder(key: string, folder: string): IndexedRepertoireFile {
+    const path = `${folder} / Holland`;
+    return { ...file(key, "Holland"), label: path, path };
 }
 
 function show(files: IndexedRepertoireFile[], partial = false) {
@@ -210,10 +216,37 @@ describe("openRepertoireLink", () => {
         expect((await harness().open(link())).status).toBe("opened");
     });
 
+    test("a replaced file is found by its label among files of its name", async () => {
+        show([inFolder("a", "Black"), inFolder("b", "White")]);
+        const { open, openFile } = harness();
+        const target = { ...link(), fileName: "White / Holland" };
+        expect((await open(target)).status).toBe("opened");
+        expect(openFile).toHaveBeenCalledWith(
+            expect.objectContaining({ handle: { id: { id: "b" }, kind: "fileWorkspace" } }),
+            expect.anything(),
+            expect.anything(),
+        );
+        // A link stored with the bare name can mean either.
+        expect((await harness().open(link())).status).toBe("ambiguous");
+        show([inFolder("a", "Black")]);
+        expect((await harness().open(target)).status).toBe("gone");
+        // The namesake is gone, so the file is called by its bare name: its path still tells.
+        show([{ ...inFolder("b", "White"), label: "Holland" }]);
+        expect((await harness().open(target)).status).toBe("opened");
+        // Beside a namesake that is no repertoire, the stored bare name still means this file.
+        show([inFolder("b", "White")]);
+        expect((await harness().open(link())).status).toBe("opened");
+    });
+
     test.each<[string, IndexedRepertoireFile[], boolean, string]>([
         ["no file", [], false, "gone"],
         ["no file in a partial index", [], true, "incomplete"],
-        ["two files of the name", [file("a", "Holland"), file("b", "Holland")], false, "ambiguous"],
+        [
+            "two files of the name",
+            [inFolder("a", "Black"), inFolder("b", "White")],
+            false,
+            "ambiguous",
+        ],
         ["no chapter plays the moves", [file("f1", "Holland", [])], false, "gone"],
         ["a partly read file", [file("f1", "Holland", [], true)], true, "incomplete"],
         [

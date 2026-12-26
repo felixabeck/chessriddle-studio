@@ -596,7 +596,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "type": "object",
                 "properties": {
                     "days": { "type": "integer", "description": format!("How many days back (1 to {MAX_PRACTICE_DAYS}, default {DEFAULT_PRACTICE_DAYS}).") },
-                    "file": { "type": "string", "description": "Only this repertoire file, by its name." }
+                    "file": { "type": "string", "description": "Only this repertoire file, by its name exactly as shown to you, folders included." }
                 },
                 "additionalProperties": false
             }),

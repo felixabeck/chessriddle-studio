@@ -4,6 +4,7 @@ import {
     type IndexedRepertoireFile,
     type RepertoireSnapshot,
     indexedRepertoireColor,
+    repertoireFilesNamed,
 } from "@/state/repertoireIndex";
 import { settledRepertoire } from "@/state/settledRepertoire";
 import { openFile } from "@/utils/openFile";
@@ -28,9 +29,10 @@ export type RepertoirePosition = {
 
 /**
  * Where the repertoire has `boardState` for `side`, as the review compared it: only chapters
- * played with `side` (the chapter's board orientation). A place in the file named `fileName` (the
- * file the review named) wins over another file, and a place the chapter continues from wins over
- * the end of a line, so the board shows the repertoire's move. `null` when no chapter has it.
+ * played with `side` (the chapter's board orientation). A place in a file `fileName` can mean (the
+ * file's label at the review; older reviews have its bare name) wins over another file, and a place
+ * the chapter continues from wins over the end of a line, so the board shows the repertoire's move.
+ * `null` when no chapter has it.
  */
 export function findRepertoirePosition(
     snapshot: RepertoireSnapshot,
@@ -38,6 +40,7 @@ export function findRepertoirePosition(
     side: Color,
     fileName: string,
 ): RepertoirePosition | null {
+    const named = new Set(repertoireFilesNamed(snapshot.files, fileName));
     let best: { position: RepertoirePosition; rank: number } | null = null;
     for (const file of snapshot.files) {
         for (const chapter of file.chapters) {
@@ -48,7 +51,7 @@ export function findRepertoirePosition(
                 continue;
             for (const node of chapter.nodes) {
                 if (node.boardState !== boardState) continue;
-                const rank = (file.file.name === fileName ? 2 : 0) + (node.hasContinuation ? 1 : 0);
+                const rank = (named.has(file) ? 2 : 0) + (node.hasContinuation ? 1 : 0);
                 if (best === null || rank > best.rank) {
                     best = {
                         position: {

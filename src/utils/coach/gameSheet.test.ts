@@ -143,6 +143,7 @@ function snapshotOf(lines: string[][]): RepertoireSnapshot {
     const file: IndexedRepertoireFile = {
         workspaceKey: "ws-1",
         label: "Sicilian.pgn",
+        path: "Sicilian.pgn",
         file: {
             type: "file",
             name: "Sicilian.pgn",

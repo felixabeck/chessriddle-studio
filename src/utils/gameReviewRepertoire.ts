@@ -55,6 +55,7 @@ export type RepertoireComparison =
            * mistake.
            */
           repertoireMoves: string[];
+          /** `IndexedRepertoireFile.label`. */
           fileName: string;
       }
     | { kind: "followed"; lastMove: RepertoireWalkMove }
@@ -164,12 +165,12 @@ export function compareGameToRepertoire(
                         mistakes = new Map();
                         mistakesByBoardState.set(parentNode.boardState, mistakes);
                     }
-                    if (!mistakes.has(node.san)) mistakes.set(node.san, file.file.name);
+                    if (!mistakes.has(node.san)) mistakes.set(node.san, file.label);
                     continue;
                 }
                 let entry = movesByBoardState.get(parentNode.boardState);
                 if (!entry) {
-                    entry = { moves: [], moveSet: new Set(), fileName: file.file.name };
+                    entry = { moves: [], moveSet: new Set(), fileName: file.label };
                     movesByBoardState.set(parentNode.boardState, entry);
                 }
                 if (!entry.moveSet.has(node.san)) {

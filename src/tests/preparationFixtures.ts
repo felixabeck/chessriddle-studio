@@ -130,6 +130,7 @@ export function makeFile(
     return {
         workspaceKey: `file:${label}`,
         label,
+        path: label,
         file: makeFileMetadata(name, chapters.length),
         chapters,
         partial: false,

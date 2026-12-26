@@ -53,6 +53,7 @@ function file(workspaceKey: string, chapters: IndexedRepertoireChapter[]): Index
         workspaceKey,
         file: { name: workspaceKey } as never,
         label: workspaceKey,
+        path: workspaceKey,
         chapters,
         partial: false,
     };

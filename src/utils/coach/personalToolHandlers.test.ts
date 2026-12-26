@@ -141,6 +141,7 @@ function snapshot(chapters: IndexedRepertoireChapter[], partial = false): Repert
             {
                 workspaceKey: "file-1",
                 label: "Sicilian.pgn",
+                path: "Sicilian.pgn",
                 file: { name: "Sicilian.pgn" } as never,
                 chapters,
                 partial,
@@ -484,6 +485,7 @@ describe("an overview that does not fit (f-20261224-86)", () => {
         files: entries.map(([name, held], index) => ({
             workspaceKey: `file-${index}`,
             label: name,
+            path: name,
             file: { name } as never,
             chapters: held,
             partial: false,
@@ -1142,6 +1144,7 @@ describe("answerPersonalTool", () => {
         const practised = fensAfter(["e4", "c5"]);
         const line = {
             workspaceKey: "file-1",
+            label: "Sicilian.pgn",
             file: { name: "Sicilian.pgn" },
             chapter: 0,
             chapterTitle: { name: "Najdorf", idea: "6. Bg5" },
@@ -1217,6 +1220,7 @@ describe("answerPersonalTool", () => {
             mocks.getPlayers.mockResolvedValue({ data: [{ id: 42 }] });
             const entry = {
                 workspaceKey: "file-1",
+                label: "Sicilian.pgn",
                 file: { name: "Sicilian.pgn" },
                 chapter: 0,
                 chapterTitle: { name: "Najdorf" },
@@ -1426,7 +1430,11 @@ describe("the Coach's repertoire files", () => {
         mocks.readRepertoireIndex.mockReturnValue({
             ...read,
             files: [
-                { ...read.files[0], file: { name: "Caro", handle: file, numGames: 7 } as never },
+                {
+                    ...read.files[0],
+                    label: "Caro",
+                    file: { name: "Caro", handle: file, numGames: 7 } as never,
+                },
             ],
         });
         expect(await coachRepertoireFiles(workspace)).toEqual([
@@ -1576,5 +1584,172 @@ describe("the Coach's repertoire files", () => {
             ),
         );
         expect(await ask()).toEqual({ kind: "error", code: "unconfirmed" });
+    });
+});
+
+describe("two repertoire files of the same name (f-20261226-06)", () => {
+    const WHITE = "White / Sidelines";
+    const BLACK = "Black / Sidelines";
+    const handleOf = (id: string) =>
+        ({ id: { id }, kind: "fileWorkspace" }) as unknown as FileWorkspaceHandle;
+    const named = (
+        key: string,
+        name: string,
+        label: string,
+        orientation: "white" | "black" = "white",
+    ) => ({
+        workspaceKey: key,
+        label,
+        path: label,
+        file: { name, handle: handleOf(key), numGames: 1 } as never,
+        chapters: [chapter(0, ["e4", "c5", "Nf3"], { orientation })],
+        partial: false,
+    });
+    const files = [
+        named("w", "Sidelines", WHITE),
+        named("b", "Sidelines", BLACK, "black"),
+        named("v", "Vienna", "Vienna"),
+    ];
+    const atoms = () => {
+        const store = createStore();
+        store.set(fileWorkspaceAtom, workspace);
+        store.set(coachToolHostAtom, {
+            listingCache: { cache: new Map(), mutate: vi.fn() } as never,
+            navigate: vi.fn(async () => undefined),
+        });
+        return store;
+    };
+    const ask = (request: PersonalToolCall) =>
+        answerPersonalTool(atoms(), request, new AbortController().signal);
+    const practiceOf = async (file?: string) =>
+        textOf(await ask({ kind: "practiceResults", days: 30, file }));
+
+    beforeEach(() => {
+        mocks.readRepertoireIndex.mockReturnValue({ ...snapshot([]), files });
+    });
+
+    test("the overview, the turn's files, links and the look-up name each with its folder", async () => {
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        const lines = withoutCodes(overview.text);
+        expect(lines).toContain(`- "${WHITE}": 1 chapter(s)`);
+        expect(lines).toContain(`- "${BLACK}": 1 chapter(s)`);
+        expect(lines).toContain('- "Vienna": 1 chapter(s)');
+
+        const turn = await coachRepertoireFiles(workspace);
+        expect(turn.map(({ name }) => name)).toEqual([WHITE, BLACK, "Vienna"]);
+
+        const code = repertoireMark("b").slice("[[rep:".length, -2);
+        expect(await ask({ kind: "repertoireLinks", codes: [code] })).toEqual({
+            kind: "repertoireLinks",
+            links: [{ code, link: { fileKey: "b", fileName: BLACK, chapter: null } }],
+        });
+
+        mocks.repertoireContextWith.mockResolvedValue({ text: "the lines", partial: false });
+        const lookup = textOf(
+            await ask({ kind: "repertoireLookup", fen: fensAfter(["e4", "c5"])[2] }),
+        );
+        expect(lookup).toContain(`"${WHITE}": this position`);
+        expect(lookup).toContain(`"${BLACK}": this position`);
+        expect(lookup).toContain('"Vienna": this position');
+
+        mocks.openFile.mockResolvedValue("t1");
+        expect(
+            textOf(
+                await ask({
+                    kind: "openInStudio",
+                    target: { kind: "repertoireFile", file: handleOf("b") },
+                }),
+            ),
+        ).toBe(`"${BLACK}" is shown.`);
+    });
+
+    test("opponent_preparation's lines and gaps name each with its folder", async () => {
+        mocks.getPlayers.mockResolvedValue({ data: [{ id: 42 }] });
+        const place = (file: (typeof files)[number]) => ({
+            workspaceKey: file.workspaceKey,
+            label: file.label,
+            file: file.file,
+            chapter: 0,
+            chapterTitle: { name: "Najdorf" },
+            path: [0],
+            boardState: "s",
+            moves: ["e4"],
+            startHalfMoves: 0,
+            games: 7,
+            lastPlayed: "2025",
+            chance: 0.1,
+        });
+        mocks.runOpponentPreparation.mockResolvedValue({
+            kind: "ready",
+            files,
+            partial: false,
+            onlineFailed: false,
+            views: {
+                otb: {
+                    lines: [place(files[0]), place(files[2])],
+                    gaps: [{ ...place(files[1]), kind: "uncovered", move: "c5" }],
+                    total: 9,
+                },
+                online: null,
+                both: null,
+            },
+        });
+        const text = textOf(
+            await ask({
+                kind: "opponentPreparation",
+                database,
+                player: "Doe, Jane",
+                opponentColor: "black",
+            }),
+        );
+        expect(text).toContain(`- "${WHITE}", Najdorf`);
+        expect(text).toContain('- "Vienna", Najdorf');
+        expect(text).toContain(`- "${BLACK}" after 1. e4: c5`);
+    });
+
+    test("practice_results answers for the one file asked for", async () => {
+        const all = await practiceOf();
+        for (const label of [WHITE, BLACK, "Vienna"]) expect(all).toContain(`- "${label}": `);
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...snapshot([]),
+            files: [{ ...files[0], chapters: [], partial: true }, files[1]],
+        });
+        expect(await practiceOf()).toContain(`- "${WHITE}": could not be read`);
+        mocks.readRepertoireIndex.mockReturnValue({ ...snapshot([]), files });
+
+        const white = await practiceOf(WHITE);
+        expect(white).toContain(`- "${WHITE}": `);
+        expect(white).not.toContain(BLACK);
+        expect(mocks.loadPracticeReviews).toHaveBeenLastCalledWith(
+            { file: "w", deck: "file" },
+            null,
+            100,
+            "e1",
+        );
+
+        // A bare name two files have selects neither; the answer names both.
+        mocks.loadPracticeReviews.mockClear();
+        expect(await practiceOf("Sidelines")).toBe(
+            `Several repertoire files are called "Sidelines": "${WHITE}", "${BLACK}". Ask again with one of these names.`,
+        );
+        expect(mocks.loadPracticeReviews).not.toHaveBeenCalled();
+    });
+
+    test("practice_results takes a bare name that only one repertoire file has", async () => {
+        // The other "Sidelines" is no repertoire: the label has the folder, the name is still clear.
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...snapshot([]),
+            files: [files[0], files[2]],
+        });
+        expect(await practiceOf("Sidelines")).toContain(`- "${WHITE}": `);
+        // The file in the Library's root is called by its bare name, also beside a namesake.
+        mocks.readRepertoireIndex.mockReturnValue({
+            ...snapshot([]),
+            files: [named("r", "Sidelines", "Sidelines"), files[0]],
+        });
+        const root = await practiceOf("Sidelines");
+        expect(root).toContain('- "Sidelines": ');
+        expect(root).not.toContain(WHITE);
     });
 });

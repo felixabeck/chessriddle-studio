@@ -1,6 +1,10 @@
 import type { PersonalRepertoireLink, PersonalRepertoirePlace } from "@/bindings";
 import { fileWorkspaceAtom } from "@/state/atoms";
-import type { IndexedRepertoireChapter, IndexedRepertoireFile } from "@/state/repertoireIndex";
+import {
+    type IndexedRepertoireChapter,
+    type IndexedRepertoireFile,
+    repertoireFilesNamed,
+} from "@/state/repertoireIndex";
 import { settledRepertoire } from "@/state/settledRepertoire";
 import { chapterLabel, movesToNode } from "@/utils/coach/repertoireLinks";
 import { openFile } from "@/utils/openFile";
@@ -37,7 +41,7 @@ function only<T>(candidates: readonly T[], partial: boolean): { found: T } | Mis
     return { status: partial ? "incomplete" : "gone" };
 }
 
-/** The file of `link`: the same one, also renamed or moved, else the only one with its name. */
+/** The file of `link`: the same one, also renamed or moved, else the only one its name can mean. */
 function fileOf(
     files: readonly IndexedRepertoireFile[],
     link: PersonalRepertoireLink,
@@ -45,10 +49,7 @@ function fileOf(
 ): { found: IndexedRepertoireFile } | Missing {
     const same = files.find((file) => file.workspaceKey === link.fileKey);
     if (same) return { found: same };
-    return only(
-        files.filter((file) => file.file.name === link.fileName),
-        partial,
-    );
+    return only(repertoireFilesNamed(files, link.fileName), partial);
 }
 
 type ChapterPlace = { chapter: IndexedRepertoireChapter; path: number[] };

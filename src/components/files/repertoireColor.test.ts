@@ -38,6 +38,7 @@ function indexed(overrides: Partial<IndexedRepertoireFile> = {}): IndexedReperto
     return {
         workspaceKey: fileWorkspaceKey(file.handle),
         label: file.name,
+        path: file.name,
         file: { ...file, numGames: 1 },
         chapters: [chapter],
         partial: false,
