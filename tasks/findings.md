@@ -38984,7 +38984,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Creating a repertoire from a PGN and combining files do not say which chapters are left out of the tree
 
-* **ID:** f-20261224-31 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-31 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/tabs/createRepertoireFromPgn.ts:121-163`, `:321-360`; `src/components/tabs/combineRepertoireFiles.ts:131-164`, `:248-276`; `src/state/repertoireDocument.ts:150-199`; `src/utils/fileGameWrite.ts:474`, `:502-509`
@@ -38993,6 +38993,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `runRepertoireCreation` judges the collected games with `buildDocument` and hands the tally to the notice, so creating, the import dialog and combining share one source. Report only, no refusal. The texts say "added chapter" and need a wording for all three. One more line when the colour differs from the chosen one; that the PGN's colour wins is intended. Update the create and combine paragraphs in `src/components/assistant/topics/repertoires.md`.
 * **Proof:** `src/components/tabs/CreateRepertoireModal.test.tsx` with both cases, and combining with a file whose chapters start elsewhere: each expects the extra line. Control: a plain multi-game PGN keeps its plain notice.
 * **Prior art:** f-20261212-07 added these lines for the append path only.
+* **Handled:** 2026-12-26, 8cde69537. `runRepertoireCreation` judges the collected games as the document of the new file (`prospectiveDocument(null, games)`, `writtenGamesFacts`) before it creates it, and hands colour and tally to the report. Creating, the import dialog and combining now name the chapters outside the tree with the lines Import PGN and Add lines use; a file too large for one tree has its own line, and creating says when the PGN's own colour overruled the chosen one. The texts lost "added" in all 20 languages; the Guide describes both reports.
+* **Rejected:** a wording that all games of the PGN carry the winning colour, because on a tie only some do.
+* **Proof:** with tally and colour line neutralised exactly the new behaviour tests fail; the notice was checked in the Playwright container, unclipped.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"83834b504a920770bf08fe03dd79ca18b78a93606001f884a6ac54b3cbc3fe05","header_sha256":"5acb9784abf9a3034311175410cbad01cc991a2d801ad001468ccf68a76cfb3e","header_status":"handled","input_sha256":"de40427a9b03220502fb32bdbb8ee1428f7852857e4130a1be28b984d637fde3","kind":"mutation-receipt","operation":"eabeb85acf29edd6741738ff7c83e0a3868781c47e44d57a22ba5f353a4d45a3","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-31"],"target":"f-20261224-31","v":1} -->
 
 ---
 
