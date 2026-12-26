@@ -41027,3 +41027,34 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Siblings checked:** no other exact text expectation in `src/` or `e2e/` is stale.
 * **Proof:** `pnpm test:e2e:container --project=game-interruption` failed on the old snapshot, and passed 5 of 5 without `--update-snapshots` after the repair.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"51e353fa1c4b22d6e6b284581cd37dc0f52d87294f8790246e03eff6df441ef5","header_sha256":"df8ce7678acc670916749021220345d7d7e74483b937d4e69eaa1b5850ca15b8","header_status":"handled","input_sha256":"5581833156306fbe9f21da7c40642d4c5902cfdb6c2d1daac44bc208d63d07d5","kind":"mutation-receipt","operation":"8ad5d02f87439932c3e9c91116bf0bfc4ce988de6fa2f729717055ea3b884259","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-01"],"target":"f-20261226-01","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### Opponent preparation names two uncoloured repertoires of the same name identically
+
+* **ID:** f-20261226-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** ae2e4645-c266-4551-b5cd-1c777cb4f485
+* **Impact class:** ux
+* **Found by:** the root-cause review of f-20261224-13, 2026-12-26. Read from source, not reproduced in the running app.
+* **Where:** `src/components/files/RepertoireColorNotice.tsx:126`, `:140`; `src/state/repertoireIndex.ts:214` (`repertoireFiles` drops the folder); `src/components/databases/PlayerPreparation.tsx:592`, `:624`
+* **Defect:** the notice about repertoires without a colour and the title of its "Set color" dialog show only the file name.
+* **Failure scenario:** `White/Sidelines.pgn` and `Black/Sidelines.pgn` both have chapters without a colour. Opponent preparation shows two equal rows, and the dialog title does not say which file it colours, so the wrong file can be given a colour.
+* **Fix direction:** keep each file's path in the repertoire index and label it with `withLabels` from `src/components/library/libraryData.ts`, counted over all indexed files.
+* **Proof:** two folders with an uncoloured repertoire of the same name give different rows and a dialog title with the folder. Control: a unique name stays bare.
+* **Prior art:** f-20261224-13 and f-20261222-26 fixed the same fault in the other pickers.
+
+### The entry bundle sits 11 bytes under its ceiling, so changed chunk hashes alone turn the gate red
+
+* **ID:** f-20261226-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** ae2e4645-c266-4551-b5cd-1c777cb4f485
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, while working f-20261224-13. Measured.
+* **Where:** `bundle-budgets.json` (`limits.entry` 772000); `scripts/check-bundle-budget.mjs`; `docs/bundle-budgets.md`
+* **Defect:** at `e4113d0eb` a production build measures 771,989 B Entry (gzip) against 772,000 B. The entry chunk names other chunks by content hash, so a change outside the entry moves its gzip size by some bytes either way. `bundle-budgets.json` still records 771,931 B.
+* **Failure scenario:** f-20261224-13 changed only lazily loaded code. Three close variants of it measured above 772,000, exactly 772,000 and 771,990 B; the first turned `bundle:check` red. The next frontend change can fail the pre-review check, the push gate and CI without adding code to the entry.
+* **Open question:** what gives the entry real room again: move something out of the entry's static imports, or measure it without the hash noise, or raise the ceiling by the route in `docs/bundle-budgets.md`?
+* **Fix direction:** look first for code or strings in the entry that a lazy view can load; the uncompressed `index` chunk is 617,076 B.
+* **Proof:** the entry measures clearly below its ceiling, and a change to a lazy chunk alone leaves `bundle:check` green.
+* **Prior art:** f-20260920-03 and f-20260920-04 were the same state of the other two ceilings.
