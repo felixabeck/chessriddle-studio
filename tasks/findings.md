@@ -40519,6 +40519,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Rejected alternative:** resetting the group in `openTrainer`, which the Coach's `open_in_studio` shares: only the training day's row promises every group.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"f8c7a625f429251fb2ba7dc31e67650da5fa00a214dd4c8dafc5a84c9ca201a0","header_sha256":"b6f010aa53a473c4cbf20654d10841c2209cb54a7ed1fcf0a573ca9881966438","header_status":"handled","input_sha256":"f8d3e74a6da617ecd285599ff3d9779a1eb3073537a4404441ac0a391a3a5afd","kind":"mutation-receipt","operation":"1ce0325cf2139b0b7534511ef0d5b05bd585983386ea8a52499009016e4ec04f","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-19"],"target":"f-20261225-19","v":1} -->
 
+* **Commit after the rebase:** `a1b1b28a6` (was `27c91ee6f`).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a46396aa17802fedf10944f3d2ee628d3adec61e103b560c70d8c4b71978bc0a","input_sha256":"f4a14def1c7d0ccb9c6e312c1ef7f54bb64cfa5582ba5bb9fc09b5c695ef117a","kind":"mutation-receipt","operation":"d1f88123dcf6a13a89764ba37dd35f7693227c70c7cafd707a2fd9ef24481eb7","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-19"],"target":"f-20261225-19","v":1} -->
+
 ### "Analyze Position" on an offline puzzle with a promotion opens a line that stops before it, and clicking the chosen puzzle database again deselects it
 
 * **ID:** f-20261225-20 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
