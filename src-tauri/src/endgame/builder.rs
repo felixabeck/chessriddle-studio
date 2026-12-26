@@ -34,6 +34,8 @@ use super::tables::{Tables, Value};
 const BUILD_STACK_BYTES: usize = 512 * 1024 * 1024;
 /// Positions printed per level for the hand check of each pool.
 const SAMPLES_PER_LEVEL: usize = 12;
+/// Other positions of the easiest level for each one whose pawn simply runs: a third are races.
+const EASIEST_OTHERS_PER_RUNNER: usize = 2;
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
@@ -256,13 +258,29 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
         .collect();
     let cuts = level_cuts(&scores);
     let levels = cuts.len() + 1;
-    let leveled: Vec<(Vec<Square>, u8)> = graded
-        .iter()
-        .map(|(squares, score, running)| {
-            let level = if *running { 0 } else { level_of(*score, &cuts) };
-            (squares.clone(), level)
-        })
+    let mut random = pool::SplitMix64(
+        0x00E7_D6A3_E000 + TECHNIQUES.iter().position(|t| *t == technique).unwrap_or(0) as u64,
+    );
+    let (runners, others): (Vec<_>, Vec<_>) = graded.iter().partition(|(_, _, running)| *running);
+    let mut leveled: Vec<(Vec<Square>, u8)> = others
+        .into_iter()
+        .map(|(squares, score, _)| (squares.clone(), level_of(*score, &cuts)))
         .collect();
+    // Most won positions with a pawn of one's own are races, so uncapped they would fill the easiest
+    // level: they get one place for every `EASIEST_OTHERS_PER_RUNNER` other positions there (Felix,
+    // 2026-12-26). Capped before the pool is sampled, so they take no room from the others.
+    let easiest_others = leveled.iter().filter(|(_, level)| *level == 0).count();
+    let runners = pool::draw_sample(
+        runners
+            .into_iter()
+            .map(|(squares, _, _)| squares.clone())
+            .collect(),
+        easiest_others / EASIEST_OTHERS_PER_RUNNER,
+        &mut random,
+        |squares| references.contains(squares),
+    );
+    let runners_kept = runners.len();
+    leveled.extend(runners.into_iter().map(|squares| (squares, 0)));
     let before: Vec<usize> = (0..levels)
         .map(|level| {
             leveled
@@ -271,9 +289,7 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
                 .count()
         })
         .collect();
-    let seed =
-        0x00E7_D6A3_E000 + TECHNIQUES.iter().position(|t| *t == technique).unwrap_or(0) as u64;
-    let sampled = pool::sample(leveled, levels, POOL_CAP, seed, |squares| {
+    let sampled = pool::sample(leveled, levels, POOL_CAP, &mut random, |squares| {
         references.contains(squares)
     });
     let counts: Vec<u32> = sampled.iter().map(|entries| entries.len() as u32).collect();
@@ -290,7 +306,7 @@ fn build(technique: EndgameTechnique, tables: &Tables) -> (Vec<u8>, String) {
     );
     let _ = writeln!(
         text,
-        "  enumerated {} | illegal, in check or over {} | other result {} | trivial {} | running pawn (easiest level) {} | dropped (budget) {} | dropped (other) {} | graded {}",
+        "  enumerated {} | illegal, in check or over {} | other result {} | trivial {} | running pawn {} ({runners_kept} kept, easiest level) | dropped (budget) {} | dropped (other) {} | graded {}",
         report.enumerated,
         report.illegal_or_check,
         report.wrong_result,

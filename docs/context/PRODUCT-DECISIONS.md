@@ -2243,3 +2243,15 @@ finding ids and date.
 - **Ruled out:** "2 due · 1,042 new" on the button and a due and new split on the Coach's page, because
   that is the distinction Felix did not understand.
 - **Date:** 2026-12-26.
+
+## 2026-12-26 — Endgames: how often a pawn simply runs at Easy
+
+- **Question:** Since 2026-12-08 every king and pawn position in which the pawn simply runs to promotion
+  comes at Easy, and they were about 85 % of its exercises for the attacker. How often should they come?
+- **Choice (Felix, 2026-12-26, accepting the recommendation):** In about a third of them. The rest are the
+  easier positions in which the king has to help. They still come at no other level.
+- **Felix's words (verbatim, 2026-12-26):** "Do everything as you recommend."
+- **Ruled out:** Leaving them at about 85 %, because someone who picks Easy to learn the endgame would
+  mostly push a pawn; taking them out of Easy, because Felix kept them there on 2026-12-08.
+- **Finding:** f-20261225-34.
+- **Date:** 2026-12-26.

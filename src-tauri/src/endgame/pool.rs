@@ -241,14 +241,37 @@ impl SplitMix64 {
 }
 
 #[cfg(test)]
-/// Reduces graded entries to at most `cap`, keeping each level's share and every entry for which
-/// `keep` holds. The result is grouped by level and sorted inside a level, so the same input
-/// gives the same bytes.
+/// A uniform sample of `count` entries, sorted, that holds every entry for which `keep` holds
+/// (more than `count` when `keep` asks for more).
+pub fn draw_sample(
+    entries: Vec<Vec<Square>>,
+    count: usize,
+    random: &mut SplitMix64,
+    keep: impl Fn(&[Square]) -> bool,
+) -> Vec<Vec<Square>> {
+    let (mut kept, mut rest): (Vec<_>, Vec<_>) =
+        entries.into_iter().partition(|squares| keep(squares));
+    // Partial Fisher-Yates: the first `wanted` slots become a uniform sample.
+    let wanted = count.saturating_sub(kept.len()).min(rest.len());
+    for slot in 0..wanted {
+        let pick = slot + random.below(rest.len() - slot);
+        rest.swap(slot, pick);
+    }
+    rest.truncate(wanted);
+    kept.extend(rest);
+    kept.sort();
+    kept
+}
+
+#[cfg(test)]
+/// Reduces graded entries to at most `cap`, apart from rounding each level's share up and keeping
+/// every entry for which `keep` holds. The result is grouped by level and sorted inside a level, so
+/// the same input gives the same bytes.
 pub fn sample(
     mut graded: Vec<(Vec<Square>, u8)>,
     levels: usize,
     cap: usize,
-    seed: u64,
+    random: &mut SplitMix64,
     keep: impl Fn(&[Square]) -> bool,
 ) -> Vec<Vec<Vec<Square>>> {
     graded.sort();
@@ -260,24 +283,11 @@ pub fn sample(
     if total <= cap {
         return by_level;
     }
-    let mut random = SplitMix64(seed);
     by_level
         .into_iter()
-        .map(|mut entries| {
+        .map(|entries| {
             let share = (entries.len() * cap).div_ceil(total).min(entries.len());
-            let (mut kept, rest): (Vec<_>, Vec<_>) =
-                entries.drain(..).partition(|squares| keep(squares));
-            let mut rest = rest;
-            // Partial Fisher-Yates: the first `wanted` slots become a uniform sample.
-            let wanted = share.saturating_sub(kept.len()).min(rest.len());
-            for slot in 0..wanted {
-                let pick = slot + random.below(rest.len() - slot);
-                rest.swap(slot, pick);
-            }
-            rest.truncate(wanted);
-            kept.extend(rest);
-            kept.sort();
-            kept
+            draw_sample(entries, share, random, &keep)
         })
         .collect()
 }
@@ -330,8 +340,14 @@ pub(crate) mod tests {
             .map(|index| (vec![Square::try_from(index).unwrap()], index % 3))
             .collect();
         let keep = |squares: &[Square]| squares[0] == Square::A1 || squares[0] == Square::B1;
-        let first = sample(graded.clone(), 3, 30, 7, keep);
-        let second = sample(graded.iter().rev().cloned().collect(), 3, 30, 7, keep);
+        let first = sample(graded.clone(), 3, 30, &mut SplitMix64(7), keep);
+        let second = sample(
+            graded.iter().rev().cloned().collect(),
+            3,
+            30,
+            &mut SplitMix64(7),
+            keep,
+        );
         assert_eq!(first, second);
         assert_eq!(
             first.iter().map(Vec::len).collect::<Vec<_>>(),
@@ -339,7 +355,26 @@ pub(crate) mod tests {
         );
         assert!(first[0].contains(&vec![Square::A1]));
         assert!(first[1].contains(&vec![Square::B1]));
-        assert_ne!(sample(graded, 3, 30, 8, keep), first);
+        assert_ne!(sample(graded, 3, 30, &mut SplitMix64(8), keep), first);
+    }
+
+    #[test]
+    fn a_drawn_sample_has_the_asked_size_but_never_loses_a_kept_entry() {
+        let entries: Vec<Vec<Square>> = (0u8..20)
+            .map(|index| vec![Square::try_from(index).unwrap()])
+            .collect();
+        let draw = |count, kept: u8| {
+            draw_sample(entries.clone(), count, &mut SplitMix64(7), |squares| {
+                u8::from(squares[0]) < kept
+            })
+        };
+        let drawn = draw(5, 2);
+        assert_eq!(drawn.len(), 5);
+        assert_eq!(drawn[..2], entries[..2]);
+        assert!(drawn.is_sorted());
+        assert_eq!(draw(2, 4), entries[..4], "more kept than asked for");
+        assert_eq!(draw(30, 0), entries, "more asked for than there are");
+        assert!(draw(0, 0).is_empty());
     }
 
     #[test]
@@ -457,9 +492,10 @@ pub(crate) mod tests {
     }
 
     /// A pawn that wins by running asks only for the rule of the square, so it is an exercise for
-    /// the easiest level only (Felix, 2026-12-08, feedback row 63).
+    /// the easiest level only (Felix, 2026-12-08, feedback row 63), and there for about a third of
+    /// the positions (Felix, 2026-12-26, f-20261225-34).
     #[test]
-    fn no_pawn_that_wins_by_running_is_above_the_easiest_level() {
+    fn a_pawn_that_wins_by_running_is_a_third_of_the_easiest_level_and_in_no_other() {
         let tables = built_in_tables().expect("built-in tables");
         let technique = EndgameTechnique::PawnWin;
         let pool = Pool::decode(technique, embedded(technique)).unwrap();
@@ -479,7 +515,12 @@ pub(crate) mod tests {
                 easiest_running += 1;
             }
         }
-        assert!(easiest_running > 0, "the races stay in the easiest level");
+        let easiest = pool.counts()[0] as usize;
+        let percent = easiest_running * 100 / easiest;
+        assert!(
+            (30..=36).contains(&percent),
+            "{easiest_running} of {easiest} easiest positions are running pawns ({percent} %)"
+        );
     }
 
     #[test]
