@@ -40484,7 +40484,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A training answer waits several seconds while a large repertoire is being uploaded to the account
 
-* **ID:** f-20261225-18 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-18 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/chessriddle.rs:584-604`, `:757-763`, `:877-901`, `:930-982`, `:1148-1185`; `src-tauri/src/library_sync/worker.rs:54`, `:3121-3133`
@@ -40494,6 +40494,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Proof:** a fixture server holds a Library upload; `next` started meanwhile answers before it is released (red). Controls: `concurrent_callers_cannot_use_rotated_access_before_keyring_persistence_completes`; Disconnect during a held upload ends without a write to another account.
 * **Prior art:** d-20261124-23 chose the serial order and states the wait as a known limit. New since then: the website measured these uploads in production (median 5.3 s, 95th percentile 7.2 s, its f-20261201-13) and keeps that cost on the ground that no user waits for the route (its d-20261203-04). Low priority.
 * **Open question:** how Disconnect and an account change stop or await a running exchange, and where the epoch is checked. Proposal: check it when the bearer is handed out and again before the result is applied, and let Disconnect cancel the task and wait for its end.
+* **Entry revalidation (2026-12-26, Claude Code, Opus 5.6):** `build` → `lens`. The open question is answered by the source. The connection epoch changes at three places only, all in the account worker (`Worker::bearer` on `invalid_grant`, `connect`, `disconnect`), so the worker can end a running transfer, and wait for its end, in the same step that changes the epoch. No transfer then outlives its epoch, and the check when the bearer is handed out is enough. Second result: the hint must stay in the queue. The website writes the hint use after its engine search (`get_puzzle_hint` → `_record_hint_use`) and reads it when it rates the submit, so a submit that overtakes a hint would make "rated or not" a race. The change is bounded to `src-tauri/src/chessriddle.rs`. Proof: a fixture holds an upload and `next` answers meanwhile; Disconnect and an ended session during a held upload end it.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"50817814e4ae970cbabad750bc42b87763b30946368ed4952aee9da0bd088807","header_sha256":"d80c240be8dc18820f1b41921d79b36733d8348189dc65990e62227bab2cc7dd","header_status":"open","input_sha256":"0d71b98051a252d505a243ab577955483c88ed4aa896948152a62452d67582c4","kind":"mutation-receipt","operation":"f2a3774c26f959079d3e0080a9851a0dc392f3b0f8a10156debec72762df25c9","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261225-18"],"target":"f-20261225-18","v":1} -->
 
 ### An open "My lessons" tab never notices new, edited or due lessons, and Start on the training day opens exactly this tab
 
