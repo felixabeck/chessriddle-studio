@@ -18,6 +18,7 @@ export const FOLDED_LINE_PREVIEW_MOVES = 3;
 
 export type NotationMove = {
     node: TreeNode;
+    /** The move starts a line or follows an interruption, so a Black move repeats its number. */
     first: boolean;
     startingComment?: string;
     /** The move's comment when the notation shows another than its own (`lineComments`). */
@@ -241,6 +242,19 @@ function commentsShown(node: TreeNode, options: NotationRowOptions): boolean {
     );
 }
 
+/** The prose of a comment, without its commands; "" when there is none. */
+function commentProse(comment: string | undefined): string {
+    return comment ? splitPgnComment(comment).text.trim() : "";
+}
+
+/** Whether text stands after `node`'s move: its own shown comment or the Coach's. */
+function showsProseAfter(node: TreeNode, options: NotationRowOptions): boolean {
+    return (
+        commentsShown(node, options) &&
+        (commentProse(commentOf(node, options)) !== "" || commentProse(node.coachComment) !== "")
+    );
+}
+
 /** The longest prose a hidden-comment marker carries; the rest is cut with an ellipsis. */
 const HIDDEN_COMMENT_MAX_LENGTH = 300;
 
@@ -250,7 +264,7 @@ const HIDDEN_COMMENT_MAX_LENGTH = 300;
  */
 function hiddenCommentText(node: TreeNode, options: NotationRowOptions): string | undefined {
     const text = [startingCommentOf(node, options), commentOf(node, options), node.coachComment]
-        .map((comment) => (comment ? splitPgnComment(comment).text.trim() : ""))
+        .map(commentProse)
         .filter((comment) => comment.length > 0)
         .join(" ");
     if (text.length === 0) return undefined;
@@ -845,7 +859,8 @@ function appendInlineTasks(
             const positionName = shownPositionName(node, fold);
             if (positionName !== undefined) move.positionName = positionName;
             moves.push(move);
-            first = false;
+            // Text after a move interrupts the line as a side line does.
+            first = showsProseAfter(node, options);
 
             const variationParent = parent;
             const hasVariations = childIndex === 0 && hasSideLines(variationParent, options);
@@ -877,7 +892,7 @@ function appendInlineTasks(
                         parent: node,
                         childIndex: 0,
                         ...continuation,
-                        first: hasVariations || diagram || fold !== undefined,
+                        first: first || hasVariations || isGameEnd || diagram || fold !== undefined,
                         variationParent: task.variationParent,
                     });
                 }
@@ -1143,7 +1158,7 @@ function appendLeadInRows(
         markTrialMove(move, options);
         if (node.positionName !== undefined) move.positionName = node.positionName;
         moves.push(move);
-        first = diagram;
+        first = diagram || showsProseAfter(node, options);
         if (diagram) {
             flush();
             addDiagram(rows, rowForNode, MAIN_LINE, node, options);

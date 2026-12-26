@@ -548,7 +548,8 @@ describe("buildNotationRows", () => {
         expect(inline.rows).toHaveLength(1);
         expect(inline.rows[0]).toMatchObject({
             type: "moves",
-            moves: mainline.map((node, index) => ({ node, first: index === 0 })),
+            // Every move after the first follows the comment of the move before it.
+            moves: mainline.map((node) => ({ node, first: true })),
         });
         for (const node of mainline) expect(inline.rowForNode.get(node)).toBe(0);
 
@@ -560,6 +561,108 @@ describe("buildNotationRows", () => {
             table.rows.filter((row) => row.type === "comment").map((row) => row.comment),
         ).toEqual(mainline.map((node) => node.comment));
         expect(moveNames(table.rows)).toEqual(mainline.map((node) => node.san));
+    });
+
+    describe("the number a Black move repeats after a comment", () => {
+        const INLINE = {
+            showVariations: true,
+            showComments: true,
+            showDiagrams: true,
+            tableView: false,
+        };
+        /** The plain game 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6. */
+        function plainTree() {
+            const tree = variedTree();
+            tree.root.children = [tree.e4];
+            tree.e4.children = [tree.e5];
+            return tree;
+        }
+        /** The Black moves shown with a number. */
+        function numberedReplies(rows: NotationRow[]) {
+            return rows.flatMap((row) =>
+                row.type === "moves"
+                    ? row.moves
+                          .filter((move) => move.first && move.node.halfMoves % 2 === 0)
+                          .map((move) => move.node.san)
+                    : [],
+            );
+        }
+
+        test("follows prose after White's move, the player's or the Coach's", () => {
+            const tree = plainTree();
+            expect(numberedReplies(buildNotationRows(tree.root, INLINE).rows)).toEqual([]);
+            tree.e4.comment = "[%clk 0:05:00] Best by test.";
+            tree.nf3.coachComment = "Attacks e5.";
+            expect(numberedReplies(buildNotationRows(tree.root, INLINE).rows)).toEqual([
+                "e5",
+                "Nc6",
+            ]);
+        });
+
+        test("not with comments off, a comment of commands only, or one on Black's move", () => {
+            const tree = plainTree();
+            tree.e4.comment = "[%clk 0:05:00]";
+            tree.e5.comment = "Symmetrical.";
+            expect(numberedReplies(buildNotationRows(tree.root, INLINE).rows)).toEqual([]);
+            tree.e4.comment = "Best by test.";
+            expect(
+                numberedReplies(
+                    buildNotationRows(tree.root, { ...INLINE, showComments: false }).rows,
+                ),
+            ).toEqual([]);
+        });
+
+        test("in the Read line, where a hidden comment adds none", () => {
+            const tree = plainTree();
+            tree.e4.comment = "Best by test.";
+            tree.nf3.comment = "Attacks e5.";
+            const read = (commentsAt?: TreeNode) =>
+                numberedReplies(
+                    buildNotationRows(tree.root, { ...INLINE, line: tree.nc6, commentsAt }).rows,
+                );
+            expect(read()).toEqual(["e5", "Nc6"]);
+            expect(read(tree.nf3)).toEqual(["Nc6"]);
+        });
+
+        test("in the Read line, by the line game's comments and not the move's own", () => {
+            const tree = plainTree();
+            tree.e4.comment = "Best by test.";
+            const rows = buildNotationRows(tree.root, {
+                ...INLINE,
+                line: tree.nc6,
+                lineComments: new Map([
+                    [tree.e4, { comment: "" }],
+                    [tree.nf3, { comment: "The game's own words." }],
+                ]),
+            }).rows;
+            expect(numberedReplies(rows)).toEqual(["Nc6"]);
+        });
+
+        test.each([false, true])("across the row limit (Read line: %s)", (readLine) => {
+            const root = defaultTree().root;
+            // From a Black-to-move start the last move of a full row is White's.
+            let parent = root;
+            for (let ply = 2; ply <= NOTATION_ROW_MAX_MOVES + 2; ply += 1) {
+                const child = fixtureNode(`m${ply}`, { halfMoves: ply });
+                parent.children = [child];
+                parent = child;
+            }
+            const lastOfRow = getNodeAtPath(root, Array(NOTATION_ROW_MAX_MOVES).fill(0));
+            const options = readLine ? { ...INLINE, line: parent } : INLINE;
+            const second = () => buildNotationRows(root, options).rows[1];
+            expect(lastOfRow.halfMoves % 2).toBe(1);
+            expect(second()).toMatchObject({ moves: [{ node: parent, first: false }] });
+            lastOfRow.comment = "A long line.";
+            expect(second()).toMatchObject({ moves: [{ node: parent, first: true }] });
+        });
+
+        test("follows the game end after White's move", () => {
+            const tree = plainTree();
+            tree.e4.gameEnd = {};
+            const rows = buildNotationRows(tree.root, INLINE).rows;
+            expect(rows.map((row) => row.type)).toEqual(["moves", "gameEnd", "moves"]);
+            expect(numberedReplies(rows)).toEqual(["e5"]);
+        });
     });
 
     test("table variations keep starting and move comments in one inline run", () => {
@@ -583,7 +686,8 @@ describe("buildNotationRows", () => {
             variationParent: tree.e4,
             moves: [
                 { node: tree.c5, first: true, startingComment: "Before c5" },
-                { node: nc3, first: false },
+                // Nc3 follows the comment on c5.
+                { node: nc3, first: true },
             ],
         });
         expect(result.rows.some((row) => row.type === "comment")).toBe(false);
@@ -1298,7 +1402,8 @@ describe("focus", () => {
         if (leadIn.type !== "moves") throw new Error("Expected inline lead-in");
         expect(leadIn.moves.map((move) => [move.first, move.openVariation])).toEqual([
             [true, false],
-            [false, false],
+            // e5 follows the comment on e4.
+            [true, false],
         ]);
         expect(leadIn.moves[0].node.comment).toBe("King's pawn");
     });

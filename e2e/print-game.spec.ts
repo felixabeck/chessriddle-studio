@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Token } from "../src/bindings/generated";
 import {
     expect,
@@ -8,6 +8,7 @@ import {
     selectFilesTreeRow,
     test,
     waitForFontsSettled,
+    type MockScenario,
 } from "./fixtures";
 
 // An annotated game: header, a comment, a variation, a diagram mark, saved evaluations and NAGs.
@@ -37,6 +38,34 @@ const printDocument = (page: Page) => page.locator("body > [data-print-document]
 /** What prints: the page boxes, never the copy of the game laid out out of view for measuring. */
 const printedPages = (page: Page) => printDocument(page).locator("[data-print-page]");
 
+/** Opens a file whose one game lexes to `gameTokens`, from the library. */
+async function openGame(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+    gameTokens: Token[],
+) {
+    await mockScenario({
+        commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
+            ...pgnFileCommands,
+            lex_pgn: { pgnTokens: { [filesWorkspaceFixture.pgnGame]: gameTokens } },
+        }),
+    });
+    await page.addInitScript(() => localStorage.setItem("letters", JSON.stringify("letters")));
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
+    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await expect(page).toHaveURL("/");
+}
+
+async function openPrintDialog(page: Page) {
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Print…/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Print game", exact: true });
+    await expect(dialog).toBeVisible();
+    return dialog;
+}
+
 /** The computed board background behind a diagram's squares. */
 const boardBackground = (page: Page, selector: string) =>
     page.evaluate((selector) => {
@@ -50,21 +79,11 @@ for (const scheme of ["light", "dark"] as const) {
         mockScenario,
     }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        await mockScenario({
-            commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
-                ...pgnFileCommands,
-                lex_pgn: { pgnTokens: { [filesWorkspaceFixture.pgnGame]: tokens } },
-            }),
-        });
-        await page.addInitScript((scheme) => {
-            localStorage.setItem("mantine-color-scheme", scheme);
-            localStorage.setItem("letters", JSON.stringify("letters"));
-        }, scheme);
-        await page.goto("/library");
-        await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-        await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
-        await page.getByRole("button", { name: "Open game", exact: true }).click();
-        await expect(page).toHaveURL("/");
+        await page.addInitScript(
+            (scheme) => localStorage.setItem("mantine-color-scheme", scheme),
+            scheme,
+        );
+        await openGame(page, mockScenario, tokens);
         await expect(page.locator("#bottomRight [data-notation-diagram]")).toHaveCount(1);
         const notation = page.locator("#bottomRight");
 
@@ -73,10 +92,7 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(notation).toBeVisible();
         await page.emulateMedia({ media: "screen", colorScheme: scheme });
 
-        await page.getByRole("button", { name: "More actions", exact: true }).click();
-        await page.getByRole("menuitem", { name: /^Print…/ }).click();
-        const dialog = page.getByRole("dialog", { name: "Print game", exact: true });
-        await expect(dialog).toBeVisible();
+        const dialog = await openPrintDialog(page);
         const evaluations = dialog.getByRole("checkbox", {
             name: "Include engine evaluations",
             exact: true,
@@ -179,6 +195,89 @@ for (const scheme of ["light", "dark"] as const) {
     });
 }
 
+/** The same game, ended at 1...e5 with analysis after it: the game-end line has a second row. */
+const endedTokens = tokens.map((token) =>
+    token.type === "Comment" && token.value === "[%eval 0.4]"
+        ? { ...token, value: "[%gameend]" }
+        : token,
+);
+/** The app's comment size at 100 %, in pixels. */
+const SCREEN_COMMENT_PX = 14;
+const PX_PER_PT = 96 / 72;
+/** `--mantine-font-size-xs` on paper (PrintDocument.module.css). */
+const PRINT_XS_EM = 0.85;
+
+for (const { fontSize, ended } of [
+    { fontSize: 100, ended: true },
+    { fontSize: 150, ended: false },
+]) {
+    test(`print-game: comments and the ${ended ? "game end" : "result"} print at the chosen text size (app font size ${fontSize} %)`, async ({
+        page,
+        mockScenario,
+    }) => {
+        await page.addInitScript(
+            (fontSize) => localStorage.setItem("font-size", JSON.stringify(fontSize)),
+            fontSize,
+        );
+        await openGame(page, mockScenario, ended ? endedTokens : tokens);
+        const sizeOf = (locator: Locator) =>
+            locator.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+        const screenComment = page
+            .locator("#bottomRight")
+            .getByText("The most direct start.", { exact: true });
+        const screenSize = (SCREEN_COMMENT_PX * fontSize) / 100;
+        expect(await sizeOf(screenComment)).toBeCloseTo(screenSize, 1);
+
+        if (!ended) {
+            // A file with a result opens with its last move as the game end; without that mark
+            // the result prints on its own.
+            await page
+                .locator("#bottomRight")
+                .getByRole("button", { name: "Nc6", exact: true })
+                .click({ button: "right" });
+            await page.getByRole("menuitem", { name: "Clear game end", exact: true }).click();
+        }
+        const dialog = await openPrintDialog(page);
+        const printed = dialog.locator("[data-print-preview] [data-print-page]").first();
+        // The point sizes of TEXT_SIZE in PrintDocument.tsx.
+        for (const [option, points] of [
+            ["Small", 9],
+            ["Large", 11.5],
+        ] as const) {
+            await dialog
+                .getByRole("radiogroup", { name: "Text size", exact: true })
+                .locator("label[for]")
+                .filter({ hasText: option })
+                .click();
+            const textSize = points * PX_PER_PT;
+            const move = printed.locator("[data-print-move]").first();
+            await expect.poll(() => sizeOf(move)).toBeCloseTo(textSize, 1);
+            const comment = (text: string) => printed.getByText(text, { exact: true });
+            expect(await sizeOf(comment("The most direct start."))).toBeCloseTo(textSize, 1);
+            // A comment in a side line takes the size of that line (`.variation`).
+            const variationSize = await sizeOf(
+                printed.locator("[data-print-move]").filter({ hasText: "1...c5" }),
+            );
+            expect(variationSize).toBeLessThan(textSize);
+            expect(await sizeOf(comment("The Sicilian is the main alternative."))).toBeCloseTo(
+                variationSize,
+                1,
+            );
+            if (ended) {
+                const lines = printed.locator("[data-notation-game-end] > *");
+                await expect(lines).toHaveCount(2);
+                expect(await sizeOf(lines.first())).toBeCloseTo(textSize, 1);
+                expect(await sizeOf(lines.last())).toBeCloseTo(textSize * PRINT_XS_EM, 1);
+            } else {
+                const result = printed.locator("[data-notation-result]");
+                expect(await sizeOf(result)).toBeCloseTo(textSize, 1);
+            }
+        }
+        // The notation on screen keeps the app's own size.
+        expect(await sizeOf(screenComment)).toBeCloseTo(screenSize, 1);
+    });
+}
+
 /**
  * A long annotated game: knight moves out and back (always legal), a long comment on every White
  * move and a diagram mark on every eighth, enough for several pages of two columns.
@@ -208,28 +307,9 @@ test("print-game: a long game prints on numbered pages of two columns, diagrams 
     page,
     mockScenario,
 }) => {
-    await mockScenario({
-        commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
-            ...pgnFileCommands,
-            lex_pgn: { pgnTokens: { [filesWorkspaceFixture.pgnGame]: longGameTokens() } },
-        }),
-    });
-    await page.addInitScript(() => localStorage.setItem("letters", JSON.stringify("letters")));
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
-    await expect(page).toHaveURL("/");
+    await openGame(page, mockScenario, longGameTokens());
 
-    const print = async () => {
-        await page.getByRole("button", { name: "More actions", exact: true }).click();
-        await page.getByRole("menuitem", { name: /^Print…/ }).click();
-        const dialog = page.getByRole("dialog", { name: "Print game", exact: true });
-        await expect(dialog).toBeVisible();
-        return dialog;
-    };
-
-    let dialog = await print();
+    let dialog = await openPrintDialog(page);
     await waitForFontsSettled(page);
     await dialog.getByRole("button", { name: "Print", exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -294,7 +374,7 @@ test("print-game: a long game prints on numbered pages of two columns, diagrams 
 
     // One column takes more pages.
     await page.emulateMedia({ media: "screen" });
-    dialog = await print();
+    dialog = await openPrintDialog(page);
     // Mantine's segment input is visually hidden; its label is what the user clicks.
     await dialog.locator("label[for]").filter({ hasText: /^1$/ }).click();
     await expect(

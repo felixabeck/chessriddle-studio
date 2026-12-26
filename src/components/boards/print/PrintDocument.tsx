@@ -12,6 +12,7 @@ import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatNagGlyphs, nagGlyphs } from "@/utils/annotation";
 import { turnFromFen } from "@/utils/chessops";
 import { inlineMoveNumber } from "@/utils/format";
+import { shownNags } from "@/utils/gameReview";
 import { titleValue } from "@/utils/lineTitle";
 import { formatScore } from "@/utils/score";
 import { getEffectiveTermination, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
@@ -36,6 +37,10 @@ export type PrintSnapshot = {
   orientation: "white" | "black";
   moveHighlight: boolean;
   includeEvaluations: boolean;
+  /** The notation's "Show engine marks": off, only the player's own marks print. */
+  showEngineMarks: boolean;
+  /** The notation's "Show engine lines": off, only the player's own variations print. */
+  showEngineLines: boolean;
   layout: PrintLayout;
 };
 
@@ -74,16 +79,18 @@ function PrintHeader({ headers }: { headers: GameHeaders }) {
 function PrintMove({
   move,
   includeEvaluations,
+  showEngineMarks,
   formatSan,
 }: {
   move: NotationMove;
   includeEvaluations: boolean;
+  showEngineMarks: boolean;
   formatSan: (san: string) => string;
 }) {
   const { node } = move;
   if (!node.san) return null;
   const number = inlineMoveNumber(node.halfMoves, move.first);
-  const glyphs = formatNagGlyphs(nagGlyphs(node.nags));
+  const glyphs = formatNagGlyphs(nagGlyphs(shownNags(node, showEngineMarks)));
   const score = includeEvaluations && node.score ? formatScore(node.score.value, 1) : undefined;
   return (
     <>
@@ -152,6 +159,7 @@ function PrintRow({
               key={move.node.fen}
               move={move}
               includeEvaluations={snapshot.includeEvaluations}
+              showEngineMarks={snapshot.showEngineMarks}
               formatSan={formatSan}
             />
           ))}
@@ -239,9 +247,10 @@ function layoutStyle(layout: PrintLayout): React.CSSProperties {
 function PrintFlow({ snapshot }: { snapshot: PrintSnapshot }) {
   const formatSan = useFormatSan();
   // Every comment prints, whatever the notation currently shows; variations and diagrams follow
-  // the layout.
+  // the layout, a report's lines also the notation's switch.
   const { rows } = buildNotationRows(snapshot.root, {
     showVariations: snapshot.layout.variations,
+    showEngineLines: snapshot.showEngineLines,
     showComments: true,
     showDiagrams: snapshot.layout.diagrams,
     tableView: false,

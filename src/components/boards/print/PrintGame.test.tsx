@@ -5,7 +5,11 @@ import { act } from "react";
 import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { printIncludeEvaluationsAtom } from "@/state/atoms";
+import {
+  printIncludeEvaluationsAtom,
+  showEngineLinesAtom,
+  showEngineMarksAtom,
+} from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -46,13 +50,20 @@ vi.mock("./PrintDocument", async () => {
           data-print-document
           data-replies={snapshot.root.children[0]?.children.length ?? 0}
           data-evaluations={String(snapshot.includeEvaluations)}
+          data-engine-marks={String(snapshot.showEngineMarks)}
+          data-engine-lines={String(snapshot.showEngineLines)}
           data-layout={JSON.stringify(snapshot.layout)}
         />,
         document.body,
       );
     },
     PagedPrintDocument: ({ snapshot }: { snapshot: import("./PrintDocument").PrintSnapshot }) => (
-      <div data-preview data-layout={JSON.stringify(snapshot.layout)} />
+      <div
+        data-preview
+        data-layout={JSON.stringify(snapshot.layout)}
+        data-engine-marks={String(snapshot.showEngineMarks)}
+        data-engine-lines={String(snapshot.showEngineLines)}
+      />
     ),
   };
 });
@@ -92,6 +103,8 @@ beforeEach(() => {
   vi.mocked(notifications.show).mockClear();
   localStorage.removeItem("print-include-evaluations");
   localStorage.removeItem("print-layout");
+  localStorage.removeItem("notation-engine-marks");
+  localStorage.removeItem("notation-engine-lines");
 });
 
 afterEach(async () => {
@@ -364,6 +377,23 @@ test("every option reaches the preview and the print, and is remembered", async 
 
   await clickPrint();
   expect(layoutOf(printHosts()[0])).toEqual({ ...chosen, diagrams: false });
+});
+
+test.each([
+  { switched: "marks", atom: showEngineMarksAtom, shown: { marks: "false", lines: "true" } },
+  { switched: "lines", atom: showEngineLinesAtom, shown: { marks: "true", lines: "false" } },
+])("engine $switched switched off in the notation leave the preview and the print", async (row) => {
+  const engine = (selector: string) => {
+    const element = document.body.querySelector<HTMLElement>(selector)!;
+    return { marks: element.dataset.engineMarks, lines: element.dataset.engineLines };
+  };
+  await render({ session: 1 });
+  expect(engine("[data-preview]")).toEqual({ marks: "true", lines: "true" });
+
+  await act(async () => jotai.set(row.atom, false));
+  expect(engine("[data-preview]")).toEqual(row.shown);
+  await clickPrint();
+  expect(engine("body > [data-print-document]")).toEqual(row.shown);
 });
 
 test("the platform dialog waits for the pages, and opens once even when they are laid out again", async () => {

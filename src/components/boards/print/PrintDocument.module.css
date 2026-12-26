@@ -19,6 +19,11 @@
   --mantine-color-anchor: var(--print-text);
   /* A Coach comment prints in a dark blue-grey ink (its italics carry it in black and white). */
   --cf-coach-comment: #2f4b78;
+  /* Comments and the result use the app's font sizes; on paper they follow the text around them, so
+     a comment in a side line takes that line's smaller size. */
+  --mantine-font-size-xs: 0.85em;
+  --mantine-font-size-sm: 1em;
+  --mantine-font-size-md: 1em;
   color: var(--print-text);
   font-family: var(--mantine-font-family);
   font-size: var(--print-font-size, 10pt);

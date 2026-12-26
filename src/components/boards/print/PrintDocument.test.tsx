@@ -117,6 +117,8 @@ function snapshot(overrides: Partial<PrintSnapshot> = {}): PrintSnapshot {
     orientation: "white",
     moveHighlight: true,
     includeEvaluations: false,
+    showEngineMarks: true,
+    showEngineLines: true,
     layout: PRINT_LAYOUT_DEFAULT,
     ...overrides,
   };
@@ -335,6 +337,36 @@ test("annotation symbols print after the move", async () => {
   annotated.children[0].nags = [1];
   await render(snapshot({ root: annotated }));
   expect(moves()).toEqual(["1.e4!"]);
+});
+
+test("a report's marks and lines print only while the notation shows them, the player's always", async () => {
+  play("e4", "e5", "Nf3");
+  const annotated = editableRoot();
+  const [e4] = annotated.children;
+  const [e5] = e4.children;
+  tree.getState().goToMove([0]);
+  tree.getState().makeMove({ payload: "c5" });
+  tree.getState().goToMove([0]);
+  tree.getState().makeMove({ payload: "c6" });
+  const [, c5, c6] = tree.getState().root.children[0].children;
+  e4.children.push(structuredClone(c5), { ...structuredClone(c6), reportLine: true });
+  e4.nags = [1];
+  e5.nags = [6];
+  e5.reportMark = 6;
+
+  await render(snapshot({ root: annotated }));
+  expect(moves()).toEqual(["1.e4!", "e5?!", "1...c5", "1...c6", "2.Sf3"]);
+
+  await render(snapshot({ root: annotated, showEngineMarks: false, showEngineLines: false }));
+  expect(moves()).toEqual(["1.e4!", "e5", "1...c5", "2.Sf3"]);
+});
+
+test("Black's reply repeats the number after a comment on White's move", async () => {
+  play("e4", "e5", "Nf3");
+  tree.getState().goToMove([0]);
+  tree.getState().setComment("Best by test.");
+  await render(snapshot());
+  expect(moves()).toEqual(["1.e4", "1...e5", "2.Sf3"]);
 });
 
 test("a game from a Black-to-move position numbers its first move as Black's", async () => {

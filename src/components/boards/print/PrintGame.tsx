@@ -3,9 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { tauri } from "@/platform/tauri";
-import { moveHighlightAtom, printIncludeEvaluationsAtom, printLayoutAtom } from "@/state/atoms";
+import {
+  moveHighlightAtom,
+  printIncludeEvaluationsAtom,
+  printLayoutAtom,
+  showEngineLinesAtom,
+  showEngineMarksAtom,
+} from "@/state/atoms";
 import type { TreeStore } from "@/state/store/tree";
-import type { TreeNode } from "@/utils/treeReducer";
+import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
 import { PrintDocumentHost, type PrintSnapshot } from "./PrintDocument";
 import PrintGameModal from "./PrintGameModal";
 import { logPrintFailure, notifyPrintFailure, PrintErrorBoundary } from "./printFailure";
@@ -25,6 +31,20 @@ export function hasSavedEvaluation(root: TreeNode): boolean {
     pending.push(...node.children);
   }
   return false;
+}
+
+type PrintOptions = Omit<PrintSnapshot, "root" | "headers" | "orientation">;
+
+/** The game as the preview and the print show it. */
+function takeSnapshot(root: TreeNode, headers: GameHeaders, options: PrintOptions): PrintSnapshot {
+  return {
+    ...options,
+    root,
+    headers,
+    // The diagrams face the way the notation's diagrams do.
+    orientation: headers.orientation ?? "white",
+    includeEvaluations: options.includeEvaluations && hasSavedEvaluation(root),
+  };
 }
 
 type PrintJob = {
@@ -49,22 +69,18 @@ export default function PrintGame({ store, session, onClose }: PrintGameProps) {
   const { t } = useTranslation();
   const moveHighlight = useAtomValue(moveHighlightAtom);
   const [includeEvaluations, setIncludeEvaluations] = useAtom(printIncludeEvaluationsAtom);
+  const showEngineMarks = useAtomValue(showEngineMarksAtom);
+  const showEngineLines = useAtomValue(showEngineLinesAtom);
   const [layout, setLayout] = useAtom(printLayoutAtom);
   const root = useStore(store, (state) => state.root);
   const headers = useStore(store, (state) => state.headers);
   const hasEvaluations = useMemo(() => hasSavedEvaluation(root), [root]);
-  // The preview shows the game as it is now, with the dialog's current options.
-  const preview = useMemo<PrintSnapshot>(
-    () => ({
-      root,
-      headers,
-      orientation: headers.orientation ?? "white",
-      moveHighlight,
-      includeEvaluations: includeEvaluations && hasEvaluations,
-      layout,
-    }),
-    [root, headers, moveHighlight, includeEvaluations, hasEvaluations, layout],
+  const options = useMemo<PrintOptions>(
+    () => ({ moveHighlight, includeEvaluations, showEngineMarks, showEngineLines, layout }),
+    [moveHighlight, includeEvaluations, showEngineMarks, showEngineLines, layout],
   );
+  // The preview shows the game as it is now, with the dialog's current options.
+  const preview = useMemo(() => takeSnapshot(root, headers, options), [root, headers, options]);
   const [job, setJob] = useState<PrintJob | null>(null);
   const [printing, setPrinting] = useState(false);
   // Synchronous twins of `printing` and the job identity: a double click or a late frame or
@@ -139,15 +155,7 @@ export default function PrintGame({ store, session, onClose }: PrintGameProps) {
     const id = ++jobIdRef.current;
     // The snapshot is taken now: an edit while the platform dialog is open does not change the print.
     const { root: printedRoot, headers: printedHeaders } = store.getState();
-    const snapshot: PrintSnapshot = {
-      root: printedRoot,
-      headers: printedHeaders,
-      // The diagrams face the way the notation's diagrams do.
-      orientation: printedHeaders.orientation ?? "white",
-      moveHighlight,
-      includeEvaluations: includeEvaluations && hasSavedEvaluation(printedRoot),
-      layout,
-    };
+    const snapshot = takeSnapshot(printedRoot, printedHeaders, options);
     setJob({ id, store, snapshot });
     // A print whose pages never get laid out fails, so the pending dialog is never locked.
     window.clearTimeout(watchdogRef.current);
@@ -156,7 +164,7 @@ export default function PrintGame({ store, session, onClose }: PrintGameProps) {
       logPrintFailure("Print pages were not laid out", new Error("pagination timed out"));
       failPrint();
     }, PAGINATION_TIMEOUT_MS);
-  }, [store, moveHighlight, includeEvaluations, layout, failPrint]);
+  }, [store, options, failPrint]);
 
   /** The job's pages are laid out: the platform dialog may open, once per job. */
   const jobPaginated = useCallback(
