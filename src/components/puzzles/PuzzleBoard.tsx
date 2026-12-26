@@ -212,6 +212,7 @@ function PuzzleBoard({
       canPlay={!!canPlay}
       onMove={checkMove}
       withVariationChooser
+      takesKeyboard
       drawable={{
         ...nodeDrawables,
         autoShapes: chooserArrows(choice),

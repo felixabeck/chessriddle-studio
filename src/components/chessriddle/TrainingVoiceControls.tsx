@@ -1,18 +1,10 @@
 import { Select, Text } from "@mantine/core";
 import { ChevronLeft, ChevronRight, Pause, Play, Volume2, VolumeX } from "lucide-react";
-import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import IconAction from "@/components/common/IconAction";
-import { releasePointerFocus } from "@/components/common/MoveCell";
 import { trainingSettings, VOICE_SPEEDS } from "@/state/chessRiddleTrainingSettings";
 import type { TrainingVoice } from "./useTrainingVoice";
 import classes from "./TrainingVoiceControls.module.css";
-
-/** A click leaves no focus behind: Space then plays the voice instead of pressing the button. */
-const withoutFocus = (action: () => void) => (event: MouseEvent<HTMLButtonElement>) => {
-  releasePointerFocus(event);
-  action();
-};
 
 /** Turns the voice on or off, in the card's header. */
 export function TrainingVoiceSwitch({
@@ -29,7 +21,7 @@ export function TrainingVoiceSwitch({
       pressed={voice.enabled}
       variant={voice.enabled ? "light" : "subtle"}
       disabled={disabled}
-      onClick={withoutFocus(voice.toggle)}
+      onClick={voice.toggle}
     >
       {voice.enabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
     </IconAction>
@@ -46,14 +38,14 @@ export default function TrainingVoiceControls({ voice }: { voice: TrainingVoice 
         label={t("Training.Voice.Previous")}
         variant="subtle"
         disabled={voice.index === 0}
-        onClick={withoutFocus(() => voice.goTo(voice.index - 1))}
+        onClick={() => voice.goTo(voice.index - 1)}
       >
         <ChevronLeft size={18} />
       </IconAction>
       <IconAction
         label={voice.playing ? t("Training.Voice.Pause") : t("Training.Voice.Play")}
         variant="light"
-        onClick={withoutFocus(voice.togglePlaying)}
+        onClick={voice.togglePlaying}
       >
         {voice.playing ? <Pause size={18} /> : <Play size={18} />}
       </IconAction>
@@ -61,7 +53,7 @@ export default function TrainingVoiceControls({ voice }: { voice: TrainingVoice 
         label={t("Training.Voice.Next")}
         variant="subtle"
         disabled={voice.index >= voice.count}
-        onClick={withoutFocus(() => voice.goTo(voice.index + 1))}
+        onClick={() => voice.goTo(voice.index + 1)}
       >
         <ChevronRight size={18} />
       </IconAction>

@@ -121,6 +121,21 @@ test("Find plays a 30-second round, keeps it when saving fails and saves it on R
     });
 });
 
+test("Enter starts a round after clicks on the choices, and a name keeps the keyboard", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario(scenario(null));
+    const panel = await openTrainer(page);
+    for (const choice of ["Coordinates.Name", "Endgames.Black"] as const)
+        await panel.getByText(text[choice], { exact: true }).click();
+    await page.keyboard.press("Enter");
+    const names = page.locator("[data-coordinates-choice]");
+    await expect(names.first()).toBeFocused();
+    await names.nth(1).click();
+    await expect(names.nth(1)).toBeFocused();
+});
+
 test("Name marks a square from Black's side without pieces or coordinates", async ({
     page,
     mockScenario,

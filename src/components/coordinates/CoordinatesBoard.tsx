@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Chessground } from "@/chessground/Chessground";
 import BoardFrame from "@/components/boards/BoardFrame";
 import BoardSurround from "@/components/boards/BoardSurround";
+import { useBoardFocusTarget } from "@/components/boards/useBoardFocusTarget";
 import { showCoordinatesAtom } from "@/state/atoms";
 import { type CoordinateMode, coordinatesOnBoard } from "@/state/boardSurround";
 import { type CoordinateSquare, squareAt } from "@/state/coordinateSquares";
@@ -52,6 +53,7 @@ export default function CoordinatesBoard({
   onChoose: (choice: CoordinateSquare) => void;
 }) {
   const { t } = useTranslation();
+  const focusTarget = useBoardFocusTarget(config.side);
   const preference = useAtomValue(showCoordinatesAtom);
   const coordinates = trainerCoordinates(config.showCoordinates, preference);
   const naming = config.mode === "nameSquare";
@@ -78,7 +80,8 @@ export default function CoordinatesBoard({
   };
 
   return (
-    <div className={classes.area}>
+    // The names to choose from are inside, so a chosen one keeps the keyboard.
+    <div {...focusTarget} className={`${classes.area} ${focusTarget.className}`}>
       <div className={classes.stack} data-naming={naming || undefined}>
         <div className={classes.board}>
           <BoardFrame withVariationChooser={false}>

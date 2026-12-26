@@ -1,4 +1,4 @@
-import { MantineProvider } from "@mantine/core";
+import { MantineProvider, Select } from "@mantine/core";
 import { INITIAL_FEN } from "chessops/fen";
 import { Provider, createStore } from "jotai";
 import { configure, type Config } from "@lichess-org/chessground/config";
@@ -8,6 +8,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { showDestsAtom } from "@/state/atoms";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { clickAndFocus } from "@/tests/pointer";
+import { stubScrollIntoView } from "@/tests/scrollIntoView";
+import { installBoardFocusReturn } from "@/utils/boardFocus";
 import { positionFromFen } from "@/utils/chessops";
 import PuzzleBoardSurface from "./PuzzleBoardSurface";
 
@@ -123,6 +126,49 @@ async function pendingPromotion() {
   expect(container.querySelector('[role="dialog"]')).not.toBeNull();
   return { render, promotionFen, onMove, surface: container };
 }
+
+test.each([
+  [true, "the board", '[role="group"]'],
+  [false, "the clicked control", "input"],
+])("takesKeyboard %s: a choice in a menu leaves the keyboard to %s", async (takes, _, holder) => {
+  vi.useFakeTimers();
+  container = document.createElement("div");
+  container.id = "board-tab-panel-tab";
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const restoreScroll = stubScrollIntoView();
+  const uninstall = installBoardFocusReturn();
+  const click = (element: HTMLElement) => clickAndFocus(element, () => vi.runOnlyPendingTimers());
+  try {
+    await act(async () =>
+      root!.render(
+        <MantineProvider env="test">
+          <Provider store={createStore()}>
+            <PuzzleBoardSurface
+              position={positionFromFen(INITIAL_FEN)[0]!}
+              orientation="white"
+              canPlay
+              onMove={vi.fn()}
+              takesKeyboard={takes}
+            />
+            <Select data={["1", "2"]} defaultValue="1" />
+          </Provider>
+        </MantineProvider>,
+      ),
+    );
+    const select = container.querySelector("input")!;
+    await click(select);
+    // The open list keeps the keyboard.
+    expect(document.activeElement).toBe(select);
+    await click(document.querySelector<HTMLElement>('[role="option"][value="2"]')!);
+    expect(select.value).toBe("2");
+    expect(document.activeElement).toBe(container.querySelector(holder));
+  } finally {
+    uninstall();
+    restoreScroll();
+    vi.useRealTimers();
+  }
+});
 
 test("promotion survives equal FEN objects and confirms the pending move", async () => {
   const { onMove, surface } = await pendingPromotion();

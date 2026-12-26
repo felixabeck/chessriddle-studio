@@ -11,7 +11,9 @@ import {
 } from "@/state/coordinatesTraining";
 import { accessibleText } from "@/tests/accessibleText";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { clickAndFocus } from "@/tests/pointer";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import { installBoardFocusReturn } from "@/utils/boardFocus";
 import CoordinatesTraining from "./CoordinatesTraining";
 
 const mocks = vi.hoisted(() => ({
@@ -236,6 +238,31 @@ test("Name: a wrong answer shows the right one, and no name takes a click until 
   expect(choices.every((choice) => choice.getAttribute("aria-disabled") === "true")).toBe(true);
   const filled = choices.filter((choice) => choice.dataset.variant === "filled");
   expect(filled.map((choice) => choice.textContent).sort()).toEqual([round().target, wrong].sort());
+});
+
+test("Enter starts a round after a click on a choice", async () => {
+  vi.useFakeTimers();
+  // The shown tab's panel holds the board.
+  $("#left")!.parentElement!.replaceChild(
+    Object.assign(document.createElement("div"), { id: "board-tab-panel-tab" }),
+    $("#left")!,
+  );
+  $("#board-tab-panel-tab")!.append(Object.assign(document.createElement("div"), { id: "left" }));
+  const uninstall = installBoardFocusReturn();
+  try {
+    await render();
+    const black = $<HTMLInputElement>('[data-coordinates-settings] input[value="black"]')!;
+    await clickAndFocus(black, () => vi.runOnlyPendingTimers());
+    await act(async () => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }),
+      );
+    });
+    expect(round().config.side).toBe("black");
+  } finally {
+    uninstall();
+    vi.useRealTimers();
+  }
 });
 
 test("Enter belongs to a focused link or button, and leaving the tab throws a timed round away", async () => {

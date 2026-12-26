@@ -142,7 +142,7 @@ afterEach(async () => {
 
 test("shows the position before the mistake with the played move and no answer", () => {
   expect(boardFen()).toBe(FEN);
-  expect(surface()).toMatchObject({ orientation: "black", canPlay: true });
+  expect(surface()).toMatchObject({ orientation: "black", canPlay: true, takesKeyboard: true });
   expect(surface().lastMove).toEqual(["f1", "c4"]);
   expect(surface().drawable.autoShapes).toEqual([
     { orig: "g8", dest: "f6", brush: "reviewPlayed" },

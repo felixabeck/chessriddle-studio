@@ -1553,6 +1553,7 @@ for (const layout of ["desktop", "narrow"] as const) {
             .click();
         await page.getByRole("button", { name: "New Puzzle", exact: true }).click();
         await expect(page.locator("#left cg-board piece")).toHaveCount(32);
+        await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeFocused();
         const offlinePanel = page.locator("#topRight .mantine-Paper-root").first();
         await expect(
             offlinePanel.getByRole("radio", { name: "Offline databases", exact: true }),
@@ -3177,6 +3178,56 @@ test("Pieceless hides the pieces until they are shown, which costs the rating", 
     ]);
 });
 
+test("the training keys work after a click on a switch or a menu", async ({
+    page,
+    mockScenario,
+}) => {
+    const text = en.translation;
+    const { card, still, input } = await openVisualization(
+        page,
+        mockScenario,
+        piecelessPuzzle,
+        text["Training.Pieceless"],
+        { correctVariation: ["b2b1q"] },
+    );
+    const board = page.getByRole("group", { name: /^Chessboard, / });
+    const count = card.getByRole("textbox", { name: text["Training.PiecesCount"] });
+    // An open list keeps the keyboard, a closed one hands it to the board.
+    const chosen = await count.inputValue();
+    await count.click();
+    const current = page.getByRole("option", { name: chosen, exact: true });
+    await expect(current).toBeVisible();
+    await expect(count).toBeFocused();
+    await current.click();
+    await expect(board).toBeFocused();
+    // A list a click opened and a key closed does so too.
+    await count.click();
+    await page.keyboard.press("Escape");
+    await expect(board).toBeFocused();
+    // Reached with the keyboard, the menu stays the user's: the arrows walk it, Enter chooses.
+    // The first Tab only says that the keyboard navigates now; the last one reaches the menu.
+    await page.keyboard.press("Tab");
+    await count.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(count).not.toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(count).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(current).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(count).not.toHaveValue(chosen);
+    await expect(count).toBeFocused();
+    await card.getByRole("switch", { name: text["Training.ShowPieces"] }).click();
+    await expect(still.locator("piece")).toHaveCount(5);
+    await expect(board).toBeFocused();
+    await playOrientedBoardMove(page, input, "c6", "a7");
+    await expect(page.locator("[data-training-tree]")).toContainText("♘xa7");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-training-verdict]")).toBeVisible();
+    expect(await submittedRequests(page)).toHaveLength(1);
+});
+
 test("Opening blunder wants the mistake first and then its refutation", async ({
     page,
     mockScenario,
@@ -3359,6 +3410,16 @@ test("the voice steps through the pieces and marks the one it reads", async ({
     await expect(choice).toHaveCount(0);
     await page.keyboard.press("Space");
     await expect(card.locator("[data-spoken]")).not.toHaveText("♖a7");
+    // On a switch reached with Tab, Space is the switch's and not the voice's.
+    const pieces = card.getByRole("switch", { name: t["Training.ShowPieces"] });
+    await page.keyboard.press("Tab");
+    await pieces.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(pieces).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(pieces).toBeChecked();
+    await expect(pieces).toBeFocused();
     await card.getByRole("button", { name: t["Training.Voice.TurnOff"] }).click();
     await expect(controls).toHaveCount(0);
     await expect(card.locator("[data-spoken]")).toHaveCount(0);
@@ -3408,6 +3469,11 @@ for (const preMoves of [5, 3])
         await expect(current).toHaveText("♘c6");
         await page.keyboard.press("Space");
         await expect(card.getByRole("button", { name: t["Training.Voice.Play"] })).toBeVisible();
+        // After a click on a button Space still plays, and does not press that button again.
+        await card.getByRole("button", { name: t["Training.Voice.Previous"] }).click();
+        await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeFocused();
+        await page.keyboard.press("Space");
+        await expect(card.getByRole("button", { name: t["Training.Voice.Pause"] })).toBeVisible();
     });
 
 test("the voice reads a clicked opening move and moves the selection along", async ({
@@ -3505,6 +3571,12 @@ test("Evaluation is answered with the bar or the number and compared with the en
     await expect(card.locator("[data-evaluation-words]")).toHaveText(
         t["Training.Evaluation.BlackBetter"],
     );
+    // A click keeps the keyboard on the bar as well.
+    await bar.click();
+    await expect(bar).toBeFocused();
+    const clicked = await bar.getAttribute("aria-valuenow");
+    await page.keyboard.press("ArrowUp");
+    await expect(bar).not.toHaveAttribute("aria-valuenow", clicked!);
     await field.fill("-0,4");
     await expect(bar).toHaveAttribute("aria-valuenow", "-0.4");
     await captureTraining(page, page, "en-US-desktop-evaluation.png");

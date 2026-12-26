@@ -704,7 +704,7 @@ test("focus dropped to the body stays there while the active analysis or play bo
     await act(async () => {
       store.set(activeTabAtom, type);
     });
-    // The board claims focus itself when it mounts (Board.tsx scheduleBoardFocusCheck).
+    // The board claims focus itself when it mounts (useBoardFocusTarget).
     expect(document.activeElement).toBe(document.body);
     await act(async () => root?.unmount());
     host?.remove();

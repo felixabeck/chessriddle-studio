@@ -23,6 +23,10 @@ beforeEach(() => {
             <button id="accordion" aria-expanded="true">Games</button>
             <button id="menu-trigger" aria-haspopup="menu" aria-expanded="true">Menu</button>
             <input id="move-input" />
+            <input id="closed-select" readonly aria-haspopup="listbox" />
+            <input id="open-select" readonly aria-haspopup="listbox" data-expanded="true" />
+            <input id="search-select" aria-haspopup="listbox" />
+            <input id="read-only" readonly />
             <div contenteditable="true" id="comment"></div>
             <p id="answer">Your first move was <button id="answer-move">e4</button> here.</p>
         </div>
@@ -63,6 +67,11 @@ test.each([
     ["menu-trigger", false],
     ["move-input", false],
     ["comment", false],
+    ["closed-select", true],
+    ["open-select", false],
+    // Typing narrows this list, and a read-only text can be marked.
+    ["search-select", false],
+    ["read-only", false],
     ["menu-item", false],
     ["inside-board", false],
 ] as const)("focus on #%s returns to the board: %s", (id, expected) => {
@@ -104,6 +113,27 @@ function markText(element: Element) {
     document.getSelection()!.removeAllRanges();
     document.getSelection()!.addRange(range);
 }
+
+test("a closed select inside a dialog keeps its focus", () => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.append(byId("closed-select"));
+    document.body.append(dialog);
+    expect(shouldReturnFocusToBoard(byId("closed-select"), board())).toBe(false);
+});
+
+test("a key that closes the list a click opened hands the focus to the board", () => {
+    const select = byId("open-select");
+    pointerPress(select);
+    select.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(select);
+
+    select.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    select.removeAttribute("data-expanded");
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(board());
+});
 
 test("text marked by a drag keeps the focus on the body after the release", () => {
     byId("toolbar").focus();

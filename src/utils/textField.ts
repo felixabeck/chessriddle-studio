@@ -31,7 +31,7 @@ export function isEditableContent(target: EventTarget | null): boolean {
 /**
  * True for an element that keeps the keyboard for itself: a text-like `input`, a `textarea`, a
  * `select`, editable content, or a textbox/combobox/searchbox widget. Read-only and disabled fields
- * count too, so a Mantine `Select`'s read-only input keeps its focus.
+ * count too: their text can be marked. `boardFocus.ts` treats a Mantine `Select` apart.
  */
 export function isTextField(target: EventTarget | null): boolean {
     const element = elementOf(target);

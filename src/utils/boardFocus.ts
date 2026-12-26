@@ -9,7 +9,8 @@ import { focusedDocument } from "@/secondWindow/realm";
  * A pointer click focuses the clicked control, and a focused Mantine tab, slider or workspace tab
  * then swallows the arrow keys. After every pointer gesture, every focus change and every board
  * mount, focus that sits on such a control moves to the board, whose keys reach the document's
- * move hotkeys. Text fields, dialogs, open popups and marked text keep their focus.
+ * hotkeys. Text fields, dialogs, open popups and marked text keep their focus; a select whose
+ * list is closed does not.
  */
 
 /** Focus inside these keeps its keyboard: menus, lists, dialogs and Mantine dropdowns. */
@@ -25,6 +26,14 @@ const OPEN_POPUP_SELECTOR = [
 /** A trigger whose popup is open keeps focus; an expanded accordion control does not. */
 const EXPANDED_POPUP_TRIGGER_SELECTOR =
     '[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]';
+
+/** A Mantine `Select`: a text field nobody types into, with a list that opens from it. */
+const SELECT_SELECTOR = 'input[readonly][aria-haspopup="listbox"]';
+/**
+ * Mantine sets no `aria-expanded` here, and `aria-controls` only once the list has mounted, which
+ * may be after the check. `data-expanded` comes with the click.
+ */
+const CLOSED_SELECT_SELECTOR = `${SELECT_SELECTOR}:not([data-expanded="true"])`;
 
 let focusNavigation = false;
 let pointerDown = false;
@@ -71,8 +80,10 @@ export function shouldReturnFocusToBoard(active: Element | null, board: Element)
         return document.querySelector('[aria-modal="true"]') === null;
     }
     if (board.contains(active)) return false;
-    if (isTextField(active)) return false;
     if (active.closest(OPEN_POPUP_SELECTOR)) return false;
+    // A choice was made, or the list was closed without one: nothing is left to type or walk.
+    if (active.matches(CLOSED_SELECT_SELECTOR)) return true;
+    if (isTextField(active)) return false;
     return !active.matches(EXPANDED_POPUP_TRIGGER_SELECTOR);
 }
 
@@ -113,6 +124,9 @@ function isKeyboardActivation(event: KeyboardEvent): boolean {
 export function installBoardFocusReturn(): () => void {
     const onKeyDown = (event: KeyboardEvent) => {
         if (event.key === "Tab" || isKeyboardActivation(event)) focusNavigation = true;
+        // A key may close the list that a click opened, and the focus does not move then.
+        else if (event.target instanceof Element && event.target.matches(SELECT_SELECTOR))
+            scheduleBoardFocusCheck();
     };
     const onPointerDown = () => {
         focusNavigation = false;

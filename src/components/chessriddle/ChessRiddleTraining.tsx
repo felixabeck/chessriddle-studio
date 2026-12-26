@@ -409,6 +409,7 @@ export default function ChessRiddleTraining({
                   brushes: continuationBrushes,
                 }}
                 withVariationChooser
+                takesKeyboard
               />
             )}
           </VariationChooserContext.Provider>

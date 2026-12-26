@@ -78,8 +78,7 @@ import {
   positionFromFen,
   translateChessopsError,
 } from "@/utils/chessops";
-import { scheduleBoardFocusCheck } from "@/utils/boardFocus";
-import { backgroundHotkeyOptions, boardFocusTarget } from "@/utils/keyboardOwnership";
+import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import ShowMaterial from "../common/ShowMaterial";
 import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
 import BoardFrame from "@/components/boards/BoardFrame";
@@ -95,7 +94,8 @@ import { lineTitleOf } from "@/utils/lineTitle";
 import { ENGINE_ARROW_BRUSHES, resolveEngineColors } from "@/utils/engineColors";
 import AnnotationHint from "./AnnotationHint";
 import IconAction from "../common/IconAction";
-import { accessibleBoardGrid, accessibleSquareLabel, boardColorLabel } from "./boardAccessibility";
+import { accessibleBoardGrid, accessibleSquareLabel } from "./boardAccessibility";
+import { useBoardFocusTarget } from "./useBoardFocusTarget";
 import { BoardBar } from "./BoardBar";
 import Clock from "./Clock";
 import EvalBar from "./EvalBar";
@@ -209,9 +209,6 @@ function Board({
     summaryCreatedAt,
   });
 
-  // A board that mounts after a tab switch or route change takes keyboard focus from the clicked tab.
-  useEffect(() => scheduleBoardFocusCheck(), []);
-
   useEffect(() => {
     if (reviewFocus !== null && !reviewFocusMatches) {
       setReviewFocus(null);
@@ -314,6 +311,7 @@ function Board({
     ...backgroundHotkeyOptions,
     preventDefault: true,
   });
+  const focusTarget = useBoardFocusTarget(orientation);
   const [evalOpen, setEvalOpen] = useAtom(useTabAtom(evalOpenFamily));
   const evalColumnWidth = evalOpen ? EVAL_WIDTH : `max(${EVAL_WIDTH}, ${SHOW_EVAL_BUTTON_SIZE})`;
 
@@ -671,18 +669,9 @@ function Board({
             </Box>
             <BoardFrame>
               <Box
-                // It holds focus only so the move keys reach their shortcuts and is never a Tab
-                // stop, so Mantine's focus-never class keeps every focus ring off it.
-                className={`${classes.chessboard} mantine-focus-never`}
+                {...focusTarget}
+                className={`${classes.chessboard} ${focusTarget.className}`}
                 ref={boardRef}
-                // Focusable from code only: keys pressed here reach the document's move hotkeys.
-                role="group"
-                tabIndex={-1}
-                {...boardFocusTarget}
-                aria-label={t("Board.AccessibleName", {
-                  defaultValue: "Chessboard, {{orientation}} orientation",
-                  orientation: boardColorLabel(t, orientation),
-                })}
                 onClick={() => {
                   if (nodeDrawables.eraseOnMovablePieceClick) clearShapes();
                 }}

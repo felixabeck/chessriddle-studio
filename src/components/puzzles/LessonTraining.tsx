@@ -202,6 +202,7 @@ export default function LessonTraining({
                 }}
                 drawable={{ autoShapes: chooserArrows(choice), brushes: continuationBrushes }}
                 withVariationChooser
+                takesKeyboard
               />
             )}
           </VariationChooserContext.Provider>

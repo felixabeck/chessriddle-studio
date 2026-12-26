@@ -10,6 +10,7 @@ import { Chessground } from "@/chessground/Chessground";
 import BoardFrame from "@/components/boards/BoardFrame";
 import BoardSurround from "@/components/boards/BoardSurround";
 import PromotionModal from "@/components/boards/PromotionModal";
+import { useBoardFocusTarget } from "@/components/boards/useBoardFocusTarget";
 import { usePromotionDrop } from "@/components/boards/usePromotionDrop";
 import { type MoveSquares, positionFromFen } from "@/utils/chessops";
 import { moveHighlightAtom, showCoordinatesAtom, showDestsAtom } from "@/state/atoms";
@@ -28,6 +29,7 @@ export default function PuzzleBoardSurface({
   still = null,
   withVariationChooser = false,
   aside,
+  takesKeyboard = false,
 }: {
   position: Chess | null;
   fen?: string;
@@ -46,7 +48,13 @@ export default function PuzzleBoardSurface({
   withVariationChooser?: boolean;
   /** Stands beside the board, as high as it; the board gives up the width. */
   aside?: ReactNode;
+  /**
+   * The keyboard belongs to this board after a click on a control beside it, so the keys of a
+   * training reach it. A bar in `aside` keeps its own keys.
+   */
+  takesKeyboard?: boolean;
 }) {
+  const focusTarget = useBoardFocusTarget(orientation, takesKeyboard);
   const { ref, height } = useElementSize();
   const reset = useForceUpdate();
   const positionFen = position ? makeFen(position.toSetup()) : undefined;
@@ -130,7 +138,7 @@ export default function PuzzleBoardSurface({
     </BoardFrame>
   );
   return (
-    <Box w="100%" h="100%" ref={ref}>
+    <Box w="100%" h="100%" ref={ref} {...(takesKeyboard && focusTarget)}>
       {aside ? (
         <div className={surfaceClasses.row}>
           {board}

@@ -57,3 +57,17 @@ export function stubElementFromPoint(at: (x: number, y: number) => Element | nul
     Object.defineProperty(document, "elementFromPoint", { configurable: true, value: at });
     return () => void Reflect.deleteProperty(document, "elementFromPoint");
 }
+
+/**
+ * A mouse click on `element`, which takes the focus as in a browser. `runTimers` runs the focus
+ * check of `boardFocus.ts`, one task later, when React has rendered the click.
+ */
+export async function clickAndFocus(element: HTMLElement, runTimers: () => void): Promise<void> {
+    await act(async () => {
+        pointer(element, "pointerdown", 0, 0);
+        element.focus();
+        pointer(element, "pointerup", 0, 0);
+        element.click();
+    });
+    await act(async () => runTimers());
+}

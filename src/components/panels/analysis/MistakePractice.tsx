@@ -187,6 +187,7 @@ export default function MistakePractice({ session }: { session: MistakePracticeS
             canPlay={takesAttempt(phase)}
             onMove={(move) => void tryMove(move)}
             drawable={{ autoShapes: board.arrows, brushes: continuationBrushes }}
+            takesKeyboard
           />
         )}
       </Portal>

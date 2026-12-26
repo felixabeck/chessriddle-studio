@@ -73,6 +73,7 @@ test("lesson training: hidden title, one move, reveal, self-rating", async ({
         .filter({ hasText: new RegExp(`${text["Puzzle.Source.Lessons"]}$`) })
         .click();
 
+    await expect(page.getByRole("group", { name: /^Chessboard, / })).toBeFocused();
     const card = page.locator("[data-lesson-training-card]");
     await expect(card.getByText(text["LessonTraining.HiddenTitle"], { exact: true })).toBeVisible();
     await expect(card.getByText(lesson.title)).toHaveCount(0);
