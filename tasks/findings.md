@@ -41180,7 +41180,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Coach cannot tell two repertoire files of the same name apart
 
-* **ID:** f-20261226-06 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-06 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** a155b55f-6ea3-4062-b401-4671d1affbfd
 * **Impact class:** behaviour
 * **Found by:** the root-cause review of f-20261226-02, 2026-12-26. Read from source, not reproduced in the running app.
@@ -41190,3 +41190,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** `IndexedRepertoireFile.label` (added with f-20261226-02) is the name, or the path when the name repeats. Print it in these texts, and let the filter take the label and, when only one file has it, the bare name. `openRepertoireLink.ts` and `openDepartureInRepertoire.ts` match by stored file name: check them, but keep stored links working.
 * **Proof:** handler tests with two files of the same name: two different lines, and a request for one label answers for that file only. Control: a unique name stays bare.
 * **Prior art:** f-20261226-02, f-20261224-13 and f-20261222-26 fixed the same fault in the player's own views.
+* **Done (2026-12-26, commit "fix(coach): tell repertoire files of the same name apart"):** everything the Coach reads names a repertoire file by `IndexedRepertoireFile.label`: overview, look-up, opponent preparation, practice results, links, the turn's file list, `open_in_studio` and the comparison of reviewed games. One rule, `repertoireFilesNamed`, finds a file by label or path, else by bare name; practice results, stored links and stored reviews use it. A bare name several files share is answered with their labels.
+* **Also fixed:** the index keeps each file's path, so a label stored in a link or review still finds its file after the namesake is gone.
+* **Proof:** tests in `personalToolHandlers`, `repertoireIndex`, `openRepertoireLink`, `openDepartureInRepertoire`, `studioTools` and `gameReviewRepertoire`; the round-1 tests were red on the old source. A unique name stays bare. Links and the departure list seen in a container browser run at 1440 and 320 px with long paths.
+* **Left:** the stored practice session's subject still has the bare name; filed as its own finding, "The training log names a practised repertoire file without its folder".
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"484fa5598105fb962655b6525b3b5ca3a4d2be51cef8cd830816d2ecc1dde531","header_sha256":"aa5efe8fe96a3647f11f38bd6f56bea855985b67360e84975cab2e43f3e985e3","header_status":"handled","input_sha256":"2f4b7e02c6c73ba9077a4d4dcd6dcc9b48e657d2612231572896fd79db4822f0","kind":"mutation-receipt","operation":"4e6cfd2c1d550cc733dc88e3dc554a6436da7086eec81327de267b2e4f4b5879","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-06"],"target":"f-20261226-06","v":1} -->
