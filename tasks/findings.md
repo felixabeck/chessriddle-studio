@@ -41297,7 +41297,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Ten screenshots were not re-recorded for the filter's new name "To train"
 
-* **ID:** f-20261226-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-11 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 51997144194
 * **Repair owner:** 42f760cf-8945-4011-97d2-cb6a63911c02 on tuxedo-atlas, 2026-12-26T19:58:45Z
@@ -41305,3 +41305,5 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Where:** `e2e/assistant.spec.ts:171` and `:275`, `e2e/book-pdf.spec.ts:307`, `e2e/guide.spec.ts:61`, `e2e/chessriddle-training.spec.ts:2029` (six home screenshots)
 * **Defect:** ba9dfd5df renamed the New Tab filter from "Due" to "To train". Seven screenshots were re-recorded, the ten in these four specs were not, because the local browser run before the push covered only some of the specs.
 * **Proof:** the ten screenshots, re-recorded in the pinned container; every difference lies in the filter control or in the Guide's sentences about it.
+* **Handled (2026-12-26):** repaired in "fix(training): drop "due" from the timed run's descriptions". The ten screenshots were re-recorded in the pinned container (99 passed) and each compared with its predecessor; agy approved them. The same commit corrects two texts that still said a timed run trains only the due moves.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"bbb5b42a7f9b1ae14885172491eece487abbe5d778654fe4013b05bd6c380f49","header_sha256":"bd5e9dc20dc3e8f23796621c86b307d00e1b7ce0bc6e4aba0af00ae1a0cf6ee8","header_status":"handled","input_sha256":"8f0a9ed0b167700367b3af5cd1d2a286d3a203c205d532a40c564210fb4565c1","kind":"mutation-receipt","operation":"96823433e5942e8557779cdfe2e7c9027aff820098007a468b8914241b71402b","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-11"],"target":"f-20261226-11","v":1} -->
