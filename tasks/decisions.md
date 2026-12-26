@@ -23573,3 +23573,24 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** the largest-lazy ceiling of d-20261226-23.
 * **Decided by:** Claude Code (Opus 5.6), direct task, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"b83e81afcb563b53fe313e8bbe9307cdfe88932b84875f7179ad79c39a524d83","input_sha256":"3b3bbaeac82f5d07f8abea8fe44057f4d6023adb68d56f67b153d39d31cf9944","kind":"mutation-receipt","operation":"764d5475c0531785ed1ad0cc2343cb9bd56c160b73984d9dcca4130d73a0f21a","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-24"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-28 — What counts as "to train", and how does a run introduce many new moves?
+
+* **Question:** Felix decided on 2026-12-26 that everything active and never trained counts beside the reviews, and that a run goes on until its minutes are over (PRODUCT-DECISIONS, "One number for everything there is to train"). What bounds the new cards of a run, when is a shown card asked, and what does "New moves per session" still mean?
+* **Governs:** -
+* **Chosen:** `cardsToTrain` (due plus unseen) is the one count of `useLibraryDueCounts`; a row also names its `reviews`, by which New Tab's "To train" list sorts first. A run holds every due and unseen card (`collectRunCandidates` returns one list, the reserve is gone). A card shown, missed or rated Again is asked again `PRACTICE_REASK_DISTANCE` = 3 cards later, so new cards come in waves of four. A segment is cut before its ninth new card, so weights counted meanwhile and the measured pace take effect. "New moves per session" caps only practice without a time limit; 0 leaves new cards out of the count and of every run except one over a picked part, which asks them last.
+* **Rejected:** Asking again at the end of the segment, as before: without the cap a run of 15 minutes could show about 60 moves before the first question and lose them all when it ends. A due and new split on the Coach's page (proposed by agy): it is the distinction Felix did not understand. Skipping new cards beyond the eighth but keeping the due ones after them: in a preparation, whose tiers mix both kinds, less likely positions would overtake likelier ones.
+* **Reason:** The count now says what Train does. Known effect: a position answered for the first time returns after 10 minutes, so the number rises again shortly after a run. Reversal path: `cardsToTrain`, the third argument of `collectRunCandidates`, `PRACTICE_REASK_DISTANCE` and `TIMED_RUN_SEGMENT_NEW_CARDS`.
+* **Supersedes:** the cap of "New moves per session" in d-20261124-11; the rest stands.
+* **Decided by:** Felix (one number, runs until the time is up), Claude Code (Opus 5.6) with agy's answer to an open question, direct task, full auto, 2026-12-26 · **Superseded-by:** -
+
+### d-20261226-29 — Which total bundle ceiling holds the wording of the one training number?
+
+* **Question:** The total ceiling of d-20261226-23 had 1,256 B left on the base. The setting's explanation and the Guide's paragraphs about the number and the timed run changed in 20 languages. What is measured, and which ceiling holds it?
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B, largest lazy 836,000 B, the total becomes 5,350,000 B. Base `589fb5d98`: 771,191 B Entry, 835,091 B largest lazy (`src/routes/index.lazy.tsx`), 5,344,744 B total; candidate on that base: 771,205 B Entry, 834,729 B largest lazy (same route), 5,347,930 B total (gzip, `pnpm build-vite`, `buildBundleReport`, same worktree and installed dependencies). Deltas: +14 B Entry, -362 B largest lazy, +3,186 B total. No library and no new string key. Margins: Entry 795 B, largest lazy 1,271 B, total 2,070 B.
+* **Rejected:** Shorter texts to stay below the ceiling: the Guide must say what the number counts, why an answered position comes back, and what the setting still limits, because all three changed.
+* **Reason:** The code became smaller; the growth is text every language needs. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** the total ceiling of d-20261226-23.
+* **Decided by:** Claude Code (Opus 5.6), direct task, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":19,"effect_sha256":"b8fcba63f7694ae1fe148a297e78ad4f3956da41623eaa92564e1e32e93bd787","input_sha256":"e5ce8e6aea7a225cd08387b78aa4c2046ffdca59f0e89c94b5e47bdf44c811b5","kind":"mutation-receipt","operation":"8a4eb44869107b328440d74719d7a57a5b4f06665389c1d84722989d702c6615","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-28","d-20261226-29"],"target":"decisions-ledger","v":1} -->
