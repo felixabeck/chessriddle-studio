@@ -41089,3 +41089,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** look first for code or strings in the entry that a lazy view can load; the uncompressed `index` chunk is 617,076 B.
 * **Proof:** the entry measures clearly below its ceiling, and a change to a lazy chunk alone leaves `bundle:check` green.
 * **Prior art:** f-20260920-03 and f-20260920-04 were the same state of the other two ceilings.
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### Two e2e screenshots still show the focus border of a closed select
+
+* **ID:** f-20261226-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** faa5a65a-e2de-4906-a1b8-ae2a95f7f45b
+* **Impact class:** tooling
+* **CI run:** 51939210163
+* **Repair owner:** faa5a65a-e2de-4906-a1b8-ae2a95f7f45b on tuxedo-atlas, 2026-12-26T11:34:47Z
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, `pnpm ci:remote:check` before a push; first red run 51939210163 at 56841495ed7c0cd385293f83a2088e108139c6ab, last green Test run at fc80ad453.
+* **Where:** `e2e/clock-times.spec.ts:165` (`clock-times-info.png`, job e2e (1/5)); `e2e/database-files.spec.ts:5212` (`explorer-chessbase-book.png`, job e2e (3/5))
+* **Defect:** since 584d8e9ba (f-20261225-38) a select nobody can type into gives the focus back to the board once its list is closed. Both tests pick an option and then take a screenshot whose recorded image still has the select's focus border. The behaviour is intended, the images were not re-recorded.
+* **Failure scenario:** every push runs red in two e2e shards and refuses the next push. Reproduced locally in the container with the same 1135 and 412 differing pixels, all of them on the border of the select.
+* **Fix direction:** re-record the two images with `pnpm test:e2e:update`; no other image may move.
+* **Proof:** both tests pass in `pnpm test:e2e:container`, and the git diff names no other changed image.
