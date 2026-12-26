@@ -23387,3 +23387,13 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** the largest-lazy and total ceilings of d-20261226-03.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"9bcb32c5ed27afac60352c0f51e218f7dfb56a394c55bce8c1d3908af3b2a5b3","input_sha256":"26ce25c1ae818be0887e6c3729e77d49cec563b660ad39d79203bdb9d4c22f24","kind":"mutation-receipt","operation":"2b4a1a1b3c2a60381d95b3675d22ea994e985724eea3f5c6c2fdede67805aa1b","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-05"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-06 — Which marks and lines of a reviewed game print when the notation hides the engine's?
+
+* **Question:** d-20261202-60 says annotation symbols always print. It dates from before game reports wrote marks and lines the player can hide. Do "Show engine marks" and "Show engine lines" apply to the print too?
+* **Governs:** src/components/boards/print/**, d-20261202-60, f-20261224-35
+* **Chosen:** Yes. "Always printed" means the player's own symbols and variations. The print snapshot takes both switches when Print is pressed: a report's marks print only with "Show engine marks" on, a report's better lines only with "Show engine lines" on. The dialog's "Variations" and "Include engine evaluations" keep their meaning.
+* **Rejected:** Two more options in the print dialog (the notation already holds the choice, and paper should show what the screen shows); leaving the print unfiltered (it brings back what the player switched off).
+* **Reason:** Felix chose on 2026-12-22 that engine lines and marks can be hidden without hiding the player's own (`docs/context/PRODUCT-DECISIONS.md`). Reversal path: pass `true` for both values in `PrintGame.tsx`.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261224-21, full auto on Felix's order · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4ebe65cff290eefd9b8b1690b492f0169926dd24bed354464be18ec9ecf2de03","input_sha256":"a76132be9819b74f469ff366842ad8a518df1bf16eaea7354132541ee4210324","kind":"mutation-receipt","operation":"884a97933a611bac9588f103e55d9eb8619c3e5c2c46b8cc4fff886262837fcc","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-06"],"target":"decisions-ledger","v":1} -->
