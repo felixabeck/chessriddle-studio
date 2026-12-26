@@ -6,6 +6,7 @@ import type {
     ErrorPayload,
     OpponentImportOutcome,
     OpponentImportRequest,
+    PlayerQuery,
 } from "@/bindings";
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +16,8 @@ const mocks = vi.hoisted(() => ({
     listWorkspaceDatabases: vi.fn(),
     deleteDatabase: vi.fn(),
     cancelDownload: vi.fn(),
+    getPlayer: vi.fn(),
+    getPlayers: vi.fn(),
     forgetDeletedDatabase: vi.fn(),
     publishDatabaseList: vi.fn(),
     warn: vi.fn(),
@@ -31,6 +34,8 @@ vi.mock("@/platform/tauri", async () => {
             listWorkspaceDatabases: mocks.listWorkspaceDatabases,
             deleteDatabase: mocks.deleteDatabase,
             cancelDownload: mocks.cancelDownload,
+            getPlayer: mocks.getPlayer,
+            getPlayers: mocks.getPlayers,
         },
         withDownloadTicket: mocks.withDownloadTicket,
     };
@@ -47,7 +52,21 @@ vi.mock("./forgetDeletedDatabase", () => ({
     forgetDeletedDatabase: mocks.forgetDeletedDatabase,
 }));
 
-import { opponentImportsAtom, opponentLinksAtom, sessionsAtom } from "@/state/atoms";
+import {
+    comparisonDbAtom,
+    explorerDatabaseFiltersAtom,
+    forgetExplorerDatabaseAtom,
+    localOptionsFamily,
+    opponentImportsAtom,
+    opponentLinksAtom,
+    pinnedExplorerComparisonFamily,
+    pinnedExplorerDatabaseFamily,
+    referenceDbAtom,
+    sessionsAtom,
+    tabsAtom,
+} from "@/state/atoms";
+import type { PlayerEntry, PlayersComparison } from "@/state/explorerPlayers";
+import type { TabExplorer } from "@/state/workspaceTypes";
 import { defaultOpponentFilter, type OpponentLink } from "@/state/opponentLinks";
 import {
     cancelOpponentImport,
@@ -709,5 +728,309 @@ describe("removing online games and unlinking", () => {
 
         expect(mocks.deleteDatabase).not.toHaveBeenCalled();
         expect(currentLink(store)).toBeUndefined();
+    });
+});
+
+describe("the open boards of an updated opponent", () => {
+    const OTB = handle("otb.db3");
+    /** Players by file; the update numbers them anew. */
+    let files: Record<string, Record<number, string>>;
+
+    beforeEach(() => {
+        files = {
+            [OLD]: { 5: "DrNykterstein", 6: "Rival", 7: "Gone" },
+            new: { 5: "Somebody", 9: "DrNykterstein", 11: "Rival" },
+        };
+        mocks.listWorkspaceDatabases.mockResolvedValue({ entries: [listed(OLD)], unread: [] });
+        mocks.importOpponentGames.mockResolvedValue(imported(3));
+        mocks.deleteDatabase.mockImplementation(async (database: DatabaseHandle) => {
+            delete files[database.id.id];
+            return null;
+        });
+        mocks.getPlayer.mockImplementation(async (file: DatabaseHandle, id: number) => {
+            const players = files[file.id.id];
+            if (!players) throw payload({ category: "io", message: "no such file" });
+            return players[id] ? { id, name: players[id] } : null;
+        });
+        mocks.getPlayers.mockImplementation(async (file: DatabaseHandle, query: PlayerQuery) => {
+            if (query.nameMatch !== "exact") throw new Error("only an exact name is one player");
+            const data = Object.entries(files[file.id.id] ?? {})
+                .filter(([, name]) => name.toLowerCase() === query.name?.toLowerCase())
+                .map(([id, name]) => ({ id: Number(id), name }));
+            return { data, count: null };
+        });
+    });
+
+    function withBoards(boards: TabExplorer[], link: Partial<OpponentLink> = {}) {
+        const result = setup({ database: OLD, ...link });
+        const ids = boards.map(() => crypto.randomUUID());
+        result.store.set(
+            tabsAtom,
+            boards.map((explorer, index) => ({
+                name: "Board",
+                value: ids[index],
+                type: "analysis" as const,
+                gameOrigin: { kind: "none" as const },
+                explorer,
+            })),
+        );
+        const board = (index: number) => ({
+            record: result.store.get(tabsAtom)[index]?.explorer,
+            pinned: result.store.get(pinnedExplorerDatabaseFamily(ids[index])),
+            options: result.store.get(localOptionsFamily(ids[index])),
+            comparison: result.store.get(pinnedExplorerComparisonFamily(ids[index])),
+        });
+        return { ...result, ids, board };
+    }
+
+    const pinnedTo = (file: string, player: number): TabExplorer => ({
+        pinned: handle(file),
+        options: { player, player_database: file, color: "black", result: "any" },
+    });
+    const playerTab = (
+        database: DatabaseHandle,
+        player: number,
+        color: PlayerEntry["color"] = "white",
+    ): PlayerEntry => ({ database, player, color, result: "won" });
+    const playerTabs = (entries: PlayerEntry[], selected = entries[0]): PlayersComparison => ({
+        kind: "players",
+        entries,
+        selected: {
+            database: selected.database.id.id,
+            player: selected.player,
+            color: selected.color,
+        },
+    });
+
+    test("follow to the new file and the player's new id, written atoms or not", async () => {
+        const { store, deps, ids, board } = withBoards([pinnedTo(OLD, 5), pinnedTo(OLD, 5)]);
+        // The first board's atoms were written, so they no longer read the tab record.
+        store.set(pinnedExplorerDatabaseFamily(ids[0]), handle(OLD));
+        store.set(localOptionsFamily(ids[0]), (options) => ({ ...options, fen: "shown" }));
+
+        await runOpponentImport(deps, ID, "title");
+
+        for (const index of [0, 1]) {
+            const { record, pinned, options } = board(index);
+            expect(pinned).toEqual(handle("new"));
+            expect(options).toMatchObject({ player: 9, player_database: "new", color: "black" });
+            expect(record?.pinned).toEqual(handle("new"));
+            expect(record?.options).toMatchObject({ player: 9, player_database: "new" });
+        }
+        expect(board(0).options.fen).toBe("shown");
+    });
+
+    test("follow for a rival and without a player filter", async () => {
+        const { deps, board } = withBoards([pinnedTo(OLD, 6), { pinned: handle(OLD) }]);
+
+        await runOpponentImport(deps, ID, "title");
+
+        expect(board(0)).toMatchObject({ pinned: handle("new"), options: { player: 11 } });
+        expect(board(1)).toMatchObject({ pinned: handle("new"), options: { player: null } });
+    });
+
+    test("follow the opponent when the merge gives him another of his usernames", async () => {
+        files.new = { 4: "magnus" };
+        const { deps, board } = withBoards([pinnedTo(OLD, 5)], {
+            accounts: [account, { provider: "chesscom", username: "magnus" }],
+            downloadedAccounts: [account],
+        });
+
+        await runOpponentImport(deps, ID, "title");
+
+        expect(board(0)).toMatchObject({ pinned: handle("new"), options: { player: 4 } });
+    });
+
+    test("follow the opponent when the account they show was removed before the update", async () => {
+        const magnus = { provider: "chesscom", username: "magnus" } as const;
+        files.new = { 4: "magnus" };
+        const { deps, board } = withBoards([pinnedTo(OLD, 5)], {
+            accounts: [magnus],
+            downloadedAccounts: [account, magnus],
+        });
+
+        await runOpponentImport(deps, ID, "title");
+
+        expect(board(0)).toMatchObject({ pinned: handle("new"), options: { player: 4 } });
+    });
+
+    test("keep the username they show while his accounts stay separate players", async () => {
+        const magnus = { provider: "chesscom", username: "magnus" } as const;
+        files[OLD][8] = "magnus";
+        files.new[12] = "magnus";
+        const { deps, board } = withBoards([pinnedTo(OLD, 8)], { accounts: [account, magnus] });
+
+        await runOpponentImport(deps, ID, "title");
+
+        expect(board(0).options.player).toBe(12);
+    });
+
+    test("move the player tabs beside another database and keep the rest of them", async () => {
+        const { store, deps, ids, board } = withBoards([
+            {
+                ...pinnedTo("otb.db3", 5),
+                comparison: playerTabs(
+                    [
+                        playerTab(OTB, 5),
+                        playerTab(handle(OLD), 5, "black"),
+                        playerTab(handle(OLD), 7),
+                    ],
+                    playerTab(handle(OLD), 5, "black"),
+                ),
+            },
+        ]);
+        // Written atoms no longer read the tab record.
+        store.set(pinnedExplorerComparisonFamily(ids[0]), (value) => value && { ...value });
+
+        await runOpponentImport(deps, ID, "title");
+
+        expect(board(0)).toMatchObject({
+            pinned: OTB,
+            options: { player: 5, player_database: "otb.db3" },
+        });
+        const expected = playerTabs(
+            [playerTab(OTB, 5), playerTab(handle("new"), 9, "black"), playerTab(handle(OLD), 7)],
+            playerTab(handle("new"), 9, "black"),
+        );
+        expect(board(0).comparison).toEqual(expected);
+        expect(board(0).record?.comparison).toEqual(expected);
+    });
+
+    test("share one player tab when two usernames became one player", async () => {
+        const magnus = { provider: "chesscom", username: "magnus" } as const;
+        files[OLD][8] = "magnus";
+        const { deps, board } = withBoards(
+            [
+                {
+                    pinned: OTB,
+                    comparison: playerTabs(
+                        [playerTab(handle(OLD), 5), playerTab(handle(OLD), 8)],
+                        playerTab(handle(OLD), 8),
+                    ),
+                },
+            ],
+            { accounts: [account, magnus] },
+        );
+
+        await runOpponentImport(deps, ID, "title");
+
+        expect(board(0).comparison).toEqual(playerTabs([playerTab(handle("new"), 9)]));
+    });
+
+    test("stay as they are when their player is gone or cannot be looked up", async () => {
+        const { deps, board } = withBoards([
+            // Only the pin stays behind: the player tab beside it names somebody who was found.
+            { ...pinnedTo(OLD, 7), comparison: playerTabs([playerTab(handle(OLD), 5)]) },
+            pinnedTo(OLD, 6),
+            pinnedTo(OLD, 5),
+            // A number the previous file has no player for.
+            pinnedTo(OLD, 99),
+        ]);
+        const getPlayer = mocks.getPlayer.getMockImplementation()!;
+        mocks.getPlayer.mockImplementation(async (file: DatabaseHandle, id: number) => {
+            if (id === 6) throw payload({ category: "database", message: "busy" });
+            return getPlayer(file, id);
+        });
+
+        await expect(runOpponentImport(deps, ID, "title")).resolves.toMatchObject({
+            kind: "imported",
+        });
+
+        expect(board(0)).toMatchObject({ pinned: handle(OLD), options: { player: 7 } });
+        expect(board(0).comparison).toEqual(playerTabs([playerTab(handle("new"), 9)]));
+        expect(board(1)).toMatchObject({ pinned: handle(OLD), options: { player: 6 } });
+        expect(board(3)).toMatchObject({ pinned: handle(OLD), options: { player: 99 } });
+        expect(board(2)).toMatchObject({ pinned: handle("new"), options: { player: 9 } });
+        expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+            "A board's player could not be looked up for the updated online games: busy",
+        );
+    });
+
+    test.each([
+        ["failed", () => mocks.importOpponentGames.mockRejectedValue(payload({}))],
+        [
+            "empty",
+            () => mocks.importOpponentGames.mockResolvedValue({ ...imported(0), database: null }),
+        ],
+    ])("are untouched by a %s update, as is a board of another database", async (_, arrange) => {
+        const { store, deps } = withBoards([pinnedTo(OLD, 5), pinnedTo("otb.db3", 5)]);
+        const before = store.get(tabsAtom);
+        arrange();
+
+        await runOpponentImport(deps, ID, "title");
+
+        expect(store.get(tabsAtom)).toEqual(before);
+        expect(mocks.getPlayer).not.toHaveBeenCalled();
+    });
+
+    describe("with the app-wide choices the deletion clears", () => {
+        const filters = {
+            player: 5,
+            color: "black" as const,
+            result: "any" as const,
+            start_date: "2024.01.01",
+        };
+
+        test("the reference database, its filters and its comparison follow", async () => {
+            const { store, deps } = withBoards([]);
+            mocks.forgetDeletedDatabase.mockImplementation((deleted: DatabaseHandle) => {
+                store.set(referenceDbAtom, null);
+                store.set(forgetExplorerDatabaseAtom, deleted);
+            });
+            store.set(referenceDbAtom, handle(OLD));
+            store.set(comparisonDbAtom, handle(OLD));
+            store.set(explorerDatabaseFiltersAtom, [{ database: OLD, filters }]);
+
+            await runOpponentImport(deps, ID, "title");
+
+            expect(store.get(referenceDbAtom)).toEqual(handle("new"));
+            expect(store.get(comparisonDbAtom)).toEqual(handle("new"));
+            // As with every replaced database, the player filter and its colour do not follow.
+            expect(store.get(explorerDatabaseFiltersAtom)).toEqual([
+                { database: "new", filters: { ...filters, player: null, color: "white" } },
+            ]);
+        });
+
+        test("they stay with a previous database that could not be deleted", async () => {
+            const { store, deps } = withBoards([]);
+            mocks.deleteDatabase.mockRejectedValue(payload({ category: "io", message: "busy" }));
+            store.set(referenceDbAtom, handle(OLD));
+            const entries = [{ database: OLD, filters }];
+            store.set(explorerDatabaseFiltersAtom, entries);
+
+            await runOpponentImport(deps, ID, "title");
+
+            expect(store.get(referenceDbAtom)).toEqual(handle(OLD));
+            expect(store.get(explorerDatabaseFiltersAtom)).toEqual(entries);
+        });
+
+        test("the player tabs follow with their players", async () => {
+            const { store, deps } = withBoards([]);
+            mocks.forgetDeletedDatabase.mockImplementation((deleted: DatabaseHandle) =>
+                store.set(forgetExplorerDatabaseAtom, deleted),
+            );
+            store.set(comparisonDbAtom, playerTabs([playerTab(OTB, 5), playerTab(handle(OLD), 5)]));
+
+            await runOpponentImport(deps, ID, "title");
+
+            expect(store.get(comparisonDbAtom)).toEqual(
+                playerTabs([playerTab(OTB, 5), playerTab(handle("new"), 9)]),
+            );
+        });
+    });
+
+    test("of another database stay on it after an update, and nothing is written", async () => {
+        const { store, deps } = withBoards([
+            { ...pinnedTo("otb.db3", 5), comparison: playerTabs([playerTab(OTB, 5)]) },
+        ]);
+        const before = store.get(tabsAtom);
+        const appWide = playerTabs([playerTab(OTB, 5), playerTab(handle(OLD), 7)]);
+        store.set(comparisonDbAtom, appWide);
+
+        await runOpponentImport(deps, ID, "title");
+
+        expect(store.get(tabsAtom)).toBe(before);
+        // Its one tab of the previous games names somebody who is gone.
+        expect(store.get(comparisonDbAtom)).toBe(appWide);
     });
 });

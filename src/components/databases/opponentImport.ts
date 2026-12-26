@@ -18,7 +18,13 @@ import {
     warnSafely,
 } from "@/platform/errors";
 import { tauri, withDownloadTicket } from "@/platform/tauri";
-import { opponentImportsAtom, opponentLinksAtom, sessionsAtom } from "@/state/atoms";
+import {
+    opponentImportsAtom,
+    opponentLinksAtom,
+    readDatabaseChoices,
+    restoreDatabaseChoicesAtom,
+    sessionsAtom,
+} from "@/state/atoms";
 import {
     opponentDatabaseFilename,
     opponentDatabasePrefix,
@@ -31,6 +37,7 @@ import { capabilityKey } from "@/utils/pathCapabilities";
 import { deleteDatabaseAndInvalidate } from "./databaseMutation";
 import { OpponentDatabaseUnavailableError } from "./opponentImportNotice";
 import { forgetDeletedDatabase } from "./forgetDeletedDatabase";
+import { moveOpponentBoards } from "./opponentBoards";
 
 type Store = ReturnType<typeof createStore>;
 
@@ -243,7 +250,18 @@ async function importLink(
     store.set(opponentLinksAtom, (links) =>
         withOpponentDatabase(links, linkId, { database: filename, accounts: link.accounts }),
     );
-    if (previous) cleanup.leftovers += await deleteAll(deps, [previous], outcome.database);
+    if (previous) {
+        // Player ids are local to a file, so the names are read while the previous one still exists.
+        await moveOpponentBoards(store, previous.handle, outcome.database, link);
+        // The deletion clears every stored choice naming the previous games; the new ones get them.
+        const choices = readDatabaseChoices(store.get, previous.handle);
+        const remaining = await deleteAll(deps, [previous], outcome.database);
+        cleanup.leftovers += remaining;
+        // A database that could not be deleted keeps its choices.
+        if (remaining === 0) {
+            store.set(restoreDatabaseChoicesAtom, { choices, database: outcome.database });
+        }
+    }
     return {
         kind: "imported",
         games: outcome.accounts.reduce((sum, account) => sum + account.games, 0),

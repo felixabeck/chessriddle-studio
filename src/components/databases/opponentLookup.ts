@@ -1,5 +1,6 @@
-import type { DatabaseHandle, OpponentAccount, OpponentProvider } from "@/bindings";
+import type { DatabaseHandle, OpponentAccount, OpponentProvider, Player } from "@/bindings";
 import { errorUnlessCancelled } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
 import { normalizeOpponentName } from "@/state/opponentLinks";
 import { getChessComProfile, getChessComStats } from "@/utils/chess.com/api";
 import { query_players } from "@/utils/db";
@@ -114,6 +115,16 @@ export async function lookupOpponentAccount(
         if (status === 429) return { kind: "rateLimited" };
         return { kind: "failed" };
     }
+}
+
+/** The player of exactly this name, the one with the most games when several carry it. */
+export async function exactPlayer(database: DatabaseHandle, name: string): Promise<Player | null> {
+    const response = await tauri.getPlayers(database, {
+        options: { skipCount: true, page: 1, pageSize: 1, sort: "games", direction: "desc" },
+        name,
+        nameMatch: "exact",
+    });
+    return response.data[0] ?? null;
 }
 
 /** A player of the opponent's database that a linked username names. */

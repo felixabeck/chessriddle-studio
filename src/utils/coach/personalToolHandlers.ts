@@ -7,6 +7,7 @@ import type {
     PersonalToolOutcome,
     RepertoireFileInput,
 } from "@/bindings";
+import { exactPlayer } from "@/components/databases/opponentLookup";
 import { getCardStatus, getStats, inScopeCards } from "@/components/files/opening";
 import { normalizeError, warnSafely } from "@/platform/errors";
 import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
@@ -68,7 +69,7 @@ import {
     type PreparationView,
     runOpponentPreparation,
 } from "@/utils/opponentPreparation";
-import { exactPlayer, linkedOnlineSource } from "@/utils/opponentSource";
+import { linkedOnlineSource } from "@/utils/opponentSource";
 import type { Position } from "@/utils/practicePosition";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { getBoardState } from "@/utils/treeReducer";

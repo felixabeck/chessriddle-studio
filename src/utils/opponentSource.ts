@@ -1,5 +1,5 @@
 import type { DatabaseHandle, Player } from "@/bindings";
-import { opponentPlayers } from "@/components/databases/opponentLookup";
+import { exactPlayer, opponentPlayers } from "@/components/databases/opponentLookup";
 import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
 import { tauri } from "@/platform/tauri";
 import {
@@ -19,16 +19,6 @@ import {
     type SuccessDatabaseInfo,
 } from "@/utils/db";
 import type { PreparationRunSource } from "@/utils/opponentPreparation";
-
-/** The player of exactly this name, the one with the most games when several carry it. */
-export async function exactPlayer(database: DatabaseHandle, name: string): Promise<Player | null> {
-    const response = await tauri.getPlayers(database, {
-        options: { skipCount: true, page: 1, pageSize: 1, sort: "games", direction: "desc" },
-        name,
-        nameMatch: "exact",
-    });
-    return response.data[0] ?? null;
-}
 
 /**
  * The downloaded online games linked to the opponent, when their database is another one than the

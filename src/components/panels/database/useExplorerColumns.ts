@@ -229,8 +229,8 @@ export function useExplorerColumns() {
     );
     useCollectionDatabase(pinned ? referenceDatabase : null, replaceStored);
     // Each app-wide player tab's database is followed too: a replacement drops its tabs, because
-    // player ids are database-local (`replaceExplorerDatabaseAtom`). A pinned tab's player tabs keep
-    // the pinned board's rule and wait for "Prepare on board" (d-20261122-23).
+    // player ids are database-local (`replaceExplorerDatabaseAtom`). A pinned tab's player tabs do
+    // not follow a collection; an opponent's update moves them itself (`moveOpponentBoards`).
     const followedPlayerDatabases =
         !pinned && isPlayersComparisonSource(storedComparison)
             ? [
