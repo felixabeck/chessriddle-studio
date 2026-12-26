@@ -38922,7 +38922,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The typed-move field refuses "Sf3" and can play the wrong piece for French, Spanish or Italian letters
 
-* **ID:** f-20261224-28 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-28 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; two agents found it independently, a third tried to disprove it. Reproduced with the frozen parser in Node; not in the running app.
 * **Where:** `src/components/boards/MoveInput.tsx:35-48`; `src/utils/chess.ts:663-686`; `src/utils/chessops.ts:222-234`; `src/utils/moveNotation.ts:29-50`; `src/utils/scoresheet.ts:677-700`
@@ -38931,6 +38931,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** keep the English and coordinate reading and add one against the legal moves written with `localePieceLetters`; share the comparison with `matchTypedCorrection`, which already does this for scoresheets. When both readings give different legal moves, the notation setting "letters" takes the app's language, "english" takes English, and "symbols" refuses and asks for the squares. Pawn moves such as `bxc3` are read first.
 * **Proof:** German `Sf3` gives g1f3; French `Rf1` in `6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1` gives the king move with "letters" and nothing with "symbols". Controls: `Nf3`, `e2e4`, `O-O`, `bxc3` in every language.
 * **Decision to supersede in one point:** d-20261129-43 rejected typed local letters because "the app has no typed-move entry". An agent decided that, and the field existed already. d-20261214-08 accepts local letters for scoresheets. Stored, exported and copied moves stay English.
+* **Done:** Claude Code (Opus 5.6), 2026-12-26, commit 2944f8000, decision d-20261226-10. `parseKeyboardMove` reads English and the app language's letters through one path; where they name different legal moves the notation setting decides, and with figurines the field asks for the squares (new text in all 20 catalogues). The comparison is not shared with `matchTypedCorrection` (reason in d-20261226-10). Also fixed: "b1d3" was reread as a bishop move, and a move that fits two pieces now says so instead of "Invalid move". Proof: `src/utils/tests/keyboardMove.test.ts`, `src/components/boards/MoveInput.test.tsx`; French and Spanish seen in the e2e container at 1440, 1000 and 420 px. Not checked in the real application window.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f4f793314db75fc8e686a38ec754b699f1955520724b01647de766783acf950e","header_sha256":"3d62eea8a3ae705ddba04b23aa929c021d3c9628fee9197856422ae816738dcb","header_status":"handled","input_sha256":"426a054973af45011e11cc0dc945f39c5b5417639e618be1a5fbbf76cc5eba4c","kind":"mutation-receipt","operation":"a58bf481b53f5d3a5a2099171255e8e426109b5b85f85a3fadeda5ffbcd2d1a6","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-28"],"target":"f-20261224-28","v":1} -->
 
 ---
 
