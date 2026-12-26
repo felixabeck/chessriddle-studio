@@ -38859,6 +38859,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Not checked on a device:** Option with digits on macOS, Ctrl+Alt+2 and 3 on German Windows; both key events are unit tested in the shape browsers document.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"ef735b687659040ba3d182613bfc5db77509b48ef6da85b681c5cbda520a3e6c","header_sha256":"a2aeacb9b9c4a56503070ba04464d41b693501832b4bca6b9bb96a6cb861c915","header_status":"handled","input_sha256":"cb63c38089952710686396412c21e7aacc85a14bc59db2e4365fb22d5461b141","kind":"mutation-receipt","operation":"3decec8f221ff7aac1eaafc72722b0cc7637899f5d2d37a83485b737dec7facb","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-24"],"target":"f-20261224-24","v":1} -->
 
+* **Follow-up 2026-12-26 (Claude Code, Opus 5.6), same push:** react-hotkeys-hook is gone, `src/hooks/useHotkeys.ts` listens itself. The first commit still wrapped it and passed the entry bundle ceiling by 107 B after a rebase. See the decision "Raise the entry bundle ceiling for the key rule, or drop react-hotkeys-hook?".
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"3dbfc33812f4025c527afdaab6d3658799cfd543fb8486ec0a9ba6b28b307451","input_sha256":"924ae548033adf68e17e40b1c055776c74dc692a664dcd38895efa81b551bb5c","kind":"mutation-receipt","operation":"97216eb2f127a54c5013f339479b1b755f70381cc24d3a3e0f649e868710381d","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-24"],"target":"f-20261224-24","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
