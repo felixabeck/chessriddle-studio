@@ -38964,6 +38964,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Found on the way and fixed in 58cf74f5c:** the board's screen-reader description called every square empty while a set-up position was not legal, Black to move counted as White there, and `setBoardFen` had its own copy of `withEditedBoard`.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"8681f08ba66d7d522f2d4d563883077e5c992743056ddb221d33f472bef76613","header_sha256":"2b9b720d8479a12422101d37f7d4748979e4babc6cdbc8a2e8f1d2062db956ae","header_status":"handled","input_sha256":"6e4e2858c000b7eeb3f49d2ef6c55f5ad117f22b13cf78d66ba56989065ccd68","kind":"mutation-receipt","operation":"09b4ab6058d70cc95abedf6ff88e166c9f14e5f7f8152ee30aa9551368f1e77d","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-29"],"target":"f-20261224-29","v":1} -->
 
+* **Commits after the rebase:** 9ecd5f33a (this finding), e94ed50ab (screen-reader description, side to move) and f84dbeb44 (an edited board no longer passes a castling right to another rook). They replace the ids in the closing note.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"fac195dd3db6195816db84c2f60ca2bee603decacc2f15b42431fc308b588d26","input_sha256":"6d4c25f03dcca2a9ad17c7ce0633d46246b429a161a9c31c6e2acb7a3cc94794","kind":"mutation-receipt","operation":"b2181af89b5af131790b57047bcdfbdad5455ff74abb43e5de08f141bcf50c17","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-29"],"target":"f-20261224-29","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
