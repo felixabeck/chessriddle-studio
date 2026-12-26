@@ -23552,3 +23552,13 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** the total ceiling of d-20261226-17.
 * **Decided by:** Claude Code (Opus 5.6), interactive session, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"005ab6ca7ac55e08042ab187521664bbb7b2511d1560eacb6fc0e01f6403768f","input_sha256":"0767a1924822fb1f0894d07c8faa2a398d38cb3ed071b039b49f9113deac05ae","kind":"mutation-receipt","operation":"22033797d00099a44bf3b5a160fd5fd5ad6c0128832a36698a95240abc517f02","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-23"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-21 — What do the engine's shortcuts do in the trainings?
+
+* **Question:** The trainings show the analysis board's Engines panel once the answer is known, but Space (play best engine move) and X (threat mode) were bound in `BoardAnalysis` only. How do they work beside the trainings' own keys?
+* **Governs:** src/components/panels/analysis/useEngineHotkeys.ts, src/components/chessriddle/TrainingEngineCard.tsx
+* **Chosen:** One hook, `useEngineHotkeys`, binds both for the analysis board and for `TrainingEngineCard`, and so for puzzles, training sessions and lessons. In a training the keys follow its own rules: a button reached with the keyboard keeps its Space, any open dialog stops both, and at Start, which the tree does not hold, both do nothing. Threat mode is switched off when the exercise's card goes away, so the next exercise starts with best moves. A played move changes no headers.
+* **Rejected:** A Space handler in the training view: it would copy the engine selection and miss the lessons. The analysis board's rule for focused buttons (d-20261105-08) in the trainings: their other keys already leave such a press to the button. Clearing threat mode when the next card mounts: its `EvalListener` has started a threat search by then.
+* **Reason:** Felix, 2026-12-26: "when I am in analysis mode in a training session and the engine is running and I press space, then I expect the best move from the engine to be executed". Reversal path: remove the hook call from `TrainingEngineCard`.
+* **Decided by:** Claude Code (Opus 5.6), direct task, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"642e30db0f040b53538339409955c413acb9658be523088d3bd11e65eb8cc128","input_sha256":"26326a014648be50b8c53fc3f8a6abc69b08eff68db1eecba2c69c88fda9125d","kind":"mutation-receipt","operation":"85ef5cba90a67045b179427adb532f0ec80d1988e510c987fe58c785cd7b9b75","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-21"],"target":"decisions-ledger","v":1} -->
