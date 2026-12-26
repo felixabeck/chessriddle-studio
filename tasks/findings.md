@@ -41131,3 +41131,21 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** every push runs red in two e2e shards and refuses the next push. Reproduced locally in the container with the same 1135 and 412 differing pixels, all of them on the border of the select.
 * **Fix direction:** re-record the two images with `pnpm test:e2e:update`; no other image may move.
 * **Proof:** both tests pass in `pnpm test:e2e:container`, and the git diff names no other changed image.
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### The repertoire merge limits test runs out of its 15 s on the CI runner
+
+* **ID:** f-20261226-05 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** f338fbb2-9a89-499f-9ea8-a77b41f97833
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, remote CI check before pushing f-20261224-42
+* **CI run:** 51945890116
+* **Repair owner:** f338fbb2-9a89-499f-9ea8-a77b41f97833 on tuxedo-atlas, 2026-12-26T12:58:47Z
+* **Where:** `src/utils/repertoireImport.test.ts:923` ("depth, node, and byte limits refuse")
+* **Failure scenario:** the `frontend` job at d2d2eea08 failed with "Test timed out in 15000ms" after 18,220 ms; 20,450 other tests passed. The commit changed only the ledger. Every push is refused until the job is green.
+* **Defect:** one test builds and merges several trees at the depth and node limit one after the other and shares a single time budget. Locally the whole file takes about 3 s; the runner under coverage needs about six times as long.
+* **Fix direction:** one test per limit, so each has its own budget. No limit and no assertion changes.
+* **Proof:** the same assertions in separate tests, each measured with coverage; then the `frontend` job green.
