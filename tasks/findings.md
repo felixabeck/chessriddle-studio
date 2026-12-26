@@ -40779,7 +40779,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### Five of six "Easy" king and pawn positions only ask to push the pawn
 
-* **ID:** f-20261225-34 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-34 · **Status:** handled · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Computed from the committed pool.
 * **Where:** `src-tauri/src/endgame/builder.rs:229`, `:250-262`; `src-tauri/src/endgame/select.rs:91-108`; `src-tauri/data/endgame/pawn-win.pool`
@@ -40796,6 +40796,10 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
   * **Product impact:** with (a) someone on Easy mostly pushes the pawn, with (b) two of three positions need the king.
   * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
 * **Decision made:** (b) in about a third of the Easy exercises; the rest are the easier positions in which the king has to help — Felix: Felix, 2026-12-26, accepting the recommendation: "Do everything as you recommend."
+* **Closed (2026-12-26, interactive session):** Felix chose (b). The pool builder keeps one running pawn for every two other positions of the easiest level, drawn before the pool is cut to its cap, and `pawn-win.pool` is rebuilt: 6,655 Easy (2,218 running, 33 %), 4,435 Medium, 4,437 Hard. Decision d-20261226-33.
+* **Proof:** `a_pawn_that_wins_by_running_is_a_third_of_the_easiest_level_and_in_no_other` goes over every position of the committed pool (red on the old one: 84 %; none at Medium and Hard); the even draw inside a level is already tested in `select.rs`. An independent solver gave the same counts. Three other pools rebuild byte for byte the same.
+* **Rejected:** testing `pawn_runs` when drawing, because it brings build-only search code into the app for the same exercises.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"043c0ed85ce4f5e1fa500a46b6022933cd2a8235e55e222201f217e1d14cd56d","header_sha256":"2613183606e4f132527a223c7aaa1fb42ae4b98ef28dd60fff0e2241f1127c75","header_status":"handled","input_sha256":"d68d045a9ffe1f0f71474d35b1132ec921249c0b1a945843a20b513f9f3d1b73","kind":"mutation-receipt","operation":"8eb6b991b16df1b74fbea8db4336ff20545064bdd992cb80ca427f65c47704c4","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-34"],"target":"f-20261225-34","v":1} -->
 
 ### "Show a correct move" in Endgames can point at the very move that was just refused, because the arrow does not name the promotion piece
 
