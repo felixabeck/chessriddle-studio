@@ -524,7 +524,20 @@ export default defineConfig({
         {
             name: "board-wood-texture",
             testMatch: /board-wood-texture\.spec\.ts/,
+            // Chromium does not report these.
+            grepInvert: /exempts files a WebKit reload cuts off/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },
+        },
+        {
+            // WebKit reports the files a reload cuts off as failed. No screenshots in this test.
+            name: "board-wood-texture-webkit",
+            testMatch: /board-wood-texture\.spec\.ts/,
+            grep: /exempts files a WebKit reload cuts off/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
         },
         {
             name: "board-surround",

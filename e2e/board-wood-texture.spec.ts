@@ -11,7 +11,7 @@ import {
     goToBoards,
     goToSettings,
 } from "./fixtures";
-import type { Page, Request } from "@playwright/test";
+import type { Browser, Page, Request } from "@playwright/test";
 import { switchRowLook } from "./switchRow";
 
 const TEXTURE_URL = /^url\("[^"]*\/board\/wood4-square\.png"\)/;
@@ -214,19 +214,41 @@ test("board-wood-texture: arrows from PGN drawings keep finite coordinates when 
     expect(coordinates.every(Number.isFinite)).toBe(true);
 });
 
+/**
+ * A page for the fixture's classifier, fed the real failed requests the browser reports. Its own
+ * context keeps these deliberate failures away from the page fixture's own failure check.
+ */
+async function classifierPage(browser: Browser, baseURL: string | undefined) {
+    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
+    const held: string[] = [];
+    await page.route("**/board/held.*", (route) => {
+        held.push(route.request().url());
+    });
+    await page.route("**/board/refused.*", (route) => route.abort("connectionrefused"));
+    await page.goto("/board/wood4.jpg");
+    const origin = new URL(page.url()).origin;
+    const failed: Request[] = [];
+    page.on("requestfailed", (request) => failed.push(request));
+    const byPath = () =>
+        Object.fromEntries(
+            failed.map((request) => [
+                new URL(request.url()).pathname,
+                {
+                    type: request.resourceType(),
+                    error: request.failure()?.errorText,
+                    failure: localRequestFailure(request, origin),
+                },
+            ]),
+        );
+    return { context, page, held, failed, origin, byPath };
+}
+
 test("board-wood-texture: the browser-failure check exempts only abandoned image fetches", async ({
     browser,
     baseURL,
 }) => {
-    // The fixture's classifier, fed the real failed requests Chromium reports. A separate context
-    // keeps these deliberate failures away from the page fixture's own failure check.
-    const context = await browser.newContext({ baseURL });
-    const page = await context.newPage();
-    await page.route("**/board/held.*", () => undefined);
-    await page.route("**/board/refused.png", (route) => route.abort("connectionrefused"));
-    await page.goto("/board/wood4.jpg");
-    const failed: Request[] = [];
-    page.on("requestfailed", (request) => failed.push(request));
+    const { context, page, failed, origin, byPath } = await classifierPage(browser, baseURL);
     await page.evaluate((cancelAfterMs) => {
         const controller = new AbortController();
         void fetch("/board/held.json", { signal: controller.signal }).catch(() => undefined);
@@ -240,18 +262,7 @@ test("board-wood-texture: the browser-failure check exempts only abandoned image
         }, cancelAfterMs);
     }, CANCEL_AFTER_MS);
     await expect.poll(() => failed.length).toBe(3);
-    const origin = new URL(page.url()).origin;
-    const byPath = Object.fromEntries(
-        failed.map((request) => [
-            new URL(request.url()).pathname,
-            {
-                type: request.resourceType(),
-                error: request.failure()?.errorText,
-                failure: localRequestFailure(request, origin),
-            },
-        ]),
-    );
-    expect(byPath).toEqual({
+    expect(byPath()).toEqual({
         "/board/held.json": {
             type: "fetch",
             error: "net::ERR_ABORTED",
@@ -262,6 +273,50 @@ test("board-wood-texture: the browser-failure check exempts only abandoned image
             type: "image",
             error: "net::ERR_CONNECTION_REFUSED",
             failure: `Failed local request: ${origin}/board/refused.png`,
+        },
+    });
+    await context.close();
+});
+
+test("board-wood-texture: the browser-failure check exempts files a WebKit reload cuts off", async ({
+    browser,
+    baseURL,
+}) => {
+    const { context, page, held, failed, origin, byPath } = await classifierPage(browser, baseURL);
+    await page.evaluate(() => {
+        const addScript = (src: string) => {
+            const script = document.createElement("script");
+            script.src = src;
+            document.head.append(script);
+        };
+        addScript("/board/refused.js");
+        addScript("/board/held.js");
+        const stylesheet = document.createElement("link");
+        stylesheet.rel = "stylesheet";
+        stylesheet.href = "/board/held.css";
+        document.head.append(stylesheet);
+        new Image().src = "/board/held.png";
+        void new FontFace("held", "url(/board/held.woff2)").load().catch(() => undefined);
+        void fetch("/board/held.json").catch(() => undefined);
+    });
+    await expect.poll(() => [held.length, failed.length]).toEqual([5, 1]);
+    await page.reload();
+    await expect.poll(() => failed.length).toBe(6);
+    const error = "Load request cancelled";
+    expect(byPath()).toEqual({
+        "/board/refused.js": {
+            type: "script",
+            error: expect.not.stringContaining(error),
+            failure: `Failed local request: ${origin}/board/refused.js`,
+        },
+        "/board/held.js": { type: "script", error, failure: null },
+        "/board/held.css": { type: "stylesheet", error, failure: null },
+        "/board/held.png": { type: "image", error, failure: null },
+        "/board/held.woff2": { type: "font", error, failure: null },
+        "/board/held.json": {
+            type: "fetch",
+            error,
+            failure: `Failed local request: ${origin}/board/held.json`,
         },
     });
     await context.close();

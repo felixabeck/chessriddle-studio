@@ -256,16 +256,22 @@ const stampedPgnGame = {
 
 /**
  * The browser failure a failed request contributes to the page fixture, or `null` when it is not
- * one. An image fetch the page itself abandoned is not a broken request: a board that first renders
- * the default texture and then hydrates a stored "off" can abandon the in-flight tile
- * (f-20261102-06). Only that abort is exempt. Refused, reset and blocked requests, and aborts of
- * any other resource type, stay failures.
+ * one. A file the document itself gave up is not a broken request: a board that first renders the
+ * default texture and then hydrates a stored "off" can abandon the in-flight tile (f-20261102-06),
+ * and in WebKit a reload cuts off the files still loading, such as lazy chunks (f-20261226-18).
+ * Only these cancellations are exempt. Refused, reset and blocked requests, and every other abort,
+ * stay failures.
  */
 export function localRequestFailure(request: Request, allowedOrigin: string): string | null {
     if (new URL(request.url()).origin !== allowedOrigin) return null;
-    if (request.resourceType() === "image" && request.failure()?.errorText === "net::ERR_ABORTED") {
+    const error = request.failure()?.errorText;
+    const type = request.resourceType();
+    if (error === "net::ERR_ABORTED" && type === "image") return null;
+    if (
+        error === "Load request cancelled" &&
+        ["font", "image", "script", "stylesheet"].includes(type)
+    )
         return null;
-    }
     return `Failed local request: ${request.url()}`;
 }
 
