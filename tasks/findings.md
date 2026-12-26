@@ -40616,7 +40616,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### With Progressive on, offline puzzles also get harder after a missed or skipped puzzle
 
-* **ID:** f-20261225-24 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-24 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/puzzles/Puzzles.tsx:516-522`; `src/components/puzzles/PuzzleSettingsPanel.tsx:66-78`
@@ -40634,6 +40634,8 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
   * **Product impact:** with (a) a player who misses gets another puzzle of the same strength, with (b) an easier one, with (c) a harder one.
   * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
 * **Decision made:** (b) a missed puzzle lowers the level one step, a solved one raises it; a skipped puzzle keeps the level — Felix: Felix, 2026-12-26, to this recommendation: "Do everything as you recommend." The level can go down again, so it settles near the player's strength; no own rating is stored or shown.
+* **Handled:** 2026-12-27, Claude Code (Opus 5.6), interactive session, option (b) of the decision, d-20261226-32 and d-20261227-01. The commit "fix(puzzles): let Progressive follow the result of an offline puzzle". A solved puzzle makes the next one 50 to 100 points harder, a missed one (wrong move, hint, shown solution) 50 to 100 points easier, a skipped one keeps the level. When the step holds no puzzle, the nearest one in that direction follows; a miss at the easiest puzzle stays at that level. The puzzle just missed or skipped is left out by the query. The description of the setting says so in 20 languages. Rejected: only a solved puzzle changes the level, because it can then never go down.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5abc951fd44df53ea232b99e7bf9987b8bb90480b5f76fbe5e59a2ede50ea725","header_sha256":"c3107cc9e4cac3d34388675c8ed656d3eaa5020be1cd6b223a4d591a7fb853cf","header_status":"handled","input_sha256":"c6d04789257385f1d42233a84728caadb9f9b8429362f952395adafab3d2a806","kind":"mutation-receipt","operation":"47cfa6161fe6b230137f7702b8a0c584bd7b9fc1d84ffefd3b92be145845c315","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-24"],"target":"f-20261225-24","v":1} -->
 
 ### "Analyze Position" shows the full solution of an unsolved offline puzzle, which then still counts as solved
 
