@@ -693,6 +693,18 @@ describe("allowlist, inputs, and real-tree boundaries", () => {
       "C4.1: allowlist entry X has invalid finding id not-a-finding",
     ],
     [
+      "leading-zero three-digit id",
+      [{ command: "X", finding: "f-20261225-012" }],
+      [{ id: "f-20261225-012", status: "open", body: "Owns X." }],
+      "C4.1: allowlist entry X has invalid finding id f-20261225-012",
+    ],
+    [
+      "one-digit id",
+      [{ command: "X", finding: "f-20261225-1" }],
+      [{ id: "f-20261225-1", status: "open", body: "Owns X." }],
+      "C4.1: allowlist entry X has invalid finding id f-20261225-1",
+    ],
+    [
       "missing unfenced finding",
       [{ command: "X", finding: "f-20260906-12" }],
       [VALID_FINDING],
@@ -718,6 +730,21 @@ describe("allowlist, inputs, and real-tree boundaries", () => {
     ],
   ])("reports its own C4 condition for %s", (_name, allowlist, ledger, expected) => {
     expectSet(check({}, { allowlist, ledger }), [expected]);
+  });
+
+  test("accepts allowlist finding ids past 99 without a leading zero", () => {
+    for (const id of ["f-20261225-100", "f-20261225-1000"]) {
+      expectSet(
+        check(
+          {},
+          {
+            allowlist: [{ command: "X", finding: id }],
+            ledger: [{ id, status: "open", body: "Owns X." }],
+          },
+        ),
+        [],
+      );
+    }
   });
 
   test("requires whole-token ownership in either spelling", () => {

@@ -309,10 +309,13 @@ function namesWholeToken(body, command) {
   });
 }
 
+// Matches scripts/findings.py ID_RE: two digits up to 99, then three or more without a leading zero.
+const FINDING_ID_RE = /^f-\d{8}-(?:\d{2}|[1-9]\d{2,})$/u;
+
 function validateAllowlistOwnership(allowlist, ledger) {
   const violations = [];
   for (const entry of allowlist) {
-    if (!/^f-\d{8}-\d{2}$/u.test(entry.finding)) {
+    if (!FINDING_ID_RE.test(entry.finding)) {
       violations.push(
         `C4.1: allowlist entry ${entry.command} has invalid finding id ${entry.finding}`,
       );
