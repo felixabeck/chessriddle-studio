@@ -23510,3 +23510,13 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** the total ceiling of d-20261226-12.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"02b9fb473e9d9d8d8aa6c353bbacf9ae77cb8eaf92c8ec340ae3ecc15ea0be08","input_sha256":"775c37d5743c27a9078f986483dd115fbf728ef63dce4cb20d203551c18a9942","kind":"mutation-receipt","operation":"d3aaa90e164779dc2333954670c4df731759c4ceb95a51a9d4d4ab6ac9fb60d4","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-17"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-18 — When are the files of a dropped scoresheet photo or chat picture granted?
+
+* **Question:** The drop handler granted every dropped photo on the GUI event loop, so a network drive that does not answer froze the window for up to 10 seconds per file. Where do the grants go?
+* **Governs:** f-20261224-63, src-tauri/src/coach/scoresheet_photo.rs, d-20261209-13
+* **Chosen:** The slot of the main window holds the dropped photo and PDF paths, natively and for five minutes. `ScoresheetPhotosDropped` is still sent synchronously at release. `scoresheet_take_dropped_photos` and `coach_chat_take_dropped_pictures` grant and read the files on the blocking gateway, through the same batch function as the picker. This replaces "a drop stages two grant lists in one slot" of `d-20261209-13`; the rest of that decision stands.
+* **Rejected:** Granting in a spawned operation and sending the event afterwards (the fix direction of the finding): the renderer chooses the target when the event arrives, so a late event can hit something else, and a slow drop can overwrite the slot of a later one. It would need the `Dropping` pair of `d-20261130-60`. It also asks for files nobody takes.
+* **Reason:** The target and the order of drops stay those of the release, a drop nobody takes touches no disk, and picker and drop share one path. Reversal path: grant in `stage_dropped_paths` from an accepted operation and add a `Dropping` event.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261224-63, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"125eb0254b974db905b86ab7d2fec5a304bb005d921ce3c8bc2a20ddf97ce742","input_sha256":"4b7575c8776c699a4cee98f740f35652e3c2fc894309e53e96d146bac6d1a7cd","kind":"mutation-receipt","operation":"358767e3d04d3aa5a45d5bd8112a3c6d22a39e286bdd45dcefb1977bb81ca360","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-18"],"target":"decisions-ledger","v":1} -->
