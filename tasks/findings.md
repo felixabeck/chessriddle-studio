@@ -39218,7 +39218,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Taking a catalog build for an engine overwrites a name the user gave it
 
-* **ID:** f-20261224-42 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261224-42 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** b4b5ce59-f98a-4df8-85a9-f51bb58006b2
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, while fixing f-20261223-21 and f-20261223-22. Read from source, not reproduced in the running app.
@@ -39228,6 +39228,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Open question:** how does Studio know that the name of a catalog engine was never edited? An engine added from a file keeps the reported name in `filename`, so `name === filename` answers it (`withPickedProgram`). A catalog engine holds the binary's file name there, is first named after the catalog entry ("Leela Chess Zero") and after an upgrade as the program reports itself ("Lc0 v0.32.1"). A new persisted field is refused by an older build (`parseHydratableOwner` compares the parsed value with the stored one), and storing the reported name in `filename` leaves entries upgraded earlier unanswered.
 * **Proof:** a renamed entry keeps its name through a catalog build, in the engine list and in the Play copy. Controls: an entry still named by the catalog or by its old program gets the new name; Stockfish to Maia does not stay "Stockfish".
 * **Related:** f-20261223-22 made the same rule for a chosen file.
+* **Entry revalidated (2026-12-26):** build → lens. The open question is answered from the code: nothing reads or shows `filename` of an engine entry except the naming rule of `withPickedProgram`, so it can hold the name Studio last gave the entry for catalog engines too. No new field, so older builds still read the entry. Entries saved earlier hold the program's file name there and are recognised by the closed set of builds the signed catalog has offered (`git log -- src/catalogs/engines.json`: Stockfish 19, Leela Chess Zero 0.30.0 and 0.32.1, RubiChess 20240817, Maia 3). Proof: unit tests over both ways to change a program, and the completion path for the engine list and the Play copy.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"d70a9027cde330ded2099a0905f658200e28afead3a40a514cc28adecc9d1a59","header_sha256":"ba450a5470073519a9ce2e96c68ab3cfe78be96b4f26c6913b6433de8250ebf6","header_status":"open","input_sha256":"f73899471443af579cc4e03447dbe458efeacb464659dca13a556989b64a32d8","kind":"mutation-receipt","operation":"50f5dbfb8914fd1a8bd6b4f8b859808ff11cdef11f41b08cd8286e5a1da535cb","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261224-42"],"target":"f-20261224-42","v":1} -->
 
 ---
 
