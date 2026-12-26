@@ -40522,6 +40522,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Commit after the rebase:** `a1b1b28a6` (was `27c91ee6f`).
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a46396aa17802fedf10944f3d2ee628d3adec61e103b560c70d8c4b71978bc0a","input_sha256":"f4a14def1c7d0ccb9c6e312c1ef7f54bb64cfa5582ba5bb9fc09b5c695ef117a","kind":"mutation-receipt","operation":"d1f88123dcf6a13a89764ba37dd35f7693227c70c7cafd707a2fd9ef24481eb7","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-19"],"target":"f-20261225-19","v":1} -->
 
+* **Find the commits by subject, the rebases changed their hashes:** "fix(training): keep an open lesson tab up to date with the notebook and the clock", and "perf(library): keep the Library's projection out of the start of the app", which made room in the entry bundle that this fix needed.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"03c2f2eab00b20e026c18680595dafaac49fb15e55a4fa2a62ee9931d47ad13e","input_sha256":"daa175f47328f0a56c117602074f835dea10fcb6ee1f7e7a01dabcf247bd922b","kind":"mutation-receipt","operation":"d4392ff48bf0b9094fd592a995a5d75ed58d525c556309668f25c15987ce20a1","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-19"],"target":"f-20261225-19","v":1} -->
+
 ### "Analyze Position" on an offline puzzle with a promotion opens a line that stops before it, and clicking the chosen puzzle database again deselects it
 
 * **ID:** f-20261225-20 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
