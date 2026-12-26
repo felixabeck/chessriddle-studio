@@ -40187,7 +40187,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The IPC consumer check rejects an allowlist entry that names a finding past 99
 
-* **ID:** f-20261225-01 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-01 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Where:** `scripts/check-ipc-command-consumers.mjs` (`validateAllowlistOwnership`)
 * **Impact class:** tooling
 * **Impact:** `pnpm gates:contract:check` refuses a correct allowlist entry.
@@ -40199,6 +40199,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Found by:** Claude Code (Opus 5.6), agent-kit session for agent-kit:f-20261225-01, 2026-12-25.
 * **Correction:** the agent-kit finding named under "Found by" was renumbered. It is now `agent-kit:f-20261225-10`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"649730f29c9d94cdf62d583c28ee48a91d9fa950461df2468a717471b7e598dd","input_sha256":"c292d3a136af125f18688bbe5a92d8d1f3252d8f90c718ea662fb41809a1e972","kind":"mutation-receipt","operation":"0186dd2a4df9d0c3da0e537348d825b11b0701a55af453d08d6f7befe057da66","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-01"],"target":"f-20261225-01","v":1} -->
+
+Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-command-consumers.mjs with scripts/findings.py ID_RE (/^f-\d{8}-(?:\d{2}|[1-9]\d{2,})$/u) so allowlist finding ids past 99 without a leading zero (e.g. -100, -1000) pass C4.1 while leading-zero (-012) and one-digit (-1) ids stay rejected. Verified with pnpm exec vitest run scripts/check-ipc-command-consumers.test.mjs (117/117 passed), pnpm ipc:consumers:check, and pnpm checks:pre-review.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d8ef3d4af72f0a822bef988611456db1a58073c7345759f9206ffb9480bb33c0","header_sha256":"8f26dba83679bbff6277193f6f1075ad1166d4836bc9b4db04f584787797e317","header_status":"handled","input_sha256":"84c4378feb77ee1dc8aec3ce0013690552ae74c1d0e44b0f0cff75cb4c68fb38","kind":"mutation-receipt","operation":"29fe2831f0cdfe3a1960a3324c094eafbb9a55d346793f2334453fc55c664929","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-01"],"target":"f-20261225-01","v":1} -->
 
 ---
 
