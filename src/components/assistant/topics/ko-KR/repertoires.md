@@ -2,12 +2,12 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 챕터를 하나의 트리나 목록으로 보기, 변화를 그룹으로 정리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기. 목록으로 한 포지션 아래의 변화와 내 수가 여러 개인 포지션을 볼 수 있습니다.
-source: 66f49d0f8dd7584a
+source: 83f458da0665c6c1
 ---
 
 레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 파일의 게임은 챕터라고 하며, 예를 들어 변화마다 하나씩 둡니다. 레퍼토리 파일을 열면 모든 챕터가 하나의 트리로 합쳐져 표시됩니다(아래 참조). 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다.
 
-레퍼토리를 만들려면 [[page:new-tab]]을 열고 {{label:Home.Card.NewRepertoire.Title}}을(를) 클릭하거나([[page:library]]에서 레퍼토리 파일을 만들 수도 있음) {{label:Common.Name}}을 입력하고 {{label:Common.WHITE}} 또는 {{label:Common.BLACK}}을 선택한 뒤 선택적으로 {{label:Home.Card.NewRepertoire.FromPgn}}에서 PGN을 고르거나 붙여 넣고 {{label:Common.Create}}을(를) 클릭하세요. 그 PGN의 모든 게임이 새 레퍼토리의 챕터가 되며, 읽을 수 없거나 수 또는 주석이 손실되는 게임은 제외되고 보고서에 이름이 나옵니다. {{label:Import.SaveToCollection}}을 켜고 파일 유형을 {{label:Files.FileType.Repertoire}}로 설정해 {{label:Home.Card.ImportGame.Title}}에서 PGN을 가져올 수도 있습니다.
+레퍼토리를 만들려면 [[page:new-tab]]을 열고 {{label:Home.Card.NewRepertoire.Title}}을(를) 클릭하거나([[page:library]]에서 레퍼토리 파일을 만들 수도 있음) {{label:Common.Name}}을 입력하고 {{label:Common.WHITE}} 또는 {{label:Common.BLACK}}을 선택한 뒤 선택적으로 {{label:Home.Card.NewRepertoire.FromPgn}}에서 PGN을 고르거나 붙여 넣고 {{label:Common.Create}}을(를) 클릭하세요. 그 PGN의 모든 게임이 새 레퍼토리의 챕터가 되며, 읽을 수 없거나 수 또는 주석이 손실되는 게임은 제외되고 보고서에 이름이 나옵니다. 보고서에는 다른 색용이거나 다른 국면에서 시작해 트리에 포함되지 않는 챕터 수도 나옵니다. PGN의 게임에 색이 표시되어 있으면 레퍼토리는 선택한 색이 아니라 그 색이 되며, 보고서에 그렇게 나옵니다. {{label:Import.SaveToCollection}}을 켜고 파일 유형을 {{label:Files.FileType.Repertoire}}로 설정해 {{label:Home.Card.ImportGame.Title}}에서 PGN을 가져올 수도 있습니다.
 
 {{label:Board.Tabs.Repertoire}} 탭에서 레퍼토리를 만드세요:
 - {{label:Board.Practice.Build.ImportPgn}}을(를) 클릭하면 PGN 파일의 게임이나 붙여 넣은 게임을 열려 있는 레퍼토리에 추가합니다(참조 데이터베이스가 있든 없든 작동합니다). 각 게임은 파일 끝에 독립된 챕터로 추가되며, 모두 한 번에 처리됩니다. 읽을 수 없거나 수 또는 주석을 잃게 되는 게임은 제외되고 그 이름이 표시됩니다. 레퍼토리가 한도를 넘게 되면 아무것도 기록되지 않습니다. 추가된 챕터 중 다른 색의 챕터나 다른 포지션에서 시작하는 챕터는 파일에 남고 {{label:Repertoire.View.Games}}에 표시됩니다.
@@ -60,7 +60,7 @@ source: 66f49d0f8dd7584a
 - 새 레퍼토리는 체크한 파일에서 고른 색으로 둔 챕터를 파일 순서대로 담습니다. 각 파일에서 가져온 첫 번째 챕터는 그 파일 이름의 구역을 시작합니다. 어떤 국면에도 이름이 붙지 않으며 주석도 옮겨지지 않습니다.
 - 합치기는 새 파일을 만듭니다. 원본 파일은 변경·이동·삭제되지 않습니다. 둘을 동기화해 주는 기능은 없습니다. 새 레퍼토리에서 수정해도 파일에는 반영되지 않고, 파일에서 수정해도 새 레퍼토리에는 반영되지 않습니다.
 - 연습 진행도는 이어집니다. 각 국면은 가장 최근에 복습한 사본의 일정을 유지합니다. 복습 기록은 복사되지 않습니다. 이전 파일도 함께 남아 있는 동안에는 사용자가 직접 이전 파일을 삭제할 때까지 연습과 대비에서 해당 국면이 두 번 집계됩니다.
-- 마지막 보고서에는 챕터 수, 옮겨진 연습 진행, 그리고 다른 색이거나 사용할 수 없어 건너뛴 챕터가 나옵니다.
+- 마지막 보고서에는 챕터 수, 옮겨진 연습 진행, 그리고 다른 색이거나 사용할 수 없어 건너뛴 챕터가 나옵니다. 다른 국면에서 시작해 트리에 포함되지 않는 챕터 수도 나옵니다.
 
 변화와 그룹:
 - {{label:Board.Tabs.Repertoire}} 탭의 {{label:Repertoire.View.Folders}}는 현재 포지션 아래의 라인을 그룹별로 묶어 보여 줍니다. 예를 들어 대비하는 상대마다 그룹 하나씩을 둘 수 있습니다. 모든 라인은 {{label:Board.Repertoire.Folders.Main}}에서 시작합니다. 보드에서 수를 두면 새 포지션 아래에 라인이 있는 그룹만 목록에 남습니다.

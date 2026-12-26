@@ -583,7 +583,7 @@ describe("appendFileGames (f-20261212-07)", () => {
             status: "added",
             first: 1,
             outside: { color: 0, start: 0, unusable: 0 },
-            noTree: false,
+            noTree: null,
         });
         expect(mocks.applyFileBatch).toHaveBeenCalledExactlyOnceWith(handle, "r1", {
             replace: [],
@@ -658,12 +658,12 @@ describe("appendFileGames (f-20261212-07)", () => {
             await run(harness(fileOf([colored(["e4"], "white")])), [
                 colored(["e5"], "white", later),
             ]),
-        ).toMatchObject({ status: "added", outside: { color: 0, start: 1 }, noTree: false });
+        ).toMatchObject({ status: "added", outside: { color: 0, start: 1 }, noTree: null });
         expect(
             await run(harness(fileOf([colored(["e5"], "white", later)])), [
                 colored(["d5"], "white", other),
             ]),
-        ).toMatchObject({ status: "added", noTree: true });
+        ).toMatchObject({ status: "added", noTree: "starts" });
     });
 
     test("a game over 10 MiB, and a tree over its depth, refuse without a write", async () => {

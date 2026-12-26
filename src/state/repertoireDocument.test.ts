@@ -57,6 +57,7 @@ import {
     lineGameComments,
     practiceColorOf,
     prospectiveDocument,
+    writtenGamesFacts,
     readRepertoireDocument,
     repertoireDocumentEntriesForTests,
     type RepertoireDocument,
@@ -605,6 +606,40 @@ describe("prospectiveDocument (f-20261212-07)", () => {
             [false, "lossy", false],
             [true, null, true],
         ]);
+    });
+});
+
+describe("the facts of games written to a new file (f-20261224-31)", () => {
+    const factsOf = async (...pgns: string[]) => {
+        const games = [];
+        for (const pgn of pgns) games.push((await parsePGNWithLossReport(pgn)).tree);
+        return writtenGamesFacts(prospectiveDocument(null, games), 0);
+    };
+
+    test("games outside the tree are counted by reason, the first game included", async () => {
+        expect(
+            await factsOf(
+                white("2. Nf3", from(SICILIAN)),
+                white("1. e4"),
+                black("1. d4"),
+                white("1. c4"),
+            ),
+        ).toEqual({ outside: { color: 1, start: 1, unusable: 0 }, noTree: null });
+    });
+
+    test("a file without a tree says whether its starts or its size are the reason", async () => {
+        expect(
+            await factsOf(
+                white("2. Nf3", from(SICILIAN)),
+                white(
+                    "1... e5",
+                    from("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"),
+                ),
+            ),
+        ).toMatchObject({ noTree: "starts" });
+        // Each comment fits on a line, both merged onto 1. e4 do not.
+        const long = (letter: string) => white(`1. e4 {${letter.repeat(600 * 1024)}}`);
+        expect(await factsOf(long("a"), long("b"))).toMatchObject({ noTree: "bound" });
     });
 });
 

@@ -17,10 +17,16 @@ import {
     safeFailureContext,
     warnSafely,
 } from "@/platform/errors";
+import {
+    prospectiveDocument,
+    type RepertoireColor,
+    writtenGamesFacts,
+    type WrittenGamesFacts,
+} from "@/state/repertoireDocument";
 import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
 import { MAX_TREE_DEPTH, MAX_TREE_NODES } from "@/state/store/tabStorage";
 import { getPGN, utf8ByteLength } from "@/utils/chess";
-import type { AppendFileGamesOutcome, OutsideTally } from "@/utils/fileGameWrite";
+import type { AppendFileGamesOutcome } from "@/utils/fileGameWrite";
 import { createFile, ensureFileWorkspace } from "@/utils/files";
 import { openFile } from "@/utils/openFile";
 import {
@@ -117,9 +123,10 @@ function appendFailureMessage(
     }
 }
 
-/** The lines that say which added games are not part of the tree, and why. */
-export function outsideTreeLines(t: TFunction, outside: OutsideTally, noTree: boolean): string[] {
-    if (noTree) return [t("Repertoire.Import.NoTree")];
+/** The lines that say which of the written games are not part of the tree, and why. */
+export function outsideTreeLines(t: TFunction, { outside, noTree }: WrittenGamesFacts): string[] {
+    if (noTree === "starts") return [t("Repertoire.Import.NoTree")];
+    if (noTree === "bound") return [t("Repertoire.Import.NoTreeBound")];
     const lines: string[] = [];
     if (outside.color > 0)
         lines.push(t("Repertoire.Import.OutsideColor", { count: outside.color }));
@@ -133,7 +140,8 @@ export function outsideTreeLines(t: TFunction, outside: OutsideTally, noTree: bo
 /**
  * The summary of games read from a PGN into a repertoire (a new one, or one they were added to):
  * the games it now holds from the PGN and, when some were left out, which ones (numbered from 1 in
- * the source), then which added games are outside the tree.
+ * the source), then the new repertoire's colour when it is not the chosen one, and which of the
+ * games are outside the tree.
  */
 export function notifyRepertoireGames(
     t: TFunction,
@@ -141,12 +149,16 @@ export function notifyRepertoireGames(
         read: number;
         skipped: number;
         leftOut: readonly number[];
-        /** Games added to an existing repertoire: its name, and the tree facts of the append. */
-        added?: { name: string; outside: OutsideTally; noTree: boolean };
+        facts: WrittenGamesFacts;
+        /** The name of the existing repertoire the games were added to. */
+        addedTo?: string;
+        /** The new repertoire's colour, when the PGN's own colours made it another than the chosen. */
+        overruledBy?: RepertoireColor;
     },
 ): void {
-    const lines = counts.added
-        ? [t("Repertoire.Import.AddedGames", { count: counts.read, name: counts.added.name })]
+    const added = counts.addedTo !== undefined;
+    const lines = added
+        ? [t("Repertoire.Import.AddedGames", { count: counts.read, name: counts.addedTo })]
         : [t("Repertoire.Import.SuccessGames", { count: counts.read })];
     if (counts.skipped > 0)
         lines.push(
@@ -155,9 +167,11 @@ export function notifyRepertoireGames(
                 list: counts.leftOut.map((index) => index + 1).join(", "),
             }),
         );
-    if (counts.added) lines.push(...outsideTreeLines(t, counts.added.outside, counts.added.noTree));
+    if (counts.overruledBy === "white") lines.push(t("Repertoire.Import.ColorWhite"));
+    if (counts.overruledBy === "black") lines.push(t("Repertoire.Import.ColorBlack"));
+    lines.push(...outsideTreeLines(t, counts.facts));
     showGamesNotice(
-        t(counts.added ? "Repertoire.Import.AddedTitle" : "Repertoire.Import.SuccessTitle"),
+        t(added ? "Repertoire.Import.AddedTitle" : "Repertoire.Import.SuccessTitle"),
         lines,
     );
 }
@@ -357,7 +371,14 @@ export async function createRepertoireFromPgn({
                 return { games };
             },
             created: async () => undefined,
-            announce: () => notifyRepertoireGames(t, { read, skipped, leftOut }),
+            announce: ({ facts, color: created }) =>
+                notifyRepertoireGames(t, {
+                    read,
+                    skipped,
+                    leftOut,
+                    facts,
+                    ...(created !== color ? { overruledBy: created } : {}),
+                }),
         },
     });
 }
@@ -384,8 +405,8 @@ export type RepertoireCreationStage = {
     collect: (signal?: AbortSignal) => Promise<{ games: TreeState[] } | { refusal: string }>;
     /** The file was created; runs before its tab opens. */
     created: (file: FileMetadata) => Promise<void>;
-    /** Shows the run's closing report. */
-    announce: () => void;
+    /** Shows the run's closing report, given the new file's colour and which games its tree holds. */
+    announce: (created: { color: RepertoireColor; facts: WrittenGamesFacts }) => void;
 };
 
 /** The games' PGN, each within the file's bounds (2,000 games, 32 MB), or a refusal message. */
@@ -455,6 +476,8 @@ export async function runRepertoireCreation({
     const pgns = serializeGames(games, t);
     if ("refusal" in pgns) return { status: "refused", stage: "source", message: pgns.refusal };
     if (signal?.aborted) return { status: "cancelled" };
+    const document = prospectiveDocument(null, games);
+    const report = { color: document.color, facts: writtenGamesFacts(document, 0) };
 
     let fileInfo: FileMetadata;
     let createAttempted = false;
@@ -491,10 +514,10 @@ export async function runRepertoireCreation({
             ...(signal ? { signal } : {}),
         });
         if (tabId === null) {
-            stage.announce();
+            stage.announce(report);
             return notifyCreatedInLibrary(t, fileInfo.name);
         }
-        stage.announce();
+        stage.announce(report);
         return { status: "opened", tabId, read };
     } catch (error) {
         if (errorUnlessCancelled(error) !== null) {
@@ -502,7 +525,7 @@ export async function runRepertoireCreation({
                 `Repertoire created in library could not open: ${safeFailureContext(error).message}`,
             );
         }
-        stage.announce();
+        stage.announce(report);
         return notifyCreatedInLibrary(t, fileInfo.name);
     }
 }

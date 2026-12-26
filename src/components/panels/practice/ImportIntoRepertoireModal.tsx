@@ -101,7 +101,8 @@ export function ImportIntoRepertoireModal({
               read: readResult.read,
               skipped: readResult.skipped,
               leftOut,
-              added: { name: target.name, outside: outcome.outside, noTree: outcome.noTree },
+              facts: outcome,
+              addedTo: target.name,
             }),
         });
       }),

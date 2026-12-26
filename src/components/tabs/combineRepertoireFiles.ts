@@ -16,7 +16,7 @@ import {
     fileDeckKey,
     readPracticeDeckPositions,
 } from "@/state/practiceStorage";
-import { currentRepertoireDocument } from "@/state/repertoireDocument";
+import { currentRepertoireDocument, type WrittenGamesFacts } from "@/state/repertoireDocument";
 import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
 import { firstBlockingTabOfFile } from "@/utils/fileGameWrite";
 import { lineTitleOf } from "@/utils/lineTitle";
@@ -26,6 +26,7 @@ import { carryPracticeProgress } from "@/utils/repertoireCombine";
 import type { GameHeaders, TreeState } from "@/utils/treeReducer";
 import {
     type CreateRepertoireFromPgnResult,
+    outsideTreeLines,
     type RepertoireCreationOptions,
     runRepertoireCreation,
 } from "./createRepertoireFromPgn";
@@ -205,8 +206,8 @@ export async function combineRepertoireFiles({
                     };
                 }
             },
-            announce: () => {
-                if (report) notifyCombineReport(t, report);
+            announce: ({ facts }) => {
+                if (report) notifyCombineReport(t, report, facts);
             },
         },
     });
@@ -241,13 +242,19 @@ export async function combineRepertoireFiles({
 }
 
 /**
- * The lines of a combine's closing report, in plain words: the games; the practice progress only
+ * The lines of a combine's closing report, in plain words: the games; those that are not part of
+ * the new repertoire's tree (`facts`), when there are any; the practice progress only
  * when some was carried, or the warning when it could not be; skipped and unusable chapters only
  * when there are any; and that the original files are unchanged.
  */
-export function combineReportLines(t: TFunction, report: CombineReport): string[] {
+export function combineReportLines(
+    t: TFunction,
+    report: CombineReport,
+    facts: WrittenGamesFacts,
+): string[] {
     return [
         t("Repertoire.Combine.Report.Chapters", { count: report.games }),
+        ...outsideTreeLines(t, facts),
         ...(report.progressBlocked
             ? [t("Repertoire.Combine.Report.NoProgress")]
             : report.cardsCarried > 0
@@ -276,9 +283,10 @@ export function combineReportLines(t: TFunction, report: CombineReport): string[
 }
 
 /** The closing report of a combine, kept on screen until it is dismissed. */
-function notifyCombineReport(t: TFunction, report: CombineReport): void {
-    const lines = combineReportLines(t, report);
+function notifyCombineReport(t: TFunction, report: CombineReport, facts: WrittenGamesFacts): void {
+    const lines = combineReportLines(t, report, facts);
     const degraded =
+        outsideTreeLines(t, facts).length > 0 ||
         report.progressBlocked ||
         report.progressNotCarried.length > 0 ||
         report.unusable.length > 0;

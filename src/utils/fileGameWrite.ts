@@ -9,6 +9,8 @@ import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
 import {
     acquireRepertoireDocument,
     prospectiveDocument,
+    writtenGamesFacts,
+    type WrittenGamesFacts,
     type DocumentBound,
     type RepertoireDocument,
 } from "@/state/repertoireDocument";
@@ -368,9 +370,6 @@ export type AppendBound =
     /** More than 2,000 games, more than 32 MB of game text, or a tree over its bounds. */
     | DocumentBound;
 
-/** Why a game added to a repertoire is not part of its tree. */
-export type OutsideTally = { color: number; start: number; unusable: number };
-
 /**
  * What `appendFileGames` did. Only `added` and `uncertain` may have changed the file; every other
  * outcome left it as it was.
@@ -390,15 +389,11 @@ export type AppendFileGamesOutcome =
     | { status: "refused"; refusal: PgnBatchRefusal }
     /** The write may have replaced the file; the file's tabs are in conflict. Never retried. */
     | { status: "uncertain"; cause: unknown; written: boolean }
-    | {
+    | ({
           status: "added";
           /** The number of the first added game, counted from 0. */
           first: number;
-          /** The added games that are not part of the tree, by reason. */
-          outside: OutsideTally;
-          /** The file has no tree after the append (games from several start positions). */
-          noTree: boolean;
-      };
+      } & WrittenGamesFacts);
 
 /**
  * A line break as a CRLF file holds it. The native batch writes the file's own line breaks, so a
@@ -499,14 +494,7 @@ export async function appendFileGames({
     } catch (error) {
         return batchWriteFailure(error);
     }
-    const outside: OutsideTally = { color: 0, start: 0, unusable: 0 };
-    for (const game of after.games.slice(first)) {
-        if (game.inTree) continue;
-        if (game.outside === "color") outside.color += 1;
-        else if (game.outside === "start") outside.start += 1;
-        else outside.unusable += 1;
-    }
-    return { status: "added", first, outside, noTree: after.tree === null };
+    return { status: "added", first, ...writtenGamesFacts(after, first) };
 }
 
 /** The first of `games` that an open tab with unsaved work holds, or `null` when none is. */

@@ -302,17 +302,18 @@ async function readOnce(
 }
 
 /**
- * The document the file would have with `added` appended after its games (f-20261212-07, G2):
- * colour, start position, tree bounds and which games join the tree, judged on the file an append
+ * The document the file would have with `added` appended after its games (f-20261212-07, G2), or
+ * the document of a new file of these games when `document` is `null` (f-20261224-31):
+ * colour, start position, tree bounds and which games join the tree, judged on the file the write
  * produces. Requires a complete document; the games already read are reused, not parsed again.
  * Its `bytes` stay those of the games read: the added games have no file text yet, and the caller
  * measures the text it writes.
  */
 export function prospectiveDocument(
-    document: Extract<RepertoireDocument, { status: "ready" }>,
+    document: Extract<RepertoireDocument, { status: "ready" }> | null,
     added: readonly TreeState[],
 ): Extract<RepertoireDocument, { status: "ready" }> {
-    const read: ReadGame[] = document.games.map((game) => ({
+    const read: ReadGame[] = (document?.games ?? []).map((game) => ({
         index: game.index,
         stamp: game.stamp,
         // A lossy game stays lossy; one that could not be read stays without a parse.
@@ -323,10 +324,31 @@ export function prospectiveDocument(
             ? { reason: game.reason }
             : {}),
     }));
+    const first = document?.gameCount ?? 0;
     for (const [offset, tree] of added.entries()) {
-        read.push({ index: document.gameCount + offset, stamp: "", parsed: { tree, losses: [] } });
+        read.push({ index: first + offset, stamp: "", parsed: { tree, losses: [] } });
     }
-    return buildDocument(document.revision, read, null, read.length, document.bytes);
+    return buildDocument(document?.revision ?? "", read, null, read.length, document?.bytes);
+}
+
+/** What games written to a repertoire file mean for its tree. */
+export type WrittenGamesFacts = {
+    /** The written games that are not part of the tree, by reason. */
+    outside: { color: number; start: number; unusable: number };
+    /** Why the file has no tree after the write; `null` when it has one. */
+    noTree: NoTree["reason"] | null;
+};
+
+/** The facts of the games from index `first` on, in the document the write produces. */
+export function writtenGamesFacts(
+    after: Extract<RepertoireDocument, { status: "ready" }>,
+    first: number,
+): WrittenGamesFacts {
+    const outside = { color: 0, start: 0, unusable: 0 };
+    for (const game of after.games.slice(first)) {
+        if (!game.inTree) outside[game.outside ?? "unusable"] += 1;
+    }
+    return { outside, noTree: after.noTree?.reason ?? null };
 }
 
 const gamesByPosition = new WeakMap<

@@ -113,7 +113,7 @@ export default function AddLinesToRepertoireModal({
                 target: label,
                 number: outcome.first + 1,
               }),
-              ...outsideTreeLines(t, outcome.outside, outcome.noTree),
+              ...outsideTreeLines(t, outcome),
             ]),
         });
       }),

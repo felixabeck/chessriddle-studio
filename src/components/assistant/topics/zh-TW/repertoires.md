@@ -2,12 +2,12 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將章節顯示為單一樹狀結構或清單、將變化歸入分組、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: 66f49d0f8dd7584a
+source: 83f458da0665c6c1
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫檔案中的對局稱為章節，例如每個變例一章。開啟開局庫檔案時，其所有章節會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
 
-若要建立開局庫，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.NewRepertoire.Title}}（或在 [[page:library]] 中建立開局庫檔案）。輸入 {{label:Common.Name}}，選取 {{label:Common.WHITE}} 或 {{label:Common.BLACK}}，也可於 {{label:Home.Card.NewRepertoire.FromPgn}} 下選擇或貼上 PGN，然後點擊 {{label:Common.Create}}。該 PGN 中的每一局都會成為新開局庫中的一個章節；無法讀取或會遺失著法或註解的對局會被略過，並在報告中列出名稱。您也能在 {{label:Home.Card.ImportGame.Title}} 中勾選 {{label:Import.SaveToCollection}} 並將檔案類型設為 {{label:Files.FileType.Repertoire}} 來匯入 PGN。
+若要建立開局庫，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.NewRepertoire.Title}}（或在 [[page:library]] 中建立開局庫檔案）。輸入 {{label:Common.Name}}，選取 {{label:Common.WHITE}} 或 {{label:Common.BLACK}}，也可於 {{label:Home.Card.NewRepertoire.FromPgn}} 下選擇或貼上 PGN，然後點擊 {{label:Common.Create}}。該 PGN 中的每一局都會成為新開局庫中的一個章節；無法讀取或會遺失著法或註解的對局會被略過，並在報告中列出名稱。報告也會說明有多少章節因屬於另一方棋色或從其他局面開始而不在樹中。如果 PGN 將其對局標記為某一方棋色，開局庫會採用該棋色，而不是您選擇的棋色，報告也會說明這一點。您也能在 {{label:Home.Card.ImportGame.Title}} 中勾選 {{label:Import.SaveToCollection}} 並將檔案類型設為 {{label:Files.FileType.Repertoire}} 來匯入 PGN。
 
 在 {{label:Board.Tabs.Repertoire}} 分頁中建立你的開局庫：
 - 點擊 {{label:Board.Practice.Build.ImportPgn}}，可將 PGN 檔案中的對局或貼上的對局加入開啟的開局庫（有無參考資料庫皆可）。每局都會作為一個獨立的章節加到檔案末尾，一步完成。無法讀取、或會遺失著法或註解的對局會被略去並列出；如果開局庫會超出其限制，則不寫入任何內容。加入的章節若屬於另一方顏色，或從另一個局面開始，會留在檔案中，並列在 {{label:Repertoire.View.Games}} 下。
@@ -60,7 +60,7 @@ source: 66f49d0f8dd7584a
 - 新開局庫會依檔案順序包含所勾選檔案中以選定棋色執棋的章節。從每個檔案中取出的第一個章節會開始一個以該檔案命名的分節。不會為局面命名，也不會移動任何註解。
 - 合併會建立一個新檔案。您的原始檔案不會被變更、移動或刪除。兩者之間不會自動同步：在新開局庫中所做的編輯不會套用到各檔案，而在檔案中所做的編輯也不會套用到新開局庫。
 - 練習進度會沿用：每個局面會保留您最近一次複習的那份副本之排程。複習歷史紀錄不會被複製。只要舊檔案仍然存在，訓練與備戰就會將這些局面計算兩次，直到您自行刪除舊檔案為止。
-- 合併結束後的報告會列出章節數量、沿用的練習進度，以及因屬於另一方棋色或無法使用而被略過的章節。
+- 合併結束後的報告會列出章節數量、沿用的練習進度，以及因屬於另一方棋色或無法使用而被略過的章節。報告也會說明有多少章節從其他局面開始，因而不在樹中。
 
 變化與分組：
 - {{label:Board.Tabs.Repertoire}} 分頁中的 {{label:Repertoire.View.Folders}} 會依分組分節列出目前局面下的變化，例如為每位您備戰的對手建立一個分組。每條變化最初都在 {{label:Board.Repertoire.Folders.Main}} 中。在棋盤上走棋後，清單中只會保留新局面下方仍有變化的分組。

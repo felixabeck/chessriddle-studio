@@ -86,14 +86,19 @@ vi.mock("react-i18next", async () => {
   const { default: catalogue } = await import("@/translation/en-US.json");
   return {
     useTranslation: () => ({
-      t: (key: string, options?: { defaultValue?: string; list?: string; context?: string }) =>
+      t: (
+        key: string,
+        options?: { defaultValue?: string; list?: string; context?: string; count?: number },
+      ) =>
         options?.context
           ? `${key}_${options.context}`
-          : key === "Common.NameAlreadyUsed"
-            ? catalogue.translation["Common.NameAlreadyUsed"]
-            : // The games a summary names come with their key.
-              (options?.defaultValue ??
-              (options?.list !== undefined ? `${key}: ${options.list}` : key)),
+          : key.startsWith("Repertoire.Import.Outside")
+            ? `${key} ${options?.count}`
+            : key === "Common.NameAlreadyUsed"
+              ? catalogue.translation["Common.NameAlreadyUsed"]
+              : // The games a summary names come with their key.
+                (options?.defaultValue ??
+                (options?.list !== undefined ? `${key}: ${options.list}` : key)),
     }),
   };
 });
@@ -624,6 +629,62 @@ test("creating a repertoire from pasted multi-game PGN as Black writes Orientati
   );
   expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" });
   expect(setOpened).toHaveBeenCalledWith(false);
+});
+
+/** A game of a PGN source: its tags, then its moves. */
+function sourceGame(tags: Record<string, string>, ...sans: string[]) {
+  return {
+    status: "ok" as const,
+    tokens: [
+      ...Object.entries(tags).map(([tag, value]) => ({
+        type: "Header" as const,
+        value: { tag, value },
+      })),
+      ...sans.map((value) => ({ type: "San" as const, value })),
+    ],
+  };
+}
+
+test("creating from a PGN names the chapters that start elsewhere and are outside the tree", async () => {
+  const fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+  fixtures.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [sourceGame({ FEN: fen }, "Nf3"), sourceGame({}, "e4"), sourceGame({ FEN: fen }, "Nc3")],
+  } satisfies LexPgnGamesOutcome);
+  await renderCreateForm("Course", "white", "a course");
+  await act(async () => submitForm());
+
+  expect(fixtures.notificationsShow).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      color: "warning",
+      title: "Repertoire.Import.SuccessTitle",
+      message: "Repertoire.Import.SuccessGames\nRepertoire.Import.OutsideStart 2",
+    }),
+  );
+});
+
+test.each([
+  ["white", "black", "Repertoire.Import.ColorWhite"],
+  ["black", "white", "Repertoire.Import.ColorBlack"],
+] as const)("a %s PGN created as %s says that its colour won", async (own, chosen, line) => {
+  fixtures.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [
+      sourceGame({ Orientation: own }, "e4"),
+      sourceGame({ Orientation: own }, "d4"),
+      sourceGame({}, "c4"),
+    ],
+  } satisfies LexPgnGamesOutcome);
+  await renderCreateForm("Course", chosen, "a course");
+  await act(async () => submitForm());
+
+  // The game without a colour takes the chosen one, so it is the one outside the tree.
+  expect(fixtures.notificationsShow).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      color: "warning",
+      message: `Repertoire.Import.SuccessGames\n${line}\nRepertoire.Import.OutsideColor 1`,
+    }),
+  );
 });
 
 test("inline PGN refusal happens before createFile and keeps draft open", async () => {

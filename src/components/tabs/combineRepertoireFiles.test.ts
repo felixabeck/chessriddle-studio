@@ -316,33 +316,38 @@ const REPORT: CombineReport = {
     progressNotCarried: [],
     progressBlocked: false,
 };
+const IN_TREE = { outside: { color: 0, start: 0, unusable: 0 }, noTree: null };
 
 test("the report reads as plain sentences in English and German, singular and plural", async () => {
     const en = await catalogueT("en-US");
-    expect(combineReportLines(en, REPORT)).toEqual([
+    expect(combineReportLines(en, REPORT, IN_TREE)).toEqual([
         "12 chapters",
         "Practice progress carried for 128 positions.",
         "Your original files are unchanged.",
     ]);
     const one = { ...REPORT, games: 1, cardsCarried: 1 };
-    expect(combineReportLines(en, one)).toEqual([
+    expect(combineReportLines(en, one, IN_TREE)).toEqual([
         "1 chapter",
         "Practice progress carried for 1 position.",
         "Your original files are unchanged.",
     ]);
     // Nothing carried: not mentioned.
-    expect(combineReportLines(en, { ...REPORT, cardsCarried: 0 })).toEqual([
+    expect(combineReportLines(en, { ...REPORT, cardsCarried: 0 }, IN_TREE)).toEqual([
         "12 chapters",
         "Your original files are unchanged.",
     ]);
     expect(
-        combineReportLines(en, {
-            ...REPORT,
-            progressBlocked: true,
-            progressNotCarried: ["White"],
-            skippedForColor: 2,
-            unusable: ["White › Vienna"],
-        }),
+        combineReportLines(
+            en,
+            {
+                ...REPORT,
+                progressBlocked: true,
+                progressNotCarried: ["White"],
+                skippedForColor: 2,
+                unusable: ["White › Vienna"],
+            },
+            IN_TREE,
+        ),
     ).toEqual([
         "12 chapters",
         "No practice progress was carried.",
@@ -353,13 +358,17 @@ test("the report reads as plain sentences in English and German, singular and pl
     // Some files failed while the deck was written: progress from the others, those named, then
     // what was skipped or could not be used, in that order.
     expect(
-        combineReportLines(en, {
-            ...REPORT,
-            cardsCarried: 3,
-            progressNotCarried: ["Gambits", "QP"],
-            skippedForColor: 1,
-            unusable: ["Gambits › Scotch"],
-        }),
+        combineReportLines(
+            en,
+            {
+                ...REPORT,
+                cardsCarried: 3,
+                progressNotCarried: ["Gambits", "QP"],
+                skippedForColor: 1,
+                unusable: ["Gambits › Scotch"],
+            },
+            IN_TREE,
+        ),
     ).toEqual([
         "12 chapters",
         "Practice progress carried for 3 positions.",
@@ -369,16 +378,48 @@ test("the report reads as plain sentences in English and German, singular and pl
         "Your original files are unchanged.",
     ]);
     const de = await catalogueT("de-DE");
-    expect(combineReportLines(de, REPORT)).toEqual([
+    expect(combineReportLines(de, REPORT, IN_TREE)).toEqual([
         "12 Kapitel",
         "Der Trainingsstand von 128 Stellungen ist übernommen.",
         "Deine ursprünglichen Dateien sind unverändert.",
     ]);
-    expect(combineReportLines(de, one)).toEqual([
+    expect(combineReportLines(de, one, IN_TREE)).toEqual([
         "1 Kapitel",
         "Der Trainingsstand von 1 Stellung ist übernommen.",
         "Deine ursprünglichen Dateien sind unverändert.",
     ]);
+});
+
+test("the report names the chapters outside the new tree, or why there is none", async () => {
+    const en = await catalogueT("en-US");
+    const lines = (facts: Parameters<typeof combineReportLines>[2]) =>
+        combineReportLines(en, { ...REPORT, cardsCarried: 0 }, facts)[1];
+    expect(lines({ ...IN_TREE, outside: { color: 0, start: 2, unusable: 0 } })).toBe(
+        "2 chapters start from another position and are not part of the tree. They are listed under Chapters.",
+    );
+    expect(lines({ ...IN_TREE, noTree: "starts" })).toBe(
+        "The repertoire has no tree: its chapters start from different positions. They are listed under Chapters.",
+    );
+    expect(lines({ ...IN_TREE, noTree: "bound" })).toBe(
+        "The repertoire is too large to show as one tree. Its chapters are listed under Chapters.",
+    );
+});
+
+test("chapters that start elsewhere are reported as outside the new file's tree, as a warning", async () => {
+    fakes.sources = {
+        white: ["1. e4 e5 2. Nf3 *"],
+        extra: [`[FEN "${AFTER_E4_E5}"]\n\n2. Nc3 Nf6 *`, `[FEN "${AFTER_E4_E5}"]\n\n2. Bc4 *`],
+    };
+    expect(await run()).toMatchObject({ status: "opened" });
+    expect(reportMessage()).toContain('Repertoire.Import.OutsideStart {"count":2}');
+    expect(fakes.notify).toHaveBeenCalledWith(expect.objectContaining({ color: "warning" }));
+});
+
+test("a combine whose chapters all join the tree reports nothing about it", async () => {
+    fakes.sources = { white: ["1. e4 *"], extra: ["1. d4 *"] };
+    expect(await run()).toMatchObject({ status: "opened" });
+    expect(reportMessage()).not.toContain("Repertoire.Import.");
+    expect(fakes.notify).toHaveBeenCalledWith(expect.objectContaining({ color: "success" }));
 });
 
 test("cancel while the sources are read stops before the next file", async () => {

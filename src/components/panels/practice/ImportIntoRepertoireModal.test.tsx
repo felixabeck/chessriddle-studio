@@ -425,7 +425,7 @@ test("games from another start leave the repertoire without a tree, and the repo
   await renderModal();
   await pastePgn("other start");
   await act(async () => submitButton().click());
-  expect(lastNotice().message).toContain("Repertoire.Import.NoTree");
+  expect(lastNotice().message).toMatch(/Repertoire\.Import\.NoTree$/);
 });
 
 test("an uncertain write closes the dialog, so it is not tried again", async () => {

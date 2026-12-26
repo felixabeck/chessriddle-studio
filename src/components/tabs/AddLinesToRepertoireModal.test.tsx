@@ -410,6 +410,11 @@ test("a new game outside the tree is reported with a warning that stays", async 
   await pick("Repertoire", "White tree");
   await act(async () => submit().click());
   expect(mocks.notify).toHaveBeenCalledWith(
-    expect.objectContaining({ color: "warning", autoClose: false, title: "Lines added" }),
+    expect.objectContaining({
+      color: "warning",
+      autoClose: false,
+      title: "Lines added",
+      message: expect.stringContaining("1 chapter starts from another position"),
+    }),
   );
 });
