@@ -2269,3 +2269,19 @@ finding ids and date.
   solved, because the button's name does not warn that a click costs the solve.
 - **Finding:** `f-20261225-25`.
 - **Date:** 2026-12-26.
+
+## 2026-12-26 — Progressive follows the result of an offline puzzle
+
+- **Question:** With Progressive on, every new offline puzzle was harder, also after a missed or skipped
+  one. What should a puzzle that was not solved do to the level?
+- **Choice (Felix, 2026-12-26, accepting the recommendation):** A solved puzzle makes the next one 50 to
+  100 points harder. A missed one (wrong move, hint or shown solution) makes it 50 to 100 points easier. A
+  skipped one keeps about the same level. The setting says "Harder after a solved puzzle, easier after a
+  missed one".
+- **Felix's words (verbatim, 2026-12-26):** "Do everything as you recommend."
+- **Ruled out:** Only a solved puzzle changes the level, because it can then never go down and ends where
+  the player misses almost everything. Every new puzzle harder, as before. An own rating for offline
+  puzzles, because they stay like Lichess's (Felix's words in `d-20261208-06`): nothing new is stored or
+  shown.
+- **Finding:** `f-20261225-24`.
+- **Date:** 2026-12-26.

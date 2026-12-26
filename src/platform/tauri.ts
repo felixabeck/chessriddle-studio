@@ -380,7 +380,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     getPlayerTournaments: 2,
     getPlayerEloGames: 4,
     listWorkspaceDatabases: 1,
-    getPuzzle: 5,
+    getPuzzle: 6,
     listPuzzleDatabases: 0,
     getPuzzleThemes: 1,
     getThemesForPuzzle: 2,

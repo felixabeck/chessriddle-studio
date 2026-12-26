@@ -7,7 +7,13 @@ import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import type { PathRef, PracticeAttemptInput, PuzzleDatabaseListing, PuzzlePick } from "@/bindings";
+import type {
+  Puzzle as NativePuzzle,
+  PathRef,
+  PracticeAttemptInput,
+  PuzzleDatabaseListing,
+  PuzzlePick,
+} from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import {
@@ -34,7 +40,7 @@ import {
   restorePuzzleSession,
   selectedPuzzleIndex,
 } from "@/state/puzzleSession";
-import { PUZZLE_RATING_MAX } from "@/state/preferenceSchemas";
+import { PUZZLE_RATING_MAX, PUZZLE_RATING_MIN } from "@/state/preferenceSchemas";
 import { persistStorageWriteError } from "@/state/storageWriteError";
 import { reportPersistError } from "@/state/persistError";
 import { formatThemeLabel } from "@/utils/format";
@@ -98,8 +104,39 @@ const emptyListing: PuzzleDatabaseListing = { databases: [], unusable: [] };
 
 const isNoPuzzlesError = (error: unknown) => normalizeError(error).backendCategory === "no-puzzles";
 
-/** How far above the last puzzle Progressive asks for the next one. */
+/**
+ * How far from the last puzzle a harder or easier one of Progressive lies. Up to `min` away a puzzle
+ * still has the same level.
+ */
 const PROGRESSIVE_STEP = { min: 50, max: 100 } as const;
+
+type PuzzleDraw = [min: number, max: number, pick: PuzzlePick];
+
+/**
+ * What Progressive asks for after a puzzle, until one request finds another puzzle: a step up after
+ * a solved one, a step down after a missed one, the same level after a skipped one. When the step
+ * holds none, the nearest puzzle in that direction follows. A miss at the easiest puzzle finds
+ * nothing below, so it stays at that level, and only then goes up. A skipped puzzle without another
+ * one at its level takes the nearest above, then the nearest below.
+ */
+function progressiveDraws({ rating, completion }: Puzzle): PuzzleDraw[] {
+  const { min, max } = PROGRESSIVE_STEP;
+  const above: PuzzleDraw = [rating + 1, PUZZLE_RATING_MAX, "easiest"];
+  const below: PuzzleDraw = [PUZZLE_RATING_MIN, rating - 1, "hardest"];
+  const level: PuzzleDraw = [rating - min, rating + min, "single"];
+  const draws: Record<Completion, PuzzleDraw[]> = {
+    correct: [[rating + min, rating + max, "single"], above],
+    incorrect: [[rating - max, rating - min, "single"], below, level, above],
+    incomplete: [level, above, below],
+  };
+  return draws[completion]
+    .filter(([from, to]) => from <= PUZZLE_RATING_MAX && to >= PUZZLE_RATING_MIN)
+    .map(([from, to, pick]) => [
+      Math.max(from, PUZZLE_RATING_MIN),
+      Math.min(to, PUZZLE_RATING_MAX),
+      pick,
+    ]);
+}
 
 // Lesson training (and its scheduler) loads only when the tab opens it.
 const loadLessonTraining = () => import("./LessonTraining");
@@ -526,7 +563,14 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
     setIsPlayingSolution(false);
 
     // Progressive goes on from the puzzle on the board; the player's own range stays as it is.
-    const level = progressive ? attempts[selectedIndex]?.puzzle.rating : undefined;
+    const lastAttempt = progressive ? attempts[selectedIndex] : undefined;
+    const last = lastAttempt?.puzzle;
+    // Row ids repeat across databases: leave out the last puzzle only in its own database.
+    const exclude =
+      last && lastAttempt.database && capabilityKey(lastAttempt.database) === capabilityKey(db)
+        ? last.id
+        : null;
+    const draws: PuzzleDraw[] = last ? progressiveDraws(last) : [[...ratingRange, "pooled"]];
     const generation = ++requestGeneration.current;
     puzzleRequest.current?.abort();
     const request = new AbortController();
@@ -540,29 +584,30 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
       mounted.current &&
       generation === requestGeneration.current &&
       ownsDatabaseRequest(db, request.signal);
-    const draw = (min: number, max: number, pick: PuzzlePick) =>
-      tauri.getPuzzle(db, min, max, effectiveSelectedTheme, pick, { signal: request.signal });
-    let puzzle;
-    try {
-      if (level !== undefined) {
-        try {
-          puzzle = await draw(level + PROGRESSIVE_STEP.min, level + PROGRESSIVE_STEP.max, "single");
-        } catch (error) {
-          if (!isCurrent() || !isNoPuzzlesError(error)) throw error;
-          puzzle = await draw(level + 1, PUZZLE_RATING_MAX, "easiest");
-        }
-      } else puzzle = await draw(...ratingRange, "pooled");
-    } catch (error) {
-      if (!isCurrent()) return;
-      if (isNoPuzzlesError(error))
-        notifications.show({
-          color: "warning",
-          message: level !== undefined ? t("Puzzle.NoHarderPuzzle") : t("Puzzle.NoPuzzles"),
+    let puzzle: NativePuzzle | undefined;
+    for (const [min, max, pick] of draws) {
+      try {
+        puzzle = await tauri.getPuzzle(db, min, max, effectiveSelectedTheme, pick, exclude, {
+          signal: request.signal,
         });
-      else notifyUnlessCancelled(commonErrorRef.current, error);
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (!isNoPuzzlesError(error)) {
+          notifyUnlessCancelled(commonErrorRef.current, error);
+          return;
+        }
+      }
+      if (!isCurrent()) return;
+      if (puzzle) break;
+    }
+    if (!puzzle) {
+      notifications.show({
+        color: "warning",
+        message:
+          last?.completion === "correct" ? t("Puzzle.NoHarderPuzzle") : t("Puzzle.NoPuzzles"),
+      });
       return;
     }
-    if (!isCurrent()) return;
     const newPuzzle: Puzzle = {
       ...puzzle,
       moves: puzzle.moves.split(" "),

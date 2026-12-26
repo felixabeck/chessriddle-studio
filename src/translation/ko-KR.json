@@ -3635,7 +3635,7 @@
     "Puzzle.NoHarderPuzzle": "여기서 가장 어려운 퍼즐에 도달했습니다. 다른 테마를 선택하거나 ‘적응형 난이도’를 끄세요.",
     "Puzzle.NoPuzzles": "이 데이터베이스에는 이 레이팅 범위와 테마에 맞는 퍼즐이 없습니다.",
     "Puzzle.Progressive": "적응형 난이도",
-    "Puzzle.Progressive.Desc": "성적에 따라 난이도를 조정합니다",
+    "Puzzle.Progressive.Desc": "퍼즐을 풀면 더 어려워지고, 틀리면 더 쉬워집니다",
     "Puzzle.Puzzles": "퍼즐",
     "Puzzle.Rating": "레이팅",
     "Puzzle.RatingRange": "레이팅 범위",

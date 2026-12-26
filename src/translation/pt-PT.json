@@ -3931,7 +3931,7 @@
     "Puzzle.NoHarderPuzzle": "Chegou ao problema mais difícil daqui. Escolha outro tema ou desative «Progressivo».",
     "Puzzle.NoPuzzles": "Esta base de dados não tem nenhum problema para este intervalo de classificação e este tema.",
     "Puzzle.Progressive": "Progressivo",
-    "Puzzle.Progressive.Desc": "Aumentar automaticamente a dificuldade",
+    "Puzzle.Progressive.Desc": "Mais difícil após um problema resolvido, mais fácil após um falhado",
     "Puzzle.Puzzles": "Problemas",
     "Puzzle.Rating": "Classificação",
     "Puzzle.RatingRange": "Intervalo de classificação",

@@ -3783,7 +3783,7 @@
     "Puzzle.NoHarderPuzzle": "You have reached the hardest puzzle here. Choose another theme or turn off Progressive.",
     "Puzzle.NoPuzzles": "This database has no puzzle for this rating range and theme.",
     "Puzzle.Progressive": "Progressive",
-    "Puzzle.Progressive.Desc": "Auto-increase difficulty",
+    "Puzzle.Progressive.Desc": "Harder after a solved puzzle, easier after a missed one",
     "Puzzle.Puzzles": "Puzzles",
     "Puzzle.Rating": "Rating",
     "Puzzle.RatingRange": "Rating Range",

@@ -3635,7 +3635,7 @@
     "Puzzle.NoHarderPuzzle": "Anda sudah mencapai teka-teki tersulit di sini. Pilih tema lain atau matikan “Bertahap”.",
     "Puzzle.NoPuzzles": "Basis data ini tidak memiliki teka-teki untuk rentang peringkat dan tema ini.",
     "Puzzle.Progressive": "Bertahap",
-    "Puzzle.Progressive.Desc": "Tingkat kesulitan naik otomatis",
+    "Puzzle.Progressive.Desc": "Lebih sulit setelah teka-teki terpecahkan, lebih mudah setelah gagal",
     "Puzzle.Puzzles": "Teka-teki",
     "Puzzle.Rating": "Peringkat",
     "Puzzle.RatingRange": "Rentang peringkat",

@@ -3783,7 +3783,7 @@
     "Puzzle.NoHarderPuzzle": "Du hast hier das schwerste Puzzle erreicht. Wähle ein anderes Thema oder schalte „Progressiv“ aus.",
     "Puzzle.NoPuzzles": "Diese Datenbank enthält kein Puzzle für diese Wertungsspanne und dieses Thema.",
     "Puzzle.Progressive": "Progressiv",
-    "Puzzle.Progressive.Desc": "Schwierigkeit automatisch erhöhen",
+    "Puzzle.Progressive.Desc": "Schwerer nach einem gelösten Puzzle, leichter nach einem Fehler",
     "Puzzle.Puzzles": "Puzzles",
     "Puzzle.Rating": "Wertung",
     "Puzzle.RatingRange": "Wertungsspanne",

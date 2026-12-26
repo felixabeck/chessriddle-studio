@@ -3931,7 +3931,7 @@
     "Puzzle.NoHarderPuzzle": "Hai raggiunto il puzzle più difficile qui. Scegli un altro tema o disattiva «Difficoltà progressiva».",
     "Puzzle.NoPuzzles": "Questo database non contiene puzzle per questo intervallo di rating e questo tema.",
     "Puzzle.Progressive": "Difficoltà progressiva",
-    "Puzzle.Progressive.Desc": "Incrementa la difficoltà automaticamente",
+    "Puzzle.Progressive.Desc": "Più difficile dopo un puzzle risolto, più facile dopo uno sbagliato",
     "Puzzle.Puzzles": "Puzzles",
     "Puzzle.Rating": "Punteggio",
     "Puzzle.RatingRange": "Intervallo di rating",

@@ -3635,7 +3635,7 @@
     "Puzzle.NoHarderPuzzle": "ここで最も難しいパズルに到達しました。別のテーマを選ぶか、「段階的」をオフにしてください。",
     "Puzzle.NoPuzzles": "このデータベースには、このレーティング範囲とテーマに合うパズルがありません。",
     "Puzzle.Progressive": "段階的",
-    "Puzzle.Progressive.Desc": "難易度が自動で上がります",
+    "Puzzle.Progressive.Desc": "正解すると難しく、間違えると易しくなります",
     "Puzzle.Puzzles": "パズル",
     "Puzzle.Rating": "レーティング",
     "Puzzle.RatingRange": "レーティングの範囲",

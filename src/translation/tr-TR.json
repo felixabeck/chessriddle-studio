@@ -3783,7 +3783,7 @@
     "Puzzle.NoHarderPuzzle": "Buradaki en zor bulmacaya ulaştınız. Başka bir tema seçin veya “Aşamalı” ayarını kapatın.",
     "Puzzle.NoPuzzles": "Bu veritabanında bu puan aralığı ve tema için bulmaca yok.",
     "Puzzle.Progressive": "Aşamalı",
-    "Puzzle.Progressive.Desc": "Doğru çözdükçe zorluk artar",
+    "Puzzle.Progressive.Desc": "Çözülen bulmacadan sonra daha zor, hatadan sonra daha kolay",
     "Puzzle.Puzzles": "Bulmacalar",
     "Puzzle.Rating": "Puan",
     "Puzzle.RatingRange": "Puan aralığı",

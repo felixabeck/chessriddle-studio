@@ -2818,6 +2818,7 @@ test.each(["history", "cached"] as const)(
       expect.any(Number),
       "fork",
       "pooled",
+      null,
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(mocks.notificationShow).not.toHaveBeenCalled();
@@ -4224,6 +4225,7 @@ test("admission suppresses a stale malformed fetched row after valid history sel
       _max: unknown,
       _theme: unknown,
       _pick: unknown,
+      _exclude: unknown,
       options: { signal: AbortSignal },
     ) => {
       signal = options.signal;
@@ -4266,6 +4268,7 @@ test("database dropdown cancels a fetched malformed candidate without stale noti
       _max: unknown,
       _theme: unknown,
       _pick: unknown,
+      _exclude: unknown,
       options: { signal: AbortSignal },
     ) => {
       signal = options.signal;
@@ -5660,6 +5663,7 @@ test("successful puzzle requests retain the saved theme and rating range", async
       1400,
       "fork",
       "pooled",
+      null,
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ),
   );
@@ -5751,6 +5755,7 @@ test("database replacement cancels held theme and puzzle requests and rejects st
       _max: unknown,
       _theme: unknown,
       _pick: unknown,
+      _exclude: unknown,
       { signal }: { signal: AbortSignal },
     ) => {
       puzzleSignal = signal;
@@ -6294,6 +6299,7 @@ test("landed deletion does not clear a concurrently selected different database"
       expect.any(Number),
       null,
       "pooled",
+      null,
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     ),
   );
@@ -6557,8 +6563,19 @@ const nativePuzzle = (id: number, rating: number): NativePuzzle => ({
 const drawnRanges = () =>
   mocks.getPuzzle.mock.calls.map(([, min, max, , pick]) => [min, max, pick]);
 
-async function renderProgressive(rating: number) {
-  const store = await renderPriorPuzzle([puzzleRow({ rating, completion: "correct" })]);
+const excludedIds = () => mocks.getPuzzle.mock.calls.map(([, , , , , exclude]) => exclude);
+
+async function renderProgressive(
+  rating: number,
+  completion: Puzzle["completion"] = "correct",
+  source: PathRef | null = selectedDb,
+) {
+  const store = await renderPriorPuzzle(
+    [puzzleRow({ rating, completion })],
+    undefined,
+    undefined,
+    source,
+  );
   await act(async () => {
     store.set(puzzleRatingRangeAtom, [1000, 1500]);
     store.set(progressivePuzzlesAtom, true);
@@ -6566,7 +6583,7 @@ async function renderProgressive(rating: number) {
   return store;
 }
 
-test("Progressive climbs from the last puzzle and leaves the player's own rating range alone", async () => {
+test("Progressive climbs from a solved puzzle, holds the level of a skipped one and leaves the player's own rating range alone", async () => {
   const store = await renderProgressive(1200);
   mocks.getPuzzle
     .mockResolvedValueOnce(nativePuzzle(21, 1280))
@@ -6577,7 +6594,7 @@ test("Progressive climbs from the last puzzle and leaves the player's own rating
 
   expect(drawnRanges()).toEqual([
     [1250, 1300, "single"],
-    [1330, 1380, "single"],
+    [1230, 1330, "single"],
   ]);
   expect(store.get(puzzleRatingRangeAtom)).toEqual([1000, 1500]);
   expect(JSON.parse(localStorage.getItem("puzzle-ratings")!)).toEqual([1000, 1500]);
@@ -6631,6 +6648,142 @@ test.each([
   expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({ color: "warning", message });
   expect(storedPuzzles()).toHaveLength(1);
 });
+
+test.each([
+  ["incorrect", [1100, 1150, "single"]],
+  ["incomplete", [1150, 1250, "single"]],
+] as const)("Progressive after an %s puzzle does not climb", async (completion, range) => {
+  await renderProgressive(1200, completion);
+  mocks.getPuzzle.mockResolvedValueOnce(nativePuzzle(21, range[0]));
+
+  await newPuzzle();
+
+  expect(drawnRanges()).toEqual([range]);
+  expect(storedPuzzles().map((puzzle) => puzzle.rating)).toEqual([1200, range[0]]);
+});
+
+test("Progressive steps down after a hint, which counts as a miss", async () => {
+  await renderProgressive(1200, "incomplete");
+  await act(async () => {
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "Puzzle.GetAHint")!
+      .click();
+  });
+  expect(storedPuzzles()[0].completion).toBe("incorrect");
+  mocks.getPuzzle.mockResolvedValueOnce(nativePuzzle(21, 1120));
+
+  await newPuzzle();
+
+  expect(drawnRanges()).toEqual([[1100, 1150, "single"]]);
+});
+
+test("Progressive takes the next easier puzzle when the step down holds none", async () => {
+  await renderProgressive(1200, "incorrect");
+  mocks.getPuzzle
+    .mockRejectedValueOnce(commandError("no-puzzles", "No puzzles"))
+    .mockResolvedValueOnce(nativePuzzle(21, 900));
+
+  await newPuzzle();
+
+  expect(drawnRanges()).toEqual([
+    [1100, 1150, "single"],
+    [0, 1199, "hardest"],
+  ]);
+  expect(storedPuzzles().map((puzzle) => puzzle.rating)).toEqual([1200, 900]);
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test("Progressive stays at the level of the easiest puzzle after a miss, with another puzzle", async () => {
+  await renderProgressive(30, "incorrect");
+  mocks.getPuzzle
+    .mockRejectedValueOnce(commandError("no-puzzles", "No puzzles"))
+    .mockResolvedValueOnce(nativePuzzle(21, 30));
+
+  await newPuzzle();
+
+  // No request leaves the ratings the native side accepts.
+  expect(drawnRanges()).toEqual([
+    [0, 29, "hardest"],
+    [0, 80, "single"],
+  ]);
+  expect(excludedIds()).toEqual([10, 10]);
+  expect(storedPuzzles().map((puzzle) => puzzle.id)).toEqual([10, 21]);
+  expect(mocks.notificationShow).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["another database", otherDb],
+  ["an unknown database", null],
+])("Progressive leaves out no puzzle when the last one is from %s", async (_name, source) => {
+  mocks.listPuzzleDatabases.mockResolvedValue(listing([selectedDatabase, otherDatabase]));
+  await renderProgressive(1200, "incomplete", source);
+  mocks.getPuzzle.mockResolvedValue(nativePuzzle(10, 1210));
+
+  await newPuzzle();
+
+  expect(excludedIds()).toEqual([null]);
+  expect(storedPuzzles().map((puzzle) => puzzle.rating)).toEqual([1200, 1210]);
+});
+
+test.each([
+  [
+    65_480,
+    [
+      [65_530, 65_535, "single"],
+      [65_481, 65_535, "easiest"],
+    ],
+  ],
+  [65_535, []],
+] as const)(
+  "Progressive asks for no rating above the highest one after %s",
+  async (rating, ranges) => {
+    await renderProgressive(rating);
+    mocks.getPuzzle.mockRejectedValue(commandError("no-puzzles", "No puzzles"));
+    await newPuzzle();
+    expect(drawnRanges()).toEqual(ranges);
+    expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
+      color: "warning",
+      message: "Puzzle.NoHarderPuzzle",
+    });
+  },
+);
+
+test.each([
+  [
+    "skipped",
+    "incomplete",
+    [
+      [1150, 1250, "single"],
+      [1201, 65_535, "easiest"],
+      [0, 1199, "hardest"],
+    ],
+  ],
+  [
+    "missed",
+    "incorrect",
+    [
+      [1100, 1150, "single"],
+      [0, 1199, "hardest"],
+      [1150, 1250, "single"],
+      [1201, 65_535, "easiest"],
+    ],
+  ],
+] as const)(
+  "Progressive says so when a %s puzzle is the only one",
+  async (_name, completion, ranges) => {
+    await renderProgressive(1200, completion);
+    mocks.getPuzzle.mockRejectedValue(commandError("no-puzzles", "No puzzles"));
+
+    await newPuzzle();
+
+    expect(drawnRanges()).toEqual(ranges);
+    expect(storedPuzzles()).toHaveLength(1);
+    expect(mocks.notificationShow).toHaveBeenCalledExactlyOnceWith({
+      color: "warning",
+      message: "Puzzle.NoPuzzles",
+    });
+  },
+);
 
 test("Progressive reports another failure at once and asks nothing more for a replaced database", async () => {
   const store = await renderProgressive(1200);

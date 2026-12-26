@@ -4079,7 +4079,7 @@
     "Puzzle.NoHarderPuzzle": "To najtrudniejsze zadanie w tym zbiorze. Wybierz inny motyw lub wyłącz „Progresywny”.",
     "Puzzle.NoPuzzles": "Ta baza danych nie zawiera zadania dla tego zakresu rankingu i motywu.",
     "Puzzle.Progressive": "Progresywny",
-    "Puzzle.Progressive.Desc": "Automatycznie zwiększaj trudność",
+    "Puzzle.Progressive.Desc": "Trudniej po rozwiązanym zadaniu, łatwiej po błędzie",
     "Puzzle.Puzzles": "Zadania",
     "Puzzle.Rating": "Ranking",
     "Puzzle.RatingRange": "Zakres rankingu",

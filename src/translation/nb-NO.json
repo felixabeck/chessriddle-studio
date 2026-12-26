@@ -3783,7 +3783,7 @@
     "Puzzle.NoHarderPuzzle": "Du har nådd den vanskeligste oppgaven her. Velg et annet tema eller slå av «Progressiv».",
     "Puzzle.NoPuzzles": "Denne databasen har ingen oppgave for dette ratingområdet og temaet.",
     "Puzzle.Progressive": "Progressiv",
-    "Puzzle.Progressive.Desc": "Øk vanskelighetsgraden automatisk",
+    "Puzzle.Progressive.Desc": "Vanskeligere etter en løst oppgave, lettere etter en feil",
     "Puzzle.Puzzles": "Oppgaver",
     "Puzzle.Rating": "Rating",
     "Puzzle.RatingRange": "Ratingområde",

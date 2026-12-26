@@ -196,6 +196,8 @@ pub enum PuzzlePick {
     Single,
     /// The one with the lowest rating.
     Easiest,
+    /// The one with the highest rating.
+    Hardest,
 }
 
 /// One puzzle of a range that is asked once. The themes are an `EXISTS` here, not the join of
@@ -204,17 +206,17 @@ pub enum PuzzlePick {
 fn load_one_puzzle(
     repository: &DatabaseRepository,
     target: &crate::infra::path_authority::DatabaseFileTarget,
-    min_rating: u16,
-    max_rating: u16,
+    ratings: std::ops::RangeInclusive<u16>,
     theme: Option<&str>,
     pick: PuzzlePick,
+    exclude: Option<i32>,
     cancellation: &CancellationToken,
 ) -> Result<Puzzle, Error> {
     let mut database_connection = repository.leased_read_only_connection(target, cancellation)?;
     let db = &mut *database_connection;
     let mut query = puzzles::table
-        .filter(puzzles::rating.le(i32::from(max_rating)))
-        .filter(puzzles::rating.ge(i32::from(min_rating)))
+        .filter(puzzles::rating.le(i32::from(*ratings.end())))
+        .filter(puzzles::rating.ge(i32::from(*ratings.start())))
         .limit(1)
         .into_boxed();
     if let Some(theme_name) = theme {
@@ -225,8 +227,12 @@ fn load_one_puzzle(
                 .filter(themes::name.eq(theme_name)),
         ));
     }
+    if let Some(id) = exclude {
+        query = query.filter(puzzles::id.ne(id));
+    }
     query = match pick {
         PuzzlePick::Easiest => query.order(puzzles::rating.asc()),
+        PuzzlePick::Hardest => query.order(puzzles::rating.desc()),
         PuzzlePick::Single | PuzzlePick::Pooled => query.order(sql::<Bool>("RANDOM()")),
     };
     crate::db::sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
@@ -347,6 +353,7 @@ async fn lock_puzzle_cache_cancellable<'a>(
     Ok(cache)
 }
 
+/// `exclude` is the id of a puzzle that must not be the answer. A pooled request ignores it.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::too_many_arguments)] // IPC contract is generated and intentionally stable.
@@ -356,6 +363,7 @@ pub async fn get_puzzle(
     max_rating: u16,
     theme: Option<String>,
     pick: PuzzlePick,
+    exclude: Option<i32>,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
@@ -385,10 +393,10 @@ pub async fn get_puzzle(
                     load_one_puzzle(
                         repository.as_ref(),
                         &target,
-                        min_rating,
-                        max_rating,
+                        min_rating..=max_rating,
                         theme.as_deref(),
                         pick,
+                        exclude,
                         token,
                     )
                 })
@@ -2761,7 +2769,7 @@ mod tests {
     }
 
     #[test]
-    fn one_puzzle_request_takes_the_easiest_or_any_puzzle_of_the_range_and_theme() {
+    fn one_puzzle_request_takes_the_easiest_the_hardest_or_any_puzzle_of_the_range_and_theme() {
         let (_directory, path, repository) = puzzle_database("one.db3", 1200);
         let target = crate::db::test_target(&path);
         repository
@@ -2773,18 +2781,19 @@ mod tests {
                  INSERT INTO puzzle_themes VALUES (2, 1), (3, 1), (4, 2);",
             )
             .unwrap();
-        let ratings = |min, max, theme, pick| {
+        let load = |min, max, theme, pick, exclude| {
             load_one_puzzle(
                 &repository,
                 &target,
-                min,
-                max,
+                min..=max,
                 theme,
                 pick,
+                exclude,
                 &CancellationToken::new(),
             )
             .map(|puzzle| puzzle.rating)
         };
+        let ratings = |min, max, theme, pick| load(min, max, theme, pick, None);
 
         assert_eq!(
             ratings(1201, u16::MAX, None, PuzzlePick::Easiest).unwrap(),
@@ -2794,6 +2803,26 @@ mod tests {
             ratings(1201, u16::MAX, Some("fork"), PuzzlePick::Easiest).unwrap(),
             1500
         );
+        assert_eq!(ratings(0, 1499, None, PuzzlePick::Hardest).unwrap(), 1400);
+        assert_eq!(
+            ratings(0, 1699, Some("fork"), PuzzlePick::Hardest).unwrap(),
+            1500
+        );
+        assert_eq!(
+            ratings(0, 1499, Some("fork"), PuzzlePick::Hardest).unwrap(),
+            1200
+        );
+        // Puzzle 3 is left out, so the other one of its range answers every time.
+        for _ in 0..20 {
+            assert_eq!(
+                load(1400, 1500, None, PuzzlePick::Single, Some(3)).unwrap(),
+                1400
+            );
+        }
+        assert!(matches!(
+            load(1500, 1500, None, PuzzlePick::Single, Some(3)),
+            Err(Error::NoPuzzles)
+        ));
         assert_eq!(
             ratings(1600, 1700, Some("fork"), PuzzlePick::Single).unwrap(),
             1700
@@ -2805,7 +2834,7 @@ mod tests {
             (1400, 1499, Some("fork")),
             (0, u16::MAX, Some("unknown")),
         ] {
-            for pick in [PuzzlePick::Single, PuzzlePick::Easiest] {
+            for pick in [PuzzlePick::Single, PuzzlePick::Easiest, PuzzlePick::Hardest] {
                 let error = ratings(min, max, theme, pick).unwrap_err();
                 assert!(matches!(error, Error::NoPuzzles), "{error:?}");
                 assert_eq!(serialized_payload(&error).1["category"], "no-puzzles");

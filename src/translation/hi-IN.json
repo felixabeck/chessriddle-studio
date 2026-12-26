@@ -3783,7 +3783,7 @@
     "Puzzle.NoHarderPuzzle": "आप यहाँ की सबसे कठिन पहेली तक पहुँच गए हैं। कोई और थीम चुनें या “क्रमिक” बंद करें।",
     "Puzzle.NoPuzzles": "इस डेटाबेस में इस रेटिंग सीमा और थीम के लिए कोई पहेली नहीं है।",
     "Puzzle.Progressive": "क्रमिक",
-    "Puzzle.Progressive.Desc": "कठिनाई अपने आप बढ़ती है",
+    "Puzzle.Progressive.Desc": "हल की गई पहेली के बाद कठिन, गलत हुई पहेली के बाद आसान",
     "Puzzle.Puzzles": "पहेलियाँ",
     "Puzzle.Rating": "रेटिंग",
     "Puzzle.RatingRange": "रेटिंग की सीमा",

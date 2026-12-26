@@ -1666,9 +1666,12 @@ async getEngineLogs(engine: string, tab: string) : Promise<Result<EngineLog[], E
 async memorySize() : Promise<number> {
     return await TAURI_INVOKE("memory_size");
 },
-async getPuzzle(file: PathRef, minRating: number, maxRating: number, theme: string | null, pick: PuzzlePick, ticket: string | null) : Promise<Result<Puzzle, ErrorPayload>> {
+/**
+ * `exclude` is the id of a puzzle that must not be the answer. A pooled request ignores it.
+ */
+async getPuzzle(file: PathRef, minRating: number, maxRating: number, theme: string | null, pick: PuzzlePick, exclude: number | null, ticket: string | null) : Promise<Result<Puzzle, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_puzzle", { file, minRating, maxRating, theme, pick, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("get_puzzle", { file, minRating, maxRating, theme, pick, exclude, ticket }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -6892,7 +6895,11 @@ export type PuzzlePick =
 /**
  * The one with the lowest rating.
  */
-"easiest"
+"easiest" | 
+/**
+ * The one with the highest rating.
+ */
+"hardest"
 export type PuzzleRootDescriptor = { root: PuzzleRootHandle; displayName: string }
 /**
  * Opaque handle for the active puzzle-database directory. It is deliberately

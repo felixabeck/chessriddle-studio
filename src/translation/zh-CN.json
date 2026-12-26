@@ -3635,7 +3635,7 @@
     "Puzzle.NoHarderPuzzle": "您已到达此处最难的谜题。请选择其他主题或关闭“渐进式”。",
     "Puzzle.NoPuzzles": "此数据库中没有符合该等级分范围和主题的谜题。",
     "Puzzle.Progressive": "渐进式",
-    "Puzzle.Progressive.Desc": "自动增加难度",
+    "Puzzle.Progressive.Desc": "解对后变难，解错后变易",
     "Puzzle.Puzzles": "谜题",
     "Puzzle.Rating": "等级分",
     "Puzzle.RatingRange": "等级分范围",
