@@ -3756,6 +3756,7 @@
     "Puzzle.AllThemes": "All themes",
     "Puzzle.AnalysisTitle": "Puzzle Analysis",
     "Puzzle.AnalyzePosition": "Analyze Position",
+    "Puzzle.AnalyzePosition.Locked": "Available once the puzzle has a result",
     "Puzzle.AvgTime": "Avg Time",
     "Puzzle.ChooseLocalFolder": "Choose local puzzle folder",
     "Puzzle.ClearSession": "Clear Session",

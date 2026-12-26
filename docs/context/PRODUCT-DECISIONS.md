@@ -2255,3 +2255,17 @@ finding ids and date.
   mostly push a pawn; taking them out of Easy, because Felix kept them there on 2026-12-08.
 - **Finding:** f-20261225-34.
 - **Date:** 2026-12-26.
+
+## 2026-12-26 — "Analyze Position" waits for the puzzle's result
+
+- **Question:** In an offline puzzle, "Analyze Position" opened a board with the whole solution while the
+  puzzle was still unsolved, and the puzzle could then still count as solved. What should it do?
+- **Choice (Felix, 2026-12-26, accepting the recommendation):** It is available only after the puzzle's
+  first result (a wrong move, a hint, the shown solution or a solve), as in ChessRiddle training and My
+  lessons. Until then it is grey, and its hover text says "Available once the puzzle has a result".
+- **Felix's words (verbatim, 2026-12-26):** "Do everything as you recommend."
+- **Ruled out:** Opening only the position without the solution, because the engine on that board finds the
+  solution and the puzzle still counts as solved. Opening the full line and counting the puzzle as not
+  solved, because the button's name does not warn that a click costs the solve.
+- **Finding:** `f-20261225-25`.
+- **Date:** 2026-12-26.

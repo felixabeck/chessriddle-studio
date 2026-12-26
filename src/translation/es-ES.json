@@ -3904,6 +3904,7 @@
     "Puzzle.AllThemes": "Todos los temas",
     "Puzzle.AnalysisTitle": "Análisis de puzzles",
     "Puzzle.AnalyzePosition": "Analizar posición",
+    "Puzzle.AnalyzePosition.Locked": "Disponible cuando el puzle tenga un resultado",
     "Puzzle.AvgTime": "Tiempo medio",
     "Puzzle.ChooseLocalFolder": "Elegir carpeta local de puzles",
     "Puzzle.ClearSession": "Borrar sesión",

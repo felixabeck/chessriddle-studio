@@ -71,6 +71,7 @@ import Puzzles, { leaveLessonTraining } from "./Puzzles";
 import ChessRiddleTraining from "@/components/chessriddle/ChessRiddleTraining";
 import { defaultTrainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { nextRequest, openingBlunderPuzzle } from "@/tests/trainingFixtures";
+import { expectHoverTooltip } from "@/tests/tooltip";
 import type AddPuzzle from "./AddPuzzle";
 import {
   selectedPuzzleIndex,
@@ -2286,6 +2287,10 @@ function hintButton() {
   )!;
 }
 
+function analyzeButton() {
+  return document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.AnalyzePosition"]')!;
+}
+
 function puzzleRow(overrides: Partial<Puzzle> = {}): Puzzle {
   return {
     id: 10,
@@ -4343,9 +4348,9 @@ test("a malformed persisted FEN renders safely and cannot record an incorrect at
   const before = treeStore.getState();
   const previousRows = storedHistoryBytes();
   expect(mocks.board?.movable?.color).toBeUndefined();
-  expect(
-    document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.AnalyzePosition"]')?.disabled,
-  ).toBe(true);
+  expect(analyzeButton().disabled).toBe(true);
+  // No result can come here, so the button does not promise one.
+  expect(analyzeButton().hasAttribute("aria-description")).toBe(false);
   await act(async () => mocks.board!.movable!.events!.after!("e7", "e5", { premove: false }));
   expect(treeStore.getState()).toBe(before);
   expect(storedHistoryBytes()).toBe(previousRows);
@@ -6350,6 +6355,17 @@ test("landed deletion clears its retained selection after the workspace view swi
   expect(document.querySelector('[data-testid="confirm-delete"]')).toBeNull();
 });
 
+/** The analysis tab's tree and the moves of its main line. */
+function openedAnalysis(store: ReturnType<typeof createStore>) {
+  const tab = store.get(tabsAtom).find((candidate) => candidate.type === "analysis")!;
+  const { state } = deserializeStorageValue<{ state: TreeState }>(
+    sessionStorage.getItem(tab.value)!,
+  )!;
+  const moves: (string | null)[] = [];
+  for (let node = state.root.children[0]; node; node = node.children[0]) moves.push(node.san);
+  return { state, moves };
+}
+
 const promotionPuzzle = puzzleRow({
   fen: "7k/4P3/8/8/8/K7/8/7r b - - 0 40",
   moves: ["h1h2", "e7e8q", "h8g7", "e8e5"],
@@ -6362,7 +6378,7 @@ test.each([
   "Analyze Position opens every move of a puzzle with %s",
   async (_name, puzzle, line, orientation) => {
     const initial = defaultTree();
-    initial.puzzleSession = testSession([puzzle]);
+    initial.puzzleSession = testSession([{ ...puzzle, completion: "correct" }]);
     // The cursor stands on the opening move the puzzle loaded with.
     const opened = uciLineTree(puzzle.fen, puzzle.moves.slice(0, 1), "white");
     const store = await renderPuzzles({
@@ -6370,21 +6386,83 @@ test.each([
     });
 
     await act(async () => {
-      document.querySelector<HTMLButtonElement>('[aria-label="Puzzle.AnalyzePosition"]')!.click();
+      analyzeButton().click();
     });
 
-    const tab = store.get(tabsAtom).find((candidate) => candidate.type === "analysis")!;
-    const { state } = deserializeStorageValue<{ state: TreeState }>(
-      sessionStorage.getItem(tab.value)!,
-    )!;
-    const moves: (string | null)[] = [];
-    for (let node = state.root.children[0]; node; node = node.children[0]) moves.push(node.san);
+    const { state, moves } = openedAnalysis(store);
     expect(moves).toEqual(line);
     expect(state.root.fen).toBe(puzzle.fen);
     expect(state.headers.orientation).toBe(orientation);
     expect(mocks.notificationShow).not.toHaveBeenCalled();
   },
 );
+
+const longPuzzle = puzzleRow({ moves: ["e2e4", "e7e5", "g1f3", "b8c6"] });
+
+test("Analyze Position stays shut on an open puzzle, also after a right move, and says why", async () => {
+  const store = await renderPriorPuzzle([longPuzzle], 0, ["e4"]);
+  const expectShut = () => {
+    expect(analyzeButton().disabled).toBe(true);
+    analyzeButton().click();
+    expect(store.get(tabsAtom).some((tab) => tab.type === "analysis")).toBe(false);
+  };
+
+  await act(async () => expectShut());
+  expect(analyzeButton().getAttribute("aria-description")).toBe("Puzzle.AnalyzePosition.Locked");
+  expect(analyzeButton().style.opacity).toBe("0.5");
+  // A disabled button gets no pointer events, so IconAction's wrapper shows the tooltip.
+  await expectHoverTooltip(
+    analyzeButton().parentElement!,
+    "Puzzle.AnalyzePosition\nPuzzle.AnalyzePosition.Locked",
+  );
+
+  await humanMove("e7", "e5");
+  expect(treeStore.getState().currentNode().san).toBe("Nf3");
+  expect(storedPuzzles()[0].completion).toBe("incomplete");
+  await act(async () => expectShut());
+
+  // Without a database a result would not open it either, so the reason goes.
+  await act(async () => store.set(selectedPuzzleDbAtom, null));
+  expect(analyzeButton().disabled).toBe(true);
+  expect(analyzeButton().hasAttribute("aria-description")).toBe(false);
+});
+
+test.each([
+  ["a wrong move", "incorrect", () => humanMove("a7", "a6")],
+  ["a hint", "incorrect", () => act(async () => hintButton().click())],
+  [
+    "the shown solution",
+    "incorrect",
+    async () => {
+      // View Solution plays from the puzzle's own position, not from after the first move.
+      await act(async () => treeStore.getState().setStart([]));
+      await act(async () => solutionButton().click());
+    },
+  ],
+  [
+    "a solve",
+    "correct",
+    async () => {
+      await humanMove("e7", "e5");
+      await humanMove("b8", "c6");
+    },
+  ],
+] as const)("Analyze Position opens the full line after %s", async (_name, completion, end) => {
+  const store = await renderPriorPuzzle([longPuzzle], 0, ["e4"]);
+  // A solve would otherwise load the next puzzle, which is open again.
+  await act(async () => store.set(jumpToNextPuzzleAtom, false));
+  expect(analyzeButton().disabled).toBe(true);
+
+  await end();
+
+  expect(storedPuzzles()[0].completion).toBe(completion);
+  expect(analyzeButton().disabled).toBe(false);
+  expect(analyzeButton().hasAttribute("aria-description")).toBe(false);
+  expect(analyzeButton().style.opacity).toBe("");
+  await expectHoverTooltip(analyzeButton(), "Puzzle.AnalyzePosition");
+  await act(async () => analyzeButton().click());
+  expect(openedAnalysis(store).moves).toEqual(["e4", "e5", "Nf3", "Nc6"]);
+});
 
 async function openDatabaseList() {
   await act(async () =>

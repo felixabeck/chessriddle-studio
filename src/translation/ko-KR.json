@@ -3608,6 +3608,7 @@
     "Puzzle.AllThemes": "모든 테마",
     "Puzzle.AnalysisTitle": "퍼즐 분석",
     "Puzzle.AnalyzePosition": "포지션 분석",
+    "Puzzle.AnalyzePosition.Locked": "퍼즐 결과가 나오면 사용할 수 있습니다",
     "Puzzle.AvgTime": "평균 시간",
     "Puzzle.ChooseLocalFolder": "로컬 퍼즐 폴더 선택",
     "Puzzle.ClearSession": "세션 초기화",

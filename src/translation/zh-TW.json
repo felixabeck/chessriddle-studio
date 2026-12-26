@@ -3608,6 +3608,7 @@
     "Puzzle.AllThemes": "所有主題",
     "Puzzle.AnalysisTitle": "謎題分析",
     "Puzzle.AnalyzePosition": "分析局面",
+    "Puzzle.AnalyzePosition.Locked": "謎題有結果後可用",
     "Puzzle.AvgTime": "平均时间",
     "Puzzle.ChooseLocalFolder": "選擇本機謎題資料夾",
     "Puzzle.ClearSession": "清除会话",

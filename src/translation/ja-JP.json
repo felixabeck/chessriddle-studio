@@ -3608,6 +3608,7 @@
     "Puzzle.AllThemes": "すべてのテーマ",
     "Puzzle.AnalysisTitle": "パズルの分析",
     "Puzzle.AnalyzePosition": "局面を分析",
+    "Puzzle.AnalyzePosition.Locked": "パズルの結果が出ると利用できます",
     "Puzzle.AvgTime": "平均時間",
     "Puzzle.ChooseLocalFolder": "ローカルのパズルフォルダーを選択",
     "Puzzle.ClearSession": "セッションを消去",

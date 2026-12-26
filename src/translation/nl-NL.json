@@ -3756,6 +3756,7 @@
     "Puzzle.AllThemes": "Alle thema's",
     "Puzzle.AnalysisTitle": "Puzzelanalyse",
     "Puzzle.AnalyzePosition": "Stelling analyseren",
+    "Puzzle.AnalyzePosition.Locked": "Beschikbaar zodra de puzzel een resultaat heeft",
     "Puzzle.AvgTime": "Gem. tijd",
     "Puzzle.ChooseLocalFolder": "Lokale puzzelmap kiezen",
     "Puzzle.ClearSession": "Sessie wissen",

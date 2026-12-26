@@ -4052,6 +4052,7 @@
     "Puzzle.AllThemes": "Wszystkie motywy",
     "Puzzle.AnalysisTitle": "Analiza zadań",
     "Puzzle.AnalyzePosition": "Analizuj pozycję",
+    "Puzzle.AnalyzePosition.Locked": "Dostępne, gdy zadanie ma już wynik",
     "Puzzle.AvgTime": "Śr. czas",
     "Puzzle.ChooseLocalFolder": "Wybierz lokalny folder z zagadkami",
     "Puzzle.ClearSession": "Wyczyść sesję",

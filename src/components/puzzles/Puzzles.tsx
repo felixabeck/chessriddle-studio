@@ -875,6 +875,11 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
     puzzles[currentPuzzle] !== undefined
       ? positionFromFen(puzzles[currentPuzzle]?.fen)[0]?.turn
       : null;
+  // The analysis board holds the solution, so it stays shut while the puzzle is open.
+  const analyzeLocked =
+    effectiveSelectedDb && turnToMove && isPuzzleIncomplete
+      ? t("Puzzle.AnalyzePosition.Locked")
+      : undefined;
 
   // While the opponent's reply waits out the reply speed, the next stored move is not the trainee's.
   const hintMove = pendingReply(puzzles[currentPuzzle], root, position)
@@ -1021,7 +1026,11 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
               </IconAction>
               <IconAction
                 label={t("Puzzle.AnalyzePosition")}
-                disabled={!effectiveSelectedDb || !turnToMove}
+                detail={analyzeLocked}
+                aria-description={analyzeLocked}
+                // Disabled icon buttons keep their full color (ActionIcon.module.css, f-20261226-17).
+                opacity={analyzeLocked ? 0.5 : undefined}
+                disabled={!effectiveSelectedDb || !turnToMove || isPuzzleIncomplete}
                 onClick={() => {
                   const { fen, moves } = puzzles[currentPuzzle];
                   void runTabCreation({

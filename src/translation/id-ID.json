@@ -3608,6 +3608,7 @@
     "Puzzle.AllThemes": "Semua tema",
     "Puzzle.AnalysisTitle": "Analisis teka-teki",
     "Puzzle.AnalyzePosition": "Analisis posisi",
+    "Puzzle.AnalyzePosition.Locked": "Tersedia setelah teka-teki memiliki hasil",
     "Puzzle.AvgTime": "Waktu rata-rata",
     "Puzzle.ChooseLocalFolder": "Pilih folder teka-teki lokal",
     "Puzzle.ClearSession": "Kosongkan sesi",

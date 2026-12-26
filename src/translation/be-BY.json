@@ -4052,6 +4052,7 @@
     "Puzzle.AllThemes": "Усе тэмы",
     "Puzzle.AnalysisTitle": "Аналіз задач",
     "Puzzle.AnalyzePosition": "Аналізаваць пазіцыю",
+    "Puzzle.AnalyzePosition.Locked": "Даступна, калі ў задачы ёсць вынік",
     "Puzzle.AvgTime": "Сярэдні час",
     "Puzzle.ChooseLocalFolder": "Выбраць лакальную папку задач",
     "Puzzle.ClearSession": "Ачысціць сеанс",
