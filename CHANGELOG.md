@@ -2,6 +2,95 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## 1.19.0
+
+### Library
+
+- "Online opponent" now lets you choose the period and the time controls before a download. The confirmation shows both. Before, Studio always took the last three years without bullet and never said so, so an account with only bullet games could not be downloaded.
+- If an online opponent download is larger than the size limit, the message now says what helps: a shorter period or fewer time controls.
+
+### Databases
+
+- Opening an online opponent from a downloaded file finds that player's link again.
+- A player you select stays shown even when he is beyond the search's first rows.
+
+### Online
+
+- A Lichess or ChessDB request that fails now says why: a misspelled account, a rate limit, an expired sign-in, or a network failure. The request's address is no longer shown in the error.
+- ChessDB shows its scores as soon as the ranked moves are known. The continuations replace those lines when they arrive.
+
+### Opening training
+
+- A "Train openings" run that you leave now counts the answers you already gave, including when you close the tab. The summary on the tab is shown only in the chapter that was trained.
+- At the end of practice the moves, comments and evaluation bar come back as you had them.
+- A right move you rated Again by hand comes back once more in the session.
+- Practice offers the cards the repertoire file asks for now, including replies from other chapters and shared positions from a chosen move on.
+- After the computer has slept, the practice clock is read again.
+- In opponent preparation, a line that ends on his move, or whose only replies you marked as mistakes, is now a gap of its own kind, for example "No answer to 3. Bb5+". Mate, stalemate and positions answered elsewhere are no gap.
+- Picking a defence under "You play" now trains that defence. Before, training asked the first reply in the file, and with a paused chapter it could rate the chosen move as wrong.
+- "Chance" counts your own alternative move orders once.
+
+### Puzzles
+
+- "Analyze Position" now includes a promotion in the line. Before, the line stopped before it.
+- Clicking the chosen puzzle database again no longer deselects it.
+- Progressive no longer writes its 50-point step into your rating range. It takes the next harder puzzle when that step holds none, and says when the hardest puzzle is reached.
+- One unusable, damaged or locked puzzle file no longer empties the whole list. The other databases stay usable, and that file is shown with its problem.
+- ChessRiddle training now shows whether a puzzle is rated, locks that choice, and never trains with invented settings after a failed read of your account. An unrated answer leaves the shown rating unchanged. Undo and Delete before the first move keep the entered line. The daily limit and a locked keyring offer Retry. A submission refused because the sign-in had ended is sent again only after the same account is back.
+
+### Endgames
+
+- The Coach's record of an endgame names the first five wrong moves with their positions and a correct one, counts every wrong move as a retry, and says when the list was cut.
+- Positions are mixed evenly by technique, then level, then position. The last 32 positions of the tab are left out while others remain.
+- A shown promotion draws its piece beside the arrow. An underpromotion is shown only when it is needed.
+- After a table set's install, every open Endgames tab reads the catalogue again.
+
+### Version history
+
+- A kept version now counts its practice copy as well as the file, so Settings, the version list and the 2 GiB limit show the space that is actually used. Versions from an older Studio are measured once at the next start.
+
+### Files
+
+- A file that is renamed while its folder is listed keeps its Library entry.
+- A linked collection stays readable when a new file takes a deleted one's name.
+- Closing Studio now stores what the page still has to write: a running puzzle's time, a book zoom, and queued Coach conversations. Before, a quit or an updater restart could restore the older value.
+
+### Play
+
+- A finished game now records how it ended and keeps that result. Analysis you add afterwards no longer joins the game or changes the score. The panel says why it ended, including a flag fall against a side that cannot checkmate.
+- The Logs button still works after an engine game. Studio keeps the logs of the eight newest finished engine games. An aborted game keeps none.
+
+### Board
+
+- Setting up a position: a king no longer castles by itself, a click that puts a chosen piece moves no other one, and pieces can be dragged off the board with every "Ways to Move Pieces" setting. A press right after a dialog opened hits the right square.
+- The wheel steps once per notch on the main board and the preview. Sideways movement and a wheel with Ctrl or Cmd step nothing. The preview follows "Scroll Through Moves".
+- Castling arrows are drawn on the king's squares by one rule: variations, reviews, hints, engine lines and the last-move highlight.
+
+### Report
+
+- A game that transposes back into the repertoire is compared with it again.
+
+### Books
+
+- A heading that is printed twice in the same place, filled and outlined or slightly offset to look bold, is now read as one letter. Before, "King" could appear as "KKiinngg", so search missed it and the Coach read the doubled text.
+
+### Scoresheets
+
+- A short correction of a scoresheet no longer drops the rows it left out.
+
+### Coach
+
+- If something cannot be undone, or if a request is too long, the Coach says so. An answer without words no longer ends the turn. A failed answer leaves its question and what it saved.
+- The Coach now sees both repertoires, says what a list leaves out, and takes its practice cards from the repertoire file rather than a stored deck.
+- It can export your profile and records a missed puzzle move. A new game is stored in a linked collection too.
+- A reviewed game opens by what it is, not by an old row. Games are found by reordered names and by year or month only.
+- Foreign Word headings are read without depending on the language. Text and Markdown files in UTF-16 or Windows-1252 are read instead of being refused as damaged. Tracking sheets keep their readable rows and say what is missing. Text the Coach saw only in part is never replaced.
+- A material save that is refused because a newer version exists keeps your draft. Replacing a Word file keeps the stored readings of the pictures it still has.
+- Boards that were already read stay when one of a picture is not. A chapter is sent once per conversation. A move or line the Coach writes without a board is shown as words, without raw brackets.
+- Training in a trainer tab that stays open is counted once, on its day. A takeaway keeps its kind of mistake, and a full note is named as such.
+- Long tool results are cut where nothing is lost. The briefing's plan, weeks and notes stay whole, and the notebook is paged. A write always returns a change id for later questions. A sorting keeps its skipped ids, and every calendar item stays in the record.
+- Database look-ups say what they leave out, and where a game starts.
+
 ## 1.18.0
 
 ### Application menu
