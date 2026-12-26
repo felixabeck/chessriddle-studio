@@ -1,17 +1,11 @@
 import { Button, Group, Loader, Paper, Portal, Select, Stack, Text } from "@mantine/core";
 import { makeSan } from "chessops/san";
 import { makeUci, parseUci } from "chessops";
-import { useSetAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { Eye } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useHotkeys } from "@/hooks/useHotkeys";
+import { onClockReached } from "@/hooks/windowReturn";
 import { useTranslation } from "react-i18next";
 import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import GameNotation from "@/components/common/GameNotation";
@@ -36,6 +30,7 @@ import dockClasses from "@/components/chessriddle/TrainingActionDock.module.css"
 import treeClasses from "@/components/chessriddle/VariationTreeCard.module.css";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { tabsAtom } from "@/state/atoms";
+import { coachNotebookRevisionAtom } from "@/state/coachNotebookRevision";
 import { formatNotebookErrorMessage } from "@/components/coach/notebookErrorText";
 import { trainingHotkeyOptions } from "@/components/chessriddle/trainingHotkeys";
 import { nextContinuation } from "@/state/store/tree";
@@ -72,18 +67,24 @@ export default function LessonTraining({
 }) {
   const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
-  const { updateTab, getTab } = useTabActions();
-  const setTabs = useSetAtom(tabsAtom);
+  const { updateTab } = useTabActions();
+  const [tabs, setTabs] = useAtom(tabsAtom);
+  const storedGroup = tabs.find((tab) => tab.value === id)?.lessonGroup ?? null;
+  const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
   const subscribe = useCallback((listener: () => void) => sessions.subscribe(id, listener), [id]);
   const snapshot = useCallback(() => sessions.get(id), [id]);
   const state = useSyncExternalStore(subscribe, snapshot) ?? fallbackSession;
-  // A session survives the view being remounted; only a tab without one loads.
-  const [needsLoad] = useState(() => sessions.get(id) === undefined);
-  // Loads once per new session with the tab's stored group; a later group choice starts over
-  // in `chooseGroup` without loading again.
+  // A session survives the view being remounted. The player's own notebook edits raise no
+  // revision, but they happen away from this view, so entering it reads the lessons again too. So
+  // does another group, chosen here (after `chooseGroup` started over) or by the training day.
   useEffect(() => {
-    if (needsLoad) void sessions.load(id, getTab(id)?.lessonGroup ?? null);
-  }, [id, needsLoad, getTab]);
+    void sessions.refresh(id, storedGroup);
+  }, [id, storedGroup, notebookRevision]);
+  const { nextDue: nextDueTime } = state;
+  useEffect(() => {
+    if (nextDueTime === null) return;
+    return onClockReached(nextDueTime, () => void sessions.refresh(id, storedGroup));
+  }, [id, storedGroup, nextDueTime]);
 
   useEffect(() => onSavingChange(state.saving), [onSavingChange, state.saving]);
   useEffect(() => () => onSavingChange(false), [onSavingChange]);
@@ -178,10 +179,10 @@ export default function LessonTraining({
   useHotkeys("4", () => rate(4), rating);
 
   const nextDue =
-    state.nextDue === null
+    nextDueTime === null
       ? null
       : new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(
-          state.nextDue,
+          nextDueTime,
         );
   const left = state.queue.length;
 
@@ -257,10 +258,7 @@ export default function LessonTraining({
                     {t("LessonTraining.LoadFailed")}{" "}
                     {state.loadError && formatNotebookErrorMessage(t, state.loadError)}
                   </Text>
-                  <Button
-                    variant="subtle"
-                    onClick={() => void sessions.load(id, getTab(id)?.lessonGroup ?? null)}
-                  >
+                  <Button variant="subtle" onClick={() => void sessions.load(id, storedGroup)}>
                     {t("Training.Retry")}
                   </Button>
                 </Group>

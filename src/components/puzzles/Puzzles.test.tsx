@@ -49,6 +49,7 @@ import {
   tabsAtom,
 } from "@/state/atoms";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
+import { coachNotebookRevisionAtom } from "@/state/coachNotebookRevision";
 import { lessonTrainingSessions as lessonSessions } from "@/state/lessonTraining";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
@@ -746,6 +747,63 @@ test("caught up offers training anyway", async () => {
   );
   await clickTraining("LessonTraining.TrainAnyway");
   expect(lessonSessions.get("puzzles-test")?.phase).toBe("thinking");
+});
+
+test("lesson training reads the notebook again when entered, when it changed and when a lesson is due", async () => {
+  const caughtUp = () => document.querySelector("[data-lesson-training-caught-up]");
+  const phase = () => lessonSessions.get("puzzles-test")?.phase;
+  const answer = (due: number | null) =>
+    mocks.notebookLessonTrainingItems.mockResolvedValue({
+      items: [{ entry: lessonEntry, review: due === null ? null : { ...lessonReviewStored, due } }],
+      groups: [],
+    });
+  mocks.notebookLessonTrainingItems.mockResolvedValue({ items: [], groups: [] });
+  await renderSource("lessons");
+  await vi.waitFor(() => expect(phase()).toBe("empty"));
+
+  // Entered again after the player added a lesson in the Notebook.
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  answer(Date.now() + 3_600_000);
+  const atoms = await renderSource("lessons");
+  await vi.waitFor(() => expect(caughtUp()).not.toBeNull());
+
+  // The Coach changed the notebook while the tab is shown.
+  answer(null);
+  await act(async () => atoms.set(coachNotebookRevisionAtom, (n) => n + 1));
+  await vi.waitFor(() => expect(phase()).toBe("thinking"));
+
+  // Caught up, the due time passes without any event.
+  await act(async () => root.unmount());
+  lessonSessions.remove("puzzles-test");
+  root = createRoot(host);
+  answer(Date.now() + 300);
+  await renderSource("lessons");
+  await vi.waitFor(() => expect(caughtUp()).not.toBeNull());
+  await vi.waitFor(() => expect(phase()).toBe("thinking"));
+});
+
+test("a lesson tab shown with one group follows the training day's Start to all groups", async () => {
+  mocks.notebookLessonTrainingItems.mockResolvedValue({
+    items: [
+      { entry: { ...lessonEntry, group: "Openings" }, review: null },
+      { entry: { ...lessonEntry, id: "lesson-2", group: "Endgames" }, review: null },
+    ],
+    groups: ["Endgames", "Openings"],
+  });
+  const atoms = await renderSource("lessons");
+  const showGroup = (lessonGroup: string | null) =>
+    act(async () => atoms.set(tabsAtom, (tabs) => tabs.map((tab) => ({ ...tab, lessonGroup }))));
+  await showGroup("Openings");
+  await act(async () => root.unmount());
+  lessonSessions.remove("puzzles-test");
+  root = createRoot(host);
+  await renderPuzzles({ atoms });
+  await vi.waitFor(() => expect(lessonSessions.get("puzzles-test")?.queue).toEqual(["lesson-1"]));
+  await showGroup(null);
+  await vi.waitFor(() =>
+    expect(lessonSessions.get("puzzles-test")?.queue).toEqual(["lesson-1", "lesson-2"]),
+  );
 });
 
 test("the area under the training column appears with the engine and goes with the next puzzle", async () => {

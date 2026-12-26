@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MAX_CLOCK_WAIT_MS, onWindowReturn } from "@/hooks/windowReturn";
+import { onClockReached } from "@/hooks/windowReturn";
 
 /**
  * Advances `tick` once `nextDueTime` has passed by the clock: one timer, re-armed until then and
@@ -10,24 +10,7 @@ function useDueTimer(nextDueTime: number | undefined, resetKey: string | undefin
 
     useEffect(() => {
         if (nextDueTime === undefined) return;
-        const advanceOncePassed = () => {
-            const passed = Date.now() >= nextDueTime;
-            if (passed) setTick((value) => value + 1);
-            return passed;
-        };
-        let timer: ReturnType<typeof setTimeout>;
-        const arm = () => {
-            const delay = Math.min(Math.max(nextDueTime - Date.now() + 1, 1), MAX_CLOCK_WAIT_MS);
-            timer = setTimeout(() => {
-                if (!advanceOncePassed()) arm();
-            }, delay);
-        };
-        arm();
-        const stopWatching = onWindowReturn(advanceOncePassed);
-        return () => {
-            clearTimeout(timer);
-            stopWatching();
-        };
+        return onClockReached(nextDueTime, () => setTick((value) => value + 1));
     }, [nextDueTime, tick, resetKey]);
 
     return tick;

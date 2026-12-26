@@ -85,7 +85,7 @@ function storedFrom(
     };
 }
 
-function sessionsWith(items: LessonTrainingItem[], groups: string[] = []) {
+function sessionsWith(items: LessonTrainingItem[], groups: string[] = [], clock = () => NOW) {
     const api = {
         items: vi.fn(async () => ({ items, groups })),
         record: vi.fn(
@@ -95,7 +95,7 @@ function sessionsWith(items: LessonTrainingItem[], groups: string[] = []) {
             ) => storedFrom(input),
         ),
     };
-    return { api, sessions: createLessonTrainingSessions(api, () => NOW) };
+    return { api, sessions: createLessonTrainingSessions(api, clock) };
 }
 
 describe("lesson queue", () => {
@@ -482,5 +482,169 @@ describe("lesson training session", () => {
         release(review(NOW + DAY));
         await rating;
         expect(sessions.get("tab")).toBeUndefined();
+    });
+});
+
+describe("entering lesson training again", () => {
+    const MINUTE = 60_000;
+    const queue = (sessions: ReturnType<typeof createLessonTrainingSessions>) =>
+        sessions.get("tab")?.queue;
+
+    test("a lesson added since the empty state is asked", async () => {
+        const { api, sessions } = sessionsWith([]);
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")?.phase).toBe("empty");
+        api.items.mockResolvedValue({ items: [item("a")], groups: [] });
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")?.phase).toBe("thinking");
+        expect(queue(sessions)).toEqual(["a"]);
+    });
+
+    test("a lesson rated Good is asked again once it is due", async () => {
+        let now = NOW;
+        const { api, sessions } = sessionsWith([item("a")], [], () => now);
+        await sessions.load("tab", null);
+        sessions.enter("tab", "c7c5");
+        sessions.reveal("tab");
+        await sessions.rate("tab", Rating.Good);
+        const stored = sessions.get("tab")!.items[0].review!;
+        api.items.mockResolvedValue({ items: [item("a", {}, stored)], groups: [] });
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")?.phase).toBe("caughtUp");
+        now += 15 * MINUTE;
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")?.phase).toBe("thinking");
+        expect(queue(sessions)).toEqual(["a"]);
+        expect(sessions.get("tab")?.rated).toBe(1);
+    });
+
+    test("a failed session loads again", async () => {
+        const { api, sessions } = sessionsWith([item("a")]);
+        api.items.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+        await sessions.load("tab", null);
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")?.phase).toBe("thinking");
+        expect(sessions.get("tab")?.loadError).toBeNull();
+    });
+
+    test("a lesson rated Again stays queued, new ones join behind, deleted ones go", async () => {
+        const { api, sessions } = sessionsWith([item("a"), item("b", { createdAt: 2000 })]);
+        await sessions.load("tab", null);
+        sessions.enter("tab", "c7c5");
+        sessions.reveal("tab");
+        await sessions.rate("tab", Rating.Again);
+        expect(queue(sessions)).toEqual(["b", "a"]);
+        const again = sessions.get("tab")!.items.find(({ entry: { id } }) => id === "a")!;
+        expect(again.review!.due).toBeGreaterThan(NOW);
+        const edited = item("b", { createdAt: 2000, title: "Edited" });
+        api.items.mockResolvedValue({ items: [again, edited, item("c")], groups: [] });
+        await sessions.refresh("tab", null);
+        expect(queue(sessions)).toEqual(["b", "a", "c"]);
+        expect(sessions.get("tab")?.items).toContain(edited);
+        api.items.mockResolvedValue({ items: [again, item("c")], groups: [] });
+        await sessions.refresh("tab", null);
+        expect(queue(sessions)).toEqual(["a", "c"]);
+    });
+
+    test("a committed or revealed lesson stays without a read; the next one reads the notebook", async () => {
+        const { api, sessions } = sessionsWith([item("a")]);
+        await sessions.load("tab", null);
+        sessions.enter("tab", "c7c5");
+        const committed = sessions.get("tab");
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")).toBe(committed);
+        sessions.reveal("tab");
+        const revealed = sessions.get("tab");
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")).toBe(revealed);
+        expect(api.items).toHaveBeenCalledTimes(1);
+        api.items.mockResolvedValue({
+            items: [item("a", {}, review(NOW + DAY)), item("b")],
+            groups: [],
+        });
+        await sessions.rate("tab", Rating.Good);
+        await vi.waitFor(() => expect(queue(sessions)).toEqual(["b"]));
+        expect(api.items).toHaveBeenCalledTimes(2);
+    });
+
+    test("an answer that arrives after the move was entered waits for the next lesson", async () => {
+        const { api, sessions } = sessionsWith([item("a")]);
+        await sessions.load("tab", null);
+        let release!: (value: { items: LessonTrainingItem[]; groups: string[] }) => void;
+        api.items.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+        const refreshing = sessions.refresh("tab", null);
+        sessions.enter("tab", "c7c5");
+        const committed = sessions.get("tab");
+        release({ items: [], groups: [] });
+        await refreshing;
+        expect(sessions.get("tab")).toBe(committed);
+        api.items.mockResolvedValue({ items: [item("b")], groups: [] });
+        sessions.reveal("tab");
+        await sessions.rate("tab", Rating.Good);
+        await vi.waitFor(() => expect(queue(sessions)).toEqual(["b"]));
+    });
+
+    test("an answer read before a rating never brings the old schedule back", async () => {
+        const { api, sessions } = sessionsWith([item("a")]);
+        await sessions.load("tab", null);
+        let release!: (value: { items: LessonTrainingItem[]; groups: string[] }) => void;
+        api.items.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+        const refreshing = sessions.refresh("tab", null);
+        sessions.enter("tab", "c7c5");
+        sessions.reveal("tab");
+        api.items.mockResolvedValue({
+            items: [item("a", {}, review(NOW + DAY))],
+            groups: [],
+        });
+        await sessions.rate("tab", Rating.Good);
+        release({ items: [item("a")], groups: [] });
+        await refreshing;
+        await vi.waitFor(() => expect(sessions.get("tab")?.nextDue).toBe(NOW + DAY));
+        expect(sessions.get("tab")?.phase).toBe("caughtUp");
+    });
+
+    test("a failed refresh keeps the lesson on the board and is shown when there is none", async () => {
+        const { api, sessions } = sessionsWith([item("a")]);
+        await sessions.load("tab", null);
+        api.items.mockRejectedValue(new NotebookCommandError("damaged"));
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")?.phase).toBe("thinking");
+        sessions.enter("tab", "c7c5");
+        sessions.reveal("tab");
+        await sessions.rate("tab", Rating.Good);
+        await vi.waitFor(() => expect(sessions.get("tab")?.phase).toBe("failed"));
+        expect(sessions.get("tab")?.loadError).toBe("damaged");
+    });
+
+    test("a refresh that fails after a rating overtook it changes nothing", async () => {
+        const { api, sessions } = sessionsWith([item("a")]);
+        await sessions.load("tab", null);
+        let fail!: (cause: unknown) => void;
+        api.items.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+        const refreshing = sessions.refresh("tab", null);
+        sessions.enter("tab", "c7c5");
+        sessions.reveal("tab");
+        api.items.mockResolvedValue({ items: [item("a", {}, review(NOW + DAY))], groups: [] });
+        await sessions.rate("tab", Rating.Good);
+        await vi.waitFor(() => expect(sessions.get("tab")?.nextDue).toBe(NOW + DAY));
+        fail(new NotebookCommandError("damaged"));
+        await refreshing;
+        expect(sessions.get("tab")?.phase).toBe("caughtUp");
+        // A refresh that fails while caught up leaves no due time behind.
+        api.items.mockRejectedValue(new NotebookCommandError("damaged"));
+        await sessions.refresh("tab", null);
+        expect(sessions.get("tab")).toMatchObject({ phase: "failed", nextDue: null });
+    });
+
+    test("all groups again adds the other groups' due lessons behind the current one", async () => {
+        const { sessions } = sessionsWith(
+            [item("a", { group: "Openings" }), item("b", { group: "Endgames" })],
+            ["Endgames", "Openings"],
+        );
+        await sessions.load("tab", "Openings");
+        expect(queue(sessions)).toEqual(["a"]);
+        await sessions.refresh("tab", null);
+        expect(effectiveLessonGroup(sessions.get("tab")!)).toBeNull();
+        expect(queue(sessions)).toEqual(["a", "b"]);
     });
 });

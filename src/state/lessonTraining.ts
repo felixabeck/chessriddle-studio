@@ -205,6 +205,19 @@ export function buildLessonQueue(
     return [...rated, ...unrated].map((item) => item.entry.id);
 }
 
+/** The earliest due time among the rated lessons, of those later than `after` when it is given. */
+export function earliestLessonDue(
+    items: readonly LessonTrainingItem[],
+    after = Number.NEGATIVE_INFINITY,
+): number | null {
+    let earliest: number | null = null;
+    for (const { review } of items) {
+        if (!review || review.due <= after) continue;
+        if (earliest === null || review.due < earliest) earliest = review.due;
+    }
+    return earliest;
+}
+
 export type LessonTrainingApi = {
     items: () => Promise<LessonTrainingItems>;
     record: (input: RecordLessonReviewInput, base: EditBase) => Promise<LessonReview>;
@@ -215,6 +228,10 @@ type Entry = {
     listeners: Set<() => void>;
     /** Identity of the newest load; an older load's answer is dropped. */
     load: symbol | null;
+    /** Identity of the newest refresh; dropped when a rating changed the lessons meanwhile. */
+    refresh: symbol | null;
+    /** A refresh was put off, overtaken by a rating or failed; `present` makes up for it. */
+    stale: boolean;
     /** Identity of the rating being saved. */
     save: symbol | null;
 };
@@ -227,7 +244,14 @@ export function createLessonTrainingSessions(
     const ensure = (tabId: string) => {
         let entry = entries.get(tabId);
         if (!entry) {
-            entry = { state: initialLessonSession(), listeners: new Set(), load: null, save: null };
+            entry = {
+                state: initialLessonSession(),
+                listeners: new Set(),
+                load: null,
+                refresh: null,
+                stale: false,
+                save: null,
+            };
             entries.set(tabId, entry);
         }
         return entry;
@@ -240,16 +264,16 @@ export function createLessonTrainingSessions(
         id === undefined ? undefined : state.items.find((item) => item.entry.id === id);
     const unreadable = (items: readonly LessonTrainingItem[]) =>
         items.filter((item) => lessonPrompt(item) === null).length;
-    const nextDue = (trainable: readonly LessonTrainingItem[]) => {
-        let earliest: number | null = null;
-        for (const item of trainable) {
-            const due = item.review?.due;
-            if (due !== undefined && (earliest === null || due < earliest)) earliest = due;
-        }
-        return earliest;
-    };
-    /** Shows the queue's first lesson, or the state that explains why there is none. */
-    const present = (entry: Entry, queue: string[], patch: Partial<LessonTrainingSession> = {}) => {
+    /**
+     * Shows the queue's first lesson, or the state that explains why there is none, and starts the
+     * refresh a stale session still owes.
+     */
+    const present = (
+        tabId: string,
+        entry: Entry,
+        queue: string[],
+        patch: Partial<LessonTrainingSession> = {},
+    ) => {
         const state = { ...entry.state, ...patch };
         const group = effectiveLessonGroup(state);
         const trainable = trainableLessons(state.items, group);
@@ -263,8 +287,9 @@ export function createLessonTrainingSessions(
             treeStore: null,
             saving: false,
             saveError: null,
-            nextDue: phase === "caughtUp" ? nextDue(trainable) : null,
+            nextDue: phase === "caughtUp" ? earliestLessonDue(trainable) : null,
         });
+        if (entry.stale) void sessions.refresh(tabId, entry.state.requestedGroup);
     };
 
     const sessions = {
@@ -283,6 +308,8 @@ export function createLessonTrainingSessions(
             const entry = ensure(tabId);
             const identity = Symbol("lesson training load");
             entry.load = identity;
+            entry.refresh = null;
+            entry.stale = false;
             entry.save = null;
             publish(entry, { ...initialLessonSession(), requestedGroup: group });
             try {
@@ -300,10 +327,69 @@ export function createLessonTrainingSessions(
                     requestedGroup: group,
                     groups: loaded.groups,
                 });
-                present(entry, buildLessonQueue(loaded.items, effective, clock()), base);
+                present(tabId, entry, buildLessonQueue(loaded.items, effective, clock()), base);
             } catch (cause) {
                 if (entries.get(tabId) !== entry || entry.load !== identity) return;
                 publish(entry, { phase: "failed", loadError: notebookErrorCode(cause) });
+            }
+        },
+        /**
+         * Brings the session up to date with the notebook, the clock and the tab's group: the view
+         * was entered again, a lesson became due, or the notebook changed. Lessons already queued
+         * stay queued (one rated Again waits before it is due) and newly due ones join them. A
+         * lesson with a committed move, revealed or being saved is left alone; the refresh follows
+         * once the session moves on. The group choice itself applies at once.
+         */
+        async refresh(tabId: string, group: string | null) {
+            const entry = ensure(tabId);
+            if (entry.state.phase === "loading" || entry.state.phase === "failed")
+                return sessions.load(tabId, group);
+            if (entry.state.requestedGroup !== group) publish(entry, { requestedGroup: group });
+            const answering = () =>
+                entry.state.phase === "committed" || entry.state.phase === "revealed";
+            if (answering()) {
+                entry.stale = true;
+                return;
+            }
+            const identity = Symbol("lesson training refresh");
+            entry.refresh = identity;
+            entry.stale = false;
+            const live = () => entries.get(tabId) === entry && entry.refresh === identity;
+            try {
+                const { items, groups } = await api.items();
+                if (!live()) return;
+                entry.refresh = null;
+                if (answering()) {
+                    entry.stale = true;
+                    return;
+                }
+                const effective = effectiveLessonGroup({
+                    requestedGroup: entry.state.requestedGroup,
+                    groups,
+                });
+                const trainable = new Set(
+                    trainableLessons(items, effective).map((item) => item.entry.id),
+                );
+                const queue = new Set([
+                    ...entry.state.queue.filter((id) => trainable.has(id)),
+                    ...buildLessonQueue(items, effective, clock()),
+                ]);
+                present(tabId, entry, [...queue], {
+                    items,
+                    groups,
+                    unreadable: unreadable(items),
+                });
+            } catch (cause) {
+                if (!live()) return;
+                entry.refresh = null;
+                // A lesson on the board stays; the next one shown reads the notebook again.
+                if (entry.state.queue.length > 0) entry.stale = true;
+                else
+                    publish(entry, {
+                        phase: "failed",
+                        loadError: notebookErrorCode(cause),
+                        nextDue: null,
+                    });
             }
         },
         /** Starts over with another group from the lessons already loaded. */
@@ -316,7 +402,7 @@ export function createLessonTrainingSessions(
                 requestedGroup: group,
                 groups: entry.state.groups,
             });
-            present(entry, buildLessonQueue(entry.state.items, effective, clock()), {
+            present(tabId, entry, buildLessonQueue(entry.state.items, effective, clock()), {
                 requestedGroup: group,
                 rated: 0,
                 notice: null,
@@ -327,6 +413,7 @@ export function createLessonTrainingSessions(
             const entry = entries.get(tabId);
             if (!entry || entry.state.phase !== "caughtUp") return;
             present(
+                tabId,
                 entry,
                 buildLessonQueue(
                     entry.state.items,
@@ -403,6 +490,9 @@ export function createLessonTrainingSessions(
             };
             const finish = (stored: LessonReview | null, notice: LessonTrainingNotice | null) => {
                 entry.save = null;
+                // A refresh still reading may answer with the schedule before this rating.
+                if (entry.refresh !== null) entry.stale = true;
+                entry.refresh = null;
                 const items = stored
                     ? entry.state.items.map((candidate) =>
                           candidate.entry.id === id ? { ...candidate, review: stored } : candidate,
@@ -415,7 +505,7 @@ export function createLessonTrainingSessions(
                     stored && grade === Rating.Again
                         ? [...rest.slice(0, LESSON_AGAIN_GAP), id, ...rest.slice(LESSON_AGAIN_GAP)]
                         : rest;
-                present(entry, queue, {
+                present(tabId, entry, queue, {
                     items,
                     rated: entry.state.rated + (stored ? 1 : 0),
                     notice,

@@ -73,7 +73,8 @@ vi.mock("@/components/library/useLibraryDueCounts", async (importOriginal) => ({
 }));
 vi.mock("@/state/lessonTraining", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/lessonTraining")>()),
-  buildLessonQueue: (items: unknown[]) => items,
+  buildLessonQueue: (items: { review?: { due: number } | null }[], _group: null, now: number) =>
+    items.filter(({ review }) => !review || review.due <= now),
 }));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
@@ -104,6 +105,8 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   };
 }
 
+const { tabsAtom } = await import("@/state/atoms");
+const { coachNotebookRevisionAtom } = await import("@/state/coachNotebookRevision");
 const { addCalendarDays } = await import("@/utils/coach/week");
 
 const TODAY = "2026-12-09"; // a Wednesday
@@ -964,8 +967,21 @@ describe("Training calendar view", () => {
     expect(mocks.openTrainer).toHaveBeenLastCalledWith(store, "endgames");
     expect(mocks.navigate).toHaveBeenLastCalledWith({ to: "/" });
 
+    // The row counts every group's lessons, so its Start trains every group.
+    store.set(
+      tabsAtom,
+      ["tab-1", "tab-2"].map((value) => ({
+        value,
+        name: "Lessons",
+        type: "puzzles" as const,
+        puzzleSource: "lessons" as const,
+        lessonGroup: "Endgames",
+        gameOrigin: { kind: "none" as const },
+      })),
+    );
     await click(byTestId("training-today-lessons-start"));
     expect(mocks.openTrainer).toHaveBeenLastCalledWith(store, "lessons");
+    expect(store.get(tabsAtom).map((tab) => tab.lessonGroup)).toEqual([null, "Endgames"]);
 
     mocks.openTrainer.mockResolvedValueOnce({ kind: "refused" });
     mocks.navigate.mockClear();
@@ -980,6 +996,20 @@ describe("Training calendar view", () => {
     expect(byTestId("training-today-due")).toBeNull();
     expect(document.querySelector('[data-testid="training-task-start"]')).toBeNull();
     expect(mocks.notebookLessonTrainingItems).toHaveBeenCalledTimes(1);
+  });
+
+  test("today's lessons row follows the notebook and the clock", async () => {
+    const store = await render();
+    expect(byTestId("training-today-lessons")).toBeNull();
+    // The Coach added a lesson that is due in a moment.
+    mocks.notebookLessonTrainingItems.mockResolvedValue({
+      items: [{ review: { due: Date.now() + 300 } }],
+      groups: [],
+    });
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+    expect(mocks.notebookLessonTrainingItems).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(byTestId("training-today-lessons")).not.toBeNull());
+    expect(mocks.notebookLessonTrainingItems).toHaveBeenCalledTimes(2);
   });
 
   test("nothing due leaves the block out; a failed lessons read says so and offers Try again (#21)", async () => {

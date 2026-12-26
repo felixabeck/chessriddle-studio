@@ -1,7 +1,7 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
-import { useStore as useAtomStore } from "jotai";
+import { useAtomValue, useStore as useAtomStore } from "jotai";
 import { Play } from "lucide-react";
 import {
   type ComponentPropsWithRef,
@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, PracticeSurface, StudioTrainer } from "@/bindings";
+import type { LessonTrainingItem, NotebookError, PracticeSurface, StudioTrainer } from "@/bindings";
 import type { RepertoireFolder } from "@/components/library/libraryData";
 import {
   dueRepertoireCount,
@@ -26,11 +26,13 @@ import TrainOpeningsPopover, {
   type TrainOpeningsDue,
 } from "@/components/panels/practice/TrainOpeningsPopover";
 import type { TrainOpeningsLaunch } from "@/components/panels/practice/startOpeningsRun";
+import { useDueFigures } from "@/components/panels/practice/useDueFigures";
 import { useOpenTabLaunch } from "@/components/panels/practice/useOpeningsRun";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { activeTabAtom } from "@/state/atoms";
-import { buildLessonQueue } from "@/state/lessonTraining";
+import { activeTabAtom, tabsAtom } from "@/state/atoms";
+import { coachNotebookRevisionAtom } from "@/state/coachNotebookRevision";
+import { buildLessonQueue, earliestLessonDue } from "@/state/lessonTraining";
 import { openTrainer, takeBackTrainerOpen, trainerOfSurface } from "@/utils/coach/openTrainer";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
@@ -61,8 +63,19 @@ export function useTodayTraining(): TodayTraining | null {
   return useContext(TodayTrainingContext);
 }
 
+/** The lessons due now in every group, and when the next one becomes due. */
+function lessonsDueFigures(items: readonly LessonTrainingItem[] | null) {
+  if (items === null) return { count: null, nextDue: null };
+  const now = Date.now();
+  const next = earliestLessonDue(items, now);
+  return {
+    count: buildLessonQueue(items, null, now).length,
+    nextDue: next === null ? null : new Date(next),
+  };
+}
+
 /**
- * Reads what today's training needs once, for the rows inside it. Mounted only on today's card, so
+ * Reads what today's training needs in one place, for the rows inside it. Mounted only on today's card, so
  * the Library is read only when today is shown.
  */
 export function TodayTrainingProvider({
@@ -79,7 +92,12 @@ export function TodayTrainingProvider({
   const due = useLibraryDueCounts(library.rows);
   const discoveryFailed = libraryDiscoveryFailed(library);
 
-  const [lessonsDue, setLessonsDue] = useState<number | null>(null);
+  const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
+  const [lessons, setLessons] = useState<LessonTrainingItem[] | null>(null);
+  const { count: lessonsDue } = useDueFigures(
+    () => lessonsDueFigures(lessons),
+    (figures) => figures.nextDue,
+  );
   const [lessonsError, setLessonsError] = useState<NotebookError | null>(null);
   const [lessonsNonce, setLessonsNonce] = useState(0);
   useEffect(() => {
@@ -90,7 +108,7 @@ export function TodayTrainingProvider({
       .then((items) => {
         if (!live) return;
         setLessonsError(null);
-        setLessonsDue(buildLessonQueue(items.items, null, Date.now()).length);
+        setLessons(items.items);
       })
       .catch((cause: unknown) => {
         if (!live) return;
@@ -100,13 +118,13 @@ export function TodayTrainingProvider({
           onStoreFatal(code);
           return;
         }
-        setLessonsDue(null);
+        setLessons(null);
         setLessonsError(code);
       });
     return () => {
       live = false;
     };
-  }, [lessonsNonce, onStoreFatal]);
+  }, [lessonsNonce, notebookRevision, onStoreFatal]);
 
   const launch = useOpenTabLaunch();
 
@@ -118,6 +136,11 @@ export function TodayTrainingProvider({
       if (opened.kind === "shown") {
         try {
           await navigate({ to: "/" });
+          // The due row counts the lessons of every group, so the tab trains every group.
+          if (trainer === "lessons")
+            atoms.set(tabsAtom, (tabs) =>
+              tabs.map((tab) => (tab.value === opened.tabId ? { ...tab, lessonGroup: null } : tab)),
+            );
           return;
         } catch {
           // The boards could not be shown: the Start takes back what it did.
