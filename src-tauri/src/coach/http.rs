@@ -76,7 +76,7 @@ pub(crate) fn transport_error(error: reqwest::Error) -> CoachError {
     } else {
         CoachError::Network
     };
-    let causes = crate::error::Error::from(error.without_url()).diagnostic();
+    let causes = crate::error::Error::from(error).diagnostic();
     log::warn!(
         "coach: a request failed with {code:?}: {}",
         diagnostic(&causes, None)

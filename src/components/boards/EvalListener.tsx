@@ -17,9 +17,10 @@ import { match } from "ts-pattern";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { engineScoreKeyAt } from "@/utils/engineScores";
-import type { BestMovesPayload, EngineOptions, GoMode } from "@/bindings";
+import type { BestMoves, BestMovesPayload, EngineOptions, GoMode } from "@/bindings";
 import { engineFileFailureMessage } from "@/components/engines/engineFileFailure";
 import { notifyListenerError, notifyUnlessCancelled } from "@/components/files/notifyError";
+import { remoteFailureMessage } from "@/components/files/remoteHttpGuidance";
 import {
   activeTabAtom,
   BOARD_ANIMATION_DURATION_MS,
@@ -400,8 +401,15 @@ function EngineListener({
         )
         .with(
           "chessdb",
-          () => (tab: string, goMode: GoMode, options: EngineOptions) =>
-            chessdbGetBestMoves(tab, goMode, options),
+          () =>
+            (
+              tab: string,
+              goMode: GoMode,
+              options: EngineOptions,
+              _generation: string,
+              onRanked: (lines: BestMoves[]) => void,
+            ) =>
+              chessdbGetBestMoves(tab, goMode, options, onRanked),
         )
         .with(
           "lichess",
@@ -507,12 +515,16 @@ function EngineListener({
         ...terminalIdentity(searchedKey),
         type: "failed",
         snapshot: failure.engineFailure,
-        message: engineFileFailureMessage(t, failure) ?? failure.message,
+        message:
+          engine.type === "local"
+            ? (engineFileFailureMessage(t, failure) ?? failure.message)
+            : (remoteFailureMessage(failure, t) ?? t("Common.RemoteRequest.UnusableAnswer")),
         programUnavailable: failure.engineProgramUnavailable,
         cleanupFailed: failure.backendCategory === "operation-and-cleanup",
       });
       setProgress(0);
-      notifyUnlessCancelled(t("Common.Error"), error);
+      // The panel shows an online engine's failure and Retry; offline, every step would add a notice.
+      if (engine.type === "local") notifyUnlessCancelled(t("Common.Error"), error);
     };
     const runSearch = async () => {
       // A local engine has one native search slot per tab.  Cancelling it on
@@ -578,6 +590,20 @@ function EngineListener({
         settings.go,
         { moves: searchingMoves, fen: searchingFen, extraOptions: options },
         attempt.nativeOwner?.generation ?? "",
+        (ranked) => {
+          if (ranked.length === 0 || !isCurrentAttempt(attempt)) return;
+          publishLines(attempt, () => {
+            setTerminal(null);
+            // Lines remembered for this position are complete; these are one move long. The
+            // progress stays open until the complete ones arrive.
+            setEngineVariation((prev) => {
+              if (prev.has(searchedKey)) return prev;
+              const newMap = new AnalysisLineMemory(prev);
+              newMap.remember(searchedKey, ranked, attempt);
+              return newMap;
+            });
+          });
+        },
       )
         .then((result) => {
           if (result && !Array.isArray(result)) {

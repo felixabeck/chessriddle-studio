@@ -102,10 +102,15 @@ function queuePosition(fen: string) {
         void remoteHttp.get(requestUrl("queue", fen), { schema: statusSchema }).catch(() => {});
 }
 
+/**
+ * The ranked moves with their stored continuations. `onRanked` gets the same lines one move long as
+ * soon as the scores are known, before the continuations are asked for.
+ */
 export async function getBestMoves(
     _tab: string,
     _goMode: GoMode,
     options: EngineOptions,
+    onRanked?: (lines: ChessDBLine[]) => void,
 ): Promise<ChessDBOutcome> {
     const [pos] = positionFromFen(options.fen);
     if (!pos) {
@@ -130,47 +135,53 @@ export async function getBestMoves(
     }
     if (!("moves" in response)) throw new Error(`ChessDB lookup failed (${response.status})`);
     const multipv = Math.min(CHESSDB_MAX_MULTIPV, engineMultiPv(options.extraOptions));
+    const ranked = response.moves.slice(0, multipv).flatMap((move, i) => {
+        const child = pos.clone();
+        const { uciMoves, sanMoves } = replayUciMoves(child, [move.uci]);
+        if (uciMoves.length === 0) return [];
+        const line: ChessDBLine = {
+            score: {
+                value: chessDBevalToScore(pos.turn === "black" ? -move.score : move.score),
+                wdl: null,
+            },
+            nodes: 0n,
+            // ChessDB searches nothing. Its PV "depth" is only the length of the stored line.
+            depth: 0,
+            multipv: i + 1,
+            nps: 0n,
+            sanMoves,
+            uciMoves,
+            chessdb: { note: move.note, chances: chessDbChances(move, pos.turn) },
+        };
+        return [{ child, line }];
+    });
+    onRanked?.(ranked.map(({ line }) => line));
     const lines = await Promise.all(
-        response.moves.slice(0, multipv).map(async (move, i): Promise<ChessDBLine> => {
-            const child = pos.clone();
-            const { uciMoves, sanMoves } = replayUciMoves(child, [move.uci]);
-            if (uciMoves.length > 0) {
-                const childFen = makeFen(child.toSetup());
-                try {
-                    const pv = await childPvs.get(
-                        childFen,
-                        () =>
-                            remoteHttp.get(requestUrl("querypv", childFen), {
-                                schema: bestResponseSchema,
-                            }),
-                        (value) => "pv" in value,
-                    );
-                    if ("pv" in pv) {
-                        const continuation = replayUciMoves(child, pv.pv);
-                        uciMoves.push(...continuation.uciMoves);
-                        sanMoves.push(...continuation.sanMoves);
-                    }
-                } catch {
-                    // A missing child PV leaves the ranked move available.
-                }
+        ranked.map(async ({ child, line }): Promise<ChessDBLine> => {
+            const childFen = makeFen(child.toSetup());
+            try {
+                const pv = await childPvs.get(
+                    childFen,
+                    () =>
+                        remoteHttp.get(requestUrl("querypv", childFen), {
+                            schema: bestResponseSchema,
+                        }),
+                    (value) => "pv" in value,
+                );
+                if (!("pv" in pv)) return line;
+                const continuation = replayUciMoves(child, pv.pv);
+                return {
+                    ...line,
+                    uciMoves: [...line.uciMoves, ...continuation.uciMoves],
+                    sanMoves: [...line.sanMoves, ...continuation.sanMoves],
+                };
+            } catch {
+                // A missing child PV leaves the ranked move available.
+                return line;
             }
-            return {
-                score: {
-                    value: chessDBevalToScore(pos.turn === "black" ? -move.score : move.score),
-                    wdl: null,
-                },
-                nodes: 0n,
-                // ChessDB searches nothing. Its PV "depth" is only the length of the stored line.
-                depth: 0,
-                multipv: i + 1,
-                nps: 0n,
-                sanMoves,
-                uciMoves,
-                chessdb: { note: move.note, chances: chessDbChances(move, pos.turn) },
-            };
         }),
     );
-    return [100, lines.filter((line) => line.uciMoves.length > 0)];
+    return [100, lines];
 }
 
 function percentage(value: string | undefined): number | null {

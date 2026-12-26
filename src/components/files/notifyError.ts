@@ -1,12 +1,12 @@
 import { notifications } from "@mantine/notifications";
 import i18n from "@/i18n";
-import type { DatabaseImportFailure, RemoteHttpRejection } from "@/bindings";
+import type { DatabaseImportFailure } from "@/bindings";
 import { engineFileFailureMessage } from "@/components/engines/engineFileFailure";
 import { openingBookFailureMessage } from "./openingBookFailure";
 import { type AppError, errorUnlessCancelled, isErrorReported } from "@/platform/errors";
 import { rootFailureMessage, type RootFailureDomain } from "./listingFailure";
 import { workspaceErrorMessage } from "./workspaceError";
-import { remoteHttpGuidance } from "./remoteHttpGuidance";
+import { remoteFailureMessage } from "./remoteHttpGuidance";
 import { folderSwitchFailureMessage } from "@/components/settings/folderSwitch";
 
 /** The translated sentence for a database import that could not run. */
@@ -35,15 +35,17 @@ export function failureMessage(
     visible: AppError,
     domain: RootFailureDomain | undefined,
     fallback: string,
-): { message: string; remoteRejection: RemoteHttpRejection | undefined } {
+): { message: string; remoteGuidance: boolean } {
     if (visible.folderSwitch) {
         return {
             message: folderSwitchFailureMessage(visible.folderSwitch, i18n.t),
-            remoteRejection: undefined,
+            remoteGuidance: false,
         };
     }
     const rootMessage = (domain ? rootFailureMessage(domain, visible) : undefined) ?? fallback;
-    let message =
+    const remoteMessage = remoteFailureMessage(visible);
+    if (remoteMessage !== undefined) return { message: remoteMessage, remoteGuidance: true };
+    const message =
         domain === "files"
             ? workspaceErrorMessage(visible, rootMessage)
             : visible.nameTaken === true
@@ -55,12 +57,7 @@ export function failureMessage(
                   : visible.openingBook
                     ? openingBookFailureMessage(i18n.t, visible.openingBook)
                     : (engineFileFailureMessage(i18n.t, visible) ?? rootMessage);
-    const remoteRejection =
-        visible.rootFailure == null && visible.backendCategory !== "operation-and-cleanup"
-            ? visible.remoteHttpRejection
-            : undefined;
-    if (remoteRejection) message = remoteHttpGuidance(remoteRejection);
-    return { message, remoteRejection };
+    return { message, remoteGuidance: false };
 }
 
 /** Inline failures use translated fallback copy and never notify. */
@@ -88,7 +85,7 @@ export function notifyUnlessCancelled(
     if (isErrorReported(error)) return;
     const visible = errorUnlessCancelled(error);
     if (visible) {
-        const { message, remoteRejection } = failureMessage(
+        const { message, remoteGuidance } = failureMessage(
             visible,
             domain,
             // An empty fallback (a cancelled creation) never empties the notification.
@@ -98,7 +95,7 @@ export function notifyUnlessCancelled(
             color: "danger",
             title,
             message,
-            ...(remoteRejection
+            ...(remoteGuidance
                 ? {
                       // The default 200px cap clips guidance at the supported 200% font scale.
                       style: {

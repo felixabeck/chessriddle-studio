@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
+import tauriConfig from "../../src-tauri/tauri.conf.json";
+import { normalizeError } from "./errors";
 import { AllowedOriginHttpClient, HttpError, remoteHttp } from "./http";
 
 const client = new AllowedOriginHttpClient(["https://api.example.test"]);
@@ -37,6 +39,37 @@ describe("AllowedOriginHttpClient", () => {
         ).rejects.toMatchObject({ kind: "status", status: 404 } satisfies Partial<HttpError>);
     });
 
+    test("an answer that is not JSON is a schema failure", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>")));
+        await expect(
+            client.get("https://api.example.test/data", { schema: z.unknown() }),
+        ).rejects.toMatchObject({ kind: "schema" } satisfies Partial<HttpError>);
+    });
+
+    test("a connection lost while the answer arrives is a network failure", async () => {
+        const body = new ReadableStream({
+            pull: (controller) => controller.error(new TypeError("connection lost")),
+        });
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body)));
+        await expect(
+            client.get("https://api.example.test/data", { schema: z.object({}) }),
+        ).rejects.toMatchObject({ kind: "network" } satisfies Partial<HttpError>);
+    });
+
+    test("a refused request carries its status like a native command's failure", () => {
+        expect(normalizeError(new HttpError("status", "refused", 429))).toEqual({
+            category: "network",
+            backendCategory: "network",
+            message: "refused",
+            remoteHttpRejection: { status: 429, authorizationSent: false },
+        });
+        expect(normalizeError(new HttpError("timeout", "late"))).toEqual({
+            category: "network",
+            backendCategory: "network",
+            message: "late",
+        });
+    });
+
     test("classifies cancelled requests", async () => {
         const controller = new AbortController();
         controller.abort();
@@ -54,12 +87,29 @@ describe("AllowedOriginHttpClient", () => {
 });
 
 describe("remoteHttp", () => {
-    test("rejects www.encroissant.org before it reaches fetch", async () => {
+    test.each([
+        "https://www.encroissant.org/databases",
+        "https://lichess.org/api/user/someone",
+        "https://explorer.lichess.org/masters",
+        "https://tablebase.lichess.org/standard",
+        "https://api.chess.com/pub/player/someone",
+        "https://www.chess.com/game/live/1",
+    ])("rejects %s before it reaches fetch", async (address) => {
         const fetchMock = vi.fn();
         vi.stubGlobal("fetch", fetchMock);
-        await expect(
-            remoteHttp.get("https://www.encroissant.org/databases", { schema: z.unknown() }),
-        ).rejects.toMatchObject({ kind: "network" } satisfies Partial<HttpError>);
+        await expect(remoteHttp.get(address, { schema: z.unknown() })).rejects.toMatchObject({
+            kind: "network",
+        } satisfies Partial<HttpError>);
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test("the window's policy lets the renderer connect to ChessDB as its only outside service", () => {
+        const connect = tauriConfig.app.security.csp
+            .split(";")
+            .map((directive) => directive.trim().split(" "))
+            .find(([name]) => name === "connect-src")!;
+        expect(connect.filter((source) => source.startsWith("https:"))).toEqual([
+            "https://www.chessdb.cn",
+        ]);
     });
 });

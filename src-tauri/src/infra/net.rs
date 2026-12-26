@@ -268,18 +268,14 @@ impl DownloadTransport for ProdTransport {
             .headers(headers)
             .build()
             .map_err(|e| crate::error::Error::InvalidInput(e.to_string()))?;
-        let res = self
-            .client
-            .execute(req)
-            .await
-            .map_err(|e| crate::error::Error::Reqwest(Box::new(e)))?;
+        let res = self.client.execute(req).await?;
 
         let status = res.status().as_u16();
         let content_length = res.content_length();
         let headers = res.headers().clone();
         let stream = res
             .bytes_stream()
-            .map(|r| r.map_err(|e| crate::error::Error::Reqwest(Box::new(e))));
+            .map(|r| r.map_err(crate::error::Error::from));
 
         Ok(DownloadResponse {
             status,

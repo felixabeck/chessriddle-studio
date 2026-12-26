@@ -4,7 +4,11 @@
 //! token.  This module maps that handle to the OS-backed credential store and constrains every
 //! authenticated request to a fixed Lichess endpoint.
 
-use crate::{credentials::LichessAccountHandle, error::Error, AppState};
+use crate::{
+    credentials::LichessAccountHandle,
+    error::{Error, RemoteHttpRejection},
+    AppState,
+};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -392,7 +396,7 @@ pub(crate) fn lichess_user_segment(username: &str) -> Result<&str, Error> {
     Ok(username)
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AuthenticatedBodyMode {
     SingleObject,
     PlayerExplorer,
@@ -442,6 +446,18 @@ async fn player_explorer_snapshot(
     latest.ok_or_else(|| Error::InvalidInput("Lichess returned an invalid response".into()))
 }
 
+/// Keeps the status of a refused request, so the renderer can tell an unknown account, a rate
+/// limit, an expired sign-in and a server failure apart.
+fn accepted_status(response: &reqwest::Response, authorization_sent: bool) -> Result<(), Error> {
+    if response.status().is_success() {
+        return Ok(());
+    }
+    Err(Error::RemoteHttpRejection(RemoteHttpRejection {
+        status: response.status().as_u16(),
+        authorization_sent,
+    }))
+}
+
 async fn authenticated_json(
     handle: &LichessAccountHandle,
     state: &AppState,
@@ -455,12 +471,7 @@ async fn authenticated_json(
         .await?
         .ok_or_else(|| Error::InvalidInput("Lichess account is unavailable".into()))?;
     let deadline = tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE;
-    let response = client
-        .get(url)
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|_| Error::OAuthFailure("Lichess request failed".into()))?;
+    let response = client.get(url).bearer_auth(token).send().await?;
     authenticated_body(response, mode, deadline).await
 }
 
@@ -469,9 +480,7 @@ async fn authenticated_body(
     mode: AuthenticatedBodyMode,
     deadline: tokio::time::Instant,
 ) -> Result<String, Error> {
-    if !response.status().is_success() {
-        return Err(Error::OAuthFailure("Lichess request was rejected".into()));
-    }
+    accepted_status(&response, true)?;
     if response
         .content_length()
         .is_some_and(|length| length > MAX_JSON_BYTES as u64)
@@ -483,13 +492,10 @@ async fn authenticated_body(
 
         let stream = response
             .bytes_stream()
-            .map(|chunk| chunk.map_err(|_| Error::OAuthFailure("Lichess request failed".into())));
+            .map(|chunk| chunk.map_err(Error::from));
         return player_explorer_snapshot(stream, deadline).await;
     }
-    let body = response
-        .bytes()
-        .await
-        .map_err(|_| Error::OAuthFailure("Lichess request failed".into()))?;
+    let body = response.bytes().await?;
     if body.len() > MAX_JSON_BYTES {
         return Err(Error::ResourceLimit("Lichess response is too large".into()));
     }
@@ -523,11 +529,7 @@ async fn public_json(
     require_json: bool,
     not_found: PublicNotFound,
 ) -> Result<String, Error> {
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| Error::InvalidInput("Lichess request failed".into()))?;
+    let response = client.get(url).send().await?;
     public_body(response, require_json, not_found).await
 }
 
@@ -539,19 +541,14 @@ async fn public_body(
     if not_found == PublicNotFound::Absent && response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok("null".into());
     }
-    if !response.status().is_success() {
-        return Err(Error::InvalidInput("Lichess request was rejected".into()));
-    }
+    accepted_status(&response, false)?;
     if response
         .content_length()
         .is_some_and(|length| length > MAX_JSON_BYTES as u64)
     {
         return Err(Error::ResourceLimit("Lichess response is too large".into()));
     }
-    let body = response
-        .bytes()
-        .await
-        .map_err(|_| Error::InvalidInput("Lichess request failed".into()))?;
+    let body = response.bytes().await?;
     if body.len() > MAX_JSON_BYTES {
         return Err(Error::ResourceLimit("Lichess response is too large".into()));
     }
@@ -856,7 +853,10 @@ mod tests {
         );
         assert!(matches!(
             public_body(not_found()?, true, PublicNotFound::Rejected).await,
-            Err(Error::InvalidInput(message)) if message == "Lichess request was rejected"
+            Err(Error::RemoteHttpRejection(RemoteHttpRejection {
+                status: 404,
+                authorization_sent: false,
+            }))
         ));
         for status in [429, 500, 503] {
             let response = reqwest::Response::from(
@@ -864,7 +864,10 @@ mod tests {
             );
             assert!(matches!(
                 public_body(response, true, PublicNotFound::Absent).await,
-                Err(Error::InvalidInput(message)) if message == "Lichess request was rejected"
+                Err(Error::RemoteHttpRejection(RemoteHttpRejection {
+                    status: rejected,
+                    authorization_sent: false,
+                })) if rejected == status
             ));
         }
         let found = reqwest::Response::from(
@@ -886,22 +889,45 @@ mod tests {
             AuthenticatedBodyMode::PlayerExplorer,
             AuthenticatedBodyMode::SingleObject,
         ] {
-            let response = reqwest::Response::from(
-                tauri::http::Response::builder()
-                    .status(401)
-                    .body("{\"white\":1}\n\n{\"white\":2}\n")?,
-            );
-            let result = authenticated_body(
-                response,
-                mode,
-                tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE,
-            )
-            .await;
-            assert!(matches!(
-                result,
-                Err(Error::OAuthFailure(message)) if message == "Lichess request was rejected"
-            ));
+            for status in [401, 429] {
+                let response = reqwest::Response::from(
+                    tauri::http::Response::builder()
+                        .status(status)
+                        .body("{\"white\":1}\n\n{\"white\":2}\n")?,
+                );
+                let result = authenticated_body(
+                    response,
+                    mode,
+                    tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE,
+                )
+                .await;
+                assert!(matches!(
+                    result,
+                    Err(Error::RemoteHttpRejection(RemoteHttpRejection {
+                        status: rejected,
+                        authorization_sent: true,
+                    })) if rejected == status
+                ));
+            }
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_service_is_a_network_failure_without_the_address(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        // A bound port that is closed again refuses the connection.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")?
+            .local_addr()?
+            .port();
+        let client = reqwest::Client::builder().no_proxy().build()?;
+        let url = Url::parse(&format!("http://127.0.0.1:{port}/api/user/secret_name"))?;
+        let error = public_json(&client, url, true, PublicNotFound::Rejected)
+            .await
+            .unwrap_err();
+        assert_eq!(error.category(), crate::error::ErrorCategory::Network);
+        assert_eq!(error.renderer_payload().message, "network failure");
+        assert!(!error.diagnostic().contains("secret_name"), "{error:?}");
         Ok(())
     }
 
@@ -1000,7 +1026,7 @@ mod tests {
     async fn player_propagates_stream_failure_after_a_snapshot() {
         let stream = stream::iter([
             Ok(bytes::Bytes::from_static(b"{}\n")),
-            Err(Error::OAuthFailure("Lichess request failed".into())),
+            Err(Error::NetworkTimeout("test".into())),
         ]);
         let result = player_explorer_snapshot(
             stream,
@@ -1009,7 +1035,7 @@ mod tests {
         .await;
         assert!(matches!(
             result,
-            Err(Error::OAuthFailure(message)) if message == "Lichess request failed"
+            Err(Error::NetworkTimeout(message)) if message == "test"
         ));
     }
 

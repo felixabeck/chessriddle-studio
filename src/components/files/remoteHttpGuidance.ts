@@ -1,6 +1,19 @@
 import type { TFunction } from "i18next";
 import type { RemoteHttpRejection } from "@/bindings";
 import i18n from "@/i18n";
+import type { AppError } from "@/platform/errors";
+
+/**
+ * The translated sentence for a request to an online service that was refused or never answered.
+ * Undefined for every other failure, and where a folder or a failed cleanup is what to act on.
+ */
+export function remoteFailureMessage(visible: AppError, t: TFunction = i18n.t): string | undefined {
+    if (visible.rootFailure != null || visible.backendCategory === "operation-and-cleanup")
+        return undefined;
+    if (visible.remoteHttpRejection) return remoteHttpGuidance(visible.remoteHttpRejection, t);
+    // Not `category`, which is guessed from the words of an error that is no answer to a request.
+    return visible.backendCategory === "network" ? t("Common.RemoteRequest.NoAnswer") : undefined;
+}
 
 export function remoteHttpGuidance(
     { status, authorizationSent }: RemoteHttpRejection,

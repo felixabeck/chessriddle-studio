@@ -1152,6 +1152,27 @@ test("Link import fetches a lichess game by the id in its URL", async () => {
   );
 });
 
+test.each([
+  [
+    { remoteHttpRejection: { status: 404, authorizationSent: false } },
+    "The remote resource is not available.",
+  ],
+  [{}, "Common.RemoteRequest.NoAnswer"],
+])("Link import says why Lichess sent no game", async (detail, sentence) => {
+  fixtures.getLichessGame.mockRejectedValue({
+    tag: "backend-error",
+    category: "network",
+    message: "raw backend text",
+    ...detail,
+  });
+  await renderModal("lichess-owner");
+  await chooseType("Link");
+  await setInputValue(input("Import.GameURL"), "https://lichess.org/abcdefgh");
+  await clickSubmit();
+  await vi.waitFor(() => expect(host.textContent).toContain(sentence));
+  expect(host.textContent).not.toContain("raw backend text");
+});
+
 test("reports an import failure through a notification after the modal unmounts", async () => {
   const request = deferred<string>();
   const error = new Error("fetch failed after unmount");

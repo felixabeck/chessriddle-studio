@@ -1410,8 +1410,10 @@ impl From<tauri_plugin_opener::Error> for Error {
 }
 
 impl From<reqwest::Error> for Error {
+    /// Drops the request's address: it can hold a user name or a position, and the diagnostic text
+    /// reaches the log.
     fn from(value: reqwest::Error) -> Self {
-        Self::Reqwest(Box::new(value))
+        Self::Reqwest(Box::new(value.without_url()))
     }
 }
 
@@ -2595,15 +2597,14 @@ mod tests {
     }
 
     #[test]
-    fn diagnostic_reqwest_preserves_builder_cause_without_changing_payload() {
+    fn diagnostic_reqwest_keeps_the_cause_and_drops_the_address() {
         const URL: &str = "file:///diagnostic-reqwest-url-marker/catalog.json";
         let reqwest_error = reqwest::Client::new()
             .get(URL)
             .build()
             .expect_err("file URL must fail request construction without sending a request");
         assert!(reqwest_error.is_builder());
-        let native_message = reqwest_error.to_string();
-        assert!(native_message.contains(URL));
+        assert!(reqwest_error.to_string().contains(URL));
         let native_cause = std::error::Error::source(&reqwest_error)
             .expect("builder error must retain its native cause")
             .to_string();
@@ -2611,8 +2612,8 @@ mod tests {
 
         let error = Error::from(reqwest_error);
         let diagnostic = error.diagnostic();
-        assert!(diagnostic.contains(&native_message));
-        assert!(diagnostic.contains(&native_cause));
+        assert!(!diagnostic.contains(URL), "{diagnostic}");
+        assert!(diagnostic.contains(&native_cause), "{diagnostic}");
         assert_eq!(error.to_string(), "network failure");
         assert_eq!(error.category(), ErrorCategory::Network);
         let serialized = serde_json::to_string(&error).expect("serialize network error");

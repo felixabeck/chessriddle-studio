@@ -78,7 +78,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lichess.org https://www.chess.com https://api.chess.com; connect-src 'self' ipc: ws://localhost:* http://localhost:* https://lichess.org https://api.chess.com https://www.chess.com https://explorer.lichess.org https://tablebase.lichess.org https://www.chessdb.cn; media-src 'self' http://127.0.0.1:*;"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://lichess.org https://www.chess.com https://api.chess.com; connect-src 'self' ipc: ws://localhost:* http://localhost:* https://www.chessdb.cn; media-src 'self' http://127.0.0.1:*;"
 
     }
   }

@@ -337,8 +337,7 @@ async fn submit_feedback_request(
         .headers(request.headers)
         .json(&request.body)
         .send()
-        .await
-        .map_err(|error| Error::Reqwest(Box::new(error)))?;
+        .await?;
     let status = response.status().as_u16();
     if status == 201 {
         return Ok(FeedbackOutcome::Sent);
@@ -349,10 +348,7 @@ async fn submit_feedback_request(
     {
         return Ok(FeedbackOutcome::DeliveryFailed);
     }
-    let body = response
-        .bytes()
-        .await
-        .map_err(|error| Error::Reqwest(Box::new(error)))?;
+    let body = response.bytes().await?;
     if body.len() > MAX_RESPONSE_BYTES {
         return Ok(FeedbackOutcome::DeliveryFailed);
     }

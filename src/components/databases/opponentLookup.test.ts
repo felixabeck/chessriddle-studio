@@ -20,8 +20,8 @@ import { isOpponentUsername, lookupOpponentAccount, opponentPlayers } from "./op
 function rejection(status: number): ErrorPayload {
     return {
         tag: "backend-error",
-        category: "network",
-        message: `remote service rejected the request with HTTP ${status}`,
+        category: status === 404 ? "missing-resource" : "network",
+        message: `Remote HTTP request rejected: status ${status}`,
         remoteHttpRejection: { status, authorizationSent: false },
     };
 }

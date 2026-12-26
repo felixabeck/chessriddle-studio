@@ -75,6 +75,37 @@ async function openChessDBAnalysis(page: Page) {
     return card;
 }
 
+test("chessdb-engine: a refused request is named in the panel, without a notice, and Retry recovers", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    await mockScenario({ commands: {} });
+    // Refused inside the page: Chromium logs a real 429 as a console error, which fails any test.
+    await page.addInitScript(() => {
+        const send = window.fetch;
+        window.fetch = (input, init) =>
+            sessionStorage.getItem("chessdb-answers") === null &&
+            String(input).startsWith("https://www.chessdb.cn/")
+                ? Promise.resolve(new Response("{}", { status: 429 }))
+                : send(input, init);
+    });
+    await page.route("https://www.chessdb.cn/**", (route) =>
+        route.fulfill({ json: { status: "unknown" } }),
+    );
+    const card = await openChessDBAnalysis(page);
+    await expect(
+        card.getByText("The service is limiting requests. Wait, then try again.", { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator(".mantine-Notification-root")).toHaveCount(0);
+    await capture("chessdb-rate-limited");
+    await page.evaluate(() => sessionStorage.setItem("chessdb-answers", "yes"));
+    await card.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(
+        card.getByText("This position is not in ChessDB yet.", { exact: true }),
+    ).toBeVisible();
+});
+
 for (const known of [true, false]) {
     test(`chessdb-engine: ${known ? "ranked full variations" : "unknown position is terminal and queued"}`, async ({
         page,

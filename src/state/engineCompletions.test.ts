@@ -605,11 +605,13 @@ test("reload completion reports refused startup recovery and retries retained fa
     localStorage.setItem("engines", serializeStorageValue([]));
     await run.completions.initializeEngineCompletions(run.store);
     expect(native.show).toHaveBeenCalledTimes(2);
-    expect(native.show).toHaveBeenNthCalledWith(2, {
-        color: "danger",
-        title: "Common.Error",
-        message: "Network request failed",
-    });
+    expect(native.show).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+            title: "Common.Error",
+            message: "Common.RemoteRequest.NoAnswer",
+        }),
+    );
     expect(native.records.size).toBe(0);
 });
 
@@ -761,11 +763,13 @@ test("a failed acknowledgement reports its own error after the retained failure 
         acknowledgementFailure,
     );
     expect(native.show).toHaveBeenCalledTimes(2);
-    expect(native.show).toHaveBeenNthCalledWith(1, {
-        color: "danger",
-        title: "Common.Error",
-        message: failure.message,
-    });
+    expect(native.show).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+            title: "Common.Error",
+            message: "Common.RemoteRequest.NoAnswer",
+        }),
+    );
     expect(native.show).toHaveBeenNthCalledWith(2, {
         color: "danger",
         title: "Common.Error",

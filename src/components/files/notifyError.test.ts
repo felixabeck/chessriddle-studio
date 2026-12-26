@@ -64,6 +64,13 @@ for (const locale of ["en-US", "de-DE"] as const) {
             ).toBe(catalogue.t("Common.RemoteRequest.RateLimited"));
             expect(
                 inlineFailureMessage(
+                    { tag: "backend-error", category: "network", message: "network failure" },
+                    undefined,
+                    fallback,
+                ),
+            ).toBe(catalogue.t("Common.RemoteRequest.NoAnswer"));
+            expect(
+                inlineFailureMessage(
                     {
                         tag: "backend-error",
                         category: "conflict",
@@ -123,6 +130,22 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 expect(catalogue.t("Common.NameAlreadyUsed")).not.toBe("Common.NameAlreadyUsed");
             },
         );
+
+        test("a request without an answer gets its sentence in the tall toast of the guidance", () => {
+            notifyUnlessCancelled("Error", {
+                tag: "backend-error",
+                category: "network",
+                message: "network failure",
+            });
+            expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    message: catalogue.t("Common.RemoteRequest.NoAnswer"),
+                    style: expect.objectContaining({
+                        maxHeight: expect.stringContaining("100dvh"),
+                    }),
+                }),
+            );
+        });
 
         test.each([
             {
@@ -356,8 +379,8 @@ test("notifies a real failure", () => {
 test("only explicitly marked errors skip notification, without changing equivalent ordinary errors", () => {
     const failure = {
         tag: "backend-error",
-        category: "network",
-        message: "Network request failed",
+        category: "platform",
+        message: "platform failure",
     };
     const otherFailure = { ...failure };
     markErrorReported(failure);

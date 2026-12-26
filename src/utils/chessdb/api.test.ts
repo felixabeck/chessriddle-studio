@@ -101,6 +101,35 @@ test("every displayed move has its own child continuation, root score and annota
     expect(result[0].sanMoves).toEqual(["e4", "e5"]);
 });
 
+test("the scores arrive before the continuations are answered", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    respond(async (url) => {
+        if (url.searchParams.get("action") === "querypv") await gate;
+        return fullResponses(url);
+    });
+    const ranked = vi.fn();
+    const settled = vi.fn();
+    const result = api.getBestMoves("tab", { t: "Infinite" }, options(2), ranked);
+    void result.then(settled);
+    await vi.waitFor(() => expect(requests("querypv")).toHaveLength(2));
+    expect(settled).not.toHaveBeenCalled();
+    expect(ranked).toHaveBeenCalledOnce();
+    const early = ranked.mock.calls[0][0] as ChessDBLine[];
+    expect(early.map((line) => line.uciMoves)).toEqual([["e2e4"], ["d2d4"]]);
+    expect(early[0]).toMatchObject({ multipv: 1, score: { value: { type: "cp", value: 35 } } });
+
+    release();
+    expect(lines(await result).map((line) => line.uciMoves)).toEqual([
+        ["e2e4", "e7e5"],
+        ["d2d4", "d7d5"],
+    ]);
+    // The lines handed out first are on screen; the complete ones are new values.
+    expect(early[0].uciMoves).toEqual(["e2e4"]);
+});
+
 test.each(["unknown", "nobestmove", "network", "malformed"])(
     "a %s child PV degrades to its single ranked move and is retried later",
     async (failure) => {

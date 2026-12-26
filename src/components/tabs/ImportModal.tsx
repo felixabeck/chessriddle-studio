@@ -11,6 +11,8 @@ import {
 } from "../files/workspaceError";
 import { match } from "ts-pattern";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { remoteFailureMessage } from "@/components/files/remoteHttpGuidance";
+import { normalizeError } from "@/platform/errors";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { addRecentFileAtom } from "@/state/atoms";
@@ -118,6 +120,7 @@ export default function ImportModal({
     if (isMounted()) {
       const message =
         createMessage ??
+        remoteFailureMessage(normalizeError(cause), t) ??
         workspaceErrorMessage(cause, cause instanceof Error ? cause.message : String(cause), t);
       if (field) setError(message);
       else setSubmitError(message);

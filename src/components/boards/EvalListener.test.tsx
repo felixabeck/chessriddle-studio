@@ -160,6 +160,7 @@ import {
   tabEngineSettingsFamily,
   tabsAtom,
 } from "@/state/atoms";
+import { HttpError } from "@/platform/http";
 import EvalListener from "./EvalListener";
 import { useDisplayedEngineLines } from "../panels/analysis/useDisplayedEngineLines";
 import { analysisSearch } from "@/utils/analysisSearch";
@@ -364,6 +365,7 @@ test("a current ChessDB promise result populates its cache and progress", async 
       moves: [],
       extraOptions: [],
     },
+    expect.any(Function),
   );
   await act(async () => {
     result.resolve(remoteResult(81));
@@ -432,9 +434,10 @@ test.each(["chessdb", "lichess"] as const)(
         </WorkspaceTabScope>,
       ),
     );
+    expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
     expect(display?.failure).toMatchObject({
       type: "failed",
-      message: "Remote request failed",
+      message: "Common.RemoteRequest.UnusableAnswer",
       searchedKey: `${INITIAL_FEN}:`,
       retry: 0,
     });
@@ -449,6 +452,127 @@ test.each(["chessdb", "lichess"] as const)(
     expect(fixtures.prepareEngineSearch).not.toHaveBeenCalled();
   },
 );
+
+const chessdbLines = () => store.get(movesAtom("tab-1", chessdbEngine.id));
+const rankedLines = () =>
+  remoteResult(100)[1].map((line) => ({
+    ...line,
+    uciMoves: line.uciMoves.slice(0, 1),
+    sanMoves: line.sanMoves.slice(0, 1),
+  }));
+
+test("ChessDB scores are shown before the continuations, which then replace them", async () => {
+  const full = deferred<ReturnType<typeof remoteResult>>();
+  fixtures.chessdbGetBestMoves.mockReturnValueOnce(full.promise);
+  store.set(enginesAtom, [chessdbEngine] as any);
+  await rerender();
+  await settleTransition();
+  const onRanked = fixtures.chessdbGetBestMoves.mock.calls[0][3];
+
+  await act(async () => onRanked(rankedLines()));
+  expect(chessdbLines().get(`${INITIAL_FEN}:`)).toEqual(rankedLines());
+  expect(store.get(progressAtom("tab-1", chessdbEngine.id))).toBe(0);
+
+  const complete = remoteResult(100);
+  complete[1][0].uciMoves = ["e2e4", "e7e5"];
+  await act(async () => {
+    full.resolve(complete);
+    await flush();
+  });
+  expect(chessdbLines().get(`${INITIAL_FEN}:`)).toEqual(complete[1]);
+  expect(store.get(progressAtom("tab-1", chessdbEngine.id))).toBe(100);
+});
+
+test("ChessDB scores without a playable move leave the position to end without lines", async () => {
+  fixtures.chessdbGetBestMoves.mockImplementationOnce(async (_tab, _go, _options, onRanked) => {
+    onRanked([]);
+    return [100, []];
+  });
+  store.set(enginesAtom, [chessdbEngine] as any);
+  await rerender();
+  await settleTransition();
+  expect(chessdbLines().size).toBe(0);
+  expect(store.get(noLinesAtom("tab-1", chessdbEngine.id))?.type).toBe("completed-without-lines");
+});
+
+test("ChessDB scores of a position already left are dropped", async () => {
+  store.set(enginesAtom, [chessdbEngine] as any);
+  await rerender();
+  await settleTransition();
+  const onRanked = fixtures.chessdbGetBestMoves.mock.calls[0][3];
+  fixtures.fen = positionB;
+  await rerender();
+  await act(async () => onRanked(rankedLines()));
+  expect(chessdbLines().size).toBe(0);
+});
+
+test("complete lines remembered for a position are not shortened by its scores", async () => {
+  const complete = remoteResult(100);
+  complete[1][0].uciMoves = ["e2e4", "e7e5"];
+  fixtures.chessdbGetBestMoves.mockResolvedValueOnce(complete);
+  store.set(enginesAtom, [chessdbEngine] as any);
+  await rerender();
+  await settleTransition();
+  fixtures.fen = positionB;
+  await rerender();
+  fixtures.fen = INITIAL_FEN;
+  await rerender();
+  const onRanked = fixtures.chessdbGetBestMoves.mock.calls.at(-1)![3];
+  await act(async () => onRanked(rankedLines()));
+  expect(chessdbLines().get(`${INITIAL_FEN}:`)).toEqual(complete[1]);
+});
+
+test.each([
+  [
+    "a rate limit of Lichess",
+    {
+      tag: "backend-error",
+      category: "network",
+      message: "Remote HTTP request rejected: status 429",
+      remoteHttpRejection: { status: 429, authorizationSent: false },
+    },
+    "Common.RemoteRequest.RateLimited",
+  ],
+  [
+    "no connection",
+    { tag: "backend-error", category: "network", message: "network failure" },
+    "Common.RemoteRequest.NoAnswer",
+  ],
+  [
+    "a rate limit of ChessDB",
+    new HttpError("status", "Remote request failed (429)", 429),
+    "Common.RemoteRequest.RateLimited",
+  ],
+  [
+    "a timeout of ChessDB",
+    new HttpError("timeout", "Request timed out"),
+    "Common.RemoteRequest.NoAnswer",
+  ],
+  [
+    "an unreadable answer",
+    new HttpError("schema", "Remote service returned an invalid response"),
+    "Common.RemoteRequest.UnusableAnswer",
+  ],
+  [
+    "a refusal in ChessDB's own words",
+    new Error("ChessDB lookup failed (invalid board)"),
+    "Common.RemoteRequest.UnusableAnswer",
+  ],
+])("%s is named in an online engine's panel and raises no notice", async (_, failure, message) => {
+  const fromLichess = !(failure instanceof Error);
+  const lookup = fromLichess ? fixtures.lichessGetBestMoves : fixtures.chessdbGetBestMoves;
+  lookup.mockRejectedValueOnce(failure);
+  store.set(enginesAtom, [
+    fromLichess ? { ...chessdbEngine, type: "lichess" } : chessdbEngine,
+  ] as any);
+  await rerender();
+  await settleTransition();
+  expect(store.get(noLinesAtom("tab-1", chessdbEngine.id))).toMatchObject({
+    type: "failed",
+    message,
+  });
+  expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
+});
 
 test("an empty Lichess result completes with the generic no-analysis display", async () => {
   const remote = { ...chessdbEngine, type: "lichess" as const };
