@@ -139,6 +139,11 @@ printf '%s' "\${CHESSFABLE_ENCODING_MUTATION_SUPPRESS_CORE-}" > "$SHIM_STATE/cor
 if [ -e "$LIVE_ROOT/mutants.out/backend/.mutation-in-progress" ]; then
   : > "$SHIM_STATE/fence-present-at-spawn"
 fi
+# A test may stop this process as soon as it sees "started", so the traps come first.
+case "$SHIM_MODE" in
+  block) trap ': > "$SHIM_STATE/terminated"; exit 0' TERM INT ;;
+  ignore-term) trap '' TERM INT ;;
+esac
 # Last marker: tests wait for it and then read every marker above.
 : > "$SHIM_STATE/started"
 output=""
@@ -149,11 +154,9 @@ for argument in "$@"; do
 done
 case "$SHIM_MODE" in
   block)
-    trap ': > "$SHIM_STATE/terminated"; exit 0' TERM INT
     while [ ! -e "$SHIM_STATE/release" ]; do /bin/sleep 0.05; done
     ;;
   ignore-term)
-    trap '' TERM INT
     while :; do /bin/sleep 0.05; done
     ;;
   marker)
