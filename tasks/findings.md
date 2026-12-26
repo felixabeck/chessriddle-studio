@@ -40616,7 +40616,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### With Progressive on, offline puzzles also get harder after a missed or skipped puzzle
 
-* **ID:** f-20261225-24 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** felix-decision
+* **ID:** f-20261225-24 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; two agents found it independently, others tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/puzzles/Puzzles.tsx:516-522`; `src/components/puzzles/PuzzleSettingsPanel.tsx:66-78`
@@ -40633,6 +40633,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
   * **Recommend:** a. It fits the label and never punishes a miss twice. The strongest case against it: someone who skips a puzzle to reach harder ones faster no longer can.
   * **Product impact:** with (a) a player who misses gets another puzzle of the same strength, with (b) an easier one, with (c) a harder one.
   * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
+* **Decision made:** (b) a missed puzzle lowers the level one step, a solved one raises it; a skipped puzzle keeps the level — Felix: Felix, 2026-12-26, to this recommendation: "Do everything as you recommend." The level can go down again, so it settles near the player's strength; no own rating is stored or shown.
 
 ### "Analyze Position" shows the full solution of an unsolved offline puzzle, which then still counts as solved
 
