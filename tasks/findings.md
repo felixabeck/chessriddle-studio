@@ -41227,7 +41227,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Stopping a Coach answer while it is still being prepared lets it start speaking anyway
 
-* **ID:** f-20261226-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-07 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Grok Bot 2026-12-26 (studio-code-review)
 * **Where:** `src/components/assistant/coachReading.ts:278` (`readAnswer`), `:345` (the update before `speechPlay` keeps a cleared reading cleared but does not return), `:359` (`tauri.speechPlay`), `:385` (`stopReading`); stop controls in `CoachReadingBar.tsx`, `CoachReadAloud.tsx`, `useCoachReading.ts` (Escape, unmount, conversation change) and `PersonalCoachPanel.tsx` (a new question)
@@ -41235,3 +41235,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Defect:** a stop during preparation is forgotten, because the job is registered natively only when `speechPlay` runs, and the renderer starts playback after the player already stopped it.
 * **Next step:** before `speechPlay`, and again if it is still preparing, return when `isCurrent(store, jobId)` is false; or remember a stop of a job that has not begun and refuse that job when it arrives.
 * **Proof:** read from the code. After the last `isCurrent` check (the translation), chunk building is synchronous and the atom update is `reading && { ... }`, which leaves null in place, then `speechPlay` is awaited unconditionally. `stopReading` only stops the job id held in the atom, so a later Stop cannot reach the orphan.
+* **Closed 2026-12-26 as rejected (the defect does not exist, no code change):** the described stop during preparation already prevents playback, and has since the feature landed (`759510c1e`).
+  * **Renderer:** `readAnswer` returns when its job is no longer current after the catalog, installed voices and language load (`coachReading.ts:312`) and again after the words and translation load (`:326`). From there to `speechPlay` there is no `await`, so no Stop, Escape, new question or unmount can run in between. The entry's own proof notes that this stretch is synchronous.
+  * **Native:** `speech_play` registers the job (`playback.begin`) before its first `await`. A stop sent while the status is still "preparing" but after `speechPlay` was sent reaches a registered job, and `run_job` checks the end reason before it synthesizes anything.
+  * **Observed:** a disposable Vitest probe stopped the reading while the installed voices, language, words and link labels were each loading, and after each of 0 to 59 microtasks. `speechPlay` was never called after a stop. With the guard at `:326` removed the probe failed, so it can detect the defect. The probe was not committed.
+  * **Not proven:** the order of the two native calls was read from the code, not measured. A stop would have to overtake a `speech_play` that was sent earlier and is waiting for a free async worker. Nobody has observed that, so it is not kept as a finding (rule 4d).
+  * **Rejected:** another `isCurrent` check directly before `speechPlay` (it could never be false there), and a native memory of stopped jobs that have not begun (machinery without an observed failure).
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"4f087cbb4a9163bb5c08ed430bac44d053075a81ed95e37c8dd4b9e4315233af","header_sha256":"b5ee43c069e5280cfa1c0a151a3f1288a2ea9d4dfa00f34a7968f6770447cc7b","header_status":"handled","input_sha256":"d4e761204c94a2dc4ece2c600af506ff2405378842aa61ea60bb3995a571c312","kind":"mutation-receipt","operation":"b1235a88bb7597389378ca10b3eaa8b6238fe98fd940ac6e8e5617eb587b240a","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-07"],"target":"f-20261226-07","v":1} -->
