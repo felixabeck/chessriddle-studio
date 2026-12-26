@@ -41408,3 +41408,20 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** `gh run view 52008893399 --log-failed`
 * **CI run:** 52008893399
 * **Repair owner:** 4c81062e-4c9f-4e2b-a7d8-99aeed2810c8 on tuxedo-atlas, 2026-12-26T21:27:44Z
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### Test run 52011219449: a reload that cuts off script files still loading fails the test in WebKit
+
+* **ID:** f-20261226-18 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 52011219449
+* **Repair owner:** f682e8ef-f030-4c6f-acc7-9d548c4f7eed on tuxedo-atlas, 2026-12-26T22:27:28Z
+* **Found by:** Claude Code (Opus 5.6), 2026-12-26, remote check before the push of f-20261225-34
+* **Where:** `e2e/fixtures.ts` (`localRequestFailure`), job `e2e (4/5)`, `e2e/repertoire-focus.spec.ts:591`
+* **Defect:** the page fixture counts every failed local request as a browser failure, except an image that ended with Chromium's `net::ERR_ABORTED`. WebKit words the same event "Load request cancelled", and a script the document was still loading when it was replaced is not exempt in either browser.
+* **Failure scenario (observed):** the test passed all its steps and reloaded the page; 23 ms later `gameSources` and `insights`, loaded in the background, ended as "Load request cancelled" (trace of the run), and the test failed at teardown. The commit under test changed only records. The same event hit `logo.png` in run 44986736179.
+* **Fix direction:** exempt cancelled images and scripts in both wordings. A page has no call that cancels a script load, so only the end of its document does. Refused, reset, blocked and missing files stay failures, and so does every cancelled `fetch`.
+* **Proof:** the classifier test in `e2e/board-wood-texture.spec.ts` with a held script and a reload, in Chromium and in WebKit (red before the change).
