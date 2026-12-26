@@ -80,7 +80,8 @@ export function TrainingDayCard({
   onDeleteTask: (task: TrainingTask) => void;
   onMoreTask: (day: CalendarDate, title: string) => void;
   onAddEvent: (day: CalendarDate) => void;
-  onEditEvent: (event: CalendarEvent) => void;
+  /** `day` is the appearance the player opened: a weekly date has one per week. */
+  onEditEvent: (event: CalendarEvent, day: CalendarDate) => void;
 }) {
   const { t, i18n } = useTranslation();
   const handleError = useCallback(
@@ -208,7 +209,7 @@ export function TrainingDayCard({
                     event={event}
                     firstDay={firstDay}
                     lastDay={lastDay}
-                    onEdit={() => onEditEvent(event)}
+                    onEdit={() => onEditEvent(event, firstDay)}
                   />
                 ))}
               </Stack>

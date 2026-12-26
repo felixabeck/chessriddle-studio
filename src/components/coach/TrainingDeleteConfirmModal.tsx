@@ -11,7 +11,8 @@ import { formatTrainingErrorMessage, type TrainingFullKind } from "./trainingErr
  * Shared single-confirmation delete modal for Training views (materials, session notes, reviews,
  * tasks, dates). Owns deleting state, mounted guard, cancellation ignore, store-fatal routing
  * after clearing the target, and error notification formatting. `alternative` adds a second
- * delete button (a task's "this and the following repeats").
+ * delete button (a task's "this and the following repeats", a weekly date's "only this week");
+ * `confirmLabel` then names what the first button deletes.
  */
 export function TrainingDeleteConfirmModal<T>({
   target,
@@ -20,6 +21,7 @@ export function TrainingDeleteConfirmModal<T>({
   confirmMessage,
   dialogTestId,
   confirmTestId,
+  confirmLabel,
   onDelete,
   onDeleted,
   onStoreFatal,
@@ -32,6 +34,7 @@ export function TrainingDeleteConfirmModal<T>({
   confirmMessage: string;
   dialogTestId: string;
   confirmTestId: string;
+  confirmLabel?: string;
   onDelete: (item: T) => Promise<unknown>;
   onDeleted: () => void;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
@@ -88,7 +91,7 @@ export function TrainingDeleteConfirmModal<T>({
       onClose={onClearTarget}
       pending={deleting}
       title={title}
-      size="sm"
+      size={alternative ? "md" : "sm"}
       centered
     >
       <Stack gap="md" data-testid={dialogTestId}>
@@ -114,7 +117,7 @@ export function TrainingDeleteConfirmModal<T>({
             onClick={() => void handleConfirm(onDelete)}
             data-testid={confirmTestId}
           >
-            {t("Common.Delete")}
+            {confirmLabel ?? t("Common.Delete")}
           </Button>
         </Group>
       </Stack>

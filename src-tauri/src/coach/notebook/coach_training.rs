@@ -1455,7 +1455,8 @@ impl NotebookStore {
         .await
     }
 
-    /// Changes a date; `merge` builds the whole new date from the stored one.
+    /// Changes a date; `merge` builds the whole new date from the stored one, or names the rule the
+    /// change breaks.
     pub(crate) async fn coach_change_event<M>(
         self: &Arc<Self>,
         turn_id: String,
@@ -1464,7 +1465,7 @@ impl NotebookStore {
         player_agreed: bool,
     ) -> Result<CoachTrainingOutcome<CalendarEvent>, NotebookError>
     where
-        M: FnOnce(&CalendarEvent) -> CalendarEventInput + Send + 'static,
+        M: FnOnce(&CalendarEvent) -> Result<CalendarEventInput, BrokenRule> + Send + 'static,
     {
         validate_id(&id)?;
         self.coach_training_write("coach_change_event", turn_id, move |tx, log, _cancel| {
@@ -1475,7 +1476,7 @@ impl NotebookStore {
             let Some(current) = fetch_event(tx, &id)? else {
                 return Ok(Err(CoachTrainingRefusal::NotFound));
             };
-            let event = match validate_event(&merge(&current)) {
+            let event = match merge(&current).and_then(|input| validate_event(&input)) {
                 Ok(event) => event,
                 Err(rule) => return Ok(Err(CoachTrainingRefusal::Breaks(rule))),
             };
@@ -2827,6 +2828,7 @@ mod tests {
                 note: String::new(),
                 repeat_weekly: true,
                 repeat_until: None,
+                skipped_days: Vec::new(),
             })
             .await
             .unwrap();
@@ -3513,20 +3515,17 @@ mod tests {
                 note: String::new(),
                 repeat_weekly: false,
                 repeat_until: None,
+                skipped_days: Vec::new(),
             })
             .await
             .unwrap();
-        let merge = |current: &CalendarEvent| CalendarEventInput {
-            kind: current.kind,
-            title: "City open (moved)".into(),
-            start_date: "2026-12-19".into(),
-            end_date: "2026-12-20".into(),
-            start_time: None,
-            end_time: None,
-            location: current.location.clone(),
-            note: current.note.clone(),
-            repeat_weekly: false,
-            repeat_until: None,
+        let merge = |current: &CalendarEvent| {
+            Ok(CalendarEventInput {
+                title: "City open (moved)".into(),
+                start_date: "2026-12-19".into(),
+                end_date: "2026-12-20".into(),
+                ..current.to_input()
+            })
         };
         let refused = store
             .coach_change_event(TURN.into(), event.id.clone(), merge, false)
@@ -3724,6 +3723,7 @@ mod tests {
             note: String::new(),
             repeat_weekly: false,
             repeat_until: None,
+            skipped_days: Vec::new(),
         };
         let added = store
             .coach_add_event(TURN.into(), input.clone())
@@ -3749,6 +3749,36 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(refused, Err(CoachTrainingRefusal::PlayersItem));
+    }
+
+    #[tokio::test]
+    async fn a_week_the_player_leaves_out_makes_the_coachs_date_the_players() {
+        let (store, _dir) = test_store().await;
+        let input = CalendarEventInput {
+            kind: CalendarEventKind::Club,
+            title: "Club".into(),
+            start_date: "2026-12-03".into(),
+            end_date: "2026-12-03".into(),
+            start_time: None,
+            end_time: None,
+            location: String::new(),
+            note: String::new(),
+            repeat_weekly: true,
+            repeat_until: None,
+            skipped_days: Vec::new(),
+        };
+        let added = store
+            .coach_add_event(TURN.into(), input)
+            .await
+            .unwrap()
+            .unwrap();
+        store
+            .skip_event_day(added.item.id, "2026-12-24".into())
+            .await
+            .unwrap();
+        let shown = store.list_calendar(day("2026-12-17")).await.unwrap();
+        assert!(!shown.events[0].coach_written);
+        assert!(!change_of(&store, &added.change_id).await.can_undo);
     }
 
     #[tokio::test]

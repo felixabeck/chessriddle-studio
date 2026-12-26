@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { GamePatternPreset, GamePatternPresetInfo } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { MenuCheckboxItem } from "@/components/common/MenuCheckboxItem";
+import { REACHABLE_PILL_REMOVE } from "@/components/common/reachablePillRemove";
 import { tauri } from "@/platform/tauri";
 import { categoryLabel, GAME_PATTERN_CATEGORIES, presetLabel } from "@/state/gamePatterns";
 
@@ -40,12 +41,6 @@ export function useGamePatternPresets(attempt: unknown): {
   }, [attempt]);
   return { data: state.data, error: state.error };
 }
-
-/**
- * Mantine hides a Pill's remove button from the keyboard and assistive technology; a filter chip
- * is removed with it, so it stays reachable and named.
- */
-const REACHABLE_REMOVE = { tabIndex: 0, "aria-hidden": false } as const;
 
 /** Forgets the cached catalogue; tests only. */
 export function resetGamePatternPresetsForTests() {
@@ -157,7 +152,7 @@ export function GamePatternChips({
           withRemoveButton
           onRemove={() => onRemove(preset)}
           removeButtonProps={{
-            ...REACHABLE_REMOVE,
+            ...REACHABLE_PILL_REMOVE,
             "aria-label": t("Databases.Patterns.Remove", { pattern: presetLabel(t, preset) }),
           }}
         >
@@ -169,7 +164,7 @@ export function GamePatternChips({
           withRemoveButton
           onRemove={onRemoveCustom}
           removeButtonProps={{
-            ...REACHABLE_REMOVE,
+            ...REACHABLE_PILL_REMOVE,
             "aria-label": t("Databases.Patterns.Remove", {
               pattern: t("Databases.Patterns.Custom"),
             }),

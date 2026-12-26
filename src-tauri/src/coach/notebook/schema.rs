@@ -25,7 +25,8 @@ pub(super) const SCHEMA_VERSION_V19: i32 = 19;
 pub(super) const SCHEMA_VERSION_V20: i32 = 20;
 pub(super) const SCHEMA_VERSION_V21: i32 = 21;
 pub(super) const SCHEMA_VERSION_V22: i32 = 22;
-pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V22;
+pub(super) const SCHEMA_VERSION_V23: i32 = 23;
+pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V23;
 pub(super) const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 pub(super) const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -167,6 +168,8 @@ pub(super) const NOTEBOOK_V20_REQUIRED_TABLES: &[&str] = &[
 ];
 /// Schema 22 adds a column only, so version 21 requires the same tables.
 pub(super) const NOTEBOOK_V21_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+/// Schema 23 adds a column only, so version 22 requires the same tables.
+pub(super) const NOTEBOOK_V22_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 pub(super) const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -230,6 +233,8 @@ pub(super) const MIGRATION_V21_BACKUP_NAME: &str = "notebook-before-v21.db3";
 pub(super) const MIGRATION_V21_TMP_NAME: &str = "notebook-before-v21.tmp";
 pub(super) const MIGRATION_V22_BACKUP_NAME: &str = "notebook-before-v22.db3";
 pub(super) const MIGRATION_V22_TMP_NAME: &str = "notebook-before-v22.tmp";
+pub(super) const MIGRATION_V23_BACKUP_NAME: &str = "notebook-before-v23.db3";
+pub(super) const MIGRATION_V23_TMP_NAME: &str = "notebook-before-v23.tmp";
 
 pub(super) const V2_ADDITIONS_SQL: &str = "\
     CREATE TABLE NotebookMeta ( \
@@ -1041,17 +1046,28 @@ pub(super) fn notebook_schema_sql() -> String {
          {V20_ADDITIONS_SQL} \
          {V21_ADDITIONS_SQL} \
          {V22_ADDITIONS_SQL} \
+         {V23_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
 }
 
 #[cfg(test)]
-pub(super) fn notebook_v21_schema_sql() -> String {
+pub(super) fn notebook_v22_schema_sql() -> String {
     notebook_schema_sql()
-        .replace(V22_ADDITIONS_SQL, "")
+        .replace(V23_ADDITIONS_SQL, "")
         .replace(
             &format!("user_version = {SCHEMA_VERSION}"),
+            &format!("user_version = {SCHEMA_VERSION_V22}"),
+        )
+}
+
+#[cfg(test)]
+pub(super) fn notebook_v21_schema_sql() -> String {
+    notebook_v22_schema_sql()
+        .replace(V22_ADDITIONS_SQL, "")
+        .replace(
+            &format!("user_version = {SCHEMA_VERSION_V22}"),
             &format!("user_version = {SCHEMA_VERSION_V21}"),
         )
 }
@@ -1578,11 +1594,19 @@ pub(super) const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V21,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V22,
         from_required_tables: NOTEBOOK_V21_REQUIRED_TABLES,
         additions_sql: V22_ADDITIONS_SQL,
         backup_name: MIGRATION_V22_BACKUP_NAME,
         tmp_name: MIGRATION_V22_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V22,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V22_REQUIRED_TABLES,
+        additions_sql: V23_ADDITIONS_SQL,
+        backup_name: MIGRATION_V23_BACKUP_NAME,
+        tmp_name: MIGRATION_V23_TMP_NAME,
     },
 ];
 

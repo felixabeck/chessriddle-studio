@@ -77,6 +77,7 @@ const RANGE: CalendarRange = {
       note: "",
       repeatWeekly: false,
       repeatUntil: null,
+      skippedDays: [],
       createdAt: 0,
       updatedAt: 0,
     },

@@ -6,6 +6,7 @@ import {
     GOOGLE_CALENDAR_URL_MAX_CHARS,
     googleCalendarUrl,
     isCommentTooLong,
+    keptSkippedDays,
     monthGridWeeks,
     summarizeTasks,
     validateEventDraft,
@@ -26,6 +27,7 @@ function event(fields: Partial<CalendarEvent>): CalendarEvent {
         note: "",
         repeatWeekly: false,
         repeatUntil: null,
+        skippedDays: [],
         createdAt: 0,
         updatedAt: 0,
         ...fields,
@@ -195,6 +197,7 @@ describe("validateEventDraft", () => {
         note: "",
         repeatWeekly: false,
         repeatUntil: null,
+        skippedDays: [],
     };
 
     test("dates, times, place and note", () => {
@@ -240,6 +243,40 @@ describe("validateEventDraft", () => {
                 .hasErrors,
         ).toBe(false);
     });
+});
+
+test("a last day that leaves only left-out weeks is refused", () => {
+    const weekly = {
+        kind: "club" as const,
+        title: "Club",
+        startDate: "2026-12-03",
+        endDate: "2026-12-03",
+        startTime: null,
+        endTime: null,
+        location: "",
+        note: "",
+        repeatWeekly: true,
+        skippedDays: ["2026-12-03", "2026-12-10"],
+    };
+    const until = (repeatUntil: string | null) =>
+        validateEventDraft({ ...weekly, repeatUntil }).errors.repeatUntil;
+    expect(until("2026-12-16")).toBe("noWeekLeft");
+    expect(until("2026-12-17")).toBeUndefined();
+    expect(until(null)).toBeUndefined();
+});
+
+test("a weekly date keeps the left-out days it still falls on", () => {
+    const weekly = {
+        startDate: "2026-12-03",
+        repeatWeekly: true,
+        repeatUntil: "2026-12-31",
+        skippedDays: ["2026-11-26", "2026-12-24", "2026-12-25", "2027-01-07"],
+    };
+    expect(keptSkippedDays(weekly)).toEqual(["2026-12-24"]);
+    expect(keptSkippedDays({ ...weekly, repeatUntil: null })).toEqual(["2026-12-24", "2027-01-07"]);
+    expect(keptSkippedDays({ ...weekly, startDate: "2026-12-04" })).toEqual(["2026-12-25"]);
+    expect(keptSkippedDays({ ...weekly, repeatWeekly: false })).toEqual([]);
+    expect(keptSkippedDays({ ...weekly, startDate: "2026-12-0" })).toEqual([]);
 });
 
 describe("days of a range", () => {

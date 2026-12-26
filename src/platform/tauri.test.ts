@@ -159,6 +159,7 @@ const mocks = vi.hoisted(() => ({
     notebookDeleteTask: vi.fn(),
     notebookCreateEvent: vi.fn(),
     notebookUpdateEvent: vi.fn(),
+    notebookSkipEventDay: vi.fn(),
     notebookDeleteEvent: vi.fn(),
     notebookExportCalendar: vi.fn(),
     notebookAddProposedTasks: vi.fn(),
@@ -825,6 +826,7 @@ test.each([
     "notebookDeleteTask",
     "notebookCreateEvent",
     "notebookUpdateEvent",
+    "notebookSkipEventDay",
     "notebookDeleteEvent",
     "notebookExportCalendar",
     "notebookAddProposedTasks",
@@ -1177,6 +1179,7 @@ test.each([
                     note: "",
                     repeatWeekly: true,
                     repeatUntil: null,
+                    skippedDays: [],
                 });
             case "notebookUpdateEvent":
                 return tauri.notebookUpdateEvent(
@@ -1192,9 +1195,12 @@ test.each([
                         note: "",
                         repeatWeekly: true,
                         repeatUntil: null,
+                        skippedDays: [],
                     },
                     { kind: "replace" },
                 );
+            case "notebookSkipEventDay":
+                return tauri.notebookSkipEventDay("event-1", "2026-12-24");
             case "notebookDeleteEvent":
                 return tauri.notebookDeleteEvent("event-1");
             case "notebookExportCalendar":
@@ -1547,6 +1553,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookDeleteTask: mocks.notebookDeleteTask,
         notebookCreateEvent: mocks.notebookCreateEvent,
         notebookUpdateEvent: mocks.notebookUpdateEvent,
+        notebookSkipEventDay: mocks.notebookSkipEventDay,
         notebookDeleteEvent: mocks.notebookDeleteEvent,
         notebookExportCalendar: mocks.notebookExportCalendar,
         notebookAddProposedTasks: mocks.notebookAddProposedTasks,

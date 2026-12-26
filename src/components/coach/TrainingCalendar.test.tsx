@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   notebookDeleteTask: vi.fn(),
   notebookCreateEvent: vi.fn(),
   notebookUpdateEvent: vi.fn(),
+  notebookSkipEventDay: vi.fn(),
   notebookDeleteEvent: vi.fn(),
   notebookExportCalendar: vi.fn(),
   notebookListMaterials: vi.fn(),
@@ -103,6 +104,8 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   };
 }
 
+const { addCalendarDays } = await import("@/utils/coach/week");
+
 const TODAY = "2026-12-09"; // a Wednesday
 
 function makeTask(fields: Partial<TrainingTask>): TrainingTask {
@@ -141,6 +144,7 @@ function makeEvent(fields: Partial<CalendarEvent>): CalendarEvent {
     note: "",
     repeatWeekly: true,
     repeatUntil: null,
+    skippedDays: [],
     createdAt: 0,
     updatedAt: 0,
     ...fields,
@@ -180,7 +184,8 @@ function rangeOf(startDate: string, endDate: string): CalendarRange {
       let day = new Date(`${event.startDate}T00:00:00Z`);
       while (day.toISOString().slice(0, 10) <= endDate) {
         const iso = day.toISOString().slice(0, 10);
-        if (iso >= startDate) occurrences.push({ eventId: event.id, startDate: iso, endDate: iso });
+        if (iso >= startDate && !event.skippedDays.includes(iso))
+          occurrences.push({ eventId: event.id, startDate: iso, endDate: iso });
         day = new Date(day.getTime() + 7 * 86_400_000);
       }
     } else if (event.startDate <= endDate && event.endDate >= startDate) {
@@ -740,6 +745,8 @@ describe("Training calendar view", () => {
     expect(url.origin + url.pathname).toBe("https://calendar.google.com/calendar/render");
     expect(url.searchParams.get("text")).toBe("Club night");
     expect(url.searchParams.get("recur")).toBe("RRULE:FREQ=WEEKLY");
+    await flush();
+    expect(mocks.notificationsShow).not.toHaveBeenCalled();
 
     mocks.openExternalUrl.mockRejectedValueOnce(new Error("no browser"));
     await act(async () => google.click());
@@ -1148,6 +1155,7 @@ describe("Training calendar view", () => {
         endTime: null,
         repeatWeekly: false,
         repeatUntil: null,
+        skippedDays: [],
       }),
     );
     expect(onChanged).toHaveBeenCalled();
@@ -1216,6 +1224,7 @@ describe("Training calendar view", () => {
       note: "",
       repeatWeekly: true,
       repeatUntil: "2027-02-24",
+      skippedDays: [],
     });
     expect(byTestId("training-event-dialog")).toBeNull();
 
@@ -1283,6 +1292,82 @@ describe("Training calendar view", () => {
     mocks.notebookDeleteEvent.mockResolvedValueOnce(null);
     await click(byTestId("training-event-confirm-delete"));
     expect(mocks.notebookDeleteEvent).toHaveBeenCalledWith("club");
+    expect(mocks.notebookSkipEventDay).not.toHaveBeenCalled();
+  });
+
+  test("Google is said to get the weeks left out here too", async () => {
+    stored.events = [makeEvent({ skippedDays: ["2026-12-16"] })];
+    await render();
+    await click(byTestId("training-event-google"));
+    expect(mocks.notificationsShow).toHaveBeenCalledWith({
+      message: "Coach.Training.Event.GoogleEveryWeek",
+    });
+  });
+
+  test("only the week a weekly date was opened on is left out", async () => {
+    stored.events = [makeEvent({ startDate: addCalendarDays(TODAY, -14) })];
+    await render();
+    await click(byTestId("training-event-edit"));
+    await click(byTestId("training-event-delete"));
+    expect(byTestId("training-event-confirm-skip-week")?.textContent).toBe(
+      "Coach.Training.Event.DeleteOnlyThisWeek",
+    );
+    expect(byTestId("training-event-confirm-delete")?.textContent).toBe(
+      "Coach.Training.Event.DeleteAllWeeks",
+    );
+    mocks.notebookSkipEventDay.mockResolvedValueOnce(null);
+    await click(byTestId("training-event-confirm-skip-week"));
+    expect(mocks.notebookSkipEventDay).toHaveBeenCalledWith("club", TODAY);
+    expect(mocks.notebookDeleteEvent).not.toHaveBeenCalled();
+    expect(byTestId("training-event-delete-dialog")).toBeNull();
+  });
+
+  test("a date without a repeat has no choice of weeks", async () => {
+    stored.events = [makeEvent({ startDate: TODAY, endDate: TODAY, repeatWeekly: false })];
+    await render();
+    await click(byTestId("training-event-edit"));
+    expect(byTestId("training-event-skipped-weeks")).toBeNull();
+    await click(byTestId("training-event-delete"));
+    expect(byTestId("training-event-confirm-skip-week")).toBeNull();
+    expect(byTestId("training-event-confirm-delete")?.textContent).toBe("Common.Delete");
+  });
+
+  test("a last day that leaves only left-out weeks is named at its field", async () => {
+    const [first, second] = [addCalendarDays(TODAY, -14), addCalendarDays(TODAY, -7)];
+    stored.events = [makeEvent({ startDate: first, endDate: first, skippedDays: [first, second] })];
+    await render();
+    await click(byTestId("training-event-edit"));
+    await type(inputOf("training-event-until-input"), second);
+    await click(byTestId("training-event-save-button"));
+    expect(byTestId("training-event-dialog")?.textContent).toContain(
+      "Coach.Training.Event.Validation.NoWeekLeft",
+    );
+    expect(mocks.notebookUpdateEvent).not.toHaveBeenCalled();
+  });
+
+  test("the dialog lists the weeks left out, and removing one puts it back on save", async () => {
+    const next = addCalendarDays(TODAY, 7);
+    const later = addCalendarDays(TODAY, 14);
+    const event = makeEvent({ startDate: TODAY, endDate: TODAY, skippedDays: [next, later] });
+    stored.events = [event];
+    await render();
+    await click(byTestId("training-event-edit"));
+    expect(byTestId("training-event-google-note")?.textContent).toContain(
+      "Coach.Training.Event.GoogleEveryWeek",
+    );
+    const restore = byTestId("training-event-skipped-weeks")?.querySelectorAll("button") ?? [];
+    expect(restore).toHaveLength(2);
+    expect(restore[0].getAttribute("aria-hidden")).toBe("false");
+    expect(restore[0].tabIndex).toBe(0);
+    expect(restore[0].getAttribute("aria-label")).toContain("Coach.Training.Event.RestoreWeek");
+    await click(restore[0]);
+    mocks.notebookUpdateEvent.mockResolvedValueOnce(event);
+    await click(byTestId("training-event-save-button"));
+    expect(mocks.notebookUpdateEvent).toHaveBeenCalledWith(
+      "club",
+      expect.objectContaining({ repeatWeekly: true, skippedDays: [later] }),
+      { kind: "loaded", updatedAt: 0 },
+    );
   });
 
   test("Export .ics: a cancelled save is silent, a failure is shown, a broken store handed on", async () => {

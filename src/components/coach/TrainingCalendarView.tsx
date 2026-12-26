@@ -25,6 +25,7 @@ import {
   coachTrainingSelectedDayAtom,
   coachTrainingSnapshotAtom,
   coachTrainingWeekOffsetAtom,
+  formatCalendarDate,
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
@@ -78,7 +79,10 @@ export function TrainingCalendarView({
   const [taskDialog, setTaskDialog] = useState<TaskDialogTarget | null>(null);
   const [eventDialog, setEventDialog] = useState<EventDialogTarget | null>(null);
   const [deleteTask, setDeleteTask] = useState<TrainingTask | null>(null);
-  const [deleteEvent, setDeleteEvent] = useState<CalendarEvent | null>(null);
+  const [deleteEvent, setDeleteEvent] = useState<{
+    event: CalendarEvent;
+    day: CalendarDate;
+  } | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const shownMonth = useMemo(
@@ -167,7 +171,7 @@ export function TrainingCalendarView({
         onDeleteTask={setDeleteTask}
         onMoreTask={(taskDay, title) => setTaskDialog({ mode: "create", day: taskDay, title })}
         onAddEvent={(eventDay) => setEventDialog({ mode: "create", day: eventDay })}
-        onEditEvent={(event) => setEventDialog({ mode: "edit", event })}
+        onEditEvent={(event, eventDay) => setEventDialog({ mode: "edit", event, day: eventDay })}
       />
 
       <SegmentedControl
@@ -278,9 +282,9 @@ export function TrainingCalendarView({
           setEventDialog(null);
           onChanged();
         }}
-        onDelete={(event) => {
+        onDelete={(event, eventDay) => {
           setEventDialog(null);
-          setDeleteEvent(event);
+          setDeleteEvent({ event, day: eventDay });
         }}
         onStoreFatal={onStoreFatal}
       />
@@ -314,13 +318,27 @@ export function TrainingCalendarView({
         onClearTarget={() => setDeleteEvent(null)}
         title={t("Coach.Training.Event.DeleteTitle")}
         confirmMessage={
-          deleteEvent?.repeatWeekly
-            ? t("Coach.Training.Event.DeleteRepeatConfirm")
+          deleteEvent?.event.repeatWeekly
+            ? t("Coach.Training.Event.DeleteRepeatConfirm", {
+                day: formatCalendarDate(deleteEvent.day, i18n?.language),
+              })
             : t("Coach.Training.Event.DeleteConfirm")
         }
         dialogTestId="training-event-delete-dialog"
         confirmTestId="training-event-confirm-delete"
-        onDelete={(event) => tauri.notebookDeleteEvent(event.id)}
+        confirmLabel={
+          deleteEvent?.event.repeatWeekly ? t("Coach.Training.Event.DeleteAllWeeks") : undefined
+        }
+        onDelete={({ event }) => tauri.notebookDeleteEvent(event.id)}
+        alternative={
+          deleteEvent?.event.repeatWeekly
+            ? {
+                label: t("Coach.Training.Event.DeleteOnlyThisWeek"),
+                testId: "training-event-confirm-skip-week",
+                onDelete: ({ event, day: week }) => tauri.notebookSkipEventDay(event.id, week),
+              }
+            : null
+        }
         fullKind="events"
         onDeleted={onChanged}
         onStoreFatal={onStoreFatal}

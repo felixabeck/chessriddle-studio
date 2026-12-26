@@ -7,7 +7,8 @@
 //! training through the `TrainingLoggedMinutes` view, beside the session notes, while no session
 //! note is attached to it (#21: then its entries' real minutes count instead).
 //!
-//! A weekly date is one row with a rule expanded on read; an occurrence has no state of its own.
+//! A weekly date is one row with a rule expanded on read; an occurrence has no state of its own. The
+//! weeks it leaves out are days in the row (`SkippedDays`), always days the rule falls on.
 //! Dates leave the machine only as an .ics file the player saves, or through the add-event page
 //! of Google Calendar that the player opens in the browser (built in the renderer).
 //!
@@ -66,6 +67,9 @@ pub(crate) const MAX_EVENT_NOTE_BYTES: usize = 4 * 1024;
 /// Most days between a date's first and last day (a date spans at most 31 days).
 pub(crate) const MAX_EVENT_SPAN_DAYS: i64 = 30;
 
+/// Most weeks one weekly date leaves out.
+pub(crate) const MAX_SKIPPED_DAYS: usize = 200;
+
 /// Most days between the first and the last day one calendar read covers. Shared with the Coach's
 /// `training_log` tool, so a range the Coach may ask about is always one the store answers.
 pub(crate) const MAX_CALENDAR_RANGE_DAYS: i64 = 92;
@@ -116,6 +120,15 @@ pub(super) const V8_ADDITIONS_SQL: &str = "\
         UNION ALL \
         SELECT Date, Minutes, AreaId, MaterialId FROM TrainingTasks \
             WHERE Done = 1 AND Minutes IS NOT NULL;";
+
+/// Schema 23: the days a weekly date is left out on, oldest first, joined by
+/// [`SKIPPED_DAYS_SEPARATOR`].
+pub(super) const V23_ADDITIONS_SQL: &str = "\
+    ALTER TABLE CalendarEvents ADD COLUMN SkippedDays TEXT NOT NULL DEFAULT '';";
+
+const SKIPPED_DAYS_SEPARATOR: &str = " ";
+
+const DAYS_PER_WEEK: u8 = 7;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -266,10 +279,31 @@ pub(crate) struct CalendarEvent {
     pub(crate) repeat_weekly: bool,
     /// The last day a weekly date can fall on; `None` repeats without end.
     pub(crate) repeat_until: Option<String>,
+    /// The days a weekly date is left out on, oldest first.
+    pub(crate) skipped_days: Vec<String>,
     /// The Coach wrote this date and the player has not changed it since (area 3).
     pub(crate) coach_written: bool,
     pub(crate) created_at: f64,
     pub(crate) updated_at: f64,
+}
+
+impl CalendarEvent {
+    /// What writes this date again as it is.
+    pub(crate) fn to_input(&self) -> CalendarEventInput {
+        CalendarEventInput {
+            kind: self.kind,
+            title: self.title.clone(),
+            start_date: self.start_date.clone(),
+            end_date: self.end_date.clone(),
+            start_time: self.start_time.clone(),
+            end_time: self.end_time.clone(),
+            location: self.location.clone(),
+            note: self.note.clone(),
+            repeat_weekly: self.repeat_weekly,
+            repeat_until: self.repeat_until.clone(),
+            skipped_days: self.skipped_days.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -285,9 +319,11 @@ pub(crate) struct CalendarEventInput {
     pub(crate) note: String,
     pub(crate) repeat_weekly: bool,
     pub(crate) repeat_until: Option<String>,
+    /// The days a weekly date is left out on; a day it does not fall on is dropped.
+    pub(crate) skipped_days: Vec<String>,
 }
 
-/// One appearance of a date in a range: a weekly date appears once per week.
+/// One appearance of a date in a range: a weekly date appears once per week it does not leave out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CalendarOccurrence {
@@ -455,6 +491,8 @@ pub(super) struct ValidatedEvent {
     note: String,
     repeat_weekly: bool,
     repeat_until: Option<String>,
+    /// In the form of the column `SkippedDays`.
+    skipped_days: String,
 }
 
 const RULE_TITLE: BrokenRule = "title is 1 to 200 characters.";
@@ -474,6 +512,13 @@ const RULE_REPEAT_UNTIL: BrokenRule = "repeat_until is a day as YYYY-MM-DD.";
 const RULE_REPEAT_ON_LONG_DATE: BrokenRule = "Only a date of one day repeats weekly.";
 const RULE_UNTIL_WITHOUT_REPEAT: BrokenRule = "repeat_until needs repeat_weekly true.";
 const RULE_UNTIL_ORDER: BrokenRule = "repeat_until is not before start_date.";
+const RULE_SKIPPED_DAY: BrokenRule = "A day left out is a day as YYYY-MM-DD.";
+const RULE_SKIPPED_COUNT: BrokenRule = "A weekly date leaves out at most 200 weeks.";
+const RULE_NO_WEEK_LEFT: BrokenRule =
+    "Every week of the date would be left out; delete the whole date instead.";
+const RULE_NOT_A_WEEK_OF_IT: BrokenRule =
+    "date is a day the weekly date falls on, from start_date to repeat_until.";
+const RULE_WEEK_NOT_LEFT_OUT: BrokenRule = "The date does not leave out this day.";
 
 pub(super) fn validate_event(input: &CalendarEventInput) -> Result<ValidatedEvent, BrokenRule> {
     let day = |raw: &str, rule: BrokenRule| parse_calendar_date(raw).ok_or(rule);
@@ -517,6 +562,22 @@ pub(super) fn validate_event(input: &CalendarEventInput) -> Result<ValidatedEven
     if repeat_until.is_some_and(|until| until < start) {
         return Err(RULE_UNTIL_ORDER);
     }
+    let mut skipped = BTreeSet::new();
+    for raw in &input.skipped_days {
+        let day = day(raw, RULE_SKIPPED_DAY)?;
+        // A new weekday, first or last day can take the date off a day it left out.
+        if input.repeat_weekly && falls_weekly_on(start, repeat_until, day) {
+            skipped.insert(day);
+        }
+    }
+    if repeat_until.is_some_and(|until| {
+        skipped.len() as i64 > (until - start).num_days() / i64::from(DAYS_PER_WEEK)
+    }) {
+        return Err(RULE_NO_WEEK_LEFT);
+    }
+    if skipped.len() > MAX_SKIPPED_DAYS {
+        return Err(RULE_SKIPPED_COUNT);
+    }
     Ok(ValidatedEvent {
         kind: input.kind,
         title,
@@ -528,7 +589,53 @@ pub(super) fn validate_event(input: &CalendarEventInput) -> Result<ValidatedEven
         note: input.note.clone(),
         repeat_weekly: input.repeat_weekly,
         repeat_until: repeat_until.map(format_date),
+        skipped_days: skipped
+            .into_iter()
+            .map(format_date)
+            .collect::<Vec<_>>()
+            .join(SKIPPED_DAYS_SEPARATOR),
     })
+}
+
+/// Whether a weekly date from `start` to `until` (`None`: without end) falls on `day`, left out or
+/// not.
+fn falls_weekly_on(start: NaiveDate, until: Option<NaiveDate>, day: NaiveDate) -> bool {
+    day >= start
+        && until.is_none_or(|until| day <= until)
+        && (day - start).num_days() % i64::from(DAYS_PER_WEEK) == 0
+}
+
+/// `event` with the week of `day` left out.
+pub(crate) fn with_week_skipped(
+    event: &CalendarEvent,
+    day: &str,
+) -> Result<CalendarEventInput, BrokenRule> {
+    let falls_on_day = event.repeat_weekly
+        && parse_calendar_date(&event.start_date)
+            .zip(parse_calendar_date(day))
+            .is_some_and(|(start, day)| {
+                let until = event.repeat_until.as_deref().and_then(parse_calendar_date);
+                falls_weekly_on(start, until, day)
+            });
+    if !falls_on_day {
+        return Err(RULE_NOT_A_WEEK_OF_IT);
+    }
+    let mut input = event.to_input();
+    input.skipped_days.push(day.to_owned());
+    Ok(input)
+}
+
+/// `event` with the week of `day`, which it leaves out, back in the calendar.
+pub(crate) fn with_week_restored(
+    event: &CalendarEvent,
+    day: &str,
+) -> Result<CalendarEventInput, BrokenRule> {
+    let mut input = event.to_input();
+    input.skipped_days.retain(|skipped| skipped != day);
+    if input.skipped_days.len() == event.skipped_days.len() {
+        return Err(RULE_WEEK_NOT_LEFT_OUT);
+    }
+    Ok(input)
 }
 
 // ---------------------------------------------------------------------------
@@ -563,14 +670,24 @@ pub(crate) fn expand_occurrences(
             .and_then(parse_calendar_date)
             .map_or(end, |until| until.min(end));
         let weeks_to_start: u64 = if first < start {
-            (start - first).num_days().unsigned_abs().div_ceil(7)
+            (start - first)
+                .num_days()
+                .unsigned_abs()
+                .div_ceil(DAYS_PER_WEEK.into())
         } else {
             0
         };
-        let mut day = plus_days(first, weeks_to_start * 7);
+        let skipped: BTreeSet<NaiveDate> = event
+            .skipped_days
+            .iter()
+            .filter_map(|day| parse_calendar_date(day))
+            .collect();
+        let mut day = plus_days(first, weeks_to_start * u64::from(DAYS_PER_WEEK));
         while day <= until {
-            found.push((day, event.start_time.as_deref(), &event.id, day));
-            day = plus_days(day, 7);
+            if !skipped.contains(&day) {
+                found.push((day, event.start_time.as_deref(), &event.id, day));
+            }
+            day = plus_days(day, DAYS_PER_WEEK.into());
         }
     }
     found.sort();
@@ -671,7 +788,7 @@ fn collect_rows<T>(
 }
 
 const EVENT_SELECT: &str = "SELECT Id, Kind, Title, StartDate, EndDate, StartTime, EndTime, \
-            Location, Note, RepeatWeekly, RepeatUntil, CreatedAt, UpdatedAt, Writer \
+            Location, Note, RepeatWeekly, RepeatUntil, CreatedAt, UpdatedAt, Writer, SkippedDays \
      FROM CalendarEvents";
 
 fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<CalendarEvent> {
@@ -680,6 +797,7 @@ fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<CalendarEvent> {
     let created_at: i64 = row.get(11)?;
     let updated_at: i64 = row.get(12)?;
     let writer: String = row.get(13)?;
+    let skipped_days: String = row.get(14)?;
     Ok(CalendarEvent {
         id: row.get(0)?,
         // The column's CHECK admits only the three kinds; an unknown text reads as "other".
@@ -693,6 +811,10 @@ fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<CalendarEvent> {
         note: row.get(8)?,
         repeat_weekly: repeat != 0,
         repeat_until: row.get(10)?,
+        skipped_days: skipped_days
+            .split_terminator(SKIPPED_DAYS_SEPARATOR)
+            .map(str::to_owned)
+            .collect(),
         coach_written: writer == "coach",
         created_at: created_at as f64,
         updated_at: updated_at as f64,
@@ -960,8 +1082,8 @@ pub(super) fn insert_event_tx(
     conn.execute(
         "INSERT INTO CalendarEvents ( \
             Id, Kind, Title, StartDate, EndDate, StartTime, EndTime, Location, Note, \
-            RepeatWeekly, RepeatUntil, CreatedAt, UpdatedAt \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+            RepeatWeekly, RepeatUntil, CreatedAt, UpdatedAt, SkippedDays \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)",
         params![
             id,
             event.kind.as_db(),
@@ -975,6 +1097,7 @@ pub(super) fn insert_event_tx(
             i64::from(event.repeat_weekly),
             event.repeat_until.as_deref(),
             now,
+            &event.skipped_days,
         ],
     )?;
     fetch_event(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
@@ -993,7 +1116,7 @@ pub(super) fn update_event_tx(
     conn.execute(
         "UPDATE CalendarEvents SET Kind = ?2, Title = ?3, StartDate = ?4, EndDate = ?5, \
             StartTime = ?6, EndTime = ?7, Location = ?8, Note = ?9, RepeatWeekly = ?10, \
-            RepeatUntil = ?11, UpdatedAt = ?12 \
+            RepeatUntil = ?11, UpdatedAt = ?12, SkippedDays = ?13 \
          WHERE Id = ?1",
         params![
             id,
@@ -1008,6 +1131,7 @@ pub(super) fn update_event_tx(
             i64::from(event.repeat_weekly),
             event.repeat_until.as_deref(),
             now,
+            &event.skipped_days,
         ],
     )?;
     fetch_event(conn, id)?.ok_or(StoreOpError::Domain(NotebookError::NotFound))
@@ -1334,6 +1458,36 @@ impl NotebookStore {
         .await
     }
 
+    /// Leaves one week out of a weekly date; the last week that is left takes the date with it.
+    pub(crate) async fn skip_event_day(
+        self: &Arc<Self>,
+        id: String,
+        day: String,
+    ) -> Result<(), NotebookError> {
+        validate_id(&id)?;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+        self.run_db("skip_event_day", move |open, _max_entries, cancel| {
+            let stored = fetch_event(&open.connection, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            maybe_run_daily_backup(open, today, cancel);
+            let tx = open.connection.unchecked_transaction()?;
+            match with_week_skipped(&stored, &day).and_then(|input| validate_event(&input)) {
+                Ok(event) => {
+                    update_event_tx(&tx, &id, &event, now)?;
+                    mark_player_write(&tx, OwnedTable::Events, &id)?;
+                }
+                Err(RULE_NO_WEEK_LEFT) => {
+                    tx.execute("DELETE FROM CalendarEvents WHERE Id = ?1", [&id])?;
+                }
+                Err(_) => return Err(StoreOpError::Domain(NotebookError::InvalidInput)),
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Deletes a date (a weekly date with all its weeks).
     pub(crate) async fn delete_event(self: &Arc<Self>, id: String) -> Result<(), NotebookError> {
         validate_id(&id)?;
@@ -1428,7 +1582,8 @@ fn ics_date_time(date: &str, time: &str) -> String {
 }
 
 /// Every date as one VCALENDAR: all-day dates with an exclusive end day, timed dates in floating
-/// local time (the player's own wall clock), weekly dates with an RRULE.
+/// local time (the player's own wall clock), weekly dates with an RRULE and an EXDATE per week left
+/// out.
 pub(crate) fn build_ics(events: &[CalendarEvent], stamp: DateTime<Utc>) -> String {
     let mut out = String::new();
     push_folded(&mut out, "BEGIN:VCALENDAR");
@@ -1474,6 +1629,14 @@ pub(crate) fn build_ics(events: &[CalendarEvent], stamp: DateTime<Utc>) -> Strin
                 (None, _) => "RRULE:FREQ=WEEKLY".to_owned(),
             };
             push_folded(&mut out, &rule);
+            for day in &event.skipped_days {
+                // The value has the type of DTSTART, or the calendar ignores it.
+                let line = match event.start_time.as_deref() {
+                    Some(start) => format!("EXDATE:{}", ics_date_time(day, start)),
+                    None => format!("EXDATE;VALUE=DATE:{}", ics_date(day)),
+                };
+                push_folded(&mut out, &line);
+            }
         }
         push_folded(&mut out, &format!("SUMMARY:{}", ics_escape(&event.title)));
         if !event.location.is_empty() {
@@ -1503,7 +1666,8 @@ pub(crate) fn build_ics(events: &[CalendarEvent], stamp: DateTime<Utc>) -> Strin
 // ---------------------------------------------------------------------------
 
 /// One line per occurrence, in the order given, each by [`format_event_line`] (a weekly date by the
-/// day it falls on); an occurrence whose date is not in `events` is left out. Shared by the
+/// day it falls on); an occurrence whose date is not in `events` is left out. The first line of a
+/// weekly date names the weeks it leaves out, at most [`MAX_SKIPPED_DAYS_NAMED`]. Shared by the
 /// briefing's calendar part and the `training_log` tool.
 pub(crate) fn format_occurrence_lines<'a>(
     events: &[CalendarEvent],
@@ -1513,6 +1677,7 @@ pub(crate) fn format_occurrence_lines<'a>(
         .iter()
         .map(|event| (event.id.as_str(), event))
         .collect();
+    let mut named: BTreeSet<&str> = BTreeSet::new();
     occurrences
         .into_iter()
         .filter_map(|occurrence| {
@@ -1520,9 +1685,26 @@ pub(crate) fn format_occurrence_lines<'a>(
             let day = event
                 .repeat_weekly
                 .then_some(occurrence.start_date.as_str());
-            Some(format_event_line(event, day))
+            let mut line = format_event_line(event, day);
+            if named.insert(&event.id) {
+                line.push_str(&skipped_days_text(event, MAX_SKIPPED_DAYS_NAMED));
+            }
+            Some(line)
         })
         .collect()
+}
+
+/// Most weeks left out that the Coach's lines name: the latest.
+const MAX_SKIPPED_DAYS_NAMED: usize = 10;
+
+/// The latest `limit` weeks a date leaves out, as the end of its line; empty when it leaves out none.
+fn skipped_days_text(event: &CalendarEvent, limit: usize) -> String {
+    let skipped = &event.skipped_days;
+    if skipped.is_empty() {
+        return String::new();
+    }
+    let latest = &skipped[skipped.len().saturating_sub(limit)..];
+    format!(" · left out on {}", latest.join(", "))
 }
 
 /// One date as a line: day(s), time, kind, title, place, repeat. Shared by the export, the
@@ -1598,7 +1780,11 @@ pub(super) fn append_markdown_calendar(
         out.push_str("## Calendar\n\n");
         for event in events {
             out.push_str("- ");
-            out.push_str(&escape_markdown_inline(&format_event_line(event, None)));
+            out.push_str(&escape_markdown_inline(&format!(
+                "{}{}",
+                format_event_line(event, None),
+                skipped_days_text(event, usize::MAX)
+            )));
             if !event.note.trim().is_empty() {
                 out.push_str(": ");
                 out.push_str(&super::indent_list_item_text(event.note.trim()));
@@ -1723,6 +1909,16 @@ pub(crate) async fn notebook_update_event(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn notebook_skip_event_day(
+    id: String,
+    day: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), NotebookError> {
+    state.notebook.skip_event_day(id, day).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn notebook_delete_event(
     id: String,
     state: tauri::State<'_, AppState>,
@@ -1782,6 +1978,7 @@ mod tests {
             note: String::new(),
             repeat_weekly: false,
             repeat_until: None,
+            skipped_days: Vec::new(),
         }
     }
 
@@ -1799,6 +1996,11 @@ mod tests {
             note: v.note,
             repeat_weekly: v.repeat_weekly,
             repeat_until: v.repeat_until,
+            skipped_days: v
+                .skipped_days
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
             coach_written: false,
             created_at: 0.0,
             updated_at: 0.0,
@@ -2388,6 +2590,173 @@ mod tests {
         assert_eq!(found.len(), 2);
     }
 
+    /// Thursdays from 2026-12-03 to 2026-12-31, five weeks.
+    fn december_club(skipped: &[&str]) -> CalendarEventInput {
+        let mut club = event(CalendarEventKind::Club, "2026-12-03", "2026-12-03");
+        club.start_time = Some("19:30".into());
+        club.repeat_weekly = true;
+        club.repeat_until = Some("2026-12-31".into());
+        club.skipped_days = skipped.iter().map(|day| (*day).to_owned()).collect();
+        club
+    }
+
+    #[test]
+    fn a_weekly_date_keeps_only_the_left_out_days_it_falls_on() {
+        let kept = |input: &CalendarEventInput| validate_event(input).map(|v| v.skipped_days);
+        // Out of order, twice, a Friday, before the first and after the last week.
+        let mut club = december_club(&[
+            "2026-12-24",
+            "2026-12-10",
+            "2026-12-24",
+            "2026-12-25",
+            "2026-11-26",
+            "2027-01-07",
+        ]);
+        assert_eq!(kept(&club).unwrap(), "2026-12-10 2026-12-24");
+        club.repeat_until = Some("2026-12-17".into());
+        assert_eq!(kept(&club).unwrap(), "2026-12-10");
+        club.repeat_weekly = false;
+        club.repeat_until = None;
+        assert_eq!(kept(&club).unwrap(), "");
+        assert_eq!(kept(&december_club(&["24.12.2026"])), Err(RULE_SKIPPED_DAY));
+
+        let mut two_weeks = december_club(&["2026-12-03"]);
+        two_weeks.repeat_until = Some("2026-12-16".into());
+        assert_eq!(kept(&two_weeks).unwrap(), "2026-12-03");
+        two_weeks.skipped_days.push("2026-12-10".into());
+        assert_eq!(kept(&two_weeks), Err(RULE_NO_WEEK_LEFT));
+
+        let mut endless = december_club(&[]);
+        endless.repeat_until = None;
+        endless.skipped_days = (0..MAX_SKIPPED_DAYS as u64)
+            .map(|week| format_date(plus_days(day("2026-12-03"), week * 7)))
+            .collect();
+        assert!(kept(&endless).is_ok());
+        endless.skipped_days.push(format_date(plus_days(
+            day("2026-12-03"),
+            7 * MAX_SKIPPED_DAYS as u64,
+        )));
+        assert_eq!(kept(&endless), Err(RULE_SKIPPED_COUNT));
+        // Past the bound too, the last week that is left is named as such.
+        endless.repeat_until = endless.skipped_days.last().cloned();
+        assert_eq!(kept(&endless), Err(RULE_NO_WEEK_LEFT));
+    }
+
+    /// f-20261224-51
+    #[tokio::test]
+    async fn a_left_out_week_is_gone_from_the_calendar_and_every_export() {
+        let (store, _dir) = test_store().await;
+        let december = || CalendarRangeQuery {
+            start_date: "2026-12-01".into(),
+            end_date: "2026-12-31".into(),
+        };
+        let days = |range: &CalendarRange| -> Vec<String> {
+            range
+                .occurrences
+                .iter()
+                .map(|o| o.start_date.clone())
+                .collect()
+        };
+        let club = store.create_event(december_club(&[])).await.unwrap();
+        assert!(!store
+            .export_calendar_ics()
+            .await
+            .unwrap()
+            .contains("EXDATE"));
+        for wrong in ["2026-12-25", "2027-01-07", "24 December"] {
+            assert_eq!(
+                store.skip_event_day(club.id.clone(), wrong.into()).await,
+                Err(NotebookError::InvalidInput),
+                "{wrong}"
+            );
+        }
+        for _ in 0..2 {
+            store
+                .skip_event_day(club.id.clone(), "2026-12-24".into())
+                .await
+                .unwrap();
+        }
+        let range = store.list_calendar(december()).await.unwrap();
+        assert_eq!(
+            days(&range),
+            ["2026-12-03", "2026-12-10", "2026-12-17", "2026-12-31"]
+        );
+        assert_eq!(range.events[0].skipped_days, ["2026-12-24"]);
+        let ics = store.export_calendar_ics().await.unwrap();
+        assert!(ics.contains(
+            "RRULE:FREQ=WEEKLY;UNTIL=20261231T235959\r\nEXDATE:20261224T193000\r\nSUMMARY"
+        ));
+        let markdown = store.export_markdown().await.unwrap();
+        assert!(markdown.contains("every week until 2026-12-31 · left out on 2026-12-24\n"));
+
+        // An edit without the day puts the week back.
+        store
+            .update_event(club.id.clone(), december_club(&[]), EditBase::Replace)
+            .await
+            .unwrap();
+        let range = store.list_calendar(december()).await.unwrap();
+        assert_eq!(days(&range).len(), 5);
+    }
+
+    #[tokio::test]
+    async fn leaving_out_the_last_week_deletes_the_date() {
+        let (store, _dir) = test_store().await;
+        let input = december_club(&["2026-12-03", "2026-12-10", "2026-12-17", "2026-12-24"]);
+        let club = store.create_event(input).await.unwrap();
+        store
+            .skip_event_day(club.id.clone(), "2026-12-31".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            store.delete_event(club.id).await,
+            Err(NotebookError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_v22_notebook_keeps_its_weekly_dates_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        std::fs::create_dir_all(&coach_dir).unwrap();
+        let schema = super::super::schema::notebook_v22_schema_sql();
+        Connection::open(coach_dir.join(NOTEBOOK_FILE_NAME))
+            .unwrap()
+            .execute_batch(&format!(
+                "{schema} INSERT INTO CalendarEvents (Id, Kind, Title, StartDate, EndDate, \
+                 RepeatWeekly, CreatedAt, UpdatedAt) \
+                 VALUES ('club', 'club', 'Club', '2026-12-03', '2026-12-03', 1, 1, 1);"
+            ))
+            .unwrap();
+        let store = crate::coach::notebook::tests::make_store(&dir, true, 100);
+        let weeks = || async {
+            let query = CalendarRangeQuery {
+                start_date: "2026-12-03".into(),
+                end_date: "2026-12-17".into(),
+            };
+            store.list_calendar(query).await.unwrap().occurrences.len()
+        };
+        assert_eq!(weeks().await, 3);
+        let backup = coach_dir
+            .join(super::super::BACKUPS_DIR_NAME)
+            .join(super::super::schema::MIGRATION_V23_BACKUP_NAME);
+        let version = |path: std::path::PathBuf| -> i32 {
+            Connection::open(path)
+                .unwrap()
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(version(backup), super::super::schema::SCHEMA_VERSION_V22);
+        assert_eq!(
+            version(coach_dir.join(NOTEBOOK_FILE_NAME)),
+            super::super::schema::SCHEMA_VERSION_V23
+        );
+        store
+            .skip_event_day("club".into(), "2026-12-10".into())
+            .await
+            .unwrap();
+        assert_eq!(weeks().await, 2);
+    }
+
     #[tokio::test]
     async fn the_calendar_lists_dates_and_tasks_of_a_range_of_at_most_92_days() {
         let (store, _dir) = test_store().await;
@@ -2512,6 +2881,7 @@ mod tests {
         club.title = "Vereinsabend Schachfreunde Ölbergstraße Süd mit sehr langem Namen für den Zeilenumbruch".into();
         let mut weekly_all_day = event(CalendarEventKind::Other, "2026-12-06", "2026-12-06");
         weekly_all_day.repeat_weekly = true;
+        weekly_all_day.skipped_days = vec!["2026-12-20".into(), "2026-12-27".into()];
         let ics = build_ics(
             &[
                 stored_event("open-1", &open),
@@ -2541,7 +2911,8 @@ mod tests {
         assert!(unfolded.contains("RRULE:FREQ=WEEKLY;UNTIL=20270325T235959\r\n"));
         assert!(unfolded.contains(&format!("SUMMARY:{}\r\n", club.title)));
         assert!(unfolded.contains(
-            "DTSTART;VALUE=DATE:20261206\r\nDTEND;VALUE=DATE:20261207\r\nRRULE:FREQ=WEEKLY\r\n"
+            "DTSTART;VALUE=DATE:20261206\r\nDTEND;VALUE=DATE:20261207\r\nRRULE:FREQ=WEEKLY\r\n\
+             EXDATE;VALUE=DATE:20261220\r\nEXDATE;VALUE=DATE:20261227\r\n"
         ));
     }
 
@@ -2585,6 +2956,21 @@ mod tests {
         assert_eq!(
             format_event_line(&stored_event("c", &club), Some("2026-12-10")),
             "2026-12-10 19:30–23:00 · Club evening: Open · every week"
+        );
+        // The weeks left out stand once, on the first line of the date, and only the latest ones.
+        club.skipped_days = (2..14)
+            .map(|week| format_date(plus_days(day("2026-12-03"), week * 7)))
+            .collect();
+        let events = [stored_event("c", &club)];
+        let (found, _) = expand_occurrences(&events, day("2026-12-01"), day("2026-12-31"), 10);
+        assert_eq!(
+            format_occurrence_lines(&events, &found),
+            [
+                "2026-12-03 19:30–23:00 · Club evening: Open · every week · left out on \
+                 2026-12-31, 2027-01-07, 2027-01-14, 2027-01-21, 2027-01-28, 2027-02-04, \
+                 2027-02-11, 2027-02-18, 2027-02-25, 2027-03-04",
+                "2026-12-10 19:30–23:00 · Club evening: Open · every week",
+            ]
         );
         let t = TrainingTask {
             id: "t".into(),

@@ -2756,6 +2756,7 @@ const calendarSunday = {
             note: "",
             repeatWeekly: true,
             repeatUntil: null,
+            skippedDays: [],
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
@@ -2771,6 +2772,7 @@ const calendarSunday = {
             note: "Rounds 4 and 5 on Sunday",
             repeatWeekly: false,
             repeatUntil: null,
+            skippedDays: [],
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
@@ -7619,6 +7621,63 @@ function historySavedCommands(saved: Record<string, unknown>[]) {
     };
 }
 
+test("Coach Training Calendar: leave one week out of a weekly date and see it in the date's dialog", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "The Calendar flow is pinned in the desktop light project",
+    );
+    await page.clock.setFixedTime(new Date("2026-11-26T12:00:00Z"));
+    const [club] = calendarSunday.events;
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_calendar: {
+                result: {
+                    ...calendarSunday,
+                    events: [{ ...club, skippedDays: ["2026-12-24", "2026-12-31"] }],
+                    occurrences: [calendarSunday.occurrences[0]],
+                    tasks: [],
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=training&view=week");
+    await page.getByTestId("training-event-edit").click();
+    await expect(page.getByTestId("training-event-title-input")).toBeFocused();
+    await expect(page.getByTestId("training-event-skipped-weeks")).toBeVisible();
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-training-event-skipped-weeks.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    await page.getByTestId("training-event-delete").click();
+    await expect(page.getByTestId("training-event-delete-dialog")).toBeVisible();
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-training-event-delete-week.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await page.getByTestId("training-event-confirm-skip-week").click();
+    await expect
+        .poll(() =>
+            page.evaluate(() =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter((call) => call.command === "notebook_skip_event_day")
+                    .map((call) => call.args),
+            ),
+        )
+        .toEqual([{ id: "club", day: "2026-11-26" }]);
+    await expect(page.getByTestId("training-event-delete-dialog")).toBeHidden();
+});
+
 test("Coach Training Calendar: add, tick and comment a task, add a tournament, and see the month", async ({
     page,
     mockScenario,
@@ -7722,6 +7781,7 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
                     note: "",
                     repeatWeekly: false,
                     repeatUntil: null,
+                    skippedDays: [],
                 },
             },
         ]);

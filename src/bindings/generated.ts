@@ -3643,6 +3643,14 @@ async notebookUpdateEvent(id: string, input: CalendarEventInput, base: EditBase)
     else return { status: "error", error: e  as any };
 }
 },
+async notebookSkipEventDay(id: string, day: string) : Promise<Result<null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_skip_event_day", { id, day }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookDeleteEvent(id: string) : Promise<Result<null, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_delete_event", { id }) };
@@ -4073,13 +4081,21 @@ repeatWeekly: boolean;
  */
 repeatUntil: string | null; 
 /**
+ * The days a weekly date is left out on, oldest first.
+ */
+skippedDays: string[]; 
+/**
  * The Coach wrote this date and the player has not changed it since (area 3).
  */
 coachWritten: boolean; createdAt: number; updatedAt: number }
-export type CalendarEventInput = { kind: CalendarEventKind; title: string; startDate: string; endDate: string; startTime: string | null; endTime: string | null; location: string; note: string; repeatWeekly: boolean; repeatUntil: string | null }
+export type CalendarEventInput = { kind: CalendarEventKind; title: string; startDate: string; endDate: string; startTime: string | null; endTime: string | null; location: string; note: string; repeatWeekly: boolean; repeatUntil: string | null; 
+/**
+ * The days a weekly date is left out on; a day it does not fall on is dropped.
+ */
+skippedDays: string[] }
 export type CalendarEventKind = "tournament" | "club" | "other"
 /**
- * One appearance of a date in a range: a weekly date appears once per week.
+ * One appearance of a date in a range: a weekly date appears once per week it does not leave out.
  */
 export type CalendarOccurrence = { eventId: string; startDate: string; endDate: string }
 /**

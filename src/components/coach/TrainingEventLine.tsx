@@ -77,6 +77,11 @@ export function TrainingEventLine({
   const addToGoogle = () => {
     void tauri
       .openExternalUrl(googleCalendarUrl(event, systemTimeZone()))
+      .then(() => {
+        if (event.skippedDays.length > 0) {
+          notifications.show({ message: t("Coach.Training.Event.GoogleEveryWeek") });
+        }
+      })
       .catch((cause: unknown) => {
         warnSafely(`Failed to open Google Calendar: ${safeFailureContext(cause).message}`);
         notifications.show({ color: "danger", message: t("Coach.Training.Event.GoogleFailed") });

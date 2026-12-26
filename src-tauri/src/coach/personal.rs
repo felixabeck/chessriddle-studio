@@ -4970,6 +4970,7 @@ pub(crate) mod tests {
                     note: String::new(),
                     repeat_weekly: false,
                     repeat_until: None,
+                    skipped_days: Vec::new(),
                 })
                 .await
                 .unwrap();
@@ -14030,6 +14031,7 @@ pub(crate) mod tests {
                 note: String::new(),
                 repeat_weekly: true,
                 repeat_until: None,
+                skipped_days: Vec::new(),
             }
         }
 
@@ -14045,6 +14047,7 @@ pub(crate) mod tests {
                 note: String::new(),
                 repeat_weekly: false,
                 repeat_until: None,
+                skipped_days: Vec::new(),
             }
         }
 

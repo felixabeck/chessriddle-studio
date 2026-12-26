@@ -185,7 +185,7 @@ export type EventDraftErrors = {
     endTime?: "invalid" | "beforeStart";
     location?: "tooLong";
     note?: "tooLong";
-    repeatUntil?: "invalid";
+    repeatUntil?: "invalid" | "noWeekLeft";
 };
 
 /** Checks a date draft the way the store will; the input is what the dialog sends. */
@@ -224,8 +224,25 @@ export function validateEventDraft(input: CalendarEventInput): {
             (startOk && daysBetween(input.startDate, input.repeatUntil) < 0))
     ) {
         errors.repeatUntil = "invalid";
+    } else if (input.repeatWeekly && input.repeatUntil && startOk) {
+        const weeks = Math.floor(daysBetween(input.startDate, input.repeatUntil) / 7) + 1;
+        if (keptSkippedDays(input).length >= weeks) errors.repeatUntil = "noWeekLeft";
     }
     return { errors, hasErrors: Object.keys(errors).length > 0 };
+}
+
+/** The left-out days of a weekly date that it still falls on; the store drops the others on save. */
+export function keptSkippedDays(
+    input: Pick<CalendarEventInput, "startDate" | "repeatWeekly" | "repeatUntil" | "skippedDays">,
+): CalendarDate[] {
+    const { startDate, repeatWeekly, repeatUntil, skippedDays } = input;
+    if (!repeatWeekly || !isValidCalendarDate(startDate)) return [];
+    return skippedDays.filter(
+        (day) =>
+            day >= startDate &&
+            (!repeatUntil || day <= repeatUntil) &&
+            daysBetween(startDate, day) % 7 === 0,
+    );
 }
 
 /** One appearance of a date on a day, with the date it belongs to. */
@@ -322,7 +339,8 @@ function compactDateTime(date: CalendarDate, time: string): string {
 
 /**
  * The address of Google Calendar's own add-event page, filled with one date. Nothing is sent by
- * the app: the player's browser opens the page and the player saves the event there.
+ * the app: the player's browser opens the page and the player saves the event there. The page takes
+ * a weekly rule but no exceptions, so `skippedDays` stays out and Google shows every week.
  */
 export function googleCalendarUrl(event: CalendarEvent, timeZone: string | null): string {
     const params = new URLSearchParams();

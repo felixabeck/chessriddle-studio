@@ -2341,6 +2341,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::calendar::notebook_delete_task,
             coach::notebook::calendar::notebook_create_event,
             coach::notebook::calendar::notebook_update_event,
+            coach::notebook::calendar::notebook_skip_event_day,
             coach::notebook::calendar::notebook_delete_event,
             coach::notebook::calendar::notebook_export_calendar,
             coach::notebook::calendar::notebook_add_proposed_tasks
@@ -7998,6 +7999,10 @@ mod blocking_offload_scans {
             (
                 "notebook_update_event",
                 "updates one calendar date in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_skip_event_day",
+                "leaves one week out of one weekly calendar date in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_delete_event",

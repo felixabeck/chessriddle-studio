@@ -41,7 +41,11 @@ pub(crate) fn test_store_on(
     (store, dir, now)
 }
 
-fn make_store(dir: &tempfile::TempDir, locked: bool, max_entries: usize) -> Arc<NotebookStore> {
+pub(super) fn make_store(
+    dir: &tempfile::TempDir,
+    locked: bool,
+    max_entries: usize,
+) -> Arc<NotebookStore> {
     NotebookStore::for_test(
         AppDataDir::for_test(dir.path()),
         locked,
@@ -5970,6 +5974,7 @@ async fn export_markdown_keeps_multi_line_session_and_event_notes_inside_their_b
             note: "a\n\n## b".into(),
             repeat_weekly: false,
             repeat_until: None,
+            skipped_days: Vec::new(),
         })
         .await
         .unwrap();

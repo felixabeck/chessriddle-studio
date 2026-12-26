@@ -1716,30 +1716,41 @@ fn calendar_log_parts(
         total: calendar.tasks.len(),
         newest_first: false,
     };
-    let mut lines = Vec::new();
-    let mut days = Vec::new();
-    for occurrence in &calendar.occurrences {
-        let Some(event) = calendar
-            .events
-            .iter()
-            .find(|event| event.id == occurrence.event_id)
-        else {
-            continue;
-        };
-        for line in format_occurrence_lines(&calendar.events, [occurrence]) {
-            lines.push(format!(
-                "- {line}{} [id {}{}]",
-                yours(event.coach_written),
-                event.id,
-                if event.repeat_weekly {
-                    "; the id is the whole series"
-                } else {
-                    ""
-                }
-            ));
-            days.push(occurrence.start_date.clone());
-        }
-    }
+    let shown: Vec<_> = calendar
+        .occurrences
+        .iter()
+        .filter_map(|occurrence| {
+            let event = calendar
+                .events
+                .iter()
+                .find(|event| event.id == occurrence.event_id)?;
+            Some((occurrence, event))
+        })
+        .collect();
+    // One call for all of them: the first line of a weekly date names the weeks left out.
+    let lines: Vec<String> = format_occurrence_lines(
+        &calendar.events,
+        shown.iter().map(|(occurrence, _)| *occurrence),
+    )
+    .into_iter()
+    .zip(&shown)
+    .map(|(line, (_, event))| {
+        format!(
+            "- {line}{} [id {}{}]",
+            yours(event.coach_written),
+            event.id,
+            if event.repeat_weekly {
+                "; the id is the whole series"
+            } else {
+                ""
+            }
+        )
+    })
+    .collect();
+    let days = shown
+        .iter()
+        .map(|(occurrence, _)| occurrence.start_date.clone())
+        .collect();
     let dates = LogPart {
         heading: if calendar.truncated {
             "Dates (this period has more than can be listed; ask for a shorter one):"
@@ -4058,6 +4069,7 @@ mod tests {
             note: String::new(),
             repeat_weekly: false,
             repeat_until: None,
+            skipped_days: Vec::new(),
             coach_written: false,
             created_at: 0.0,
             updated_at: 0.0,
@@ -4240,6 +4252,7 @@ mod tests {
                 note: String::new(),
                 repeat_weekly: false,
                 repeat_until: None,
+                skipped_days: Vec::new(),
             })
             .await
             .unwrap();
@@ -4278,6 +4291,31 @@ mod tests {
         assert!(
             week.contains("Autumn Open") && !week.contains("shown;"),
             "{week}"
+        );
+
+        // A weekly date names the week it leaves out once, not on every line.
+        let club = store
+            .create_event(CalendarEventInput {
+                kind: CalendarEventKind::Club,
+                title: "Club night".into(),
+                start_date: day(300),
+                end_date: day(300),
+                start_time: None,
+                end_time: None,
+                location: String::new(),
+                note: String::new(),
+                repeat_weekly: true,
+                repeat_until: Some(day(328)),
+                skipped_days: vec![day(314)],
+            })
+            .await
+            .unwrap();
+        let weekly = text_of(&mut tools, TRAINING_LOG, period(300, 328)).await;
+        assert_eq!(weekly.matches("Club night").count(), 4, "{weekly}");
+        assert_eq!(weekly.matches(&club.id).count(), 4);
+        assert_eq!(
+            weekly.matches(&format!("left out on {}", day(314))).count(),
+            1
         );
 
         // More sessions than the store hands out are named, also when all of those fit.

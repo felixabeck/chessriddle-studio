@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Group,
+  Pill,
   SegmentedControl,
   Stack,
   Switch,
@@ -20,6 +21,7 @@ import type {
   NotebookError,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { REACHABLE_PILL_REMOVE } from "@/components/common/reachablePillRemove";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
@@ -28,19 +30,24 @@ import {
   CALENDAR_MAX_LOCATION_CHARS,
   CALENDAR_MAX_TITLE_CHARS,
   type EventDraftErrors,
+  keptSkippedDays,
   validateEventDraft,
 } from "@/utils/coach/calendar";
 import { type CalendarDate, isValidCalendarDate } from "@/utils/coach/week";
-import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
+import {
+  formatCalendarDate,
+  isNotebookStoreFatalError,
+  type NotebookStoreFatalState,
+} from "./coachPageState";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
 import { useEventKindLabel } from "./TrainingEventLine";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 
-/** What the dialog opens with: a new date on a day, or a date to edit. */
+/** What the dialog opens with: a new date on a day, or a date to edit, opened on one of its days. */
 export type EventDialogTarget =
   | { mode: "create"; day: CalendarDate }
-  | { mode: "edit"; event: CalendarEvent };
+  | { mode: "edit"; event: CalendarEvent; day: CalendarDate };
 
 function emptyInput(day: CalendarDate): CalendarEventInput {
   return {
@@ -54,6 +61,7 @@ function emptyInput(day: CalendarDate): CalendarEventInput {
     note: "",
     repeatWeekly: false,
     repeatUntil: null,
+    skippedDays: [],
   };
 }
 
@@ -69,13 +77,18 @@ function inputOf(event: CalendarEvent): CalendarEventInput {
     note: event.note,
     repeatWeekly: event.repeatWeekly,
     repeatUntil: event.repeatUntil ?? null,
+    skippedDays: event.skippedDays,
   };
 }
 
-/** Times and the weekly repeat belong to a one-day date; a longer date drops them on save. */
+/**
+ * Times and the weekly repeat belong to a one-day date; a longer date drops them on save, and so
+ * does a weekly date with the left-out days it no longer falls on.
+ */
 function normalized(input: CalendarEventInput): CalendarEventInput {
   const oneDay = input.startDate === input.endDate;
   const repeatWeekly = oneDay && input.repeatWeekly;
+  const repeatUntil = repeatWeekly && input.repeatUntil ? input.repeatUntil : null;
   return {
     ...input,
     title: input.title.trim(),
@@ -83,7 +96,8 @@ function normalized(input: CalendarEventInput): CalendarEventInput {
     startTime: oneDay && input.startTime ? input.startTime : null,
     endTime: oneDay && input.startTime && input.endTime ? input.endTime : null,
     repeatWeekly,
-    repeatUntil: repeatWeekly && input.repeatUntil ? input.repeatUntil : null,
+    repeatUntil,
+    skippedDays: keptSkippedDays({ ...input, repeatWeekly, repeatUntil }),
   };
 }
 
@@ -121,6 +135,8 @@ function formatEventFieldError(
       return field === "startTime" || field === "endTime"
         ? t("Coach.Training.Event.Validation.TimeInvalid")
         : t("Coach.Training.Validation.DateInvalid");
+    case "noWeekLeft":
+      return t("Coach.Training.Event.Validation.NoWeekLeft");
   }
 }
 
@@ -134,10 +150,10 @@ export function TrainingEventDialog({
   target: EventDialogTarget | null;
   onClose: () => void;
   onSaved: (event: CalendarEvent) => void;
-  onDelete: (event: CalendarEvent) => void;
+  onDelete: (event: CalendarEvent, day: CalendarDate) => void;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const kindLabel = useEventKindLabel();
   const opened = target !== null;
   const [input, setInput] = useState<CalendarEventInput>(emptyInput("2026-01-01"));
@@ -211,14 +227,15 @@ export function TrainingEventDialog({
 
   const fieldMessage = (field: keyof EventDraftErrors) => formatEventFieldError(t, errors, field);
 
-  const editEvent = target?.mode === "edit" ? target.event : null;
+  const edited = target?.mode === "edit" ? target : null;
+  const skippedDays = normalized(input).skippedDays;
 
   return (
     <AppModal
       opened={opened}
       onClose={onClose}
       pending={submitting}
-      title={editEvent ? t("Coach.Training.Event.EditTitle") : t("Coach.Training.Action.AddEvent")}
+      title={edited ? t("Coach.Training.Event.EditTitle") : t("Coach.Training.Action.AddEvent")}
       size="md"
       centered
     >
@@ -349,15 +366,47 @@ export function TrainingEventDialog({
             )}
           </Group>
         )}
+        {skippedDays.length > 0 && (
+          <Stack gap={4} data-testid="training-event-skipped-weeks">
+            <Text size="sm" fw={500}>
+              {t("Coach.Training.Event.SkippedWeeks")}
+            </Text>
+            <Pill.Group aria-label={t("Coach.Training.Event.SkippedWeeks")}>
+              {skippedDays.map((day) => {
+                const label = formatCalendarDate(day, i18n?.language);
+                return (
+                  <Pill
+                    key={day}
+                    withRemoveButton
+                    disabled={submitting}
+                    onRemove={() =>
+                      set(
+                        "skippedDays",
+                        input.skippedDays.filter((skipped) => skipped !== day),
+                      )
+                    }
+                    removeButtonProps={{
+                      ...REACHABLE_PILL_REMOVE,
+                      "aria-label": t("Coach.Training.Event.RestoreWeek", { day: label }),
+                    }}
+                  >
+                    {label}
+                  </Pill>
+                );
+              })}
+            </Pill.Group>
+          </Stack>
+        )}
         <Text size="xs" c="dimmed" data-testid="training-event-google-note">
           {t("Coach.Training.Event.GoogleNote")}
+          {skippedDays.length > 0 && ` ${t("Coach.Training.Event.GoogleEveryWeek")}`}
         </Text>
         <Group justify="space-between" gap="sm" mt="xs">
-          {editEvent ? (
+          {edited ? (
             <Button
               variant="subtle"
               color="danger"
-              onClick={() => onDelete(editEvent)}
+              onClick={() => onDelete(edited.event, edited.day)}
               disabled={submitting}
               data-testid="training-event-delete"
             >

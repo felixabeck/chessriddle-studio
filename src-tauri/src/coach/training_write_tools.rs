@@ -18,8 +18,8 @@ use super::{
     material_parts::{parts_from_text, MaterialFileKind},
     notebook::{
         calendar::{
-            format_date, CalendarEvent, CalendarEventInput, CalendarEventKind, TrainingTask,
-            MAX_TASK_MINUTES,
+            format_date, with_week_restored, with_week_skipped, CalendarEvent, CalendarEventInput,
+            CalendarEventKind, TrainingTask, MAX_TASK_MINUTES,
         },
         coach_training::{
             CoachAreaChange, CoachDeletedItem, CoachMaterialPatch, CoachMaterialSort,
@@ -90,7 +90,7 @@ type FieldTable = [(&'static str, &'static [&'static [&'static str]])];
 /// The operations of `write_calendar` and the fields each one takes beside `op` and
 /// `player_agreed`. The model sees every field on every operation, so one that an operation would
 /// ignore is refused by name.
-const CALENDAR_OP_FIELDS: [(&str, &[&[&str]]); 12] = [
+const CALENDAR_OP_FIELDS: [(&str, &[&[&str]]); 14] = [
     ("add_task", &[TASK_FIELDS]),
     ("change_task", &[ID, TASK_FIELDS]),
     ("tick_task", &[ID, &["done"]]),
@@ -98,6 +98,8 @@ const CALENDAR_OP_FIELDS: [(&str, &[&[&str]]); 12] = [
     ("delete_task", &[ID]),
     ("add_date", &[DATE_FIELDS]),
     ("change_date", &[ID, DATE_FIELDS, &["mode"]]),
+    ("skip_week", &[ID, &["date"]]),
+    ("restore_week", &[ID, &["date"]]),
     ("delete_date", &[ID]),
     ("log_session", &[SESSION_FIELDS]),
     ("change_session", &[ID, SESSION_FIELDS, &["mode"]]),
@@ -239,14 +241,16 @@ fn calendar_spec() -> ToolSpec {
                       done), comment_task (id, text, mode?), delete_task (id), \
                       add_date (kind, title, start_date, end_date?, start_time?, end_time?, \
                       location?, note?, repeat_weekly?, repeat_until?), change_date (id and the \
-                      fields to change, mode? for note), delete_date (id), log_session \
+                      fields to change, mode? for note), skip_week and restore_week (id, date), \
+                      delete_date (id), log_session \
                       (date, minutes, area?, material_id?, text?, task_id?), change_session (id and the fields to \
                       change, mode? for text), delete_session (id), set_auto_log (on). A field \
                       its operation does not take is refused. Ids come from training_log. A weekly date is one item \
                       under one id: change_date and delete_date act on all its weeks, past and \
-                      coming. A single week cannot be left out: when the player wants that, do \
-                      not delete the date; tell them, and offer to end the series with \
-                      repeat_until and add a new one after that week. change_date with start_date \
+                      coming. When a single week falls out, use skip_week with the day in that \
+                      week the date falls on; restore_week puts it back. A change_date after \
+                      which the date no longer falls on such a day drops it from \
+                      skipped_days. change_date with start_date \
                       alone moves the whole date and keeps its length; a weekly date then has no \
                       weeks before the new start_date, so for a change from some week on end the \
                       series with repeat_until and add a new one. Only a date of one day has \
@@ -885,6 +889,7 @@ fn event_value(event: &CalendarEvent) -> Value {
         "start_date": event.start_date, "end_date": event.end_date,
         "start_time": event.start_time, "end_time": event.end_time,
         "repeat_weekly": event.repeat_weekly, "repeat_until": event.repeat_until,
+        "skipped_days": event.skipped_days,
     });
     if event.repeat_weekly {
         value["weeks"] = json!(match &event.repeat_until {
@@ -958,6 +963,7 @@ fn changed_event(
         },
         repeat_weekly,
         repeat_until,
+        skipped_days: current.skipped_days.clone(),
     }
 }
 
@@ -1475,6 +1481,7 @@ impl TrainingWriteTools {
                     note: op.note.unwrap_or_default(),
                     repeat_weekly: op.repeat_weekly.unwrap_or(false),
                     repeat_until: op.repeat_until,
+                    skipped_days: Vec::new(),
                 };
                 outcome(store.coach_add_event(turn, input).await, event_value)?
             }
@@ -1488,9 +1495,27 @@ impl TrainingWriteTools {
                     Some(None) => return Ok(refused("kind is tournament, club or other.")),
                 };
                 let agreed = op.player_agreed;
-                let merge = move |current: &CalendarEvent| changed_event(current, kind, mode, op);
+                let merge =
+                    move |current: &CalendarEvent| Ok(changed_event(current, kind, mode, op));
                 outcome(
                     store.coach_change_event(turn, id, merge, agreed).await,
+                    event_value,
+                )?
+            }
+            "skip_week" | "restore_week" => {
+                let (Some(id), Some(day)) = (need_id(), op.date) else {
+                    return Ok(refused("skip_week and restore_week need id and date."));
+                };
+                let change = if op.op == "skip_week" {
+                    with_week_skipped
+                } else {
+                    with_week_restored
+                };
+                let merge = move |current: &CalendarEvent| change(current, &day);
+                outcome(
+                    store
+                        .coach_change_event(turn, id, merge, op.player_agreed)
+                        .await,
                     event_value,
                 )?
             }
@@ -2423,6 +2448,92 @@ mod tests {
         )
         .await;
         assert!(added["reason"].as_str().unwrap().contains("last day"));
+    }
+
+    /// f-20261224-51
+    #[tokio::test]
+    async fn one_week_of_a_weekly_date_is_left_out_put_back_and_undone() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let club = write_one_op(
+            &on,
+            json!({ "op": "add_date", "kind": "club", "title": "Club night",
+                    "start_date": "2026-12-03", "repeat_weekly": true,
+                    "repeat_until": "2026-12-31" }),
+        )
+        .await;
+        let id = club["item"]["id"].as_str().unwrap();
+        let op = |op: &str, date: &str| json!({ "op": op, "id": id, "date": date });
+        let skipped = write_one_op(&on, op("skip_week", "2026-12-24")).await;
+        assert_eq!(skipped["outcome"], "done", "{skipped}");
+        assert_eq!(skipped["item"]["skipped_days"], json!(["2026-12-24"]));
+        let again = write_one_op(&on, op("skip_week", "2026-12-24")).await;
+        assert_eq!(again["outcome"], "unchanged", "{again}");
+        // Another change of the date keeps the week out.
+        let renamed = write_one_op(
+            &on,
+            json!({ "op": "change_date", "id": id, "title": "Club" }),
+        )
+        .await;
+        assert_eq!(renamed["item"]["skipped_days"], json!(["2026-12-24"]));
+
+        for (name, date, rule) in [
+            ("skip_week", "2026-12-25", "falls on"),
+            ("skip_week", "2027-01-07", "falls on"),
+            ("restore_week", "2026-12-17", "does not leave out"),
+            ("skip_week", "", "falls on"),
+        ] {
+            let refused = write_one_op(&on, op(name, date)).await;
+            assert_eq!(refused["outcome"], "refused", "{refused}");
+            assert!(refused["reason"].as_str().unwrap().contains(rule));
+        }
+
+        let no_day = write_one_op(&on, json!({ "op": "skip_week", "id": id })).await;
+        assert_eq!(no_day["outcome"], "refused");
+        assert!(no_day["reason"]
+            .as_str()
+            .unwrap()
+            .contains("need id and date"));
+        for (repeat, rule) in [
+            (json!({ "repeat_weekly": false }), "falls on"),
+            (
+                json!({ "repeat_weekly": true, "repeat_until": "2026-12-05" }),
+                "delete the whole date",
+            ),
+        ] {
+            let mut add = repeat;
+            add["op"] = json!("add_date");
+            add["title"] = json!("Once");
+            add["start_date"] = json!("2026-12-05");
+            let added = write_one_op(&on, add).await;
+            let refused = write_one_op(
+                &on,
+                json!({ "op": "skip_week", "id": added["item"]["id"], "date": "2026-12-05" }),
+            )
+            .await;
+            assert_eq!(refused["outcome"], "refused", "{refused}");
+            assert!(
+                refused["reason"].as_str().unwrap().contains(rule),
+                "{refused}"
+            );
+            let delete = json!({ "op": "delete_date", "id": added["item"]["id"] });
+            assert_eq!(write_one_op(&on, delete).await["outcome"], "done");
+        }
+
+        let restored = write_one_op(&on, op("restore_week", "2026-12-24")).await;
+        assert_eq!(restored["item"]["skipped_days"], json!([]), "{restored}");
+        let change = restored["change_id"].as_str().unwrap().to_owned();
+        fx.notebook.undo_coach_change(change).await.unwrap();
+        let december = fx
+            .notebook
+            .list_calendar(CalendarRangeQuery {
+                start_date: "2026-12-01".into(),
+                end_date: "2026-12-31".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(december.events[0].skipped_days, ["2026-12-24"]);
+        assert_eq!(december.occurrences.len(), 4);
     }
 
     #[tokio::test]
