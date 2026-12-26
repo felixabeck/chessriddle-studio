@@ -2014,7 +2014,6 @@
     "Common.RemoteRequest.Rejected": "Hizmet isteği reddetti.",
     "Common.RemoteRequest.ServerFailed": "Hizmet geçici olarak başarısız oldu. Daha sonra tekrar deneyin.",
     "Common.RemoteRequest.Unauthorized": "Hizmet isteği yetkisiz olduğu için reddetti.",
-    "Common.RemoteRequest.UnusableAnswer": "Hizmet kullanılabilir bir yanıt vermedi. Daha sonra tekrar deneyin.",
     "Common.Remove": "Kaldır",
     "Common.RequireName": "İsim gerekli",
     "Common.RequirePath": "Dosya yolu gerekli",

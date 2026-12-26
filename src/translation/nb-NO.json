@@ -2014,7 +2014,6 @@
     "Common.RemoteRequest.Rejected": "Tjenesten avviste forespørselen.",
     "Common.RemoteRequest.ServerFailed": "Tjenesten har en midlertidig feil. Prøv igjen senere.",
     "Common.RemoteRequest.Unauthorized": "Tjenesten avviste forespørselen som uautorisert.",
-    "Common.RemoteRequest.UnusableAnswer": "Tjenesten ga ikke noe brukbart svar. Prøv igjen senere.",
     "Common.Remove": "Fjern",
     "Common.RequireName": "Navn kreves",
     "Common.RequirePath": "Fil kreves",

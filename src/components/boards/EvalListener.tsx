@@ -516,7 +516,7 @@ function EngineListener({
         message:
           engine.type === "local"
             ? (engineFileFailureMessage(t, failure) ?? failure.message)
-            : (remoteFailureMessage(failure, t) ?? t("Common.RemoteRequest.UnusableAnswer")),
+            : (remoteFailureMessage(failure, t) ?? t("Common.RemoteRequest.ServerFailed")),
         programUnavailable: failure.engineProgramUnavailable,
         cleanupFailed: failure.backendCategory === "operation-and-cleanup",
       });

@@ -2014,7 +2014,6 @@
     "Common.RemoteRequest.Rejected": "De dienst weigerde het verzoek.",
     "Common.RemoteRequest.ServerFailed": "Tijdelijke storing bij de dienst. Probeer het later opnieuw.",
     "Common.RemoteRequest.Unauthorized": "De dienst weigerde het verzoek omdat de autorisatie ontbreekt.",
-    "Common.RemoteRequest.UnusableAnswer": "De dienst gaf geen bruikbaar antwoord. Probeer het later opnieuw.",
     "Common.Remove": "Verwijderen",
     "Common.RequireName": "Een naam is verplicht",
     "Common.RequirePath": "Een pad is verplicht",

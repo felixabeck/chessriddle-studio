@@ -2014,7 +2014,6 @@
     "Common.RemoteRequest.Rejected": "सेवा ने अनुरोध अस्वीकार कर दिया।",
     "Common.RemoteRequest.ServerFailed": "सेवा अस्थायी रूप से विफल रही। बाद में फिर कोशिश करें।",
     "Common.RemoteRequest.Unauthorized": "सेवा ने अनुरोध को अनधिकृत मानकर अस्वीकार कर दिया।",
-    "Common.RemoteRequest.UnusableAnswer": "सेवा से कोई उपयोगी जवाब नहीं मिला। बाद में फिर कोशिश करें।",
     "Common.Remove": "हटाएँ",
     "Common.RequireName": "नाम आवश्यक है",
     "Common.RequirePath": "पथ आवश्यक है",

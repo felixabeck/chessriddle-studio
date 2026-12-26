@@ -1934,7 +1934,6 @@
     "Common.RemoteRequest.Rejected": "サービスがリクエストを拒否しました。",
     "Common.RemoteRequest.ServerFailed": "サービスで一時的なエラーが発生しました。しばらくしてからもう一度お試しください。",
     "Common.RemoteRequest.Unauthorized": "認証されていないため、サービスがリクエストを拒否しました。",
-    "Common.RemoteRequest.UnusableAnswer": "サービスから有効な応答が得られませんでした。しばらくしてからもう一度お試しください。",
     "Common.Remove": "削除",
     "Common.RequireName": "名前は必須です",
     "Common.RequirePath": "パスは必須です",

@@ -2174,7 +2174,6 @@
     "Common.RemoteRequest.Rejected": "Usługa odrzuciła żądanie.",
     "Common.RemoteRequest.ServerFailed": "Wystąpiła tymczasowa awaria usługi. Spróbuj ponownie później.",
     "Common.RemoteRequest.Unauthorized": "Usługa odrzuciła żądanie jako nieautoryzowane.",
-    "Common.RemoteRequest.UnusableAnswer": "Usługa nie zwróciła użytecznej odpowiedzi. Spróbuj ponownie później.",
     "Common.Remove": "Usuń",
     "Common.RequireName": "Nazwa jest wymagana",
     "Common.RequirePath": "Ścieżka jest wymagana",

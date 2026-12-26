@@ -2174,7 +2174,6 @@
     "Common.RemoteRequest.Rejected": "Сервіс відхилив запит.",
     "Common.RemoteRequest.ServerFailed": "У сервісі стався тимчасовий збій. Повторіть спробу пізніше.",
     "Common.RemoteRequest.Unauthorized": "Сервіс відхилив запит як неавторизований.",
-    "Common.RemoteRequest.UnusableAnswer": "Сервіс не дав придатної відповіді. Повторіть спробу пізніше.",
     "Common.Remove": "Видалити",
     "Common.RequireName": "Ім'я обов'язкове",
     "Common.RequirePath": "Шлях обов'язковий",

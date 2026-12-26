@@ -1934,7 +1934,6 @@
     "Common.RemoteRequest.Rejected": "서비스가 요청을 거부했습니다.",
     "Common.RemoteRequest.ServerFailed": "서비스에 일시적인 오류가 발생했습니다. 나중에 다시 시도하세요.",
     "Common.RemoteRequest.Unauthorized": "서비스가 인증되지 않은 요청으로 판단하여 거부했습니다.",
-    "Common.RemoteRequest.UnusableAnswer": "서비스에서 사용할 수 있는 응답을 받지 못했습니다. 나중에 다시 시도하세요.",
     "Common.Remove": "제거",
     "Common.RequireName": "이름이 필요합니다",
     "Common.RequirePath": "경로가 필요합니다",

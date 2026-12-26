@@ -2014,7 +2014,6 @@
     "Common.RemoteRequest.Rejected": "Der Dienst hat die Anfrage abgelehnt.",
     "Common.RemoteRequest.ServerFailed": "Der Dienst ist vorübergehend ausgefallen. Versuche es später erneut.",
     "Common.RemoteRequest.Unauthorized": "Der Dienst hat die Anfrage als nicht autorisiert abgelehnt.",
-    "Common.RemoteRequest.UnusableAnswer": "Der Dienst hat keine brauchbare Antwort geliefert. Versuche es später erneut.",
     "Common.Remove": "Entfernen",
     "Common.RequireName": "Name erforderlich",
     "Common.RequirePath": "Pfad erforderlich",

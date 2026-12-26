@@ -436,7 +436,7 @@ test.each(["chessdb", "lichess"] as const)(
     expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
     expect(display?.failure).toMatchObject({
       type: "failed",
-      message: "Common.RemoteRequest.UnusableAnswer",
+      message: "Common.RemoteRequest.ServerFailed",
       searchedKey: `${INITIAL_FEN}:`,
       retry: 0,
     });
@@ -550,12 +550,12 @@ test.each([
   [
     "an unreadable answer",
     new HttpError("schema", "Remote service returned an invalid response"),
-    "Common.RemoteRequest.UnusableAnswer",
+    "Common.RemoteRequest.ServerFailed",
   ],
   [
     "a refusal in ChessDB's own words",
     new Error("ChessDB lookup failed (invalid board)"),
-    "Common.RemoteRequest.UnusableAnswer",
+    "Common.RemoteRequest.ServerFailed",
   ],
 ])("%s is named in an online engine's panel and raises no notice", async (_, failure, message) => {
   const fromLichess = !(failure instanceof Error);

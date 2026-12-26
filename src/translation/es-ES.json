@@ -2094,7 +2094,6 @@
     "Common.RemoteRequest.Rejected": "El servicio rechazó la solicitud.",
     "Common.RemoteRequest.ServerFailed": "El servicio ha fallado temporalmente. Inténtalo más tarde.",
     "Common.RemoteRequest.Unauthorized": "El servicio rechazó la solicitud por no estar autorizada.",
-    "Common.RemoteRequest.UnusableAnswer": "El servicio no ha dado una respuesta válida. Inténtalo más tarde.",
     "Common.Remove": "Eliminar",
     "Common.RequireName": "El nombre es obligatorio",
     "Common.RequirePath": "La ruta es obligatoria",

@@ -1934,7 +1934,6 @@
     "Common.RemoteRequest.Rejected": "服务拒绝了该请求。",
     "Common.RemoteRequest.ServerFailed": "服务暂时出现故障。请稍后重试。",
     "Common.RemoteRequest.Unauthorized": "服务因请求未经授权而拒绝了该请求。",
-    "Common.RemoteRequest.UnusableAnswer": "服务未返回可用的结果。请稍后重试。",
     "Common.Remove": "移除",
     "Common.RequireName": "名称是必填项",
     "Common.RequirePath": "路径是必填项",

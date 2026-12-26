@@ -2014,7 +2014,6 @@
     "Common.RemoteRequest.Rejected": "The service rejected the request.",
     "Common.RemoteRequest.ServerFailed": "The service failed temporarily. Try again later.",
     "Common.RemoteRequest.Unauthorized": "The service rejected the request as unauthorized.",
-    "Common.RemoteRequest.UnusableAnswer": "The service sent no usable answer. Try again later.",
     "Common.Remove": "Remove",
     "Common.RequireName": "Name is required",
     "Common.RequirePath": "Path is required",
