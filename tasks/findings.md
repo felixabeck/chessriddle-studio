@@ -40636,7 +40636,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### "Analyze Position" shows the full solution of an unsolved offline puzzle, which then still counts as solved
 
-* **ID:** f-20261225-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-25 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/puzzles/Puzzles.tsx:1006-1028`; compare `src/components/chessriddle/ChessRiddleTraining.tsx:266-267` and `src/components/puzzles/LessonTraining.tsx`
@@ -40654,6 +40654,11 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
   * **Product impact:** with (a) the button is grey until the puzzle has a result, with (b) it opens a board without moves, with (c) a click costs the solve.
   * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
 * **Decision made:** (a) available only after the first result, as in ChessRiddle training and My lessons — Felix: accepted the recommendation, 2026-12-26: "Do everything as you recommend." The hover text says why: "Available once the puzzle has a result".
+* **Handled:** 2026-12-26, commit 2a21cbba1 (hash before a rebase at push). Option (a): "Analyze Position" is disabled and dimmed while the offline puzzle has no result, with "Available once the puzzle has a result" as hover text and aria-description. A wrong move, a hint, the shown solution or a solve unlocks it, and it opens the full line as before.
+* **Proof:** `src/components/puzzles/Puzzles.test.tsx`: the five new cases fail with the old source and pass with the fix; 16453 related tests and 149 container e2e tests passed; screenshots at 1440 and 320 px.
+* **Follow-up:** f-20261226-17, disabled icon buttons keep their full color everywhere.
+* **Rejected:** the position without the solution, and the full line that costs the solve (docs/context/PRODUCT-DECISIONS.md, 2026-12-26).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"590555bd318733dd3a07de32ed1f80d41d252aa65dd82e775e00e568e3fbc6f0","header_sha256":"3b21a0951d8aa9e8fee6dde7b517d14cd0a47b8b0094c7c7ebae1f798771bd9e","header_status":"handled","input_sha256":"29ff315c4c91764066a6e8e5ff87b664b6763dea47346de7ea1e529d519409a0","kind":"mutation-receipt","operation":"c3480514510c4c329be43ab176ae03a0c4dad57c1cb47aaa42d8ee0d6302dfbd","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-25"],"target":"f-20261225-25","v":1} -->
 
 ### Opening a saved opponent preparation shows "No player selected" when many players share the name
 
