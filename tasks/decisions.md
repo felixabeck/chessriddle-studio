@@ -23499,3 +23499,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The row stays the one record of a date, so undo, the edit check and the export need no second source. Reversal path: stop reading the column; every week shows again, and the backup `notebook-before-v23.db3` holds the older file.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26, on Felix's product decision of 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7a98ff72fe222cfce4bf3b302c69ba9da6e5c64657f37546a895b93cc86f640d","input_sha256":"4fe5299795718edc8c8f1a6b17a7801bd7843fafc27f6c250f05b728aa32cf9d","kind":"mutation-receipt","operation":"954e39647d997e86423c230f01e30418f9c65151d287dc39ba5100ce0e7ce1e2","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-16"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-17 — Which bundle ceilings hold the weeks left out of a weekly date?
+
+* **Question:** The total ceiling of d-20261226-12 had 1,002 B left on the base. Leaving out one week of a weekly date (f-20261224-51) brings seven new strings and one longer one in each of the 20 languages. What is measured, and which ceilings hold it?
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B, largest lazy 835,000 B, and the total becomes 5,344,000 B. Base `334af6c03`, built in a detached worktree: 770,662 B Entry, 834,223 B largest lazy (`src/routes/index.lazy.tsx`), 5,337,998 B total; candidate on that base after its review repairs: 770,852 B Entry, 834,298 B largest lazy (same route), 5,341,689 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +190 B Entry, +75 B largest lazy, +3,691 B total. No library was added. Margins: Entry 1,148 B, largest lazy 702 B, total 2,311 B.
+* **Rejected:** Leaving out the sentence that Google gets every week, or the message for a last day that leaves no week: the first would let a cancelled evening stand in Google unnoticed, the second would answer an ordinary edit with "The store could not accept this input."
+* **Reason:** The growth is wording in 20 languages, of which a start loads one or two. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** the total ceiling of d-20261226-12.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"02b9fb473e9d9d8d8aa6c353bbacf9ae77cb8eaf92c8ec340ae3ecc15ea0be08","input_sha256":"775c37d5743c27a9078f986483dd115fbf728ef63dce4cb20d203551c18a9942","kind":"mutation-receipt","operation":"d3aaa90e164779dc2333954670c4df731759c4ceb95a51a9d4d4ab6ac9fb60d4","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-17"],"target":"decisions-ledger","v":1} -->
