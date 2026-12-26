@@ -23329,3 +23329,16 @@ Former private decision identifier: d-20261029-14
 * **Reason:** "Any" reads as a mix, not as mostly the largest pool. Without the history the even draw would make repeats of the 16 hard Philidor positions common. Reversal path: draw one index over all matching ranges in `pick` again.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-25 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"497c8c2acd21a77f8e3feb2d78a63e0f96e26509d98a4e7505a98fc8525ff9a8","input_sha256":"7c4d052a7b22438a0c0f4066a32b211c34f800a6bb2104a492cef91f8cca7cbd","kind":"mutation-receipt","operation":"dd51346abab075724225acfa829d7f461738aa769bd011c64d797cc3350d63ca","options":{"section":null},"request_id_sha256":null,"results":["d-20261225-32"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-26 — recorded through the decisions lock
+
+### d-20261226-01 — Can an engine be stopped without naming the search?
+
+* **Question:** d-20260927-14 gave `stop_engine` a mode without a generation, because `EngineSelection` unloaded an engine that way. Does the mode stay now that no caller uses it?
+* **Governs:** f-20261223-33
+* **Chosen:** No. `stop_engine` takes the generation as a required string, and `stop_or_release` handles exactly one generation. Stopping whatever runs for a tab and engine is `kill_engine`, for a tab `kill_engines`, and for an engine `retire_engine`. The look at the admission after the registration lock stays.
+* **Rejected:** Keeping the mode for a future caller: it doubled the branches of the most delicate function of the supervisor, and only tests reached it.
+* **Reason:** New evidence d-20260927-14 did not have: its one caller is gone since `ac464d4c9`. Its rule for a named generation is unchanged. Reversal path: make the argument optional again and capture every generation of the key before the registration lock, as d-20260927-14 describes.
+* **Supersedes:** d-20260927-14.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"6c1bd2ba1bc99adcea8f761ae68c272dc93cb310722834608c92fbfab9cf63be","input_sha256":"4eb84d7d11691420aa8e6f5c3f796f3ebdcebade60e0aaa99dc5c85e5a9be013","kind":"mutation-receipt","operation":"b93356cdb7563f18d261846a342851489b6d9e86229cdbefef9b318f6afcd00f","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-01"],"target":"decisions-ledger","v":1} -->
