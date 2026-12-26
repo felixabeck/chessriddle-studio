@@ -41173,3 +41173,20 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Defect:** one test builds and merges several trees at the depth and node limit one after the other and shares a single time budget. Locally the whole file takes about 3 s; the runner under coverage needs about six times as long.
 * **Fix direction:** one test per limit, so each has its own budget. No limit and no assertion changes.
 * **Proof:** the same assertions in separate tests, each measured with coverage; then the `frontend` job green.
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### The Coach cannot tell two repertoire files of the same name apart
+
+* **ID:** f-20261226-06 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** a155b55f-6ea3-4062-b401-4671d1affbfd
+* **Impact class:** behaviour
+* **Found by:** the root-cause review of f-20261226-02, 2026-12-26. Read from source, not reproduced in the running app.
+* **Where:** `src/state/repertoireIndex.ts` (`placeHeading` and the fallback in the look-up's `label`); `src/utils/coach/personalToolHandlers.ts:332`, `:400`, `:497`, `:566`, `:590`, `:693`, `:700`, `:731`
+* **Defect:** what the Coach reads about the repertoire names each file by its bare file name, and the practice results filter with `file.file.name === request.file`, so one name selects every file that has it.
+* **Failure scenario:** `White/Sidelines.pgn` and `Black/Sidelines.pgn`: the Coach's look-ups list two files "Sidelines"; asked for the practice results of the one, it gets both without knowing which is which, and it can tell the player the wrong file.
+* **Fix direction:** `IndexedRepertoireFile.label` (added with f-20261226-02) is the name, or the path when the name repeats. Print it in these texts, and let the filter take the label and, when only one file has it, the bare name. `openRepertoireLink.ts` and `openDepartureInRepertoire.ts` match by stored file name: check them, but keep stored links working.
+* **Proof:** handler tests with two files of the same name: two different lines, and a request for one label answers for that file only. Control: a unique name stays bare.
+* **Prior art:** f-20261226-02, f-20261224-13 and f-20261222-26 fixed the same fault in the player's own views.
