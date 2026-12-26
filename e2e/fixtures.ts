@@ -124,6 +124,29 @@ export function bestMovesPayload(
     };
 }
 
+/** Waits until the newest search is for `moves` and returns it, so a payload can answer it. */
+export async function waitForAnalysisRequest(
+    page: Page,
+    moves: string[],
+): Promise<AnalysisRequest> {
+    let latest: AnalysisRequest | undefined;
+    await expect
+        .poll(async () => {
+            latest = await page.evaluate((moves) => {
+                const calls = window.__E2E_TAURI__
+                    .invocations()
+                    .filter(({ command }) => command === "get_best_moves");
+                const args = calls.at(-1)?.args as AnalysisRequest | undefined;
+                return JSON.stringify(args?.options.moves) === JSON.stringify(moves)
+                    ? args
+                    : undefined;
+            }, moves);
+            return latest !== undefined;
+        })
+        .toBe(true);
+    return latest!;
+}
+
 export const DEFAULT_BOARD_ARRANGEMENT: BoardArrangement = defaultBoardArrangement();
 
 export async function seedBoardLayouts(

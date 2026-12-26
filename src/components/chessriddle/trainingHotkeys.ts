@@ -14,6 +14,13 @@ function pressesFocusedControl({ key, target }: KeyboardEvent): boolean {
     );
 }
 
+const isDialogOpen = () => document.querySelector('[aria-modal="true"]') !== null;
+
+/** The press belongs to a control reached with the keyboard, or a dialog is open anywhere. */
+export function belongsToControlOrDialog(event: KeyboardEvent): boolean {
+    return pressesFocusedControl(event) || isDialogOpen();
+}
+
 /**
  * `useHotkeys` options shared by the trainings: a key is left
  * alone while it repeats or carries a modifier, while a dialog is open or owns it, while the
@@ -35,7 +42,7 @@ export function trainingHotkeyOptions(
             event.altKey ||
             (!(ownsEnter && event.key === "Enter") && pressesFocusedControl(event)) ||
             (alsoIgnore?.(event) ?? false) ||
-            document.querySelector('[aria-modal="true"]') !== null ||
+            isDialogOpen() ||
             isHotkeySuppressed(event, null) ||
             isEngineLinePreviewOpen(),
     };

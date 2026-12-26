@@ -21,12 +21,15 @@ import {
 import {
     CURRENT_MOVE_FILL,
     activeWorkspaceTab,
+    waitForAnalysisRequest,
+    bestMovesPayload,
     closeSelectedWorkspaceTab,
     expect,
     narrowTrainingPanelBesideBoard,
     playOrientedBoardMove as playBoardMove,
     preserveStorageForReload,
     scrollbarFreeScreenshot,
+    seedAnalysisEngines,
     splitTextWords,
     test,
     waitForFontsSettled,
@@ -858,6 +861,59 @@ test("keyboard submit, navigation, ignored keys, next and Analyse", async ({
     expect((await activeWorkspaceTab(page))?.type).toBe("analysis");
     await expect(page.locator("#left .cg-wrap")).toHaveClass(/orientation-black/);
     await expect(page.locator("#bottomRight")).toContainText("c6");
+});
+
+test("after the verdict Space plays the engine's best move and X shows the threat", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+}) => {
+    await seedAnalysisEngines(page, [
+        { id: "training-engine", name: "Training Stockfish", handleId: "training-handle" },
+    ]);
+    await page.addInitScript(() =>
+        localStorage.setItem("board-animation-speed", JSON.stringify("off")),
+    );
+    await mockScenario({ commands: connectedCommands });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+    const panel = page.locator("[data-training-panel]");
+    await expect(panel.getByText("Black to move", { exact: true })).toBeVisible();
+    const board = page.locator("#left cg-board");
+    await playOrientedBoardMove(page, board, "e7", "e5");
+    const current = panel.locator('[data-training-tree] button[aria-current="true"]');
+    // While solving there is no engine, so Space gives nothing away.
+    await expect(page.locator("[data-training-engine]")).toHaveCount(0);
+    await page.keyboard.press("Space");
+    await expect(current).toHaveText("e5");
+    await playOrientedBoardMove(page, board, "g1", "f3");
+    await expect(current).toHaveText(/[N♘]f3/);
+    await playOrientedBoardMove(page, board, "b8", "c6");
+    await expect(current).toHaveText(/[N♘]c6/);
+    await page.keyboard.press("Enter");
+    await expect(panel.getByText("Correct! Well analysed!", { exact: true })).toBeVisible();
+
+    const engine = page.locator('[data-engine-card-id="training-engine"]');
+    // The verdict brings the board back to the puzzle position, the root of the tree.
+    await emitTauriEvent({
+        event: "best-moves-payload",
+        payload: bestMovesPayload(await waitForAnalysisRequest(page, []), ["c5"], ["c7c5"], 34),
+    });
+    await expect(engine.getByRole("button", { name: "c5", exact: true })).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(current).toHaveText("c5");
+
+    const badge = engine.getByTestId("threat-badge");
+    await page.keyboard.press("x");
+    await expect(badge).toBeVisible();
+    await page.keyboard.press("x");
+    await expect(badge).toHaveCount(0);
+
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog").locator("kbd")).toHaveText(
+        ["Enter", "A", "←", "→", "Delete", "Space", "X", "?"],
+        { useInnerText: true },
+    );
 });
 
 test("account solution length setting shows deepest branch plies and gates submission", async ({

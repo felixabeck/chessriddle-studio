@@ -587,6 +587,18 @@ export default function ChessRiddleTraining({
             <Kbd>{formatKeymap("Delete")}</Kbd>
           </dt>
           <dd>{t("Menu.DeleteMove")}</dd>
+          {engineTree && (
+            <>
+              <dt>
+                <Kbd>{formatKeymap(keys.PLAY_BEST_ENGINE_MOVE.keys)}</Kbd>
+              </dt>
+              <dd>{t("Settings.Keybinds.Actions.PLAY_BEST_ENGINE_MOVE")}</dd>
+              <dt>
+                <Kbd>{formatKeymap(keys.TOGGLE_THREAT_MODE.keys)}</Kbd>
+              </dt>
+              <dd>{t("Settings.Keybinds.Actions.TOGGLE_THREAT_MODE")}</dd>
+            </>
+          )}
           {coachUsable && (
             <>
               <dt>

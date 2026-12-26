@@ -7,9 +7,11 @@ import IconAction from "@/components/common/IconAction";
 import { AnalysisIcon, emojiOf } from "@/components/common/iconCatalog";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import AnalysisPanel from "@/components/panels/analysis/AnalysisPanel";
-import { enableAllFamily, enginesAtom } from "@/state/atoms";
+import { useEngineHotkeys } from "@/components/panels/analysis/useEngineHotkeys";
+import { enableAllFamily, enginesAtom, threatFamily } from "@/state/atoms";
 import type { TreeStore } from "@/state/store/tree";
 import TrainingCardHeader from "./TrainingCardHeader";
+import { belongsToControlOrDialog } from "./trainingHotkeys";
 import classes from "./TrainingEngineCard.module.css";
 
 /**
@@ -46,6 +48,16 @@ export default function TrainingEngineCard({
     enableAll(true);
     onAutoStarted();
   }, [autoStarted, hasLoadedEngine, enableAll, onAutoStarted]);
+  // Threat mode ends with the exercise it was switched on in. It is cleared on the way out: the next
+  // exercise's `EvalListener` would search the threat before an effect of this card could run.
+  const setThreat = useSetAtom(threatFamily(id));
+  useEffect(() => () => setThreat(false), [treeStore, setThreat]);
+  useEngineHotkeys({
+    tabId: id,
+    treeStore,
+    playMove: (move) => treeStore.getState().makeMove({ payload: move, changeHeaders: false }),
+    ignoreEventWhen: (event) => !analysing || belongsToControlOrDialog(event),
+  });
   return (
     <Paper withBorder className={classes.card} data-training-engine>
       <TrainingCardHeader glyph={emojiOf("engine")} title={t("Common.Engine")}>

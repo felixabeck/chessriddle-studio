@@ -1801,6 +1801,10 @@ test("training shortcuts respect bindings, disabled submit, fields, dialogs, mod
       "Training.Shortcuts.Title",
     ),
   );
+  // The next puzzle is being solved: its engine and the engine's shortcuts come with the verdict.
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toMatch(
+    /PLAY_BEST_ENGINE_MOVE|TOGGLE_THREAT_MODE/,
+  );
 });
 
 /** The first match, as a control that was reached with the keyboard. */

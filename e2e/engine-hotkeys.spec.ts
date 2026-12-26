@@ -1,11 +1,11 @@
 import {
+    waitForAnalysisRequest,
     focusByKeyboard,
     expect,
     test,
     playBoardMove,
     bestMovesPayload,
     seedAnalysisEngines,
-    type AnalysisRequest,
     moveBackground,
     CURRENT_MOVE_FILL,
 } from "./fixtures";
@@ -20,24 +20,7 @@ async function setup(page: Page) {
     await page.getByRole("tab", { name: "Analysis", exact: true }).click();
     const panel = page.locator('[data-engine-card-id="hotkey-engine"]');
     await panel.getByRole("button", { name: "Enable engine", exact: true }).click();
-    const request = async (moves: string[]) => {
-        let latest: AnalysisRequest | undefined;
-        await expect
-            .poll(async () => {
-                latest = await page.evaluate((moves) => {
-                    const calls = window.__E2E_TAURI__
-                        .invocations()
-                        .filter(({ command }) => command === "get_best_moves");
-                    const args = calls.at(-1)?.args as AnalysisRequest | undefined;
-                    return JSON.stringify(args?.options.moves) === JSON.stringify(moves)
-                        ? args
-                        : undefined;
-                }, moves);
-                return latest !== undefined;
-            })
-            .toBe(true);
-        return latest!;
-    };
+    const request = (moves: string[]) => waitForAnalysisRequest(page, moves);
     await request([]);
     return {
         panel,

@@ -21,7 +21,7 @@ import {
   ScoresheetPhotoIcon,
   ChessBookIcon,
 } from "@/components/common/iconCatalog";
-import { parseUci, type Piece } from "chessops";
+import type { Piece } from "chessops";
 import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import {
   lazy,
@@ -56,8 +56,6 @@ import {
   practiceStateFamily,
   enginesAtom,
   gameNoteRequestFamily,
-  threatFamily,
-  tabEngineSettingsFamily,
 } from "@/state/atoms";
 import {
   engineIdFromArea,
@@ -80,7 +78,7 @@ import { positionFromFen } from "@/utils/chessops";
 import { clockEntryTarget } from "@/utils/clock";
 import { useHotkeyList, type HotkeyItem } from "@/hooks/useHotkeys";
 import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
-import { readEngineLines } from "../panels/analysis/engineLines";
+import { useEngineHotkeys } from "../panels/analysis/useEngineHotkeys";
 import { coachEnabledAtom } from "@/state/coach";
 import { firedByNativeMenu, keyMapAtom } from "@/state/keybinds";
 import { PrintGameLoader } from "./print/PrintGameLoader";
@@ -564,58 +562,12 @@ function BoardAnalysis() {
     setClockEntryFocus(target);
   };
 
-  useHotkeyList(
-    withKeyboardOwnership([
-      [
-        keyMap.PLAY_BEST_ENGINE_MOVE.keys,
-        (event) => {
-          if (event.defaultPrevented || practicing || editingMode || atoms.get(threatFamily(tabId)))
-            return;
-          const state = store.getState();
-          const moves = shownLine(state);
-          for (const engine of atoms.get(enginesAtom) ?? []) {
-            const lines = readEngineLines(
-              atoms.get,
-              tabId,
-              engine,
-              state.root.fen,
-              moves,
-              false,
-            ).actionable;
-            const uci = lines?.find((line) => line.multipv === 1)?.uciMoves[0];
-            if (!uci) continue;
-            const move = parseUci(uci);
-            const [position] = positionFromFen(state.currentNode().fen);
-            if (!move || !position?.isLegal(move)) return;
-            event.preventDefault();
-            state.makeMove({ payload: move });
-            return;
-          }
-        },
-        { preventDefault: false },
-      ],
-      [
-        keyMap.TOGGLE_THREAT_MODE.keys,
-        (event) => {
-          const threat = atoms.get(threatFamily(tabId));
-          const enabled = (atoms.get(enginesAtom) ?? []).some(
-            (engine) =>
-              engine.loaded &&
-              atoms.get(
-                tabEngineSettingsFamily({
-                  tab: tabId,
-                  engineId: engine.id,
-                }),
-              ).enabled,
-          );
-          if (!threat && !enabled) return;
-          atoms.set(threatFamily(tabId), !threat);
-          event.preventDefault();
-        },
-        { preventDefault: false },
-      ],
-    ]),
-  );
+  useEngineHotkeys({
+    tabId,
+    treeStore: store,
+    canPlay: !practicing && !editingMode,
+    playMove: (move) => store.getState().makeMove({ payload: move }),
+  });
 
   const setPracticePath = useStore(store, (s) => s.setPracticePath);
   useEffect(() => {

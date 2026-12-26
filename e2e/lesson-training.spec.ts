@@ -1,9 +1,12 @@
 import type { LessonReview, NotebookEntry } from "../src/bindings/generated";
 import en from "../src/translation/en-US.json" with { type: "json" };
 import {
+    waitForAnalysisRequest,
+    bestMovesPayload,
     expect,
     narrowTrainingPanelBesideBoard,
     playOrientedBoardMove,
+    seedAnalysisEngines,
     test,
     waitForTransitionsSettled,
 } from "./fixtures";
@@ -140,4 +143,55 @@ test("lesson training: hidden title, one move, reveal, self-rating", async ({
     expect(
         calls.find((call) => call.command === "notebook_record_lesson_review")?.args,
     ).toMatchObject({ input: { entryId: lesson.id, reps: 1 }, base: { kind: "nothing" } });
+});
+
+test("Space plays the engine's best move once the lesson is revealed", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+}) => {
+    await seedAnalysisEngines(page, [
+        { id: "lesson-engine", name: "Lesson Stockfish", handleId: "lesson-handle" },
+    ]);
+    await mockScenario({
+        commands: {
+            chessriddle_training_available: { result: false },
+            notebook_lesson_training_items: {
+                result: { items: [{ entry: lesson, review: null }], groups: ["Openings"] },
+            },
+        },
+    });
+    await page.goto("/");
+    await page
+        .locator("[data-home-actions]")
+        .getByRole("button", { name: text["Home.Card.Puzzle.Title"], exact: true })
+        .click();
+    await page
+        .locator(".mantine-SegmentedControl-label")
+        .filter({ hasText: new RegExp(`${text["Puzzle.Source.Lessons"]}$`) })
+        .click();
+    const board = page.locator("#left cg-board");
+    await playOrientedBoardMove(page, board, "c7", "c5");
+    await page.getByRole("button", { name: text["LessonTraining.Reveal"], exact: true }).click();
+    const card = page.locator("[data-lesson-training-card]");
+    await card.getByRole("button", { name: "c5" }).click();
+    await playOrientedBoardMove(page, board, "d2", "d4");
+    const current = card.locator('[data-notation-current="true"] button');
+    await expect(current).toHaveText("d4");
+    await emitTauriEvent({
+        event: "best-moves-payload",
+        payload: bestMovesPayload(
+            await waitForAnalysisRequest(page, ["c7c5", "d2d4"]),
+            ["cxd4"],
+            ["c5d4"],
+            20,
+        ),
+    });
+    await expect(
+        page
+            .locator('[data-engine-card-id="lesson-engine"]')
+            .getByRole("button", { name: "cxd4", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(current).toHaveText("cxd4");
 });

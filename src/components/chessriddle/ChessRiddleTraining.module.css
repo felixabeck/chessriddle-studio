@@ -117,3 +117,8 @@
     flex-direction: column;
   }
 }
+
+/* A key from the key map is stored in lower case. */
+.shortcuts kbd {
+  text-transform: capitalize;
+}
