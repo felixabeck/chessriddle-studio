@@ -23364,3 +23364,15 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** d-20261226-02.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"0d32027d6200a9b0b7c60b901a5763031e8848aacf63973b34eca572262c72ea","input_sha256":"39f8662e91aaccc2e7a5299295f1bea5e500e02fe62f76e97a3a5a5e2c192467","kind":"mutation-receipt","operation":"1e6769c5938929b0bf6a6040ce6eda5848130e9f104cda757db413df31952d40","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-03"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-26 — recorded through the decisions lock
+
+### d-20261226-04 — Which engine text counts as the reason of a failure, and what stands beside it?
+
+* **Question:** f-20261223-35: the last `info string` was named as the reason of every later crash or timeout, although Stockfish prints harmless ones at its first search. Which text counts, given that stdout and stderr are read separately, and how is a timeout named?
+* **Governs:** f-20261223-35, `src-tauri/src/engine/process/logs.rs`, `src-tauri/src/engine/process/actor.rs`, `src/components/panels/analysis/engineFailure.ts`
+* **Chosen:** One reason, the last text that no healthy search line (`bestmove`, or `info` with a depth or score) came after. stderr replaces it at once. A stdout line, healthy or `info string`, replaces an stderr reason only when it is read at least one second later (`STDOUT_READ_LAG`), and never when it is drained after the failure. A timeout carries the UCI command left unanswered (`unansweredCommand`), and the panel shows it, or the exit signal or code, in brackets after the reason.
+* **Rejected:** "The newer line wins" as the finding proposed: the two pipes have no common order. "`info string` first": names "Using 2 threads" instead of the failed allocation. Clearing stderr only at the next `go`: a start banner on stderr would stay the reason for a whole infinite search. A list of known startup texts. Five localized sentences for the five waits: the command says the same in one.
+* **Reason:** Measured with Stockfish 19: after Threads and Hash are raised it prints `info string Using 2 threads` on stdout and then "Failed to allocate 16384MB for transposition table." on stderr, so the read order decides under "newer wins". Its CRITICAL ERROR line comes with an empty stderr. Reversal path: an engine whose harmless stderr line comes within a second before its fatal `info string`.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"34866629f553eade707e2fad10221c12faa1c14ad0edd4178c780afcb80b7fff","input_sha256":"12f29c8693dd20b26d43846e59a48dbad795bf01d2e0366d8862eec40cbbde60","kind":"mutation-receipt","operation":"764fc5b0f6ee4036fb07debad162ee1f86d69af81df6f9c9aabee9698eb80d9e","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-04"],"target":"decisions-ledger","v":1} -->
