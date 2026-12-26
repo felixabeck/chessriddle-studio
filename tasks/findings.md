@@ -39043,7 +39043,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Print shows the engine's marks and lines although they are switched off in the notation
 
-* **ID:** f-20261224-35 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-35 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/boards/print/PrintDocument.tsx:33-40`, `:86`, `:243-248`; `src/components/boards/print/PrintGame.tsx:53-66`; `src/components/common/notationRows.ts:661`, `:679`; correct in `src/components/common/CompleteMoveCell.tsx:175-176`
@@ -39052,6 +39052,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** put both values into `PrintSnapshot`, pass `showEngineLines` to `buildNotationRows` and print `shownNags(node, showEngineMarks)`. The player's own marks and lines always print. No new option in the dialog. The box "Include engine evaluations" stays as it is.
 * **Proof:** `src/components/boards/print/PrintDocument.test.tsx`: with both switches off neither a report mark nor a report line prints. Controls: own marks and variations print; with both on everything prints.
 * **Prior art:** Felix chose on 2026-12-22 that engine lines and marks can be hidden without hiding the player's own (`docs/context/PRODUCT-DECISIONS.md:2144`). d-20261202-60 ("annotation symbols always printed") dates from before reports were only shown; record that it means the player's symbols.
+* **Fixed 2026-12-26 (Claude Code, Opus 5.6), with f-20261224-21.** `PrintSnapshot` carries "Show engine marks" and "Show engine lines". Print shows `shownNags` and passes `showEngineLines` to `buildNotationRows`; the player's own marks and lines always print. The preview and the print now build their snapshot in one function (`takeSnapshot` in `PrintGame.tsx`). The meaning of "always printed" in d-20261202-60 is recorded in d-20261226-06.
+* **Proof:** `PrintDocument.test.tsx` (both switches off and on, own marks and lines as controls) and `PrintGame.test.tsx` (each switch reaches the preview and the print).
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"be7d8768b5eefbc320da2b02b620409447eff7fa8b04944a77a2004f5a2e52d4","header_sha256":"4aa12c590b02b4576c7522a64fc268e0c76b610ffb2aaaa41f39d2e03f204408","header_status":"handled","input_sha256":"d13573cb57181638d48daeabd204be1253be98899d75eab053b9be81e2edf0c1","kind":"mutation-receipt","operation":"434a6c7b710b37db211de377887f48ecccb8864d72aadce066ab866cc3d43dc7","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-35"],"target":"f-20261224-35","v":1} -->
 
 ---
 
