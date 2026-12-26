@@ -38745,7 +38745,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A link entered without "https://" is ignored or stops the whole comment from being saved
 
-* **ID:** f-20261224-19 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-19 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Reproduced with the installed editor library in Node; not in the running app.
 * **Where:** `src/components/panels/annotation/AnnotationEditor.tsx:130`, `:184-186`, `:214-221`; `src/utils/commentNotation.ts:32-35`
@@ -38753,6 +38753,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** mark a word, press the link button, enter `www.chess.com`: the word looks like a link, "This annotation was not saved" appears without naming the link, and all further typing in this comment is lost on the next step. `lichess.org/study/abc`: the dialog closes and nothing happens. Rare: most people paste a full address.
 * **Fix direction:** override `setLink` in the configured Link extension: trim, add `https://` when there is no scheme and `mailto:` for an e-mail address, encode spaces. `isAllowedUri` uses the reader's rule (`http`, `https`, `mailto`), exported from `src/utils/commentNotation.ts`. Set `defaultProtocol: "https"` there too.
 * **Proof:** `src/components/panels/annotation/AnnotationEditor.test.tsx`: `www.chess.com` is stored as `https://www.chess.com` without an alert, `lichess.org/study/abc` becomes a link. Controls: a full address and `mailto:` unchanged; a pasted `ftp:` link arrives as text and the comment saves.
+* **Handled:** 2026-12-26, commits `a320e3dfd` and `41da1eddd`. `CommentLink` in `AnnotationEditor.tsx` extends the library's link: the button completes an address (`https://`, `mailto:`) and encodes white space, `<`, `>` and backslash; typed, pasted and HTML links are taken only when the reader's rule (`COMMENT_LINK_SCHEME`, `src/utils/commentNotation.ts`) accepts them as they are. An address with a refused scheme (`ftp:`) or without a host (`/study`) still closes the dialog without a link. An address without a scheme pasted into running text links to `http://` as before (the library's paste rule ignores `defaultProtocol`).
+* **Verified:** `AnnotationEditor.test.tsx`: link button, typing, pasted HTML, pasted text with and without a selection; the new refusals are red on the old code.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1bc91b063b7e153b1ed48917a0102b4958b7163c0bad94a29e9484cc3d3a3c3c","header_sha256":"f6a877b5ddad19d99be3da1a2cb77e77fd1245d678b5258c20a5e554c4e27f8b","header_status":"handled","input_sha256":"d3489914331eb7afd8d1b60687aab50f90fd07efdc63c7a62c79d467768fc927","kind":"mutation-receipt","operation":"2f36931b2237f9cfcaa133e328e80f8424606f1317e71d27c3daf059a00344bd","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-19"],"target":"f-20261224-19","v":1} -->
 
 ---
 
