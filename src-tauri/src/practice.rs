@@ -611,12 +611,12 @@ fn file_deck_leaves(
             let number = value
                 .get("game")
                 .and_then(Value::as_i64)
-                .and_then(|n| i32::try_from(n).ok())
-                .filter(|n| *n >= 0)?;
+                .and_then(|n| i32::try_from(n).ok())?;
             (hash_deck(owner, number) == hash).then_some((owner, number))
         });
         if let Some((owner, number)) = identity {
-            if owner == file_id {
+            // The file's own deck (`FILE_DECK_NUMBER`) is identified, but never attributed.
+            if owner == file_id && number >= 0 {
                 highest = highest.max(number);
                 leaves.push((leaf, hash, number));
             }
@@ -626,6 +626,8 @@ fn file_deck_leaves(
     }
     // Hash candidates are needed only for damaged envelopes. Never trust their claimed owner.
     if !unidentified.is_empty() {
+        #[cfg(test)]
+        CANDIDATE_HASHING_RUNS.with(|runs| runs.set(runs.get() + 1));
         let limit = highest.max(MAP_MAX_ORDINALS as i32);
         let mut unmatched = std::collections::HashSet::new();
         let mut attributed = HashMap::new();
@@ -4511,6 +4513,7 @@ type MigrationHook = Box<dyn FnOnce() -> Result<(), Error>>;
 
 #[cfg(test)]
 thread_local! {
+    static CANDIDATE_HASHING_RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static CRITICAL_SECTION_HOOK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
     static INVENTORY_AFTER_MAP_SNAPSHOT_HOOK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
     static RECORD_AFTER_APPEND_HOOK: std::cell::RefCell<Option<RecordAfterAppendHook>> = const { std::cell::RefCell::new(None) };
@@ -5540,6 +5543,30 @@ mod tests {
             read_map(&directory, "file").unwrap().unwrap().ordinals,
             vec![Some(62)]
         );
+    }
+
+    #[test]
+    fn healthy_file_decks_start_no_candidate_hashing_and_are_not_attributed() {
+        let (_temp, directory) = directory();
+        for file in ["file", "other"] {
+            create_practice_file_deck_in(&directory, file, None, &[], &positions()).unwrap();
+        }
+        let before = CANDIDATE_HASHING_RUNS.get();
+        let pending = prepare_delete_in(&directory, "file", 0, 1).unwrap();
+        assert_eq!(CANDIDATE_HASHING_RUNS.get(), before);
+        assert!(file_deck_leaves(&directory, "file").unwrap().is_empty());
+        finish_delete_in(&directory, "file", &pending, false).unwrap();
+
+        // A damaged leaf still needs the candidates.
+        fs::write(
+            directory
+                .path()
+                .join(positions_leaf(&hash_deck("file", 37))),
+            b"{damaged",
+        )
+        .unwrap();
+        assert_eq!(file_deck_leaves(&directory, "file").unwrap()[0].2, 37);
+        assert_eq!(CANDIDATE_HASHING_RUNS.get(), before + 1);
     }
 
     #[test]

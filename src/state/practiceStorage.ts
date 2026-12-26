@@ -646,14 +646,13 @@ export async function practiceCarryReadiness(): Promise<PracticeCarryReadiness> 
 }
 
 /**
- * The positions of a file deck (none when it has no deck); throws when it cannot be read. It is
- * read only after its creation step (A8): a failed step is a failure, never "none".
+ * The positions of a file deck (none when it has no deck); throws when it cannot be read. A
+ * failed creation step (A8) is a failure, never "none".
  */
 export async function readPracticeDeckPositions(
     identity: PracticeFileDeckKey,
 ): Promise<Position[]> {
-    await ensureFileDeck(identity.file);
-    const load = await loadPracticeDeck(identity);
+    const load = await openFileDeck(identity);
     return load.deck ? parsePositionsDocument(load.deck.positionsDocument) : [];
 }
 
@@ -726,35 +725,74 @@ function conflictError(message: string): AppError {
     return { ...errorAsAppError(new Error(message)), backendCategory: "conflict" };
 }
 
+/** The settled migration pass; an untrusted one, or blocked practice writes, fails closed. */
+async function trustedMigrationPass(): Promise<PracticeMigrationPassResult> {
+    const pass = await ensurePracticeMigration();
+    if (!pass.scanTrusted || !pass.inventoryTrusted || practiceWritesBlocked) {
+        throw writesBlockedError();
+    }
+    return pass;
+}
+
+/** Settles, never rejects, once every inventory requested so far has ended. */
+let sharedInventoryTail: Promise<unknown> = Promise.resolve();
+let sharedInventoryWaiting: Promise<PracticeDeckInventory> | undefined;
+
+/**
+ * An inventory that starts after this call. It reads every deck of every file, so one runs at a
+ * time and all callers that wait for the next one share it.
+ */
+function freshPracticeInventory(): Promise<PracticeDeckInventory> {
+    if (sharedInventoryWaiting) return sharedInventoryWaiting;
+    const next = sharedInventoryTail.then(async () => {
+        sharedInventoryWaiting = undefined;
+        const inventory = await listPracticeDecks();
+        reportPracticeInventoryAnomalies(inventory);
+        return inventory;
+    });
+    sharedInventoryWaiting = next;
+    sharedInventoryTail = next.catch(() => undefined);
+    return next;
+}
+
+/**
+ * Loads a file's deck. Loading validates it: a present epoch proves a healthy deck and damage is
+ * an error, never "absent". Only an absent deck needs the creation step, whose inventory costs a
+ * read of the whole practice store.
+ */
+async function openFileDeck(identity: PracticeFileDeckKey): Promise<PracticeDeckLoad> {
+    await trustedMigrationPass();
+    const load = await loadPracticeDeck(identity);
+    if (load.epoch !== PRACTICE_FILE_DECK_ABSENT_EPOCH) return load;
+    return (await ensureFileDeck(identity.file)) ? loadPracticeDeck(identity) : load;
+}
+
 /**
  * The step that gives a repertoire file its own deck (f-20261212-09 A3/A8): after the file's
  * legacy migration, from a fresh inventory, the per-game decks are read, merged (the card
  * reviewed most recently wins per position) and committed natively in one compare-and-swap. A
  * file that already has a healthy file deck, or has no per-game deck with positions, needs no
- * step. One rerun on a race; a second race fails.
+ * step. One rerun on a race; a second race fails. Resolves to whether the file has its own deck
+ * now.
  */
-async function runFileDeckStep(file: string): Promise<void> {
-    const pass = await ensurePracticeMigration();
-    if (!pass.scanTrusted || !pass.inventoryTrusted || practiceWritesBlocked) {
-        throw writesBlockedError();
-    }
+async function runFileDeckStep(file: string): Promise<boolean> {
+    const pass = await trustedMigrationPass();
     for (let attempt = 0; ; attempt += 1) {
         const throwIfRetried = (error: unknown) => {
             if (attempt > 0) throw error;
         };
-        const inventory = await listPracticeDecks();
-        reportPracticeInventoryAnomalies(inventory);
+        const inventory = await freshPracticeInventory();
         const exists = inventory.fileDecks.some((deck) => deck.fileId === file);
         const blocked = fileDeckBlock(file, inventory, exists);
         if (blocked) throw blocked;
-        if (exists) return;
+        if (exists) return true;
         const legacy = legacyMigrationBlock(file, pass);
         if (legacy) throw legacy;
         const games = inventory.decks
             .filter((deck) => deck.fileId === file)
             .map((deck) => deck.game)
             .sort((left, right) => left - right);
-        if (games.length === 0) return;
+        if (games.length === 0) return false;
         try {
             const loads = [];
             for (const game of games) {
@@ -776,14 +814,14 @@ async function runFileDeckStep(file: string): Promise<void> {
                 });
                 decks.push(parsePositionsDocument(load.deck.positionsDocument));
             }
-            if (sources.length === 0) return;
+            if (sources.length === 0) return false;
             await createPracticeFileDeck(
                 file,
                 loads[0].load.epoch,
                 sources,
                 mergePracticeDecks(decks),
             );
-            return;
+            return true;
         } catch (cause) {
             const error = normalizeError(cause);
             if (error.backendCategory === "conflict") {
@@ -839,8 +877,7 @@ async function classifyFileDeckFailure(
     error: unknown,
 ): Promise<PracticeFileDeckBlockedError> {
     try {
-        const inventory = await listPracticeDecks();
-        reportPracticeInventoryAnomalies(inventory);
+        const inventory = await freshPracticeInventory();
         const exists = inventory.fileDecks.some((deck) => deck.fileId === file);
         const blocked = fileDeckBlock(file, inventory, exists);
         if (blocked) return blocked;
@@ -850,14 +887,14 @@ async function classifyFileDeckFailure(
     return new PracticeFileDeckBlockedError(normalizeError(error), undefined);
 }
 
-const fileDeckSteps = new Map<string, Promise<void>>();
+const fileDeckSteps = new Map<string, Promise<boolean>>();
 
 /**
- * Runs the file deck's creation step, one at a time per file. A settled step is forgotten, so a
- * retry or repair runs it again against a fresh inventory. File keys are capability ids, which
- * never name a file of another workspace.
+ * Runs the file deck's creation step, one at a time per file, and resolves to whether the file has
+ * its own deck now. A settled step is forgotten, so a retry or repair runs it again against a
+ * fresh inventory. File keys are capability ids, which never name a file of another workspace.
  */
-export function ensureFileDeck(file: string): Promise<void> {
+export function ensureFileDeck(file: string): Promise<boolean> {
     const known = fileDeckSteps.get(file);
     if (known) return known;
     const step = runFileDeckStep(file).finally(() => {
@@ -905,6 +942,8 @@ export function retireMigratedLegacyDeckKeysFromBrowser(
 export function resetPracticeMigrationForTests(): void {
     practiceMigrationPromise = undefined;
     fileDeckSteps.clear();
+    sharedInventoryTail = Promise.resolve();
+    sharedInventoryWaiting = undefined;
     practiceMigrationFailures = new Map();
     practiceWritesBlocked = false;
     reportedInventoryAnomalies = new Set();
@@ -1178,16 +1217,13 @@ class PracticeWriteDroppedError extends Error {
 }
 
 /**
- * A file deck: its creation step first (A8), then the deck. A problem in a deck it is built from
+ * A file deck, created first when it is absent (A8). A problem in a deck it is built from
  * names that deck as the repair target (A14). An unsaved game (no file) has an empty deck.
  */
 async function hydrate(identity: PracticeFileDeckKey): Promise<PracticeDeckValue> {
     if (identity.file === "") return emptyDeck("ready");
     try {
-        await ensurePracticeMigration();
-        if (practiceWritesBlocked) throw writesBlockedError();
-        await ensureFileDeck(identity.file);
-        return deckFromLoad(await loadPracticeDeck(identity));
+        return deckFromLoad(await openFileDeck(identity));
     } catch (cause) {
         const error =
             cause instanceof PracticeFileDeckBlockedError

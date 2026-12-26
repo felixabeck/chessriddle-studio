@@ -169,7 +169,7 @@ test("a file deck read that settles after a workspace change is not counted in t
       </Provider>,
     ),
   );
-  await vi.waitFor(() => expect(native.create).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(native.load).toHaveBeenCalledOnce());
   expect(latest.discoveryPending).toBe(true);
 
   await act(async () => {

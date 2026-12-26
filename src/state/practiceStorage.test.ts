@@ -58,6 +58,7 @@ import {
     loadPracticeDeck,
     loadPracticeReviews,
     migratePracticeDeck,
+    PRACTICE_FILE_DECK_ABSENT_EPOCH,
     readPracticeEpoch,
     recordPracticeReview,
     repairPracticeDeck,
@@ -163,7 +164,9 @@ beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     native.acknowledge.mockReset().mockResolvedValue(null);
-    native.load.mockReset().mockResolvedValue({ epoch: "no-map", deck: null });
+    native.load
+        .mockReset()
+        .mockResolvedValue({ epoch: PRACTICE_FILE_DECK_ABSENT_EPOCH, deck: null });
     native.epoch.mockReset().mockResolvedValue({ epoch: "no-map", legacySuperseded: false });
     native.loadReviews.mockReset();
     native.migrate.mockReset().mockResolvedValue({});
@@ -209,9 +212,11 @@ describe("carrying progress into a combined deck", () => {
         expect(native.list).toHaveBeenCalledOnce();
     });
 
-    test("a file deck reads its positions after its creation step", async () => {
+    test("a file deck that exists is read without its creation step", async () => {
         native.load.mockResolvedValueOnce(snapshot([position()]));
         await expect(readPracticeDeckPositions(fileDeckKey("file-a"))).resolves.toHaveLength(1);
+        // Only the migration pass listed the store.
+        expect(native.list).toHaveBeenCalledOnce();
     });
 });
 
@@ -1368,7 +1373,6 @@ describe("migration pass failures seen from a file deck", () => {
             expect(damaged.store.get(damaged.atom)).toMatchObject(repairOffered);
             native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
             native.epoch.mockResolvedValue({ epoch: "repaired", legacySuperseded: true });
-            native.load.mockResolvedValue({ epoch: "repaired", deck: null });
             await damaged.store.set(damaged.atom, { type: "repair" });
             expect(native.repair).toHaveBeenCalledExactlyOnceWith(
                 "file-a",

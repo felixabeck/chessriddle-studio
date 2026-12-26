@@ -226,13 +226,73 @@ describe("the file deck's creation step", () => {
         expect(native.create).not.toHaveBeenCalled();
     });
 
-    test("a reader of a file deck runs the step first", async () => {
+    test("a reader of an absent file deck runs the step and reads the new deck", async () => {
         native.list.mockResolvedValue(perGameInventory());
-        answerLoads(load(PRACTICE_FILE_DECK_EXPECTED, "file-epoch", 1, 0));
+        answerLoads({ epoch: PRACTICE_FILE_DECK_ABSENT_EPOCH, deck: null });
+        native.create.mockImplementation(async () => {
+            answerLoads(load(PRACTICE_FILE_DECK_EXPECTED, "file-epoch", 1, 0));
+            return { status: "created", epoch: "file-epoch" };
+        });
         await expect(readPracticeDeckPositions(fileDeckKey(FILE))).resolves.toEqual(
             PRACTICE_FILE_DECK_EXPECTED,
         );
         expect(native.create).toHaveBeenCalledOnce();
+    });
+});
+
+describe("how many inventories opening file decks costs", () => {
+    const files = ["one", "two", "three"];
+
+    test("healthy decks need only the migration pass's", async () => {
+        native.load.mockResolvedValue(load(PRACTICE_FILE_DECK_EXPECTED, "file-epoch", 1, 0));
+        await ensurePracticeMigration();
+        await Promise.all(files.map((file) => readPracticeDeckPositions(fileDeckKey(file))));
+        const { atom, store, unsubscribe } = mountFileDeck();
+        await vi.waitFor(() => expect(store.get(atom).status).toBe("ready"));
+        expect(native.list).toHaveBeenCalledOnce();
+        // One load per opened deck.
+        expect(native.load).toHaveBeenCalledTimes(files.length + 1);
+        unsubscribe();
+    });
+
+    test("absent decks opened together share one more, and each is loaded once", async () => {
+        await ensurePracticeMigration();
+        await Promise.all(files.map((file) => readPracticeDeckPositions(fileDeckKey(file))));
+        expect(native.list).toHaveBeenCalledTimes(2);
+        expect(native.load).toHaveBeenCalledTimes(files.length);
+    });
+
+    test("a deck found absent while an inventory runs waits for one that starts afterwards", async () => {
+        await ensurePracticeMigration();
+        let release!: () => void;
+        native.list.mockImplementationOnce(
+            () => new Promise((resolve) => (release = () => resolve(inventory()))),
+        );
+        const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+        const first = readPracticeDeckPositions(fileDeckKey("one"));
+        await vi.waitFor(() => expect(native.list).toHaveBeenCalledTimes(2));
+        // Only the later inventory knows the second file's per-game decks.
+        native.list.mockResolvedValue(perGameInventory());
+        answerLoads({ epoch: PRACTICE_FILE_DECK_ABSENT_EPOCH, deck: null });
+        const second = readPracticeDeckPositions(fileDeckKey(FILE));
+        await settle();
+        const third = readPracticeDeckPositions(fileDeckKey("three"));
+        await settle();
+        // Both wait: no second inventory runs beside the first.
+        expect(native.list).toHaveBeenCalledTimes(2);
+        release();
+        await Promise.all([first, second, third]);
+        expect(native.create.mock.calls.map(([file]) => file)).toEqual([FILE]);
+        expect(native.list).toHaveBeenCalledTimes(3);
+    });
+
+    test("a failed shared inventory fails its waiters and not the next request", async () => {
+        await ensurePracticeMigration();
+        native.list.mockRejectedValueOnce(new Error("listing failed"));
+        const settled = await Promise.allSettled([ensureFileDeck("one"), ensureFileDeck("two")]);
+        expect(settled.map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+        await expect(ensureFileDeck("one")).resolves.toBe(false);
+        expect(native.list).toHaveBeenCalledTimes(3);
     });
 });
 
@@ -547,7 +607,7 @@ describe("the step around a legacy migration and blocked writes", () => {
         localStorage.setItem(`deck-${FILE}-0`, "{ not json");
         native.epoch.mockResolvedValue({ epoch: "no-map", legacySuperseded: false });
         native.list.mockResolvedValue(inventory({ fileDecks: [{ fileId: FILE }] }));
-        await expect(ensureFileDeck(FILE)).resolves.toBeUndefined();
+        await expect(ensureFileDeck(FILE)).resolves.toBe(true);
     });
 
     test("a failed legacy deck whose native deck was proven damaged keeps that repair target", async () => {
@@ -581,10 +641,7 @@ describe("the step around a legacy migration and blocked writes", () => {
     });
 
     test("a file deck that fails to load is classified from a fresh inventory", async () => {
-        native.list
-            .mockResolvedValueOnce(inventory({ fileDecks: [{ fileId: FILE }] }))
-            .mockResolvedValueOnce(inventory({ fileDecks: [{ fileId: FILE }] }))
-            .mockResolvedValue(inventory({ fileDecks: [{ fileId: FILE }] }));
+        native.list.mockResolvedValue(inventory({ fileDecks: [{ fileId: FILE }] }));
         native.load.mockRejectedValue({
             tag: "backend-error",
             category: "invalid-input",
@@ -600,7 +657,6 @@ describe("the step around a legacy migration and blocked writes", () => {
         native.list.mockResolvedValue(
             inventory({ fileDecks: [{ fileId: FILE }], anomalies: [anomaly({ fileDeck: true })] }),
         );
-        native.list.mockResolvedValueOnce(inventory({ fileDecks: [{ fileId: FILE }] }));
         const named = mountFileDeck();
         await vi.waitFor(() => expect(named.store.get(named.atom).status).toBe("read-failed"));
         expect(named.store.get(named.atom)).toMatchObject({
