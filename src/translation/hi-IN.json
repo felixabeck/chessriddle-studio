@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "इंजन बंद हो गया",
     "Board.Analysis.EngineExitSignal": "इंजन सिग्नल {{signal}} से बंद हुआ",
     "Board.Analysis.EngineFailed": "इंजन में त्रुटि",
+    "Board.Analysis.EngineNoAnswer": "इंजन ने “{{command}}” का समय पर उत्तर नहीं दिया",
     "Board.Analysis.EngineProtocolFailure": "इंजन का प्रोटोकॉल विफल रहा",
     "Board.Analysis.EngineRequired": "इंजन आवश्यक है",
     "Board.Analysis.EngineSettings": "सेटिंग्स",

@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Рушій завершено",
     "Board.Analysis.EngineExitSignal": "Рушій завершено сигналом {{signal}}",
     "Board.Analysis.EngineFailed": "Помилка рушія",
+    "Board.Analysis.EngineNoAnswer": "Рушій вчасно не відповів на «{{command}}»",
     "Board.Analysis.EngineProtocolFailure": "Помилка протоколу рушія",
     "Board.Analysis.EngineRequired": "Потрібен рушій",
     "Board.Analysis.EngineSettings": "Налаштування",

@@ -4676,6 +4676,7 @@ mod tests {
         let safe = crate::engine::EngineTerminalSnapshot {
             kind: crate::engine::EngineFailureKind::ProtocolFailure,
             exit_status: None,
+            unanswered_command: None,
             reason: Some("Invalid engine command".into()),
             entries: vec![crate::engine::EngineTerminalEntry::InfoString(
                 "Invalid engine command".into(),

@@ -34,12 +34,16 @@ pub enum EngineTerminalEntry {
 }
 
 /// Engine text is sanitized and bounded natively before entering this payload.
-/// An absent reason asks the renderer to localize the failure kind/status.
+/// The renderer localizes the unanswered command or the exit status beside the reason, and the
+/// failure kind when none of them is known.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineTerminalSnapshot {
     pub kind: EngineFailureKind,
     pub exit_status: Option<EngineExitStatus>,
+    /// After a timeout, the UCI command the engine did not answer or accept in time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unanswered_command: Option<String>,
     pub reason: Option<String>,
     pub entries: Vec<EngineTerminalEntry>,
 }

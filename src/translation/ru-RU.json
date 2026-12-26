@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Движок завершён",
     "Board.Analysis.EngineExitSignal": "Движок завершён сигналом {{signal}}",
     "Board.Analysis.EngineFailed": "Ошибка движка",
+    "Board.Analysis.EngineNoAnswer": "Движок вовремя не ответил на «{{command}}»",
     "Board.Analysis.EngineProtocolFailure": "Ошибка протокола движка",
     "Board.Analysis.EngineRequired": "Требуется движок",
     "Board.Analysis.EngineSettings": "Настройки",

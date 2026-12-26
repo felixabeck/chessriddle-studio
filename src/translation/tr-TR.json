@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Motor sonlandı",
     "Board.Analysis.EngineExitSignal": "Motor {{signal}} sinyaliyle sonlandırıldı",
     "Board.Analysis.EngineFailed": "Motor başarısız oldu",
+    "Board.Analysis.EngineNoAnswer": "Motor “{{command}}” komutuna zamanında yanıt vermedi",
     "Board.Analysis.EngineProtocolFailure": "Motor protokolü başarısız oldu",
     "Board.Analysis.EngineRequired": "Motor gerekli",
     "Board.Analysis.EngineSettings": "Ayarlar",

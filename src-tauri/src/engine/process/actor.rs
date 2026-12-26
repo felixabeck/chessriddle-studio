@@ -72,6 +72,8 @@ pub(super) struct EngineRuntime {
     /// `isready` commands a silent search was probed with and whose `readyok` is still to come.
     /// `read_line` swallows exactly that many, so none can close a later ready barrier.
     pub(super) unanswered_probes: usize,
+    /// First word of the last command written. Every protocol wait is for its answer.
+    pub(super) last_command: Option<String>,
     pub(super) deadlines: EngineDeadlines,
     pub(super) logs: BoundedLogs,
     pub(super) resource_redactions: ResourceRedactions,
@@ -191,6 +193,7 @@ impl EngineRuntime {
             next_request: 0,
             search_output_unsynchronized: false,
             unanswered_probes: 0,
+            last_command: None,
             deadlines,
             logs: BoundedLogs::default(),
             resource_redactions: ResourceRedactions::default(),
@@ -575,6 +578,7 @@ impl EngineRuntime {
             }
         });
         validate_uci_text("UCI command", command)?;
+        self.last_command = command.split_whitespace().next().map(str::to_owned);
         self.logs.push(EngineLog::Gui(
             self.resource_redactions.redact(format!("{command}\n")),
         ));
@@ -626,14 +630,19 @@ impl EngineRuntime {
     }
 
     pub(super) async fn record_output_line(&mut self, line: &str) {
-        if let Some(text) = line
+        if is_healthy_search_line(line) {
+            self.diagnostics.lock().await.note_healthy_search_line();
+        } else if let Some(text) = line
             .trim_start()
             .strip_prefix("info")
             .filter(|text| text.starts_with(char::is_whitespace))
             .and_then(|text| text.trim_start().strip_prefix("string"))
         {
             if text.is_empty() || text.starts_with(char::is_whitespace) {
-                self.diagnostics.lock().await.push(text.trim(), true);
+                self.diagnostics
+                    .lock()
+                    .await
+                    .push(text.trim(), EngineOutput::InfoString);
             }
         }
         self.logs.push(EngineLog::Engine(
@@ -645,6 +654,7 @@ impl EngineRuntime {
         &mut self,
         registration_identity: &OnceLock<(EngineKey, u64)>,
     ) {
+        self.diagnostics.lock().await.stdout_is_backlog = true;
         let mut discarded = 0usize;
         // Reuse the pipe-join budget. A descendant may still hold stdout open.
         let _ = timeout(STDERR_REAP_TIMEOUT, async {
@@ -1843,8 +1853,11 @@ pub(super) async fn recover_failed_protocol<T>(
                 {
                     captured.kind = EngineFailureKind::ProcessExit;
                 }
+                captured.unanswered_command = matches!(primary, Error::EngineTimeout(_))
+                    .then(|| runtime.last_command.clone())
+                    .flatten();
                 let tail = runtime.diagnostics.lock().await;
-                captured.reason = tail.last_info.clone().or_else(|| tail.last_stderr.clone());
+                captured.reason = tail.reason.clone();
                 captured.entries = tail.entries();
                 let _ = runtime.terminal_snapshot.set(captured);
                 match primary {

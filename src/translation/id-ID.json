@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Mesin berhenti",
     "Board.Analysis.EngineExitSignal": "Mesin dihentikan oleh sinyal {{signal}}",
     "Board.Analysis.EngineFailed": "Mesin gagal",
+    "Board.Analysis.EngineNoAnswer": "Mesin tidak menjawab “{{command}}” tepat waktu",
     "Board.Analysis.EngineProtocolFailure": "Protokol mesin gagal",
     "Board.Analysis.EngineRequired": "Mesin diperlukan",
     "Board.Analysis.EngineSettings": "Pengaturan",

@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Рухавік завершаны",
     "Board.Analysis.EngineExitSignal": "Рухавік завершаны сігналам {{signal}}",
     "Board.Analysis.EngineFailed": "Памылка рухавіка",
+    "Board.Analysis.EngineNoAnswer": "Рухавік своечасова не адказаў на «{{command}}»",
     "Board.Analysis.EngineProtocolFailure": "Памылка пратаколу рухавіка",
     "Board.Analysis.EngineRequired": "Патрэбны рухавік",
     "Board.Analysis.EngineSettings": "Налады",

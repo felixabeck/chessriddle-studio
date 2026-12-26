@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Engine gestopt",
     "Board.Analysis.EngineExitSignal": "Engine beëindigd door signaal {{signal}}",
     "Board.Analysis.EngineFailed": "Fout bij engine",
+    "Board.Analysis.EngineNoAnswer": "Engine antwoordde niet op tijd op “{{command}}”",
     "Board.Analysis.EngineProtocolFailure": "Fout in het engineprotocol",
     "Board.Analysis.EngineRequired": "Engine is vereist",
     "Board.Analysis.EngineSettings": "Instellingen",

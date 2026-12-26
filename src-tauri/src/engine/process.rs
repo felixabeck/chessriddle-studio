@@ -40,7 +40,7 @@ use crate::infra::{
 };
 
 use super::{
-    canonicalize_engine_position, is_bestmove_line,
+    canonicalize_engine_position, is_bestmove_line, is_healthy_search_line,
     types::{
         effective_engine_options, option_places, resolve_engine_option_leases, validate_uci_text,
         EngineDeadlines, EngineExitStatus, EngineFailureKind, EngineKey, EngineOption,
@@ -65,6 +65,9 @@ const MAX_PENDING_ENGINE_SEARCHES: usize = 256;
 /// Join budget for the stderr drain after `io.terminate` returns. A stuck
 /// drain is then aborted so `terminate` cannot stall on a logging task.
 const STDERR_REAP_TIMEOUT: Duration = Duration::from_millis(200);
+/// How far reading stdout may fall behind reading stderr. The actor reads stdout line by line on
+/// request, normally within milliseconds; the rest is reserve for a loaded machine.
+const STDOUT_READ_LAG: Duration = Duration::from_secs(1);
 
 /// Folds a primary shutdown step and the step that follows it (stop then terminate, termination
 /// then reap or join, a search then the release of its engine) into one result; a failed primary

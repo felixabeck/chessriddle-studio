@@ -1961,6 +1961,7 @@ mod tests {
         let snapshot = crate::engine::EngineTerminalSnapshot {
             kind: crate::engine::EngineFailureKind::ProtocolFailure,
             exit_status: None,
+            unanswered_command: None,
             reason: Some("command e2e4 rejected".into()),
             entries: vec![crate::engine::EngineTerminalEntry::InfoString(
                 "command e2e4 rejected".into(),

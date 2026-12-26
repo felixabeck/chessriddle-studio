@@ -40,6 +40,18 @@ pub(crate) fn is_bestmove_line(line: &str) -> bool {
         .is_some_and(|word| word.eq_ignore_ascii_case("bestmove"))
 }
 
+/// Whether the engine is searching normally: `bestmove`, or an `info` with a depth or a score.
+pub(crate) fn is_healthy_search_line(line: &str) -> bool {
+    if is_bestmove_line(line) {
+        return true;
+    }
+    let mut words = line.split_whitespace();
+    words.next() == Some("info")
+        && words
+            .take_while(|word| !matches!(*word, "string" | "pv"))
+            .any(|word| matches!(word, "depth" | "score"))
+}
+
 // Stockfish sf_19, stockfish/src/position.cpp:425-426: inclusive rule50 range 0..32767.
 const MAX_UCI_HALFMOVES: u32 = 32767;
 // Stockfish sf_19, stockfish/src/position.cpp:428-433: inclusive *input fullmove*

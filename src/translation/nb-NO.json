@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Motor avsluttet",
     "Board.Analysis.EngineExitSignal": "Motor avsluttet av signal {{signal}}",
     "Board.Analysis.EngineFailed": "Motorfeil",
+    "Board.Analysis.EngineNoAnswer": "Motoren svarte ikke på «{{command}}» i tide",
     "Board.Analysis.EngineProtocolFailure": "Motorprotokollen feilet",
     "Board.Analysis.EngineRequired": "Computer kreves",
     "Board.Analysis.EngineSettings": "Innstillinger",

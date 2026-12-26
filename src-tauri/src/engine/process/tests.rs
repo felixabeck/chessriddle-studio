@@ -565,7 +565,7 @@ fn terminal_snapshot_escaped_credential_quotes_are_redacted_in_serialized_bytes(
         r#"info string {"error":"accessToken=\'lip_secret\'"}"#,
     ] {
         let mut tail = TerminalDiagnostics::default();
-        tail.push(input, true);
+        tail.push(input, EngineOutput::InfoString);
         let snapshot = tail.snapshot(EngineFailureKind::ProtocolFailure, None);
         let bytes = serde_json::to_string(&snapshot).unwrap();
         assert!(!bytes.contains("lip_secret"), "leaked credential: {bytes}");
@@ -682,7 +682,7 @@ fn terminal_snapshot_compound_credentials_are_redacted_in_serialized_bytes() {
         r#"{{"accessToken":"access-value"}} refresh_token="refresh-value" apiKey: "api-value" clientSecret="client-value" Authorization: "Bearer bearer-value" X-Api-Key: "header-value" PASSWORD="pass-value" dbPasswd="passwd-value" Authorization: "Basic basic-value" Bearer "bare-value" {chess}"#
     );
     let mut tail = TerminalDiagnostics::default();
-    tail.push(&raw, true);
+    tail.push(&raw, EngineOutput::InfoString);
     let snapshot = tail.snapshot(EngineFailureKind::ProtocolFailure, None);
     let bytes = serde_json::to_string(&snapshot).unwrap();
     for secret in [
@@ -850,7 +850,7 @@ async fn terminal_snapshot_stale_cleanup_cannot_remove_a_replacement() {
 fn terminal_snapshot_entry_count_includes_the_truncation_marker() {
     let mut diagnostics = TerminalDiagnostics::default();
     for index in 0..100 {
-        diagnostics.push(&format!("line {index}"), false);
+        diagnostics.push(&format!("line {index}"), EngineOutput::Stderr);
     }
     let snapshot = diagnostics.snapshot(EngineFailureKind::Disconnected, None);
     assert_eq!(snapshot.entries.len(), MAX_TERMINAL_ENTRIES);
@@ -864,7 +864,7 @@ fn terminal_snapshot_entry_count_includes_the_truncation_marker() {
 fn terminal_snapshot_sanitizes_quoted_paths_credentials_and_chess_notation() {
     let input = "e2e4 1/2-1/2 4k3/8/8/8/8/8/8/4K3 CRITICAL ERROR password=\"private pass phrase\" token=\u{2003}hidden '/private/My Book.bin' \"C:\\private\\My Book.bin\"";
     let mut diagnostics = TerminalDiagnostics::default();
-    diagnostics.push(input, true);
+    diagnostics.push(input, EngineOutput::InfoString);
     let bytes =
         serde_json::to_string(&diagnostics.snapshot(EngineFailureKind::ProtocolFailure, None))
             .unwrap();
@@ -893,36 +893,218 @@ fn operation_cause(error: &Error) -> &Error {
         error => error,
     }
 }
-#[tokio::test]
-async fn terminal_snapshot_selects_info_then_stderr_then_kind() {
-    for (info, stderr, expected) in [
+const STOCKFISH_STARTUP: [&str; 4] = [
+    "info string Available processors: 0-23",
+    "info string Using 1 thread",
+    "info string NNUE evaluation using nn-1a298aa575a0.nnue",
+    "info string Network replica 1: Shared memory.",
+];
+const HEALTHY_LINE: &str = "info depth 1 seldepth 2 multipv 1 score cp 30 nodes 20 pv e2e4";
+
+#[derive(Clone, Copy)]
+enum Heard {
+    Stdout(&'static str),
+    Stderr(&'static str),
+    Wait(Duration),
+}
+
+async fn reason_after(heard: &[Heard]) -> Option<String> {
+    let mut runtime = EngineRuntime::new(
+        Box::new(FakeIo::new(Arc::default(), [])),
+        EngineDeadlines::default(),
+    );
+    for event in heard {
+        match *event {
+            Heard::Stdout(line) => runtime.record_output_line(line).await,
+            Heard::Stderr(line) => {
+                let mut tail = runtime.diagnostics.lock().await;
+                tail.push(line, EngineOutput::Stderr);
+            }
+            Heard::Wait(time) => tokio::time::advance(time).await,
+        }
+    }
+    let actor = EngineActor::from_runtime(runtime);
+    let error = actor.ensure_ready().await.unwrap_err();
+    let snapshot = actor.terminal_snapshot().unwrap();
+    assert_eq!(snapshot.kind, EngineFailureKind::Disconnected);
+    assert_eq!(snapshot.exit_status, None);
+    assert_eq!(snapshot.unanswered_command, None);
+    assert_eq!(error.engine_failure_snapshot(), Some(snapshot));
+    actor.terminate().await.unwrap();
+    assert_eq!(actor.terminal_snapshot(), Some(snapshot));
+    snapshot.reason.clone()
+}
+
+#[tokio::test(start_paused = true)]
+async fn terminal_snapshot_reason_is_the_last_text_no_healthy_search_line_followed() {
+    const FATAL: &str = "Failed to allocate 16384MB for transposition table.";
+    const HEALTHY: Heard = Heard::Stdout(HEALTHY_LINE);
+    const ALLOCATION: Heard = Heard::Stderr(FATAL);
+    const BANNER: Heard = Heard::Stderr("Creating backend");
+    const CRITICAL: Heard = Heard::Stdout("info string CRITICAL ERROR: e2e5 rejected");
+    const LATER: Heard = Heard::Wait(STDOUT_READ_LAG);
+    let critical = Some("CRITICAL ERROR: e2e5 rejected");
+    let startup = STOCKFISH_STARTUP.map(Heard::Stdout);
+
+    // What the engine wrote after its four startup lines.
+    let cases: &[(&str, &[Heard], Option<&str>)] = &[
+        ("a search line", &[HEALTHY], None),
+        ("bestmove", &[Heard::Stdout("bestmove (none)")], None),
         (
-            Some("command e2e4 rejected"),
-            Some("stderr last"),
-            Some("command e2e4 rejected"),
+            "an info string that mentions a depth",
+            &[Heard::Stdout("info string reached depth 9 score 1")],
+            Some("reached depth 9 score 1"),
         ),
-        (None, Some("stderr last"), Some("stderr last")),
-        (Some("  "), None, None),
+        (
+            "stderr after a search line",
+            &[HEALTHY, ALLOCATION],
+            Some(FATAL),
+        ),
+        (
+            "a critical error at the end",
+            &[HEALTHY, CRITICAL],
+            critical,
+        ),
+        (
+            "stdout written before stderr but read after it",
+            &[
+                ALLOCATION,
+                Heard::Stdout("info string Using 2 threads"),
+                HEALTHY,
+            ],
+            Some(FATAL),
+        ),
+        (
+            "a banner long before a search line",
+            &[BANNER, LATER, HEALTHY],
+            None,
+        ),
+        (
+            "a banner long before a critical error",
+            &[BANNER, LATER, CRITICAL],
+            critical,
+        ),
+        (
+            "stderr after an info string",
+            &[CRITICAL, ALLOCATION],
+            Some(FATAL),
+        ),
+        (
+            "blank text",
+            &[HEALTHY, Heard::Stdout("info string  ")],
+            None,
+        ),
+    ];
+    for (name, after_startup, expected) in cases {
+        let heard = [&startup[..], after_startup].concat();
+        assert_eq!(reason_after(&heard).await.as_deref(), *expected, "{name}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn terminal_snapshot_stdout_left_unread_never_replaces_an_stderr_reason() {
+    const FATAL: &str = "Failed to allocate 16384MB for transposition table.";
+    let unread = ["info string Using 2 threads", HEALTHY_LINE];
+    let mut io = FakeIo::new(Arc::default(), unread.map(|line| Some(line.into())));
+    io.fail_write = true;
+    let mut runtime = EngineRuntime::new(Box::new(io), EngineDeadlines::default());
+    runtime
+        .diagnostics
+        .lock()
+        .await
+        .push(FATAL, EngineOutput::Stderr);
+    // A write or a teardown that takes long.
+    tokio::time::advance(STDOUT_READ_LAG * 5).await;
+    let result = runtime.ensure_ready(None).await;
+    let error = recover_failed_protocol(&mut runtime, &OnceLock::new(), result)
+        .await
+        .unwrap_err();
+    let snapshot = error.engine_failure_snapshot().unwrap();
+    assert_eq!(snapshot.reason.as_deref(), Some(FATAL));
+    assert_eq!(snapshot.entries.len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn terminal_snapshot_names_only_the_first_word_of_a_command_not_accepted_in_time() {
+    let deadlines = EngineDeadlines::default();
+    let (io, _, _, _) = deadline_test_io(
+        &[("setoption name Hash value 16384", deadlines.readyok * 2)],
+        &[],
+        None,
+        Duration::from_millis(10),
+    );
+    let mut runtime = EngineRuntime::new(Box::new(io), deadlines);
+    let result = runtime
+        .set_option_with_resources("Hash", "16384", &[], None, None)
+        .await;
+    let error = recover_failed_protocol(&mut runtime, &OnceLock::new(), result)
+        .await
+        .unwrap_err();
+    let snapshot = error.engine_failure_snapshot().unwrap();
+    assert_eq!(snapshot.unanswered_command.as_deref(), Some("setoption"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn terminal_snapshot_production_child_killed_while_searching_has_no_startup_reason() {
+    let directory = tempfile::tempdir().unwrap();
+    let script = directory.path().join("killed-engine.sh");
+    let lines = STOCKFISH_STARTUP.join("\n");
+    crate::infra::test_executable::publish_test_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\nIFS= read -r line\ncat <<'EOF'\n{lines}\n{HEALTHY_LINE}\nEOF\nkill -9 $$\n"
+        ),
+        0o700,
+    )
+    .unwrap();
+    let executable = EngineExecutable::test_fixture(
+        std::fs::File::open(&script).unwrap(),
+        directory.path().to_path_buf(),
+        Vec::new(),
+    );
+    let actor = EngineActor::spawn(executable, EngineDeadlines::default())
+        .await
+        .unwrap();
+    actor.init_uci().await.unwrap_err();
+    let snapshot = actor.terminal_snapshot().unwrap();
+    assert_eq!(snapshot.kind, EngineFailureKind::ProcessExit);
+    assert_eq!(snapshot.exit_status.unwrap().signal, Some(9));
+    assert_eq!(snapshot.reason, None);
+    assert_eq!(snapshot.entries.len(), STOCKFISH_STARTUP.len());
+    actor.terminate().await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn terminal_snapshot_names_the_command_a_timed_out_engine_left_unanswered() {
+    let silent = |lines: &[&str]| EngineActor::recording_silent_test_actor(lines);
+
+    let starting = silent(&[]);
+    starting.init_uci().await.unwrap_err();
+
+    let readying = silent(&["uciok"]);
+    readying.init_uci().await.unwrap_err();
+
+    let searching = silent(&[STOCKFISH_STARTUP[3], HEALTHY_LINE]);
+    let id = searching.start_search(&GoMode::Infinite).await.unwrap();
+    searching.next_search_line(id).await.unwrap();
+    searching.next_search_line(id).await.unwrap();
+    searching.next_search_line(id).await.unwrap_err();
+
+    let stopping = silent(&[]);
+    stopping.start_search(&GoMode::Infinite).await.unwrap();
+    stopping.stop_current().await.unwrap_err();
+
+    for (actor, command) in [
+        (starting, "uci"),
+        (readying, "isready"),
+        (searching, "isready"),
+        (stopping, "stop"),
     ] {
-        let runtime = EngineRuntime::new(
-            Box::new(FakeIo::new(Arc::default(), [])),
-            EngineDeadlines::default(),
-        );
-        if let Some(text) = info {
-            runtime.diagnostics.lock().await.push(text, true);
-        }
-        if let Some(text) = stderr {
-            runtime.diagnostics.lock().await.push(text, false);
-        }
-        let actor = EngineActor::from_runtime(runtime);
-        let error = actor.ensure_ready().await.unwrap_err();
         let snapshot = actor.terminal_snapshot().unwrap();
-        assert_eq!(snapshot.reason.as_deref(), expected);
-        assert_eq!(snapshot.kind, EngineFailureKind::Disconnected);
-        assert_eq!(snapshot.exit_status, None);
-        assert_eq!(error.engine_failure_snapshot(), Some(snapshot));
+        assert_eq!(snapshot.unanswered_command.as_deref(), Some(command));
+        assert_eq!(snapshot.reason, None);
         actor.terminate().await.unwrap();
-        assert_eq!(actor.terminal_snapshot(), Some(snapshot));
     }
 }
 
@@ -940,7 +1122,14 @@ async fn terminal_snapshot_native_bytes_are_bounded_and_redacted_after_late_prov
         )
         .await
         .unwrap();
-    runtime.diagnostics.lock().await.push("stderr Bearer \"hidden2\" C:\\private\\book.bin \\\\server\\private ~/private/book.bin ./private/book.bin {\"token\":\"hidden3\"}", false);
+    assert!(runtime
+        .diagnostics
+        .lock()
+        .await
+        .reason
+        .as_ref()
+        .is_some_and(|reason| !reason.contains("opaque-resource-token")));
+    runtime.diagnostics.lock().await.push("stderr Bearer \"hidden2\" C:\\private\\book.bin \\\\server\\private ~/private/book.bin ./private/book.bin {\"token\":\"hidden3\"}", EngineOutput::Stderr);
     let error =
         recover_failed_protocol::<()>(&mut runtime, &OnceLock::new(), Err(disconnected_failure()))
             .await
@@ -955,9 +1144,9 @@ async fn terminal_snapshot_native_bytes_are_bounded_and_redacted_after_late_prov
 
     let mut diagnostics = TerminalDiagnostics::default();
     for _ in 0..100 {
-        diagnostics.push(&"棋\"".repeat(1000), false);
+        diagnostics.push(&"棋\"".repeat(1000), EngineOutput::Stderr);
     }
-    diagnostics.push(&"ä".repeat(2048), true);
+    diagnostics.push(&"ä".repeat(2048), EngineOutput::InfoString);
     let snapshot = diagnostics.snapshot(EngineFailureKind::ProtocolFailure, None);
     assert!(snapshot.reason.as_ref().unwrap().len() <= MAX_TERMINAL_REASON_BYTES);
     assert!(snapshot.reason.as_ref().unwrap().ends_with("… [truncated]"));
@@ -1097,11 +1286,16 @@ async fn terminal_snapshot_production_child_exit_during_initialization() {
             signal: None
         })
     );
-    assert_eq!(
-        snapshot.reason.as_deref(),
-        Some("CRITICAL ERROR: e2e4 rejected password=[redacted]")
-    );
-    assert!(snapshot.entries.iter().any(|entry| matches!(entry, EngineTerminalEntry::Stderr(text) if text == "stderr token=\"[redacted]\" [path]")));
+    // Both lines arrive at once, and stderr stands whichever pipe is read first.
+    let stderr = "stderr token=\"[redacted]\" [path]";
+    assert_eq!(snapshot.reason.as_deref(), Some(stderr));
+    let critical = "CRITICAL ERROR: e2e4 rejected password=[redacted]";
+    for expected in [
+        EngineTerminalEntry::Stderr(stderr.into()),
+        EngineTerminalEntry::InfoString(critical.into()),
+    ] {
+        assert!(snapshot.entries.contains(&expected), "{expected:?}");
+    }
     let bytes = serde_json::to_string(&error).unwrap();
     assert!(!bytes.contains("private"));
     assert!(!bytes.contains("hidden"));

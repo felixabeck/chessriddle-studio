@@ -174,15 +174,31 @@ pub(super) fn truncate_utf8(value: &mut String, max_bytes: usize) {
     value.truncate(end);
 }
 
+/// What an engine wrote, as far as it can explain a failure.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum EngineOutput {
+    Stderr,
+    InfoString,
+}
+
 /// This tail is shared only by the actor and its stderr drain. All retained text
 /// is safe already, and registering provenance also scrubs earlier echoes.
+///
+/// `reason` is the last text no healthy search line came after. The two pipes have no common
+/// order: stdout may hold lines older than an stderr line that was read first. A stdout line
+/// therefore replaces an stderr reason only when it is read `STDOUT_READ_LAG` later, and never
+/// once `stdout_is_backlog`.
 #[derive(Default)]
 pub(super) struct TerminalDiagnostics {
     pub(super) entries: VecDeque<EngineTerminalEntry>,
     pub(super) resource_values: Vec<String>,
     pub(super) dropped: bool,
-    pub(super) last_info: Option<String>,
-    pub(super) last_stderr: Option<String>,
+    pub(super) reason: Option<String>,
+    /// When `reason` was read from stderr; absent when it came from stdout.
+    pub(super) stderr_reason_at: Option<Instant>,
+    /// Set once the engine has failed: what is still read from stdout then says nothing about when
+    /// it was written.
+    pub(super) stdout_is_backlog: bool,
 }
 
 impl TerminalDiagnostics {
@@ -194,16 +210,26 @@ impl TerminalDiagnostics {
                 *text = redact_line(std::mem::take(text), values);
             }
         }
-        for text in [&mut self.last_info, &mut self.last_stderr]
-            .into_iter()
-            .flatten()
-        {
+        if let Some(text) = &mut self.reason {
             *text = redact_line(std::mem::take(text), values);
         }
         self.evict();
     }
 
-    pub(super) fn push(&mut self, text: &str, info: bool) {
+    /// Whether a stdout line read now may be older than the stderr reason.
+    fn stderr_reason_stands(&self) -> bool {
+        self.stderr_reason_at
+            .is_some_and(|read_at| self.stdout_is_backlog || read_at.elapsed() < STDOUT_READ_LAG)
+    }
+
+    pub(super) fn note_healthy_search_line(&mut self) {
+        if !self.stderr_reason_stands() {
+            self.reason = None;
+            self.stderr_reason_at = None;
+        }
+    }
+
+    pub(super) fn push(&mut self, text: &str, source: EngineOutput) {
         let mut text = sanitize_terminal_text(&redact_line(text.into(), &self.resource_values));
         if text.trim().is_empty() {
             return;
@@ -213,14 +239,17 @@ impl TerminalDiagnostics {
             text.push_str("… [truncated]");
             self.dropped = true;
         }
-        if info {
-            self.last_info = Some(text.clone());
-            self.entries
-                .push_back(EngineTerminalEntry::InfoString(text));
-        } else {
-            self.last_stderr = Some(text.clone());
-            self.entries.push_back(EngineTerminalEntry::Stderr(text));
+        if source == EngineOutput::Stderr {
+            self.reason = Some(text.clone());
+            self.stderr_reason_at = Some(Instant::now());
+        } else if !self.stderr_reason_stands() {
+            self.reason = Some(text.clone());
+            self.stderr_reason_at = None;
         }
+        self.entries.push_back(match source {
+            EngineOutput::Stderr => EngineTerminalEntry::Stderr(text),
+            EngineOutput::InfoString => EngineTerminalEntry::InfoString(text),
+        });
         self.evict();
     }
 
@@ -257,7 +286,8 @@ impl TerminalDiagnostics {
         EngineTerminalSnapshot {
             kind,
             exit_status,
-            reason: self.last_info.clone().or_else(|| self.last_stderr.clone()),
+            unanswered_command: None,
+            reason: self.reason.clone(),
             entries: self.entries(),
         }
     }

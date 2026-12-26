@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "エンジンが終了しました",
     "Board.Analysis.EngineExitSignal": "エンジンがシグナル {{signal}} で終了しました",
     "Board.Analysis.EngineFailed": "エンジンエラー",
+    "Board.Analysis.EngineNoAnswer": "エンジンが「{{command}}」に時間内に応答しませんでした",
     "Board.Analysis.EngineProtocolFailure": "エンジンのプロトコルエラー",
     "Board.Analysis.EngineRequired": "エンジンが必要です",
     "Board.Analysis.EngineSettings": "設定",

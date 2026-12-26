@@ -1,5 +1,6 @@
 import { createInstance } from "i18next";
 import { expect, test } from "vitest";
+import type { EngineTerminalSnapshot } from "@/bindings";
 import english from "@/translation/en-US.json";
 import german from "@/translation/de-DE.json";
 import { engineFailureMessage } from "./engineFailure";
@@ -49,5 +50,42 @@ test.each(["en", "de"])(
                 entries: [],
             }),
         ).toBe("Safe reason");
+        const withReason = (
+            rest: Pick<EngineTerminalSnapshot, "exitStatus" | "unansweredCommand">,
+        ) =>
+            engineFailureMessage(i18n.t, {
+                kind: "protocol-failure",
+                reason: "Out of memory",
+                entries: [],
+                ...rest,
+            });
+        expect(withReason({ exitStatus: { code: null, signal: 9 } })).toBe(
+            lng === "en"
+                ? "Out of memory (Engine terminated by signal 9)"
+                : "Out of memory (Engine durch Signal 9 beendet)",
+        );
+        expect(withReason({ exitStatus: { code: 1, signal: null } })).toBe(
+            lng === "en"
+                ? "Out of memory (Engine exited with code 1)"
+                : "Out of memory (Engine mit Code 1 beendet)",
+        );
+        // The exit after a timeout answers Studio's own request to quit.
+        const timedOut = {
+            exitStatus: { code: 0, signal: null },
+            unansweredCommand: "isready",
+        };
+        const noAnswer =
+            lng === "en"
+                ? "Engine did not answer “isready” in time"
+                : "Engine hat nicht rechtzeitig auf „isready“ geantwortet";
+        expect(withReason(timedOut)).toBe(`Out of memory (${noAnswer})`);
+        expect(
+            engineFailureMessage(i18n.t, {
+                kind: "protocol-failure",
+                reason: null,
+                entries: [],
+                ...timedOut,
+            }),
+        ).toBe(noAnswer);
     },
 );

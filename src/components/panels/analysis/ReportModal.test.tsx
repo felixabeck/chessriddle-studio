@@ -798,7 +798,9 @@ test("a report the user cancelled stays silent and a later run shows its own fai
   await act(async () => current.reject(failure));
   expect(mocks.notifyUnlessCancelled).toHaveBeenCalledExactlyOnceWith(
     "Common.Error",
-    expect.objectContaining({ message: "Safe report failure" }),
+    expect.objectContaining({
+      message: "Safe report failure (Board.Analysis.EngineExitCode)",
+    }),
   );
 });
 

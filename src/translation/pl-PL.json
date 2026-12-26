@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Silnik zakończył pracę",
     "Board.Analysis.EngineExitSignal": "Silnik zakończony sygnałem {{signal}}",
     "Board.Analysis.EngineFailed": "Błąd silnika",
+    "Board.Analysis.EngineNoAnswer": "Silnik nie odpowiedział na czas na „{{command}}”",
     "Board.Analysis.EngineProtocolFailure": "Błąd protokołu silnika",
     "Board.Analysis.EngineRequired": "Wymagany silnik",
     "Board.Analysis.EngineSettings": "Ustawienia",

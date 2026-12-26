@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Moteur arrêté",
     "Board.Analysis.EngineExitSignal": "Moteur arrêté par le signal {{signal}}",
     "Board.Analysis.EngineFailed": "Échec du moteur",
+    "Board.Analysis.EngineNoAnswer": "Le moteur n’a pas répondu à temps à « {{command}} »",
     "Board.Analysis.EngineProtocolFailure": "Échec du protocole du moteur",
     "Board.Analysis.EngineRequired": "Un moteur est nécessaire",
     "Board.Analysis.EngineSettings": "Paramètres",

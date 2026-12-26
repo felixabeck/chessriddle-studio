@@ -1515,6 +1515,7 @@ fn reload_completion_retains_the_normal_renderer_safe_error_payload() {
     let snapshot = crate::engine::EngineTerminalSnapshot {
         kind: crate::engine::EngineFailureKind::ProtocolFailure,
         exit_status: None,
+        unanswered_command: None,
         reason: Some("command e2e4 rejected".into()),
         entries: vec![],
     };

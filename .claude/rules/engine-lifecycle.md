@@ -86,6 +86,10 @@ recomputed on the next read.
   another line, and a silent engine fails only when it leaves an `isready` probe unanswered. A search
   ends with any line whose first word is `bestmove`, including `bestmove (none)`
   (`is_bestmove_line`).
+* Name as the reason of a failure only text no healthy search line came after
+  (`TerminalDiagnostics::reason`): Stockfish prints harmless `info string` lines at its first
+  search. stdout and stderr have no common order, so a stdout line replaces an stderr reason only
+  when it is read `STDOUT_READ_LAG` later, and never once the engine has failed.
 * Keep the original child handle and executable/resource leases until a successful OS wait confirms
   cleanup, including incomplete IO construction. Protocol service closes permanently on teardown.
   The existing generation-keyed pending registry retains failed cleanup owners. Each explicit

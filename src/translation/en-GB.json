@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Engine exited",
     "Board.Analysis.EngineExitSignal": "Engine terminated by signal {{signal}}",
     "Board.Analysis.EngineFailed": "Engine failed",
+    "Board.Analysis.EngineNoAnswer": "Engine did not answer “{{command}}” in time",
     "Board.Analysis.EngineProtocolFailure": "Engine protocol failed",
     "Board.Analysis.EngineRequired": "Engine is required",
     "Board.Analysis.EngineSettings": "Settings",

@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "Motor terminou",
     "Board.Analysis.EngineExitSignal": "Motor terminado pelo sinal {{signal}}",
     "Board.Analysis.EngineFailed": "Falha do motor",
+    "Board.Analysis.EngineNoAnswer": "O motor não respondeu a tempo a “{{command}}”",
     "Board.Analysis.EngineProtocolFailure": "Falha do protocolo do motor",
     "Board.Analysis.EngineRequired": "Motor necessário",
     "Board.Analysis.EngineSettings": "Definições",

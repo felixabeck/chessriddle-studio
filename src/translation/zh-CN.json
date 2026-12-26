@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "引擎已退出",
     "Board.Analysis.EngineExitSignal": "引擎被信号 {{signal}} 终止",
     "Board.Analysis.EngineFailed": "引擎失败",
+    "Board.Analysis.EngineNoAnswer": "引擎未及时响应“{{command}}”",
     "Board.Analysis.EngineProtocolFailure": "引擎协议失败",
     "Board.Analysis.EngineRequired": "需要引擎",
     "Board.Analysis.EngineSettings": "设置",

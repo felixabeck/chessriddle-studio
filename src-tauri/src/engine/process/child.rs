@@ -474,7 +474,7 @@ pub(super) async fn drain_engine_stderr<R: AsyncBufRead + Unpin>(
     loop {
         match reader.read_line().await {
             Ok(Some(line)) => {
-                diagnostics.lock().await.push(&line, false);
+                diagnostics.lock().await.push(&line, EngineOutput::Stderr);
                 let next_total = total.saturating_add(line.len());
                 if truncated || next_total > MAX_ENGINE_STDERR_BYTES {
                     if !truncated {

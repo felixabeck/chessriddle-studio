@@ -95,6 +95,7 @@
     "Board.Analysis.EngineExited": "엔진 종료",
     "Board.Analysis.EngineExitSignal": "신호 {{signal}}로 엔진 종료",
     "Board.Analysis.EngineFailed": "엔진 실패",
+    "Board.Analysis.EngineNoAnswer": "엔진이 “{{command}}”에 제시간에 응답하지 않음",
     "Board.Analysis.EngineProtocolFailure": "엔진 프로토콜 실패",
     "Board.Analysis.EngineRequired": "엔진이 필요합니다",
     "Board.Analysis.EngineSettings": "설정",
