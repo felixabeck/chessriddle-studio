@@ -23417,3 +23417,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The finding's fix direction; a wrong piece played without notice is worse than a question. Reversal path: call parseKeyboardMove without the notation and letters arguments, which reads English only.
 * **Decided by:** Claude Code (Opus 5.6), drain session, 2026-12-26; staged diff reviewed by agy lenses (three rounds) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"1840ae0e662c3ff48f5faeab0e81d9b687b804b7584f8b7eb11f914b0bfdba65","input_sha256":"4943aba02c37417e8650da2309c2966ed7ec060cb430027b1045283f2837691d","kind":"mutation-receipt","operation":"ebba0615e637b59b4265fb4a4e634a63d3914c26261215854b716f1a8474ddc6","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-10"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-11 — Which total bundle ceiling holds typed moves in the app language's piece letters?
+
+* **Question:** f-20261224-28 reads typed moves in the app language's letters and asks for the squares where a letter names two pieces. Rebased onto `d21c26ff6`, the build passes the total ceiling of d-20261226-05 by 49 B. Trim or raise?
+* **Governs:** bundle-budgets.json
+* **Chosen:** The total becomes 5,339,000 B; Entry stays 772,000 B and largest lazy 835,000 B. Base `d21c26ff6`, built in a detached worktree: 771,470 B Entry, 833,836 B largest lazy (`src/routes/index.lazy.tsx`), 5,335,302 B total; candidate on that base: 771,873 B Entry, 833,756 B largest lazy (same route), 5,336,049 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +403 B Entry, -80 B largest lazy, +747 B total. No library was added. Margins: Entry 127 B, largest lazy 1,244 B, total 2,951 B.
+* **Rejected:** Shortening the sentence until 49 bytes fit: the next change would start without any room, as d-20261226-03 already found. Showing "Invalid move" instead of the new sentence: a player whose move is legal in two readings would not learn that the squares are read.
+* **Reason:** The growth is one sentence in 20 languages and the code that reads the second letter set; the base alone had 698 B left. Reversal path: tighten the ceiling against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** the total ceiling of d-20261226-05.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"e094943bde4477783564b04b51074c3bb2134052206408cf65fa9cd1a5121311","input_sha256":"1df53d807679ba41a36c587d0c1f250a1b16eac6a0d9c943fa3741de8c76f489","kind":"mutation-receipt","operation":"b8f689fc1fa5af04c7692e4b5de52590cc7f84eecb5a1f3e6d00256d72389bba","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-11"],"target":"decisions-ledger","v":1} -->
