@@ -79,6 +79,7 @@ function indexWith(chapters: IndexedRepertoireChapter[]): RepertoireSnapshot {
         files: [
             {
                 workspaceKey: fileWorkspaceKey(handle),
+                label: repertoireFile().name,
                 file: repertoireFile(),
                 chapters,
                 partial: false,

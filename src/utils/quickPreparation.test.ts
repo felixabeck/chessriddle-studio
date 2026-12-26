@@ -151,7 +151,12 @@ describe("a quick preparation", () => {
         });
 
     test("trains his positions in the given tab, keeps the preparation and saves it", async () => {
-        expect(await run()).toEqual({ kind: "started", skippedChapters: 0, onlineFailed: false });
+        expect(await run()).toEqual({
+            kind: "started",
+            skippedChapters: 0,
+            partial: false,
+            onlineFailed: false,
+        });
         const launch = store.get(timedRunLaunchAtom)!;
         expect(launch.newTabId).toBe("home");
         expect(launch.deadline - launch.startedAt).toBe(10 * 60 * 1000);
@@ -183,6 +188,16 @@ describe("a quick preparation", () => {
                 positions: [["e4"], ["e4", "c5", "Nf3"]].map((moves) => tickKey(boardAfter(moves))),
             },
         ]);
+    });
+
+    test("tells that the repertoire was read only in part", async () => {
+        mocks.readRepertoireIndex.mockReturnValue({
+            files,
+            partial: true,
+            partialReason: "bound-reached",
+            signature: "read-1",
+        });
+        expect(await run()).toMatchObject({ kind: "started", partial: true });
     });
 
     test("keeps what it was computed from, so games added during the search are noticed", async () => {

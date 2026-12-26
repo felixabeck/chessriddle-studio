@@ -1,6 +1,7 @@
 import { isTrainingPaused } from "@/utils/trainingPause";
 import type { FileWorkspaceHandle, WorkspaceEntry } from "@/bindings";
 import { type FileMetadata, workspaceEntryToEntry } from "@/components/files/file";
+import { childPath, withLabels } from "@/components/library/libraryData";
 import { tauri } from "@/platform/tauri";
 import { hasNotes, scanChapterPositions } from "@/state/chapterScan";
 import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
@@ -102,6 +103,8 @@ export type IndexedRepertoireChapter = {
 export type IndexedRepertoireFile = {
     workspaceKey: string;
     file: FileMetadata;
+    /** The file's name, or its path when another Library file has the same name. */
+    label: string;
     chapters: readonly IndexedRepertoireChapter[];
     partial: boolean;
 };
@@ -199,6 +202,8 @@ type IndexedFile = {
 type IndexState = {
     workspace: string;
     files: Map<string, IndexedFile>;
+    /** Each listed repertoire file's label by its key; a kept file can get another one. */
+    labels: Map<string, string>;
     /** A bound cut the list of files, or a file is only partly indexed. */
     partial: boolean;
     /** Why `partial` is true, or `null` when the index is complete. */
@@ -211,15 +216,24 @@ let state: IndexState | null = null;
 
 const encoder = new TextEncoder();
 
-function repertoireFiles(entries: readonly WorkspaceEntry[]): WorkspaceEntry[] {
-    const found: WorkspaceEntry[] = [];
-    const stack = [...entries].reverse();
-    while (stack.length > 0) {
-        const entry = stack.pop()!;
-        if (entry.kind === "directory") stack.push(...[...entry.children].reverse());
-        else if (entry.metadata?.type === "repertoire") found.push(entry);
-    }
-    return found;
+type ListedFile = { entry: WorkspaceEntry; name: string; path: string };
+
+function listedFiles(entries: readonly WorkspaceEntry[], parent = ""): ListedFile[] {
+    return entries.flatMap((entry) => {
+        const path = childPath(parent, entry.name);
+        return entry.kind === "directory"
+            ? listedFiles(entry.children, path)
+            : [{ entry, name: entry.name, path }];
+    });
+}
+
+/** The listing's repertoire files, labelled among all its files as in the Library's pickers. */
+function repertoireFiles(
+    entries: readonly WorkspaceEntry[],
+): { entry: WorkspaceEntry; label: string }[] {
+    return withLabels(listedFiles(entries)).filter(
+        ({ entry }) => entry.metadata?.type === "repertoire",
+    );
 }
 
 /**
@@ -414,7 +428,7 @@ async function refresh(
     const listing = await tauri.listFileWorkspace(workspace);
     if (state !== target) return;
     const listed = repertoireFiles(listing.entries);
-    const entries = listed.slice(0, bounds.files);
+    const entries = listed.slice(0, bounds.files).map(({ entry }) => entry);
     let boundReached = listed.length > entries.length;
     let readFailed = listing.unread.length > 0;
     let partial = boundReached || readFailed;
@@ -462,6 +476,9 @@ async function refresh(
         boundReached ||= file.boundReached;
     }
     target.files = next;
+    target.labels = new Map(
+        listed.map(({ entry, label }) => [fileWorkspaceKey(entry.handle), label]),
+    );
     target.partial = partial;
     target.partialReason = readFailed ? "read-failed" : boundReached ? "bound-reached" : null;
 }
@@ -485,6 +502,7 @@ export function refreshRepertoireIndex(
         state = {
             workspace: key,
             files: new Map(),
+            labels: new Map(),
             partial: true,
             partialReason: null,
             refreshing: null,
@@ -503,12 +521,12 @@ export function refreshRepertoireIndex(
 }
 
 /** `RepertoireSnapshot.signature` of the indexed files, in listing order. */
-function signatureOf(files: ReadonlyMap<string, IndexedFile>): string | null {
+function signatureOf({ files, labels }: IndexState): string | null {
     const parts: unknown[] = [];
     for (const [key, file] of files) {
         if (file.revision === null) return null;
         // A game that could not be read before may be readable under the same revision.
-        parts.push([key, file.name, file.revision, file.partial, file.chapters.length]);
+        parts.push([key, labels.get(key), file.revision, file.partial, file.chapters.length]);
     }
     return JSON.stringify(parts);
 }
@@ -533,6 +551,7 @@ export function readRepertoireIndex(
         files.push({
             workspaceKey,
             file: file.metadata,
+            label: index.labels.get(workspaceKey) ?? file.name,
             chapters: file.chapters,
             partial: file.partial,
         });
@@ -541,7 +560,7 @@ export function readRepertoireIndex(
         files,
         partial: index.partial,
         partialReason: index.partialReason,
-        signature: signatureOf(index.files),
+        signature: signatureOf(index),
     };
 }
 

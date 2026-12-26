@@ -92,6 +92,8 @@ export function parsePreparationMinGames(value: string): PreparationMinGames {
 export type PreparationLine = {
     workspaceKey: string;
     file: FileMetadata;
+    /** `IndexedRepertoireFile.label`. */
+    label: string;
     chapter: number;
     chapterTitle: LineTitle;
     path: number[];
@@ -121,6 +123,8 @@ export type PreparationGap = {
     kind: "uncovered" | "noReply";
     workspaceKey: string;
     file: FileMetadata;
+    /** `IndexedRepertoireFile.label`. */
+    label: string;
     chapter: number;
     chapterTitle: LineTitle;
     /** Where the gap is opened: the position before the opponent's move, for `noReply` after it. */
@@ -271,13 +275,14 @@ function placeIn(
  * nearest named position at or above the place, else its game's title.
  */
 function shownPlace(graph: PreparationGraph, place: GraphOccurrence, group: MoveKey | null) {
-    const { workspaceKey, file, chapters } = graph.files[place.fileIndex];
+    const { workspaceKey, file, label, chapters } = graph.files[place.fileIndex];
     const chapter = chapters[place.chapterIndex];
     const node = chapter.nodes[place.nodeIndex];
     const name = nearestPositionName(chapter.nodes, place.nodeIndex);
     return {
         workspaceKey,
         file,
+        label,
         chapter: chapter.chapter,
         chapterTitle: name !== undefined ? { name } : lineTitleOf(chapter.headers),
         path: node.path,

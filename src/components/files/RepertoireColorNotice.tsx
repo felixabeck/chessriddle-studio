@@ -18,6 +18,8 @@ import { type RepertoireColor, sharedChapterColor } from "@/components/files/rep
 export type UncoloredRepertoire = {
   workspaceKey: string;
   file: FileMetadata;
+  /** Tells the file apart from others of the same name. */
+  label: string;
   /** Zero-based game indices of the chapters without a color. */
   games: readonly number[];
   /** The color most of the file's usable chapters carry, White on a tie or when none has one. */
@@ -32,7 +34,7 @@ export function uncoloredRepertoires(
   files: readonly IndexedRepertoireFile[],
 ): UncoloredRepertoire[] {
   const result: UncoloredRepertoire[] = [];
-  for (const { workspaceKey, file, chapters } of files) {
+  for (const { workspaceKey, file, label, chapters } of files) {
     const games = chapters
       .filter(({ headers }) => !headers.orientation)
       .map(({ chapter }) => chapter);
@@ -40,7 +42,13 @@ export function uncoloredRepertoires(
     const shared = sharedChapterColor(chapters);
     if (shared === "white") continue;
     // The colour offered is the repertoire's (O2), as its tree reads the uncoloured chapters.
-    result.push({ workspaceKey, file, games, suggested: indexedRepertoireColor({ chapters }) });
+    result.push({
+      workspaceKey,
+      file,
+      label,
+      games,
+      suggested: indexedRepertoireColor({ chapters }),
+    });
   }
   return result;
 }
@@ -123,7 +131,7 @@ export function RepertoireColorNotice({
               <Text size="sm" miw={0} style={{ overflowWrap: "anywhere", flex: "1 1 14rem" }}>
                 {t("Repertoire.Color.MissingInFile", {
                   count: repertoire.games.length,
-                  file: repertoire.file.name,
+                  file: repertoire.label,
                 })}
               </Text>
               <Button size="xs" variant="default" onClick={() => open(repertoire)}>
@@ -137,7 +145,7 @@ export function RepertoireColorNotice({
         opened={target !== null}
         onClose={close}
         pending={pending}
-        title={t("Repertoire.Color.DialogTitle", { file: target?.file.name ?? "" })}
+        title={t("Repertoire.Color.DialogTitle", { file: target?.label ?? "" })}
       >
         <Stack miw={0}>
           <Text size="sm">{t("Repertoire.Color.DialogText")}</Text>

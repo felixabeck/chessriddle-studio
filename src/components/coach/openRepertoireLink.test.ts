@@ -72,7 +72,7 @@ function file(key: string, name: string, chapters = [chapter(1, "Dutch")], parti
         metadata: { type: "repertoire", tags: [] },
         lastModified: 1,
     } as FileMetadata;
-    return { workspaceKey: key, file: metadata, chapters, partial };
+    return { workspaceKey: key, file: metadata, label: metadata.name, chapters, partial };
 }
 
 function show(files: IndexedRepertoireFile[], partial = false) {

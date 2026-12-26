@@ -140,6 +140,7 @@ function snapshot(chapters: IndexedRepertoireChapter[], partial = false): Repert
         files: [
             {
                 workspaceKey: "file-1",
+                label: "Sicilian.pgn",
                 file: { name: "Sicilian.pgn" } as never,
                 chapters,
                 partial,
@@ -482,6 +483,7 @@ describe("an overview that does not fit (f-20261224-86)", () => {
         ...snapshot([]),
         files: entries.map(([name, held], index) => ({
             workspaceKey: `file-${index}`,
+            label: name,
             file: { name } as never,
             chapters: held,
             partial: false,
@@ -1373,6 +1375,7 @@ describe("answerPersonalTool", () => {
                     ...snapshot([chapter(0, ["e4", "c5"])]).files,
                     {
                         workspaceKey: "file-2",
+                        label: "Broken.pgn",
                         file: { name: "Broken.pgn" },
                         chapters: [],
                         partial: true,

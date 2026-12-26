@@ -37,6 +37,7 @@ const chapter: IndexedRepertoireChapter = { chapter: 0, headers, nodes: [] };
 function indexed(overrides: Partial<IndexedRepertoireFile> = {}): IndexedRepertoireFile {
     return {
         workspaceKey: fileWorkspaceKey(file.handle),
+        label: file.name,
         file: { ...file, numGames: 1 },
         chapters: [chapter],
         partial: false,

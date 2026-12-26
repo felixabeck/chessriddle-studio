@@ -113,7 +113,7 @@ export function PreparationTable<Row extends PreparationRow>({
                   </td>
                 )}
                 <td>
-                  <div>{row.file.name}</div>
+                  <div>{row.label}</div>
                   <div className={classes.chapterTitle}>{chapterLabel}</div>
                 </td>
                 <td>{renderMoves(row)}</td>

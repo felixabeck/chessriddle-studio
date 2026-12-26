@@ -232,6 +232,7 @@ function twoChapterSnapshot(): RepertoireSnapshot {
     files: [
       {
         workspaceKey: keyA,
+        label: repFileA.name,
         file: repFileA,
         partial: false,
         chapters: [
@@ -269,6 +270,7 @@ function twoChapterSnapshot(): RepertoireSnapshot {
       },
       {
         workspaceKey: keyB,
+        label: repFileB.name,
         file: repFileB,
         partial: false,
         chapters: [
@@ -500,6 +502,7 @@ describe("PlayerPreparation training run", () => {
       files: [
         {
           workspaceKey: keyA,
+          label: repFileA.name,
           file: repFileA,
           partial: false,
           chapters: [

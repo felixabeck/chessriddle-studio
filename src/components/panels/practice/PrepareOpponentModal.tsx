@@ -127,6 +127,12 @@ export default function PrepareOpponentModal({
           })
         : { kind: "empty-repertoire", reason: "no-workspace" };
       if (result.kind === "started") {
+        if (result.partial) {
+          notifications.show({
+            color: "warning",
+            message: t("Databases.Preparation.PartialRepertoire"),
+          });
+        }
         notifySkippedChapters(result.skippedChapters, t);
         if (result.onlineFailed) {
           notifications.show({

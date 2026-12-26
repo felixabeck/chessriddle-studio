@@ -1131,6 +1131,7 @@ test("the opening block reads the game up to its end and names no move where the
     files: [
       {
         workspaceKey: "ws-1",
+        label: "White Rep",
         file: {
           type: "file",
           name: "White Rep",
@@ -1218,6 +1219,7 @@ test("O6 opening block looks up the mainline-end opening, hides non-text/empty a
     files: [
       {
         workspaceKey: "ws-1",
+        label: "White Rep",
         file: {
           type: "file",
           name: "White Rep",

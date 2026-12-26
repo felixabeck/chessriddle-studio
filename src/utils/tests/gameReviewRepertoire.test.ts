@@ -70,6 +70,7 @@ function makeRepertoireFile(
 ): IndexedRepertoireFile {
     return {
         workspaceKey: "ws-1",
+        label: name,
         file: {
             type: "file",
             name,

@@ -232,7 +232,7 @@ function defenceOptions(
             if (!moves) found.set(parent.boardState, (moves = new Map()));
             let names = moves.get(node.san);
             if (!names) moves.set(node.san, (names = new Set()));
-            names.add(file.file.name);
+            names.add(file.label);
         }
     }
     const options = new Map<string, DefenceOption[]>();

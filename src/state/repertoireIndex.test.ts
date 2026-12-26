@@ -162,6 +162,35 @@ test("a position outside the repertoire has no text, and without a workspace not
     expect(await repertoireContext(AFTER_E4)).toEqual({ text: null, partial: false });
 });
 
+test("files of the same name are labelled with their folder, also a file that is not read again", async () => {
+    games.white = ["1. e4 *"];
+    games.black = ["1. e4 c5 *"];
+    const sidelines = (id: string, type: "repertoire" | "game" = "repertoire") => ({
+        ...file("Sidelines", type, 1),
+        handle: { id: { id }, kind: "file" } as unknown as FileWorkspaceHandle,
+    });
+    const read = async (entries: WorkspaceEntry[]) => {
+        serve(entries);
+        await refreshRepertoireIndex(workspace);
+        const { files, signature } = readRepertoireIndex(workspace)!;
+        return { labels: files.map(({ label }) => label), signature };
+    };
+    const white = folder("Openings", [folder("White", [sidelines("white")])]);
+    const vienna = file("Vienna", "repertoire", 1);
+    const alone = await read([white, vienna]);
+    expect(alone.labels).toEqual(["Sidelines", "Vienna"]);
+
+    mocks.readGame.mockClear();
+    const both = await read([white, folder("Black", [sidelines("black")]), vienna]);
+    expect(both.labels).toEqual(["Openings / White / Sidelines", "Black / Sidelines", "Vienna"]);
+    expect(mocks.readGame.mock.calls.map(([handle]) => handle.id.id)).toEqual(["black"]);
+
+    // A namesake that is no repertoire counts too, and a preparation kept with the old label is stale.
+    const beside = await read([white, sidelines("game", "game"), vienna]);
+    expect(beside.labels).toEqual(["Openings / White / Sidelines", "Vienna"]);
+    expect(beside.signature).not.toBe(alone.signature);
+});
+
 test("a file is read again only when its revision changed", async () => {
     serve([file("Open games", "repertoire", 2), file("Vienna", "repertoire", 1)]);
     await refreshRepertoireIndex(workspace);

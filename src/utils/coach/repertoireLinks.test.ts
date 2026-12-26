@@ -49,7 +49,13 @@ function chapter(
 }
 
 function file(workspaceKey: string, chapters: IndexedRepertoireChapter[]): IndexedRepertoireFile {
-    return { workspaceKey, file: { name: workspaceKey } as never, chapters, partial: false };
+    return {
+        workspaceKey,
+        file: { name: workspaceKey } as never,
+        label: workspaceKey,
+        chapters,
+        partial: false,
+    };
 }
 
 /** A mark's code, as Rust hands it back. */

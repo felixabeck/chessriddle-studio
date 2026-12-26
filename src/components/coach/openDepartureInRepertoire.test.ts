@@ -88,6 +88,7 @@ function file(name: string, chapters: IndexedRepertoireChapter[]): IndexedRepert
     const handle = { id: { id: `file:${name}` }, kind: "fileWorkspace" } as FileMetadata["handle"];
     return {
         workspaceKey: fileWorkspaceKey(handle),
+        label: name,
         file: {
             type: "file",
             handle,

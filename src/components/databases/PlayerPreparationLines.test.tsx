@@ -398,6 +398,35 @@ describe("the lines of a preparation", () => {
     expect(store.get(opponentPreparationAtom)?.choices).toEqual({ [at("e4")]: "c5" });
   });
 
+  test("files of the same name are told apart in the rows and in the defence choice", async () => {
+    await show(
+      [
+        makeFile("Sidelines", black("e4 c6 d4"), "Main / Sidelines"),
+        makeFile("Sidelines", black("e4 c5 Nf3"), "Club / Sidelines"),
+        makeFile("Pirc", black("e4 c5 Nc3")),
+      ],
+      statsOfGames([
+        { moves: "e4 c6 d4", year: 2026, count: 10 },
+        { moves: "e4 c5 Nf3", year: 2026, count: 10 },
+        { moves: "e4 c5 Nc3", year: 2026, count: 10 },
+      ]),
+    );
+    const names = [
+      ...container.querySelectorAll(
+        "[data-preparation-line-row] td:nth-child(2) > div:first-child",
+      ),
+    ];
+    expect(names.map((name) => name.textContent).sort()).toEqual([
+      "Club / Sidelines",
+      "Main / Sidelines",
+      "Pirc",
+    ]);
+    await chooseSelectOption(defences()[0], "c5");
+    expect(defences()[0].value.replaceAll("\u00a0", " ")).toContain(
+      "1... c5 (Club / Sidelines, Pirc)",
+    );
+  });
+
   test("too few recent games widen the period, and the tab says so", async () => {
     await show(files, games);
     const summary = () => container.querySelector("[data-preparation-summary]")!.textContent;

@@ -88,6 +88,16 @@ function entry(change: Partial<SavedPreparation> = {}): SavedPreparation {
   };
 }
 
+const started = (
+  change: Partial<Extract<QuickPreparationResult, { kind: "started" }>> = {},
+): QuickPreparationResult => ({
+  kind: "started",
+  skippedChapters: 0,
+  partial: false,
+  onlineFailed: false,
+  ...change,
+});
+
 let host: HTMLDivElement;
 let root: Root;
 let store: ReturnType<typeof createStore>;
@@ -156,7 +166,7 @@ describe("the dialog", () => {
   const asked = (call = 0) => mocks.quickPreparation.mock.calls[call][0];
 
   test("starts for a found player with the defaults, in the reference database", async () => {
-    mocks.quickPreparation.mockResolvedValue({ kind: "started", skippedChapters: 0 });
+    mocks.quickPreparation.mockResolvedValue(started());
     await show(null);
     expect(startButton().disabled).toBe(true);
     await pickPlayer();
@@ -174,7 +184,7 @@ describe("the dialog", () => {
   });
 
   test("uses what was saved for that opponent in that colour", async () => {
-    mocks.quickPreparation.mockResolvedValue({ kind: "started", skippedChapters: 0 });
+    mocks.quickPreparation.mockResolvedValue(started());
     store.set(savedPreparationsAtom, [entry()]);
     await show(null);
     await pickPlayer();
@@ -256,9 +266,11 @@ describe("the dialog", () => {
     mocks.quickPreparation.mockRejectedValue(new Error("disk"));
     await show(entry());
     expect(document.querySelector("[data-prepare-failure]")).not.toBeNull();
-    mocks.quickPreparation.mockResolvedValue({ kind: "started", skippedChapters: 0 });
+    mocks.quickPreparation.mockResolvedValue(started());
     await click(button("Common.Retry"));
     expect(onClose).toHaveBeenCalledTimes(1);
+    // Nothing was left out, so nothing is told.
+    expect(mocks.notify).not.toHaveBeenCalled();
   });
 
   test("does one thing at a time: what it did before stops", async () => {
@@ -351,13 +363,12 @@ describe("the dialog", () => {
   });
 
   test("a started training names what it had to leave out", async () => {
-    mocks.quickPreparation.mockResolvedValue({
-      kind: "started",
-      skippedChapters: 2,
-      onlineFailed: true,
-    });
+    mocks.quickPreparation.mockResolvedValue(
+      started({ partial: true, skippedChapters: 2, onlineFailed: true }),
+    );
     await show(entry());
     expect(mocks.notify.mock.calls.map(([note]) => note.message)).toEqual([
+      "Databases.Preparation.PartialRepertoire",
       "Databases.Preparation.ChaptersSkipped(2)",
       "Databases.OpeningTree.OnlineUnavailable",
     ]);

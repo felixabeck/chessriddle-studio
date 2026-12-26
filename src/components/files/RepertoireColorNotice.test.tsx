@@ -22,8 +22,12 @@ vi.mock("@/utils/fileGameWrite", () => ({
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { context?: string; defaultValue?: string }) =>
-      options?.context ? `${key}_${options.context}` : (options?.defaultValue ?? key),
+    t: (key: string, options?: { context?: string; defaultValue?: string; file?: string }) =>
+      options?.file
+        ? `${key}(${options.file})`
+        : options?.context
+          ? `${key}_${options.context}`
+          : (options?.defaultValue ?? key),
   }),
 }));
 
@@ -49,8 +53,12 @@ function chapter(index: number, orientation?: "white" | "black"): IndexedReperto
   };
 }
 
-function indexed(name: string, chapters: IndexedRepertoireChapter[]): IndexedRepertoireFile {
-  return { workspaceKey: `key:${name}`, file: file(name), chapters, partial: false };
+function indexed(
+  name: string,
+  chapters: IndexedRepertoireChapter[],
+  label = name,
+): IndexedRepertoireFile {
+  return { workspaceKey: `key:${label}`, file: file(name), label, chapters, partial: false };
 }
 
 describe("uncoloredRepertoires", () => {
@@ -161,6 +169,30 @@ describe("RepertoireColorNotice", () => {
       "black",
     );
     expect(onColored).toHaveBeenCalledTimes(1);
+  });
+
+  test("the row and the dialog name the file by its label", async () => {
+    const chapters = [chapter(0, "black"), chapter(1)];
+    await render([
+      indexed("Sidelines", chapters, "White / Sidelines"),
+      indexed("Sidelines", chapters, "Black / Sidelines"),
+      indexed("Vienna", chapters),
+    ]);
+    expect(
+      [...container.querySelectorAll("[data-repertoire-color-file] p")].map(
+        (row) => row.textContent,
+      ),
+    ).toEqual([
+      "Repertoire.Color.MissingInFile(White / Sidelines)",
+      "Repertoire.Color.MissingInFile(Black / Sidelines)",
+      "Repertoire.Color.MissingInFile(Vienna)",
+    ]);
+    await openDialogFor(1);
+    await vi.waitFor(() =>
+      expect(document.querySelector(".mantine-Modal-title")?.textContent).toBe(
+        "Repertoire.Color.DialogTitle(Black / Sidelines)",
+      ),
+    );
   });
 
   test("a failed write stays in the dialog and reads the files again when it closes", async () => {

@@ -125,9 +125,11 @@ export function buildChapter(options: {
 export function makeFile(
     name: string,
     chapters: IndexedRepertoireChapter[],
+    label = name,
 ): IndexedRepertoireFile {
     return {
-        workspaceKey: `file:${name}`,
+        workspaceKey: `file:${label}`,
+        label,
         file: makeFileMetadata(name, chapters.length),
         chapters,
         partial: false,

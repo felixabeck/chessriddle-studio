@@ -34,7 +34,12 @@ import { type PreparationStart, startPreparationRun } from "@/utils/startPrepara
 export const REFERENCE_WAIT_MS = 1_000;
 
 export type QuickPreparationResult =
-    | (PreparationStart & { onlineFailed?: boolean })
+    | Exclude<PreparationStart, { kind: "started" }>
+    | (Extract<PreparationStart, { kind: "started" }> & {
+          /** The repertoire was read only in part, so lines may be missing. */
+          partial: boolean;
+          onlineFailed: boolean;
+      })
     | { kind: "database-missing" }
     | { kind: "player-missing" }
     | { kind: "empty-repertoire"; reason: EmptyRepertoireReason }
@@ -205,8 +210,13 @@ export async function quickPreparation({
                 signal,
                 openTab: () => newTabId,
             });
-            started = start.kind === "started";
-            return { ...start, onlineFailed: onlineFailed || result.onlineFailed };
+            if (start.kind !== "started") return start;
+            started = true;
+            return {
+                ...start,
+                partial: preparation.partial,
+                onlineFailed: onlineFailed || result.onlineFailed,
+            };
         } finally {
             if (!started) counted.stop();
         }
