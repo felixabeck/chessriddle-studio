@@ -36563,7 +36563,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### Move the default-folder and download code out of path_authority/mod.rs, which has grown to 6,795 lines again
 
-* **ID:** f-20261222-33 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261222-33 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, full review pilot "files and workspace" at 1e658387; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/path_authority/mod.rs:2515` to `:3390`, `:1612`, `:3629`, `:4917`, `:6271`; `src-tauri/src/infra/path_authority/verified.rs:119`
@@ -36573,6 +36573,11 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Order:** after the open bug fixes in this file.
 * **Proof:** move only: the same tests pass, no changed production line, and the scans are proven to read the new files.
 * **Related:** f-20261111-83 (the previous split).
+* **Handled (2026-12-26, drain session 076a1a4e, lens tier):** 98de755cb, before the rebase; find it by subject "refactor(path-authority): give default folders and downloads their own files". `path_authority/mod.rs` went from 6,983 to 5,375 lines. `default_dirs.rs` (942 lines) holds the app-data, home and resource parents, the default folders and the instance lock. `artifacts.rs` (791 lines) holds the whole download flow: reservation, commit marker, preparation, hashing, publication and restart recovery. The four functions the mutation package names stay in `mod.rs`.
+* **Scans:** both files are in `test_source_files.rs`. The scans that name a file now name the one that holds the item (`main.rs`, `portable_tests.rs`, `section_tests.rs`, `tests.rs`, `platform_support/tests.rs`).
+* **One change beyond a move:** the resolve and mint step of `prepare_download_artifact` stays in `verified.rs` as `open_download_artifact`, because only that file may mint a `VerifiedFile`. The decision governing this finding records it.
+* **Proof:** a line comparison of the old two files with the new four differs only in imports, visibility, module docs, formatting and that helper. The full Rust suite passed (6,816 tests). With five deliberate breaks in the moved code, the five scans that read it failed; restored, they passed. Lenses correctness, root-cause, tests, code-quality, minimalism, platform-semantics, tauri-security: approved.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"87786e737ba121d92d055a56f871bb06b8cdcabc347cff0307e14495410b9dcb","header_sha256":"8a03f0c5201969c329c274af4e25c022903fc26c1e0514f15fcca2a901db944b","header_status":"handled","input_sha256":"7dd100e6362b7ef3ceafe94b486e57100f98a14e1af2883bbbd7b4061acd75ee","kind":"mutation-receipt","operation":"02351baa857e49faef87d373c9f900c289d655fa77abbe90c94f392f3c7f9085","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-33"],"target":"f-20261222-33","v":1} -->
 
 ---
 
