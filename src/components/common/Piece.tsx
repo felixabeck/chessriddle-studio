@@ -2,7 +2,7 @@ import type { Color, Piece } from "@lichess-org/chessground/types";
 import type { Square } from "chessops";
 import { squareFromCoords } from "chessops/util";
 import { type RefObject, useRef } from "react";
-import Draggable from "react-draggable";
+import Draggable, { type DraggableEvent } from "react-draggable";
 
 export default function PieceComponent({
   piece,
@@ -88,12 +88,10 @@ export default function PieceComponent({
         nodeRef={pieceRef as RefObject<HTMLElement>}
         position={{ x: 0, y: 0 }}
         onStart={(e) => {
-          const { clientX, clientY } = e as MouseEvent;
-          startPosition.current = { x: clientX, y: clientY };
+          startPosition.current = viewportPosition(e);
         }}
         onStop={(e) => {
-          const { clientX, clientY } = e as MouseEvent;
-          handleDrop({ x: clientX, y: clientY });
+          handleDrop(viewportPosition(e));
         }}
         scale={1}
       >
@@ -113,6 +111,15 @@ export default function PieceComponent({
       </Draggable>
     </div>
   );
+}
+
+/**
+ * Where the mouse or the finger is in the window. A touch event carries no coordinates of its own,
+ * and the position `react-draggable` hands over is relative to the dragged node's offset parent.
+ */
+function viewportPosition(event: DraggableEvent): { x: number; y: number } {
+  const { clientX, clientY } = "changedTouches" in event ? event.changedTouches[0] : event;
+  return { x: clientX, y: clientY };
 }
 
 /**

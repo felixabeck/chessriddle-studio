@@ -817,6 +817,40 @@ test("board-keyboard: a set-up position that is not legal is still described to 
     await expect(grid.getByRole("cell", { name: "g5, empty", exact: true })).toHaveCount(1);
 });
 
+test("board-keyboard: a finger selects a palette piece and drags it onto the board", async ({
+    page,
+}) => {
+    const grid = await importAnalysisFen(page, "4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+    await chooseBoardMoreAction(page, /^Edit Position/);
+    const image = page.locator("#bottomRight .react-draggable.white.queen");
+    const tile = image.locator("xpath=..");
+    const imageBox = (await image.boundingBox())!;
+    const board = (await grid.boundingBox())!;
+    const start = { x: imageBox.x + imageBox.width / 2, y: imageBox.y + imageBox.height / 2 };
+    const d4 = { x: board.x + (3.5 * board.width) / 8, y: board.y + (4.5 * board.height) / 8 };
+    const g3 = { x: board.x + (6.5 * board.width) / 8, y: board.y + (5.5 * board.height) / 8 };
+
+    // Real touch input: Playwright's own touchscreen can tap but not drag.
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: (typeof start)[]) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+
+    await touch("touchStart", [start]);
+    await touch("touchMove", [d4]);
+    await touch("touchEnd", []);
+    await expect(grid.getByRole("cell", { name: "d4, White Queen", exact: true })).toHaveCount(1);
+
+    // A tap selects the piece, and a second tap on the board puts it there.
+    const frame = () => tile.evaluate((node) => getComputedStyle(node).borderTopColor);
+    const unselected = await frame();
+    await touch("touchStart", [start]);
+    await touch("touchEnd", []);
+    await expect.poll(frame).not.toBe(unselected);
+    await touch("touchStart", [g3]);
+    await touch("touchEnd", []);
+    await expect(grid.getByRole("cell", { name: "g3, White Queen", exact: true })).toHaveCount(1);
+});
+
 for (const fixture of [
     { name: "white-outer", fen: "4k3/8/8/8/8/8/8/3K1R1R w K - 17 23", checkbox: 0 },
     { name: "white-inner", fen: "4k3/8/8/8/8/8/8/3K1R1R w F - 17 23", checkbox: 0 },
