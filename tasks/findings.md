@@ -40672,7 +40672,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### After "Update games" an open "Prepare on board" tab of an online opponent is empty and gives the wrong advice
 
-* **ID:** f-20261225-29 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-29 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/opponentImport.ts:242-245`; `src/components/databases/forgetDeletedDatabase.ts:30-37`; `src/components/databases/openDatabaseTab.ts:116-123`; `src/components/databases/prepareOpponentOnBoard.ts:82-107`; `src/components/panels/database/useExplorerColumns.ts:103-106`, `:145-148`, `:346-352`; `src/state/atoms/explorer.ts:95-113`
@@ -40681,6 +40681,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** when an update replaces the file, move the pins of open board tabs as well: file, `player` and `player_database`, with the new player looked up before the old file is deleted; if that fails, leave the board. Write through the tab atoms, not only the tab record. Move the second column in the same step.
 * **Proof:** a board pinned to the old file with player 5, an update whose new file has the player as 9: pin and filter name the new file and 9, for a tab whose atoms were written and one only in the record (red). Controls: a tab pinned to another database is unchanged; a failed or empty update moves nothing.
 * **Prior art:** d-20261122-23 accepts a lost second column after an update; it is older than online-only opponents, where the first one is lost. Extend it and supersede that sentence. PRODUCT-DECISIONS (2026-12-09) already moves database tabs. Low priority; fits one session with the entry on lost accounts.
+* **Resolution:** 2026-12-26, commit subject "keep open boards on an opponent's games after an update" (`7dfa8abf8` before any rebase), decision d-20261226-20. `moveOpponentBoards` (`src/components/databases/opponentBoards.ts`) runs between the switch of the link and the deletion of the previous file and writes through the tab atoms: pin, `player`, `player_database` and the player tabs of the second column. `exactPlayer` moved to `opponentLookup.ts` as the shared exact-name lookup.
+* **Also fixed:** the same update cleared the reference star, the comparison, the explorer filters, the list sort and app-wide player tabs that named the previous file; they follow now, as for a catalog update.
+* **Proof:** `opponentImport.test.ts`: without the call 7 of the new tests failed, with it all pass: player 5 becomes 9 for written atoms and for a tab only in the record, a rival, no player filter, another username after a merge, a removed account, player tabs beside another database. Controls: another database, a failed and an empty update write nothing. Not driven in the running app.
+* **Rejected:** a notice for a player who is gone from the new games; moving the pin without its player.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"43b895bad34eeeecdf7671d97207abf5c78e839033c13c04a347455e4449d557","header_sha256":"340e74d3ec8753c8b72c1eabc67ddd18a2df52dbb0cb81f64a2373994d393e69","header_status":"handled","input_sha256":"4fa40627b0e255d3bac313ef8c7ca101fdf2665f4b12c25b01b21df9c15c32ea","kind":"mutation-receipt","operation":"4c97c28819a8f8e8ca2436470f8ae4bb7d15fc0942ffa94700cd390792145dad","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-29"],"target":"f-20261225-29","v":1} -->
 
 ### Every New Tab reads the whole practice store once per repertoire before it can show what is due
 
