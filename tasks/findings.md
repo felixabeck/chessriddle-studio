@@ -38967,6 +38967,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Commits after the rebase:** 9ecd5f33a (this finding), e94ed50ab (screen-reader description, side to move) and f84dbeb44 (an edited board no longer passes a castling right to another rook). They replace the ids in the closing note.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"fac195dd3db6195816db84c2f60ca2bee603decacc2f15b42431fc308b588d26","input_sha256":"6d4c25f03dcca2a9ad17c7ce0633d46246b429a161a9c31c6e2acb7a3cc94794","kind":"mutation-receipt","operation":"b2181af89b5af131790b57047bcdfbdad5455ff74abb43e5de08f141bcf50c17","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-29"],"target":"f-20261224-29","v":1} -->
 
+* **The commits by subject, since a rebase changed the ids above:** `fix(board): select and drop palette pieces with a finger` (this finding), `fix(board): describe and edit a set-up position that is not legal` and `fix(board): keep a castling right with its own rook while editing`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b185fc4586255827a81c844189c6a22ede33ba051b1946b939dac79058c6a197","input_sha256":"043d37fb7ebcc9788004d5b041feca466ed0e0a74e26a8d211d30d9575702d80","kind":"mutation-receipt","operation":"ecda67d8b62508c9987efe7bb5691ef9f03fd4fc7b976f4e7582609387c1909e","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-29"],"target":"f-20261224-29","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
