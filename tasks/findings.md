@@ -38313,6 +38313,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Commit on master (2026-12-26):** d24089689 after the rebase, instead of 3f068bde7.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"ca739572209fffb23035e3077d29529069b535944b926b79b9b453e6aa9a24a9","input_sha256":"198b433fc72ae25762ce1918c47d46e45e9b29af93923d234059e0942f4a76fc","kind":"mutation-receipt","operation":"1b985db3755bfc8396ca5b27723d31b7dd59cb1abd38a047211b436f15b17925","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-34"],"target":"f-20261223-34","v":1} -->
 
+* **Commit (2026-12-26):** the hashes above predate a rebase. `git log --grep="Finding: f-20261223-34"` names the commit on master.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"47d35d416e42f3242f525b10d4e0d1b347ef06408d3673001a84647c9c0dd5f7","input_sha256":"c342278e5cc70f336c9a5d999da5dd2c42014abd1a198f270018a82ccaff1239","kind":"mutation-receipt","operation":"8c7525e56557f19dee762e7244e877abe525f136336ae94968d2f787b273efcb","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-34"],"target":"f-20261223-34","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
