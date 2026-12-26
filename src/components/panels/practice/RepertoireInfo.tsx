@@ -553,6 +553,11 @@ function RepertoireView() {
     [root, orientation, coverageResult, startPath, minGames],
   );
 
+  // The gap finders leave out the start position, so an opponent's move without an answer right there
+  // has a row of its own. An empty tree has no answer to anything and shows none.
+  const startGap =
+    !isEmptyTree && coverageResult?.missingMovesMap.has(startPath.join(",")) ? startPath : null;
+
   const { focusAt, clearFocus } = useNotationFocus();
   // "Train this part": focus the part, open Practice and hand it the focus to start once its deck
   // is ready (a one-shot request that the Practice panel takes over).
@@ -871,6 +876,8 @@ function RepertoireView() {
               onRetry={retryCoverage}
               nextGap={nextGap}
               biggestGap={biggestGap}
+              startGap={startGap}
+              boardAtStart={!onTrialMove && position.join(",") === startPath.join(",")}
               coverage={coverageResult}
               root={root}
               hasMoves={heldRows.length > 0 || otherRows.length > 0}
@@ -1152,6 +1159,8 @@ function CoverageFeedback({
   onRetry,
   nextGap,
   biggestGap,
+  startGap,
+  boardAtStart,
   coverage,
   root,
   hasMoves,
@@ -1164,6 +1173,10 @@ function CoverageFeedback({
   onRetry: () => void;
   nextGap: number[] | null;
   biggestGap: number[] | null;
+  /** The start position, when a common opponent move has no answer right there. */
+  startGap: number[] | null;
+  /** The board shows the start position (`startPath`): its row has nowhere to go. */
+  boardAtStart: boolean;
   coverage: TreeCoverage | null;
   root: TreeNode;
   hasMoves: boolean;
@@ -1173,22 +1186,31 @@ function CoverageFeedback({
   const { t } = useTranslation();
   const formatSan = useFormatSan();
   const searchIndexText = useSearchIndexText();
+  const gamesText = (gap: number[]) => {
+    const games = coverage?.missingGamesMap.get(gap.join(",")) ?? 0;
+    return `${t("Common.Games")}: ${games.toLocaleString()}`;
+  };
+  /** The most played opponent move without an answer at a position, numbered (`missingMovesMap`). */
+  const missingMoveText = (gap: number[]) => {
+    const missing = coverage?.missingMovesMap.get(gap.join(","));
+    return missing === undefined
+      ? undefined
+      : numberedMoveText(getNodeAtPath(root, gap).halfMoves + 1, missing, formatSan);
+  };
   // Names the opponent move without an answer: the one missing after the gap's own move, or, where a
   // line ends at the user's turn, its last move.
   const gapText = (gap: number[]) => {
-    const key = gap.join(",");
     const node = getNodeAtPath(root, gap);
     const last = node.san ? numberedMoveText(node.halfMoves, node.san, formatSan) : "";
-    const missing = coverage?.missingMovesMap.get(key);
-    const games = coverage?.missingGamesMap.get(key) ?? 0;
+    const missing = missingMoveText(gap);
     const text =
       missing !== undefined
         ? t("Board.Repertoire.Gaps.NoAnswerAfter", {
-            move: numberedMoveText(node.halfMoves + 1, missing, formatSan),
+            move: missing,
             after: last,
           })
         : t("Board.Repertoire.Gaps.NoAnswer", { move: last });
-    return `${text} · ${t("Common.Games")}: ${games.toLocaleString()}`;
+    return `${text} · ${gamesText(gap)}`;
   };
   if (status === "absent" || status === "pending") return null;
   if (status === "loading") {
@@ -1217,7 +1239,7 @@ function CoverageFeedback({
           : t("Board.Practice.Build.Updating")}
     </ProgressLine>
   );
-  if (nextGap || biggestGap) {
+  if (startGap || nextGap || biggestGap) {
     return (
       <>
         <Divider />
@@ -1228,6 +1250,14 @@ function CoverageFeedback({
             description={t("Board.Repertoire.Gaps.Desc")}
           />
           <Stack gap={0}>
+            {startGap && (
+              <PanelRow
+                label={t("Board.Repertoire.Gaps.NoAnswer", { move: missingMoveText(startGap) })}
+                detail={gamesText(startGap)}
+                onClick={boardAtStart ? undefined : () => goToMove(startGap)}
+                data-start-gap
+              />
+            )}
             {biggestGap && (
               <PanelRow
                 label={t("Board.Practice.Build.BiggestGap")}
@@ -1516,6 +1546,7 @@ function PanelRow({
   onClick?: () => void;
   "data-open-several-replies"?: boolean;
   "data-next-open-variation"?: boolean;
+  "data-start-gap"?: boolean;
 }) {
   const content = (
     <Group justify="space-between" wrap="nowrap">

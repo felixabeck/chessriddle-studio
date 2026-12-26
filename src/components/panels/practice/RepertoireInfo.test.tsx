@@ -4,7 +4,7 @@ import { Provider, createStore } from "jotai";
 import { act, useContext, useLayoutEffect } from "react";
 import { useStore } from "zustand";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
@@ -1496,6 +1496,10 @@ test.each([100, 9])(
     expect(host.textContent).not.toContain("Board.Practice.Build.Loading");
     expect(host.textContent).not.toContain("Board.Practice.Build.NextGap");
     expect(host.textContent).not.toContain("Board.Practice.Build.BiggestGap");
+    // The unanswered reply at the start is named, also with no gap below it.
+    expect(host.querySelector("[data-start-gap]")?.textContent).toBe(
+      games >= 10 ? `Board.Repertoire.Gaps.NoAnswer(3... Bc5)Common.Games: ${games}` : undefined,
+    );
     const calls = mocks.searchPositionsCounts.mock.calls.length;
     await act(async () => tree.getState().save());
     expect(mocks.searchPositionsCounts).toHaveBeenCalledTimes(calls);
@@ -2739,6 +2743,23 @@ test("the lists open from the panel and go back to it; a confirmed position leav
   expect(repliesRow()).toBe("Board.Repertoire.Replies.OpenBoard.Repertoire.Check.RepliesDesc1");
 });
 
+/** Serves the games of each move per board state, and finds the next gap for real. */
+async function serveGapGames(movesByState: ReadonlyMap<string, [san: string, games: number][]>) {
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      moves: (movesByState.get(getBoardState(fen)) ?? []).map(([move, white]) => ({
+        move,
+        white,
+        draw: 0,
+        black: 0,
+      })),
+    })),
+  );
+  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
+  mocks.findNextGap.mockImplementation(actual.findNextGap);
+}
+
 test("a gap names the opponent move without an answer and its games; a covered share shows as a number", async () => {
   const initial = defaultTree();
   // 1. e4 e5 is answered, 1... c5 is not held, and 1... c6 ends at White's turn.
@@ -2763,19 +2784,7 @@ test("a gap names the opponent move without an answer and its games; a covered s
     [afterE5]: [["Nf3", 300]],
     [afterC6]: [["d4", 200]],
   };
-  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
-    fens.map((fen) => ({
-      fen,
-      moves: (moves[getBoardState(fen)] ?? []).map(([move, white]) => ({
-        move,
-        white,
-        draw: 0,
-        black: 0,
-      })),
-    })),
-  );
-  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
-  mocks.findNextGap.mockImplementation(actual.findNextGap);
+  await serveGapGames(new Map(Object.entries(moves)));
   let tree!: TreeStore;
   await renderRepertoireInfo(initial, "repertoire-info-gap-names", (value) => {
     tree = value;
@@ -2799,6 +2808,194 @@ test("a gap names the opponent move without an answer and its games; a covered s
     host.querySelectorAll<HTMLElement>("[data-repertoire-gaps] button")[1].click(),
   );
   expect(tree.getState().position).toEqual([0, 1]);
+});
+
+describe("an opponent move without an answer right at the start position", () => {
+  const START_ROW = "Board.Repertoire.Gaps.NoAnswer(2. Nc3)Common.Games: 2,500";
+  const DEEPER_ROW =
+    "Board.Practice.Build.BiggestGapBoard.Repertoire.Gaps.NoAnswerAfter(3. Bb5|2... d6) · Common.Games: 60";
+
+  /** A Black repertoire with the given lines, Start and games per position (by path). */
+  async function renderBlackRepertoire(
+    id: string,
+    {
+      fen,
+      lines = [["e4", "c5", "Nf3", "d6"]],
+      start,
+      games,
+    }: {
+      fen?: string;
+      lines?: string[][];
+      start: number[];
+      games: [path: number[], [string, number][]][];
+    },
+  ) {
+    const initial = defaultTree(fen);
+    initial.root = treeFromLines(lines, fen);
+    initial.headers.orientation = "black";
+    initial.headers.start = start;
+    const byPosition = new Map(
+      games.map(([path, moves]) => [getBoardState(getNodeAtPath(initial.root, path).fen), moves]),
+    );
+    await serveGapGames(byPosition);
+    let tree!: TreeStore;
+    await renderRepertoireInfo(initial, id, (value) => {
+      tree = value;
+    });
+    await act(async () => tree.getState().goToMove(start));
+    await sendWaiting();
+    return tree;
+  }
+  const rows = () =>
+    Array.from(
+      host.querySelectorAll("[data-repertoire-gaps] button, [data-start-gap]"),
+      (row) => row.textContent,
+    );
+  const startRow = () => host.querySelector<HTMLElement>("[data-start-gap]");
+
+  test("it has a row of its own above the biggest gap, which stays on the deeper one", async () => {
+    const tree = await renderBlackRepertoire("start-gap-deeper", {
+      start: [0, 0],
+      games: [
+        [
+          [0, 0],
+          [
+            ["Nf3", 5000],
+            ["Nc3", 2500],
+          ],
+        ],
+        [[0, 0, 0], [["d6", 5000]]],
+        [[0, 0, 0, 0], [["Bb5", 60]]],
+      ],
+    });
+    expect(rows()).toEqual([START_ROW, DEEPER_ROW]);
+    // At the start position there is nowhere to go; from elsewhere the row leads there.
+    expect(startRow()!.tagName).toBe("DIV");
+    await act(async () => tree.getState().goToMove([0, 0, 0]));
+    await flush();
+    expect(startRow()!.tagName).toBe("BUTTON");
+    await act(async () => startRow()!.click());
+    expect(tree.getState().position).toEqual([0, 0]);
+  });
+
+  test("a trial move played at the start leaves the row a way back", async () => {
+    const tree = await renderBlackRepertoire("start-gap-trial", {
+      start: [0, 0],
+      games: [
+        [
+          [0, 0],
+          [
+            ["Nf3", 5000],
+            ["Nc3", 2500],
+          ],
+        ],
+      ],
+    });
+    await act(async () => tree.getState().setEditMode("read"));
+    await flush();
+    expect(startRow()!.tagName).toBe("DIV");
+    await act(async () => tree.getState().makeMove({ payload: "Nc3" }));
+    await flush();
+    expect(tree.getState().readLine?.ply).toBe(1);
+    expect(startRow()!.tagName).toBe("BUTTON");
+    await act(async () => startRow()!.click());
+    await flush();
+    expect(tree.getState().readLine?.ply ?? 0).toBe(0);
+    expect(startRow()!.tagName).toBe("DIV");
+  });
+
+  test("the move is numbered from the file's own start position", async () => {
+    const fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 12";
+    await renderBlackRepertoire("start-gap-custom-root", {
+      fen,
+      lines: [["e4", "Ke7"]],
+      start: [],
+      games: [
+        [
+          [],
+          [
+            ["e4", 900],
+            ["e3", 700],
+          ],
+        ],
+      ],
+    });
+    expect(rows()).toEqual(["Board.Repertoire.Gaps.NoAnswer(12. e3)Common.Games: 700"]);
+  });
+
+  test("without a deeper gap the row stands alone", async () => {
+    await renderBlackRepertoire("start-gap-alone", {
+      start: [0, 0],
+      games: [
+        [
+          [0, 0],
+          [
+            ["Nf3", 5000],
+            ["Nc3", 2500],
+          ],
+        ],
+        [[0, 0, 0], [["d6", 5000]]],
+      ],
+    });
+    expect(rows()).toEqual([START_ROW]);
+    expect(host.textContent).not.toContain("Board.Practice.Build.NoGapsFound");
+  });
+
+  test("a whole file without a Start names the missing first move", async () => {
+    await renderBlackRepertoire("start-gap-root", {
+      start: [],
+      games: [
+        [
+          [],
+          [
+            ["e4", 9000],
+            ["d4", 7000],
+          ],
+        ],
+      ],
+    });
+    expect(rows()).toEqual(["Board.Repertoire.Gaps.NoAnswer(1. d4)Common.Games: 7,000"]);
+  });
+
+  test("no row when every common move is answered", async () => {
+    await renderBlackRepertoire("start-gap-answered", {
+      start: [0, 0],
+      games: [
+        [
+          [0, 0],
+          [
+            ["Nf3", 5000],
+            ["Nc3", 1],
+          ],
+        ],
+        [[0, 0, 0], [["d6", 5000]]],
+        [[0, 0, 0, 0], [["Bb5", 60]]],
+      ],
+    });
+    expect(rows()).toEqual([DEEPER_ROW]);
+  });
+
+  test("no row when the Start is on the player's own turn", async () => {
+    await renderBlackRepertoire("start-gap-own-turn", {
+      lines: [["e4"]],
+      start: [0],
+      games: [[[0], [["c5", 5000]]]],
+    });
+    // The coverage is there: 5,000 games without a reply, but no opponent move is missing.
+    expect(lastCoverage().missingGamesMap.get("0")).toBe(5000);
+    expect(lastCoverage().missingMovesMap.has("0")).toBe(false);
+    expect(host.querySelector("[data-repertoire-gaps]")).toBeNull();
+  });
+
+  test("no row while the tree is empty", async () => {
+    await renderBlackRepertoire("start-gap-empty", {
+      lines: [],
+      start: [],
+      games: [[[], [["e4", 9000]]]],
+    });
+    expect(lastCoverage().missingMovesMap.get("")).toBe("e4");
+    expect(startRow()).toBeNull();
+  });
 });
 
 test("the next gap has no row of its own when it is the biggest one", async () => {
