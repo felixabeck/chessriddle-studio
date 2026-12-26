@@ -17,6 +17,9 @@ type CommentNotationBlock =
 
 export type CommentNotationNode = CommentNotationInline | CommentNotationBlock;
 
+/** The schemes a comment may link to. Any other link is shown as its source text. */
+export const COMMENT_LINK_SCHEME = /^(https?|mailto):/i;
+
 // This reader owns the instance and never registers anything after creation.
 const markdown = createCommentMarkdown();
 
@@ -30,7 +33,7 @@ export function readCommentNotation(source: string): CommentNotationBlock[] {
                 underline: "underline",
             }[token.type] as "bold" | "italic" | "strike" | "underline" | undefined;
             if (token.type === "link") {
-                if (!/^(?:https?:|mailto:)/i.test(token.href!)) {
+                if (!COMMENT_LINK_SCHEME.test(token.href!)) {
                     return { type: "text", text: token.raw };
                 }
                 return {

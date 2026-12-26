@@ -604,6 +604,123 @@ test("typing a URL autolinks it without opening it when clicked", async () => {
   expect(open).not.toHaveBeenCalled();
 });
 
+async function enterLink(address: string) {
+  await mount("word");
+  await act(async () => editor().commands.selectAll());
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="RichText.Link"]')!.click(),
+  );
+  const input = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>('input[type="url"]');
+    if (!found) throw new Error("the link dialog is not open yet");
+    return found;
+  });
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, address);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+}
+
+test.each([
+  ["www.chess.com", "https://www.chess.com"],
+  ["lichess.org/study/abc", "https://lichess.org/study/abc"],
+  ["lichess.org:443/study", "https://lichess.org:443/study"],
+  ["lichess.org/@/user", "https://lichess.org/@/user"],
+  ["x.y?mail=a@b", "https://x.y?mail=a@b"],
+  ["//lichess.org", "https://lichess.org"],
+  ["https://x.y/a b", "https://x.y/a%20b"],
+  ["https://x.y/<a>\\b", "https://x.y/%3Ca%3E%5Cb"],
+  ["info@chess.test", "mailto:info@chess.test"],
+  ["https://x.y/a?b=1&copy=2#c", "https://x.y/a?b=1&copy=2#c"],
+  ["http://x.y", "http://x.y"],
+  ["mailto:x@y.test", "mailto:x@y.test"],
+])("the link button stores %s as %s", async (entered, stored) => {
+  await enterLink(entered);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(store.getState().currentNode().comment).toBe(`[word](${stored})`);
+  await reloadSavedComment();
+  expect(editorElement().querySelector("a")!.getAttribute("href")).toBe(stored);
+});
+
+test.each(["ftp://x.y", "javascript:alert(1)", " ", "/study", "///study", "?a", "#a"])(
+  "the link button takes no address the notation would refuse: %j",
+  async (entered) => {
+    await enterLink(entered);
+    expect(editorElement().querySelector("a")).toBeNull();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(store.getState().currentNode().comment).toBe("word");
+  },
+);
+
+test.each([
+  ["www.chess.com ", "https://www.chess.com", "[www.chess.com](https://www.chess.com) "],
+  [
+    "lichess.org/study/abc ",
+    "https://lichess.org/study/abc",
+    "[lichess.org/study/abc](https://lichess.org/study/abc) ",
+  ],
+  ["info@chess.com ", "mailto:info@chess.com", "[info@chess.com](mailto:info@chess.com) "],
+  ["ftp://x.test ", undefined, "ftp\\://x.test "],
+  ["https://x.test/a\\_b ", undefined, "https\\://x.test/a\\\\\\_b "],
+  ["localhost ", undefined, "localhost "],
+])("typing %j links it to %s and saves", async (typed, href, stored) => {
+  await mount("");
+  await act(async () => editor().commands.insertContent(typed));
+  expect(editorElement().querySelector("a")?.getAttribute("href")).toBe(href);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(store.getState().currentNode().comment).toBe(stored);
+});
+
+test.each([
+  ['<a href="ftp://x.y">there</a>', undefined],
+  ['<a href="/study">there</a>', undefined],
+  ['<a href="https://x.y/a b">there</a>', undefined],
+  ['<a href="https://x.y">there</a>', "https://x.y"],
+])("a pasted link arrives as one the comment can hold, or as text: %s", async (html, href) => {
+  await mount("");
+  await act(async () => {
+    editor().view.pasteHTML(html, new Event("paste") as ClipboardEvent);
+  });
+  expect(editor().getText()).toBe("there");
+  expect(editorElement().querySelector("a")?.getAttribute("href")).toBe(href);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(store.getState().currentNode().comment).toBe(href ? `[there](${href})` : "there");
+});
+
+test.each([
+  ["https://x.test/a", "https://x.test/a", "[https://x.test/a](https://x.test/a)"],
+  ["ftp://x.test/a", undefined, "ftp\\://x.test/a"],
+  ["https://x.test/a\\_b", undefined, "https\\://x.test/a\\\\\\_b"],
+])("pasting the text %s into a comment saves it", async (pasted, href, stored) => {
+  await mount("");
+  await act(async () => {
+    editor().view.pasteText(pasted, new Event("paste") as ClipboardEvent);
+    // The paste rules run after the paste itself.
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  expect(editor().getText()).toBe(pasted);
+  expect(editorElement().querySelector("a")?.getAttribute("href")).toBe(href);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(store.getState().currentNode().comment).toBe(stored);
+});
+
+test.each([
+  ["https://x.test/a", "[word](https://x.test/a)"],
+  ["ftp://x.test/a", "ftp\\://x.test/a"],
+  ["https://x.test/a\\_b", "https\\://x.test/a\\\\\\_b"],
+])("pasting %s over a word saves the comment", async (pasted, stored) => {
+  await mount("word");
+  await act(async () => editor().commands.selectAll());
+  await act(async () => {
+    editor().view.pasteText(pasted, new Event("paste") as ClipboardEvent);
+  });
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(store.getState().currentNode().comment).toBe(stored);
+});
+
 test("sync requires agreement from the editor and notation adapters", async () => {
   const setContent = observeInitialContent();
   const source = "[draft](ftp://x.y)";
@@ -1743,6 +1860,75 @@ test("the before slot writes the comment in front of the variation's first move"
   await typeAtEnd("Sicilian");
   expect(store.getState().currentNode().comment).toBe("Sicilian");
   expect(store.getState().currentNode().startingComment).toBe("Also good: c5");
+});
+
+/** Replaces the text between two positions as typing does. Returns the caret after the deletion. */
+async function retype(from: number, to: number, text: string) {
+  await act(async () => editor().commands.setTextSelection({ from, to }));
+  await act(async () => editor().view.dispatch(editor().state.tr.deleteSelection()));
+  const caret = editor().state.selection.from;
+  for (const character of text) {
+    await act(async () => editor().view.dispatch(editor().state.tr.insertText(character)));
+  }
+  return caret;
+}
+
+test.each(["Board.Annotate.BeforeMove", "Board.Annotate.AfterMove"] as const)(
+  "retyping the first or last word keeps the space beside it: %s",
+  async (slot) => {
+    await mountOnVariationStart();
+    await chooseSlot(slot);
+    const stored = () => {
+      const node = store.getState().currentNode();
+      return slot === "Board.Annotate.BeforeMove" ? node.startingComment : node.comment;
+    };
+    await typeAtEnd("good move");
+    // The caret stays where the deleted word was, behind the space.
+    expect(await retype(6, 10, "")).toBe(6);
+    expect(editor().getText()).toBe("good ");
+    await retype(6, 6, "idea");
+    expect(stored()).toBe("good idea");
+    expect(await retype(1, 5, "")).toBe(1);
+    expect(editor().getText()).toBe(" idea");
+    await retype(1, 1, "bad");
+    expect(stored()).toBe("bad idea");
+    expect(editor().state.selection.from).toBe(4);
+  },
+);
+
+test("a before comment changed outside the editor replaces its text, unsaved spaces included", async () => {
+  await mountOnVariationStart("good move");
+  await chooseSlot("Board.Annotate.BeforeMove");
+  await retype(6, 10, "");
+  expect(store.getState().currentNode().startingComment).toBe("good");
+  expect(editor().getText()).toBe("good ");
+  await act(async () => store.getState().undo());
+  const undone = store.getState().currentNode().startingComment;
+  expect(undone).not.toBe("good");
+  expect(editor().getText()).toBe(undone);
+  await act(async () => store.getState().redo());
+  expect(store.getState().currentNode().startingComment).toBe("good");
+  expect(editor().getText()).toBe("good");
+});
+
+test("the before slot refuses a draft it cannot store and a new board drops it", async () => {
+  await mountOnVariationStart();
+  await chooseSlot("Board.Annotate.BeforeMove");
+  await act(async () =>
+    editor().commands.setContent(draftDocument([{ text: "draft", marks: [link("ftp://x.y")] }])),
+  );
+  expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  expect(store.getState().currentNode()).not.toHaveProperty("startingComment");
+  await act(async () => {
+    store.setState((state) => {
+      const root = structuredClone(state.root);
+      const node = root.children[0].children[1];
+      node.fen = node.fen.replace(" w ", " b ");
+      return { root };
+    });
+  });
+  expect(editor().getText()).toBe("");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 test("editing the before comment keeps its embedded commands and clearing it removes it", async () => {

@@ -1,6 +1,7 @@
 import { RichTextEditor } from "@mantine/tiptap";
 import { Box, SegmentedControl, Text } from "@mantine/core";
 import { Grid2x2 } from "lucide-react";
+import { Link } from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
 import { Markdown } from "@tiptap/markdown";
@@ -27,13 +28,13 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { spellCheckAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { createCommentMarkdown } from "@/utils/commentMarkdown";
-import { parseNotationComment } from "@/utils/commentNotation";
+import { COMMENT_LINK_SCHEME, parseNotationComment } from "@/utils/commentNotation";
 import {
   compareCommentDocument,
   flattenCommentDocument,
   normalizeCommentDocument,
 } from "@/utils/commentSerializer";
-import { splitPgnComment } from "@/utils/pgnComment";
+import { replacePgnCommentText, splitPgnComment } from "@/utils/pgnComment";
 import { acceptsStartingComment, getNodeAtPath } from "@/utils/treeReducer";
 import { formatKeymap } from "@/utils/formatKeymap";
 
@@ -76,6 +77,66 @@ const CommentStarterKit = StarterKit.extend({
   },
 });
 
+/**
+ * The full address for one entered by hand: `https://` or `mailto:` in front when no scheme is
+ * given, and the characters that would end a link in the comment's Markdown encoded. An address
+ * without a host, as `/study`, stays as it is.
+ */
+function commentLinkAddress(entered: string): string {
+  const address = entered.trim().replace(/[\s<>\\]/gu, encodeURIComponent);
+  // No dot in the scheme: `lichess.org:443` is a host with its port.
+  if (/^(?:$|[?#]|\/(?!\/[^/])|[a-z][a-z\d+-]*:)/i.test(address)) return address;
+  if (/^[^@/?#]+@[^@/]+$/.test(address)) return `mailto:${address}`;
+  return `https://${address.replace(/^\/\//, "")}`;
+}
+
+/**
+ * Takes only the addresses the reader of comments accepts: one link it refuses would keep the
+ * whole comment from being saved.
+ */
+const CommentLink = Link.extend({
+  addOptions() {
+    const options = this.parent!();
+    // Typed and pasted text is checked as written. Its link gets only a scheme in front, so text
+    // that `commentLinkAddress` would change in any other way gets none.
+    const isAllowed = (text: string) => {
+      const address = commentLinkAddress(text);
+      return COMMENT_LINK_SCHEME.test(address) && address.endsWith(text);
+    };
+    return {
+      ...options,
+      openOnClick: false,
+      defaultProtocol: "https",
+      isAllowedUri: isAllowed,
+      // Pasting an address over selected text asks only this one.
+      shouldAutoLink: (text) => isAllowed(text) && options.shouldAutoLink(text),
+    };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "a[href]",
+        // The address of a pasted link is taken as it is, so it must need no change.
+        getAttrs: (element) => {
+          const href = element.getAttribute("href")!;
+          return COMMENT_LINK_SCHEME.test(href) && commentLinkAddress(href) === href ? null : false;
+        },
+      },
+    ];
+  },
+  addCommands() {
+    const commands = this.parent!();
+    return {
+      ...commands,
+      setLink: (attributes) =>
+        commands.setLink!({ ...attributes, href: commentLinkAddress(attributes.href) }),
+    };
+  },
+  parseMarkdown(token, helpers) {
+    return includeHardBreakMarks(getExtensionField(Link, "parseMarkdown")!(token, helpers));
+  },
+});
+
 export { parseNotationComment } from "@/utils/commentNotation";
 
 // The editor root draws the frame but has no padding; lines placed below the content
@@ -97,6 +158,25 @@ function loadComment(editor: Editor, comment: string, caretAtEnd: boolean) {
   editor.view.updateState(after);
   // Replacing the state is no transaction. An empty one tells `MarkControls` about it.
   editor.view.dispatch(after.tr);
+}
+
+/** The editor's text as a comment to save, if both readers give it back unchanged. */
+function readEditorComment(editor: Editor) {
+  return compareCommentDocument(editor.getJSON(), [
+    (source) => editor.markdown!.parse(source),
+    parseNotationComment,
+  ]);
+}
+
+/**
+ * The editor's document as the comment before a move holds it: without white space around it.
+ * A draft that cannot be saved is in no comment, so it stays as it is.
+ */
+function startingCommentDocument(editor: Editor): JSONContent {
+  const result = readEditorComment(editor);
+  return result.saved
+    ? parseNotationComment(replacePgnCommentText("", result.source))
+    : editor.getJSON();
 }
 
 /**
@@ -181,10 +261,9 @@ function AnnotationEditor() {
           codeBlock: false,
           code: false,
           underline: false,
-          link: {
-            openOnClick: false,
-          },
+          link: false,
         }),
+        CommentLink,
         Underline.extend({
           parseMarkdown(token, helpers) {
             return includeHardBreakMarks(
@@ -212,10 +291,7 @@ function AnnotationEditor() {
       onFocus: () => setFocused(true),
       onBlur: () => setFocused(false),
       onUpdate: ({ editor }) => {
-        const result = compareCommentDocument(editor.getJSON(), [
-          (source) => editor.markdown!.parse(source),
-          parseNotationComment,
-        ]);
+        const result = readEditorComment(editor);
         if (result.saved) (writesBefore ? setStartingComment : setComment)(result.source);
         setSaveFailed(!result.saved);
       },
@@ -254,7 +330,10 @@ function AnnotationEditor() {
       setSaveFailed(false);
       return;
     }
-    const expected = flattenCommentDocument(normalizeCommentDocument(editor.getJSON()));
+    // A space typed at either end of a comment before a move is not stored, but stays in the
+    // editor for the next word.
+    const stored = writesBefore ? startingCommentDocument(editor) : editor.getJSON();
+    const expected = flattenCommentDocument(normalizeCommentDocument(stored));
     // Equivalent source spellings must not replace the document or move its caret.
     const matches = [editor.markdown!.parse(comment), parseNotationComment(comment)].every(
       (document) => equal(flattenCommentDocument(document), expected),
@@ -264,7 +343,7 @@ function AnnotationEditor() {
     }
     setSaveFailed(false);
     // A new board under the same comment (`fen`) drops a refused draft.
-  }, [comment, editor, field, positionKey, currentNode.fen]);
+  }, [comment, editor, field, positionKey, writesBefore, currentNode.fen]);
 
   const navigate = (forward: boolean) => {
     const state = store.getState();
