@@ -13,9 +13,11 @@
 use crate::infra::path_authority::Place;
 use std::{
     collections::HashMap,
+    convert::Infallible,
     io::Cursor,
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
+    time::Instant,
 };
 
 use crate::infra::clipboard::ClipboardReadError;
@@ -41,7 +43,7 @@ use super::{
 };
 use crate::infra::{
     blocking::BLOCKING_GATEWAY,
-    capped_grants::{grant_capped, saturating_u32, CappedGrants},
+    capped_grants::saturating_u32,
     path_authority::{
         image_reader_for, read_verified_image_bytes, PathClass, PathOperation, PathRef,
         SharedPathAuthority, PICKER_DIALOG_GRANT_TTL,
@@ -105,24 +107,17 @@ pub(crate) struct ScoresheetPhotosDropped {
     pub position: PgnFileDragPosition,
 }
 
-/// The grants of one drop for one kind of consumer, with the files the drop left out of it.
-struct DroppedGrants {
-    grants: Vec<PathRef>,
-    skipped: u32,
-    failed: u32,
-}
-
-/// One drop, staged for whichever consumer takes it: the scoresheet import (photos and PDFs, at
-/// most [`MAX_SCORESHEET_PHOTOS`]) or the pictures of a question (images only, at most
-/// [`MAX_CHAT_PICTURES`]). A take consumes the whole slot.
+/// The photo and PDF paths of one drop, for whichever consumer takes it: the scoresheet import or
+/// the pictures of a question. A take consumes the whole slot, and only then are the files asked
+/// for.
 struct DroppedPhotoSlot {
     id: String,
-    scoresheet: DroppedGrants,
-    pictures: DroppedGrants,
+    paths: Vec<PathBuf>,
+    expires: Instant,
 }
 
-/// Per-window-label slot holding single-use dialog grants (never file bytes) for the most recent
-/// image drop on that window.
+/// Per-window-label slot holding the paths (never file bytes) of the most recent photo drop on
+/// that window.
 #[derive(Default)]
 pub(crate) struct DroppedPhotoSlots {
     slots: Mutex<HashMap<String, DroppedPhotoSlot>>,
@@ -138,12 +133,12 @@ impl DroppedPhotoSlots {
 
     fn take(&self, window: &str, drop_id: &str) -> Option<DroppedPhotoSlot> {
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-        let matches = slots.get(window).is_some_and(|slot| slot.id == drop_id);
-        if matches {
-            slots.remove(window)
-        } else {
-            None
+        if slots.get(window)?.id != drop_id {
+            return None;
         }
+        slots
+            .remove(window)
+            .filter(|slot| Instant::now() < slot.expires)
     }
 
     pub(crate) fn clear_window(&self, window: &str) {
@@ -368,11 +363,6 @@ fn read_grant_bytes(
         .map_err(|_| CoachError::PhotoUnreadable)
 }
 
-enum BatchItem<T> {
-    Ready(T),
-    Failed,
-}
-
 /// What one intake keeps: its picture count, and whether a PDF is rendered into pages (the
 /// scoresheet) or left out and counted as skipped (the pictures of a question).
 #[derive(Clone, Copy)]
@@ -391,54 +381,52 @@ const CHAT_BATCH: BatchRules = BatchRules {
     render_pdfs: false,
 };
 
-/// Shared batch builder for picked and dropped intake.
-///
-/// The caller enforces the intake's file cap before passing `items` and supplies
-/// `initial_skipped` and `initial_failed`. Within those files, at most `rules.cap` images are
-/// returned in total: once the image budget is full, remaining items are counted in `skipped` one
-/// each. With `rules.render_pdfs`, unrendered PDF pages are counted in `skipped` by page count and
-/// any PDF failure is all-or-nothing (leaving the image budget free for later files); without it,
-/// a PDF is counted in `skipped` and never reaches the PDF helper.
-fn process_file_batch_with<I, T, FResolve, FPdf>(
+fn process_files<E>(
     authority: &SharedPathAuthority,
-    items: I,
+    selections: Vec<Result<PathBuf, E>>,
     rules: BatchRules,
-    initial_skipped: u32,
-    initial_failed: u32,
-    mut resolve_grant: FResolve,
+) -> ScoresheetPhotoBatch {
+    process_files_with(authority, selections, rules, render_pdf_in_helper)
+}
+
+/// Batch builder for picked and dropped files. It grants and reads them, so it runs in a blocking
+/// operation.
+///
+/// Files over `rules.cap` are counted in `skipped` and not tried. Of the others, at most
+/// `rules.cap` images are returned in total: once the image budget is full, remaining files are
+/// counted in `skipped` one each. With `rules.render_pdfs`, unrendered PDF pages are counted in
+/// `skipped` by page count and any PDF failure is all-or-nothing (leaving the image budget free for
+/// later files); without it, a PDF is counted in `skipped` and never reaches the PDF helper.
+fn process_files_with<E, FPdf>(
+    authority: &SharedPathAuthority,
+    selections: Vec<Result<PathBuf, E>>,
+    rules: BatchRules,
     mut render_pdf: FPdf,
 ) -> ScoresheetPhotoBatch
 where
-    I: IntoIterator<Item = BatchItem<T>>,
-    FResolve: FnMut(&SharedPathAuthority, T) -> Result<PathRef, CoachError>,
     FPdf: FnMut(&[u8], usize) -> Result<RenderedPdf, CoachError>,
 {
     let mut photos = Vec::with_capacity(rules.cap);
-    let mut skipped = initial_skipped;
-    let mut failed = initial_failed;
+    let mut skipped = saturating_u32(selections.len().saturating_sub(rules.cap));
+    let mut failed = 0u32;
 
-    for item in items {
+    for selection in selections.into_iter().take(rules.cap) {
         let remaining = rules.cap.saturating_sub(photos.len());
         if remaining == 0 {
             skipped = skipped.saturating_add(1);
             continue;
         }
 
-        let grant = match item {
-            BatchItem::Ready(value) => match resolve_grant(authority, value) {
-                Ok(grant) => grant,
-                Err(_) => {
-                    failed = failed.saturating_add(1);
-                    continue;
-                }
-            },
-            BatchItem::Failed => {
-                failed = failed.saturating_add(1);
-                continue;
-            }
-        };
-
-        let Ok(bytes) = read_grant_bytes(authority, &grant) else {
+        let bytes = selection
+            .map_err(|_| CoachError::PhotoUnreadable)
+            .and_then(|path| {
+                grant_image_path(authority, &path).map_err(|error| {
+                    log::warn!("could not grant a photo or PDF: {}", error.diagnostic());
+                    CoachError::PhotoUnreadable
+                })
+            })
+            .and_then(|grant| read_grant_bytes(authority, &grant));
+        let Ok(bytes) = bytes else {
             failed = failed.saturating_add(1);
             continue;
         };
@@ -449,7 +437,7 @@ where
             match render_pdf(&bytes, remaining) {
                 Ok(rendered) => {
                     let unrendered = rendered.total_pages.saturating_sub(rendered.photos.len());
-                    skipped = skipped.saturating_add(u32::try_from(unrendered).unwrap_or(u32::MAX));
+                    skipped = skipped.saturating_add(saturating_u32(unrendered));
                     photos.extend(rendered.photos);
                 }
                 Err(_) => {
@@ -471,77 +459,30 @@ where
     }
 }
 
-fn process_picked_selections<E>(
+/// [`process_files_with`] for the files of a drop. An intake without PDFs leaves them
+/// out before it counts its cap, so they take no picture's place.
+fn process_dropped_files_with<FPdf>(
     authority: &SharedPathAuthority,
-    selections: Vec<Result<PathBuf, E>>,
-    rules: BatchRules,
-) -> ScoresheetPhotoBatch {
-    process_picked_selections_with(authority, selections, rules, render_pdf_in_helper)
-}
-
-fn process_picked_selections_with<E, FPdf>(
-    authority: &SharedPathAuthority,
-    selections: Vec<Result<PathBuf, E>>,
+    paths: Vec<PathBuf>,
     rules: BatchRules,
     render_pdf: FPdf,
 ) -> ScoresheetPhotoBatch
 where
     FPdf: FnMut(&[u8], usize) -> Result<RenderedPdf, CoachError>,
 {
-    let total = selections.len();
-    let initial_skipped = total.saturating_sub(rules.cap) as u32;
-    let items = selections
+    let (taken, left_out): (Vec<PathBuf>, Vec<PathBuf>) = paths
         .into_iter()
-        .take(rules.cap)
-        .map(|selection| match selection {
-            Ok(path) => BatchItem::Ready(path),
-            Err(_) => BatchItem::Failed,
-        });
-    process_file_batch_with(
-        authority,
-        items,
-        rules,
-        initial_skipped,
-        0,
-        |authority, path| {
-            grant_image_path(authority, &path).map_err(|_| CoachError::PhotoUnreadable)
-        },
-        render_pdf,
-    )
-}
-
-fn process_dropped_grants(
-    authority: &SharedPathAuthority,
-    dropped: DroppedGrants,
-    rules: BatchRules,
-) -> ScoresheetPhotoBatch {
-    process_dropped_grants_with(authority, dropped, rules, render_pdf_in_helper)
-}
-
-fn process_dropped_grants_with<FPdf>(
-    authority: &SharedPathAuthority,
-    dropped: DroppedGrants,
-    rules: BatchRules,
-    render_pdf: FPdf,
-) -> ScoresheetPhotoBatch
-where
-    FPdf: FnMut(&[u8], usize) -> Result<RenderedPdf, CoachError>,
-{
-    let items = dropped.grants.into_iter().map(BatchItem::Ready);
-    process_file_batch_with(
-        authority,
-        items,
-        rules,
-        dropped.skipped,
-        dropped.failed,
-        |_authority, grant| Ok(grant),
-        render_pdf,
-    )
+        .partition(|path| rules.render_pdfs || is_picture_file_path(path));
+    let selections = taken.into_iter().map(Ok::<_, Infallible>).collect();
+    let mut batch = process_files_with(authority, selections, rules, render_pdf);
+    batch.skipped = batch.skipped.saturating_add(saturating_u32(left_out.len()));
+    batch
 }
 
 /// Handles native window `DragDrop` events next to `native_databases::handle_drop`.
-/// Grants up to 4 photo or PDF paths at drop time, stores only the grants in the main
-/// window's slot, and emits `ScoresheetPhotosDropped` to it, also for a drop on the second window.
+/// Stores the photo and PDF paths in the main window's slot and emits `ScoresheetPhotosDropped` to
+/// it, also for a drop on the second window. It runs on the GUI event loop, so it never touches the
+/// files: a drive that does not answer would freeze the window. The take asks for them.
 pub(crate) fn handle_drop<R: tauri::Runtime>(
     window: &tauri::Window<R>,
     event: &tauri::DragDropEvent,
@@ -566,12 +507,8 @@ fn handle_drop_with<R: tauri::Runtime>(
     let Ok(coach_state) = coach(&state) else {
         return Ok(());
     };
-    let Some(drop_id) = stage_dropped_paths(
-        &coach_state.dropped_photos,
-        &state.pgn_path_authority,
-        MAIN_WINDOW_LABEL,
-        paths,
-    ) else {
+    let Some(drop_id) = stage_dropped_paths(&coach_state.dropped_photos, MAIN_WINDOW_LABEL, paths)
+    else {
         return Ok(());
     };
     ScoresheetPhotosDropped {
@@ -588,44 +525,28 @@ pub(crate) fn is_picture_file_path(path: &Path) -> bool {
 
 fn stage_dropped_paths(
     slots: &DroppedPhotoSlots,
-    authority: &SharedPathAuthority,
     window_label: &str,
     paths: &[PathBuf],
 ) -> Option<String> {
-    let scoresheet_paths: Vec<&PathBuf> = paths
+    let paths: Vec<PathBuf> = paths
         .iter()
         .filter(|path| is_scoresheet_file_path(path))
+        .cloned()
         .collect();
-    if scoresheet_paths.is_empty() {
+    if paths.is_empty() {
         return None;
     }
-    // A question's pictures are images only: the drop's PDFs are left out of that list and counted.
-    let (picture_paths, pdfs): (Vec<&PathBuf>, Vec<&PathBuf>) = scoresheet_paths
-        .iter()
-        .copied()
-        .partition(|path| is_picture_file_path(path));
-    let grant = |path: &PathBuf| grant_image_path(authority, path);
-    let scoresheet = dropped_grants(grant_capped(scoresheet_paths, MAX_SCORESHEET_PHOTOS, grant));
-    let mut pictures = dropped_grants(grant_capped(picture_paths, MAX_CHAT_PICTURES, grant));
-    pictures.skipped = pictures.skipped.saturating_add(saturating_u32(pdfs.len()));
     let id = Uuid::new_v4().to_string();
     slots.put(
         window_label,
         DroppedPhotoSlot {
             id: id.clone(),
-            scoresheet,
-            pictures,
+            paths,
+            // As long as a picked file stays granted.
+            expires: Instant::now() + PICKER_DIALOG_GRANT_TTL,
         },
     );
     Some(id)
-}
-
-fn dropped_grants(capped: CappedGrants<PathRef>) -> DroppedGrants {
-    DroppedGrants {
-        grants: capped.granted,
-        skipped: capped.skipped,
-        failed: capped.failed,
-    }
 }
 
 pub(crate) fn clear_window_dropped_photos(state: &crate::AppState, window: &str) {
@@ -704,7 +625,7 @@ where
 
     let authority = state.pgn_path_authority.clone();
     BLOCKING_GATEWAY
-        .spawn(move || Ok(process_picked_selections(&authority, selections, rules)))
+        .spawn(move || Ok(process_files(&authority, selections, rules)))
         .await
         .map_err(|_| CoachError::PhotoUnreadable)
 }
@@ -812,16 +733,13 @@ fn read_clipboard_photo(long_edge: u32) -> Result<ScoresheetPhoto, CoachError> {
     process_rgba_image_within(image.width, image.height, &image.bytes, long_edge)
 }
 
-/// Consumes the calling window's pending dropped-photo grants if `drop` matches its slot.
+/// Consumes the calling window's pending photo drop if `drop` matches its slot.
 pub(crate) async fn take_dropped_photos(
     drop: String,
     window_label: &str,
     state: &crate::AppState,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
-    take_dropped(drop, window_label, state, |slot| {
-        (slot.scoresheet, SCORESHEET_BATCH)
-    })
-    .await
+    take_dropped(drop, window_label, state, SCORESHEET_BATCH).await
 }
 
 /// Consumes the calling window's pending drop like [`take_dropped_photos`] and returns its
@@ -831,28 +749,31 @@ pub(crate) async fn take_dropped_chat_pictures(
     window_label: &str,
     state: &crate::AppState,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
-    take_dropped(drop, window_label, state, |slot| {
-        (slot.pictures, CHAT_BATCH)
-    })
-    .await
+    take_dropped(drop, window_label, state, CHAT_BATCH).await
 }
 
-/// Takes the whole slot of `drop` and processes the grant list `grants_of` selects from it.
+/// Takes the whole slot of `drop`, then grants and reads its files off the async workers.
 async fn take_dropped(
     drop: String,
     window_label: &str,
     state: &crate::AppState,
-    grants_of: fn(DroppedPhotoSlot) -> (DroppedGrants, BatchRules),
+    rules: BatchRules,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     let coach_state = coach(state)?;
     let slot = coach_state
         .dropped_photos
         .take(window_label, &drop)
         .ok_or(CoachError::NotFound)?;
-    let (dropped, rules) = grants_of(slot);
     let authority = state.pgn_path_authority.clone();
     BLOCKING_GATEWAY
-        .spawn(move || Ok(process_dropped_grants(&authority, dropped, rules)))
+        .spawn(move || {
+            Ok(process_dropped_files_with(
+                &authority,
+                slot.paths,
+                rules,
+                render_pdf_in_helper,
+            ))
+        })
         .await
         .map_err(|_| CoachError::PhotoUnreadable)
 }
@@ -861,7 +782,6 @@ async fn take_dropped(
 pub(super) mod tests {
     use super::*;
     use crate::infra::path_authority::PathAuthority;
-    use std::time::Duration;
 
     fn make_test_authority() -> (tempfile::TempDir, SharedPathAuthority) {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1161,7 +1081,7 @@ pub(super) mod tests {
         std::fs::write(&p5, &good_bytes).unwrap();
         std::fs::write(&p6, &good_bytes).unwrap();
 
-        let batch = process_picked_selections::<()>(
+        let batch = process_files::<()>(
             &authority,
             vec![Ok(p1), Ok(p2), Ok(p3), Ok(p4), Ok(p5), Ok(p6)],
             SCORESHEET_BATCH,
@@ -1176,7 +1096,7 @@ pub(super) mod tests {
             let file = std::fs::File::create(&huge).unwrap();
             file.set_len((MAX_INPUT_FILE_BYTES + 1) as u64).unwrap();
         }
-        let batch = process_picked_selections::<()>(&authority, vec![Ok(huge)], SCORESHEET_BATCH);
+        let batch = process_files::<()>(&authority, vec![Ok(huge)], SCORESHEET_BATCH);
         assert!(batch.photos.is_empty());
         assert_eq!(batch.failed, 1);
         assert_eq!(batch.skipped, 0);
@@ -1196,7 +1116,7 @@ pub(super) mod tests {
 
         // 6 selections: #2 fails into_path() inside the first 4; #5 and #6 (including a failure)
         // are beyond the 4-selection cap and counted only as skipped.
-        let batch = process_picked_selections(
+        let batch = process_files(
             &authority,
             vec![
                 Ok(p1),
@@ -1222,7 +1142,7 @@ pub(super) mod tests {
         let link = dir.path().join("link.jpg");
         std::os::unix::fs::symlink(&real, &link).unwrap();
 
-        let batch = process_picked_selections::<()>(&authority, vec![Ok(link)], SCORESHEET_BATCH);
+        let batch = process_files::<()>(&authority, vec![Ok(link)], SCORESHEET_BATCH);
         assert!(batch.photos.is_empty());
         assert_eq!(batch.failed, 1);
         assert_eq!(batch.skipped, 0);
@@ -1241,20 +1161,13 @@ pub(super) mod tests {
         let slots = DroppedPhotoSlots::default();
 
         // Non-image drop stages nothing.
-        assert!(
-            stage_dropped_paths(&slots, &authority, "main", std::slice::from_ref(&note)).is_none()
-        );
+        assert!(stage_dropped_paths(&slots, "main", std::slice::from_ref(&note)).is_none());
 
         // First drop on "main", then replaced by second drop.
-        let id1 = stage_dropped_paths(&slots, &authority, "main", std::slice::from_ref(&img1))
+        let id1 = stage_dropped_paths(&slots, "main", std::slice::from_ref(&img1))
             .expect("first drop id");
-        let id2 = stage_dropped_paths(
-            &slots,
-            &authority,
-            "main",
-            &[img1.clone(), img2.clone(), note],
-        )
-        .expect("second drop id");
+        let id2 = stage_dropped_paths(&slots, "main", &[img1.clone(), img2.clone(), note])
+            .expect("second drop id");
         assert_ne!(id1, id2);
 
         // Old id and wrong id are rejected without clearing the current slot.
@@ -1265,7 +1178,14 @@ pub(super) mod tests {
 
         // Right window + right id consumes the slot and processes the batch.
         let slot = slots.take("main", &id2).expect("take id2");
-        let batch = process_dropped_grants(&authority, slot.scoresheet, SCORESHEET_BATCH);
+        let left = slot.expires.duration_since(Instant::now());
+        assert!(left <= PICKER_DIALOG_GRANT_TTL && left > PICKER_DIALOG_GRANT_TTL / 2);
+        let batch = process_dropped_files_with(
+            &authority,
+            slot.paths,
+            SCORESHEET_BATCH,
+            render_pdf_in_helper,
+        );
         assert_eq!(batch.photos.len(), 2);
         assert_eq!(batch.skipped, 0);
         assert_eq!(batch.failed, 0);
@@ -1273,50 +1193,25 @@ pub(super) mod tests {
         assert!(slots.take("main", &id2).is_none());
 
         // Reload / window destroy clears the window's slot only.
-        let id_main = stage_dropped_paths(&slots, &authority, "main", std::slice::from_ref(&img1))
-            .expect("main drop");
+        let id_main =
+            stage_dropped_paths(&slots, "main", std::slice::from_ref(&img1)).expect("main drop");
         let id_other =
-            stage_dropped_paths(&slots, &authority, "other", std::slice::from_ref(&img2))
-                .expect("other drop");
+            stage_dropped_paths(&slots, "other", std::slice::from_ref(&img2)).expect("other drop");
         slots.clear_window("main");
         assert!(slots.take("main", &id_main).is_none());
         assert!(slots.take("other", &id_other).is_some());
 
-        // Expired grant fails its file cleanly rather than returning bytes.
-        let expired_grant = authority
-            .with_mut(|auth| {
-                auth.grant_dialog(
-                    &img1,
-                    "IMG_0001.JPG",
-                    PathClass::SingleDialogGrant,
-                    PathOperation::ImageRead,
-                    Duration::ZERO,
-                    1,
-                )
-            })
-            .unwrap()
-            .unwrap();
-        std::thread::sleep(Duration::from_millis(2));
+        // A drop nobody took in time is gone.
         slots.put(
             "main",
             DroppedPhotoSlot {
                 id: "expired-id".into(),
-                scoresheet: DroppedGrants {
-                    grants: vec![expired_grant],
-                    skipped: 0,
-                    failed: 0,
-                },
-                pictures: DroppedGrants {
-                    grants: Vec::new(),
-                    skipped: 0,
-                    failed: 0,
-                },
+                paths: vec![img1],
+                expires: Instant::now(),
             },
         );
-        let slot = slots.take("main", "expired-id").expect("take expired");
-        let batch = process_dropped_grants(&authority, slot.scoresheet, SCORESHEET_BATCH);
-        assert!(batch.photos.is_empty());
-        assert_eq!(batch.failed, 1);
+        assert!(slots.take("main", "expired-id").is_none());
+        assert!(slots.slots.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -1366,7 +1261,7 @@ pub(super) mod tests {
         std::fs::write(&extra, make_rgb_jpeg(24, 24, [40, 50, 60])).unwrap();
 
         // Image + 4-page PDF -> 4 images total, 1 unrendered page skipped.
-        let batch = process_picked_selections_with::<(), _>(
+        let batch = process_files_with::<(), _>(
             &authority,
             vec![Ok(img.clone()), Ok(pdf4.clone())],
             SCORESHEET_BATCH,
@@ -1377,7 +1272,7 @@ pub(super) mod tests {
         assert_eq!(batch.failed, 0);
 
         // 4-page PDF + extra image -> 4 images total, extra file not reached -> skipped 1.
-        let batch = process_picked_selections_with::<(), _>(
+        let batch = process_files_with::<(), _>(
             &authority,
             vec![Ok(pdf4), Ok(extra)],
             SCORESHEET_BATCH,
@@ -1403,7 +1298,7 @@ pub(super) mod tests {
         }
 
         // Plan O2 example: [bad.pdf, a.jpg, b.jpg, c.jpg, d.jpg] -> 3 images, failed 1, skipped 1.
-        let batch = process_picked_selections_with::<(), _>(
+        let batch = process_files_with::<(), _>(
             &authority,
             vec![Ok(bad_pdf), Ok(a), Ok(b), Ok(c), Ok(d)],
             SCORESHEET_BATCH,
@@ -1424,7 +1319,7 @@ pub(super) mod tests {
         std::fs::write(&bad_two_page, make_second_page_corrupt_image_pdf()).unwrap();
         std::fs::write(&good_jpg, make_rgb_jpeg(24, 24, [80, 140, 200])).unwrap();
 
-        let batch = process_picked_selections_with::<(), _>(
+        let batch = process_files_with::<(), _>(
             &authority,
             vec![Ok(bad_two_page), Ok(good_jpg)],
             SCORESHEET_BATCH,
@@ -1446,21 +1341,15 @@ pub(super) mod tests {
         std::fs::write(&jpg_as_pdf, make_rgb_jpeg(32, 32, [90, 40, 180])).unwrap();
 
         let slots = DroppedPhotoSlots::default();
-        let drop_id = stage_dropped_paths(
-            &slots,
-            &authority,
-            "main",
-            &[pdf_as_jpg.clone(), jpg_as_pdf.clone()],
-        )
-        .expect("uppercase .PDF and .jpg both stage");
+        let drop_id =
+            stage_dropped_paths(&slots, "main", &[pdf_as_jpg.clone(), jpg_as_pdf.clone()])
+                .expect("uppercase .PDF and .jpg both stage");
         let slot = slots.take("main", &drop_id).expect("staged slot");
-        assert_eq!(slot.scoresheet.grants.len(), 2);
-        assert_eq!(slot.scoresheet.skipped, 0);
-        assert_eq!(slot.scoresheet.failed, 0);
+        assert_eq!(slot.paths.len(), 2);
 
-        let batch = process_dropped_grants_with(
+        let batch = process_dropped_files_with(
             &authority,
-            slot.scoresheet,
+            slot.paths,
             SCORESHEET_BATCH,
             render_pdf_in_process_for_test,
         );
@@ -1482,7 +1371,7 @@ pub(super) mod tests {
         std::fs::write(&pdf, make_jpeg_pages_pdf(1, 595.0, 842.0)).unwrap();
         std::fs::write(&sibling, make_rgb_jpeg(24, 24, [15, 95, 175])).unwrap();
 
-        let batch = process_picked_selections_with::<(), _>(
+        let batch = process_files_with::<(), _>(
             &authority,
             vec![Ok(pdf), Ok(sibling)],
             SCORESHEET_BATCH,
@@ -1494,13 +1383,16 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn stage_dropped_paths_caps_at_four_and_counts_skipped() {
+    fn a_drop_of_six_photos_gives_four_and_counts_the_rest_as_skipped() {
         let (dir, authority) = make_test_authority();
         let bytes = make_rgb_jpeg(20, 20, [80, 90, 100]);
         let mut paths = Vec::new();
         for i in 1..=6 {
             let p = dir.path().join(format!("sheet{i}.jpg"));
-            std::fs::write(&p, &bytes).unwrap();
+            // The last one does not exist: a file over the limit is not even asked for.
+            if i < 6 {
+                std::fs::write(&p, &bytes).unwrap();
+            }
             paths.push(p);
         }
         let note = dir.path().join("readme.txt");
@@ -1508,13 +1400,16 @@ pub(super) mod tests {
         paths.push(note);
 
         let slots = DroppedPhotoSlots::default();
-        let drop_id = stage_dropped_paths(&slots, &authority, "main", &paths).expect("drop id");
+        let drop_id = stage_dropped_paths(&slots, "main", &paths).expect("drop id");
         let slot = slots.take("main", &drop_id).expect("staged slot");
-        assert_eq!(slot.scoresheet.grants.len(), 4);
-        assert_eq!(slot.scoresheet.skipped, 2);
-        assert_eq!(slot.scoresheet.failed, 0);
+        assert_eq!(slot.paths.len(), 6);
 
-        let batch = process_dropped_grants(&authority, slot.scoresheet, SCORESHEET_BATCH);
+        let batch = process_dropped_files_with(
+            &authority,
+            slot.paths,
+            SCORESHEET_BATCH,
+            render_pdf_in_helper,
+        );
         assert_eq!(batch.photos.len(), 4);
         assert_eq!(batch.skipped, 2);
         assert_eq!(batch.failed, 0);
@@ -1829,7 +1724,7 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
-    async fn a_drop_stages_its_first_three_images_for_a_question_and_one_take_consumes_it() {
+    async fn a_drop_gives_a_question_its_first_three_images_and_one_take_consumes_it() {
         let (dir, authority) = make_test_authority();
         let mut paths = Vec::new();
         for index in 0..2 {
@@ -1843,13 +1738,9 @@ pub(super) mod tests {
             paths.push(path);
         }
         let (state, _cred_dir) = coach_state_with(authority);
-        let drop_id = stage_dropped_paths(
-            &state.coach.get().unwrap().dropped_photos,
-            &state.pgn_path_authority,
-            "main",
-            &paths,
-        )
-        .expect("drop id");
+        let drop_id =
+            stage_dropped_paths(&state.coach.get().unwrap().dropped_photos, "main", &paths)
+                .expect("drop id");
 
         let batch = take_dropped_chat_pictures(drop_id.clone(), "main", &state)
             .await
@@ -1911,6 +1802,64 @@ pub(super) mod tests {
         };
         assert_eq!(*positions.lock().unwrap(), vec![expected]);
         window.unlisten(listener);
+        Ok(())
+    }
+
+    /// Every file access goes through the authority, so holding it stands for a drive that does not
+    /// answer.
+    #[tokio::test]
+    async fn the_drop_handler_returns_without_asking_for_the_files(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use std::{sync::mpsc, time::Duration};
+
+        let (dir, authority) = make_test_authority();
+        let missing = dir.path().join("missing.jpg");
+        let present = dir.path().join("present.jpg");
+        std::fs::write(&present, make_rgb_jpeg(24, 24, [10, 80, 160]))?;
+        let (state, _cred_dir) = coach_state_with(authority.clone());
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(ScoresheetPhotosDropped))
+            .mount_events(&app);
+        app.manage(state);
+        let webview = tauri::WebviewWindowBuilder::new(&app, MAIN_WINDOW_LABEL, Default::default())
+            .build()?;
+        let (sender, events) = mpsc::channel();
+        ScoresheetPhotosDropped::listen(&webview, move |event| {
+            let _ = sender.send(event.payload);
+        });
+
+        let (held_sender, held) = mpsc::channel();
+        let (release, gate) = mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            authority.with_mut(|_| {
+                let _ = held_sender.send(());
+                // A handler that asks for a file waits for this and lets it time out.
+                gate.recv_timeout(Duration::from_secs(10)).is_ok()
+            })
+        });
+        held.recv_timeout(Duration::from_secs(10))?;
+        handle_drop(
+            &webview.as_ref().window(),
+            &tauri::DragDropEvent::Drop {
+                paths: vec![missing, present],
+                position: tauri::PhysicalPosition::new(30.0, 40.0),
+            },
+        )?;
+        let dropped = events.try_recv()?;
+        let _ = release.send(());
+        let handler_returned_first = holder
+            .join()
+            .map_err(|_| "the holder panicked")?
+            .map_err(crate::error::Error::from)?;
+        assert!(handler_returned_first, "the handler waited for the files");
+
+        // The take asks for them and counts the one that is not there.
+        let state = app.state::<crate::AppState>();
+        let batch = take_dropped_photos(dropped.drop, MAIN_WINDOW_LABEL, &state)
+            .await
+            .expect("the drop is staged");
+        assert_eq!((batch.photos.len(), batch.skipped, batch.failed), (1, 0, 1));
         Ok(())
     }
 
@@ -1986,7 +1935,6 @@ pub(super) mod tests {
         );
         let drop_id = stage_dropped_paths(
             &state.coach.get().unwrap().dropped_photos,
-            &state.pgn_path_authority,
             "main",
             std::slice::from_ref(&img),
         )
@@ -2103,7 +2051,7 @@ pub(super) mod tests {
             crate::coach::scoresheet_pdf::test_pdf::make_jpeg_pages_pdf(1, 595.0, 842.0);
         let renderable = dir.path().join("renders.pdf");
         std::fs::write(&renderable, &pdf_bytes).unwrap();
-        let rendered = process_picked_selections_with::<(), _>(
+        let rendered = process_files_with::<(), _>(
             &state.pgn_path_authority,
             vec![Ok(renderable)],
             SCORESHEET_BATCH,

@@ -1,4 +1,4 @@
-//! The bounded grant loop shared by the native file drop handlers.
+//! The bounded grant loop of a native file drop.
 
 /// What became of the paths of one drop.
 #[derive(Debug, PartialEq, Eq)]
