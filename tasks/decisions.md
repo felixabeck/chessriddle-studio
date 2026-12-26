@@ -23624,3 +23624,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The share is a property of the data and is proven on the committed pool by `a_pawn_that_wins_by_running_is_a_third_of_the_easiest_level_and_in_no_other`. Reversal path: change the constant and rebuild `pawn-win` with `endgame_build_pools`.
 * **Decided by:** Claude Code (Opus 5.6), full auto, 2026-12-26 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"9f6e76b613ae323b8a44a6eefe525174e9098cf9c76ae019fbc14fd7d33d89cb","input_sha256":"6a2206a9b055926d32a7217006a91879cca848d6a3f9e6d50010833c7de4cd5e","kind":"mutation-receipt","operation":"3c2b6192c0c8720ffd6697bd0931a072b7f2dba813e6ebe1bdb469b31cca2d46","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-33"],"target":"decisions-ledger","v":1} -->
+
+### d-20261226-31 — Which total bundle ceiling holds the reason on the locked "Analyze Position"?
+
+* **Question:** The base had 218 B left under the total ceiling of d-20261226-29. The locked button of f-20261225-25 says why it is grey, one new string in 20 languages. What is measured, and which ceiling holds it?
+* **Governs:** bundle-budgets.json
+* **Chosen:** Entry stays 772,000 B, largest lazy 836,000 B, the total becomes 5,353,000 B. Base `d87f615ce`: 771,199 B Entry, 835,035 B largest lazy (`src/routes/index.lazy.tsx`), 5,349,782 B total; candidate on that base: 771,241 B Entry, 835,089 B largest lazy (same route), 5,350,510 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies, base in a detached worktree). Deltas: +42 B Entry, +54 B largest lazy, +728 B total. No library. Margins: Entry 759 B, largest lazy 911 B, total 2,490 B.
+* **Rejected:** A grey button without a reason: the accepted recommendation names the reason in the hover text, and without it the button looks broken. A shorter text: the base had room for about a third of the growth, so no wording in 20 languages fits.
+* **Reason:** The growth is the one sentence the player needs. Reversal path: tighten the ceilings against a future smaller production build. This decision is the forward pointer for the ceilings.
+* **Supersedes:** the total ceiling of d-20261226-29.
+* **Decided by:** Claude Code (Opus 5.6), direct task, full auto, 2026-12-26 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"66d849baa97b8cecc280d04955356a6548bd98e8570bdfa1d7c9f20f4825d520","input_sha256":"94905737cf9e970cfc4b7e71244808980648768bb0559ae0ae2f42c268034085","kind":"mutation-receipt","operation":"0efeed3baba5ad79939032d2cada9191b3d9dd8a49bd4796c0367ecac53409e8","options":{"section":null},"request_id_sha256":null,"results":["d-20261226-31"],"target":"decisions-ledger","v":1} -->
