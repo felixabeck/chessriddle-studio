@@ -39115,7 +39115,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The print dialog's text size does not change comments and the result line
 
-* **ID:** f-20261224-39 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-39 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Measured with the frozen print component in headless Chromium, the fix tried on the main line; not in the running app.
 * **Where:** `src/components/common/GameNotation.module.css:53-58`; `src/components/common/Comment.tsx:186-194`; `src/components/boards/print/PrintDocument.module.css:13-26`; `src/components/boards/print/PrintDocument.tsx:211`; `src/components/boards/GameResult.tsx:41-68`
@@ -39123,6 +39123,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** print an annotated game with text size Small: moves at 12 px, comments at 14 px, the result at 16 px. With the app at 150 % comments print at 21 px beside moves of 13 px. Every print of a commented game at Small or Large, or with another app font size.
 * **Fix direction:** on `.document` set `--mantine-font-size-sm: 1em`, `--mantine-font-size-md: 1em` and `--mantine-font-size-xs: .85em`. `em`, not `--print-font-size`, so that a comment in a side line follows the smaller size of its line.
 * **Proof:** `e2e/print-game.spec.ts` reads computed styles already: at Small and Large, and at an app font size of 150 %, the size of a comment equals that of the row it stands in. Control: the notation on screen keeps its size. Page snapshots change slightly.
+* **Fixed 2026-12-26 (Claude Code, Opus 5.6), with f-20261224-21.** `.document` in `PrintDocument.module.css` sets Mantine's `sm` and `md` font sizes to `1em` and `xs` to `.85em`, so comments, the result and the game-end line follow the print's text size, and a comment in a side line follows that line's smaller size.
+* **Proof:** `e2e/print-game.spec.ts` reads the computed sizes at Small and Large, with the app at 100 % and 150 %; the comment on screen keeps its size.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"728d3e4283a15e39a6ba9cc873e1047cda8c2b371061856fd23f7be28a03c175","header_sha256":"48d9677cbcf0f06e4204cf0e35d2f085bb008872081612161b2e486160c1ef0f","header_status":"handled","input_sha256":"797e75f0a1e73c9a1a64a1b93d086d7f58eca206c74d883ab2b39bb8cf202b84","kind":"mutation-receipt","operation":"3110dac9897a189cb09efec148e02178b9042b0f4e091f655d34279bebbcdf21","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-39"],"target":"f-20261224-39","v":1} -->
 
 ---
 
