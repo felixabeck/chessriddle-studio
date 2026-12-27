@@ -80,6 +80,14 @@ export function TrainingNoteDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<NotebookError | null>(null);
   const { solved, session, number } = attempt;
+  // A save that ends after the dialog is gone, such as after a tab switch, must not go on.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // The Coach may have written the note since this tab showed it, so the dialog opens the stored
   // one and saves nothing before it has.
   useEffect(() => {
@@ -122,6 +130,7 @@ export function TrainingNoteDialog({
       const base = editBaseOf(loadedUpdatedAt, replaceChange);
       await tauri.coachPracticeAttemptNote(session, number, note, base);
       chessRiddleTrainingSessions.noted(id, attempt, note);
+      if (!mounted.current) return;
       onClose();
       if (note) onGoOn?.();
     } catch (cause) {

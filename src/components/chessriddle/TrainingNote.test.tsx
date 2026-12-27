@@ -266,6 +266,26 @@ test("asked for by Next, Ctrl+Enter saves and goes on, and removing a note stays
   expect(onGoOn).toHaveBeenCalledOnce();
 });
 
+test("a save that ends after the dialog is gone keeps the note and does not go on", async () => {
+  let stored = (_: null) => {};
+  mocks.save.mockReturnValue(new Promise((resolve) => (stored = resolve)));
+  const onGoOn = vi.fn();
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <TrainingNoteDialog id="tab" attempt={attempt} onClose={() => {}} onGoOn={onGoOn} />
+      </MantineProvider>,
+    ),
+  );
+  await type("Too fast");
+  await click(button("Common.Save"));
+  await act(async () => root.render(null));
+  await act(async () => stored(null));
+  const note = { category: null, text: "Too fast" };
+  expect(mocks.noted).toHaveBeenLastCalledWith("tab", attempt, note);
+  expect(onGoOn).not.toHaveBeenCalled();
+});
+
 test("N opens the note and Ctrl or Cmd with Enter saves it, but not an empty one", async () => {
   await render();
   // The letter that opens the note is not typed into it.
