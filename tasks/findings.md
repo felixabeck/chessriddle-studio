@@ -40123,6 +40123,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Review:** correctness, root-cause, tests, error-handling, code-quality and minimalism on agy; two repair rounds, closed.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"9448d2e67b6649bad6273b01c40b761dc93c3a98c0d100cd0df9f6688c10d856","header_sha256":"33a8b4d87ef65c4ad23542c002f5966a6eb722cbba2400fa448501cda31d164a","header_status":"handled","input_sha256":"bb03cbeb832a113f83e220b2173de689cfc7664e2d7695422335d1605d929e0a","kind":"mutation-receipt","operation":"a5a866a8103e54f6cc8d3104f3624677952ab707f86f15a9b8347dbed062c3fd","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-91"],"target":"f-20261224-91","v":1} -->
 
+* **Commit:** a rebase changed the hash named above; on master it is the commit "fix(coach): name the wrong field when a tool call is refused", whose message names this finding.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"74f0345927bdca596718e553308f7bcf59f9a521cafe1a5b1db64c6fdba969c7","input_sha256":"e0de31a154f61931a3c280235bf3ecd98a9a780613a0c7241a3deb734fb5facf","kind":"mutation-receipt","operation":"1b21ee753dcdac05f1e2de202beb25144351cb40175e6aced86a210230c58d64","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-91"],"target":"f-20261224-91","v":1} -->
+
 ### Split `personal_tools.rs`: the notebook tools share a file with the helpers of all other tool files
 
 * **ID:** f-20261224-92 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
