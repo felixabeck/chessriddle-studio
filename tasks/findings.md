@@ -41387,7 +41387,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Test run 52001545709: the coordinates keyboard test presses Enter before the board has the focus back
 
-* **ID:** f-20261226-14 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-14 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
 * **Impact class:** tooling
 * **CI run:** 52001545709
@@ -41397,6 +41397,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Defect:** after a click `src/utils/boardFocus.ts` moves the focus to the board in a zero-delay timer. The test pressed Enter without waiting for that, so on a slow runner the clicked choice got the key and no round started. The sibling tests in `e2e/chessriddle-training.spec.ts` wait for the board's focus. No user presses a key within that time.
 * **Repair:** the test waits for the focused board. `git log -S"The board takes the keyboard back only after the click"` names the commit. Close this entry once `e2e (1/5)` of the pushed commit is green.
 * **Proof:** with the timer slowed to 300 ms the old test fails 2 of 2 and the new one passes 2 of 2; unchanged timers 6 of 6, in the pinned container.
+* **Closed (2026-12-27, drain session):** the repair is 1c9e4cbc1. `e2e (1/5)` is green in the `Test` runs 52023523638 and 52025794505, the second one on 0d068bc56, which contains it.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e443e35c2e8aebc969843bfa14d9117f8954597d4ffa6e27ac2026b268d357ee","header_sha256":"ff8763284093f7a6a785ce680879bb5f8e035e0f1650075fc62679e73d16645e","header_status":"handled","input_sha256":"4dbd73f61c6105dc38304cc5ac3542de95a827475d7717d7a49edd2747434668","kind":"mutation-receipt","operation":"91445240e2b3c14b558d0a764245dac1ab08657d7d2787e185ade78d3da9f167","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-14"],"target":"f-20261226-14","v":1} -->
 
 ### Enter pressed in the instant after a click is lost, and the board then stays without the keyboard until the next click
 
