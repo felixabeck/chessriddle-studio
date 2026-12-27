@@ -41330,6 +41330,9 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Rejected:** measuring Entry without its hashes, loading the editor after the board, raising Entry again.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"9ba30977285d3aa9d30c1fea6c535bf7bff73ccb3b5035913d74cc84b397a1ff","header_sha256":"629bdb68b25318cd9533489f28b4975beb7b48b8274ac54201e921e933a1db70","header_status":"handled","input_sha256":"e860bd7c811e2dc89fc6b537a03d316c462b19903d5714dca85843c2bd483555","kind":"mutation-receipt","operation":"2dbbfc633c570c0c680b09a58af404dd45bc19bb598de5bf0ccf1be18b0fa70e","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-03"],"target":"f-20261226-03","v":1} -->
 
+* **Commit after the rebase onto `67814db97`:** `6cabe2337` (the closing note names it `46ed7314e`).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"9f1b7e5c5c58fef00013a3b7f3c64835e0f0cb161a3b3fa700433353424d9096","input_sha256":"e174643cc96a491e484a12006b710759119f27617483df4f30c220e34bf76fa9","kind":"mutation-receipt","operation":"adef1fe811994fbfc1d32b268e86440d1ef2f0deff99fc1621edb692e7a7c9b0","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-03"],"target":"f-20261226-03","v":1} -->
+
 ---
 
 ## 2026-12-26 — filed through the inbox spool
