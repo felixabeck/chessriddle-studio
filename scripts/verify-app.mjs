@@ -5628,13 +5628,13 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
         throw new Error("editing or selecting the discard target changed the owning workspace");
       await wait(
         "actual unsaved-changes confirmation for the dirty owner",
-        `return [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.innerText.includes('Unsaved changes') && [...dialog.querySelectorAll('button')].some(node => node.textContent.trim() === 'Close without saving'));`,
+        `return [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.innerText.includes('Unsaved changes') && [...dialog.querySelectorAll('button')].some(node => node.textContent.trim() === 'Continue without saving'));`,
       );
       await saveSource("info-panel-discard");
       const discard = await coordinates(
         `(() => {
           const dialog = [...document.querySelectorAll('[role="dialog"]')].find(node => node.innerText.includes('Unsaved changes'));
-          return dialog && [...dialog.querySelectorAll('button')].find(node => node.textContent.trim() === 'Close without saving');
+          return dialog && [...dialog.querySelectorAll('button')].find(node => node.textContent.trim() === 'Continue without saving');
         })()`,
       );
       await clickAt(session, discard.x, discard.y);
