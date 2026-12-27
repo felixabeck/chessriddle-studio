@@ -41727,3 +41727,21 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Handled in:** `f6d091b37` (2026-12-27, build session 47ae6e4a). The long print scenario calls `test.slow()`; the global limit and every assertion are unchanged.
 * **Proof:** the test passed in the container in Chromium (3.9 s) and WebKit (9.4 s). Reviewed before the commit by agy lenses tests and root-cause, both APPROVED without findings. The hosted `Test` run of the pushed commit is pending at record time.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"281c399710ce24eda938c2205207df6da00897719d8d5ba72f4ee33e085f4f6b","header_sha256":"375aedb4cfbf6941e2cb688eca2e9a8bf567cb5275a0a36e2e29c15ceb951edb","header_status":"handled","input_sha256":"cc0494a3354a34c008ff293f082900239f560b0f53781e57e95f94ab6ebdfafb","kind":"mutation-receipt","operation":"daa11ecac41d9d0bde402f0c7552bc86a22517ad08f360a386d61a5f71f8f330","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-05"],"target":"f-20261227-05","v":1} -->
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### rust-windows-test runs into nextest's 35-minute global timeout on a slow hosted runner
+
+* **ID:** f-20261227-06 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** e70cba6b-dcf9-4513-b6a6-1b3e8ab09ee2
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-27, waiting for CI after a push that changed one e2e mock and the ledger
+* **CI run:** 52157499787
+* **Repair owner:** e70cba6b-dcf9-4513-b6a6-1b3e8ab09ee2 on tuxedo-atlas, 2026-12-27T21:09:43+01:00
+* **Where:** `src-tauri/.config/nextest.toml` (`global-timeout = "35m"`) and the "Run Rust tests" step of `rust-windows-test` in `.github/workflows/test.yml` (`timeout-minutes: 36`).
+* **Failure scenario:** the job on `c7e973b95` was ended by the global timeout after 2110 s: 5203 of 5239 tests run, 5202 passed, 36 not run. The one named test, `retention_removes_the_photo_list_with_its_version`, had run for 13.7 s and was only the one running when the limit fired. The same Rust code passed on the parent run 52156588748 in 25.3 min.
+* **Defect:** the limit lies inside the spread of the hosted Windows runners again. The test step of the 29 green runs before it took 19.6 to 27.7 min and once 31.5 min (52136726256); the suite grew from 4399 to 5239 tests since the limit was set (d-20261218-10).
+* **Fix direction:** raise nextest's global timeout and the step bound above the slowest projected run (about 36 min), and keep the job bound above the sum of the step bounds. The 5-minute `slow-timeout` still ends a hung test. Prior art: f-20261218-09.
+* **Proof:** the next `Test` run's `rust-windows-test` is green.
