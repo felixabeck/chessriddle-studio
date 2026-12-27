@@ -41594,7 +41594,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 ## 2026-12-26 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261226-10 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-10 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 076a1a4e-57d9-413e-bfa0-bcf351e4fbfa
 
 * **Impact class:** tooling
@@ -41605,3 +41605,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** `gh run view 51997144194 --log-failed`
 * **CI run:** 51997144194
 * **Repair owner:** 4a8d1474-c411-4183-9910-d5d3c48f9b41 on tuxedo-atlas, 2026-12-26T19:53:30Z
+* **Closed (2026-12-27, no further change, Claude Code Opus 5.6):** already repaired on `master` by `378fb2d78` ("fix(training): drop "due" from the timed run's descriptions"), which names this run. This entry was recorded on `drain/drain-2-20261224` and reached `master` only after the repair.
+* **Cause:** ten screenshot comparisons in `book-pdf`, `assistant`, `guide` and `chessriddle-training` still showed the training filter's old name. `378fb2d78` re-recorded those ten.
+* **Proof:** the logs of jobs 160768555222 (3 failed) and 160768555418 (7 failed) show only `toHaveScreenshot` failures in those four specs. The later run 52005255356 on `1c9e4cbc1` is green, and so is the newest completed run 52072319504 on `248d212ea`.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"42d4037a1dbe9524b00a68c45d25bddd1bf8c58513f17b36fa88d1a4e7704ab8","header_sha256":"4d5d70f2e57d207f6a15b651c2b78cdd7a78edd97ee8e1819bdb24d47cdbd844","header_status":"handled","input_sha256":"227eb529c53cb35622a9abfa94d76fc3006cc0e2e07030b3e2bed2160fbe53e9","kind":"mutation-receipt","operation":"0dbd40ceab0daee1245bbd3e44944a8bc3134be7a8c102528c1ddca9276003df","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-10"],"target":"f-20261226-10","v":1} -->
