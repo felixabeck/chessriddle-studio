@@ -40144,6 +40144,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Review:** correctness, root-cause, code-quality and minimalism on agy; one repair round, closed.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"7d61cbb0196587c72ae16ecfac165a3db1d9f30756fbf57846afd6d61dd3e55c","header_sha256":"e01ae4df0d472f8b75c0aa54ce29b22b49637c85ad0427fddcdc4b94e110d0bf","header_status":"handled","input_sha256":"219c01a86c1db92d3f2b58493901e78b5fad20bfb8ccfca053dacc2c7fe3c69d","kind":"mutation-receipt","operation":"5edb728a60dd4cd0604fb9de11b702a7852d5508fd437fafacf1686b43df51bb","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-92"],"target":"f-20261224-92","v":1} -->
 
+* **Commit:** a rebase changed the hash named above; on master it is the commit "refactor(coach): split the notebook tools from the shared tool helpers", whose message names this finding.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"808aae75cf93d2d804100bcc9cc5183f7128e33d562bf72c7be0f10b98c689f8","input_sha256":"6e19df57880f30aeadfc04582b496099dbcfeb3913fe80186d97569767e54393","kind":"mutation-receipt","operation":"92f9362004bef144ceab5a17c50105e67b3f8f1d90842ff68c1894d9e733ec4d","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-92"],"target":"f-20261224-92","v":1} -->
+
 ### `docs/coach.md` states a dozen facts twice, once wrongly, among them that scoresheet photos are never written to disk
 
 * **ID:** f-20261224-93 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** lens · **Blocked:** none
