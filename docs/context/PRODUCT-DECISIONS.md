@@ -2332,6 +2332,7 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** the server alone decides when a tactic is
   explained: the first own move was wrong, or the solution was opened without a move. Studio repeats no
   part of that rule. The Guide names it in every language.
+- **Date:** 2026-12-27.
 
 ## 2026-12-27 — Opening mistakes can be limited to one opening or variation
 
