@@ -41505,3 +41505,20 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** a slow hosted runner: job `e2e (1/5)` of run 52037186918 (first red SHA d818d3575; its parent run 52035251883 was green), which refuses every push.
 * **Fix direction:** wait until the panel's transition has settled before the click.
 * **Proof:** the test repeated in the container.
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261227-02 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 12eb9b8a-a5fc-46d8-baee-406e7f470020
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (1/5)`.
+* **Defect:** failed jobs: `e2e (1/5)` (first red run undetermined (older run 52041270814 is not completed)).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/52045097328
+* **Proof:** `gh run view 52045097328 --log-failed`
+* **CI run:** 52045097328
+* **Repair owner:** 1c6602b9-d8a9-4b89-a8e3-5228e5ca190e on tuxedo-atlas, 2026-12-27T02:35:33Z
