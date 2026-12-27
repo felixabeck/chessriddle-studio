@@ -40107,7 +40107,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### A Coach tool call with one wrong value is refused without saying which value it was
 
-* **ID:** f-20261224-91 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-91 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** 58 places in 19 files, for example `src-tauri/src/coach/training_write_tools.rs:839`, `:911-917`, `:1186`, `:1255`, `:1308`; `src-tauri/src/coach/personal_tools.rs:1553-1560`, `:3348`; `src-tauri/src/coach/personal_games.rs:40-42`, `:181`; `src-tauri/src/coach/personal_bridge.rs`; `src-tauri/src/coach/personal_databases.rs`; `src-tauri/src/coach/notebook_access_tools.rs:253`, `:315`, `:351`; `src-tauri/src/coach/repertoire_tools.rs:509`, `:670`; `src-tauri/src/coach/game_detail_tools.rs:310`, `:348`
@@ -40116,6 +40116,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** one function `tool_arguments::<T>(arguments, expected)` in a new `tool_result.rs` that answers the expected shape plus the reason with its path (`operations[2].minutes: invalid type ...`), cut to about 300 characters. The path needs `serde_path_to_error`, already in `Cargo.lock` through other crates; the parser's own message names no field for a wrong type. Text after the arguments stays refused. Limits get their own sentence. Do not derive schemas from the structs: their descriptions are written for the model.
 * **Proof:** `write_calendar` with `"minutes": "30"` in the third operation names `operations[2].minutes` (red today). Controls: a valid call is unchanged, an unknown field is refused. `src-tauri/src/coach/personal.rs:3024-3043` compares whole texts and changes.
 * **Prior art:** d-20261217-12 chose "each refusal names its own reason" for one tool; this extends it.
+* **Handled:** 2026-12-27, Claude Code (Opus 5.6), inline, drain. Commit 8b73959f6.
+* **Done:** `tool_arguments`, `coded_tool_arguments`, `parse_arguments` and `parse_value` in the new `src-tauri/src/coach/tool_result.rs` are the only readers of Coach and Help tool arguments. A refusal names the path and the parser's reason (`operations[2].minutes: invalid type: string "30", expected u32 …`) beside the expected shape. A reason over 300 characters is cut in the middle, so the path and what was expected both stay. Limits and value checks that shared the schema text have their own sentence. `find_games` names `note`, `propose_tasks` names `activity`.
+* **Rejected:** Cutting a long reason at its end: the end says what was expected, and the quoted wrong value can be a whole note.
+* **Proof:** `a_wrong_value_in_a_long_call_is_named_with_its_place` (`training_write_tools.rs`) and the tests in `tool_result.rs`; `cargo test coach::` 1670 passed.
+* **Review:** correctness, root-cause, tests, error-handling, code-quality and minimalism on agy; two repair rounds, closed.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"9448d2e67b6649bad6273b01c40b761dc93c3a98c0d100cd0df9f6688c10d856","header_sha256":"33a8b4d87ef65c4ad23542c002f5966a6eb722cbba2400fa448501cda31d164a","header_status":"handled","input_sha256":"bb03cbeb832a113f83e220b2173de689cfc7664e2d7695422335d1605d929e0a","kind":"mutation-receipt","operation":"a5a866a8103e54f6cc8d3104f3624677952ab707f86f15a9b8347dbed062c3fd","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-91"],"target":"f-20261224-91","v":1} -->
 
 ### Split `personal_tools.rs`: the notebook tools share a file with the helpers of all other tool files
 
