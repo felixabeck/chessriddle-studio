@@ -985,7 +985,8 @@ button.tallySummaryRow:hover {
   align-self: flex-start;
 }
 
-/* The week as seven columns: planned as an outline, done filled, training beside the plan on top. */
+/* The week as seven columns: the plan wide and grey, in front of it what was trained in the areas'
+   colours, striped where it was not planned. */
 .weekChart {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -1007,7 +1008,7 @@ button.tallySummaryRow:hover {
 .weekBar {
   position: relative;
   display: block;
-  width: min(2.25rem, 70%);
+  width: min(3.5rem, 90%);
   height: 6rem;
   margin-bottom: 0.25rem;
   border-bottom: 1px solid var(--cf-border-strong);
@@ -1015,31 +1016,50 @@ button.tallySummaryRow:hover {
 
 .weekBar > span {
   position: absolute;
-  inset-inline: 0;
   bottom: 0;
   min-height: 2px;
   border-radius: var(--cf-radius-xs) var(--cf-radius-xs) 0 0;
 }
 
-.weekBarDone,
-.weekLegend [data-kind="done"]::before {
-  background: var(--cf-chart-1);
-}
-
-.weekBarAdditional,
-.weekLegend [data-kind="additional"]::before {
-  background: var(--cf-chart-6);
-}
-
-/* Drawn last, so the plan's outline stays visible around what was done. */
+/* Wider than what was trained, so the plan shows at both sides also when it was met exactly. */
 .weekBar > .weekBarPlanned {
-  z-index: 1;
-  border: 2px dashed var(--cf-muted-foreground);
+  inset-inline: 0;
+  border: 1.5px solid var(--cf-muted-foreground);
   border-bottom: 0;
 }
 
+.weekBarPlanned,
+.monthPlanned,
 .weekLegend [data-kind="planned"]::before {
-  border: 2px dashed var(--cf-muted-foreground);
+  background: color-mix(in srgb, var(--cf-muted-foreground) 28%, var(--cf-card));
+}
+
+.weekLegend [data-kind="planned"]::before {
+  border: 1.5px solid var(--cf-muted-foreground);
+}
+
+.weekBar > .weekBarTrained {
+  inset-inline: 22%;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+  overflow: hidden;
+  background: var(--cf-card);
+}
+
+.dayPart {
+  flex: 0 1 0;
+  min-height: 1px;
+  background: var(--day-part-colour, var(--cf-muted-foreground));
+}
+
+.dayPart[data-additional],
+.weekLegend [data-kind="additional"]::before {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--day-part-colour, var(--cf-muted-foreground)) 0 3px,
+    var(--cf-card) 3px 5px
+  );
 }
 
 .weekLegend {
@@ -1102,16 +1122,71 @@ button.tallySummaryRow:hover {
   padding-bottom: 0.125rem;
 }
 
+/* The day's text stands in front of its fill, and the plan's edge shows beside the fill. */
 .monthCell {
+  --month-cell-height: 5.5rem;
+  --month-plan-width: 0.5rem;
+
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  min-height: 4.75rem;
+  min-height: var(--month-cell-height);
   min-width: 0;
-  padding: 0.25rem;
+  padding: 0.25rem calc(var(--month-plan-width) + 0.125rem) 0.25rem 0.25rem;
+  overflow: hidden;
   border: 1px solid var(--cf-border);
   border-radius: var(--mantine-radius-md);
   color: var(--cf-foreground);
+}
+
+.monthCell > :not(.monthPlanned, .monthTrained) {
+  position: relative;
+}
+
+/* Heights are parts of one fixed height, not of the cell, which grows with its dates: the same
+   minutes are as high on every day of the month. */
+.monthPlanned,
+.monthTrained {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: calc(var(--day-share) * (var(--month-cell-height) - 2px));
+}
+
+/* On a planned day the strip at the end stays free of the fill, so the plan shows also when it was
+   met or passed. */
+.monthPlanned::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: var(--month-plan-width);
+  border-top: 2px solid var(--cf-foreground);
+  background: var(--cf-muted-foreground);
+}
+
+/* Softer than in the week, because the day's text stands on it. */
+.monthPlanned + .monthTrained {
+  inset-inline-end: var(--month-plan-width);
+}
+
+.monthTrained {
+  display: flex;
+  flex-direction: column-reverse;
+  background: var(--cf-card);
+}
+
+.monthTrained .dayPart {
+  background: color-mix(
+    in srgb,
+    var(--day-part-colour, var(--cf-muted-foreground)) 50%,
+    var(--cf-card)
+  );
+}
+
+.monthCell[data-outside] :is(.monthPlanned, .monthTrained) {
+  opacity: 0.5;
 }
 
 .monthCell[data-outside] {

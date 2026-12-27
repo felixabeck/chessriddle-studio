@@ -1821,7 +1821,6 @@
     "Coach.Training.Week.DoneTaskCount_one": "{{count}} काम पूरा",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} काम पूरे",
     "Coach.Training.Week.EmptyNotes": "इस सप्ताह कोई सत्र दर्ज नहीं।",
-    "Coach.Training.Week.LegendDone": "किया गया",
     "Coach.Training.Week.LegendPlanned": "नियोजित",
     "Coach.Training.Week.Minutes": "{{minutes}} मिनट",
     "Coach.Training.Week.Next": "अगला सप्ताह",

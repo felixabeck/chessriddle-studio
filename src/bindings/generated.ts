@@ -3819,10 +3819,6 @@ export type AddProposedTaskInput = { date: string; title: string; minutes: numbe
  * The trainer whose sessions count toward the task (#21).
  */
 activity?: TrainingActivity | null }
-/**
- * What was trained on a day beside its tasks.
- */
-export type AdditionalMinutes = { date: string; minutes: number }
 export type AdjacentDirection = "next" | "previous"
 export type AdjacentGame = { game: NormalizedGame; 
 /**
@@ -4176,9 +4172,9 @@ export type CalendarOccurrence = { eventId: string; startDate: string; endDate: 
  */
 export type CalendarRange = { events: CalendarEvent[]; occurrences: CalendarOccurrence[]; tasks: TrainingTask[]; 
 /**
- * The minutes of the sessions that count toward no task, per day that has any, oldest first.
+ * The minutes trained per day and area, for every pair that has any, oldest day first.
  */
-additional: AdditionalMinutes[]; 
+trained: TrainedMinutes[]; 
 /**
  * More than `MAX_CALENDAR_OCCURRENCES` occurrences fell in the range; the rest is left out.
  */
@@ -7648,6 +7644,18 @@ number: number;
  * How many parts the sheet has.
  */
 total: number }
+/**
+ * What was trained on a day in one area, counted as the week's summary counts it.
+ */
+export type TrainedMinutes = { date: string; 
+/**
+ * `None` is training without an area.
+ */
+areaId: string | null; minutes: number; 
+/**
+ * The part of `minutes` that counts toward no task.
+ */
+additionalMinutes: number }
 /**
  * An activity Studio logs by itself.
  */

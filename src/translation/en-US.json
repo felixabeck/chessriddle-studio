@@ -1821,7 +1821,6 @@
     "Coach.Training.Week.DoneTaskCount_one": "{{count}} task done",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} tasks done",
     "Coach.Training.Week.EmptyNotes": "No sessions logged in this week.",
-    "Coach.Training.Week.LegendDone": "Done",
     "Coach.Training.Week.LegendPlanned": "Planned",
     "Coach.Training.Week.Minutes": "{{minutes}} min",
     "Coach.Training.Week.Next": "Next week",

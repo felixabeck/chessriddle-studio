@@ -1821,7 +1821,6 @@
     "Coach.Training.Week.DoneTaskCount_one": "{{count}} Aufgabe erledigt",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} Aufgaben erledigt",
     "Coach.Training.Week.EmptyNotes": "In dieser Woche wurden noch keine Einheiten eingetragen.",
-    "Coach.Training.Week.LegendDone": "Erledigt",
     "Coach.Training.Week.LegendPlanned": "Geplant",
     "Coach.Training.Week.Minutes": "{{minutes}} Min.",
     "Coach.Training.Week.Next": "Nächste Woche",

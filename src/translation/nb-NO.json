@@ -1821,7 +1821,6 @@
     "Coach.Training.Week.DoneTaskCount_one": "{{count}} oppgave gjort",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} oppgaver gjort",
     "Coach.Training.Week.EmptyNotes": "Ingen økter loggført denne uken.",
-    "Coach.Training.Week.LegendDone": "Gjort",
     "Coach.Training.Week.LegendPlanned": "Planlagt",
     "Coach.Training.Week.Minutes": "{{minutes}} min",
     "Coach.Training.Week.Next": "Neste uke",

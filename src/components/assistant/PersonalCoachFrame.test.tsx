@@ -2024,7 +2024,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
       events: [],
       occurrences: [],
       tasks: [],
-      additional: [],
+      trained: [],
       truncated: false,
     });
     const store = createStore();

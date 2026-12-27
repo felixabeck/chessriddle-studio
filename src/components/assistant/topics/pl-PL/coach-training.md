@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: twój trening
 summary: Prowadź własny plan treningowy, materiały do nauki, notatki z sesji w minutach oraz cotygodniowe i comiesięczne podsumowania w Studio — lokalnie i według własnych zasad.
-source: 34d2bbb4d100b416
+source: 1bf25e78f28a964e
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-training]] ({{label:Coach.Section.Training}}), aby trzymać w jednym miejscu plan treningowy, materiały, notatki z sesji i podsumowania. Wszystko działa tu bez połączenia AI, nic nie jest obowiązkowe i nic nie opuszcza tego komputera, chyba że planujesz z Trenerem.
@@ -25,7 +25,7 @@ Materiał może mieć jeden plik. Wybierz go przyciskiem {{label:Coach.Training.
 
 Obrazy z dokumentu Word są przechowywane razem z tekstem. Aby zamienić jego diagramy w lekcje, poproś Coacha, na przykład: „Utwórz lekcje z rozdziału Gra środkowa”. Coach odczytuje pozycje, porównuje je z ruchami w tekście i zapisuje lekcje z pozycją, ruchami, tekstem i oryginalnym obrazem, bez pytania o każdą z nich. Lekcji, którą już masz, nie zapisuje drugi raz. Coach wymienia obrazy, których nie odczytał wyraźnie: ich lekcje zachowują obraz i tekst, a pozycję ustawiasz samodzielnie. Długi dokument wymaga kilku odpowiedzi: napisz „kontynuuj”. Możesz cofnąć wszystko, co zapisała jedna odpowiedź. Działa to także z obrazami załączonymi do pytania, nawet gdy jeden obraz pokazuje kilka szachownic. Jeśli dokument załączono, zanim Studio przechowywało obrazy, informuje o tym jego wiersz: załącz go ponownie przez {{label:Coach.Training.Materials.File.Replace}}.
 
-{{label:Coach.Training.Tab.Calendar}} oddziela plan od treningu. Dzień u góry pokazuje, co było w planie, a poniżej {{label:Coach.Training.Day.Additional}}: każdą sesję, która nie należy do żadnego zadania. W tygodniu obrys to plan, wypełniona część to, co zrobiłeś, a drugi kolor to dodatkowy trening. Gdy odhaczasz zadanie ręcznie, możesz poprawić jego minuty. Przy włączonej opcji {{label:Coach.Training.AutoLog.Label}} Studio samo zapisuje i odhacza to, co widzi: trenerów, partie szybkie i klasyczne z połączonych kont oraz czas pracy nad własnymi zakończonymi partiami. Sesje krótsze niż dwie minuty liczą się razem w ciągu dnia. Filmy, książki i partie klubowe zapisujesz sam.
+{{label:Coach.Training.Tab.Calendar}} oddziela plan od treningu. Dzień u góry pokazuje, co było w planie, a poniżej {{label:Coach.Training.Day.Additional}}: każdą sesję, która nie należy do żadnego zadania. W tygodniu szara kolumna to plan. Słupek przed nią to, co zrobiłeś, w kolorach twoich obszarów treningu, a części w paski to dodatkowy trening. W miesiącu każdy dzień wypełnia się minutami treningu, w tej samej skali dla wszystkich dni, a szary poziom to plan dnia. Gdy odhaczasz zadanie ręcznie, możesz poprawić jego minuty. Przy włączonej opcji {{label:Coach.Training.AutoLog.Label}} Studio samo zapisuje i odhacza to, co widzi: trenerów, partie szybkie i klasyczne z połączonych kont oraz czas pracy nad własnymi zakończonymi partiami. Sesje krótsze niż dwie minuty liczą się razem w ciągu dnia. Filmy, książki i partie klubowe zapisujesz sam.
 
 Kliknij {{label:Coach.Training.Action.LogSession}} z dowolnego miejsca w {{label:Coach.Section.Training}}, aby ręcznie zapisać sesję w minutach — niezależnie od tego, czy odbyła się w Studio, z książką czy przy szachownicy. Wybierz datę (domyślnie dzisiaj), minuty, opcjonalny obszar, opcjonalny nieukończony materiał oraz notatkę; później możesz je edytować i usuwać.
 

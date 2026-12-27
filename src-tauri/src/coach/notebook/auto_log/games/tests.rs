@@ -479,10 +479,10 @@ async fn the_calendar_adds_up_what_counts_toward_no_task() {
         start_date: DAY.into(),
         end_date: "2023-11-16".into(),
     };
-    let additional = store.list_calendar(range.clone()).await.unwrap().additional;
-    assert_eq!(additional.len(), 1);
+    let trained = store.list_calendar(range.clone()).await.unwrap().trained;
+    assert_eq!(trained.len(), 1);
     assert_eq!(
-        (additional[0].date.as_str(), additional[0].minutes),
+        (trained[0].date.as_str(), trained[0].additional_minutes),
         (DAY, 40)
     );
 
@@ -493,9 +493,9 @@ async fn the_calendar_adds_up_what_counts_toward_no_task() {
         Some(TrainingActivity::OnlineGames),
     )
     .await;
-    let left = store.list_calendar(range).await.unwrap().additional;
+    let left = store.list_calendar(range).await.unwrap().trained;
     assert_eq!(
-        left.iter().map(|day| day.minutes).sum::<u32>(),
+        left.iter().map(|day| day.additional_minutes).sum::<u32>(),
         0,
         "{left:?}"
     );

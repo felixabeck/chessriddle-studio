@@ -2,7 +2,7 @@
 id: coach-training
 title: 教练：你的训练
 summary: 在 Studio 中按你自己的规则管理本地训练计划、学习材料、以分钟记录的训练笔记以及每周和每月回顾。
-source: 34d2bbb4d100b416
+source: 1bf25e78f28a964e
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一处管理你的训练计划、材料、训练笔记和回顾。这里的一切无需 AI 连接即可工作，没有任何强制要求，除非你与教练一起制定计划，否则不会有任何数据离开这台电脑。
@@ -25,7 +25,7 @@ source: 34d2bbb4d100b416
 
 Word 文档中的图片会与文字一起保存。要把其中的棋图变成课程，请告诉你的 Coach，例如：“用中局部分创建课程”。Coach 会读取局面，与文中的着法核对，然后直接保存包含局面、着法、文字和原图的课程，不会逐个询问。你已有的课程不会重复保存。Coach 会指出未能清楚读取的图片：这些课程保留图片和文字，局面由你自己摆放。较长的文档需要多次回答：输入“继续”即可。一次回答保存的内容可以全部撤销。附加到问题的图片也可以这样处理，一张图片上有多个棋盘也没问题。如果文档是在 Studio 开始保存图片之前附加的，它所在的行会有提示：请用{{label:Coach.Training.Materials.File.Replace}}重新附加。
 
-{{label:Coach.Training.Tab.Calendar}}把计划和实际训练分开显示。上方的当天先列出计划的任务，下面是{{label:Coach.Training.Day.Additional}}，也就是不属于任何任务的训练。在周视图中，边框是计划，填充部分是你完成的，第二种颜色是额外训练。手动勾选任务时，你可以更正分钟数。开启{{label:Coach.Training.AutoLog.Label}}后，Studio 会自动记录并勾选它能看到的内容：各训练器、已连接账号的快棋和慢棋对局，以及你研究自己已结束对局的时间。不足两分钟的训练按天合并计算。视频、书籍和俱乐部对局由你自己记录。
+{{label:Coach.Training.Tab.Calendar}}把计划和实际训练分开显示。上方的当天先列出计划的任务，下面是{{label:Coach.Training.Day.Additional}}，也就是不属于任何任务的训练。在周视图中，灰色柱是计划。前面的彩条是你完成的，使用各训练领域的颜色，带条纹的部分是额外训练。在月视图中，每一天按你训练的分钟数填充，所有日期使用同一比例，灰色高度是当天的计划。手动勾选任务时，你可以更正分钟数。开启{{label:Coach.Training.AutoLog.Label}}后，Studio 会自动记录并勾选它能看到的内容：各训练器、已连接账号的快棋和慢棋对局，以及你研究自己已结束对局的时间。不足两分钟的训练按天合并计算。视频、书籍和俱乐部对局由你自己记录。
 
 无论在 {{label:Coach.Section.Training}} 的哪个页面，点击 {{label:Coach.Training.Action.LogSession}} 都能以分钟手动记录一次训练——不管它是在 Studio 里、书本上还是实体棋盘前完成的。选择日期（默认为今天）、分钟数、可选领域、可选未完成资料和笔记，之后也可以随时编辑或删除。
 

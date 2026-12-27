@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { expect, test } from "vitest";
-import { automaticEntryLine } from "./trainingActivity";
+import { areaLook, automaticEntryLine } from "./trainingActivity";
 
 const t = ((key: string, values?: object) =>
     values ? `${key} ${JSON.stringify(values)}` : key) as unknown as TFunction;
@@ -32,4 +32,12 @@ test("an entry of several games names neither a game nor zero exercises", () => 
     expect(automaticEntryLine(t, { ...entry, subject: "Ann – Ben" })).toBe(
         `Coach.Training.Session.AutomaticGame {${trainer},"subject":"Ann – Ben"}`,
     );
+});
+
+test("areas take their colours in the plan's order, with red as the last one", () => {
+    const colours = Array.from(
+        { length: 9 },
+        (_, index) => areaLook({ activities: [] }, index).colour,
+    );
+    expect(colours).toEqual([1, 2, 6, 4, 7, 8, 5, 3, 1].map((n) => `var(--cf-chart-${n})`));
 });

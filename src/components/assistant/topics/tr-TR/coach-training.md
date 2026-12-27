@@ -2,7 +2,7 @@
 id: coach-training
 title: Koç: antrenmanınız
 summary: Kendi antrenman planınızı, çalışma kaynaklarınızı, dakika cinsinden oturum notlarınızı ve haftalık ya da aylık değerlendirmelerinizi Studio içinde, tamamen yerel ve kendi kurallarınızla tutun.
-source: 34d2bbb4d100b416
+source: 1bf25e78f28a964e
 ---
 
 Antrenman planınızı, kaynaklarınızı, oturum notlarınızı ve değerlendirmelerinizi tek bir yerde tutmak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-training]] ({{label:Coach.Section.Training}}) bölümüne geçin. Buradaki her şey yapay zeka bağlantısı olmadan çalışır, hiçbir şey zorunlu değildir ve antrenörle plan yapmadığınız sürece hiçbir veri bu bilgisayardan dışarı çıkmaz.
@@ -25,7 +25,7 @@ Bir materyale bir dosya eklenebilir. Materyali eklerken {{label:Coach.Training.M
 
 Bir Word belgesinin resimleri metniyle birlikte saklanır. Diyagramlarını derslere dönüştürmek için Coach’unuza sorun, örneğin: “Oyun ortası bölümünden dersler oluştur”. Coach konumları okur, metindeki hamlelerle karşılaştırır ve dersleri her biri için sormadan konum, hamleler, metin ve özgün resimle kaydeder. Zaten sahip olduğunuz bir ders ikinci kez kaydedilmez. Coach net okuyamadığı resimleri söyler: bu dersler resmi ve metni tutar, konumu siz kurarsınız. Uzun bir belge birkaç yanıt gerektirir: “devam et” yazın. Bir yanıtın kaydettiği her şeyi geri alabilirsiniz. Aynısı bir soruya eklediğiniz resimlerle de çalışır, tek resimde birkaç tahta olsa bile. Belge, Studio resimleri saklamaya başlamadan önce eklendiyse satırında belirtilir: {{label:Coach.Training.Materials.File.Replace}} ile yeniden ekleyin.
 
-{{label:Coach.Training.Tab.Calendar}} planını ve antrenmanını ayrı tutar. Üstteki gün planlananı, altında da {{label:Coach.Training.Day.Additional}} bölümünü gösterir: hiçbir göreve ait olmayan her antrenman. Haftada çerçeve plandır, dolu kısım yaptıkların, ikinci renk ise ek antrenmandır. Bir görevi elle işaretlediğinde dakikalarını düzeltebilirsin. {{label:Coach.Training.AutoLog.Label}} açıkken Studio görebildiklerini kendisi kaydeder ve işaretler: antrenörler, bağlı hesaplarındaki hızlı ve klasik oyunlar ve biten kendi oyunların üzerinde çalıştığın süre. İki dakikadan kısa antrenmanlar gün içinde birlikte sayılır. Videoları, kitapları ve kulüp oyunlarını sen kaydedersin.
+{{label:Coach.Training.Tab.Calendar}} planını ve antrenmanını ayrı tutar. Üstteki gün planlananı, altında da {{label:Coach.Training.Day.Additional}} bölümünü gösterir: hiçbir göreve ait olmayan her antrenman. Haftada gri sütun plandır. Önündeki çubuk, antrenman alanlarının renkleriyle yaptıklarını gösterir, çizgili kısımlar ise ek antrenmandır. Ayda her gün, antrenman yaptığın dakikalarla tüm günler için aynı ölçekte dolar, gri seviye ise o günün planıdır. Bir görevi elle işaretlediğinde dakikalarını düzeltebilirsin. {{label:Coach.Training.AutoLog.Label}} açıkken Studio görebildiklerini kendisi kaydeder ve işaretler: antrenörler, bağlı hesaplarındaki hızlı ve klasik oyunlar ve biten kendi oyunların üzerinde çalıştığın süre. İki dakikadan kısa antrenmanlar gün içinde birlikte sayılır. Videoları, kitapları ve kulüp oyunlarını sen kaydedersin.
 
 İster Studio'da, ister kitapla, ister gerçek tahtada yapılmış olsun bir oturumu dakika cinsinden elle kaydetmek için {{label:Coach.Section.Training}} içindeki herhangi bir yerden {{label:Coach.Training.Action.LogSession}} üzerine tıklayın. Tarih (varsayılan bugün), dakika, isteğe bağlı alan, isteğe bağlı bitmemiş kaynak ve not seçin; notları daha sonra düzenleyip silebilirsiniz.
 

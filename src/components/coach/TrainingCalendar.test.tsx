@@ -8,6 +8,8 @@ import type {
   AutoLogSettings,
   CalendarEvent,
   CalendarRange,
+  NotebookError,
+  TrainingArea,
   TrainingPlan,
   TrainingSessionNote,
   TrainingTask,
@@ -87,6 +89,12 @@ vi.mock("@/utils/coach/openTrainer", async (importOriginal) => ({
   takeBackTrainerOpen: mocks.takeBackTrainerOpen,
 }));
 
+// The rows draw as they are; the month's test also reads the numbers they are given.
+vi.mock("./TrainingMinutesRows", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./TrainingMinutesRows")>();
+  return { ...original, TrainingMinutesRows: vi.fn(original.TrainingMinutesRows) };
+});
+
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },
 }));
@@ -95,6 +103,7 @@ vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
 
 const { TrainingCalendarView } = await import("./TrainingCalendarView");
 const { TrainingMonthGrid, TrainingWeekDays } = await import("./TrainingPeriodDays");
+const { TrainingMinutesRows } = await import("./TrainingMinutesRows");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -184,8 +193,12 @@ function makeEntry(fields: Partial<TrainingSessionNote>): TrainingSessionNote {
 let stored: {
   tasks: TrainingTask[];
   events: CalendarEvent[];
-  additional?: CalendarRange["additional"];
+  trained?: CalendarRange["trained"];
 };
+
+function area(id: string, name: string, sortOrder: number): TrainingArea {
+  return { id, name, weeklyTargetMinutes: 60, sortOrder, activities: [] };
+}
 
 function rangeOf(startDate: string, endDate: string): CalendarRange {
   const occurrences = [];
@@ -207,9 +220,7 @@ function rangeOf(startDate: string, endDate: string): CalendarRange {
     events: stored.events.filter((event) => ids.has(event.id)),
     occurrences,
     tasks: stored.tasks.filter((task) => task.date >= startDate && task.date <= endDate),
-    additional: (stored.additional ?? []).filter(
-      ({ date }) => date >= startDate && date <= endDate,
-    ),
+    trained: (stored.trained ?? []).filter(({ date }) => date >= startDate && date <= endDate),
     truncated: false,
   };
 }
@@ -313,15 +324,20 @@ describe("Training calendar view", () => {
     document.body.innerHTML = "";
   });
 
-  async function render(store = createStore(), plan: TrainingPlan | null = null, reloadKey = 0) {
+  async function render(
+    store = createStore(),
+    plan: TrainingPlan | null = null,
+    reloadKey = 0,
+    planRead: { planLoading?: boolean; planError?: NotebookError } = {},
+  ) {
     await act(async () => {
       root.render(
         <MantineProvider env="test">
           <Provider store={store}>
             <TrainingCalendarView
               plan={plan}
-              planLoading={false}
-              planError={null}
+              planLoading={planRead.planLoading ?? false}
+              planError={planRead.planError ?? null}
               onRetryPlan={() => {}}
               today={TODAY}
               reloadKey={reloadKey}
@@ -403,7 +419,7 @@ describe("Training calendar view", () => {
 
   test("a session that belongs to no task stands beside the plan and counts as trained", async () => {
     stored.tasks = [makeTask({ id: "t1", done: true, minutes: 30, doneMinutes: 20 })];
-    stored.additional = [{ date: TODAY, minutes: 40 }];
+    stored.trained = [{ date: TODAY, areaId: null, minutes: 60, additionalMinutes: 40 }];
     mocks.notebookListSessionNotes.mockResolvedValue({
       notes: [
         makeEntry({ id: "n2", source: null, exercises: null, text: "Silman\nchapter 3" }),
@@ -425,7 +441,7 @@ describe("Training calendar view", () => {
   test("a day without tasks shows its training, never that nothing was there", async () => {
     stored.tasks = [];
     stored.events = [];
-    stored.additional = [{ date: TODAY, minutes: 10 }];
+    stored.trained = [{ date: TODAY, areaId: null, minutes: 10, additionalMinutes: 10 }];
     mocks.notebookListSessionNotes.mockResolvedValue({ notes: [makeEntry({})], total: 1 });
     await render();
     expect(byTestId("training-day-empty")).toBeNull();
@@ -1613,7 +1629,7 @@ describe("Training calendar view", () => {
         events: [],
         occurrences: [],
         tasks: [makeTask({ id: "late", date: "2026-12-10", title: "Stale" })],
-        additional: [],
+        trained: [],
         truncated: false,
       }),
     );
@@ -1689,11 +1705,16 @@ describe("Training calendar view", () => {
       makeTask({ id: "t1", done: true, minutes: 30 }),
       makeTask({ id: "t2", minutes: 15 }),
     ];
-    stored.additional = [{ date: TODAY, minutes: 60 }];
+    stored.trained = [
+      { date: TODAY, areaId: "fix", minutes: 30, additionalMinutes: 0 },
+      { date: TODAY, areaId: "study", minutes: 60, additionalMinutes: 60 },
+      { date: "2026-12-10", areaId: null, minutes: 45, additionalMinutes: 45 },
+    ];
     const onSelectDay = vi.fn();
     await renderNode(
       <TrainingWeekDays
         week={{ startDate: "2026-12-07", endDate: "2026-12-13" }}
+        areas={[area("study", "Study", 0), area("play", "Play", 1), area("fix", "Fix", 2)]}
         today={TODAY}
         selectedDay={TODAY}
         onSelectDay={onSelectDay}
@@ -1713,14 +1734,149 @@ describe("Training calendar view", () => {
     expect(days[3].querySelector('[data-testid="training-period-task-mark"]')?.textContent).toBe(
       "",
     );
-    // One scale for the week: 45 planned, 30 done and 60 beside the plan are 90 at most.
+    // One scale for the week: 45 planned and 90 trained, 30 of them by the plan.
     const height = (id: string) =>
       days[2].querySelector<HTMLElement>(`[data-testid="training-week-${id}"]`)?.style.height;
-    expect(
-      [height("planned"), height("done"), height("additional")].map(parseFloat as never),
-    ).toEqual([50, (30 / 90) * 100, (60 / 90) * 100].map((n) => expect.closeTo(n, 3)));
+    expect([height("planned"), height("trained")]).toEqual(["50%", "100%"]);
+    const parts = (day: HTMLElement) =>
+      [...day.querySelectorAll<HTMLElement>('[data-testid="training-day-part"]')].map((part) => [
+        part.style.getPropertyValue("--day-part-colour"),
+        part.style.flexGrow,
+        part.hasAttribute("data-additional"),
+      ]);
+    // Fix is blue, the third area's colour; without an area the style sheet's grey stays.
+    expect(parts(days[2])).toEqual([
+      ["var(--cf-chart-6)", "30", false],
+      ["var(--cf-chart-1)", "60", true],
+    ]);
+    expect(parts(days[3])).toEqual([["", "45", true]]);
+    const hint = days[2].getAttribute("data-tooltip");
+    expect(hint).toBe(
+      "Fix Coach.Training.Week.Minutes · Coach.Training.Day.Additional: Study Coach.Training.Week.Minutes",
+    );
+    expect(days[2].getAttribute("aria-label")).toContain(hint);
+    expect(days[3].getAttribute("data-tooltip")).toContain("Coach.Training.Week.WithoutArea");
+    expect(days[4].hasAttribute("data-tooltip")).toBe(false);
     await click(days[4]);
     expect(onSelectDay).toHaveBeenCalledWith("2026-12-11");
+  });
+
+  test("the month fills each day by its minutes on one scale, with the plan as a level", async () => {
+    stored.events = [];
+    stored.tasks = [
+      makeTask({ id: "t1", date: "2026-12-10", minutes: 120 }),
+      makeTask({ id: "t2", date: "2026-12-11", minutes: 30 }),
+    ];
+    const row = (date: string, areaId: string | null, minutes: number, additionalMinutes = 0) => ({
+      date,
+      areaId,
+      minutes,
+      additionalMinutes,
+    });
+    stored.trained = [
+      row("2026-11-30", "study", 240),
+      row("2026-12-10", "fix", 40),
+      row("2026-12-10", "study", 20, 20),
+      row("2026-12-11", "study", 60),
+      row("2026-12-12", null, 15, 15),
+    ];
+    await renderNode(
+      <TrainingMonthGrid
+        month={{ startDate: "2026-12-01", endDate: "2026-12-31" }}
+        areas={[area("study", "Study", 0), area("play", "Play", 1), area("fix", "Fix", 2)]}
+        firstWeekday={1}
+        today={TODAY}
+        selectedDay={TODAY}
+        onSelectDay={() => {}}
+        reloadKey={0}
+        onStoreFatal={onStoreFatal}
+      />,
+    );
+    const cell = (day: string) =>
+      container.querySelector<HTMLElement>(
+        `[data-testid="training-month-day"][data-day="${day}"]`,
+      )!;
+    const share = (day: string, id: string) =>
+      cell(day)
+        .querySelector<HTMLElement>(`[data-testid="training-month-${id}"]`)
+        ?.style.getPropertyValue("--day-share");
+    // An hour is as high on the day planned for two hours as on the one planned for half an hour,
+    // and the neighbouring month's days in the grid share the scale.
+    expect([share("2026-12-10", "trained"), share("2026-12-10", "planned")]).toEqual([
+      "0.25",
+      "0.5",
+    ]);
+    expect([share("2026-12-11", "trained"), share("2026-12-11", "planned")]).toEqual([
+      "0.25",
+      "0.125",
+    ]);
+    expect(share("2026-12-12", "planned")).toBeUndefined();
+    expect(cell("2026-12-13").getAttribute("aria-label")).not.toContain("DaySummary");
+    const parts = [
+      ...cell("2026-12-10").querySelectorAll<HTMLElement>('[data-testid="training-day-part"]'),
+    ].map((part) => [
+      part.style.getPropertyValue("--day-part-colour"),
+      part.style.flexGrow,
+      part.hasAttribute("data-additional"),
+    ]);
+    expect(parts).toEqual([
+      ["var(--cf-chart-1)", "20", false],
+      ["var(--cf-chart-6)", "40", false],
+    ]);
+    expect(cell("2026-12-10").getAttribute("data-tooltip")).toContain(
+      "Coach.Training.Day.Additional: Study",
+    );
+
+    // The rows below count the month alone, not the days of its neighbours in the grid.
+    const rows = vi.mocked(TrainingMinutesRows).mock.lastCall![0];
+    expect(
+      rows.areas.map(({ name, logged, target, look }) => [name, logged, target, look?.colour]),
+    ).toEqual([
+      ["Study", 80, null, "var(--cf-chart-1)"],
+      ["Play", 0, null, "var(--cf-chart-2)"],
+      ["Fix", 40, null, "var(--cf-chart-6)"],
+    ]);
+    expect([rows.withoutAreaMinutes, rows.totalMinutes]).toEqual([15, 135]);
+  });
+
+  test("until the plan is read, a month names no area and shows no minutes per area", async () => {
+    stored.events = [];
+    stored.tasks = [];
+    stored.trained = [
+      { date: TODAY, areaId: "study", minutes: 30, additionalMinutes: 0 },
+      { date: TODAY, areaId: "fix", minutes: 20, additionalMinutes: 0 },
+    ];
+    await renderNode(
+      <TrainingMonthGrid
+        month={{ startDate: "2026-12-01", endDate: "2026-12-31" }}
+        areas={null}
+        firstWeekday={1}
+        today={TODAY}
+        selectedDay={TODAY}
+        onSelectDay={() => {}}
+        reloadKey={0}
+        onStoreFatal={onStoreFatal}
+      />,
+    );
+    const parts = [...container.querySelectorAll<HTMLElement>('[data-testid="training-day-part"]')];
+    expect(parts.map((part) => part.style.flexGrow)).toEqual(["50"]);
+    expect(byTestId("training-month-summary")).toBeNull();
+    expect(container.innerHTML).not.toContain("Coach.Training.Week.WithoutArea");
+  });
+
+  test("the calendar tells a plan that is not read from no plan", async () => {
+    stored.events = [];
+    stored.tasks = [];
+    stored.trained = [{ date: TODAY, areaId: null, minutes: 30, additionalMinutes: 0 }];
+    const store = createStore();
+    store.set(coachTrainingPeriodKindAtom, "month");
+    for (const planRead of [{ planLoading: true }, { planError: "storage" as const }]) {
+      await render(store, null, 0, planRead);
+      expect(byTestId("training-month-grid")).not.toBeNull();
+      expect(byTestId("training-month-summary")).toBeNull();
+    }
+    await render(store);
+    expect(byTestId("training-month-summary")).not.toBeNull();
   });
 
   test("a month cell names two dates and counts the rest", async () => {
@@ -1738,6 +1894,7 @@ describe("Training calendar view", () => {
     await renderNode(
       <TrainingMonthGrid
         month={{ startDate: "2026-12-01", endDate: "2026-12-31" }}
+        areas={[]}
         firstWeekday={1}
         today={TODAY}
         selectedDay={TODAY}

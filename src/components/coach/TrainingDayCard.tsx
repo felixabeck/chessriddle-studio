@@ -118,7 +118,7 @@ export function TrainingDayCard({
   });
   const tasks = current?.tasks ?? [];
   const dayEvents = current ? (eventsByDay(current, day, day).get(day) ?? []) : [];
-  const summary = dayTraining(tasks, current?.additional[0]?.minutes ?? 0);
+  const summary = dayTraining(tasks, current?.trained ?? []);
 
   /** The task without an activity the player ticked last, while its question is open. */
   const [counting, setCounting] = useState<TrainingTask | null>(null);

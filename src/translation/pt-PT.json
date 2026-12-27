@@ -1891,7 +1891,6 @@
     "Coach.Training.Week.DoneTaskCount_many": "{{count}} tarefas feitas",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} tarefas feitas",
     "Coach.Training.Week.EmptyNotes": "Nenhuma sessão registada nesta semana.",
-    "Coach.Training.Week.LegendDone": "Feito",
     "Coach.Training.Week.LegendPlanned": "Planeado",
     "Coach.Training.Week.Minutes": "{{minutes}} min",
     "Coach.Training.Week.Next": "Semana seguinte",

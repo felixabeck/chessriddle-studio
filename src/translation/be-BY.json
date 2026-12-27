@@ -1961,7 +1961,6 @@
     "Coach.Training.Week.DoneTaskCount_many": "{{count}} заданняў выканана",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} задання выканана",
     "Coach.Training.Week.EmptyNotes": "На гэтым тыдні яшчэ няма запісаў пра заняткі.",
-    "Coach.Training.Week.LegendDone": "Зроблена",
     "Coach.Training.Week.LegendPlanned": "Па плане",
     "Coach.Training.Week.Minutes": "{{minutes}} хв",
     "Coach.Training.Week.Next": "Наступны тыдзень",

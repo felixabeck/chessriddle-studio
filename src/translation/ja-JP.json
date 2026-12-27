@@ -1751,7 +1751,6 @@
     "Coach.Training.Week.DaySummary": "{{day}}: 実施 {{trained}} 分、予定 {{planned}} 分、課題 {{total}} 件中 {{done}} 件完了",
     "Coach.Training.Week.DoneTaskCount_other": "完了したタスク {{count}} 件",
     "Coach.Training.Week.EmptyNotes": "この週に記録されたセッションはありません。",
-    "Coach.Training.Week.LegendDone": "実施",
     "Coach.Training.Week.LegendPlanned": "予定",
     "Coach.Training.Week.Minutes": "{{minutes}} 分",
     "Coach.Training.Week.Next": "次の週",

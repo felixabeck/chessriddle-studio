@@ -9,6 +9,7 @@ import type {
     CalendarEventInput,
     CalendarEventKind,
     CalendarRange,
+    TrainedMinutes,
     TrainingTask,
 } from "@/bindings";
 import { charCount } from "./charCount";
@@ -271,66 +272,90 @@ export function eventsByDay(
     return out;
 }
 
-export function tasksByDay(tasks: TrainingTask[]): Map<CalendarDate, TrainingTask[]> {
-    const out = new Map<CalendarDate, TrainingTask[]>();
-    for (const task of tasks) {
-        const list = out.get(task.date) ?? [];
-        list.push(task);
-        out.set(task.date, list);
+function byDay<Row extends { date: string }>(rows: Row[]): Map<CalendarDate, Row[]> {
+    const out = new Map<CalendarDate, Row[]>();
+    for (const row of rows) {
+        const list = out.get(row.date) ?? [];
+        list.push(row);
+        out.set(row.date, list);
     }
     return out;
 }
 
 /**
- * A day's tasks in numbers: done of all, and minutes done of minutes planned. A task with sessions
- * attached counts their minutes (done or not, and above its plan), one without counts its planned
- * minutes once ticked, or the ones the player says it took (#21).
+ * A day's plan beside its training. The minutes trained come from the store per area, by the rules
+ * the week's summary counts with, so the days and the week's rows always agree.
  */
-export function summarizeTasks(tasks: TrainingTask[]): {
+export type DayTraining = {
     done: number;
     total: number;
-    doneMinutes: number;
     plannedMinutes: number;
-} {
-    let done = 0;
-    let doneMinutes = 0;
-    let plannedMinutes = 0;
-    for (const task of tasks) {
-        if (task.done) done += 1;
-        if (task.minutes !== null) plannedMinutes += task.minutes;
-        // A task with sessions attached counts their real minutes, never its planned ones (#21).
-        if (task.loggedMinutes !== null) doneMinutes += task.loggedMinutes;
-        else if (task.done) doneMinutes += task.doneMinutes ?? task.minutes ?? 0;
-    }
-    return { done, total: tasks.length, doneMinutes, plannedMinutes };
-}
-
-/** A day's plan beside its training: the tasks' numbers, and the sessions that belong to no task. */
-export type DayTraining = ReturnType<typeof summarizeTasks> & {
-    additionalMinutes: number;
     trainedMinutes: number;
+    additionalMinutes: number;
+    trained: TrainedMinutes[];
 };
 
-export function dayTraining(tasks: TrainingTask[], additionalMinutes: number): DayTraining {
-    const summary = summarizeTasks(tasks);
+export function dayTraining(tasks: TrainingTask[], trained: TrainedMinutes[]): DayTraining {
     return {
-        ...summary,
-        additionalMinutes,
-        trainedMinutes: summary.doneMinutes + additionalMinutes,
+        done: tasks.filter((task) => task.done).length,
+        total: tasks.length,
+        plannedMinutes: tasks.reduce((sum, task) => sum + (task.minutes ?? 0), 0),
+        trainedMinutes: trained.reduce((sum, { minutes }) => sum + minutes, 0),
+        additionalMinutes: trained.reduce((sum, row) => sum + row.additionalMinutes, 0),
+        trained,
     };
 }
 
-/** {@link dayTraining} of every day of `range` that has a task or a session. */
+/** {@link dayTraining} of every day of `range` that has a task or was trained on. */
 export function trainingByDay(
-    range: Pick<CalendarRange, "tasks" | "additional">,
+    range: Pick<CalendarRange, "tasks" | "trained">,
 ): Map<CalendarDate, DayTraining> {
-    const tasks = tasksByDay(range.tasks);
-    const additional = new Map(range.additional.map(({ date, minutes }) => [date, minutes]));
+    const tasks = byDay(range.tasks);
+    const trained = byDay(range.trained);
     return new Map(
-        [...new Set([...tasks.keys(), ...additional.keys()])].map((day) => [
+        [...new Set([...tasks.keys(), ...trained.keys()])].map((day) => [
             day,
-            dayTraining(tasks.get(day) ?? [], additional.get(day) ?? 0),
+            dayTraining(tasks.get(day) ?? [], trained.get(day) ?? []),
         ]),
+    );
+}
+
+/** One area's part of a day's column; `area` is `null` for training in none of the plan's areas. */
+export type DayPart<Area> = { area: Area | null; minutes: number; additional: boolean };
+
+/**
+ * A day's training from the bottom of its column up: the planned part, then the additional one,
+ * each in the plan's order of areas with training without an area last.
+ */
+export function dayParts<Area extends { id: string }>(
+    trained: TrainedMinutes[],
+    areas: readonly Area[],
+): DayPart<Area>[] {
+    const known = new Set(areas.map(({ id }) => id));
+    const partOf = (area: Area | null, rows: TrainedMinutes[]) => ({
+        area,
+        minutes: rows.reduce((sum, row) => sum + row.minutes, 0),
+        additionalMinutes: rows.reduce((sum, row) => sum + row.additionalMinutes, 0),
+    });
+    const rows = [
+        ...areas.map((area) =>
+            partOf(
+                area,
+                trained.filter(({ areaId }) => areaId === area.id),
+            ),
+        ),
+        partOf(
+            null,
+            trained.filter(({ areaId }) => areaId === null || !known.has(areaId)),
+        ),
+    ];
+    return [false, true].flatMap((additional) =>
+        rows.flatMap(({ area, ...row }) => {
+            const minutes = additional
+                ? row.additionalMinutes
+                : row.minutes - row.additionalMinutes;
+            return minutes > 0 ? [{ area, minutes, additional }] : [];
+        }),
     );
 }
 

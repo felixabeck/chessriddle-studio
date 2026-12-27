@@ -1751,7 +1751,6 @@
     "Coach.Training.Week.DaySummary": "{{day}}: {{trained}} mnt berlatih, {{planned}} mnt direncanakan, {{done}} dari {{total}} tugas selesai",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} tugas selesai",
     "Coach.Training.Week.EmptyNotes": "Tidak ada sesi yang dicatat minggu ini.",
-    "Coach.Training.Week.LegendDone": "Selesai",
     "Coach.Training.Week.LegendPlanned": "Direncanakan",
     "Coach.Training.Week.Minutes": "{{minutes}} mnt",
     "Coach.Training.Week.Next": "Minggu berikutnya",

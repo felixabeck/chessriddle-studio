@@ -1751,7 +1751,6 @@
     "Coach.Training.Week.DaySummary": "{{day}}: 훈련 {{trained}}분, 계획 {{planned}}분, 과제 {{total}}개 중 {{done}}개 완료",
     "Coach.Training.Week.DoneTaskCount_other": "완료한 할 일 {{count}}개",
     "Coach.Training.Week.EmptyNotes": "이번 주에 기록된 훈련이 없습니다.",
-    "Coach.Training.Week.LegendDone": "완료",
     "Coach.Training.Week.LegendPlanned": "계획",
     "Coach.Training.Week.Minutes": "{{minutes}}분",
     "Coach.Training.Week.Next": "다음 주",

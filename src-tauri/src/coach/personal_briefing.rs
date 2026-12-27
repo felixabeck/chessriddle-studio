@@ -1654,7 +1654,7 @@ mod actual_training_tests {
                 task("2026-12-28", "Study", Some(30)),
                 task("2027-01-04", "Study", Some(60)),
             ],
-            additional: Vec::new(),
+            trained: Vec::new(),
             truncated: false,
         };
         let mut plan = TrainingPlan {

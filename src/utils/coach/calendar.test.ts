@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { CalendarEvent, TrainingTask } from "@/bindings";
 import {
+    dayParts,
+    dayTraining,
     effectiveEventEndTime,
     eventsByDay,
     GOOGLE_CALENDAR_URL_MAX_CHARS,
@@ -8,7 +10,7 @@ import {
     isCommentTooLong,
     keptSkippedDays,
     monthGridWeeks,
-    summarizeTasks,
+    trainingByDay,
     validateEventDraft,
     validateTaskDraft,
 } from "./calendar";
@@ -330,23 +332,77 @@ describe("days of a range", () => {
         expect(sundays.flat().length).toBe(35);
     });
 
-    test("a day's tasks in numbers", () => {
+    const trained = (
+        areaId: string | null,
+        minutes: number,
+        additionalMinutes = 0,
+        date = "2026-12-26",
+    ) => ({ date, areaId, minutes, additionalMinutes });
+
+    test("a day's plan in numbers beside what was trained", () => {
+        const rows = [trained("study", 42, 12), trained(null, 5)];
         expect(
-            summarizeTasks([
-                task({ done: true, minutes: 30 }),
-                task({ done: false, minutes: 45 }),
-                task({ done: true, minutes: null }),
-            ]),
-        ).toEqual({ done: 2, total: 3, doneMinutes: 30, plannedMinutes: 75 });
+            dayTraining(
+                [
+                    task({ done: true, minutes: 30 }),
+                    task({ done: false, minutes: 45 }),
+                    task({ done: true, minutes: null }),
+                ],
+                rows,
+            ),
+        ).toEqual({
+            done: 2,
+            total: 3,
+            plannedMinutes: 75,
+            trainedMinutes: 47,
+            additionalMinutes: 12,
+            trained: rows,
+        });
     });
 
-    test("a task with sessions attached counts their minutes, done or not (#21)", () => {
+    test("every day with a task or training has its own numbers", () => {
+        const days = trainingByDay({
+            tasks: [task({ date: "2026-12-25", minutes: 20 })],
+            trained: [
+                trained("study", 10),
+                trained("play", 15),
+                trained("play", 7, 7, "2026-12-27"),
+            ],
+        });
         expect(
-            summarizeTasks([
-                task({ done: false, minutes: 20, loggedMinutes: 8 }),
-                task({ done: true, minutes: 30, loggedMinutes: 45 }),
-                task({ done: true, minutes: 10 }),
+            [...days].map(([day, d]) => [
+                day,
+                d.plannedMinutes,
+                d.trainedMinutes,
+                d.trained.length,
             ]),
-        ).toEqual({ done: 2, total: 3, doneMinutes: 63, plannedMinutes: 60 });
+        ).toEqual([
+            ["2026-12-25", 20, 0, 0],
+            ["2026-12-26", 0, 25, 2],
+            ["2026-12-27", 0, 7, 1],
+        ]);
+    });
+
+    test("a column stacks the planned part, then the additional one, in the plan's order", () => {
+        const areas = [{ id: "study" }, { id: "play" }, { id: "fix" }];
+        expect(
+            dayParts(
+                [
+                    trained(null, 5, 4),
+                    trained("removed", 4),
+                    trained("fix", 8, 8),
+                    trained("play", 20),
+                    trained("study", 42, 12),
+                ],
+                areas,
+            ).map(({ area, minutes, additional }) => [area?.id ?? null, minutes, additional]),
+        ).toEqual([
+            ["study", 30, false],
+            ["play", 20, false],
+            [null, 5, false],
+            ["study", 12, true],
+            ["fix", 8, true],
+            [null, 4, true],
+        ]);
     });
 });

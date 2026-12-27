@@ -184,7 +184,7 @@ beforeEach(() => {
     events: [],
     occurrences: [],
     tasks: [],
-    additional: [],
+    trained: [],
     truncated: false,
   });
   mocks.notebookTrainingMinutesSummary.mockResolvedValue({

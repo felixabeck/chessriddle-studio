@@ -342,12 +342,16 @@ pub(crate) struct CalendarRangeQuery {
     pub(crate) end_date: String,
 }
 
-/// What was trained on a day beside its tasks.
+/// What was trained on a day in one area, counted as the week's summary counts it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AdditionalMinutes {
+pub(crate) struct TrainedMinutes {
     pub(crate) date: String,
+    /// `None` is training without an area.
+    pub(crate) area_id: Option<String>,
     pub(crate) minutes: u32,
+    /// The part of `minutes` that counts toward no task.
+    pub(crate) additional_minutes: u32,
 }
 
 /// What a range of days holds: the dates appearing in it (each once in `events`, every
@@ -358,8 +362,8 @@ pub(crate) struct CalendarRange {
     pub(crate) events: Vec<CalendarEvent>,
     pub(crate) occurrences: Vec<CalendarOccurrence>,
     pub(crate) tasks: Vec<TrainingTask>,
-    /// The minutes of the sessions that count toward no task, per day that has any, oldest first.
-    pub(crate) additional: Vec<AdditionalMinutes>,
+    /// The minutes trained per day and area, for every pair that has any, oldest day first.
+    pub(crate) trained: Vec<TrainedMinutes>,
     /// More than `MAX_CALENDAR_OCCURRENCES` occurrences fell in the range; the rest is left out.
     pub(crate) truncated: bool,
 }
@@ -875,17 +879,22 @@ pub(super) fn read_calendar_range(
         .cloned()
         .collect();
     let tasks = fetch_tasks_between(conn, &start_s, &end_s, cancel)?;
-    let additional = conn
+    let trained = conn
         .prepare(
-            "SELECT Date, SUM(Minutes) FROM TrainingSessionNotes \
-             WHERE Date >= ?1 AND Date <= ?2 AND TaskId IS NULL \
-             GROUP BY Date ORDER BY Date ASC",
+            "SELECT l.Date, l.AreaId, SUM(l.Minutes), \
+                 (SELECT COALESCE(SUM(n.Minutes), 0) FROM TrainingSessionNotes n \
+                  WHERE n.Date = l.Date AND n.AreaId IS l.AreaId AND n.TaskId IS NULL) \
+             FROM TrainingLoggedMinutes l \
+             WHERE l.Date >= ?1 AND l.Date <= ?2 \
+             GROUP BY l.Date, l.AreaId ORDER BY l.Date ASC, l.AreaId ASC",
         )?
         .query_map(params![&start_s, &end_s], |row| {
-            let minutes: i64 = row.get(1)?;
-            Ok(AdditionalMinutes {
+            let minutes = |value: i64| u32::try_from(value.max(0)).unwrap_or(u32::MAX);
+            Ok(TrainedMinutes {
                 date: row.get(0)?,
-                minutes: u32::try_from(minutes.max(0)).unwrap_or(u32::MAX),
+                area_id: row.get(1)?,
+                minutes: minutes(row.get(2)?),
+                additional_minutes: minutes(row.get(3)?),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -893,7 +902,7 @@ pub(super) fn read_calendar_range(
         events,
         occurrences,
         tasks,
-        additional,
+        trained,
         truncated,
     })
 }
@@ -2877,6 +2886,82 @@ mod tests {
         assert_eq!(
             store.delete_event(club.id).await,
             Err(NotebookError::NotFound)
+        );
+    }
+
+    /// The days' columns stand above the week's rows, so both count every minute in the same area:
+    /// a session keeps its own area also under a task, and a ticked task counts without a session.
+    #[tokio::test]
+    async fn the_calendar_counts_each_day_by_area_like_the_weeks_summary() {
+        let (store, dir) = test_store().await;
+        store
+            .create_tasks(task("2026-12-05", "Linked", Some(20)))
+            .await
+            .unwrap();
+        {
+            let conn = Connection::open(dir.path().join("coach").join(NOTEBOOK_FILE_NAME)).unwrap();
+            conn.execute_batch(
+                "INSERT INTO TrainingAreas (Id, Name, NameLower, SortOrder) VALUES \
+                     ('fix', 'Own fix', 'own fix', 90), ('study', 'Own study', 'own study', 91); \
+                 INSERT INTO TrainingTasks (Id, Date, Title, Minutes, AreaId, Done, SortOrder, CreatedAt, UpdatedAt) \
+                     VALUES ('ticked', '2026-12-05', 'Ticked', 30, 'study', 1, 5, 0, 0), \
+                            ('open', '2026-12-05', 'Open', 50, 'study', 0, 6, 0, 0); \
+                 INSERT INTO TrainingSessionNotes (Id, Date, Minutes, AreaId, Text, CreatedAt, UpdatedAt, TaskId) VALUES \
+                     ('a', '2026-12-05', 25, 'fix', '', 0, 0, (SELECT Id FROM TrainingTasks WHERE Title = 'Linked')), \
+                     ('b', '2026-12-05', 10, 'study', '', 0, 0, NULL), \
+                     ('c', '2026-12-05', 7, NULL, '', 0, 0, NULL), \
+                     ('d', '2026-12-06', 4, 'study', '', 0, 0, NULL), \
+                     ('e', '2026-12-08', 99, 'study', '', 0, 0, NULL);",
+            )
+            .unwrap();
+        }
+        let range = store
+            .list_calendar(CalendarRangeQuery {
+                start_date: "2026-12-05".into(),
+                end_date: "2026-12-07".into(),
+            })
+            .await
+            .unwrap();
+        let rows: Vec<_> = range
+            .trained
+            .iter()
+            .map(|row| {
+                (
+                    row.date.as_str(),
+                    row.area_id.as_deref(),
+                    row.minutes,
+                    row.additional_minutes,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("2026-12-05", None, 7, 7),
+                ("2026-12-05", Some("fix"), 25, 0),
+                ("2026-12-05", Some("study"), 40, 10),
+                ("2026-12-06", Some("study"), 4, 4),
+            ]
+        );
+        let summary = store
+            .training_minutes_summary(super::super::training::TrainingMinutesSummaryQuery {
+                start_date: "2026-12-05".into(),
+                end_date: "2026-12-07".into(),
+            })
+            .await
+            .unwrap();
+        for area in &summary.by_area {
+            let minutes: u32 = range
+                .trained
+                .iter()
+                .filter(|row| row.area_id.as_ref() == Some(&area.area_id))
+                .map(|row| row.minutes)
+                .sum();
+            assert_eq!(minutes, area.minutes, "{}", area.area_id);
+        }
+        assert_eq!(
+            (summary.by_area.len(), summary.without_area_minutes),
+            (2, 7)
         );
     }
 

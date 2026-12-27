@@ -2350,3 +2350,12 @@ finding ids and date.
 - **Ruled out:** Streaks and points, because they reward training on days when a rest is better. A fixed mapping of trainers to areas inside the app, because players rename and change their areas.
 - **Supersedes:** "mapping trainers to training-plan areas" as ruled out on 2026-12-21; the mapping now belongs to the plan and can be edited there.
 - **Date:** 2026-12-27.
+
+## 2026-12-27 — The week's columns show the training areas, and the plan is a column of its own
+
+- **Question:** The day columns were yellow for done and blue for additional, while the rows below give each area a colour. Should the columns show on which day the player mostly played, fixed or studied? And is the thin dashed plan outline visible enough?
+- **Choice (Felix, 2026-12-27, accepting the recommendation):** Each column is stacked in the areas' colours, always in the plan's order. Additional training keeps its area's colour and is striped. The plan is a wide grey column behind the narrower coloured one, so it shows also when it was met exactly. The minutes below read "69 / 55 min". Red goes to the last area colour, so Fix is blue in the four-area plan.
+- **Felix's words (verbatim, 2026-12-27):** "Should the bars in the timeline above also display the different colors to see at what day I did more play, at what time I did fix, at what day I did mostly study, because currently they are all yellow and blue." On the plan's line: "i'm not sure if that's enough display or if this should be bigger you decide". On building it: "Do everything as you recommend."
+- **The month (Felix, 2026-12-27):** Each day's field fills from the bottom in the area colours by the minutes trained, on one scale for the whole month, and the plan is a grey level on the same scale. Below the calendar stand the month's minutes per area. Felix: "make sure that it doesn't only fill up percentually", "I'm more interested in to see at one glance at what times of the month I trained most the hard minutes not the percentage", "The percentage should also be visually visible somehow if I fulfilled the plan or not but the more important thing is to see how much I actually trained". "Include all of this into the change you are currently doing."
+- **Ruled out:** Splitting the plan by area too, because the columns are too narrow to read it. Filling a month's day by its share of the plan. One colour per day for its strongest area, because 30 and 27 minutes in two areas would read as one. Weekly targets in the month's rows.
+- **Date:** 2026-12-27.

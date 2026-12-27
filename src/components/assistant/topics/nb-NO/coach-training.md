@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: treningen din
 summary: Hold din egen treningsplan, læremidler, øktnotater i minutter og ukentlige eller månedlige gjennomganger i Studio – lokalt og på dine egne premisser.
-source: 34d2bbb4d100b416
+source: 1bf25e78f28a964e
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-training]] ({{label:Coach.Section.Training}}) for å samle treningsplan, læremidler, øktnotater og gjennomganger på ett sted. Alt her fungerer uten KI-tilkobling, ingenting er påkrevd, og ingenting forlater denne datamaskinen med mindre du planlegger med treneren.
@@ -25,7 +25,7 @@ Et materiell kan ha én fil. Velg den med {{label:Coach.Training.MaterialDialog.
 
 Bildene i et Word-dokument beholdes sammen med teksten. Be Coachen om å gjøre diagrammene til leksjoner, for eksempel: «Lag leksjoner fra delen Midtspill». Coachen leser stillingene, sjekker dem mot trekkene i teksten og lagrer leksjonene med stilling, trekk, tekst og originalbildet, uten å spørre om hver enkelt. En leksjon du allerede har, lagres ikke to ganger. Coachen nevner bildene den ikke kunne lese tydelig: Leksjonene deres beholder bildet og teksten, og du setter opp stillingen selv. Et langt dokument krever flere svar: Skriv «fortsett». Du kan angre alt et svar har lagret. Det samme virker med bilder du legger ved et spørsmål, også når ett bilde viser flere brett. Hvis et dokument ble lagt ved før Studio beholdt bildene, står det i raden: Legg det ved på nytt med {{label:Coach.Training.Materials.File.Replace}}.
 
-{{label:Coach.Training.Tab.Calendar}} holder planen og treningen fra hverandre. Dagen øverst viser hva som var planlagt, og under det {{label:Coach.Training.Day.Additional}}: hver økt som ikke hører til noen oppgave. I uken er omrisset planen, den fylte delen det du gjorde, og den andre fargen ekstra trening. Når du krysser av en oppgave for hånd, kan du rette minuttene. Med {{label:Coach.Training.AutoLog.Label}} på loggfører og krysser Studio selv av det det kan se: trenerne, hurtig- og langsjakkpartiene fra de tilkoblede kontoene dine og tiden du arbeider med dine egne ferdigspilte partier. Økter under to minutter teller sammen per dag. Videoer, bøker og klubbpartier fører du selv.
+{{label:Coach.Training.Tab.Calendar}} holder planen og treningen fra hverandre. Dagen øverst viser hva som var planlagt, og under det {{label:Coach.Training.Day.Additional}}: hver økt som ikke hører til noen oppgave. I uken er den grå søylen planen. Stolpen foran viser det du gjorde, i fargene til treningsområdene dine, og stripete deler er ekstra trening. I måneden fylles hver dag med minuttene du trente, i samme målestokk for alle dager, og det grå nivået er dagens plan. Når du krysser av en oppgave for hånd, kan du rette minuttene. Med {{label:Coach.Training.AutoLog.Label}} på loggfører og krysser Studio selv av det det kan se: trenerne, hurtig- og langsjakkpartiene fra de tilkoblede kontoene dine og tiden du arbeider med dine egne ferdigspilte partier. Økter under to minutter teller sammen per dag. Videoer, bøker og klubbpartier fører du selv.
 
 Klikk {{label:Coach.Training.Action.LogSession}} hvor som helst i {{label:Coach.Section.Training}} for å føre en økt for hånd i minutter – enten den fant sted i Studio, med en bok eller ved brettet. Velg dato (i dag som standard), minutter, et valgfritt område, et valgfritt ufullført læremiddel og et notat, eller rediger og slett notater senere.
 

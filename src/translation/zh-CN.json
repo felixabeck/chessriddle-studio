@@ -1751,7 +1751,6 @@
     "Coach.Training.Week.DaySummary": "{{day}}：已训练 {{trained}} 分钟，计划 {{planned}} 分钟，完成 {{done}}/{{total}} 项任务",
     "Coach.Training.Week.DoneTaskCount_other": "已完成 {{count}} 项任务",
     "Coach.Training.Week.EmptyNotes": "本周尚无训练记录。",
-    "Coach.Training.Week.LegendDone": "已完成",
     "Coach.Training.Week.LegendPlanned": "计划",
     "Coach.Training.Week.Minutes": "{{minutes}} 分钟",
     "Coach.Training.Week.Next": "下一周",

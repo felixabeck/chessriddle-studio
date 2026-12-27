@@ -1821,7 +1821,6 @@
     "Coach.Training.Week.DoneTaskCount_one": "{{count}} taak gedaan",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} taken gedaan",
     "Coach.Training.Week.EmptyNotes": "Geen sessies vastgelegd in deze week.",
-    "Coach.Training.Week.LegendDone": "Gedaan",
     "Coach.Training.Week.LegendPlanned": "Gepland",
     "Coach.Training.Week.Minutes": "{{minutes}} min",
     "Coach.Training.Week.Next": "Volgende week",

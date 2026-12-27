@@ -67,7 +67,8 @@ const ACTIVITY_ICONS: Record<TrainingActivity, EmojiId> = {
     gameAnalysis: "analysis",
 };
 
-const AREA_COLOURS = 8;
+/** The chart colours in the order areas take them: red comes last, because it reads as a warning. */
+const AREA_COLOURS = [1, 2, 6, 4, 7, 8, 5, 3];
 
 /** How an area looks wherever its minutes are shown: its icon and its colour by its place in the plan. */
 export type AreaLook = { icon: EmojiId; colour: string };
@@ -76,6 +77,6 @@ export function areaLook(area: Pick<TrainingArea, "activities">, index: number):
     const [first] = area.activities;
     return {
         icon: first ? ACTIVITY_ICONS[first] : "coachTraining",
-        colour: `var(--cf-chart-${(index % AREA_COLOURS) + 1})`,
+        colour: `var(--cf-chart-${AREA_COLOURS[index % AREA_COLOURS.length]})`,
     };
 }

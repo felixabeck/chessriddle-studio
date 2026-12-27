@@ -1961,7 +1961,6 @@
     "Coach.Training.Week.DoneTaskCount_many": "{{count}} задач выполнено",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} задачи выполнено",
     "Coach.Training.Week.EmptyNotes": "На этой неделе ещё нет записей о занятиях.",
-    "Coach.Training.Week.LegendDone": "Сделано",
     "Coach.Training.Week.LegendPlanned": "По плану",
     "Coach.Training.Week.Minutes": "{{minutes}} мин",
     "Coach.Training.Week.Next": "Следующая неделя",

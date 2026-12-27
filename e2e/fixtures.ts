@@ -6,6 +6,8 @@ import { expect, test as base, type Locator, type Page, type Request } from "@pl
 import { INITIAL_FEN } from "chessops/fen";
 import type {
     BestMovesPayload,
+    CalendarRange,
+    CalendarRangeQuery,
     DatabaseInfo,
     ErrorPayload,
     NormalizedGame,
@@ -70,6 +72,8 @@ type MockCommand = {
      * pageSize 10). The Games table keeps `result`.
      */
     lastGames?: unknown;
+    /** `notebook_list_calendar` answers the tasks and minutes of the days asked for, as natively. */
+    calendar?: CalendarRange;
 };
 
 export type MockScenario = {
@@ -2075,7 +2079,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             },
         },
         notebook_list_calendar: {
-            result: { events: [], occurrences: [], tasks: [], additional: [], truncated: false },
+            result: { events: [], occurrences: [], tasks: [], trained: [], truncated: false },
         },
         // The automatic training log (#21): on, and nothing new to log when the page opens.
         notebook_get_auto_log: { result: { on: true, fastGames: false } },
@@ -2787,6 +2791,15 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
             if (command === "read_games")
                 return response.pgnGames.slice(Number(args.start), Number(args.end) + 1);
             if (command === "read_game") return response.pgnGames[Number(args.n)];
+        }
+        if (response.calendar) {
+            const { startDate, endDate } = args.query as CalendarRangeQuery;
+            const asked = ({ date }: { date: string }) => date >= startDate && date <= endDate;
+            return {
+                ...response.calendar,
+                tasks: response.calendar.tasks.filter(asked),
+                trained: response.calendar.trained.filter(asked),
+            };
         }
         if (response.pgnTokens || response.lexUnknown) {
             const known = response.pgnTokens?.[String(args.pgn)];

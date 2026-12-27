@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { NotebookEntry } from "../src/bindings/generated";
+import type { CalendarRange, NotebookEntry } from "../src/bindings/generated";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import {
@@ -2776,7 +2776,7 @@ test("Coach Training Materials reader keeps the draft of a save the Coach overto
 });
 
 /** A Sunday with a weekend tournament, the weekly club evening of that week and two tasks. */
-const calendarSunday = {
+const calendarSunday: CalendarRange = {
     events: [
         {
             id: "club",
@@ -2853,13 +2853,77 @@ const calendarSunday = {
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
+        // Other days: a plan that was met, one that was missed in part, and one still to come.
+        {
+            id: "task-3",
+            date: "2026-11-25",
+            title: "Planned training",
+            minutes: 45,
+            areaId: "area-2",
+            areaName: null,
+            materialId: null,
+            materialTitle: null,
+            done: true,
+            comment: "",
+            seriesId: null,
+            activity: null,
+            loggedMinutes: null,
+            doneMinutes: null,
+            coachWritten: false,
+            createdAt: 1700000001000,
+            updatedAt: 1700000001000,
+        },
+        {
+            id: "task-4",
+            date: "2026-11-27",
+            title: "Planned training",
+            minutes: 90,
+            areaId: "area-1",
+            areaName: null,
+            materialId: null,
+            materialTitle: null,
+            done: false,
+            comment: "",
+            seriesId: null,
+            activity: null,
+            loggedMinutes: 30,
+            doneMinutes: null,
+            coachWritten: false,
+            createdAt: 1700000001000,
+            updatedAt: 1700000001000,
+        },
+        {
+            id: "task-5",
+            date: "2026-11-30",
+            title: "Planned training",
+            minutes: 60,
+            areaId: "area-2",
+            areaName: null,
+            materialId: null,
+            materialTitle: null,
+            done: false,
+            comment: "",
+            seriesId: null,
+            activity: null,
+            loggedMinutes: null,
+            doneMinutes: null,
+            coachWritten: false,
+            createdAt: 1700000001000,
+            updatedAt: 1700000001000,
+        },
     ],
-    // Training beside the plan; the shown day comes first, as the day card reads one day.
-    additional: [
-        { date: "2026-11-29", minutes: 25 },
-        { date: "2026-11-24", minutes: 25 },
-        { date: "2026-11-26", minutes: 60 },
-        { date: "2026-11-28", minutes: 105 },
+    // Sunday mixes planned and additional training, Saturday several areas and none.
+    trained: [
+        { date: "2026-11-24", areaId: "area-1", minutes: 25, additionalMinutes: 25 },
+        { date: "2026-11-25", areaId: "area-2", minutes: 45, additionalMinutes: 0 },
+        { date: "2026-11-26", areaId: "area-2", minutes: 60, additionalMinutes: 60 },
+        { date: "2026-11-27", areaId: "area-1", minutes: 30, additionalMinutes: 0 },
+        { date: "2026-11-28", areaId: null, minutes: 15, additionalMinutes: 15 },
+        { date: "2026-11-28", areaId: "area-1", minutes: 60, additionalMinutes: 60 },
+        { date: "2026-11-28", areaId: "area-3", minutes: 30, additionalMinutes: 30 },
+        { date: "2026-11-29", areaId: "area-1", minutes: 25, additionalMinutes: 25 },
+        { date: "2026-11-29", areaId: "area-2", minutes: 6, additionalMinutes: 0 },
+        { date: "2026-11-29", areaId: "area-3", minutes: 20, additionalMinutes: 0 },
     ],
     truncated: false,
 };
@@ -2914,15 +2978,16 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
     await mockScenario({
         commands: {
             notebook_get_training_plan: { result: { plan, setupDismissed: false } },
-            notebook_list_calendar: { result: calendarSunday },
+            notebook_list_calendar: { calendar: calendarSunday },
             notebook_training_minutes_summary: {
                 result: {
                     byArea: [
-                        { areaId: "area-1", minutes: 130 },
-                        { areaId: "area-2", minutes: 60 },
+                        { areaId: "area-1", minutes: 140 },
+                        { areaId: "area-2", minutes: 111 },
+                        { areaId: "area-3", minutes: 50 },
                     ],
-                    withoutAreaMinutes: 25,
-                    totalMinutes: 215,
+                    withoutAreaMinutes: 15,
+                    totalMinutes: 316,
                     sessionCount: 4,
                     doneTaskCount: 2,
                 },
@@ -3075,6 +3140,21 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
         { stylePath: scrollbarFreeScreenshot },
     );
 
+    // The month: each day filled by its minutes, the plan as a level, the areas' minutes below.
+    await page.getByTestId("training-period-switch").getByText("Month").click();
+    await expect(page.getByTestId("training-month-trained")).toHaveCount(6);
+    await expect(page.getByTestId("training-month-planned")).toHaveCount(4);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page.getByTestId("training-month-view")).toHaveScreenshot(
+        "coach-training-month-areas.png",
+        { stylePath: scrollbarFreeScreenshot },
+    );
+    await page.getByTestId("training-period-switch").getByText("Week").click();
+    await expect(page.getByTestId("training-week-summary")).toBeVisible();
+
     // Open the Log a session dialog and verify defaults and accessibility.
     if (testInfo.project.name === "coach-page") {
         await page.getByTestId("training-log-session-button").click();
@@ -3127,7 +3207,7 @@ test("Coach Training Today: a lesson due shows on today's card, and Start opens 
     await mockScenario({
         commands: {
             notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
-            notebook_list_calendar: { result: calendarSunday },
+            notebook_list_calendar: { calendar: calendarSunday },
             chessriddle_training_available: { result: false },
             notebook_lesson_training_items: {
                 result: { items: [{ entry: dueLesson, review: null }], groups: ["Openings"] },
@@ -7802,7 +7882,7 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     await mockScenario({
         commands: {
             notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
-            notebook_list_calendar: { result: calendarSunday },
+            notebook_list_calendar: { calendar: calendarSunday },
             notebook_set_task_done: { result: { ...calendarSunday.tasks[1], done: true } },
             notebook_set_task_comment: {
                 result: { ...calendarSunday.tasks[1], comment: "Lost on time in a won position." },

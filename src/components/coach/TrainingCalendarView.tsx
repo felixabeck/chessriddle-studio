@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import type {
   CalendarEvent,
   NotebookError,
+  TrainingArea,
   TrainingPlan,
   TrainingSessionNote,
   TrainingTask,
@@ -32,10 +33,13 @@ import {
 import { TrainingDayCard } from "./TrainingDayCard";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { type EventDialogTarget, TrainingEventDialog } from "./TrainingEventDialog";
+import { formatMonth } from "./trainingFormat";
 import { TrainingMonthGrid, TrainingWeekDays } from "./TrainingPeriodDays";
 import { type TaskDialogTarget, TrainingTaskDialog } from "./TrainingTaskDialog";
 import { TrainingThisWeekView } from "./TrainingThisWeekView";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+
+const NO_AREAS: TrainingArea[] = [];
 
 /**
  * Training's Calendar view (step 20, rows 43, 44, 46): one day on top with its dates and tasks,
@@ -68,6 +72,8 @@ export function TrainingCalendarView({
 }) {
   const { t, i18n } = useTranslation();
   const firstWeekday = plan?.firstWeekday ?? 1;
+  // Unknown while the plan is read or could not be, unlike a training without a plan.
+  const areas = plan?.areas ?? (planLoading || planError ? null : NO_AREAS);
   const [selected, setSelected] = useAtom(coachTrainingSelectedDayAtom);
   const [periodKind, setPeriodKind] = useAtom(coachTrainingPeriodKindAtom);
   const setWeekOffset = useSetAtom(coachTrainingWeekOffsetAtom);
@@ -204,6 +210,7 @@ export function TrainingCalendarView({
             <Card withBorder radius="lg" padding="xs" className={classes.card}>
               <TrainingWeekDays
                 week={week}
+                areas={areas}
                 today={today}
                 selectedDay={day}
                 onSelectDay={selectDay}
@@ -227,11 +234,7 @@ export function TrainingCalendarView({
                 <ChevronLeft size="1rem" strokeWidth={2} aria-hidden />
               </IconAction>
               <Text size="sm" fw={600} data-testid="training-month-title">
-                {new Intl.DateTimeFormat(i18n?.language, {
-                  month: "long",
-                  year: "numeric",
-                  timeZone: "UTC",
-                }).format(new Date(`${shownMonth.startDate}T00:00:00Z`))}
+                {formatMonth(shownMonth.startDate, i18n?.language)}
               </Text>
               <IconAction
                 variant="default"
@@ -254,18 +257,17 @@ export function TrainingCalendarView({
               {t("Coach.Training.Month.Export")}
             </Button>
           </Group>
-          <Card withBorder radius="lg" padding="xs" className={classes.card}>
-            <TrainingMonthGrid
-              month={shownMonth}
-              firstWeekday={firstWeekday}
-              today={today}
-              selectedDay={day}
-              onSelectDay={selectDay}
-              reloadKey={reloadKey}
-              onStoreFatal={onStoreFatal}
-              onStateChange={setMonthState}
-            />
-          </Card>
+          <TrainingMonthGrid
+            month={shownMonth}
+            areas={areas}
+            firstWeekday={firstWeekday}
+            today={today}
+            selectedDay={day}
+            onSelectDay={selectDay}
+            reloadKey={reloadKey}
+            onStoreFatal={onStoreFatal}
+            onStateChange={setMonthState}
+          />
         </Stack>
       )}
 

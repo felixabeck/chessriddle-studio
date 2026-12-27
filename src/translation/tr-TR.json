@@ -1821,7 +1821,6 @@
     "Coach.Training.Week.DoneTaskCount_one": "{{count}} görev tamamlandı",
     "Coach.Training.Week.DoneTaskCount_other": "{{count}} görev tamamlandı",
     "Coach.Training.Week.EmptyNotes": "Bu haftada kayıtlı çalışma yok.",
-    "Coach.Training.Week.LegendDone": "Yapılan",
     "Coach.Training.Week.LegendPlanned": "Planlanan",
     "Coach.Training.Week.Minutes": "{{minutes}} dk",
     "Coach.Training.Week.Next": "Sonraki hafta",

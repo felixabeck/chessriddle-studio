@@ -330,7 +330,7 @@ describe("TrainingSection", () => {
       events: [],
       occurrences: [],
       tasks: [],
-      additional: [],
+      trained: [],
       truncated: false,
     });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
@@ -2198,7 +2198,7 @@ describe("TrainingSection", () => {
       events: [],
       occurrences: [],
       tasks: startDate === "2026-11-29" ? [dayTask({})] : [],
-      additional: [],
+      trained: [],
       truncated: false,
     }));
     await renderTraining("week");
@@ -2294,7 +2294,7 @@ describe("TrainingSection", () => {
     // Until the next answer the failure stays, never reading as a day without tasks.
     expect(document.querySelector('[data-testid="training-session-task-error"]')).not.toBeNull();
     await act(async () => {
-      answer({ events: [], occurrences: [], tasks: [], additional: [], truncated: false });
+      answer({ events: [], occurrences: [], tasks: [], trained: [], truncated: false });
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
     expect(document.querySelector('[data-testid="training-session-task-error"]')).toBeNull();

@@ -33,3 +33,12 @@ export function weekdaySelectOptions(t: TFunction): Array<{ value: string; label
 export function dayNumber(day: CalendarDate): string {
     return String(Number(day.slice(8, 10)));
 }
+
+/** The month a day falls in, such as "December 2026". */
+export function formatMonth(day: CalendarDate, language: string | undefined): string {
+    return new Intl.DateTimeFormat(language, {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+    }).format(new Date(`${day}T00:00:00Z`));
+}
