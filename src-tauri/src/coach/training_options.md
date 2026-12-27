@@ -26,7 +26,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
   - Conversion: the player is clearly better and finds the one move that keeps the advantage. This trains winning won positions.
   - Resistance: the player is worse and finds the one move that resists most. This trains defending.
 - Pre-moves, Pieceless and Opening blunder train visualization. A voice can read their moves or pieces aloud; the speaker button in the panel turns it on. Tactics, positional play, visualization and evaluation each have a rating of their own; Conversion and Resistance count for the positional rating.
-- After a Positional, Evaluation, Conversion or Resistance puzzle Studio may show a written explanation from the website. You do not see it.
+- After a Positional, Evaluation, Conversion or Resistance puzzle Studio may show a written explanation from the website. After a tactic it does so only when the first own move was wrong or the solution was opened without a move. You do not see it.
 - How an answer is judged: an engine compares each move with the best one.
   - In a tactic the first own move may be up to 1.0 pawn worse than the best move, the second up to 1.5 and later ones up to 2.0. A positional move may be up to 0.5 pawns worse, a move in Conversion or Resistance up to 1.0.
   - In a tactic, a move that still leaves a clearly winning position (+4 or better) or forces mate counts, even when a better one exists.

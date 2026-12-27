@@ -2319,3 +2319,17 @@ finding ids and date.
 - **Ruled out:** Changing the stored due dates, because the cards keep the scheduler's real times, and going back needs no change to stored data. A day change at midnight, because a card answered at 23:50 would be due ten minutes later.
 - **Finding:** f-20261225-07.
 - **Date:** 2026-12-27.
+
+## 2026-12-27 — Tactics explanations come to Studio
+
+- **Question:** Since 2026-12-25 the website explains missed tactics too (ChessRiddle `p-20261225-02`).
+  Does Studio show these texts?
+- **Choice (Felix, 2026-12-27, accepting the recommendation):** Yes, in the existing explanation card.
+- **Felix's words (verbatim, 2026-12-27):** "Do everything as you recommend. Full auto on a separate
+  worktree."
+- **Extends:** "2026-12-17 — Conversion and Resistance puzzles and the written explanations come to Studio",
+  whose list of explained types ended with Resistance.
+- **Decided by the implementing session (not Felix's words):** the server alone decides when a tactic is
+  explained: the first own move was wrong, or the solution was opened without a move. Studio repeats no
+  part of that rule. The Guide names it in every language.
+- **Date:** 2026-12-27.

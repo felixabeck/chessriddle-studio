@@ -128,8 +128,9 @@ mod tests {
     }
 
     #[test]
-    fn every_one_move_type_is_explained_with_its_move() {
+    fn every_explained_type_but_evaluation_has_its_move() {
         for (kind, name) in [
+            (TrainingPuzzleType::Tactic, "TACTIC"),
             (TrainingPuzzleType::Positional, "POSITIONAL"),
             (TrainingPuzzleType::Conversion, "CONVERSION"),
             (TrainingPuzzleType::Resistance, "RESISTANCE"),
@@ -151,10 +152,14 @@ mod tests {
 
     #[test]
     fn a_type_without_explanations_takes_none() {
-        let tactic = read(TrainingPuzzleType::Tactic, &|wire| {
-            wire["puzzle_type"] = json!("TACTIC");
-        });
-        assert_eq!(tactic, None);
+        for (kind, name) in [
+            (TrainingPuzzleType::PreMoves, "PRE_MOVES"),
+            (TrainingPuzzleType::Pieceless, "PIECELESS"),
+            (TrainingPuzzleType::OpeningBlunder, "OPENING_BLUNDER"),
+        ] {
+            let explained = read(kind, &|wire| wire["puzzle_type"] = json!(name));
+            assert_eq!(explained, None, "{name}");
+        }
     }
 
     #[test]

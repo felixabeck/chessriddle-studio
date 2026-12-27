@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles y entrenamiento táctico
 summary: Resuelve táctica con el entrenamiento en línea de ChessRiddle o con bases de datos de puzles sin conexión.
-source: dc627a97678d2902
+source: fe0526bcd76227e2
 ---
 
 Para empezar a resolver puzles, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Puzzle.Title}}.
@@ -20,7 +20,7 @@ Cuando el entrenamiento de ChessRiddle esté disponible, puedes cambiar entre {{
   - Mostrar las piezas o las jugadas, o pedir una pista, hace que el intento no puntúe.
 - En {{label:Training.Evaluation.Mode}} no juegas ningún movimiento. Estima la evaluación del motor de -5 a +5 con la barra junto al tablero o con el número del panel. Más es mejor para las blancas. Tu estimación puede desviarse un 40 % del valor real, y siempre 0,7 peones. {{label:Training.Settings.ShowMoves}} no afecta aquí a la puntuación.
 - En {{label:Training.Conversion.Mode}} estás claramente mejor y en {{label:Training.Resistance.Mode}} estás peor. Encuentra la jugada más fuerte. Ambos piden exactamente una jugada, que puede ser hasta 1 peón peor que la mejor, y ambos cuentan para tu puntuación posicional.
-- Después de un problema posicional o de {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} o {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} te cuenta con palabras por qué funciona la solución, si chessriddle.com tiene un texto. Haz clic en la jugada de al lado para verla en el tablero.
+- Después de un problema posicional o de {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} o {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} te cuenta con palabras por qué funciona la solución, si chessriddle.com tiene un texto. Haz clic en la jugada de al lado para verla en el tablero. Después de un problema táctico, la explicación solo aparece si tu primera jugada fue incorrecta o si elegiste {{label:Training.ShowSolution}} sin introducir ninguna jugada.
 - Introduce las jugadas para ambos bandos en el tablero y envía tu línea.
 - Con una conexión de IA, {{label:Training.CoachFeedback}} permite que el Coach examine los problemas de tu serie actual. Ve cada variante que enviaste y por qué falló un problema. Después de cada problema puedes escribirle una nota breve: {{label:Training.Note.Title}} tras uno fallado, {{label:Training.Note.Add}} tras uno resuelto, o pulsa `N`. Guardar una nota no inicia el Coach. El Coach también puede escribir, cambiar o quitar una nota así cuando se lo pidas. Cuando quieras, pídele que repase tu entrenamiento de una semana o de cualquier otro periodo: recibe tus resultados junto a los del periodo anterior, todas tus notas y los problemas que fallaste. Con tu cuenta de ChessRiddle conectada, también incluye los problemas que resolviste en chessriddle.com, en la aplicación o en Studio en otro ordenador. Los duelos puntuados también cuentan, las arenas terminadas aparecen por separado, y Riddle Streak y los duelos sin puntuar quedan fuera. Cuando el Coach nombra uno de tus problemas, haz clic en su número para abrirlo en un tablero de análisis.
 - Haz clic en {{label:Training.Settings.Title}} para elegir {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} y {{label:Training.Settings.TimerMode}}.

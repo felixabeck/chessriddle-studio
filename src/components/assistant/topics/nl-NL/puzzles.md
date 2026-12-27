@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzels en tactische training
 summary: Los tactiek op met de onlinetraining van ChessRiddle of met offlinepuzzeldatabases.
-source: dc627a97678d2902
+source: fe0526bcd76227e2
 ---
 
 Open [[page:new-tab]] en klik op {{label:Home.Card.Puzzle.Title}} om puzzels op te lossen.
@@ -20,7 +20,7 @@ Voor **{{label:Puzzle.Source.ChessRiddle}}** is een verbonden ChessRiddle-accoun
   - Als je de stukken of zetten toont of om een hint vraagt, telt de poging niet voor je rating.
 - Bij {{label:Training.Evaluation.Mode}} speel je geen zetten. Schat de evaluatie van de engine van -5 tot +5 met de balk naast het bord of het getal in het paneel. Plus is beter voor wit. Je schatting mag 40% van de werkelijke waarde afwijken, en altijd 0,7 pion. {{label:Training.Settings.ShowMoves}} heeft hier geen invloed op de rating.
 - Bij {{label:Training.Conversion.Mode}} sta je duidelijk beter, bij {{label:Training.Resistance.Mode}} sta je slechter. Vind de sterkste zet. Beide vragen precies één zet, die tot 1 pion slechter mag zijn dan de beste, en beide tellen voor je positionele rating.
-- Na een positionele puzzel, of een bij {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} of {{label:Training.Resistance.Mode}}, legt {{label:Training.Explanation.Title}} in woorden uit waarom de oplossing werkt, als chessriddle.com er een tekst voor heeft. Klik op de zet ernaast om hem op het bord te zien.
+- Na een positionele puzzel, of een bij {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} of {{label:Training.Resistance.Mode}}, legt {{label:Training.Explanation.Title}} in woorden uit waarom de oplossing werkt, als chessriddle.com er een tekst voor heeft. Klik op de zet ernaast om hem op het bord te zien. Na een tactische puzzel verschijnt de uitleg alleen als je eerste zet fout was of als je {{label:Training.ShowSolution}} koos zonder een zet in te voeren.
 - Voer de zetten voor beide kanten op het bord in en dien je variant in.
 - Met een AI-verbinding laat {{label:Training.CoachFeedback}} de Coach naar de puzzels van je huidige reeks kijken. Hij ziet elke variant die je hebt ingediend en waarom een puzzel mislukte. Na elke puzzel kun je een korte notitie voor hem schrijven: {{label:Training.Note.Title}} na een foute, {{label:Training.Note.Add}} na een opgeloste, of druk op `N`. Als je een notitie opslaat, start de Coach niet. Ook de Coach kan zo'n notitie schrijven, wijzigen of verwijderen als je erom vraagt. Vraag hem wanneer je wilt om terug te kijken op je training van een week of een andere periode: hij krijgt je resultaten naast die van de periode ervoor, al je notities en de puzzels die je hebt gemist. Met een verbonden ChessRiddle-account horen de puzzels die je op chessriddle.com, in de app of in Studio op een andere computer hebt opgelost daarbij. Duels met rating tellen mee, afgelopen arena's staan apart, en Riddle Streak en duels zonder rating blijven erbuiten. Als de Coach een van je puzzels noemt, klik je op het nummer om haar op een analysebord te openen.
 - Klik op {{label:Training.Settings.Title}} om {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} en {{label:Training.Settings.TimerMode}} te kiezen.

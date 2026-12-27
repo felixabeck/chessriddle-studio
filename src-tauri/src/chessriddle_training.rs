@@ -154,11 +154,12 @@ impl TrainingPuzzleType {
     /// The server's name of a type it publishes written explanations for.
     fn explained_wire(self) -> Option<&'static str> {
         match self {
+            Self::Tactic => Some("TACTIC"),
             Self::Positional => Some("POSITIONAL"),
             Self::Evaluation => Some("EVALUATION"),
             Self::Conversion => Some("CONVERSION"),
             Self::Resistance => Some("RESISTANCE"),
-            Self::Tactic | Self::PreMoves | Self::Pieceless | Self::OpeningBlunder => None,
+            Self::PreMoves | Self::Pieceless | Self::OpeningBlunder => None,
         }
     }
 
@@ -3033,6 +3034,43 @@ mod tests {
                 Err(AccountError::InvalidRequest)
             );
         }
+    }
+
+    #[test]
+    fn a_missed_tactic_is_explained_once_its_verdict_is_final() {
+        let request = TrainingSubmission {
+            tree: chain(&["a7a6"]),
+            kind: TrainingPuzzleType::Tactic,
+            language: "de-DE".into(),
+            ..request()
+        };
+        let read = |too_short: bool| {
+            let body = json!({
+                "is_correct": false, "is_on_path_too_short": too_short, "rating_change": -8,
+                "player_rating": 1492, "puzzle_rating": 1500, "rated": true,
+                "correct_variation": "e7e5 g1f3 b8c6",
+                "incorrect_move_uci": "a7a6", "correct_move_uci": "e7e5",
+                "incorrect_move_path": [-1],
+                "coach_explanation": {
+                    "puzzle_id": 1, "puzzle_type": "TACTIC", "locale": "de",
+                    "text": "Schwarz nimmt das Zentrum.", "revision": "r",
+                    "reference_move_uci": "e7e5"
+                }
+            });
+            request
+                .verdict(&serde_json::to_vec(&body).unwrap())
+                .unwrap()
+                .explanation
+        };
+        assert_eq!(
+            read(false),
+            Some(TrainingExplanation {
+                text: "Schwarz nimmt das Zentrum.".into(),
+                language: "de".into(),
+                reference_move: Some("e7e5".into()),
+            })
+        );
+        assert_eq!(read(true), None);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 id: puzzles
 title: 戰術謎題與訓練
 summary: 透過 ChessRiddle 線上訓練或離線謎題資料庫進行戰術練習。
-source: dc627a97678d2902
+source: fe0526bcd76227e2
 ---
 
 若要開始解題，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Puzzle.Title}}。
@@ -20,7 +20,7 @@ source: dc627a97678d2902
   - 顯示棋子或著法，或請求提示，都會使本次嘗試不計分。
 - 在{{label:Training.Evaluation.Mode}}中不走子。用棋盤旁的評估條或面板中的數字，從 -5 到 +5 估計引擎的評估。正值對白方有利。你的估計可以與實際值相差 40%，且至少允許相差 0.7 兵。{{label:Training.Settings.ShowMoves}} 在這裡不影響等級分。
 - 在{{label:Training.Conversion.Mode}}中你的局面明顯更好，在{{label:Training.Resistance.Mode}}中你的局面較差。找出最強的一步。兩種模式都只走一步，這一步最多可以比最佳著法差 1 兵，並且都計入你的局面等級分。
-- 完成局面題以及{{label:Training.Evaluation.Mode}}、{{label:Training.Conversion.Mode}}或{{label:Training.Resistance.Mode}}題後，如果 chessriddle.com 有相應文字，{{label:Training.Explanation.Title}}會用文字說明答案為什麼正確。點擊旁邊的著法即可在棋盤上查看。
+- 完成局面題以及{{label:Training.Evaluation.Mode}}、{{label:Training.Conversion.Mode}}或{{label:Training.Resistance.Mode}}題後，如果 chessriddle.com 有相應文字，{{label:Training.Explanation.Title}}會用文字說明答案為什麼正確。點擊旁邊的著法即可在棋盤上查看。戰術題的講解只有在你的第一步走錯，或未輸入著法就選擇「{{label:Training.ShowSolution}}」時才會顯示。
 - 在棋盤上輸入雙方的著法，然後送出您的解答。
 - 有 AI 連線時，{{label:Training.CoachFeedback}} 讓教練查看你目前這一輪的題目。教練能看到你提交的每個變例以及題目做錯的原因。每道題之後都可以給教練寫一則簡短備註：做錯後點擊 {{label:Training.Note.Title}}，做對後點擊 {{label:Training.Note.Add}}，或按 `N`。儲存備註不會啟動教練。你提出要求時，教練也可以撰寫、修改或刪除這樣的備註。你可以隨時請教練回顧你一週或任何其他期間的訓練：它會得到你的成績與前一期間的對照、你的所有備註以及沒做對的題目。連接 ChessRiddle 帳戶後，還包括你在 chessriddle.com、應用程式或其他電腦上的 Studio 中做過的題目。計分對決也算在內，已結束的競技場單獨列出，Riddle Streak 和不計分對決不包括在內。當教練提到你的某道題目時，點擊題號即可在分析棋盤上開啟它。
 - 點擊 {{label:Training.Settings.Title}} 選擇 {{label:Training.Settings.Difficulty}}、{{label:Training.Settings.Motif}}、{{label:Training.Settings.ShowSolutionLength}}、{{label:Training.Settings.ShowTimer}} 與 {{label:Training.Settings.TimerMode}}。

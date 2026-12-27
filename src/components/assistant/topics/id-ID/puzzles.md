@@ -2,7 +2,7 @@
 id: puzzles
 title: Teka-teki dan latihan taktik
 summary: Selesaikan taktik dengan latihan daring ChessRiddle atau basis data teka-teki luring.
-source: dc627a97678d2902
+source: fe0526bcd76227e2
 ---
 
 Untuk mulai menyelesaikan teka-teki, buka [[page:new-tab]] dan klik {{label:Home.Card.Puzzle.Title}}.
@@ -20,7 +20,7 @@ Jika latihan ChessRiddle tersedia, Anda dapat beralih antara {{label:Puzzle.Sour
   - Menampilkan buah atau langkah, atau meminta petunjuk, membuat percobaan tidak dihitung untuk peringkat.
 - Di {{label:Training.Evaluation.Mode}}, Anda tidak memainkan langkah. Perkirakan evaluasi mesin dari -5 sampai +5 dengan bilah di samping papan atau angka di panel. Plus berarti lebih baik untuk Putih. Perkiraan Anda boleh meleset 40% dari nilai sebenarnya, dan selalu boleh meleset 0,7 bidak. {{label:Training.Settings.ShowMoves}} tidak memengaruhi peringkat di sini.
 - Di {{label:Training.Conversion.Mode}} Anda jelas lebih unggul, di {{label:Training.Resistance.Mode}} posisi Anda lebih buruk. Temukan langkah terkuat. Keduanya terdiri dari tepat satu langkah, yang boleh sampai 1 bidak lebih buruk daripada yang terbaik, dan keduanya dihitung untuk peringkat posisional Anda.
-- Setelah teka-teki posisional, atau teka-teki di {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}}, atau {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} menjelaskan dengan kata-kata mengapa solusinya berhasil, jika chessriddle.com memiliki teks untuknya. Klik langkah di sampingnya untuk melihatnya di papan.
+- Setelah teka-teki posisional, atau teka-teki di {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}}, atau {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} menjelaskan dengan kata-kata mengapa solusinya berhasil, jika chessriddle.com memiliki teks untuknya. Klik langkah di sampingnya untuk melihatnya di papan. Setelah teka-teki taktis, penjelasan hanya muncul jika langkah pertama Anda salah atau Anda memilih {{label:Training.ShowSolution}} tanpa memasukkan langkah.
 - Masukkan langkah untuk kedua pihak di papan, lalu kirim varian Anda.
 - Dengan koneksi AI, {{label:Training.CoachFeedback}} membuat Pelatih melihat teka-teki dari putaran Anda saat ini. Ia melihat setiap varian yang Anda kirim dan mengapa sebuah teka-teki gagal. Setelah setiap teka-teki Anda dapat menulis catatan singkat: {{label:Training.Note.Title}} setelah jawaban salah, {{label:Training.Note.Add}} setelah jawaban benar, atau tekan `N`. Menyimpan catatan tidak memulai Pelatih. Pelatih juga dapat menulis, mengubah, atau menghapus catatan seperti itu bila Anda memintanya. Kapan pun Anda mau, minta Pelatih meninjau latihan Anda selama seminggu atau periode lain: ia mendapat hasil Anda di samping hasil periode sebelumnya, semua catatan Anda, dan teka-teki yang gagal. Jika akun ChessRiddle Anda terhubung, teka-teki yang Anda selesaikan di chessriddle.com, di aplikasi, atau di Studio pada komputer lain juga termasuk. Duel berperingkat ikut dihitung, Arena yang sudah selesai ditampilkan terpisah, sedangkan Riddle Streak dan duel tanpa peringkat tidak termasuk. Ketika Pelatih menyebut salah satu teka-teki Anda, klik nomornya untuk membukanya di papan analisis.
 - Klik {{label:Training.Settings.Title}} untuk memilih {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}}, dan {{label:Training.Settings.TimerMode}}.

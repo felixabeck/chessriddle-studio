@@ -2,7 +2,7 @@
 id: puzzles
 title: パズルとタクティクスのトレーニング
 summary: ChessRiddle のオンライントレーニングまたはオフラインのパズルデータベースでタクティクスを解きます。
-source: dc627a97678d2902
+source: fe0526bcd76227e2
 ---
 
 パズルを始めるには、[[page:new-tab]] を開いて「{{label:Home.Card.Puzzle.Title}}」をクリックします。
@@ -20,7 +20,7 @@ ChessRiddle のトレーニングが使えるときは、パズルパネル上�
   - 駒や手を表示したりヒントを求めたりすると、その回答はレーティングの対象外になります。
 - 「{{label:Training.Evaluation.Mode}}」では手を指しません。盤の横のバーまたはパネルの数字で、エンジンの評価値を -5 から +5 の範囲で見積もります。プラスは白が有利という意味です。実際の値の 40% までのずれが許され、0.7 ポーン分までのずれは常に許されます。ここでは「{{label:Training.Settings.ShowMoves}}」はレーティングに影響しません。
 - 「{{label:Training.Conversion.Mode}}」では、自分がはっきり優勢です。「{{label:Training.Resistance.Mode}}」では劣勢です。最も強い手を見つけます。どちらもちょうど 1 手で答え、最善手より 1 ポーン分まで劣ってもかまいません。どちらもポジショナルのレーティングの対象です。
-- ポジショナルのパズル、または「{{label:Training.Evaluation.Mode}}」「{{label:Training.Conversion.Mode}}」「{{label:Training.Resistance.Mode}}」のパズルの後は、chessriddle.com に文章があれば、「{{label:Training.Explanation.Title}}」が解答が成り立つ理由を言葉で説明します。横の手をクリックすると盤で確認できます。
+- ポジショナルのパズル、または「{{label:Training.Evaluation.Mode}}」「{{label:Training.Conversion.Mode}}」「{{label:Training.Resistance.Mode}}」のパズルの後は、chessriddle.com に文章があれば、「{{label:Training.Explanation.Title}}」が解答が成り立つ理由を言葉で説明します。横の手をクリックすると盤で確認できます。タクティカルパズルの解説は、最初の手が間違っていた場合か、手を入力せずに「{{label:Training.ShowSolution}}」を選んだ場合にだけ表示されます。
 - 盤で両者の手を入力し、手順を送信します。
 - AI 接続があれば、「{{label:Training.CoachFeedback}}」で、現在の一連のパズルをコーチに見てもらえます。コーチは、送信したすべての手順と、失敗した理由を見ます。パズルの後には短いメモを書けます。間違えた後は「{{label:Training.Note.Title}}」、解けた後は「{{label:Training.Note.Add}}」をクリックするか、`N` を押します。メモを保存しても、コーチは動き始めません。頼めば、コーチがこのメモを書いたり、変更したり、削除したりすることもできます。いつでも、1 週間やほかの期間のトレーニングの振り返りを頼めます。コーチには、その前の期間と比べた結果、すべてのメモ、間違えたパズルが渡されます。ChessRiddle アカウントを接続していれば、chessriddle.com、アプリ、別のコンピューターの Studio で解いたパズルも含まれます。レート対象の対決も含まれ、終了したアリーナは別に表示されます。Riddle Streak とレート対象外の対決は含まれません。コーチがパズルに触れたときは、番号をクリックすると分析盤で開きます。
 - 「{{label:Training.Settings.Title}}」をクリックすると、「{{label:Training.Settings.Difficulty}}」「{{label:Training.Settings.Motif}}」「{{label:Training.Settings.ShowSolutionLength}}」「{{label:Training.Settings.ShowTimer}}」「{{label:Training.Settings.TimerMode}}」を選べます。

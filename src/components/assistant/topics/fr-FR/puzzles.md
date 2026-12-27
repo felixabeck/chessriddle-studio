@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles et entraînement tactique
 summary: Résolvez des exercices tactiques avec l’entraînement en ligne ChessRiddle ou avec des bases de problèmes hors ligne.
-source: dc627a97678d2902
+source: fe0526bcd76227e2
 ---
 
 Pour commencer à résoudre des problèmes, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Puzzle.Title}}.
@@ -20,7 +20,7 @@ Lorsque l’entraînement ChessRiddle est disponible, vous pouvez basculer entre
   - Afficher les pièces ou les coups, ou demander un indice, rend la tentative non classée.
 - Dans {{label:Training.Evaluation.Mode}}, vous ne jouez aucun coup. Estimez l’évaluation du moteur de -5 à +5 avec la barre à côté de l’échiquier ou le nombre du panneau. Plus est meilleur pour les blancs. Votre estimation peut s’écarter de 40 % de la valeur réelle, et toujours de 0,7 pion. {{label:Training.Settings.ShowMoves}} n’a ici aucun effet sur le classement.
 - Dans {{label:Training.Conversion.Mode}}, vous êtes clairement mieux, dans {{label:Training.Resistance.Mode}}, vous êtes moins bien. Trouvez le coup le plus fort. Les deux demandent exactement un coup, qui peut être jusqu’à 1 pion moins bon que le meilleur, et comptent pour votre classement positionnel.
-- Après un exercice positionnel, ou {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} ou {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} vous dit avec des mots pourquoi la solution fonctionne, si chessriddle.com a un texte. Cliquez sur le coup à côté pour le voir sur l’échiquier.
+- Après un exercice positionnel, ou {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} ou {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} vous dit avec des mots pourquoi la solution fonctionne, si chessriddle.com a un texte. Cliquez sur le coup à côté pour le voir sur l’échiquier. Après un puzzle tactique, l’explication n’apparaît que si votre premier coup était faux ou si vous avez choisi {{label:Training.ShowSolution}} sans jouer de coup.
 - Jouez les coups pour les deux camps sur l’échiquier, puis validez votre suite.
 - Avec une connexion IA, {{label:Training.CoachFeedback}} permet au Coach d'examiner les puzzles de votre série en cours. Il voit chaque variante que vous avez soumise et pourquoi un puzzle a échoué. Après chaque puzzle, vous pouvez lui écrire une courte note : {{label:Training.Note.Title}} après un puzzle raté, {{label:Training.Note.Add}} après un puzzle résolu, ou appuyez sur `N`. Enregistrer une note ne lance pas le Coach. Le Coach peut aussi écrire, modifier ou supprimer une telle note quand vous le lui demandez. Quand vous le voulez, demandez-lui de revoir votre entraînement d'une semaine ou de toute autre période : il reçoit vos résultats à côté de ceux de la période précédente, toutes vos notes et les puzzles ratés. Avec votre compte ChessRiddle connecté, les puzzles résolus sur chessriddle.com, dans l'application ou dans Studio sur un autre ordinateur en font aussi partie. Les duels classés comptent aussi, les arènes terminées sont présentées à part, et Riddle Streak et les duels non classés n'en font pas partie. Quand le Coach cite un de vos puzzles, cliquez sur son numéro pour l'ouvrir sur un échiquier d'analyse.
 - Cliquez sur {{label:Training.Settings.Title}} pour choisir {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} et {{label:Training.Settings.TimerMode}}.
