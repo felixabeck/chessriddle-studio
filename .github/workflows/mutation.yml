@@ -3,12 +3,12 @@
 # Successful forced frontend sweeps publish per-package incremental artifacts
 # for manual `pnpm mutation:frontend` reuse.
 #
-# The backend suite is different in kind. Measured on tuxedo-atlas 2026-08-29, the eight
-# packages take ~55 minutes together (`database-encoding` alone is 96 mutants in 10 minutes),
-# and a GitHub-hosted runner is slower — a single sequential step would sit uncomfortably close
-# to the 6-hour per-job limit, so every push would ride on that timing. It also answers a
-# different question from the gates: a surviving mutant means a test is missing, not that the
-# change under review is wrong.
+# The backend suite is different in kind. Every mutant rebuilds the crate's test binary, which
+# takes one to two minutes on a GitHub-hosted runner with incremental compilation (the runner
+# script switches it on, because the Rust cache action switches it off), so the largest package
+# needs a few hours. It also answers a different question from the gates: a surviving mutant means
+# a test is missing, not that the change under review is wrong. `pnpm ci:remote:check` prints the
+# newest backend results before every push without refusing it.
 #
 # The matrix is generated from `scripts/run-backend-mutation.mjs --list-packages`, not written
 # out again here. A hand-copied list can silently OMIT a package — every remaining job still
@@ -50,7 +50,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 3 * * 0'
     needs: packages
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Below GitHub's own six-hour limit. The largest package has 86 mutants (2026-12-27).
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:

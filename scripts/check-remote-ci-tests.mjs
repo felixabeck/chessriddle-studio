@@ -217,6 +217,20 @@ const older = "2026-10-01T11:00:00Z";
 const oldest = "2026-10-01T10:00:00Z";
 const earliest = "2026-10-01T09:00:00Z";
 
+const NOTHING_REPORTED = [
+  ["Mutation", "Mutation/backend", "no backend sweep result in the newest 10 runs"],
+  ["macOS", "macOS", "no result in the newest 10 runs"],
+].map(([workflow, subject, message]) => ({
+  workflow,
+  subject,
+  redJobs: [],
+  message,
+}));
+
+function reportOf(result, name) {
+  return result.reported.find(({ workflow }) => workflow === name);
+}
+
 test("exports the bounded scan limits for Test (30) and the daily workflows (10)", () => {
   assert.equal(REMOTE_RUN_LIMIT, 30);
   assert.equal(DAILY_RUN_LIMIT, 10);
@@ -238,8 +252,7 @@ test("passes when every newest completed job result succeeds", () => {
     redJobs: [],
     redMutationJobs: [],
     mutationMessage: null,
-    redMacosJobs: [],
-    macosMessage: "no result in the newest 10 runs",
+    reported: NOTHING_REPORTED,
   });
 });
 
@@ -314,8 +327,7 @@ test("retires cancelled old matrix names after a newer completed green generatio
     redJobs: [],
     redMutationJobs: [],
     mutationMessage: "no frontend sweep result in the newest 10 runs",
-    redMacosJobs: [],
-    macosMessage: "no result in the newest 10 runs",
+    reported: NOTHING_REPORTED,
   });
 });
 
@@ -733,8 +745,7 @@ test("passes with a newest queued run with no jobs and an older green run", () =
     redJobs: [],
     redMutationJobs: [],
     mutationMessage: "no frontend sweep result in the newest 10 runs",
-    redMacosJobs: [],
-    macosMessage: "no result in the newest 10 runs",
+    reported: NOTHING_REPORTED,
   });
 });
 
@@ -812,6 +823,7 @@ test("green push views no more runs than needed (lazy call count)", () => {
     jobsByRun: {
       155: [job("frontend"), job("rust")],
       255: [job("frontend-mutation-packages"), job("frontend-mutation (app)")],
+      254: [job("packages"), job("backend (lexer)")],
     },
   });
 
@@ -823,7 +835,8 @@ test("green push views no more runs than needed (lazy call count)", () => {
   assert.equal(listCalls.length, 3);
   assert.deepEqual(
     viewCalls.map(({ args }) => args[2]),
-    ["155", "255"],
+    // 254 holds the newest weekly backend result; nothing older is asked for.
+    ["155", "255", "254"],
   );
 });
 
@@ -1785,6 +1798,110 @@ test("CLI exits 2 and prints the gh failure cause", () => {
   assert.match(result.stderr, /API rate limit exceeded/u);
 });
 
+test("backend mutation: the last weekly run is reported past daily ones and never refuses the push", () => {
+  const runs = [run(1051, recent)];
+  const mutationRuns = [
+    run(1054, recent),
+    run(1053, older, { conclusion: "cancelled" }),
+    run(1052, "2026-08-01T00:00:00Z"),
+  ];
+  const jobsByRun = {
+    1051: [job("frontend")],
+    1052: [job("packages"), job("backend (lexer)"), job("backend (pgn-parser)")],
+    1053: [
+      job("packages"),
+      job("backend (lexer)", { conclusion: "failure" }),
+      job("backend (pgn-parser)", { conclusion: "cancelled" }),
+    ],
+    1054: [
+      job("frontend-mutation-packages"),
+      job("frontend-mutation (app)"),
+      job("packages", { conclusion: "skipped" }),
+      job("backend", { conclusion: "skipped" }),
+    ],
+  };
+  const { runner } = cannedRunner({ runs, mutationRuns, jobsByRun });
+  const report = reportOf(checkRemoteCi({ runner }), "Mutation");
+  assert.equal(report.message, null);
+  assert.deepEqual(
+    report.redJobs.map(({ name, conclusion, runId }) => [name, conclusion, runId]),
+    [
+      ["backend (lexer)", "failure", 1053],
+      ["backend (pgn-parser)", "cancelled", 1053],
+    ],
+  );
+
+  const cli = runRemoteCiCli({ runs, mutationRuns, jobsByRun });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /^Not blocking: Mutation\/backend \(lexer\): failure \(run 1053/mu);
+  assert.doesNotMatch(cli.stdout, /Not blocking: Mutation\/backend:/u);
+  assert.equal(cli.stderr, "");
+});
+
+test("backend mutation: a weekly run that reached no package keeps the older results", () => {
+  for (const [packages, matrix, expected] of [
+    ["failure", "skipped", [["packages", 1063]]],
+    ["success", "skipped", []],
+    ["success", "cancelled", [["backend", 1063]]],
+  ]) {
+    const { runner } = cannedRunner({
+      runs: [run(1061, recent)],
+      mutationRuns: [run(1063, recent, { conclusion: "failure" }), run(1062, older)],
+      jobsByRun: {
+        1061: [job("frontend")],
+        1062: [
+          job("packages"),
+          job("backend (lexer)", { conclusion: "failure" }),
+          job("backend (pgn-parser)"),
+        ],
+        1063: [job("packages", { conclusion: packages }), job("backend", { conclusion: matrix })],
+      },
+    });
+    const report = reportOf(checkRemoteCi({ runner }), "Mutation");
+    assert.deepEqual(
+      report.redJobs.map(({ name, runId }) => [name, runId]),
+      [...expected, ["backend (lexer)", 1062]],
+    );
+    assert.equal(report.message, null);
+  }
+});
+
+test("backend mutation: a failed read of an older run is reported and never refuses the push", () => {
+  const { runner } = cannedRunner({
+    runs: [run(1081, recent)],
+    // Run 1082 has no canned jobs, so reading it fails after the frontend sweep is settled.
+    mutationRuns: [run(1083, recent), run(1082, older)],
+    jobsByRun: {
+      1081: [job("frontend")],
+      1083: [job("frontend-mutation-packages"), job("frontend-mutation (app)")],
+    },
+  });
+  const result = checkRemoteCi({ runner });
+  assert.equal(result.exitCode, 0);
+  assert.match(reportOf(result, "Mutation").message, /^not checked: .*1082/u);
+});
+
+test("backend mutation: a window without a weekly run is named as the backend's", () => {
+  const cli = runRemoteCiCli({
+    runs: [run(1071, recent)],
+    mutationRuns: [run(1072, recent)],
+    jobsByRun: {
+      1071: [job("frontend")],
+      1072: [
+        job("frontend-mutation-packages"),
+        job("frontend-mutation (app)"),
+        job("packages", { conclusion: "skipped" }),
+        job("backend", { conclusion: "skipped" }),
+      ],
+    },
+  });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(
+    cli.stdout,
+    /^Not blocking: Mutation\/backend: no backend sweep result in the newest 10 runs$/mu,
+  );
+});
+
 test("macOS: a red or cancelled daily job is reported and never refuses the push", () => {
   const runs = [run(1001, recent)];
   const mutationRuns = [run(1002, recent)];
@@ -1802,9 +1919,13 @@ test("macOS: a red or cancelled daily job is reported and never refuses the push
     runner: cannedRunner({ runs, mutationRuns, macosRuns, jobsByRun }).runner,
   });
   assert.equal(result.exitCode, 0);
-  assert.equal(result.macosMessage, null);
+  assert.equal(reportOf(result, "macOS").message, null);
   assert.deepEqual(
-    result.redMacosJobs.map(({ name, conclusion, runId }) => [name, conclusion, runId]),
+    reportOf(result, "macOS").redJobs.map(({ name, conclusion, runId }) => [
+      name,
+      conclusion,
+      runId,
+    ]),
     [
       ["rust-macos-test", "failure", 1004],
       ["rust-platform (macos)", "cancelled", 1004],
@@ -1855,10 +1976,13 @@ test("macOS: an unfinished run keeps the older result, and a job without any is 
   const result = checkRemoteCi({ runner });
   assert.equal(result.exitCode, 0);
   assert.deepEqual(
-    result.redMacosJobs.map(({ name, runId }) => [name, runId]),
+    reportOf(result, "macOS").redJobs.map(({ name, runId }) => [name, runId]),
     [["rust-macos-test", 1022]],
   );
-  assert.equal(result.macosMessage, "no result in the newest 10 runs for rust-platform (macos)");
+  assert.equal(
+    reportOf(result, "macOS").message,
+    "no result in the newest 10 runs for rust-platform (macos)",
+  );
 });
 
 test("macOS: a run cancelled before any job started leaves the older red visible", () => {
@@ -1876,9 +2000,9 @@ test("macOS: a run cancelled before any job started leaves the older red visible
   });
   const result = checkRemoteCi({ runner });
   assert.equal(result.exitCode, 0);
-  assert.equal(result.macosMessage, null);
+  assert.equal(reportOf(result, "macOS").message, null);
   assert.deepEqual(
-    result.redMacosJobs.map(({ name, runId }) => [name, runId]),
+    reportOf(result, "macOS").redJobs.map(({ name, runId }) => [name, runId]),
     [["rust-macos-test", 1042]],
   );
 });

@@ -126,6 +126,13 @@ results run that package in full, and a failing sweep publishes nothing. The bac
 `.github/workflows/mutation.yml` weekly, with the eight packages as a matrix over
 `BACKEND_MUTATION_PACKAGE`.
 
+The backend runner builds only the unit-test target (`--bin chessriddle-studio`) and sets
+`CARGO_INCREMENTAL=1` over the `0` that the CI cache action exports. Without both, every mutant
+compiled the crate twice from scratch, 7 to 10 minutes on a hosted runner, and the packages never
+finished (f-20261226-12). A run refuses a package that lists a function without any mutant, so
+rename or remove the entry in `scripts/run-backend-mutation.mjs` together with the function.
+`pnpm ci:remote:check` prints red backend jobs as `Not blocking: Mutation/…`.
+
 ## Backend mutation snapshot and recovery
 
 `pnpm mutation:backend` runs `cargo-mutants --in-place` inside a verified private

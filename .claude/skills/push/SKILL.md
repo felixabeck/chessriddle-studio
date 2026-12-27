@@ -404,7 +404,8 @@ pnpm ci:remote:check
   without any result, and when the query fails. It never refuses a push, and no push waits for
   that workflow. The session that reads a red job there files it through `./scripts/findings.py file`
   with its `**CI run:** <id>`, unless a finding already covers that job's failure, and goes on with
-  its push. A job annotated "The hosted runner lost communication with the server" or "The job has
+  its push. The weekly backend jobs of the `Mutation` workflow are printed and handled the same
+  way (`Not blocking: Mutation/…`). A job annotated "The hosted runner lost communication with the server" or "The job has
   exceeded the maximum execution time" is a lost runner: file it only when the daily run before it
   ended the same way, because then the suite may hang.
 - Record `<old>` (`git rev-parse @{u}`) before pushing so post-push CI attribution can check

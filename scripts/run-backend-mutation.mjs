@@ -38,6 +38,9 @@ const mutationMarker = "~ changed by cargo-mutants ~";
 const terminationTimeoutMs = 8_000;
 // Give each cargo-mutants test at least this many seconds before timing it out.
 const minimumTestTimeoutSeconds = 30;
+// The unit tests live in this one target. Without a target filter cargo also builds the
+// application itself for the integration test, a second compile of the whole crate per mutant.
+const testTargetCargoArguments = ["--bin", "chessriddle-studio"];
 const encodingAddressSpaceLimit = "2147483648";
 const suppressMutationCoreEnvironment = "CHESSFABLE_ENCODING_MUTATION_SUPPRESS_CORE";
 
@@ -46,14 +49,14 @@ export const backendMutationPackages = Object.freeze([
     id: "database-encoding",
     files: ["src/db/encoding.rs"],
     functions:
-      "encode_move|decode_move|encode_comment|encode_nag|MainlineMoveBytesIter|try_iter_mainline_move_bytes|decode_game|render_nodes",
+      "encode_move|decode_move|encode_comment|encode_nag|MainlineMoveBytesIter|try_iter_mainline_move_bytes|try_iter_mainline_move_bytes_cancellable|decode_game_cancellable_with_checkpoint|decode_game_to_movetext|decode_game_to_movetext_cancellable|decode_game_to_movetext_cancellable_with_checkpoint|render_nodes_cancellable",
     test: "db::encoding::tests",
   },
   {
     id: "database-search",
     files: ["src/db/search.rs"],
     functions:
-      "PositionQuery::matches|MaterialQuery::is_reachable_by|MaterialQuery::can_reach|is_end_reachable|is_material_reachable|is_contained|matches_date|parse_wanted_result",
+      "PositionQuery::matches|PositionQuery::is_reachable_by|PositionQuery::can_reach|is_end_reachable|is_contained|matches_date|parse_wanted_result",
     test: "db::search::tests",
   },
   {
@@ -73,22 +76,21 @@ export const backendMutationPackages = Object.freeze([
     id: "game-rules",
     files: ["src/game.rs"],
     functions:
-      "validate_time_controls|GameController::apply_move|GameController::check_game_end|GameController::settle_active_clock|GameController::get_current_times|GameController::end_game|split_epd_position_and_operations|validate_epd_operations|choose_weighted_index|choose_weighted_target|opening_book_ext",
+      "validate_time_controls|GameController::apply_move|GameController::apply_move_no_clock|GameController::check_game_end|GameController::settle_active_clock|GameController::get_current_times|GameController::end_game|split_epd_position_and_operations|validate_epd_operations|choose_weighted_index|choose_weighted_target|opening_book_ext",
     test: "game::tests",
   },
   {
     id: "path-authority",
     files: ["src/infra/path_authority/mod.rs"],
-    functions:
-      "class_is_root|is_write_operation|validate_persisted_shape|PathAuthority::validate_components",
+    functions: "class_is_root|is_write_operation|validate_persisted_shape|validate_components",
     test: "infra::path_authority::tests",
   },
-  { id: "lexer", files: ["src/lexer.rs"], functions: "Lexer|lex_pgn_sync", test: "lexer::tests" },
+  { id: "lexer", files: ["src/lexer.rs"], functions: "Lexer", test: "lexer::tests" },
   {
     id: "pgn-parser",
     files: ["src/pgn.rs"],
     functions:
-      "is_tag_header|update_brace_comment|read_bounded_line|validate_game_count|scan_games|checked_index|checked_range",
+      "is_tag_header|update_brace_comment|read_bounded_line|scan_games_cancelled|checked_index|checked_range",
     test: "pgn::tests",
   },
 ]);
@@ -433,21 +435,53 @@ function prepareEncodingContainment() {
   return encodingCargoArguments(host);
 }
 
-function cargoArguments(mutationPackage, containmentCargoArguments, snapshot, liveRoot) {
-  const cargoArguments = [
+// Whole names only: a prefix match would keep a deleted function's entry alive through a longer
+// neighbour such as `scan_games_cancelled` for `scan_games`.
+function wholeNames(functions) {
+  return `\\b(?:${functions})\\b`;
+}
+
+function mutantSelectionArguments(mutationPackage, manifestPath) {
+  return [
     "mutants",
     "--manifest-path",
-    join(snapshot, "src-tauri", "Cargo.toml"),
-    "--in-place",
-    "--cargo-arg=--locked",
-    ...containmentCargoArguments.map((argument) => `--cargo-arg=${argument}`),
-    "--baseline=run",
-    "--caught",
-    "--unviable",
+    manifestPath,
     "--no-config",
     ...mutationPackage.files.flatMap((file) => ["--file", file]),
     "--re",
-    mutationPackage.functions,
+    wholeNames(mutationPackage.functions),
+  ];
+}
+
+// A renamed or deleted function would otherwise drop out of the check without a word.
+function assertFunctionsHaveMutants(mutationPackage, manifestPath) {
+  const listed = successfulOutput(
+    "cargo",
+    [...mutantSelectionArguments(mutationPackage, manifestPath), "--list"],
+    `mutant listing for ${mutationPackage.id}`,
+  );
+  const mutants = listed.split("\n");
+  const unmatched = mutationPackage.functions.split("|").filter((name) => {
+    const wholeName = new RegExp(wholeNames(name), "u");
+    return !mutants.some((mutant) => wholeName.test(mutant));
+  });
+  if (unmatched.length > 0) {
+    throw new Error(
+      `Backend mutation package ${mutationPackage.id} lists functions without any mutant: ${unmatched.join(", ")}. Correct the names in scripts/run-backend-mutation.mjs.`,
+    );
+  }
+}
+
+function cargoArguments(mutationPackage, containmentCargoArguments, manifestPath, liveRoot) {
+  const cargoArguments = [
+    ...mutantSelectionArguments(mutationPackage, manifestPath),
+    "--in-place",
+    ...["--locked", ...testTargetCargoArguments, ...containmentCargoArguments].map(
+      (argument) => `--cargo-arg=${argument}`,
+    ),
+    "--baseline=run",
+    "--caught",
+    "--unviable",
     "--minimum-test-timeout",
     String(minimumTestTimeoutSeconds),
     "--output",
@@ -459,7 +493,8 @@ function cargoArguments(mutationPackage, containmentCargoArguments, snapshot, li
 }
 
 function mutationChildEnvironment(mutationPackage, cache) {
-  const environment = { ...process.env, CARGO_TARGET_DIR: cache };
+  // Every mutant rebuilds the crate, and the CI cache action exports CARGO_INCREMENTAL=0.
+  const environment = { ...process.env, CARGO_TARGET_DIR: cache, CARGO_INCREMENTAL: "1" };
   if (process.platform === "linux" && mutationPackage.id === "database-encoding") {
     environment[suppressMutationCoreEnvironment] = "1";
   } else {
@@ -604,6 +639,8 @@ export async function runBackendMutation({
       console.log(
         `\nBackend mutation package: ${mutationPackage.id}\nSnapshot: ${snapshot}\nCargo target: ${cache}`,
       );
+      const manifestPath = join(snapshot, "src-tauri", "Cargo.toml");
+      assertFunctionsHaveMutants(mutationPackage, manifestPath);
       const output = join(liveRoot, "mutants.out", "backend", mutationPackage.id);
       mkdirSync(output, { recursive: true });
       const terminal = { path: join(output, "terminal.json") };
@@ -620,7 +657,7 @@ export async function runBackendMutation({
           ...cargoArguments(
             mutationPackage,
             mutationPackage.id === "database-encoding" ? containmentCargoArguments : [],
-            snapshot,
+            manifestPath,
             liveRoot,
           ),
         ],

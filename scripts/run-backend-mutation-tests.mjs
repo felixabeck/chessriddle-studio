@@ -117,6 +117,35 @@ function git(root, args) {
   return result.stdout;
 }
 
+// The runner asks cargo for the mutants before it starts the run. This sets $listing for that
+// call and answers it with one mutant per requested function.
+const answerMutantListing = `previous=""
+listing=""
+for argument in "$@"; do
+  if [ "$previous" = "--re" ]; then functions="$argument"; fi
+  if [ "$argument" = "--list" ]; then listing=1; fi
+  previous="$argument"
+done
+if [ -n "$listing" ]; then
+  printf '%s\\n' "$@" > "$SHIM_STATE/listing-arguments"
+  functions="\${functions#*:}"
+  functions="\${functions%)*}"
+  IFS="|"
+  for name in $functions; do
+    if [ "$name" != "$SHIM_UNLISTED" ]; then echo "src/sample.rs:1:1: replace $name"; fi
+  done
+fi
+`;
+
+async function writeCargoShim(bin, contents) {
+  const target = join(bin, "cargo-run");
+  await writeShim(target, contents);
+  await writeShim(
+    join(bin, "cargo"),
+    `#!/bin/sh\n${answerMutantListing}if [ -z "$listing" ]; then exec "${target}" "$@"; fi\n`,
+  );
+}
+
 async function fixture() {
   const root = await temporaryRoot("backend-mutation-runner-");
   const bin = join(root, "bin");
@@ -128,10 +157,11 @@ async function fixture() {
   await writeFile(join(root, "dist", "index.html"), "<html>fixture</html>");
   await writeFile(join(root, "src-tauri", "Cargo.toml"), '[package]\nname = "fixture"\n');
   await writeFile(join(root, "src-tauri", "src", "sample.rs"), "pub fn sample() {}\n");
-  await writeShim(
-    join(bin, "cargo"),
+  await writeCargoShim(
+    bin,
     `#!/bin/sh
 echo $$ > "$SHIM_STATE/pid"
+printf '%s' "$CARGO_INCREMENTAL" > "$SHIM_STATE/incremental"
 printf '%s' "$PWD" > "$SHIM_STATE/cwd"
 printf '%s' "$CARGO_TARGET_DIR" > "$SHIM_STATE/target"
 printf '%s\n' "$@" > "$SHIM_STATE/arguments"
@@ -430,6 +460,9 @@ test("a normal clean run holds the fence for the run and removes it afterwards",
   assert.ok(argumentsList.includes("--baseline=run"));
   assert.ok(argumentsList.includes("--caught"));
   assert.ok(argumentsList.includes("--unviable"));
+  const target = argumentsList.indexOf("--cargo-arg=--bin");
+  assert.notEqual(target, -1, "every build must be limited to the unit-test target");
+  assert.equal(argumentsList[target + 1], "--cargo-arg=chessriddle-studio");
   if (process.platform === "linux") {
     const host = nativeRustHost();
     const containmentStart = argumentsList.indexOf("--cargo-arg=--target");
@@ -616,6 +649,29 @@ test("a selected non-encoding package runs without encoding containment tools", 
   assert.equal(await readFile(join(state, "core-suppression"), "utf8"), "");
 });
 
+test("a CI environment that disables incremental builds does not reach cargo-mutants", async () => {
+  const { root, bin, state } = await fixture();
+  const result = run(root, { ...environment({ bin, state }), CARGO_INCREMENTAL: "0" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(await readFile(join(state, "incremental"), "utf8"), "1");
+});
+
+// The name is also the beginning of two others that do have mutants.
+test("a listed function without any mutant refuses the run and names it", async () => {
+  const { root, bin, state } = await fixture();
+  const result = run(root, {
+    ...environment({ bin, state }),
+    SHIM_UNLISTED: "decode_game_to_movetext",
+  });
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stderr,
+    /package database-encoding lists functions without any mutant: decode_game_to_movetext\./u,
+  );
+  assert.equal(existsSync(join(state, "started")), false);
+  assert.equal(existsSync(join(root, fence)), false);
+});
+
 test("a package with several files passes each of them to cargo-mutants", async () => {
   const { root, bin, state } = await fixture();
   const result = run(root, {
@@ -624,6 +680,12 @@ test("a package with several files passes each of them to cargo-mutants", async 
   });
   assert.equal(result.status, 0, result.stderr);
   const args = (await readFile(join(state, "arguments"), "utf8")).trim().split("\n");
+  const listing = (await readFile(join(state, "listing-arguments"), "utf8")).trim().split("\n");
+  // The listing selects exactly what the run mutates, from the same snapshot.
+  assert.equal(listing.pop(), "--list");
+  assert.deepEqual(args.slice(0, listing.length), listing);
+  assert.ok(listing.includes("--no-config"));
+  assert.match(listing[listing.indexOf("--re") + 1], /^\\b\(\?:.+\)\\b$/u);
   assert.deepEqual(
     args.filter((_, index) => args[index - 1] === "--file"),
     ["src/fs.rs", "src/fs/archive.rs"],
@@ -727,6 +789,8 @@ test("cargo failing to spawn runs the finaliser and surfaces the underlying erro
   await mkdir(isolatedBin);
   await symlink("/usr/bin/git", join(isolatedBin, "git"));
   await installContainmentTools(isolatedBin);
+  // Cargo disappears between the listing and the run.
+  await writeShim(join(isolatedBin, "cargo"), `#!/bin/sh\n${answerMutantListing}/bin/rm -- "$0"\n`);
   const result = run(root, environment({ bin, state, path: isolatedBin }));
   assert.equal(result.status, 127);
   assert.match(result.stderr, /could not spawn cargo:.*No such file/s);
@@ -958,8 +1022,8 @@ test("snapshot isolation keeps live source bytes and mtime unchanged during inje
   const source = join(root, "src-tauri", "src", "sample.rs");
   const original = await readFile(source);
   const originalStat = await stat(source, { bigint: true });
-  await writeShim(
-    join(bin, "cargo"),
+  await writeCargoShim(
+    bin,
     `#!/bin/sh
 printf '%s' "$PWD" > "$SHIM_STATE/cwd"
 printf '%s' "$CARGO_TARGET_DIR" > "$SHIM_STATE/target"
@@ -1273,8 +1337,8 @@ finally: os.close(fd)
     if (cleanupError) throw cleanupError;
   });
   fixtureState.protect = (running) => running.child.once("exit", cleanup);
-  await writeShim(
-    join(bin, "cargo"),
+  await writeCargoShim(
+    bin,
     `#!${commandPath("python3")}
 import os, signal, subprocess, sys, time
 state = os.environ["SHIM_STATE"]
@@ -1544,8 +1608,8 @@ test("malformed snapshot metadata never suggests arbitrary deletion", async () =
 test("terminal publication failure after rename cannot authorize cleanup when Cargo also exits 125", async (t) => {
   const { root, bin, state } = await fixture();
   cleanupRetainedSnapshot(t, root);
-  await writeShim(
-    join(bin, "cargo"),
+  await writeCargoShim(
+    bin,
     `#!/bin/sh
 : > "$SHIM_STATE/started"
 exit 125

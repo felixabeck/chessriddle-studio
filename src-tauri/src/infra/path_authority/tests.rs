@@ -9823,13 +9823,10 @@ fn path_authority_module_split_proves_verified_file_provenance() {
     )
     .contains("File::open"));
 
-    let mutants = include_str!("../../../.cargo/mutants.toml");
     let mutation_runner = include_str!("../../../../scripts/run-backend-mutation.mjs");
     let new_path = "src/infra/path_authority/mod.rs";
     let old_path = ["src/infra/path_authority", ".rs"].concat();
-    assert!(mutants.contains(new_path));
     assert!(mutation_runner.contains(new_path));
-    assert!(!mutants.contains(&old_path));
     assert!(!mutation_runner.contains(&old_path));
 }
 

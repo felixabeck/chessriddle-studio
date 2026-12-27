@@ -251,6 +251,14 @@ function jobsForRun(runner, cwd, run, repository, { allowEmptyCompleted = false 
   return payload.jobs.map((job, index) => validateJob(job, run.databaseId, index));
 }
 
+function cachedByRun(readJobs) {
+  const jobsByRun = new Map();
+  return (run) => {
+    if (!jobsByRun.has(run.databaseId)) jobsByRun.set(run.databaseId, readJobs(run));
+    return jobsByRun.get(run.databaseId);
+  };
+}
+
 function resolveRedStreaks(runs, redEntries, getRunJobs) {
   if (redEntries.length === 0) return [];
 
@@ -391,86 +399,86 @@ function newestJobResults(runs, getRunJobs, { tracksJob, hasResult, definesGener
   };
 }
 
-const MUTATION_LIST_JOB = "frontend-mutation-packages";
-// The matrix job's own name, which GitHub shows while the matrix is not expanded.
-const MUTATION_MATRIX_JOB = "frontend-mutation";
-
-function isMutationPackageJob({ name }) {
-  return name.startsWith(`${MUTATION_MATRIX_JOB} (`);
-}
-
-function isFrontendMutationJob(job) {
-  return (
-    job.name === MUTATION_LIST_JOB || job.name === MUTATION_MATRIX_JOB || isMutationPackageJob(job)
-  );
-}
-
-// A skipped or cancelled job swept nothing, so an older run still holds that job's result.
-function hasMutationResult(job) {
-  return (
-    job.status === "completed" && job.conclusion !== "skipped" && job.conclusion !== "cancelled"
-  );
-}
+// `matrixJob` is the matrix job's own name, which GitHub shows while the matrix is not expanded.
+// A skipped job swept nothing, so an older run still holds that job's result.
+const FRONTEND_SWEEP = {
+  suite: "frontend",
+  listJob: "frontend-mutation-packages",
+  matrixJob: "frontend-mutation",
+  // Nor did a cancelled one.
+  resultless: ["skipped", "cancelled"],
+};
+const BACKEND_SWEEP = {
+  suite: "backend",
+  listJob: "packages",
+  matrixJob: "backend",
+  // GitHub reports a job cut at its time limit as cancelled, and an older green run would hide it.
+  resultless: ["skipped"],
+};
 
 function dailyRuns(runner, cwd, branch, repository, workflow) {
   const runs = runsForBranch(runner, cwd, branch, repository, workflow, DAILY_RUN_LIMIT, {
     allowEmpty: true,
   });
   // A run cancelled before GitHub scheduled any job has none and carries no result.
-  const getJobs = (run) =>
+  const getJobs = cachedByRun((run) =>
     jobsForRun(runner, cwd, run, repository, {
       allowEmptyCompleted: run.conclusion === "cancelled",
-    });
+    }),
+  );
   return { runs, getJobs };
 }
 
-function inspectMutationSweep(runner, cwd, branch, repository) {
-  const { runs, getJobs } = dailyRuns(runner, cwd, branch, repository, "Mutation");
-  const getFrontendJobs = (run) => getJobs(run).filter(isFrontendMutationJob);
+function inspectMutationSweep({ runs, getJobs }, { suite, listJob, matrixJob, resultless }) {
+  const isPackageJob = ({ name }) => name.startsWith(`${matrixJob} (`);
+  const isSweepJob = (job) => job.name === listJob || job.name === matrixJob || isPackageJob(job);
+  const hasResult = (job) => job.status === "completed" && !resultless.includes(job.conclusion);
 
-  const { results, missing } = newestJobResults(runs, getFrontendJobs, {
-    tracksJob: (job) => isMutationPackageJob(job) || hasMutationResult(job),
-    hasResult: hasMutationResult,
+  const { results, missing } = newestJobResults(runs, (run) => getJobs(run).filter(isSweepJob), {
+    tracksJob: (job) => isPackageJob(job) || hasResult(job),
+    hasResult,
     // Only an expanded matrix names the packages.
-    definesGeneration: (run, jobs) => run.status === "completed" && jobs.some(isMutationPackageJob),
+    definesGeneration: (run, jobs) => run.status === "completed" && jobs.some(isPackageJob),
   });
 
-  const redMutationJobs = results.filter((job) => job.conclusion !== "success");
+  const redJobs = results.filter((job) => job.conclusion !== "success");
   // The package list alone sweeps nothing: green only when a sweep job ran.
-  const sweptOrListFailed =
-    redMutationJobs.length > 0 || results.some((job) => job.name !== MUTATION_LIST_JOB);
-  let mutationMessage = null;
+  const sweptOrListFailed = redJobs.length > 0 || results.some((job) => job.name !== listJob);
+  let message = null;
   if (!sweptOrListFailed) {
-    mutationMessage = `no frontend sweep result in the newest ${DAILY_RUN_LIMIT} runs`;
+    message = `no ${suite} sweep result in the newest ${DAILY_RUN_LIMIT} runs`;
   } else if (missing.length > 0) {
-    mutationMessage = `no result in the newest ${DAILY_RUN_LIMIT} runs for ${missing.join(", ")}`;
+    message = `no result in the newest ${DAILY_RUN_LIMIT} runs for ${missing.join(", ")}`;
   }
-  return { redMutationJobs, mutationMessage };
+  return { redJobs, message };
 }
 
-// The daily macOS run never refuses a push (d-20261225-11), so neither does a failure to read it.
 function inspectMacosRun(runner, cwd, branch, repository) {
+  const { runs, getJobs } = dailyRuns(runner, cwd, branch, repository, "macOS");
+  const { results, missing } = newestJobResults(runs, getJobs, {
+    tracksJob: () => true,
+    // A cancelled job counts, as for the backend sweep.
+    hasResult: (job) => job.status === "completed",
+    definesGeneration: (run, jobs) => run.status === "completed" && jobs.length > 0,
+  });
+  let message = null;
+  if (results.length === 0) {
+    message = `no result in the newest ${DAILY_RUN_LIMIT} runs`;
+  } else if (missing.length > 0) {
+    message = `no result in the newest ${DAILY_RUN_LIMIT} runs for ${missing.join(", ")}`;
+  }
+  return { redJobs: results.filter((job) => job.conclusion !== "success"), message };
+}
+
+// The daily macOS run (d-20261225-11) and the weekly backend sweep never refuse a push, so
+// neither does a failure to read them.
+function reportWithoutRefusing(inspect) {
   try {
-    const { runs, getJobs } = dailyRuns(runner, cwd, branch, repository, "macOS");
-    const { results, missing } = newestJobResults(runs, getJobs, {
-      tracksJob: () => true,
-      // A cancelled job counts: GitHub reports a job cut at its time limit that way, and an older
-      // green run would hide a suite that hangs.
-      hasResult: (job) => job.status === "completed",
-      definesGeneration: (run, jobs) => run.status === "completed" && jobs.length > 0,
-    });
-    const redMacosJobs = results.filter((job) => job.conclusion !== "success");
-    let macosMessage = null;
-    if (results.length === 0) {
-      macosMessage = `no result in the newest ${DAILY_RUN_LIMIT} runs`;
-    } else if (missing.length > 0) {
-      macosMessage = `no result in the newest ${DAILY_RUN_LIMIT} runs for ${missing.join(", ")}`;
-    }
-    return { redMacosJobs, macosMessage };
+    return inspect();
   } catch (error) {
     // One line: an indented line of a `gh` error would read as a blocking red.
     const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/gu, " ");
-    return { redMacosJobs: [], macosMessage: `not checked: ${reason}` };
+    return { redJobs: [], message: `not checked: ${reason}` };
   }
 }
 
@@ -496,13 +504,7 @@ function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}
     }
   }
 
-  const jobsCache = new Map();
-  const getRunJobs = (run) => {
-    if (!jobsCache.has(run.databaseId)) {
-      jobsCache.set(run.databaseId, jobsForRun(runner, cwd, run, repository));
-    }
-    return jobsCache.get(run.databaseId);
-  };
+  const getRunJobs = cachedByRun((run) => jobsForRun(runner, cwd, run, repository));
 
   const { activeNames, results, missing } = newestJobResults(runs, getRunJobs, {
     tracksJob: () => true,
@@ -546,8 +548,7 @@ function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}
       redJobs,
       redMutationJobs: [],
       mutationMessage: null,
-      redMacosJobs: [],
-      macosMessage: null,
+      reported: [],
       owner: {
         oldSha: ownerRange.oldSha,
         newSha: ownerRange.newSha,
@@ -557,13 +558,26 @@ function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}
     };
   }
 
-  const mutation = inspectMutationSweep(runner, cwd, branch, repository);
+  // One listing serves the blocking frontend sweep and the backend report, so its failure refuses.
+  const mutationRuns = dailyRuns(runner, cwd, branch, repository, "Mutation");
+  const frontendSweep = inspectMutationSweep(mutationRuns, FRONTEND_SWEEP);
   return {
     branch,
     redJobs,
-    redMutationJobs: mutation.redMutationJobs,
-    mutationMessage: mutation.mutationMessage,
-    ...inspectMacosRun(runner, cwd, branch, repository),
+    redMutationJobs: frontendSweep.redJobs,
+    mutationMessage: frontendSweep.message,
+    reported: [
+      {
+        workflow: "Mutation",
+        subject: "Mutation/backend",
+        ...reportWithoutRefusing(() => inspectMutationSweep(mutationRuns, BACKEND_SWEEP)),
+      },
+      {
+        workflow: "macOS",
+        subject: "macOS",
+        ...reportWithoutRefusing(() => inspectMacosRun(runner, cwd, branch, repository)),
+      },
+    ],
   };
 }
 
@@ -671,12 +685,14 @@ function main() {
     }
   }
   // Not indented like the blocking reds above: readers of this output take those lines as refusals.
-  for (const job of result.redMacosJobs ?? []) {
-    console.log(
-      `Not blocking: macOS/${job.name}: ${job.conclusion} (run ${job.runId}, head ${job.headSha}) ${job.url}`,
-    );
+  for (const { workflow, subject, redJobs, message } of result.reported ?? []) {
+    for (const job of redJobs) {
+      console.log(
+        `Not blocking: ${workflow}/${job.name}: ${job.conclusion} (run ${job.runId}, head ${job.headSha}) ${job.url}`,
+      );
+    }
+    if (message) console.log(`Not blocking: ${subject}: ${message}`);
   }
-  if (result.macosMessage) console.log(`Not blocking: macOS: ${result.macosMessage}`);
   process.exitCode = result.exitCode;
 }
 

@@ -840,8 +840,6 @@ fn from_operations_derives_exclusive_download_classes() {
         vec![EndgameTableInstall, PuzzleRead, DownloadFile],
         vec![EndgameTableInstall, DatabaseRead, DownloadFile],
         vec![EndgameTableInstall, DownloadArchive],
-        vec![DatabaseRead, PuzzleRead],
-        vec![EngineInstall, DatabaseRead],
         vec![EngineConfigure, PuzzleDelete],
         vec![],
         vec![ReadPgn],
@@ -850,6 +848,26 @@ fn from_operations_derives_exclusive_download_classes() {
             OpClass::from_operations(&operations),
             Err(Error::InvalidInput(_))
         ));
+    }
+    // Every pair of class markers is refused as a mix, whichever two they are.
+    let markers = [
+        EngineInstall,
+        DatabaseRead,
+        PuzzleRead,
+        EndgameTableInstall,
+        SpeechInstall,
+    ];
+    for (index, first) in markers.iter().enumerate() {
+        for second in &markers[index + 1..] {
+            let operations = [*first, *second];
+            assert!(
+                matches!(
+                    OpClass::from_operations(&operations),
+                    Err(Error::InvalidInput(message)) if message.contains("mixes operation classes")
+                ),
+                "{operations:?}"
+            );
+        }
     }
 }
 
