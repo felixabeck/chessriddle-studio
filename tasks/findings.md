@@ -37671,7 +37671,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Three e2e tests fail since "Edit metadata" writes the board colour when a file becomes a repertoire
 
-* **ID:** f-20261223-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-04 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 18d903d9-8b1d-4ffb-b9dd-34b46219cf67
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, browser run and `pnpm ci:remote:check` before the f-20261222-28 push.
@@ -37682,6 +37682,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** job `e2e (2/3)` is red and `ci:remote:check` refuses every code push. Both tests turn a file into a repertoire. The conversion writes the chosen board colour through `set_games_orientation` before the metadata, and the shared mock commands do not answer it, so the dialog shows the general failure message.
 * **Fix direction:** answer `set_games_orientation` in `pgnFileCommands`, and assert in the database-files test that the colour is written before the metadata.
 * **Proof:** both projects pass in `pnpm test:e2e:container`; job `e2e (2/3)` is green on the pushed commit.
+* **Closed 2026-12-27 (Claude Code, drain):** already repaired by `05d8b0448`, which the ledger did not record. `pgnFileCommands` answers `set_games_orientation`, and the metadata-only editing test asserts that the colour is written before the metadata. No code change in this session.
+* **Verified:** Test run 52045256030 on `f0a74b3c0` is green in every job, and its shard logs show the en-US and de-DE metadata refusal tests (job e2e (4/5)) and the metadata-only editing test (job e2e (3/5)) passing. Only `tasks/findings.md` differs between that commit and the HEAD this closure was made on. The former job `e2e (2/3)` no longer exists since the split into five shards. The container was not rerun locally, because CI runs the same container.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1f77b5515f4ebdb174b6e3b4c1044e19459e6b063374eae4884427764f84a5dc","header_sha256":"0b7ec7e123c2e6812ea59c411e2ab6ded41fe6fad8032963a15b3934e4e48e79","header_status":"handled","input_sha256":"fbf306bf9e57944478609c6114e7240a91d180f0659ded2f6801d2b062ab2db2","kind":"mutation-receipt","operation":"62da7b2c29d5d2daee06ffe15622e66d9d571c56c000ba36be591710fa548f79","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-04"],"target":"f-20261223-04","v":1} -->
 
 ---
 
