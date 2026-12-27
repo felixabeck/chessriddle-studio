@@ -46,40 +46,20 @@ pub(super) async fn convert_pgn_command_core<R: tauri::Runtime>(
     owner: &str,
     state: &AppState,
 ) -> Result<ConvertSummary, Error> {
-    crate::wait_for_reserved_migration(
-        state,
-        crate::infra::path_authority::FolderSwitchKind::Database,
-        ticket,
-        owner,
-        crate::infra::operations::ReservationKind::Conversion,
-    )
-    .await?;
-    let operation = match ticket {
-        Some(ticket) => state.operations.claim_conversion(ticket, owner)?,
-        None => state.operations.accept("convert_pgn")?,
-    };
-    let cancellation = operation.token();
-    let authority = state.pgn_path_authority.clone();
-    let repository = Arc::clone(&state.database_repository);
-    let search_cache = Arc::clone(&state.search_cache);
-    crate::infra::operations::run_native_operation(operation, "convert_pgn", async move {
-        DATABASE_SCAN_BLOCKING_GATEWAY
-            .spawn_cancellable(cancellation, move |token| {
-                convert_import_blocking(
-                    &authority,
-                    &repository,
-                    &search_cache,
-                    files,
-                    database,
-                    app,
-                    title,
-                    description,
-                    progress_id,
-                    archive_password,
-                    token,
-                )
-            })
-            .await
+    run_ticketed_conversion(state, ticket, owner, "convert_pgn", move |stores, token| {
+        convert_import_blocking(
+            &stores.authority,
+            &stores.repository,
+            &stores.search_cache,
+            files,
+            database,
+            app,
+            title,
+            description,
+            progress_id,
+            archive_password,
+            token,
+        )
     })
     .await
 }

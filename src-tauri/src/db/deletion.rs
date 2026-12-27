@@ -528,39 +528,21 @@ pub(super) async fn delete_duplicated_games_command_core<R: tauri::Runtime>(
     owner: &str,
     state: &AppState,
 ) -> Result<u32, Error> {
-    crate::wait_for_reserved_migration(
+    run_ticketed_conversion(
         state,
-        crate::infra::path_authority::FolderSwitchKind::Database,
         ticket,
         owner,
-        crate::infra::operations::ReservationKind::Conversion,
-    )
-    .await?;
-    let operation = match ticket {
-        Some(ticket) => state.operations.claim_conversion(ticket, owner)?,
-        None => state.operations.accept("delete_duplicated_games")?,
-    };
-    let cancellation = operation.token();
-    let authority = state.pgn_path_authority.clone();
-    let repository = Arc::clone(&state.database_repository);
-    let search_cache = Arc::clone(&state.search_cache);
-    crate::infra::operations::run_native_operation(
-        operation,
         "delete_duplicated_games",
-        async move {
-            DATABASE_SCAN_BLOCKING_GATEWAY
-                .spawn_cancellable(cancellation, move |token| {
-                    let progress = ConversionProgress::new(app, progress_id);
-                    delete_duplicated_games_blocking(
-                        &authority,
-                        &repository,
-                        &search_cache,
-                        file,
-                        token,
-                        &mut |done, total| progress.cleaning(done, total),
-                    )
-                })
-                .await
+        move |stores, token| {
+            let progress = ConversionProgress::new(app, progress_id);
+            delete_duplicated_games_blocking(
+                &stores.authority,
+                &stores.repository,
+                &stores.search_cache,
+                file,
+                token,
+                &mut |done, total| progress.cleaning(done, total),
+            )
         },
     )
     .await

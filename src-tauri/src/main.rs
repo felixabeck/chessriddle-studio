@@ -4682,6 +4682,17 @@ mod blocking_offload_scans {
         include_str!("db/mod.rs"),
     );
 
+    /// The runner in `db/mod.rs` every ticketed database conversion goes through. The scans check
+    /// its gate, claim and gateway once, and each command's call of it.
+    const TICKETED_CONVERSION_RUNNER: &str = "run_ticketed_conversion";
+
+    fn ticketed_conversion_runner() -> &'static str {
+        body_at_indent(
+            include_str!("db/mod.rs"),
+            &format!("async fn {TICKETED_CONVERSION_RUNNER}<"),
+        )
+    }
+
     /// Byte offset of the `)` matching the `(` at `open`. Shared so the gateway-closure scan
     /// and the engine-image lock-across-read scan cannot diverge.
     fn closing_paren(source: &str, open: usize) -> Option<usize> {
@@ -4804,6 +4815,17 @@ mod blocking_offload_scans {
         }
     }
 
+    /// The arguments of the call that hands a command's work to a blocking thread: a shared
+    /// dispatcher where the command uses one, otherwise its own gateway call.
+    fn dispatch_arguments(body: &'static str, signature: &str) -> &'static str {
+        for dispatcher in ["run_accepted_blocking", TICKETED_CONVERSION_RUNNER] {
+            if body.contains(&format!("{dispatcher}(")) {
+                return call_arguments(body, signature, dispatcher);
+            }
+        }
+        gateway_closure(body, signature)
+    }
+
     fn assert_body_offloads(body: &'static str, signature: &str, worker: &str) {
         let call = format!("{worker}(");
         let occurrences = body.matches(call.as_str()).count();
@@ -4812,11 +4834,7 @@ mod blocking_offload_scans {
             "{signature} must call {call} exactly once, so the closure scan cannot be \
              satisfied while a second call runs on the command future: {body}"
         );
-        let closure = if body.contains("run_accepted_blocking(") {
-            call_arguments(body, signature, "run_accepted_blocking")
-        } else {
-            gateway_closure(body, signature)
-        };
+        let closure = dispatch_arguments(body, signature);
         assert!(
             closure.contains(call.as_str()),
             "{signature} must call {call} inside its native dispatch, not on the command \
@@ -5092,11 +5110,19 @@ mod blocking_offload_scans {
                 let body = command_dispatch_body(source, command);
                 assert!(
                     body.contains("run_native_operation(")
-                        || body.contains("run_accepted_blocking("),
+                        || body.contains("run_accepted_blocking(")
+                        || body.contains(&format!("{TICKETED_CONVERSION_RUNNER}(")),
                     "{file}::{command} must dispatch through one native owner: {body}"
                 );
             }
         }
+
+        let conversion_runner = ticketed_conversion_runner();
+        assert_eq!(
+            conversion_runner.matches("run_native_operation(").count(),
+            1,
+            "{conversion_runner}"
+        );
 
         for (file, source, command) in [
             (
@@ -6190,6 +6216,14 @@ mod blocking_offload_scans {
                 .map(|(at, _)| at)
                 .find(|at| !source[..*at].ends_with("fn"))
                 .unwrap_or_else(|| panic!("{worker} must be called"));
+            // Work handed to the runner uses its gateway, which is checked below.
+            let runner = format!("{TICKETED_CONVERSION_RUNNER}(");
+            let in_runner = source[..call].rfind(&runner).is_some_and(|at| {
+                closing_paren(&source, at + runner.len() - 1).is_some_and(|close| close > call)
+            });
+            if in_runner {
+                continue;
+            }
             let gateway = source[..call]
                 .rfind("BLOCKING_GATEWAY.spawn")
                 .unwrap_or_else(|| panic!("{worker} must be dispatched on a gateway"));
@@ -6199,6 +6233,13 @@ mod blocking_offload_scans {
                 &source[gateway..call]
             );
         }
+        let runner = ticketed_conversion_runner();
+        assert_body_offloads(runner, TICKETED_CONVERSION_RUNNER, "work");
+        assert_eq!(runner.matches("BLOCKING_GATEWAY").count(), 1, "{runner}");
+        assert!(
+            runner.contains("DATABASE_SCAN_BLOCKING_GATEWAY"),
+            "{TICKETED_CONVERSION_RUNNER} must not hold a short-work permit: {runner}"
+        );
     }
 
     #[test]
@@ -6318,7 +6359,7 @@ mod blocking_offload_scans {
             "ConversionProgress must emit ConvertProgress: {emitter}"
         );
         let convert_wrapper = command_dispatch_body(db, "convert_pgn");
-        let convert_dispatch = gateway_closure(convert_wrapper, "convert_pgn");
+        let convert_dispatch = dispatch_arguments(convert_wrapper, "convert_pgn");
         assert!(
             convert_dispatch.contains("description,")
                 && convert_dispatch.contains("progress_id,")
@@ -6326,13 +6367,13 @@ mod blocking_offload_scans {
             "convert_pgn must forward progress_id into convert_import_blocking: {convert_wrapper}"
         );
         let duplicates_wrapper = command_dispatch_body(db, "delete_duplicated_games");
-        let duplicates_dispatch = gateway_closure(duplicates_wrapper, "delete_duplicated_games");
+        let duplicates_dispatch = dispatch_arguments(duplicates_wrapper, "delete_duplicated_games");
         assert!(
             duplicates_dispatch.contains("progress_id)") && duplicates_dispatch.contains("token,"),
             "delete_duplicated_games must forward progress_id and the spawn token: {duplicates_wrapper}"
         );
         let merge_wrapper = command_dispatch_body(db, "merge_databases");
-        let merge_dispatch = gateway_closure(merge_wrapper, "merge_databases");
+        let merge_dispatch = dispatch_arguments(merge_wrapper, "merge_databases");
         assert!(
             merge_dispatch.contains("progress_id,") && merge_dispatch.contains("token,"),
             "merge_databases must forward progress_id and the spawn token: {merge_wrapper}"
@@ -7149,6 +7190,8 @@ mod blocking_offload_scans {
         ]
         .into_iter()
         .filter_map(|needle| body.find(needle))
+        // The runner waits before it claims, as its own check proves.
+        .chain(body.find(&format!("{TICKETED_CONVERSION_RUNNER}(")))
         .min()
         .unwrap_or_else(|| {
             panic!("{label} must await a migration gate: {body}");
@@ -7194,34 +7237,60 @@ mod blocking_offload_scans {
 
         // Named choke points whose bodies must themselves await the migration gate BEFORE their
         // first claim/open (ORDER verified by `assert_gate_precedes_claims`).
-        let convert_core_src = read_rel("db/import.rs");
-        let convert_core = body_at_indent(
-            &convert_core_src,
-            "pub(super) async fn convert_pgn_command_core<",
-        );
+        let conversion_runner = ticketed_conversion_runner();
         assert!(
-            convert_core.contains("wait_for_reserved_migration(")
-                && convert_core.contains("FolderSwitchKind::Database")
-                && convert_core.contains("ReservationKind::Conversion"),
-            "convert_pgn_command_core must wait on FolderSwitchKind::Database via wait_for_reserved_migration"
-        );
-        assert_gate_precedes_claims("db/import.rs::convert_pgn_command_core", convert_core);
-
-        let deletion_src = read_rel("db/deletion.rs");
-        let duplicates_core = body_at_indent(
-            &deletion_src,
-            "pub(super) async fn delete_duplicated_games_command_core<",
-        );
-        assert!(
-            duplicates_core.contains("wait_for_reserved_migration(")
-                && duplicates_core.contains("FolderSwitchKind::Database")
-                && duplicates_core.contains("ReservationKind::Conversion"),
-            "delete_duplicated_games_command_core must wait on FolderSwitchKind::Database via wait_for_reserved_migration"
+            conversion_runner.contains("wait_for_reserved_migration(")
+                && conversion_runner.contains("FolderSwitchKind::Database")
+                && conversion_runner.contains("ReservationKind::Conversion"),
+            "{TICKETED_CONVERSION_RUNNER} must wait on FolderSwitchKind::Database via wait_for_reserved_migration"
         );
         assert_gate_precedes_claims(
-            "db/deletion.rs::delete_duplicated_games_command_core",
-            duplicates_core,
+            &format!("db/mod.rs::{TICKETED_CONVERSION_RUNNER}"),
+            conversion_runner,
         );
+        for (rel, source, signature, worker) in [
+            (
+                "db/import.rs",
+                include_str!("db/import.rs"),
+                "async fn convert_pgn_command_core<",
+                "convert_import_blocking",
+            ),
+            (
+                "db/deletion.rs",
+                include_str!("db/deletion.rs"),
+                "async fn delete_duplicated_games_command_core<",
+                "delete_duplicated_games_blocking",
+            ),
+            (
+                "db/merge.rs",
+                include_str!("db/merge.rs"),
+                "pub async fn merge_databases(",
+                "merge_databases_blocking",
+            ),
+            (
+                "db/game_selection.rs",
+                include_str!("db/game_selection.rs"),
+                "pub async fn copy_games_to_database(",
+                "copy_games_to_database_blocking",
+            ),
+            (
+                "db/game_patterns.rs",
+                include_str!("db/game_patterns.rs"),
+                "pub async fn index_game_patterns(",
+                "index_game_patterns_blocking",
+            ),
+        ] {
+            let label = format!("{rel}::{signature}");
+            let body = body_at_indent(source, signature);
+            assert_eq!(
+                body.matches(&format!("{TICKETED_CONVERSION_RUNNER}("))
+                    .count(),
+                1,
+                "{label} must run through {TICKETED_CONVERSION_RUNNER}: {body}"
+            );
+            assert_body_offloads(body, &label, worker);
+            assert_gate_precedes_claims(&label, body);
+        }
 
         let db_search_src = read_rel("db/search.rs");
         let dispatch_search = body_at_indent(&db_search_src, "async fn dispatch_position_search<");
@@ -8657,6 +8726,10 @@ mod blocking_offload_scans {
                     continue;
                 }
                 let body = tauri_command_body(&source, attr_start, &name);
+                assert!(
+                    !body.contains(".claim_conversion("),
+                    "{rel}::{name} must claim its conversion ticket through {TICKETED_CONVERSION_RUNNER}: {body}"
+                );
                 if let Some(&(_, choke_call)) =
                     delegated_choke_points.iter().find(|&&(cmd, _)| cmd == name)
                 {

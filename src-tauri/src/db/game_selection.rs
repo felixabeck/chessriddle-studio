@@ -20,42 +20,23 @@ pub async fn copy_games_to_database(
     state: tauri::State<'_, AppState>,
 ) -> Result<u32, Error> {
     let query = selection.into_query()?;
-    let owner = window.label();
-    crate::wait_for_reserved_migration(
+    run_ticketed_conversion(
         &state,
-        crate::infra::path_authority::FolderSwitchKind::Database,
         ticket.as_deref(),
-        owner,
-        crate::infra::operations::ReservationKind::Conversion,
-    )
-    .await?;
-    let operation = match ticket.as_deref() {
-        Some(ticket) => state.operations.claim_conversion(ticket, owner)?,
-        None => state.operations.accept("copy_games_to_database")?,
-    };
-    let cancellation = operation.token();
-    let authority = state.pgn_path_authority.clone();
-    let repository = Arc::clone(&state.database_repository);
-    let search_cache = Arc::clone(&state.search_cache);
-    crate::infra::operations::run_native_operation(
-        operation,
+        window.label(),
         "copy_games_to_database",
-        async move {
-            DATABASE_SCAN_BLOCKING_GATEWAY
-                .spawn_cancellable(cancellation, move |token| {
-                    copy_games_to_database_blocking(
-                        &authority,
-                        &repository,
-                        &search_cache,
-                        source,
-                        query,
-                        target,
-                        app,
-                        progress_id,
-                        token,
-                    )
-                })
-                .await
+        move |stores, token| {
+            copy_games_to_database_blocking(
+                &stores.authority,
+                &stores.repository,
+                &stores.search_cache,
+                source,
+                query,
+                target,
+                app,
+                progress_id,
+                token,
+            )
         },
     )
     .await

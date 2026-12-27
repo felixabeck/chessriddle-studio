@@ -1380,38 +1380,23 @@ pub async fn index_game_patterns(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<PatternIndexOutcome, Error> {
-    let owner = window.label();
-    crate::wait_for_reserved_migration(
+    super::run_ticketed_conversion(
         &state,
-        crate::infra::path_authority::FolderSwitchKind::Database,
         ticket.as_deref(),
-        owner,
-        crate::infra::operations::ReservationKind::Conversion,
+        window.label(),
+        "index_game_patterns",
+        move |stores, token| {
+            index_game_patterns_blocking(
+                &stores.authority,
+                &stores.repository,
+                &stores.search_cache,
+                file,
+                app,
+                progress_id,
+                token,
+            )
+        },
     )
-    .await?;
-    let operation = match ticket.as_deref() {
-        Some(ticket) => state.operations.claim_conversion(ticket, owner)?,
-        None => state.operations.accept("index_game_patterns")?,
-    };
-    let cancellation = operation.token();
-    let authority = state.pgn_path_authority.clone();
-    let repository = std::sync::Arc::clone(&state.database_repository);
-    let search_cache = std::sync::Arc::clone(&state.search_cache);
-    crate::infra::operations::run_native_operation(operation, "index_game_patterns", async move {
-        crate::infra::blocking::DATABASE_SCAN_BLOCKING_GATEWAY
-            .spawn_cancellable(cancellation, move |token| {
-                index_game_patterns_blocking(
-                    &authority,
-                    &repository,
-                    &search_cache,
-                    file,
-                    app,
-                    progress_id,
-                    token,
-                )
-            })
-            .await
-    })
     .await
 }
 

@@ -2384,6 +2384,53 @@ fn get_db_info_blocking(
     }
 }
 
+/// The shared stores a ticketed conversion works on.
+struct ConversionStores {
+    authority: crate::infra::path_authority::SharedPathAuthority,
+    repository: Arc<DatabaseRepository>,
+    search_cache: Arc<SearchCache>,
+}
+
+/// Runs `work` as a conversion: waits for a Database folder move, then claims `ticket` (or accepts
+/// the operation `name` without one) and runs `work` on the whole-database gateway under native
+/// ownership, with the token that Cancel on the ticket sets.
+async fn run_ticketed_conversion<T, F>(
+    state: &AppState,
+    ticket: Option<&str>,
+    owner: &str,
+    name: &'static str,
+    work: F,
+) -> Result<T, Error>
+where
+    T: Send + 'static,
+    F: FnOnce(&ConversionStores, &CancellationToken) -> Result<T, Error> + Send + 'static,
+{
+    crate::wait_for_reserved_migration(
+        state,
+        crate::infra::path_authority::FolderSwitchKind::Database,
+        ticket,
+        owner,
+        crate::infra::operations::ReservationKind::Conversion,
+    )
+    .await?;
+    let operation = match ticket {
+        Some(ticket) => state.operations.claim_conversion(ticket, owner)?,
+        None => state.operations.accept(name)?,
+    };
+    let cancellation = operation.token();
+    let stores = ConversionStores {
+        authority: state.pgn_path_authority.clone(),
+        repository: Arc::clone(&state.database_repository),
+        search_cache: Arc::clone(&state.search_cache),
+    };
+    crate::infra::operations::run_native_operation(operation, name, async move {
+        DATABASE_SCAN_BLOCKING_GATEWAY
+            .spawn_cancellable(cancellation, move |token| work(&stores, token))
+            .await
+    })
+    .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn create_indexes(
@@ -14263,10 +14310,23 @@ mod tests {
                 }
             );
             let body = crate::infra::blocking::source_scan::body_at_indent(&source, &signature);
-            assert!(body.contains("move |token|"), "{function}");
+            let closure = if body.contains("run_ticketed_conversion(") {
+                "move |stores, token|"
+            } else {
+                "move |token|"
+            };
+            assert!(body.contains(closure), "{function}");
             assert!(body.contains("token"), "{function}");
             assert!(body.contains("blocking"), "{function}");
         }
+        let runner = crate::infra::blocking::source_scan::body_at_indent(
+            &source,
+            "async fn run_ticketed_conversion<",
+        );
+        assert!(
+            runner.contains(".spawn_cancellable(cancellation, move |token| work(&stores, token))"),
+            "the runner must forward the spawn token: {runner}"
+        );
     }
 
     fn cached_result_fixture() -> (
