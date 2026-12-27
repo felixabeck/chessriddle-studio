@@ -174,7 +174,7 @@ on a dark card. Scales stay plain (endgame level, reply speed), except a session
 shows the website's ♙ ♗ ♕ (Felix, 2026-12-18). Endgame level has none because the cards above it
 already use pieces for the material on the board. A session's summary carries the website's icons on
 its figures, phases, ratings and headings; its feedback scales stay plain. The bar above a running
-session's exercises shows the same phase icons (🔥 💪 🧊).
+session's exercises shows the same phase icons (☀️ 💪 🧊).
 
 The Guide topic emoji in `src/components/assistant/topics/order.ts` stay literal, because the
 website's Studio guide parses that file as text (`frontend/web/src/lib/studio/studioGuide.ts`);

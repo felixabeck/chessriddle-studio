@@ -68,7 +68,7 @@ export const EMOJI_IDENTITIES = {
     unlimited: { glyph: "♾️", chessRiddle: "common.infinity" },
     trainingSession: { glyph: "📋", chessRiddle: "nav.training_plan" },
     accuracy: { glyph: "🎯", chessRiddle: "common.target" },
-    phaseWarmup: { glyph: "🔥", chessRiddle: "training_phase.warmup" },
+    phaseWarmup: { glyph: "☀️", chessRiddle: "training_phase.warmup" },
     phaseMain: { glyph: "💪", chessRiddle: "training_phase.main" },
     phaseCooldown: { glyph: "🧊", chessRiddle: "training_phase.cooldown" },
     solveTime: { glyph: "⏱️", chessRiddle: "insights.solve_time" },

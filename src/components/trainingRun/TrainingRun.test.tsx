@@ -236,7 +236,7 @@ test("an open session that could not be read is an error, never 'none'", async (
   expect($("[data-training-run-problem]")).toBeNull();
   await click(button("TrainingRun.Resume"));
   expect($("[data-training-run-phase]")!.dataset.trainingRunPhase).toBe("warmup");
-  expect(shownPhase()).toEqual(["🔥", "TrainingRun.Phase.Warmup"]);
+  expect(shownPhase()).toEqual(["☀️", "TrainingRun.Phase.Warmup"]);
   expect(mocks.chessriddleStartRun).not.toHaveBeenCalled();
 });
 
@@ -513,7 +513,7 @@ test("the summary shows the website's icon on each figure, and none on Skipped o
   expect(icons).toEqual([
     ["📋", "TrainingRun.Summary"],
     ["🎯", "TrainingRun.Accuracy"],
-    ["🔥", "TrainingRun.Phase.Warmup"],
+    ["☀️", "TrainingRun.Phase.Warmup"],
     ["💪", "TrainingRun.Phase.Main"],
     ["🧊", "TrainingRun.Phase.Cooldown"],
     ["⏱️", "Coordinates.Time"],

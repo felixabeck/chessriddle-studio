@@ -1,5 +1,5 @@
 {
-  "source": "chess-tactics-app frontend/shared/icon-catalog.json, git blob 4a63998743, copied 2026-12-27. Glyph or lucide export -> every ChessRiddle identity showing it.",
+  "source": "chess-tactics-app frontend/shared/icon-catalog.json, git blob 8c2fb05cac, copied 2026-12-27. Glyph or lucide export -> every ChessRiddle identity showing it.",
   "emoji": {
     "#": ["motif.mate"],
     "#1": ["motif.mateIn1"],
@@ -26,6 +26,7 @@
     "⏸️": ["motif.intermezzo"],
     "▢♚": ["motif.killBoxMate"],
     "◆♚": ["motif.dovetailMate"],
+    "☀️": ["training_phase.warmup"],
     "★": ["motif.superGM"],
     "☆": ["filter.unrated"],
     "♕": ["difficulty.hardest", "motif.queenEndgame"],
@@ -149,7 +150,7 @@
     "🔒": ["common.locked"],
     "🔢": ["mobile.mobileOnly.NUMBERS", "motif.veryLong"],
     "🔤": ["mobile.mobileOnly.INPUT"],
-    "🔥": ["nav.streak", "rating.streak", "training_phase.warmup"],
+    "🔥": ["nav.streak", "rating.streak"],
     "🔭": ["nav.opponent_prep"],
     "🔮": ["nav.visualization", "rating.visualization"],
     "🔱": ["motif.fork"],
