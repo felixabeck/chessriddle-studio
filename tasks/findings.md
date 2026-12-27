@@ -41311,7 +41311,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### The entry bundle sits 11 bytes under its ceiling, so changed chunk hashes alone turn the gate red
 
-* **ID:** f-20261226-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-03 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** ae2e4645-c266-4551-b5cd-1c777cb4f485
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-26, while working f-20261224-13. Measured.
@@ -41323,7 +41323,12 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Proof:** the entry measures clearly below its ceiling, and a change to a lazy chunk alone leaves `bundle:check` green.
 * **Prior art:** f-20260920-03 and f-20260920-04 were the same state of the other two ceilings.
 * **Entry revalidated 2026-12-27:** `build` → `lens`. The open question is answered by measurement: `src/utils/score.ts` imported a one-line clamp from `@tiptap/react`, which put Tiptap and ProseMirror (89,741 B gzip) into Entry. The fix is a local clamp in one file plus the ceilings of the decision that governs this finding. The ceiling had meanwhile been raised to 775,000 B (d-20261227-06), which bought room without removing the cause. Proof: `bundle:check` and the related tests.
-<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"1955e081aa11140d0cba728007733d83df2f3121d8faeb59038ccee4a45bee3d","header_sha256":"6b8759cee88a7c13ca25e48973d8f24a99250656fb3077535110360d49064246","header_status":"open","input_sha256":"891e857847621a036362db2e1e0e811ba906ebd129e405bd8668822af307fcf7","kind":"mutation-receipt","operation":"f51e1825350a5105c482b1af0f46d1c39971dee6065b92e0d477d5ebbc46796d","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261226-03"],"target":"f-20261226-03","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"1955e081aa11140d0cba728007733d83df2f3121d8faeb59038ccee4a45bee3d","header_sha256":"629bdb68b25318cd9533489f28b4975beb7b48b8274ac54201e921e933a1db70","header_status":"handled","input_sha256":"891e857847621a036362db2e1e0e811ba906ebd129e405bd8668822af307fcf7","kind":"mutation-receipt","operation":"f51e1825350a5105c482b1af0f46d1c39971dee6065b92e0d477d5ebbc46796d","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261226-03"],"target":"f-20261226-03","v":1} -->
+
+* **Handled 2026-12-27:** in `46ed7314e`. `src/utils/score.ts` imported a one-line clamp (`minMax`) from `@tiptap/react`, which put Tiptap and ProseMirror into Entry. With a local clamp Entry fell from 771,539 B to 681,798 B; its ceiling is now 685,000 B (3,202 B of room). The same bytes now count for the board route, whose ceiling rose to 936,000 B (d-20261227-14); opening a board loads what it did before. `no-restricted-imports` keeps the package out of other files (d-20261227-15).
+* **Proof:** 60 sets of random chunk hashes moved Entry within a range of 208 B, at most 223 B above the measurement, so a change to lazy chunks alone stays green. The old build fails the new Entry ceiling, and the old import fails oxlint.
+* **Rejected:** measuring Entry without its hashes, loading the editor after the board, raising Entry again.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"9ba30977285d3aa9d30c1fea6c535bf7bff73ccb3b5035913d74cc84b397a1ff","header_sha256":"629bdb68b25318cd9533489f28b4975beb7b48b8274ac54201e921e933a1db70","header_status":"handled","input_sha256":"e860bd7c811e2dc89fc6b537a03d316c462b19903d5714dca85843c2bd483555","kind":"mutation-receipt","operation":"2dbbfc633c570c0c680b09a58af404dd45bc19bb598de5bf0ccf1be18b0fa70e","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-03"],"target":"f-20261226-03","v":1} -->
 
 ---
 
