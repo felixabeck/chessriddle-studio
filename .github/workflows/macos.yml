@@ -1,6 +1,6 @@
 # Native macOS proof, once a day instead of on every push (d-20261225-11).
 #
-# The hosted Intel runners need about 65 minutes for the Rust tests and are lost now and then, so
+# The hosted Intel runners need 65 to 110 minutes for the Rust tests and are lost now and then, so
 # in `test.yml` these jobs more than doubled the time until a push had its result. `pnpm
 # ci:remote:check` reports a red job here without refusing a push. Before a release, the newest run
 # has to be green: start one by hand when the last daily run is older than the changes.
@@ -55,9 +55,11 @@ jobs:
 
   rust-macos-test:
     runs-on: macos-26-intel
-    # Compile plus tests on the Intel runner take up to about 65 minutes (35-minute compile on
-    # 2026-12-02); a 60-minute bound cut two progressing suites (f-20261128-19).
-    timeout-minutes: 90
+    # A run without a build cache compiles for about 73 minutes and then tests for up to about 35
+    # (run 52099766149, 2026-12-27). The bound has to hold such a run: the repository's caches exceed
+    # GitHub's 10 GB, so the cache of this daily job can be evicted at any time, and only a finished
+    # job saves a new one (f-20261227-04).
+    timeout-minutes: 150
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
