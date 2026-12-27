@@ -70,6 +70,7 @@ vi.mock("@/i18n", () => ({
 }));
 vi.mock("@/platform/tauri", () => ({
   tauri: {
+    listPracticeDecks: async () => ({ decks: [], fileDecks: [], anomalies: [] }),
     closeSplashscreen: mocks.closeSplashscreen,
     preloadReferenceDb: mocks.preloadReferenceDb,
     reconcileStartupPathOwners: mocks.reconcileStartupPathOwners,
@@ -162,6 +163,7 @@ vi.mock("./styles/theme", () => ({
 import App, { UPDATE_CHECK_TIMEOUT_MS, useAppStartup } from "./App";
 import { resetEngineOwnerCoordinatorForTests } from "./state/engineOwnerStorage";
 import { resetPathOwnerInitializationForTests } from "./state/pathOwners";
+import { resetPracticeInventoryForTests } from "./state/practiceStorage";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -212,9 +214,10 @@ beforeEach(() => {
   mocks.reconcileStartupPathOwners.mockReset().mockResolvedValue(null);
   mocks.reconcileEngineAttachments.mockReset().mockResolvedValue(null);
   resetPathOwnerInitializationForTests();
+  resetPracticeInventoryForTests();
   resetEngineOwnerCoordinatorForTests();
   mocks.preloadReferenceDb.mockReset();
-  mocks.warn.mockReset();
+  mocks.warn.mockReset().mockResolvedValue(undefined);
   mocks.platform.mockReset().mockReturnValue("linux");
   mocks.scanBlockingTabs.mockReset().mockReturnValue([]);
   mocks.isQuitGateInProgress.mockReset().mockReturnValue(false);

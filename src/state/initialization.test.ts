@@ -3,7 +3,7 @@ import { createStore } from "jotai";
 import "./atoms";
 import { serializeStorageValue } from "./store/debouncedStorage";
 
-const effects = vi.hoisted(() => ({ warn: vi.fn(), report: vi.fn() }));
+const effects = vi.hoisted(() => ({ warn: vi.fn(async () => undefined), report: vi.fn() }));
 vi.mock("@/platform/native", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/platform/native")>()),
     warn: effects.warn,
