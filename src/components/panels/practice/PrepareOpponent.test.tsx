@@ -158,9 +158,12 @@ describe("the dialog", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
+  const offered = () =>
+    [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
   const pickPlayer = async () => {
     await type("pressl");
-    await vi.waitFor(() => expect(mocks.queryPlayers).toHaveBeenCalled());
+    // The full name names a player only once the search's answer is on screen.
+    await vi.waitFor(() => expect(offered()).toContain("Pressler, Paul"));
     await type("Pressler, Paul");
   };
   const asked = (call = 0) => mocks.quickPreparation.mock.calls[call][0];
@@ -317,11 +320,7 @@ describe("the dialog", () => {
     mocks.queryPlayers.mockResolvedValue({ data: [{ id: 9, name: "Straße, Max" }], count: null });
     await show(null);
     await type("Strasse");
-    await vi.waitFor(() =>
-      expect(
-        [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent),
-      ).toContain("Straße, Max"),
-    );
+    await vi.waitFor(() => expect(offered()).toContain("Straße, Max"));
   });
 
   test("another database or other text needs a player anew", async () => {
