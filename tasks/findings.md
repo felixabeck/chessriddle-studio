@@ -40346,7 +40346,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### A repertoire card is due only from the minute it was last answered, so training a little earlier than yesterday finds nothing
 
-* **ID:** f-20261225-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261225-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/components/files/opening.ts:184-210`; `src/components/panels/practice/session.ts:55-59`; `src/components/panels/practice/runPlanner.ts:124-149`; `src/state/lessonTraining.ts` (`buildLessonQueue`)
@@ -40362,6 +40362,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
   * **Recommend:** a. A daily player expects today's cards to be there when they sit down. The strongest case against it: the number on New Tab is higher in the morning, and some reviews come a few hours early.
   * **Product impact:** with (a) a player who trains earlier than yesterday finds all of today's cards; with (b) Studio tells them that nothing is due.
   * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
+* **Decision made:** (a) a card counts as due on its day; the day changes at 04:00 — Felix: Felix, 2026-12-27, accepting the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
 
 ### Leaving a "Train openings" run drops the current answers from its summary, and an old run's summary with its Coach button stays above later sessions
 
