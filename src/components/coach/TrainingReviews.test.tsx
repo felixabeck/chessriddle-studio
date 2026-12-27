@@ -116,8 +116,8 @@ function makePlan(overrides?: Partial<TrainingPlan>): TrainingPlan {
     note: "",
     firstWeekday: 1,
     areas: [
-      { id: "a1", name: "Tactics", weeklyTargetMinutes: 120, sortOrder: 0 },
-      { id: "a2", name: "Endgames", weeklyTargetMinutes: 60, sortOrder: 1 },
+      { id: "a1", name: "Tactics", weeklyTargetMinutes: 120, activities: [], sortOrder: 0 },
+      { id: "a2", name: "Endgames", weeklyTargetMinutes: 60, activities: [], sortOrder: 1 },
     ],
     weeklyQuestions: [
       { id: "wq1", text: "What went well?", sortOrder: 0 },
@@ -184,6 +184,7 @@ beforeEach(() => {
     events: [],
     occurrences: [],
     tasks: [],
+    additional: [],
     truncated: false,
   });
   mocks.notebookTrainingMinutesSummary.mockResolvedValue({

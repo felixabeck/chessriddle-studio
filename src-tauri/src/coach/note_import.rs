@@ -698,6 +698,7 @@ fn proposed_plan(object: &serde_json::Map<String, Value>) -> Option<ImportPlanPr
         areas.push(ProposedTrainingArea {
             name,
             weekly_target_minutes,
+            activities: Vec::new(),
         });
     }
     let weekly_questions = questions(object.get("weeklyQuestions"), &mut shortened);

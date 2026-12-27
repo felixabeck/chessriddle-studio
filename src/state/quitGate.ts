@@ -85,17 +85,20 @@ let proceeding = false;
 let saving = false;
 let activeHost: QuitGateHost | null = null;
 
-/** Work that finishes before the process ends: the saved Coach conversations' queue. */
-let coachConversationDrain: (() => Promise<void>) | null = null;
+/** How long each registered work may hold up the end of the process. */
+export const EXIT_DRAIN_MS = 3000;
+
+/** Work that finishes before the process ends: saved Coach conversations, the time on own games. */
+const exitDrains = new Set<() => Promise<void>>();
 
 /**
  * Registers the work a quit or an update's restart waits for; returns the unregister. The wait
- * fails open: an error is logged and the process still ends.
+ * is bounded by {@link EXIT_DRAIN_MS} and fails open: an error is logged and the process still ends.
  */
-export function registerCoachConversationDrain(work: () => Promise<void>): () => void {
-    coachConversationDrain = work;
+export function registerExitDrain(work: () => Promise<void>): () => void {
+    exitDrains.add(work);
     return () => {
-        if (coachConversationDrain === work) coachConversationDrain = null;
+        exitDrains.delete(work);
     };
 }
 
@@ -104,7 +107,7 @@ export function isQuitGateInProgress(): boolean {
 }
 
 export function resetQuitGateForTests(): void {
-    coachConversationDrain = null;
+    exitDrains.clear();
     inProgress = false;
     proceeding = false;
     saving = false;
@@ -256,15 +259,25 @@ export async function settleBeforeExit(
     drainRecovery: QuitRecovery["drain"] | undefined,
     warn: (message: string) => void,
 ): Promise<void> {
-    try {
-        await coachConversationDrain?.();
-    } catch (error) {
-        warn(
-            `Before exit: waiting for the saved Coach conversations failed: ${
-                error instanceof Error ? error.message : String(error)
-            }`,
-        );
-    }
+    await Promise.all(
+        [...exitDrains].map(async (drain) => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const outOfTime = new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error("still running")), EXIT_DRAIN_MS);
+            });
+            try {
+                await Promise.race([drain(), outOfTime]);
+            } catch (error) {
+                warn(
+                    `Before exit: saving what was pending failed: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+                );
+            } finally {
+                clearTimeout(timer);
+            }
+        }),
+    );
     window.dispatchEvent(new Event("beforeunload"));
     await drainOrWarn(drainRecovery, warn, "Before exit");
 }

@@ -11319,6 +11319,7 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
             note: "",
             repeatWeekly,
             repeatUntil: null,
+            skippedDays: [],
           },
         });
         // The weekly club evening goes through the date dialog: kind, title, time, every week.
@@ -11459,7 +11460,7 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
           );
         }
         // Its tick was driven on the day card above; this one is set directly.
-        await invoke("notebook_set_task_done", { id: minutesTask.id, done: true });
+        await invoke("notebook_set_task_done", { id: minutesTask.id, done: true, minutes: null });
       },
     );
 

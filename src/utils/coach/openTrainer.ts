@@ -1,4 +1,4 @@
-import type { PracticeSurface, StudioTrainer } from "@/bindings";
+import type { StudioTrainer, TrainingActivity } from "@/bindings";
 import i18n from "@/i18n";
 import {
     activeTabAtom,
@@ -37,11 +37,12 @@ function isTrainerTab(tab: Tab, wanted: Omit<Tab, "value" | "gameOrigin">): bool
 }
 
 /**
- * The trainer a task's trainer opens (#21). Repertoire practice has no trainer tab of its own: it
- * starts from the due positions (Train openings), so it answers `null`.
+ * What the Start of a task's activity opens (#21). Repertoire practice has no trainer tab of its
+ * own: it starts from the due positions (Train openings). Games are played elsewhere and worked on
+ * from the player's own list, so they have no Start (`null`).
  */
-export function trainerOfSurface(surface: PracticeSurface): StudioTrainer | null {
-    switch (surface) {
+export function startOfActivity(activity: TrainingActivity): StudioTrainer | "duePositions" | null {
+    switch (activity) {
         case "chessriddle":
             return "puzzles";
         case "offlinePuzzles":
@@ -51,6 +52,9 @@ export function trainerOfSurface(surface: PracticeSurface): StudioTrainer | null
         case "coordinates":
             return "coordinates";
         case "practice":
+            return "duePositions";
+        case "onlineGames":
+        case "gameAnalysis":
             return null;
     }
 }

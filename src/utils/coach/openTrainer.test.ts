@@ -2,7 +2,7 @@ import { createStore } from "jotai";
 import { beforeEach, expect, test } from "vitest";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
 import type { Tab } from "@/state/workspaceTypes";
-import { takeBackTrainerOpen, trainerOfSurface } from "./openTrainer";
+import { takeBackTrainerOpen, startOfActivity } from "./openTrainer";
 
 function tab(type: Tab["type"], name: string): Tab {
     return { value: crypto.randomUUID(), name, type, gameOrigin: { kind: "none" } } as Tab;
@@ -68,7 +68,9 @@ test("a trainer that took the place of the only New Tab gives way to a New Tab a
 });
 
 test("repertoire practice has no trainer tab: it starts from the due positions (#21)", () => {
-    expect(trainerOfSurface("practice")).toBeNull();
-    expect(trainerOfSurface("chessriddle")).toBe("puzzles");
-    expect(trainerOfSurface("offlinePuzzles")).toBe("offlinePuzzles");
+    expect(startOfActivity("practice")).toBe("duePositions");
+    expect(startOfActivity("chessriddle")).toBe("puzzles");
+    expect(startOfActivity("offlinePuzzles")).toBe("offlinePuzzles");
+    expect(startOfActivity("onlineGames")).toBeNull();
+    expect(startOfActivity("gameAnalysis")).toBeNull();
 });

@@ -1972,9 +1972,9 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     goal: "Reach 1950 rapid",
     note: "Keep Sundays light.",
     areas: [
-      { name: "Tactics", weeklyTargetMinutes: 120 },
-      { name: "Endgames", weeklyTargetMinutes: 60 },
-      { name: "Openings", weeklyTargetMinutes: null },
+      { name: "Tactics", weeklyTargetMinutes: 120, activities: [] },
+      { name: "Endgames", weeklyTargetMinutes: 60, activities: [] },
+      { name: "Openings", weeklyTargetMinutes: null, activities: [] },
     ],
     weeklyQuestions: ["What worked?"],
     monthlyQuestions: ["What improved?"],
@@ -1985,8 +1985,8 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     note: "",
     firstWeekday: 7,
     areas: [
-      { id: "a-tactics", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
-      { id: "a-old", name: "Blitz review", weeklyTargetMinutes: 30, sortOrder: 1 },
+      { id: "a-tactics", name: "Tactics", weeklyTargetMinutes: 90, activities: [], sortOrder: 0 },
+      { id: "a-old", name: "Blitz review", weeklyTargetMinutes: 30, activities: [], sortOrder: 1 },
     ],
     weeklyQuestions: [],
     monthlyQuestions: [],
@@ -2024,6 +2024,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
       events: [],
       occurrences: [],
       tasks: [],
+      additional: [],
       truncated: false,
     });
     const store = createStore();
@@ -2130,7 +2131,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
       ...emptyProposal,
       goal: "Reach 1950 rapid",
       note: "  \n ",
-      areas: [{ name: "Tactics", weeklyTargetMinutes: 120 }],
+      areas: [{ name: "Tactics", weeklyTargetMinutes: 120, activities: [] }],
     });
     expect(card.textContent).toContain("Reach 1950 rapid");
     expect(card.textContent).toContain("Tactics");

@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ReactNode } from "react";
 import type {
+  AutoLogSettings,
   CalendarEvent,
   CalendarRange,
   TrainingPlan,
@@ -127,6 +128,7 @@ function makeTask(fields: Partial<TrainingTask>): TrainingTask {
     seriesId: null,
     activity: null,
     loggedMinutes: null,
+    doneMinutes: null,
     createdAt: 0,
     updatedAt: 0,
     ...fields,
@@ -168,6 +170,7 @@ function makeEntry(fields: Partial<TrainingSessionNote>): TrainingSessionNote {
     source: "chessriddle",
     solvedElsewhere: false,
     exercises: 24,
+    subject: null,
     taskId: null,
     taskTitle: null,
     coachWritten: false,
@@ -178,7 +181,11 @@ function makeEntry(fields: Partial<TrainingSessionNote>): TrainingSessionNote {
 }
 
 /** The stored calendar: tasks and dates; reads answer the part of it in the asked range. */
-let stored: { tasks: TrainingTask[]; events: CalendarEvent[] };
+let stored: {
+  tasks: TrainingTask[];
+  events: CalendarEvent[];
+  additional?: CalendarRange["additional"];
+};
 
 function rangeOf(startDate: string, endDate: string): CalendarRange {
   const occurrences = [];
@@ -200,6 +207,9 @@ function rangeOf(startDate: string, endDate: string): CalendarRange {
     events: stored.events.filter((event) => ids.has(event.id)),
     occurrences,
     tasks: stored.tasks.filter((task) => task.date >= startDate && task.date <= endDate),
+    additional: (stored.additional ?? []).filter(
+      ({ date }) => date >= startDate && date <= endDate,
+    ),
     truncated: false,
   };
 }
@@ -264,7 +274,7 @@ describe("Training calendar view", () => {
       doneTaskCount: 0,
     });
     mocks.notebookListSessionNotes.mockResolvedValue({ notes: [], total: 0 });
-    mocks.notebookGetAutoLog.mockResolvedValue(true);
+    mocks.notebookGetAutoLog.mockResolvedValue({ on: true, fastGames: false });
     mocks.notebookLessonTrainingItems.mockResolvedValue({ items: [], groups: [] });
     mocks.navigate.mockResolvedValue(undefined);
     mocks.openTrainer.mockResolvedValue({ kind: "shown", tabId: "tab-1", reused: false });
@@ -285,7 +295,7 @@ describe("Training calendar view", () => {
       unreadDatabases: [],
       repertoireFolders: [],
     };
-    mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
+    mocks.notebookSetAutoLog.mockImplementation(async (settings: AutoLogSettings) => settings);
     mocks.notebookListMaterials.mockResolvedValue({
       materials: [],
       areas: [],
@@ -373,7 +383,7 @@ describe("Training calendar view", () => {
     expect(rows()).toHaveLength(2);
     expect(rows()[1].textContent).toContain("Lucena twice");
     expect(container.querySelector('[data-testid="training-day-summary"]')?.textContent).toBe(
-      "Coach.Training.Day.SummaryWithMinutes",
+      "Coach.Training.Day.Summary · Coach.Training.Day.Trained · Coach.Training.Day.PlannedMinutes",
     );
   });
 
@@ -391,6 +401,74 @@ describe("Training calendar view", () => {
     expect(container.querySelectorAll('[data-testid="training-event-coach"]')).toHaveLength(1);
   });
 
+  test("a session that belongs to no task stands beside the plan and counts as trained", async () => {
+    stored.tasks = [makeTask({ id: "t1", done: true, minutes: 30, doneMinutes: 20 })];
+    stored.additional = [{ date: TODAY, minutes: 40 }];
+    mocks.notebookListSessionNotes.mockResolvedValue({
+      notes: [
+        makeEntry({ id: "n2", source: null, exercises: null, text: "Silman\nchapter 3" }),
+        makeEntry({ id: "n3", taskId: "t1" }),
+        makeEntry({ id: "n1", source: "onlineGames", subject: "Felix – Rival", exercises: null }),
+      ],
+      total: 3,
+    });
+    await render();
+    const additional = [
+      ...document.querySelectorAll<HTMLElement>('[data-testid="training-additional-row"]'),
+    ].map((row) => row.textContent);
+    expect(additional).toHaveLength(2);
+    expect(additional[0]).toContain("Coach.Training.Activity.OnlineGames: Felix – Rival");
+    expect(additional[1]).toContain("Silman");
+    expect(additional[1]).not.toContain("chapter 3");
+  });
+
+  test("a day without tasks shows its training, never that nothing was there", async () => {
+    stored.tasks = [];
+    stored.events = [];
+    stored.additional = [{ date: TODAY, minutes: 10 }];
+    mocks.notebookListSessionNotes.mockResolvedValue({ notes: [makeEntry({})], total: 1 });
+    await render();
+    expect(byTestId("training-day-empty")).toBeNull();
+    expect(byTestId("training-additional-row")).not.toBeNull();
+    expect(byTestId("training-day-summary")?.textContent).toBe("Coach.Training.Day.Trained");
+  });
+
+  test("the minutes of a task ticked by hand can be corrected; Studio's own cannot", async () => {
+    stored.tasks = [
+      makeTask({ id: "t1", done: true, minutes: 30 }),
+      makeTask({ id: "t2", done: true, minutes: 30, loggedMinutes: 31 }),
+      makeTask({ id: "t3", minutes: 30 }),
+    ];
+    await render();
+    expect(document.querySelectorAll('[data-testid="training-task-minutes"]')).toHaveLength(1);
+    await click(byTestId("training-task-minutes"));
+    const field = () => inputOf("training-task-minutes-input");
+    expect(field().value).toBe("30");
+
+    // Out of range: nothing is sent and the stored minutes are back.
+    await type(field(), "0");
+    await pressEnter(field());
+    expect(mocks.notebookSetTaskDone).not.toHaveBeenCalled();
+
+    await click(byTestId("training-task-minutes"));
+    await type(field(), "45");
+    mocks.notebookSetTaskDone.mockResolvedValueOnce(
+      makeTask({ id: "t1", done: true, minutes: 30, doneMinutes: 45 }),
+    );
+    await pressEnter(field());
+    await flush();
+    expect(mocks.notebookSetTaskDone).toHaveBeenCalledExactlyOnceWith("t1", true, 45);
+    expect(byTestId("training-task-minutes")).not.toBeNull();
+  });
+
+  test("a task still open after its day reads not done, today's does not", async () => {
+    stored.tasks = [makeTask({ id: "t1" }), makeTask({ id: "t0", date: "2026-12-08" })];
+    await render();
+    expect(byTestId("training-task-not-done")).toBeNull();
+    await click(byTestId("training-day-prev"));
+    expect(byTestId("training-task-not-done")).not.toBeNull();
+  });
+
   test("a tick writes at once; a second click waits for the first; a failure puts back the stored state", async () => {
     await render();
     const first = deferred<TrainingTask>();
@@ -400,7 +478,7 @@ describe("Training calendar view", () => {
     await act(async () => tick(rows()[0]).click());
     expect(tick(rows()[0]).checked).toBe(true);
     expect(mocks.notebookSetTaskDone).toHaveBeenCalledTimes(1);
-    expect(mocks.notebookSetTaskDone).toHaveBeenLastCalledWith("t1", true);
+    expect(mocks.notebookSetTaskDone).toHaveBeenLastCalledWith("t1", true, null);
 
     // Unticked again while the first write runs: nothing is sent yet.
     await act(async () => tick(rows()[0]).click());
@@ -410,7 +488,7 @@ describe("Training calendar view", () => {
     await act(async () => first.resolve(makeTask({ id: "t1", done: true })));
     await flush();
     expect(mocks.notebookSetTaskDone).toHaveBeenCalledTimes(2);
-    expect(mocks.notebookSetTaskDone).toHaveBeenLastCalledWith("t1", false);
+    expect(mocks.notebookSetTaskDone).toHaveBeenLastCalledWith("t1", false, null);
     expect(tick(rows()[0]).checked).toBe(false);
 
     mocks.notebookSetTaskDone.mockRejectedValueOnce(new NotebookCommandError("storage"));
@@ -1105,13 +1183,13 @@ describe("Training calendar view", () => {
     expect(byTestId("training-auto-log-error")).toBeNull();
     expect(inputOf("training-auto-log-switch").checked).toBe(true);
 
-    const save = deferred<boolean>();
+    const save = deferred<AutoLogSettings>();
     mocks.notebookSetAutoLog.mockReturnValueOnce(save.promise);
     await click(inputOf("training-auto-log-switch"));
     expect(inputOf("training-auto-log-switch").disabled).toBe(true);
     // A reload lands while the save is out; the save's answer still ends the wait.
     await render(store, null, 2);
-    await act(async () => save.resolve(false));
+    await act(async () => save.resolve({ on: false, fastGames: false }));
     await flush();
     expect(inputOf("training-auto-log-switch").disabled).toBe(false);
   });
@@ -1121,8 +1199,14 @@ describe("Training calendar view", () => {
     const toggle = () => inputOf("training-auto-log-switch");
     expect(toggle().checked).toBe(true);
     await click(toggle());
-    expect(mocks.notebookSetAutoLog).toHaveBeenLastCalledWith(false);
+    expect(mocks.notebookSetAutoLog).toHaveBeenLastCalledWith({ on: false, fastGames: false });
     expect(toggle().checked).toBe(false);
+    expect(byTestId("training-auto-log-fast-games")).toBeNull();
+    await click(toggle());
+    await click(inputOf("training-auto-log-fast-games"));
+    expect(mocks.notebookSetAutoLog).toHaveBeenLastCalledWith({ on: true, fastGames: true });
+    await click(inputOf("training-auto-log-fast-games"));
+    await click(toggle());
 
     mocks.notebookSetAutoLog.mockRejectedValueOnce(new NotebookCommandError("storage"));
     await click(toggle());
@@ -1130,15 +1214,15 @@ describe("Training calendar view", () => {
     expect(byTestId("training-auto-log-error")?.textContent).toBe("Coach.Training.AutoLog.Failed");
 
     // A reload that started while a failing save was out keeps the save's message.
-    const failing = deferred<boolean>();
-    const reading = deferred<boolean>();
+    const failing = deferred<AutoLogSettings>();
+    const reading = deferred<AutoLogSettings>();
     mocks.notebookSetAutoLog.mockReturnValueOnce(failing.promise);
     mocks.notebookGetAutoLog.mockReturnValueOnce(reading.promise);
     await click(toggle());
     await render(store, null, 3);
     await act(async () => failing.reject(new NotebookCommandError("storage")));
     await flush();
-    await act(async () => reading.resolve(false));
+    await act(async () => reading.resolve({ on: false, fastGames: false }));
     await flush();
     expect(toggle().checked).toBe(false);
     expect(byTestId("training-auto-log-error")?.textContent).toBe("Coach.Training.AutoLog.Failed");
@@ -1529,6 +1613,7 @@ describe("Training calendar view", () => {
         events: [],
         occurrences: [],
         tasks: [makeTask({ id: "late", date: "2026-12-10", title: "Stale" })],
+        additional: [],
         truncated: false,
       }),
     );
@@ -1604,6 +1689,7 @@ describe("Training calendar view", () => {
       makeTask({ id: "t1", done: true, minutes: 30 }),
       makeTask({ id: "t2", minutes: 15 }),
     ];
+    stored.additional = [{ date: TODAY, minutes: 60 }];
     const onSelectDay = vi.fn();
     await renderNode(
       <TrainingWeekDays
@@ -1619,12 +1705,20 @@ describe("Training calendar view", () => {
     expect(days).toHaveLength(7);
     expect(days[2].getAttribute("data-selected")).toBe("true");
     expect(days[2].getAttribute("data-today")).toBe("true");
-    expect(days[2].textContent).toContain("19:30 Club night");
+    expect(byTestId("training-week-events")?.textContent).toContain("Wed 9 19:30 Club night");
     expect(days[2].textContent).toContain("Coach.Training.Week.Minutes");
     expect(days[2].querySelector('[data-testid="training-period-task-mark"]')?.textContent).toBe(
       "1/2",
     );
-    expect(days[3].querySelector('[data-testid="training-period-task-mark"]')).toBeNull();
+    expect(days[3].querySelector('[data-testid="training-period-task-mark"]')?.textContent).toBe(
+      "",
+    );
+    // One scale for the week: 45 planned, 30 done and 60 beside the plan are 90 at most.
+    const height = (id: string) =>
+      days[2].querySelector<HTMLElement>(`[data-testid="training-week-${id}"]`)?.style.height;
+    expect(
+      [height("planned"), height("done"), height("additional")].map(parseFloat as never),
+    ).toEqual([50, (30 / 90) * 100, (60 / 90) * 100].map((n) => expect.closeTo(n, 3)));
     await click(days[4]);
     expect(onSelectDay).toHaveBeenCalledWith("2026-12-11");
   });

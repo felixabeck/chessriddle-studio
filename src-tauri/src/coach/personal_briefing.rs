@@ -60,6 +60,8 @@ pub(crate) const MAX_TRAINING_WEEKS_BYTES: usize = 2 * 1024;
 /// Most bytes one week's line of part 5 takes, so both weeks' totals always have room before the
 /// sessions, also with twelve areas of long names.
 const MAX_WEEK_LINE_BYTES: usize = 768;
+/// Most bytes one week's line of planned minutes per area takes in the calendar part.
+const MAX_PLANNED_WEEK_BYTES: usize = 512;
 /// Heads the sessions of both weeks in part 5.
 const RECENT_SESSIONS_HEADING: &str = "Sessions of both weeks, newest first:";
 /// Part 5's look-up line, naming the `training_log` tool.
@@ -576,10 +578,17 @@ pub(crate) fn format_training_plan(plan: &TrainingPlan) -> String {
     if !plan.areas.is_empty() {
         lines.push("Areas:".to_owned());
         for area in &plan.areas {
-            match area.weekly_target_minutes {
-                Some(mins) => lines.push(format!("- {}: {} min/week", area.name, mins)),
-                None => lines.push(format!("- {}: no weekly target", area.name)),
-            }
+            let target = match area.weekly_target_minutes {
+                Some(mins) => format!("{mins} min/week"),
+                None => "no weekly target".to_owned(),
+            };
+            let logs: Vec<&str> = area.activities.iter().map(|one| one.key()).collect();
+            let logs = if logs.is_empty() {
+                String::new()
+            } else {
+                format!("; Studio logs here: {}", logs.join(", "))
+            };
+            lines.push(format!("- {}: {target}{logs}", area.name));
         }
     }
     if !plan.weekly_questions.is_empty() {
@@ -1003,11 +1012,62 @@ pub(crate) fn format_materials_part(
 
 /// The calendar part (step 20): the player's dates in `dates` and the tasks in `tasks`, each list
 /// packed within its budget with a look-up line when cut.
+/// The minutes this week's and next week's tasks plan per area of the plan, beside its weekly
+/// target, so the Coach sees where its tasks leave the plan; empty without areas.
+fn format_planned_weeks(
+    range: &CalendarRange,
+    this_start: NaiveDate,
+    plan: &TrainingPlan,
+) -> String {
+    if plan.areas.is_empty() {
+        return String::new();
+    }
+    let next_start = this_start
+        .checked_add_days(chrono::Days::new(7))
+        .unwrap_or(this_start);
+    let next_end = next_start
+        .checked_add_days(chrono::Days::new(7))
+        .unwrap_or(next_start);
+    [
+        ("this", this_start, next_start),
+        ("next", next_start, next_end),
+    ]
+    .into_iter()
+    .map(|(week, start, end)| {
+        let (start, end) = (format_date(start), format_date(end));
+        let areas: Vec<String> = plan
+            .areas
+            .iter()
+            .map(|area| {
+                let planned: u32 = range
+                    .tasks
+                    .iter()
+                    .filter(|task| task.date >= start && task.date < end)
+                    .filter(|task| task.area_id.as_ref() == Some(&area.id))
+                    .filter_map(|task| task.minutes)
+                    .fold(0, u32::saturating_add);
+                match area.weekly_target_minutes {
+                    Some(target) => format!("{} {planned}/{target}", area.name),
+                    None => format!("{} {planned}", area.name),
+                }
+            })
+            .collect();
+        let line = format!(
+            "Planned by {week} week's tasks, in minutes beside the weekly target: {}.",
+            areas.join("; ")
+        );
+        let line = truncate_for_fence(Some("calendar"), &line, MAX_PLANNED_WEEK_BYTES, "…");
+        format!("{line}\n")
+    })
+    .collect()
+}
+
 fn format_calendar_part(
     range: &CalendarRange,
     today: NaiveDate,
     dates: (NaiveDate, NaiveDate),
     tasks: (NaiveDate, NaiveDate),
+    plan: Option<&TrainingPlan>,
 ) -> String {
     // Newest past date first, then what is still to come, so a full budget drops the oldest past
     // dates and the farthest coming ones.
@@ -1048,9 +1108,11 @@ fn format_calendar_part(
         )
     };
     let body = format!(
-        "Dates from {} to {}:\n{dates_text}\nTasks from {task_start} to {task_end} ([x] done):\n{tasks_text}",
+        "Dates from {} to {}:\n{dates_text}\n{}Tasks from {task_start} to {task_end} ([x] done):\n{tasks_text}",
         format_date(dates.0),
         format_date(dates.1),
+        plan.map(|plan| format_planned_weeks(range, tasks.0, plan))
+            .unwrap_or_default(),
     );
     format!("Calendar:\n{}", prompt::fenced("calendar", &body))
 }
@@ -1484,6 +1546,7 @@ pub(crate) async fn build_briefing_parts(
             today,
             (calendar_start, calendar_end),
             (this_start, next_end),
+            plan_state.as_ref().and_then(|state| state.plan.as_ref()),
         ),
         None => format!("Calendar:\n{STORE_UNREADABLE_LINE}"),
     });
@@ -1548,15 +1611,70 @@ pub(crate) async fn build_briefing_parts(
 #[cfg(test)]
 mod actual_training_tests {
     use super::*;
-    use crate::coach::notebook::TrainingArea;
+    use crate::coach::notebook::{calendar::TrainingTask, TrainingArea};
 
     fn area(name: &str, minutes: Option<u32>) -> TrainingArea {
         TrainingArea {
             id: name.into(),
             name: name.into(),
             weekly_target_minutes: minutes,
+            activities: Vec::new(),
             sort_order: 0,
         }
+    }
+
+    #[test]
+    fn the_planned_minutes_stand_beside_the_weekly_targets_for_this_and_the_next_week() {
+        let task = |date: &str, area: &str, minutes: Option<u32>| TrainingTask {
+            coach_written: false,
+            id: date.into(),
+            date: date.into(),
+            title: "t".into(),
+            minutes,
+            area_id: Some(area.into()),
+            area_name: Some(area.into()),
+            material_id: None,
+            material_title: None,
+            done: false,
+            comment: String::new(),
+            series_id: None,
+            activity: None,
+            logged_minutes: None,
+            done_minutes: None,
+            created_at: 0.0,
+            updated_at: 0.0,
+        };
+        let range = CalendarRange {
+            occurrences: Vec::new(),
+            events: Vec::new(),
+            tasks: vec![
+                task("2026-12-21", "Fix", Some(90)),
+                task("2026-12-27", "Fix", Some(90)),
+                task("2026-12-22", "Study", None),
+                task("2026-12-28", "Study", Some(30)),
+                task("2027-01-04", "Study", Some(60)),
+            ],
+            additional: Vec::new(),
+            truncated: false,
+        };
+        let mut plan = TrainingPlan {
+            goal: String::new(),
+            note: String::new(),
+            first_weekday: 1,
+            areas: vec![area("Fix", Some(79)), area("Study", None)],
+            weekly_questions: Vec::new(),
+            monthly_questions: Vec::new(),
+            created_at: 0.0,
+            updated_at: 0.0,
+        };
+        let monday = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        assert_eq!(
+            format_planned_weeks(&range, monday, &plan),
+            "Planned by this week's tasks, in minutes beside the weekly target: Fix 180/79; Study 0.\n\
+             Planned by next week's tasks, in minutes beside the weekly target: Fix 0/79; Study 30.\n"
+        );
+        plan.areas.clear();
+        assert_eq!(format_planned_weeks(&range, monday, &plan), "");
     }
 
     #[test]
@@ -1617,6 +1735,7 @@ mod actual_training_tests {
             material_title: None,
             source: None,
             solved_elsewhere: false,
+            subject: None,
             exercises: None,
             task_id: None,
             task_title: None,

@@ -29,14 +29,15 @@ use uuid::Uuid;
 
 use super::auto_log;
 use super::{
+    activity_column,
     coach_training::{mark_player_write, BrokenRule, OwnedTable},
     ensure_training_row_exists, escape_markdown_inline, map_native_export_error,
     maybe_run_daily_backup, parse_calendar_date, training_row_exists, truncate_chars,
     validate_bounded_text, validate_id, validate_optional_id, validate_optional_short,
     validate_required_short, EditBase, NotebookError, NotebookStore, StoreOpError,
-    TrainingRefTable,
+    TrainingActivity, TrainingRefTable, MAX_SESSION_MINUTES,
 };
-use crate::{coach::practice_sessions::PracticeSurface, AppState};
+use crate::AppState;
 
 /// Most tasks in the notebook.
 pub(crate) const MAX_TRAINING_TASKS: usize = 20_000;
@@ -149,9 +150,11 @@ pub(crate) struct TrainingTask {
     pub(crate) done: bool,
     pub(crate) comment: String,
     /// The trainer whose sessions count toward this task (#21).
-    pub(crate) activity: Option<PracticeSurface>,
+    pub(crate) activity: Option<TrainingActivity>,
     /// The minutes of the log entries attached to this task; `None` without one.
     pub(crate) logged_minutes: Option<u32>,
+    /// The minutes the player says the ticked task took; `None` counts its planned ones.
+    pub(crate) done_minutes: Option<u32>,
     /// The id the tasks of one repeat share; `None` for a single task.
     pub(crate) series_id: Option<String>,
     /// The Coach wrote this task and the player has not changed it since (area 3).
@@ -180,7 +183,7 @@ pub(crate) struct CreateTrainingTasksInput {
     /// The trainer whose sessions count toward the task (#21).
     #[serde(default)]
     #[specta(optional)]
-    pub(crate) activity: Option<PracticeSurface>,
+    pub(crate) activity: Option<TrainingActivity>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -194,7 +197,7 @@ pub(crate) struct UpdateTrainingTaskInput {
     pub(crate) material_id: Option<String>,
     /// The trainer whose sessions count toward the task (#21). Required: an edit sends
     /// the trainer it keeps, so an omitted field never clears it.
-    pub(crate) activity: Option<PracticeSurface>,
+    pub(crate) activity: Option<TrainingActivity>,
 }
 
 /// One task the player kept from a Coach proposal (step 20, D).
@@ -209,7 +212,7 @@ pub(crate) struct AddProposedTaskInput {
     /// The trainer whose sessions count toward the task (#21).
     #[serde(default)]
     #[specta(optional)]
-    pub(crate) activity: Option<PracticeSurface>,
+    pub(crate) activity: Option<TrainingActivity>,
 }
 
 /// Which tasks a delete removes.
@@ -339,6 +342,14 @@ pub(crate) struct CalendarRangeQuery {
     pub(crate) end_date: String,
 }
 
+/// What was trained on a day beside its tasks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AdditionalMinutes {
+    pub(crate) date: String,
+    pub(crate) minutes: u32,
+}
+
 /// What a range of days holds: the dates appearing in it (each once in `events`, every
 /// appearance in `occurrences`, ordered by day and time) and its tasks (by day and order).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -347,6 +358,8 @@ pub(crate) struct CalendarRange {
     pub(crate) events: Vec<CalendarEvent>,
     pub(crate) occurrences: Vec<CalendarOccurrence>,
     pub(crate) tasks: Vec<TrainingTask>,
+    /// The minutes of the sessions that count toward no task, per day that has any, oldest first.
+    pub(crate) additional: Vec<AdditionalMinutes>,
     /// More than `MAX_CALENDAR_OCCURRENCES` occurrences fell in the range; the rest is left out.
     pub(crate) truncated: bool,
 }
@@ -396,7 +409,7 @@ pub(super) struct ValidatedTaskFields {
     pub(super) minutes: Option<u32>,
     pub(super) area_id: Option<String>,
     pub(super) material_id: Option<String>,
-    pub(super) activity: Option<PracticeSurface>,
+    pub(super) activity: Option<TrainingActivity>,
 }
 
 pub(super) fn validate_task_fields(
@@ -405,7 +418,7 @@ pub(super) fn validate_task_fields(
     minutes: Option<u32>,
     area_id: &Option<String>,
     material_id: &Option<String>,
-    activity: Option<PracticeSurface>,
+    activity: Option<TrainingActivity>,
 ) -> Result<ValidatedTaskFields, NotebookError> {
     Ok(ValidatedTaskFields {
         date: parse_date(date)?,
@@ -711,7 +724,8 @@ pub(crate) fn expand_occurrences(
 const TASK_SELECT: &str = "SELECT t.Id, t.Date, t.Title, t.Minutes, t.AreaId, a.Name, \
             t.MaterialId, m.Title, t.Done, t.Comment, t.SeriesId, t.CreatedAt, t.UpdatedAt, \
             t.Writer, t.Activity, \
-            (SELECT SUM(n.Minutes) FROM TrainingSessionNotes n WHERE n.TaskId = t.Id) \
+            (SELECT SUM(n.Minutes) FROM TrainingSessionNotes n WHERE n.TaskId = t.Id), \
+            t.DoneMinutes \
      FROM TrainingTasks t \
      LEFT JOIN TrainingAreas a ON a.Id = t.AreaId \
      LEFT JOIN TrainingMaterials m ON m.Id = t.MaterialId";
@@ -724,9 +738,11 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingTask> {
     let writer: String = row.get(13)?;
     let id: String = row.get(0)?;
     let logged: Option<i64> = row.get(15)?;
+    let done_minutes: Option<i64> = row.get(16)?;
     Ok(TrainingTask {
-        activity: auto_log::surface_column(row.get(14)?, "task", &id),
+        activity: activity_column(row.get(14)?, "task", &id),
         logged_minutes: logged.and_then(|minutes| u32::try_from(minutes).ok()),
+        done_minutes: done_minutes.and_then(|minutes| u32::try_from(minutes).ok()),
         id,
         date: row.get(1)?,
         title: row.get(2)?,
@@ -859,10 +875,25 @@ pub(super) fn read_calendar_range(
         .cloned()
         .collect();
     let tasks = fetch_tasks_between(conn, &start_s, &end_s, cancel)?;
+    let additional = conn
+        .prepare(
+            "SELECT Date, SUM(Minutes) FROM TrainingSessionNotes \
+             WHERE Date >= ?1 AND Date <= ?2 AND TaskId IS NULL \
+             GROUP BY Date ORDER BY Date ASC",
+        )?
+        .query_map(params![&start_s, &end_s], |row| {
+            let minutes: i64 = row.get(1)?;
+            Ok(AdditionalMinutes {
+                date: row.get(0)?,
+                minutes: u32::try_from(minutes.max(0)).unwrap_or(u32::MAX),
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(CalendarRange {
         events,
         occurrences,
         tasks,
+        additional,
         truncated,
     })
 }
@@ -911,7 +942,7 @@ pub(super) struct NewTask<'a> {
     pub(super) area_id: Option<&'a str>,
     pub(super) material_id: Option<&'a str>,
     pub(super) series_id: Option<&'a str>,
-    pub(super) activity: Option<PracticeSurface>,
+    pub(super) activity: Option<TrainingActivity>,
 }
 
 /// Adds a task after the others of its day; sessions of its trainer already logged that day count
@@ -938,7 +969,7 @@ pub(super) fn insert_task(
             task.series_id,
             sort_order,
             now,
-            task.activity.map(PracticeSurface::key),
+            task.activity.map(TrainingActivity::key),
         ],
     )?;
     if let Some(activity) = task.activity {
@@ -998,12 +1029,12 @@ pub(super) fn update_task_tx(
             fields.material_id.as_deref(),
             sort_order,
             now,
-            fields.activity.map(PracticeSurface::key),
+            fields.activity.map(TrainingActivity::key),
         ],
     )?;
     // Before the day: what a wrong trainer attached goes without the task's area and material.
     if fields.activity != existing.activity {
-        auto_log::detach_notes_of_other_trainers(conn, id, fields.activity, &BTreeSet::new())?;
+        auto_log::detach_notes_of_other_activities(conn, id, fields.activity, &BTreeSet::new())?;
     }
     // A session counts toward a task of its own day only: a task moved to another day leaves its
     // entries behind (#21).
@@ -1028,16 +1059,27 @@ pub(super) fn detach_notes_off_date(
     Ok(())
 }
 
-/// Ticks a task off or back on inside the caller's transaction.
+/// Ticks a task off or back on inside the caller's transaction. `minutes` are the ones it took,
+/// only with a tick; without them a tick keeps those given before, and an untick forgets them. A
+/// task a session counts toward takes none: that session's minutes count.
 pub(super) fn set_task_done_tx(
     conn: &Connection,
     id: &str,
     done: bool,
+    minutes: Option<u32>,
     now: i64,
 ) -> Result<TrainingTask, StoreOpError<NotebookError>> {
-    fetch_task_or_not_found(conn, id)?;
+    if minutes.is_some_and(|minutes| !done || !(1..=MAX_SESSION_MINUTES).contains(&minutes)) {
+        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    }
+    let task = fetch_task_or_not_found(conn, id)?;
+    if minutes.is_some() && task.logged_minutes.is_some() {
+        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
+    }
     conn.execute(
-        "UPDATE TrainingTasks SET Done = ?2, AutoDone = ?4, UpdatedAt = ?3 WHERE Id = ?1",
+        "UPDATE TrainingTasks SET Done = ?2, AutoDone = ?4, UpdatedAt = ?3, \
+             DoneMinutes = CASE WHEN ?2 = 1 THEN COALESCE(?5, DoneMinutes) END \
+         WHERE Id = ?1",
         params![
             id,
             i64::from(done),
@@ -1047,6 +1089,7 @@ pub(super) fn set_task_done_tx(
             } else {
                 auto_log::UNTICKED_BY_HAND
             },
+            minutes,
         ],
     )?;
     fetch_task_or_not_found(conn, id)
@@ -1256,6 +1299,7 @@ impl NotebookStore {
         self: &Arc<Self>,
         id: String,
         done: bool,
+        minutes: Option<u32>,
     ) -> Result<TrainingTask, NotebookError> {
         validate_id(&id)?;
         let now = self.now_ms();
@@ -1264,7 +1308,7 @@ impl NotebookStore {
             fetch_task_or_not_found(&open.connection, &id)?;
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
-            set_task_done_tx(&tx, &id, done, now)?;
+            set_task_done_tx(&tx, &id, done, minutes, now)?;
             mark_player_write(&tx, OwnedTable::Tasks, &id)?;
             let task = fetch_task_or_not_found(&tx, &id)?;
             tx.commit()?;
@@ -1754,13 +1798,16 @@ pub(crate) fn format_task_line(task: &TrainingTask, comment_chars: usize) -> Str
         line.push_str(&format!(" · {material}"));
     }
     if let Some(activity) = task.activity {
-        line.push_str(&format!(" · trainer: {}", activity.label()));
+        line.push_str(&format!(" · activity: {}", activity.label()));
     }
     if let Some(logged) = task.logged_minutes {
         match task.minutes {
             Some(planned) => line.push_str(&format!(" · {logged} of {planned} min logged")),
             None => line.push_str(&format!(" · {logged} min logged")),
         }
+    }
+    if let Some(minutes) = task.done_minutes.filter(|_| task.logged_minutes.is_none()) {
+        line.push_str(&format!(" · took {minutes} min"));
     }
     let comment = task.comment.trim();
     if !comment.is_empty() {
@@ -1852,9 +1899,10 @@ pub(crate) async fn notebook_update_task(
 pub(crate) async fn notebook_set_task_done(
     id: String,
     done: bool,
+    minutes: Option<u32>,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingTask, NotebookError> {
-    state.notebook.set_task_done(id, done).await
+    state.notebook.set_task_done(id, done, minutes).await
 }
 
 #[tauri::command]
@@ -2041,6 +2089,7 @@ mod tests {
                             id: None,
                             name: (*name).into(),
                             weekly_target_minutes: None,
+                            activities: Vec::new(),
                         })
                         .collect(),
                     weekly_questions: vec![],
@@ -2071,10 +2120,10 @@ mod tests {
             (0, 0, 0, 0)
         );
 
-        let ticked = store.set_task_done(a.id.clone(), true).await.unwrap();
+        let ticked = store.set_task_done(a.id.clone(), true, None).await.unwrap();
         assert!(ticked.done);
         // A ticked task without minutes counts nothing.
-        store.set_task_done(b.id.clone(), true).await.unwrap();
+        store.set_task_done(b.id.clone(), true, None).await.unwrap();
         assert_eq!(
             minutes(&store, "2026-12-07", "2026-12-13").await,
             (30, 30, 0, 1)
@@ -2122,21 +2171,27 @@ mod tests {
             .await
             .unwrap()
             .remove(0);
-        store.set_task_done(later.id.clone(), true).await.unwrap();
+        store
+            .set_task_done(later.id.clone(), true, None)
+            .await
+            .unwrap();
         assert_eq!(
             minutes(&store, "2026-12-07", "2026-12-13").await,
             (30, 30, 0, 1)
         );
-        store.set_task_done(later.id, false).await.unwrap();
+        store.set_task_done(later.id, false, None).await.unwrap();
 
-        store.set_task_done(a.id.clone(), false).await.unwrap();
+        store
+            .set_task_done(a.id.clone(), false, None)
+            .await
+            .unwrap();
         assert_eq!(
             minutes(&store, "2026-12-07", "2026-12-13").await,
             (0, 0, 0, 0)
         );
 
         // The Coach's "nearest logged day" sees ticked tasks too.
-        store.set_task_done(a.id, true).await.unwrap();
+        store.set_task_done(a.id, true, None).await.unwrap();
         assert_eq!(
             store
                 .session_dates_around("2026-12-14", "2026-12-20")
@@ -2169,7 +2224,10 @@ mod tests {
         let created = store.create_tasks(input).await.unwrap().remove(0);
         assert_eq!(created.area_name.as_deref(), Some("Tactics"));
         assert_eq!(created.material_title.as_deref(), Some("Woodpecker"));
-        store.set_task_done(created.id.clone(), true).await.unwrap();
+        store
+            .set_task_done(created.id.clone(), true, None)
+            .await
+            .unwrap();
         assert_eq!(
             minutes(&store, "2026-12-07", "2026-12-07").await,
             (45, 0, 0, 1)
@@ -2186,6 +2244,7 @@ mod tests {
                         id: Some(areas[1].clone()),
                         name: "Endgames".into(),
                         weekly_target_minutes: None,
+                        activities: Vec::new(),
                     }],
                     weekly_questions: vec![],
                     monthly_questions: vec![],
@@ -2348,7 +2407,7 @@ mod tests {
             Err(NotebookError::InvalidInput)
         );
         assert_eq!(
-            store.set_task_done("missing".into(), true).await,
+            store.set_task_done("missing".into(), true, None).await,
             Err(NotebookError::NotFound)
         );
 
@@ -2382,7 +2441,7 @@ mod tests {
             .await
             .unwrap()
             .remove(0);
-        store.set_task_done(t.id.clone(), true).await.unwrap();
+        store.set_task_done(t.id.clone(), true, None).await.unwrap();
         store
             .set_task_comment(
                 t.id.clone(),
@@ -2929,7 +2988,7 @@ mod tests {
             .await
             .unwrap()
             .remove(0);
-        store.set_task_done(t.id.clone(), true).await.unwrap();
+        store.set_task_done(t.id.clone(), true, None).await.unwrap();
         store
             .set_task_comment(t.id, "Lucena twice".into(), EditBase::Replace)
             .await
@@ -2989,6 +3048,7 @@ mod tests {
             coach_written: false,
             activity: None,
             logged_minutes: None,
+            done_minutes: None,
         };
         assert_eq!(
             format_task_line(&t, 4),
@@ -3022,7 +3082,7 @@ mod tests {
             .await
             .unwrap()
             .remove(0);
-        store.set_task_done(ticked.id, true).await.unwrap();
+        store.set_task_done(ticked.id, true, None).await.unwrap();
         // Neither an unticked task nor a ticked one without minutes counts.
         store
             .create_tasks(with_material("2026-12-09", Some(50)))
@@ -3033,7 +3093,10 @@ mod tests {
             .await
             .unwrap()
             .remove(0);
-        store.set_task_done(no_minutes.id, true).await.unwrap();
+        store
+            .set_task_done(no_minutes.id, true, None)
+            .await
+            .unwrap();
 
         let totals = store.material_totals().await.unwrap();
         assert_eq!(totals.by_material.len(), 1);

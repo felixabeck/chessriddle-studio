@@ -1449,7 +1449,7 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
         const proposal: PersonalPlanProposal = {
             goal: "Reach 1900",
             note: "Focus on endgames",
-            areas: [{ name: "Endgames", weeklyTargetMinutes: 90 }],
+            areas: [{ name: "Endgames", weeklyTargetMinutes: 90, activities: [] }],
             weeklyQuestions: ["What worked?"],
             monthlyQuestions: ["What improved?"],
         };
@@ -1668,7 +1668,7 @@ describe("personalCoachTurns change log loading (C5, phase 4)", () => {
             const proposal: PersonalPlanProposal = {
                 goal: "Improve tactics",
                 note: "",
-                areas: [{ name: "Tactics", weeklyTargetMinutes: 60 }],
+                areas: [{ name: "Tactics", weeklyTargetMinutes: 60, activities: [] }],
                 weeklyQuestions: [],
                 monthlyQuestions: [],
             };

@@ -7,22 +7,21 @@ import {
   eventsByDay,
   formatWeekdayShort,
   monthGridWeeks,
-  summarizeTasks,
-  tasksByDay,
+  dayTraining,
+  type DayTraining,
+  trainingByDay,
 } from "@/utils/coach/calendar";
 import { addCalendarDays, type CalendarDate, type CalendarDateRange } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import { formatCalendarDate, type NotebookStoreFatalState } from "./coachPageState";
 import { EventKindBadge } from "./TrainingEventLine";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+import { dayNumber } from "./trainingFormat";
+import { TrainingWeekChart } from "./TrainingWeekChart";
 import { useCalendarRange } from "./useCalendarRange";
 
 /** How many dates a month cell names before "+n". */
 const MONTH_CELL_EVENTS = 2;
-
-function dayNumber(day: CalendarDate): string {
-  return String(Number(day.slice(8, 10)));
-}
 
 /** The loading and error states of a calendar read, shared by the day card and the period views. */
 export function RangeState({
@@ -68,7 +67,7 @@ function TaskMark({
   summaries,
   day,
 }: {
-  summaries: Map<CalendarDate, ReturnType<typeof summarizeTasks>>;
+  summaries: Map<CalendarDate, DayTraining>;
   day: CalendarDate;
 }) {
   const summary = summaries.get(day);
@@ -90,13 +89,12 @@ function useDayMaps(range: CalendarRange | null, first: CalendarDate, last: Cale
   return useMemo(() => {
     if (!range) return null;
     const events = eventsByDay(range, first, last);
-    const summaries = new Map<CalendarDate, ReturnType<typeof summarizeTasks>>();
-    for (const [day, tasks] of tasksByDay(range.tasks)) summaries.set(day, summarizeTasks(tasks));
+    const summaries = trainingByDay(range);
     return { events, summaries };
   }, [range, first, last]);
 }
 
-/** The seven days of a week as rows: dates, tasks done of all, minutes done; a click selects. */
+/** The seven days of a week, planned beside trained; a click selects one. */
 export function TrainingWeekDays({
   week,
   today,
@@ -112,7 +110,6 @@ export function TrainingWeekDays({
   reloadKey: number;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
 }) {
-  const { t, i18n } = useTranslation();
   const { range, loading, error, retry } = useCalendarRange({
     start: week.startDate,
     end: week.endDate,
@@ -132,42 +129,20 @@ export function TrainingWeekDays({
   }
 
   return (
-    <Stack gap={2} data-testid="training-week-days">
+    <Stack gap="xs">
       {error && (
         <RangeState error={error} loading={false} onRetry={retry} testId="training-week-days" />
       )}
-      {weekDays.map((day) => {
-        const events = maps.events.get(day) ?? [];
-        const summary = maps.summaries.get(day);
-        return (
-          <UnstyledButton
-            key={day}
-            className={classes.weekDayRow}
-            data-selected={day === selectedDay ? "true" : undefined}
-            data-today={day === today ? "true" : undefined}
-            onClick={() => onSelectDay(day)}
-            aria-label={formatCalendarDate(day, i18n?.language)}
-            data-testid="training-week-day"
-          >
-            <Text size="sm" fw={600} className={`${classes.tabular} ${classes.weekDayLabel}`}>
-              {`${formatWeekdayShort(day, i18n?.language)} ${dayNumber(day)}`}
-            </Text>
-            <Group gap={4} wrap="wrap" className={classes.dayTaskBody}>
-              {events.map(({ event, firstDay }) => (
-                <EventKindBadge key={`${event.id}-${firstDay}`} kind={event.kind}>
-                  {event.startTime ? `${event.startTime} ${event.title}` : event.title}
-                </EventKindBadge>
-              ))}
-            </Group>
-            {summary && summary.doneMinutes > 0 && (
-              <Text size="xs" c="dimmed" className={classes.tabular}>
-                {t("Coach.Training.Week.Minutes", { minutes: summary.doneMinutes })}
-              </Text>
-            )}
-            <TaskMark summaries={maps.summaries} day={day} />
-          </UnstyledButton>
-        );
-      })}
+      <TrainingWeekChart
+        days={weekDays.map((day) => ({
+          day,
+          training: maps.summaries.get(day) ?? dayTraining([], 0),
+          events: maps.events.get(day) ?? [],
+        }))}
+        today={today}
+        selectedDay={selectedDay}
+        onSelectDay={onSelectDay}
+      />
     </Stack>
   );
 }
@@ -244,6 +219,18 @@ export function TrainingMonthGrid({
                 </Text>
                 <TaskMark summaries={maps.summaries} day={day} />
               </Group>
+              {(maps.summaries.get(day)?.trainedMinutes ?? 0) > 0 && (
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  className={classes.tabular}
+                  data-testid="training-month-minutes"
+                >
+                  {t("Coach.Training.Week.Minutes", {
+                    minutes: maps.summaries.get(day)?.trainedMinutes,
+                  })}
+                </Text>
+              )}
               <Stack gap={2}>
                 {events.slice(0, MONTH_CELL_EVENTS).map(({ event, firstDay }) => (
                   <EventKindBadge

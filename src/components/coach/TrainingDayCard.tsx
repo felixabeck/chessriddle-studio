@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { CalendarEvent, NotebookError, TrainingTask } from "@/bindings";
+import type { CalendarEvent, NotebookError, TrainingSessionNote, TrainingTask } from "@/bindings";
 import { activityLabel } from "@/utils/coach/trainingActivity";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
@@ -31,9 +31,10 @@ import {
   CALENDAR_MAX_TITLE_CHARS,
   eventsByDay,
   isCommentTooLong,
-  summarizeTasks,
+  dayTraining,
 } from "@/utils/coach/calendar";
 import { charCount } from "@/utils/coach/charCount";
+import { TRAINING_MAX_SESSION_MINUTES } from "@/utils/coach/training";
 import { addCalendarDays, type CalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import { CoachWrittenMark } from "./CoachWrittenMark";
@@ -45,17 +46,19 @@ import {
 import { editBaseOf, isEditConflict } from "./editBase";
 import { TaskStartButton, TodayTrainingProvider, TrainingDueRows } from "./TrainingDueRows";
 import { TrainingCountSessionDialog } from "./TrainingCountSessionDialog";
+import { TrainingAdditionalSessions } from "./TrainingAdditionalSessions";
 import { TrainingEventLine } from "./TrainingEventLine";
 import { RangeState } from "./TrainingPeriodDays";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useCalendarRange } from "./useCalendarRange";
 
 /**
- * The selected day on top of the Calendar view (rows 43, 44): its dates, its tasks with a tick
- * and a comment each, and one field to add a task by typing its title. Today's card is the Today
- * view (#21): what is due now with Start above the tasks, and a Start on each open task naming a
- * trainer; a task shows its trainer and the minutes logged toward it. Ticking a task without a
- * trainer asks whether training Studio logged on its day belongs to it.
+ * The selected day on top of the Calendar view (rows 43, 44): its dates, what was planned (its tasks
+ * with a tick and a comment each), what was trained beside the plan, and one field to add a task by
+ * typing its title. Today's card is the Today
+ * view (#21): what is due now with Start above the tasks, and a Start on each open task a trainer
+ * can open; a task shows its activity and the minutes logged toward it. Ticking a task without an
+ * activity asks whether training Studio logged on its day belongs to it.
  */
 export function TrainingDayCard({
   day,
@@ -66,6 +69,8 @@ export function TrainingDayCard({
   onStoreFatal,
   onEditTask,
   onDeleteTask,
+  onEditSession,
+  onDeleteSession,
   onMoreTask,
   onAddEvent,
   onEditEvent,
@@ -78,6 +83,8 @@ export function TrainingDayCard({
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
   onEditTask: (task: TrainingTask) => void;
   onDeleteTask: (task: TrainingTask) => void;
+  onEditSession: (note: TrainingSessionNote) => void;
+  onDeleteSession: (note: TrainingSessionNote) => void;
   onMoreTask: (day: CalendarDate, title: string) => void;
   onAddEvent: (day: CalendarDate) => void;
   /** `day` is the appearance the player opened: a weekly date has one per week. */
@@ -111,9 +118,9 @@ export function TrainingDayCard({
   });
   const tasks = current?.tasks ?? [];
   const dayEvents = current ? (eventsByDay(current, day, day).get(day) ?? []) : [];
-  const summary = summarizeTasks(tasks);
+  const summary = dayTraining(tasks, current?.additional[0]?.minutes ?? 0);
 
-  /** The task without a trainer the player ticked last, while its question is open. */
+  /** The task without an activity the player ticked last, while its question is open. */
   const [counting, setCounting] = useState<TrainingTask | null>(null);
   const closeCounting = useCallback(() => setCounting(null), []);
   useEffect(() => closeCounting, [day, closeCounting]);
@@ -172,21 +179,23 @@ export function TrainingDayCard({
               </Button>
             )}
           </Group>
-          {summary.total > 0 && (
+          {(summary.total > 0 || summary.trainedMinutes > 0) && (
             <Text
               size="xs"
               c="dimmed"
               className={classes.tabular}
               data-testid="training-day-summary"
             >
-              {summary.plannedMinutes > 0
-                ? t("Coach.Training.Day.SummaryWithMinutes", {
-                    done: summary.done,
-                    total: summary.total,
-                    doneMinutes: summary.doneMinutes,
-                    plannedMinutes: summary.plannedMinutes,
-                  })
-                : t("Coach.Training.Day.Summary", { done: summary.done, total: summary.total })}
+              {[
+                summary.total > 0 &&
+                  t("Coach.Training.Day.Summary", { done: summary.done, total: summary.total }),
+                (summary.trainedMinutes > 0 || summary.plannedMinutes > 0) &&
+                  t("Coach.Training.Day.Trained", { minutes: summary.trainedMinutes }),
+                summary.plannedMinutes > 0 &&
+                  t("Coach.Training.Day.PlannedMinutes", { minutes: summary.plannedMinutes }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
           )}
         </div>
@@ -215,7 +224,7 @@ export function TrainingDayCard({
               </Stack>
             )}
 
-            {tasks.length === 0 && dayEvents.length === 0 && (
+            {tasks.length === 0 && dayEvents.length === 0 && summary.additionalMinutes === 0 && (
               <Text size="sm" c="dimmed" data-testid="training-day-empty">
                 {t("Coach.Training.Day.Empty")}
               </Text>
@@ -223,10 +232,14 @@ export function TrainingDayCard({
 
             {tasks.length > 0 && (
               <Stack gap={4} data-testid="training-day-tasks">
+                <Text size="xs" fw={600} c="dimmed" tt="uppercase">
+                  {t("Coach.Training.Week.LegendPlanned")}
+                </Text>
                 {tasks.map((task) => (
                   <TrainingTaskRow
                     key={task.id}
                     task={task}
+                    past={day < today}
                     onStored={replaceTask}
                     onChanged={onChanged}
                     onDoneStored={(changed) =>
@@ -238,6 +251,17 @@ export function TrainingDayCard({
                   />
                 ))}
               </Stack>
+            )}
+
+            {summary.additionalMinutes > 0 && (
+              <TrainingAdditionalSessions
+                key={day}
+                day={day}
+                reloadKey={reloadKey}
+                onEdit={onEditSession}
+                onDelete={onDeleteSession}
+                onStoreFatal={onStoreFatal}
+              />
             )}
 
             <QuickAddTask
@@ -275,6 +299,102 @@ function WithTodayTraining({
 }
 
 /**
+ * The minutes a task took that the player ticked by hand: its planned ones until they say another
+ * number. A session Studio logged for a task has minutes of its own, so such a task has no field.
+ */
+function TaskMinutes({
+  task,
+  onStored,
+  onChanged,
+  onError,
+}: {
+  task: TrainingTask;
+  onStored: (task: TrainingTask) => void;
+  onChanged: () => void;
+  onError: (cause: unknown) => NotebookError | null;
+}) {
+  const { t } = useTranslation();
+  const shown = task.doneMinutes ?? task.minutes;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const save = async () => {
+    if (draft === null || saving) return;
+    const minutes = Number(draft);
+    const valid =
+      Number.isInteger(minutes) && minutes >= 1 && minutes <= TRAINING_MAX_SESSION_MINUTES;
+    if (!valid || minutes === shown) {
+      setDraft(null);
+      return;
+    }
+    setSaving(true);
+    try {
+      const stored = await tauri.notebookSetTaskDone(task.id, true, minutes);
+      if (mountedRef.current) setDraft(null);
+      onStored(stored);
+      onChanged();
+    } catch (cause) {
+      if (!mountedRef.current) return;
+      const code = onError(cause);
+      if (code) {
+        const text = formatTrainingErrorMessage(t, code, "tasks");
+        notifications.show({ color: "danger", message: text });
+      }
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
+  };
+
+  if (draft === null) {
+    return (
+      <Button
+        size="compact-xs"
+        variant="subtle"
+        color="gray"
+        className={classes.tabular}
+        aria-label={t("Coach.Training.Task.ChangeMinutes", { title: task.title })}
+        data-tooltip={t("Coach.Training.Task.ChangeMinutes", { title: task.title })}
+        onClick={() => setDraft(shown === null ? "" : String(shown))}
+        data-testid="training-task-minutes"
+      >
+        {shown === null
+          ? t("Coach.Training.Task.AddMinutes")
+          : t("Coach.Training.Task.Took", { minutes: shown })}
+      </Button>
+    );
+  }
+  return (
+    <TextInput
+      size="xs"
+      w="4.5rem"
+      inputMode="numeric"
+      value={draft}
+      autoFocus
+      disabled={saving}
+      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => setDraft(event.currentTarget.value.replace(/\D/g, ""))}
+      onBlur={() => void save()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") void save();
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          setDraft(null);
+        }
+      }}
+      aria-label={t("Coach.Training.Task.ChangeMinutes", { title: task.title })}
+      data-testid="training-task-minutes-input"
+    />
+  );
+}
+
+/**
  * One task: a tick that writes at once, the title with its minutes, area, trainer and logged
  * minutes, on today's card a Start, and a comment that
  * opens as a text field in place. A second click on the tick while the first is being written
@@ -283,6 +403,7 @@ function WithTodayTraining({
  */
 function TrainingTaskRow({
   task,
+  past,
   onStored,
   onChanged,
   onDoneStored,
@@ -291,6 +412,8 @@ function TrainingTaskRow({
   onDelete,
 }: {
   task: TrainingTask;
+  /** The day is over: a task still open reads "not done". */
+  past: boolean;
   onStored: (task: TrainingTask) => void;
   onChanged: () => void;
   /** The player's tick or untick is stored. */
@@ -333,7 +456,7 @@ function TrainingTaskRow({
         const wanted = wantedRef.current;
         let stored: TrainingTask;
         try {
-          stored = await tauri.notebookSetTaskDone(task.id, wanted);
+          stored = await tauri.notebookSetTaskDone(task.id, wanted, null);
         } catch (cause) {
           wantedRef.current = storedRef.current;
           // The views around the day hear of an earlier stored round even when the row is gone.
@@ -478,6 +601,19 @@ function TrainingTaskRow({
                 data-testid="training-task-progress"
               >
                 {progress}
+              </Text>
+            )}
+            {task.loggedMinutes === null && shownDone && task.done && (
+              <TaskMinutes
+                task={task}
+                onStored={onStored}
+                onChanged={onChanged}
+                onError={onError}
+              />
+            )}
+            {past && !shownDone && (
+              <Text size="xs" c="dimmed" data-testid="training-task-not-done">
+                {t("Coach.Training.Task.NotDone")}
               </Text>
             )}
             {task.activity && !shownDone && (

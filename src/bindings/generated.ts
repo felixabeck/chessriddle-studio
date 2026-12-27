@@ -3417,9 +3417,9 @@ async notebookTrainingMinutesSummary(query: TrainingMinutesSummaryQuery) : Promi
 }
 },
 /**
- * Whether Studio logs practice sessions by itself.
+ * What Studio logs by itself.
  */
-async notebookGetAutoLog() : Promise<Result<boolean, NotebookError>> {
+async notebookGetAutoLog() : Promise<Result<AutoLogSettings, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_get_auto_log") };
 } catch (e) {
@@ -3428,11 +3428,48 @@ async notebookGetAutoLog() : Promise<Result<boolean, NotebookError>> {
 }
 },
 /**
- * Switches the automatic training log on (from now) or off; answers the state stored.
+ * Logs the online games not logged yet, and answers how many entries were written. Games that do
+ * not count are left out.
  */
-async notebookSetAutoLog(on: boolean) : Promise<Result<boolean, NotebookError>> {
+async notebookLogPlayedGames(games: PlayedGameInput[]) : Promise<Result<number, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_set_auto_log", { on }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_log_played_games", { games }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * From when on the player's online games are logged, in ms since the epoch; `None` while nothing is
+ * logged by itself.
+ */
+async notebookPlayedGamesSince() : Promise<Result<number | null, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_played_games_since") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Keeps the time spent on the player's own games and logs it; answers how many entries were written
+ * or changed. Sending a segment again is harmless.
+ */
+async notebookRecordAnalysisTime(segments: AnalysisSegmentInput[]) : Promise<Result<number, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_record_analysis_time", { segments }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Switches the automatic training log, or the counting of fast games, on (from now) or off;
+ * answers what is stored.
+ */
+async notebookSetAutoLog(settings: AutoLogSettings) : Promise<Result<AutoLogSettings, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_auto_log", { settings }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3614,9 +3651,9 @@ async notebookUpdateTask(input: UpdateTrainingTaskInput, base: EditBase) : Promi
     else return { status: "error", error: e  as any };
 }
 },
-async notebookSetTaskDone(id: string, done: boolean) : Promise<Result<TrainingTask, NotebookError>> {
+async notebookSetTaskDone(id: string, done: boolean, minutes: number | null) : Promise<Result<TrainingTask, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_set_task_done", { id, done }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_task_done", { id, done, minutes }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3781,7 +3818,11 @@ export type AddProposedTaskInput = { date: string; title: string; minutes: numbe
 /**
  * The trainer whose sessions count toward the task (#21).
  */
-activity?: PracticeSurface | null }
+activity?: TrainingActivity | null }
+/**
+ * What was trained on a day beside its tasks.
+ */
+export type AdditionalMinutes = { date: string; minutes: number }
 export type AdjacentDirection = "next" | "previous"
 export type AdjacentGame = { game: NormalizedGame; 
 /**
@@ -3808,6 +3849,14 @@ position: number | null;
 count: number | null; direction: AdjacentDirection }
 export type AnalysisKeyLookupResult = { rows: PersonalGameLink[]; cut: boolean }
 export type AnalysisOptions = { fen: string; moves: string[]; annotateNovelties: boolean; referenceDb: DatabaseHandle | null }
+/**
+ * The time spent on one of the player's games in one go, as far as it has come.
+ */
+export type AnalysisSegmentInput = { id: string; 
+/**
+ * The game's analysis key, a SHA-256 in hexadecimal.
+ */
+gameKey: string; white: string; black: string; lastAt: number; activeMs: number }
 /**
  * An API connection as entered in Settings. No `Debug`: it may carry a key.
  */
@@ -3905,6 +3954,18 @@ export type AssistantTurnUpdate = { type: "text"; delta: string } |
 { type: "readingTopics"; topics: string[] } | { type: "completed"; segments: AssistantSegment[]; feedbackDraft: AssistantFeedbackDraft | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 export type AuthenticationJob = string
 export type AuthenticationStatus = { state: "pending" } | { state: "succeeded"; account: LichessAccountMetadata; durability_uncertain?: boolean } | { state: "failed" }
+/**
+ * What Studio logs by itself.
+ */
+export type AutoLogSettings = { 
+/**
+ * Whether anything is logged by itself.
+ */
+on: boolean; 
+/**
+ * Whether online blitz and bullet games count, beside rapid and classical ones.
+ */
+fastGames: boolean }
 export type BestMoves = { nodes: bigint; depth: number; score: Score; uciMoves: string[]; sanMoves: string[]; multipv: number; nps: bigint }
 export type BestMovesPayload = { bestLines: BestMoves[]; engine: string; tab: string; fen: string; moves: string[]; progress: number; generation: string }
 /**
@@ -4114,6 +4175,10 @@ export type CalendarOccurrence = { eventId: string; startDate: string; endDate: 
  * appearance in `occurrences`, ordered by day and time) and its tasks (by day and order).
  */
 export type CalendarRange = { events: CalendarEvent[]; occurrences: CalendarOccurrence[]; tasks: TrainingTask[]; 
+/**
+ * The minutes of the sessions that count toward no task, per day that has any, oldest first.
+ */
+additional: AdditionalMinutes[]; 
 /**
  * More than `MAX_CALENDAR_OCCURRENCES` occurrences fell in the range; the rest is left out.
  */
@@ -4602,7 +4667,7 @@ export type CreateTrainingTasksInput = { date: string; title: string; minutes: n
 /**
  * The trainer whose sessions count toward the task (#21).
  */
-activity?: PracticeSurface | null }
+activity?: TrainingActivity | null }
 export type CrossTableGame = { id: number; white_id: number; white: string; white_elo: number | null; black_id: number; black: string; black_elo: number | null; date: string | null; round: string | null; result: Outcome }
 export type DailyStatsData = { date: string; time_control: string; won: number; drawn: number; lost: number; 
 /**
@@ -6376,6 +6441,18 @@ export type PlaybackControl = "pause" | "resume" | "stop" | "skipParagraph" |
  */
 { setSpeed: number }
 export type PlaybackEndReason = "finished" | "stopped" | "replaced" | "failed"
+/**
+ * One finished online game of the player.
+ */
+export type PlayedGameInput = { 
+/**
+ * The game's content id, a SHA-256 in hexadecimal.
+ */
+contentId: string; startedAt: number; 
+/**
+ * The time both sides spent, by the game's clocks.
+ */
+playedMs: number; timeClass: ReviewTimeClass; white: string; black: string }
 export type Player = { id: number; name: string | null; elo: number | null; game_count: number }
 export type PlayerConfig = { type: "human"; name: string } | { type: "engine"; name: string; engineId: string; handle: EngineHandle; options?: EngineOption[]; go: GoMode | null }
 /**
@@ -6878,13 +6955,17 @@ export type ProposedTakeaway = { moveNumber: number; side: ProposedSide; categor
  */
 export type ProposedTask = { date: string; title: string; minutes: number | null; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; 
 /**
- * The trainer whose sessions count toward the task (#21).
+ * The activity whose sessions count toward the task (#21).
  */
-activity: PracticeSurface | null }
+activity: TrainingActivity | null }
 /**
  * One area of a training plan proposed by the personal Coach (C4).
  */
-export type ProposedTrainingArea = { name: string; weeklyTargetMinutes: number | null }
+export type ProposedTrainingArea = { name: string; weeklyTargetMinutes: number | null; 
+/**
+ * What Studio logs by itself into the area; empty says nothing about it.
+ */
+activities: TrainingActivity[] }
 export type PublicChessComRequest = { kind: "account"; player: string } | { kind: "profile"; player: string } | { kind: "game"; game_type: string; game_id: string }
 export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string } | { kind: "fide_ratings"; player_id: string }
 export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform; 
@@ -7159,7 +7240,7 @@ sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | nu
  */
 timeClass?: ReviewTimeClass | null }
 export type SaveGameNoteTakeawayInput = { movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
-export type SaveTrainingAreaInput = { id: string | null; name: string; weeklyTargetMinutes: number | null }
+export type SaveTrainingAreaInput = { id: string | null; name: string; weeklyTargetMinutes: number | null; activities: TrainingActivity[] }
 export type SaveTrainingPlanInput = { goal: string; note: string; firstWeekday: number; areas: SaveTrainingAreaInput[]; weeklyQuestions: string[]; monthlyQuestions: string[] }
 /**
  * A saved conversation as the list shows it: its summary and the name the user gave it, if any.
@@ -7565,7 +7646,43 @@ number: number;
  * How many parts the sheet has.
  */
 total: number }
-export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; sortOrder: number }
+/**
+ * An activity Studio logs by itself.
+ */
+export type TrainingActivity = 
+/**
+ * Repertoire Practice on an analysis board.
+ */
+"practice" | 
+/**
+ * ChessRiddle Training.
+ */
+"chessriddle" | 
+/**
+ * The coordinates trainer.
+ */
+"coordinates" | 
+/**
+ * The offline puzzle databases of the Puzzles tab.
+ */
+"offlinePuzzles" | 
+/**
+ * The endgame trainer.
+ */
+"endgames" | 
+/**
+ * Games the player played on a connected account.
+ */
+"onlineGames" | 
+/**
+ * Work on the player's own finished games on an analysis board.
+ */
+"gameAnalysis"
+export type TrainingArea = { id: string; name: string; weeklyTargetMinutes: number | null; 
+/**
+ * What Studio logs into this area by itself; an activity belongs to at most one area.
+ */
+activities: TrainingActivity[]; sortOrder: number }
 export type TrainingAreaMinutes = { areaId: string; minutes: number }
 /**
  * The server's answer to a guess: its first committed guess (which wins over a later one), the
@@ -7771,16 +7888,19 @@ warmupMinutes: number | null; cooldownMinutes: number; sectionIndex: number;
 exerciseIndex: number; results: RunResult[]; ratingsBefore: RunRatings | null; ratingsAfter: RunRatings | null; hasFeedback: boolean }
 export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; 
 /**
- * The trainer of an entry Studio wrote by itself when a practice session ended (#21); `None`
- * for one logged by hand.
+ * The activity of an entry Studio wrote by itself (#21); `None` for one logged by hand.
  */
-source: PracticeSurface | null; 
+source: TrainingActivity | null; 
+/**
+ * What an automatic entry was about: the two players of a game.
+ */
+subject: string | null; 
 /**
  * An automatic entry of ChessRiddle puzzles solved on the website or in the app.
  */
 solvedElsewhere: boolean; 
 /**
- * How many exercises an automatic entry's session asked.
+ * How many exercises an automatic entry's session asked; a game has none.
  */
 exercises: number | null; 
 /**
@@ -7829,11 +7949,15 @@ export type TrainingTask = { id: string; date: string; title: string; minutes: n
 /**
  * The trainer whose sessions count toward this task (#21).
  */
-activity: PracticeSurface | null; 
+activity: TrainingActivity | null; 
 /**
  * The minutes of the log entries attached to this task; `None` without one.
  */
 loggedMinutes: number | null; 
+/**
+ * The minutes the player says the ticked task took; `None` counts its planned ones.
+ */
+doneMinutes: number | null; 
 /**
  * The id the tasks of one repeat share; `None` for a single task.
  */
@@ -7955,7 +8079,7 @@ export type UpdateTrainingTaskInput = { id: string; date: string; title: string;
  * The trainer whose sessions count toward the task (#21). Required: an edit sends
  * the trainer it keeps, so an omitted field never clears it.
  */
-activity: PracticeSurface | null }
+activity: TrainingActivity | null }
 export type VersionHistoryOverview = { pgnBytes: number; databaseBytes: number; removed: RemovedFileVersions[] }
 export type VersionKind = "pgn" | "database"
 export type VersionList = { 

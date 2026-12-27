@@ -36,7 +36,7 @@ use super::{
     lookup_record::{KeptRecord, LookupRecord},
     material_file::MaterialFileStore,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor, WithoutWords},
-    notebook::{NotebookError, NotebookStore, PersonalReadItem},
+    notebook::{NotebookError, NotebookStore, PersonalReadItem, TrainingActivity},
     notebook_access_tools::{self, NotebookAccessTools},
     notebook_note_tools,
     personal_bridge::{self, BridgeTools, PersonalToolBridge},
@@ -551,6 +551,8 @@ impl PersonalActivity {
 pub(crate) struct ProposedTrainingArea {
     pub name: String,
     pub weekly_target_minutes: Option<u32>,
+    /// What Studio logs by itself into the area; empty says nothing about it.
+    pub activities: Vec<TrainingActivity>,
 }
 
 /// A training plan proposed by the personal Coach during a turn (C4, C6).
@@ -577,8 +579,8 @@ pub(crate) struct ProposedTask {
     pub area_name: Option<String>,
     pub material_id: Option<String>,
     pub material_title: Option<String>,
-    /// The trainer whose sessions count toward the task (#21).
-    pub activity: Option<crate::coach::practice_sessions::PracticeSurface>,
+    /// The activity whose sessions count toward the task (#21).
+    pub activity: Option<TrainingActivity>,
 }
 
 /// Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
@@ -3798,6 +3800,7 @@ pub(crate) mod tests {
                         id: None,
                         name: "Tactics".into(),
                         weekly_target_minutes: Some(120),
+                        activities: Vec::new(),
                     }],
                     weekly_questions: vec!["What worked this week?".into()],
                     monthly_questions: vec!["What changed this month?".into()],
@@ -4830,6 +4833,7 @@ pub(crate) mod tests {
                             id: None,
                             name: format!("Area {i} with a descriptive title"),
                             weekly_target_minutes: Some(90),
+                            activities: Vec::new(),
                         })
                         .collect(),
                     weekly_questions: vec!["Weekly Q1?".into(), "Weekly Q2?".into()],
@@ -5186,6 +5190,7 @@ pub(crate) mod tests {
                         id: None,
                         name: "Endgames".into(),
                         weekly_target_minutes: Some(60),
+                        activities: Vec::new(),
                     }],
                     weekly_questions: vec!["How did it go?".into()],
                     monthly_questions: vec![],
@@ -6745,10 +6750,12 @@ pub(crate) mod tests {
                 ProposedTrainingArea {
                     name: "Tactics".into(),
                     weekly_target_minutes: Some(120),
+                    activities: Vec::new(),
                 },
                 ProposedTrainingArea {
                     name: "Endgames".into(),
                     weekly_target_minutes: None,
+                    activities: Vec::new(),
                 },
             ],
             weekly_questions: vec!["What worked this week?".into(), "What felt hard?".into()],
@@ -6993,10 +7000,12 @@ pub(crate) mod tests {
                 ProposedTrainingArea {
                     name: "Tactics".into(),
                     weekly_target_minutes: Some(120),
+                    activities: Vec::new(),
                 },
                 ProposedTrainingArea {
                     name: "Endgames".into(),
                     weekly_target_minutes: None,
+                    activities: Vec::new(),
                 },
             ],
             weekly_questions: vec!["What worked?".into()],
@@ -8964,6 +8973,7 @@ pub(crate) mod tests {
                     id: "area-1".into(),
                     name: "Tactics".into(),
                     weekly_target_minutes: None,
+                    activities: Vec::new(),
                     sort_order: 0,
                 }],
                 files: vec![],
@@ -9886,6 +9896,7 @@ pub(crate) mod tests {
                 updated_at: 0.0,
                 coach_written: false,
                 solved_elsewhere: false,
+                subject: None,
                 source: None,
                 exercises: None,
                 task_id: None,
@@ -14012,6 +14023,7 @@ pub(crate) mod tests {
                                 id: None,
                                 name: (*name).into(),
                                 weekly_target_minutes: None,
+                                activities: Vec::new(),
                             })
                             .collect(),
                         weekly_questions: vec![],
@@ -14105,16 +14117,10 @@ pub(crate) mod tests {
                 }
             };
             let out = read(&store).await;
-            assert!(
-                out.contains("Automatic logging of practice sessions: on"),
-                "{out}"
-            );
+            assert!(out.contains("Automatic logging of training: on"), "{out}");
             store.set_auto_log(false).await.unwrap();
             let out = read(&store).await;
-            assert!(
-                out.contains("Automatic logging of practice sessions: off"),
-                "{out}"
-            );
+            assert!(out.contains("Automatic logging of training: off"), "{out}");
             break_table(
                 &dir,
                 "ALTER TABLE NotebookMeta RENAME COLUMN Value TO Gone;",
@@ -14122,7 +14128,7 @@ pub(crate) mod tests {
             let out = read(&store).await;
             assert!(
                 out.contains(&format!(
-                    "Automatic logging of practice sessions: {STORE_UNREADABLE_LINE}"
+                    "Automatic logging of training: {STORE_UNREADABLE_LINE}"
                 )),
                 "{out}"
             );
@@ -14306,10 +14312,7 @@ pub(crate) mod tests {
             assert!(out.contains("\"proposed\""), "{out}");
             let proposal = tools.into_proposals().1.unwrap();
             let task = &proposal.tasks[0];
-            assert_eq!(
-                task.activity,
-                Some(crate::coach::practice_sessions::PracticeSurface::Chessriddle)
-            );
+            assert_eq!(task.activity, Some(TrainingActivity::Chessriddle));
             let added = store
                 .add_proposed_tasks(vec![
                     crate::coach::notebook::calendar::AddProposedTaskInput {
@@ -14579,7 +14582,10 @@ pub(crate) mod tests {
                 .await
                 .unwrap()
                 .remove(0);
-            store.set_task_done(done.id.clone(), true).await.unwrap();
+            store
+                .set_task_done(done.id.clone(), true, None)
+                .await
+                .unwrap();
             store
                 .set_task_comment(
                     done.id,
@@ -15009,6 +15015,7 @@ pub(crate) mod tests {
                         id: None,
                         name: "Endgames".into(),
                         weekly_target_minutes: None,
+                        activities: Vec::new(),
                     }],
                     weekly_questions: Vec::new(),
                     monthly_questions: Vec::new(),

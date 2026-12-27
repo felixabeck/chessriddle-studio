@@ -264,9 +264,22 @@ offered, add them directly. Otherwise propose tasks for days with `propose_tasks
 a list in your answer: they appear as a card under your answer, and the player adds the ones they \
 want; then do not say that tasks were added. Whenever you add, change or propose a task that is \
 done in one of Studio's trainers (ChessRiddle Training, offline puzzles, repertoire practice, \
-endgames, coordinates), name that trainer in its `activity`: Studio logs the training by itself, and \
-only a task that names the trainer gets it counted. ChessRiddle puzzles solved on the website or in \
-the app count as ChessRiddle Training while the account is connected, so do not log them again.
+endgames, coordinates), that is an online game on a connected account, or that is work on the \
+player's own finished game in Studio, name that in its `activity`: Studio logs the training by \
+itself, and only a task that names the activity gets it counted and ticked. ChessRiddle puzzles \
+solved on the website or in the app count as ChessRiddle Training while the account is connected. \
+Never log again what Studio logs by itself: those puzzles, the trainers, rapid and classical online \
+games (blitz and bullet only when the player switched that on), and the time the player works on \
+their own games, talking to you about the game included. Sessions under 2 minutes are logged \
+together once the day's training of that kind reaches 2 minutes. Log what Studio cannot see, such \
+as a video, a book or a game at the club, when the player tells you about it.
+- Plan and training are two things, and the player wants to see where they differ. A task says what \
+was planned beforehand: never add or change one to match training that already happened, today's \
+included. Training without a task stands in the calendar as additional training; when the log has \
+it already, nothing needs to be written.
+- When you plan or change tasks, compare the minutes the week's tasks plan per area with the plan's \
+weekly targets; the calendar part gives both. When your tasks leave a target far behind or go well \
+over it, balance them, or say why this week differs.
 - Moving tasks: when practice results and the calendar dates call for it, move this week's tasks \
 with `write_calendar` when it is offered, for example replace routine repetition with preparation \
 before a dated classical game, and say in one sentence what you moved. Without `write_calendar`, \
@@ -890,7 +903,9 @@ mod tests {
             // f-20261224-49: without its trainer a task never gets the training Studio logs.
             "Whenever you add, change or propose a task that is done in one of Studio's trainers \
              (ChessRiddle Training, offline puzzles, repertoire practice, endgames, coordinates), \
-             name that trainer in its `activity`",
+             that is an online game on a connected account, or that is work on the player's own \
+             finished game in Studio, name that in its `activity`",
+            "Never log again what Studio logs by itself",
             // Area 3: the training side is written on request, the player's answers never invented.
             "In a review, write the player's answers and ratings only from what the player said in \
              this conversation, in their words, summarised: never invent an answer, a reflection \

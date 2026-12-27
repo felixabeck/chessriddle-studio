@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import type { CalendarDate } from "@/utils/coach/week";
 
 export function formatWeekdayName(t: TFunction, weekday: number): string {
     switch (weekday) {
@@ -26,4 +27,9 @@ export function weekdaySelectOptions(t: TFunction): Array<{ value: string; label
         value: String(day),
         label: formatWeekdayName(t, day),
     }));
+}
+
+/** The day of the month without a leading zero. */
+export function dayNumber(day: CalendarDate): string {
+    return String(Number(day.slice(8, 10)));
 }

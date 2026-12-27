@@ -2125,10 +2125,34 @@ test("Coach Training setup builds an editable starting plan suggestion and shows
         note: "Sunday is a rest day.",
         firstWeekday: 1,
         areas: [
-            { id: "area-1", name: "Calculation", weeklyTargetMinutes: 75, sortOrder: 0 },
-            { id: "area-2", name: "Study", weeklyTargetMinutes: 75, sortOrder: 1 },
-            { id: "area-3", name: "Play", weeklyTargetMinutes: 75, sortOrder: 2 },
-            { id: "area-4", name: "Fix", weeklyTargetMinutes: 75, sortOrder: 3 },
+            {
+                id: "area-1",
+                name: "Calculation",
+                weeklyTargetMinutes: 75,
+                activities: ["chessriddle", "offlinePuzzles", "coordinates"],
+                sortOrder: 0,
+            },
+            {
+                id: "area-2",
+                name: "Study",
+                weeklyTargetMinutes: 75,
+                activities: ["practice", "endgames"],
+                sortOrder: 1,
+            },
+            {
+                id: "area-3",
+                name: "Play",
+                weeklyTargetMinutes: 75,
+                activities: ["onlineGames"],
+                sortOrder: 2,
+            },
+            {
+                id: "area-4",
+                name: "Fix",
+                weeklyTargetMinutes: 75,
+                activities: ["gameAnalysis"],
+                sortOrder: 3,
+            },
         ],
         weeklyQuestions: [
             { id: "wq-1", text: "What went well?", sortOrder: 0 },
@@ -2300,12 +2324,14 @@ test("Coach Training Materials view renders links and plain locations across wid
                             id: "area-2",
                             name: "Tactics and calculation",
                             weeklyTargetMinutes: 90,
+                            activities: ["chessriddle"],
                             sortOrder: 0,
                         },
                         {
                             id: "area-4",
                             name: "Endgames and strategy",
                             weeklyTargetMinutes: 60,
+                            activities: ["endgames"],
                             sortOrder: 1,
                         },
                     ],
@@ -2463,7 +2489,15 @@ const MATERIALS_WITH_FILES = {
     ],
     total: 2,
     kinds: ["Book", "Course"],
-    areas: [{ id: "area-4", name: "Endgames and strategy", weeklyTargetMinutes: 60, sortOrder: 0 }],
+    areas: [
+        {
+            id: "area-4",
+            name: "Endgames and strategy",
+            weeklyTargetMinutes: 60,
+            activities: ["endgames"],
+            sortOrder: 0,
+        },
+    ],
     files: [
         {
             materialId: "mat-1",
@@ -2796,6 +2830,7 @@ const calendarSunday = {
             seriesId: null,
             activity: null,
             loggedMinutes: null,
+            doneMinutes: null,
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
@@ -2814,9 +2849,17 @@ const calendarSunday = {
             // #21: a task naming its trainer, with 6 of its 15 minutes logged by Studio.
             activity: "chessriddle",
             loggedMinutes: 6,
+            doneMinutes: null,
             createdAt: 1700000001000,
             updatedAt: 1700000001000,
         },
+    ],
+    // Training beside the plan; the shown day comes first, as the day card reads one day.
+    additional: [
+        { date: "2026-11-29", minutes: 25 },
+        { date: "2026-11-24", minutes: 25 },
+        { date: "2026-11-26", minutes: 60 },
+        { date: "2026-11-28", minutes: 105 },
     ],
     truncated: false,
 };
@@ -2844,15 +2887,23 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
                 id: "area-1",
                 name: "Playing and analyzing own games",
                 weeklyTargetMinutes: 90,
+                activities: ["onlineGames", "gameAnalysis"],
                 sortOrder: 0,
             },
             {
                 id: "area-2",
                 name: "Tactics and calculation",
                 weeklyTargetMinutes: 90,
+                activities: ["chessriddle"],
                 sortOrder: 1,
             },
-            { id: "area-3", name: "Openings", weeklyTargetMinutes: null, sortOrder: 2 },
+            {
+                id: "area-3",
+                name: "Openings",
+                weeklyTargetMinutes: null,
+                activities: ["practice"],
+                sortOrder: 2,
+            },
         ],
         weeklyQuestions: [{ id: "wq-1", text: "What went well?", sortOrder: 0 }],
         monthlyQuestions: [{ id: "mq-1", text: "What improved this month?", sortOrder: 0 }],
@@ -2867,18 +2918,37 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
             notebook_training_minutes_summary: {
                 result: {
                     byArea: [
-                        { areaId: "area-1", minutes: 105 },
+                        { areaId: "area-1", minutes: 130 },
                         { areaId: "area-2", minutes: 60 },
                     ],
                     withoutAreaMinutes: 25,
-                    totalMinutes: 190,
-                    sessionCount: 3,
+                    totalMinutes: 215,
+                    sessionCount: 4,
                     doneTaskCount: 2,
                 },
             },
             notebook_list_session_notes: {
                 result: {
                     notes: [
+                        // A game Studio logged by itself, beside the plan of the shown day.
+                        {
+                            id: "sn-4",
+                            date: "2026-11-29",
+                            minutes: 25,
+                            areaId: "area-1",
+                            areaName: "Playing and analyzing own games",
+                            materialId: null,
+                            materialTitle: null,
+                            text: "",
+                            source: "onlineGames",
+                            subject: "Felix – Rival",
+                            exercises: null,
+                            solvedElsewhere: false,
+                            taskId: null,
+                            taskTitle: null,
+                            createdAt: 1700000004000,
+                            updatedAt: 1700000004000,
+                        },
                         {
                             id: "sn-1",
                             date: "2026-11-28",
@@ -2888,6 +2958,8 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
                             materialId: null,
                             materialTitle: null,
                             text: "Annotated two classical games without engine first.",
+                            taskId: "past-task",
+                            taskTitle: null,
                             createdAt: 1700000003000,
                             updatedAt: 1700000003000,
                         },
@@ -2900,6 +2972,8 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
                             materialId: "mat-1",
                             materialTitle: "Woodpecker Method",
                             text: "Cycle 2 puzzles 41 to 80.",
+                            taskId: "past-task",
+                            taskTitle: null,
                             createdAt: 1700000002000,
                             updatedAt: 1700000002000,
                         },
@@ -2912,6 +2986,8 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
                             materialId: null,
                             materialTitle: null,
                             text: "Quick endgame review with club partner.",
+                            taskId: "past-task",
+                            taskTitle: null,
                             createdAt: 1700000001000,
                             updatedAt: 1700000001000,
                         },
@@ -2959,7 +3035,7 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
 
     await expect(page.getByTestId("training-week-summary")).toBeVisible();
     await expect(page.getByTestId("training-week-range")).toHaveText(/Nov 23.*29, 2026/);
-    await expect(page.getByTestId("training-session-note-card")).toHaveCount(3);
+    await expect(page.getByTestId("training-session-note-card")).toHaveCount(4);
     await expect(page.getByTestId("training-day-card")).toBeVisible();
     await expect(page.getByTestId("training-task-row")).toHaveCount(2);
     // #21: the open task with a trainer shows it, its logged minutes and a Start; no AI is
@@ -2969,9 +3045,13 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
     await expect(trainerTask).toContainText("6 of 15 min");
     await expect(trainerTask.getByTestId("training-task-start")).toBeVisible();
     await expect(page.getByTestId("training-task-start")).toHaveCount(1);
-    await expect(
-        page.getByRole("switch", { name: "Log finished practice automatically" }),
-    ).toBeChecked();
+    // Training beside the plan stands apart from the tasks.
+    await expect(page.getByTestId("training-additional-row")).toHaveCount(1);
+    await expect(page.getByTestId("training-additional-row")).toContainText("Felix – Rival");
+    await expect(page.getByTestId("training-day-summary")).toHaveText(
+        "1 of 2 done · 51 min trained · 35 min planned",
+    );
+    await expect(page.getByRole("switch", { name: "Log training automatically" })).toBeChecked();
     await expect(page.getByTestId("training-event-line")).toHaveCount(1);
     await expect(page.getByTestId("training-week-day")).toHaveCount(7);
     await expect(
@@ -2989,6 +3069,11 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
     await expect(page).toHaveScreenshot("coach-training-week.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+    // The areas with their icons and colours, and the week in one sentence.
+    await expect(page.getByTestId("training-week-summary")).toHaveScreenshot(
+        "coach-training-week-areas.png",
+        { stylePath: scrollbarFreeScreenshot },
+    );
 
     // Open the Log a session dialog and verify defaults and accessibility.
     if (testInfo.project.name === "coach-page") {
@@ -3203,9 +3288,16 @@ test("Coach Training Reviews view, offer line, weekly review and monthly review"
                 id: "area-1",
                 name: "Tactics and calculation",
                 weeklyTargetMinutes: 120,
+                activities: ["chessriddle"],
                 sortOrder: 0,
             },
-            { id: "area-2", name: "Endgames and strategy", weeklyTargetMinutes: 90, sortOrder: 1 },
+            {
+                id: "area-2",
+                name: "Endgames and strategy",
+                weeklyTargetMinutes: 90,
+                activities: ["endgames"],
+                sortOrder: 1,
+            },
         ],
         weeklyQuestions: [
             { id: "wq-1", text: "What went well?", sortOrder: 0 },
@@ -5337,8 +5429,20 @@ test("Personal Coach scripted turn shows plan proposal card and opens Training p
         note: "Two rapid games on weekends.",
         firstWeekday: 7,
         areas: [
-            { id: "area-tactics", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
-            { id: "area-openings", name: "Openings", weeklyTargetMinutes: 60, sortOrder: 1 },
+            {
+                id: "area-tactics",
+                name: "Tactics",
+                weeklyTargetMinutes: 90,
+                activities: [],
+                sortOrder: 0,
+            },
+            {
+                id: "area-openings",
+                name: "Openings",
+                weeklyTargetMinutes: 60,
+                activities: ["practice"],
+                sortOrder: 1,
+            },
         ],
         weeklyQuestions: [{ id: "wq-1", text: "What went well?", sortOrder: 0 }],
         monthlyQuestions: [{ id: "mq-1", text: "What improved?", sortOrder: 0 }],
@@ -5350,9 +5454,9 @@ test("Personal Coach scripted turn shows plan proposal card and opens Training p
         goal: "Reach 1950 rapid with sharper endgame technique",
         note: "Keep Sundays light and review every rapid game.",
         areas: [
-            { name: "Tactics", weeklyTargetMinutes: 120 },
-            { name: "Rook endgames", weeklyTargetMinutes: 90 },
-            { name: "Own games", weeklyTargetMinutes: 60 },
+            { name: "Tactics", weeklyTargetMinutes: 120, activities: [] },
+            { name: "Rook endgames", weeklyTargetMinutes: 90, activities: [] },
+            { name: "Own games", weeklyTargetMinutes: 60, activities: [] },
         ],
         weeklyQuestions: ["Which endgame motif gave me trouble?", "Did I review my rapid games?"],
         monthlyQuestions: ["Where did my accuracy improve most?"],
@@ -6116,6 +6220,7 @@ test("Personal Coach: Ask the Coach about these games starts a pattern review in
                                 id: "area-1",
                                 name: "Tactics and calculation",
                                 weeklyTargetMinutes: 120,
+                                activities: ["chessriddle"],
                                 sortOrder: 0,
                             },
                         ],
@@ -6336,7 +6441,7 @@ const IMPORT_PART_TWO = {
         proposal: {
             goal: "Know the basic rook endings",
             note: "",
-            areas: [{ name: "Endgames", weeklyTargetMinutes: 60 }],
+            areas: [{ name: "Endgames", weeklyTargetMinutes: 60, activities: [] }],
             weeklyQuestions: ["Did I study one rook ending?"],
             monthlyQuestions: [],
         },
@@ -7740,7 +7845,7 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     await open.getByTestId("training-task-done").click();
     await expect
         .poll(() => invocations("notebook_set_task_done"))
-        .toEqual([{ id: "task-2", done: true }]);
+        .toEqual([{ id: "task-2", done: true, minutes: null }]);
     await open.getByTestId("training-task-comment-open").click();
     await page.getByTestId("training-task-comment-input").fill("Lost on time in a won position.");
     await page.getByTestId("training-task-comment-input").press("Control+Enter");

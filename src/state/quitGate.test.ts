@@ -12,7 +12,8 @@ import {
     createCloseRequestedHandler,
     isQuitGateInProgress,
     quitWithoutSaving,
-    registerCoachConversationDrain,
+    EXIT_DRAIN_MS,
+    registerExitDrain,
     registerQuitCloseListener,
     resetQuitGateForTests,
     runQuitGate,
@@ -1031,7 +1032,7 @@ test("an unfinished drain before the scan is logged and the unconfirmed tab stil
 test("the quit waits for the registered work before it destroys the window", async () => {
     const order: string[] = [];
     let finish!: () => void;
-    registerCoachConversationDrain(
+    registerExitDrain(
         () =>
             new Promise<void>((resolve) => {
                 finish = () => {
@@ -1054,20 +1055,43 @@ test("the quit waits for the registered work before it destroys the window", asy
 });
 
 test("a registered wait that fails is logged and the window still closes", async () => {
-    registerCoachConversationDrain(async () => {
+    registerExitDrain(async () => {
         throw new Error("store gone");
     });
     const gate = host();
     await runQuitGate(gate);
     expect(gate.warn).toHaveBeenCalledWith(
-        "Before exit: waiting for the saved Coach conversations failed: store gone",
+        "Before exit: saving what was pending failed: store gone",
     );
     expect(gate.destroyWindow).toHaveBeenCalledOnce();
 });
 
+test("one wait that fails or hangs holds up neither the others nor the end", async () => {
+    vi.useFakeTimers();
+    try {
+        const finished = vi.fn();
+        registerExitDrain(async () => {
+            throw new Error("store gone");
+        });
+        registerExitDrain(() => new Promise(() => {}));
+        registerExitDrain(async () => finished());
+        const gate = host();
+        const quitting = runQuitGate(gate);
+        await vi.advanceTimersByTimeAsync(EXIT_DRAIN_MS);
+        await quitting;
+        expect(finished).toHaveBeenCalledOnce();
+        expect(gate.warn).toHaveBeenCalledWith(
+            "Before exit: saving what was pending failed: still running",
+        );
+        expect(gate.destroyWindow).toHaveBeenCalledOnce();
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
 test("an unregistered wait is no longer run at quit", async () => {
     const work = vi.fn(async () => undefined);
-    const unregister = registerCoachConversationDrain(work);
+    const unregister = registerExitDrain(work);
     unregister();
     const gate = host();
     await runQuitGate(gate);

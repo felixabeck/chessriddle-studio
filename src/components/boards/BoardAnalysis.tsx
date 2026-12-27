@@ -131,6 +131,7 @@ import { ChapterReturnBar } from "./ChapterReturnBar";
 import { GameSwitchProvider } from "./FileChapterSwitch";
 import { useAutoSave } from "./useAutoSave";
 import ConfirmChangesModal from "@/components/tabs/ConfirmChangesModal";
+import { useGameAnalysisTime } from "@/hooks/useGameAnalysisTime";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import paneClasses from "../common/PaneTabs.module.css";
 import classes from "./BoardAnalysis.module.css";
@@ -310,6 +311,7 @@ function BoardAnalysis() {
   const boardRef = useRef(null);
 
   const store = useContext(TreeStateContext)!;
+  useGameAnalysisTime();
 
   const dirty = useStore(store, (s) => s.dirty);
   const autoSaveFailed = useSyncExternalStore(

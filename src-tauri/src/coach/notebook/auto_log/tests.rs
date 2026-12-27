@@ -19,7 +19,7 @@ use crate::{
     coach::practice_sessions::{
         append_session, end_and_log, end_session,
         tests::{practice, riddle, right},
-        PracticeSessionStart, PracticeSessionStore, PracticeSurface,
+        PracticeSessionStart, PracticeSessionStore,
     },
     infra::path_authority::AppDataDir,
 };
@@ -36,12 +36,18 @@ fn clock(start: i64) -> ClockFn {
 
 /// A notebook in UTC whose clock starts before the sessions, with automatic logging switched on
 /// from that moment.
-async fn notebook(dir: &tempfile::TempDir) -> Arc<NotebookStore> {
-    let store = NotebookStore::for_test_in_zone(
+pub(super) async fn notebook(dir: &tempfile::TempDir) -> Arc<NotebookStore> {
+    let store = NotebookStore::for_test_with_zone(
         AppDataDir::for_test(dir.path()),
         true,
         MAX_ENTRIES,
         clock(DAY_START - 60 * MINUTE),
+        // The player's today is the day of the sessions.
+        Arc::new(|| {
+            chrono::NaiveDate::from_ymd_opt(2023, 11, 15)
+                .and_then(|day| day.and_hms_opt(12, 0, 0))
+                .unwrap()
+        }),
         chrono::FixedOffset::east_opt(0).unwrap(),
     );
     // The migration switched logging on at the wall clock; start it at the test clock instead.
@@ -50,12 +56,12 @@ async fn notebook(dir: &tempfile::TempDir) -> Arc<NotebookStore> {
     store
 }
 
-fn practice_store(dir: &tempfile::TempDir) -> Arc<PracticeSessionStore> {
+pub(super) fn practice_store(dir: &tempfile::TempDir) -> Arc<PracticeSessionStore> {
     PracticeSessionStore::for_test(AppDataDir::for_test(dir.path()))
 }
 
 /// A session of `answers` answers one minute apart from `start`, ended at its last answer.
-async fn session(
+pub(super) async fn session(
     practice_store: &PracticeSessionStore,
     start: PracticeSessionStart,
     from: i64,
@@ -92,7 +98,7 @@ pub(super) async fn task(
     store: &Arc<NotebookStore>,
     title: &str,
     minutes: Option<u32>,
-    activity: Option<PracticeSurface>,
+    activity: Option<TrainingActivity>,
 ) -> TrainingTask {
     store
         .create_tasks(CreateTrainingTasksInput {
@@ -147,7 +153,7 @@ async fn a_finished_session_is_logged_once_with_its_active_minutes_and_exercises
     assert_eq!(logged[0].date, DAY);
     assert_eq!(logged[0].minutes, 5);
     assert_eq!(logged[0].exercises, Some(6));
-    assert_eq!(logged[0].source, Some(PracticeSurface::Practice));
+    assert_eq!(logged[0].source, Some(TrainingActivity::Practice));
     assert_eq!(logged[0].task_id, None);
 
     // Another pass (the Training page opening, a Coach turn) writes nothing more.
@@ -299,7 +305,7 @@ async fn an_entry_attaches_to_the_days_task_of_its_trainer_and_ticks_it_at_its_m
         &store,
         "Tactics",
         Some(8),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
 
@@ -331,7 +337,7 @@ async fn an_entry_attaches_to_the_days_task_of_its_trainer_and_ticks_it_at_its_m
     let unattached: Vec<_> = entries(&store)
         .await
         .into_iter()
-        .filter(|entry| entry.source == Some(PracticeSurface::Practice))
+        .filter(|entry| entry.source == Some(TrainingActivity::Practice))
         .collect();
     assert_eq!(unattached[0].task_id, None);
 }
@@ -345,11 +351,14 @@ async fn a_task_with_entries_counts_their_minutes_never_its_planned_ones_too() {
         &store,
         "Tactics",
         Some(5),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     // Ticked by hand before any session: its planned five minutes count.
-    store.set_task_done(tactics.id.clone(), true).await.unwrap();
+    store
+        .set_task_done(tactics.id.clone(), true, None)
+        .await
+        .unwrap();
     assert_eq!(logged_minutes_of_day(&store).await, 5);
 
     // Then a session of seven minutes attaches: seven count, not twelve.
@@ -367,7 +376,7 @@ async fn deleting_the_only_entry_unticks_a_task_ticked_by_itself_but_not_one_tic
         &store,
         "Tactics",
         Some(5),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     session(&sessions, riddle("t-1"), DAY_START + MINUTE, 7).await;
@@ -386,10 +395,13 @@ async fn deleting_the_only_entry_unticks_a_task_ticked_by_itself_but_not_one_tic
         &store,
         "Coordinates",
         Some(2),
-        Some(PracticeSurface::Coordinates),
+        Some(TrainingActivity::Coordinates),
     )
     .await;
-    store.set_task_done(manual.id.clone(), true).await.unwrap();
+    store
+        .set_task_done(manual.id.clone(), true, None)
+        .await
+        .unwrap();
     let note = store
         .create_session_note(CreateTrainingSessionNoteInput {
             date: DAY.into(),
@@ -413,7 +425,7 @@ async fn an_entry_counts_toward_a_task_of_its_own_day_only() {
         &store,
         "Tactics",
         Some(20),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     let refused = store
@@ -453,7 +465,7 @@ async fn an_entry_counts_toward_a_task_of_its_own_day_only() {
                 minutes: Some(20),
                 area_id: None,
                 material_id: None,
-                activity: Some(PracticeSurface::Chessriddle),
+                activity: Some(TrainingActivity::Chessriddle),
             },
             EditBase::Replace,
         )
@@ -478,7 +490,7 @@ async fn deleting_a_task_or_an_entry_clears_the_links_through_the_foreign_keys()
         &store,
         "Tactics",
         Some(30),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     session(&sessions, riddle("t-1"), DAY_START + MINUTE, 6).await;
@@ -514,7 +526,7 @@ async fn undoing_the_coachs_session_unticks_its_task_and_undoing_a_task_delete_r
         &store,
         "Tactics",
         Some(10),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
 
@@ -578,7 +590,7 @@ async fn undoing_the_coachs_move_of_a_task_leaves_entries_of_the_other_day_behin
         &store,
         "Tactics",
         Some(30),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     let moved = store
@@ -625,7 +637,7 @@ async fn undoing_a_move_recomputes_the_tick_of_the_task_it_puts_back() {
         &store,
         "Tactics",
         Some(30),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     // Its full thirty minutes on its day: ticked by itself before the Coach moves it.
@@ -737,7 +749,7 @@ async fn the_coach_reads_the_trainer_progress_and_source_of_the_new_fields() {
         &store,
         "Tactics",
         Some(20),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     session(&sessions, riddle("t-1"), DAY_START + MINUTE, 9).await;
@@ -745,7 +757,7 @@ async fn the_coach_reads_the_trainer_progress_and_source_of_the_new_fields() {
 
     let task = task_now(&store, &tactics.id).await.unwrap();
     let line = super::super::calendar::format_task_line(&task, 200);
-    assert!(line.contains("trainer: ChessRiddle Training"), "{line}");
+    assert!(line.contains("activity: ChessRiddle Training"), "{line}");
     assert!(line.contains("8 of 20 min logged"), "{line}");
 
     let entry = entries(&store).await.remove(0);
@@ -825,17 +837,20 @@ async fn an_entry_goes_to_the_first_task_of_its_trainer_not_yet_complete() {
         &store,
         "Morning tactics",
         Some(10),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     let second = task(
         &store,
         "Evening tactics",
         Some(10),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
-    store.set_task_done(first.id.clone(), true).await.unwrap();
+    store
+        .set_task_done(first.id.clone(), true, None)
+        .await
+        .unwrap();
     session(&sessions, riddle("t-1"), DAY_START + MINUTE, 6).await;
     end(&sessions, &store, "t-1").await;
     assert_eq!(
@@ -853,12 +868,12 @@ async fn a_task_without_planned_minutes_is_complete_with_its_first_entry() {
         &store,
         "Some endgames",
         None,
-        Some(PracticeSurface::Endgames),
+        Some(TrainingActivity::Endgames),
     )
     .await;
     let endgames = PracticeSessionStart {
         id: "e-1".into(),
-        surface: PracticeSurface::Endgames,
+        surface: crate::coach::practice_sessions::PracticeSurface::Endgames,
         subject: "Rook endings".into(),
     };
     session(&sessions, endgames, DAY_START + MINUTE, 4).await;
@@ -877,7 +892,7 @@ async fn a_task_the_player_unticked_is_not_ticked_again_by_itself() {
         &store,
         "Tactics",
         Some(5),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     session(&sessions, riddle("t-1"), DAY_START + MINUTE, 7).await;
@@ -885,7 +900,7 @@ async fn a_task_the_player_unticked_is_not_ticked_again_by_itself() {
     assert!(task_now(&store, &tactics.id).await.unwrap().done);
 
     store
-        .set_task_done(tactics.id.clone(), false)
+        .set_task_done(tactics.id.clone(), false, None)
         .await
         .unwrap();
     // A later edit of the task and a further session leave the player's untick alone.
@@ -899,7 +914,7 @@ async fn a_task_the_player_unticked_is_not_ticked_again_by_itself() {
                 minutes: Some(5),
                 area_id: None,
                 material_id: None,
-                activity: Some(PracticeSurface::Chessriddle),
+                activity: Some(TrainingActivity::Chessriddle),
             },
             EditBase::Loaded {
                 updated_at: current.updated_at,
@@ -912,7 +927,10 @@ async fn a_task_the_player_unticked_is_not_ticked_again_by_itself() {
     assert!(!task_now(&store, &tactics.id).await.unwrap().done);
 
     // Ticked by hand again, it stays ticked.
-    store.set_task_done(tactics.id.clone(), true).await.unwrap();
+    store
+        .set_task_done(tactics.id.clone(), true, None)
+        .await
+        .unwrap();
     assert!(task_now(&store, &tactics.id).await.unwrap().done);
 }
 
@@ -924,7 +942,7 @@ async fn a_session_the_coach_moves_to_another_day_leaves_its_task() {
         &store,
         "Tactics",
         Some(30),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     let logged = store
@@ -1020,7 +1038,7 @@ async fn the_export_names_an_entrys_trainer_exercises_and_task() {
         &store,
         "Tactics",
         Some(20),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     session(&sessions, riddle("t-1"), DAY_START + MINUTE, 6).await;
@@ -1114,6 +1132,7 @@ async fn area(store: &Arc<NotebookStore>) -> String {
                     id: None,
                     name: "Calculation".into(),
                     weekly_target_minutes: None,
+                    activities: Vec::new(),
                 }],
                 weekly_questions: vec![],
                 monthly_questions: vec![],
@@ -1164,7 +1183,7 @@ async fn material(store: &Arc<NotebookStore>) -> String {
 async fn set_trainer(
     store: &Arc<NotebookStore>,
     planned: &TrainingTask,
-    activity: Option<PracticeSurface>,
+    activity: Option<TrainingActivity>,
 ) -> TrainingTask {
     store
         .update_task(
@@ -1277,7 +1296,7 @@ async fn a_task_that_comes_after_the_entry_takes_it_and_the_training_counts_once
     session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
     log_for_training_page(&sessions, &store).await.unwrap();
     // A task of another trainer takes nothing.
-    task(&store, "Rooks", Some(9), Some(PracticeSurface::Endgames)).await;
+    task(&store, "Rooks", Some(9), Some(TrainingActivity::Endgames)).await;
     assert_eq!(only_entry(&store).await.task_id, None);
 
     let created = store
@@ -1288,7 +1307,7 @@ async fn a_task_that_comes_after_the_entry_takes_it_and_the_training_counts_once
             area_id: Some(area.clone()),
             material_id: Some(material.clone()),
             repeat: None,
-            activity: Some(PracticeSurface::Chessriddle),
+            activity: Some(TrainingActivity::Chessriddle),
         })
         .await
         .unwrap()
@@ -1298,7 +1317,10 @@ async fn a_task_that_comes_after_the_entry_takes_it_and_the_training_counts_once
     assert_eq!(entry.task_id.as_deref(), Some(created.id.as_str()));
     assert_eq!(entry.area_id, Some(area));
     assert_eq!(entry.material_id, Some(material));
-    store.set_task_done(created.id.clone(), true).await.unwrap();
+    store
+        .set_task_done(created.id.clone(), true, None)
+        .await
+        .unwrap();
     assert_eq!(logged_minutes_of_day(&store).await, 5);
 
     // It is still followed, and the task with it.
@@ -1316,7 +1338,7 @@ async fn a_task_given_a_trainer_or_moved_to_the_day_takes_the_entry() {
         session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
         log_for_training_page(&sessions, &store).await.unwrap();
         let (day, trainer) = if moved {
-            ("2023-11-16", Some(PracticeSurface::Chessriddle))
+            ("2023-11-16", Some(TrainingActivity::Chessriddle))
         } else {
             (DAY, None)
         };
@@ -1343,7 +1365,7 @@ async fn a_task_given_a_trainer_or_moved_to_the_day_takes_the_entry() {
                     minutes: Some(5),
                     area_id: None,
                     material_id: None,
-                    activity: Some(PracticeSurface::Chessriddle),
+                    activity: Some(TrainingActivity::Chessriddle),
                 },
                 EditBase::Replace,
             )
@@ -1360,7 +1382,7 @@ async fn an_entry_detached_by_hand_is_not_attached_again() {
     let dir = tempfile::tempdir().unwrap();
     let store = notebook(&dir).await;
     let sessions = practice_store(&dir);
-    let tactics = Some(PracticeSurface::Chessriddle);
+    let tactics = Some(TrainingActivity::Chessriddle);
     task(&store, "Tactics", Some(30), tactics).await;
     session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
     log_for_training_page(&sessions, &store).await.unwrap();
@@ -1401,7 +1423,10 @@ async fn linking_an_entry_gives_it_the_tasks_area_and_the_sum_is_the_sessions() 
         .await
         .unwrap()
         .remove(0);
-    store.set_task_done(planned.id.clone(), true).await.unwrap();
+    store
+        .set_task_done(planned.id.clone(), true, None)
+        .await
+        .unwrap();
     assert_eq!(logged_minutes_of_day(&store).await, 30);
 
     let mut input = unchanged(&only_entry(&store).await);
@@ -1440,7 +1465,7 @@ async fn undoing_the_trainer_the_coach_set_detaches_what_it_attached() {
             "turn-1".into(),
             planned.id.clone(),
             super::super::coach_training::CoachTaskPatch {
-                activity: Some(Some(PracticeSurface::Chessriddle)),
+                activity: Some(Some(TrainingActivity::Chessriddle)),
                 ..Default::default()
             },
             true,
@@ -1544,7 +1569,7 @@ async fn a_task_whose_trainer_is_corrected_lets_go_of_the_other_trainers_entries
     let sessions = practice_store(&dir);
     session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
     log_for_training_page(&sessions, &store).await.unwrap();
-    let tactics = Some(PracticeSurface::Chessriddle);
+    let tactics = Some(TrainingActivity::Chessriddle);
     // The wrong trainer by mistake: the entry attached itself, one by hand is the player's.
     let mut rooks = task(&store, "Rooks", Some(5), None).await;
     rooks.area_id = Some(area(&store).await);
@@ -1556,7 +1581,7 @@ async fn a_task_whose_trainer_is_corrected_lets_go_of_the_other_trainers_entries
         task_now(&store, &rooks.id).await.unwrap().logged_minutes,
         Some(9)
     );
-    let corrected = set_trainer(&store, &rooks, Some(PracticeSurface::Endgames)).await;
+    let corrected = set_trainer(&store, &rooks, Some(TrainingActivity::Endgames)).await;
     assert_eq!((corrected.logged_minutes, corrected.done), (Some(4), false));
 
     // The training is free for the task it belongs to, without the area and material of the other.
@@ -1584,7 +1609,7 @@ async fn the_pass_attaches_an_entry_that_lost_its_task_to_another_of_its_trainer
     let dir = tempfile::tempdir().unwrap();
     let store = notebook(&dir).await;
     let sessions = practice_store(&dir);
-    let tactics = Some(PracticeSurface::Chessriddle);
+    let tactics = Some(TrainingActivity::Chessriddle);
     let first = task(&store, "Tactics", Some(30), tactics).await;
     let second = task(&store, "More tactics", Some(30), tactics).await;
     session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
@@ -1605,7 +1630,7 @@ async fn undoing_the_removal_of_a_trainer_counts_what_was_trained_meanwhile() {
     let dir = tempfile::tempdir().unwrap();
     let store = notebook(&dir).await;
     let sessions = practice_store(&dir);
-    let tactics = Some(PracticeSurface::Chessriddle);
+    let tactics = Some(TrainingActivity::Chessriddle);
     let planned = task(&store, "Tactics", Some(30), tactics).await;
     let changed = store
         .coach_change_task(
@@ -1664,7 +1689,7 @@ async fn undoing_a_deleted_task_or_a_removed_trainer_gives_the_area_back_unless_
         let sessions = practice_store(&dir);
         let mut planned = task(&store, "Tactics", Some(30), None).await;
         planned.area_id = Some(area(&store).await);
-        let planned = set_trainer(&store, &planned, Some(PracticeSurface::Chessriddle)).await;
+        let planned = set_trainer(&store, &planned, Some(TrainingActivity::Chessriddle)).await;
         session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
         log_for_training_page(&sessions, &store).await.unwrap();
         if cleared {
@@ -1715,7 +1740,7 @@ async fn a_wrong_tasks_area_and_material_never_outlive_the_correction() {
     let dir = tempfile::tempdir().unwrap();
     let store = notebook(&dir).await;
     let sessions = practice_store(&dir);
-    let tactics = Some(PracticeSurface::Chessriddle);
+    let tactics = Some(TrainingActivity::Chessriddle);
     let wrong_area = area(&store).await;
     let wrong_material = material(&store).await;
     session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
@@ -1749,7 +1774,7 @@ async fn a_wrong_tasks_area_and_material_never_outlive_the_correction() {
     moved = set_trainer(&store, &moved, tactics).await;
     assert_eq!(only_entry(&store).await.area_id, Some(wrong_area));
     moved.date = "2023-11-16".into();
-    set_trainer(&store, &moved, Some(PracticeSurface::Endgames)).await;
+    set_trainer(&store, &moved, Some(TrainingActivity::Endgames)).await;
     let entry = only_entry(&store).await;
     assert_eq!((entry.task_id, entry.area_id), (None, None));
 
@@ -1773,7 +1798,7 @@ async fn an_undone_deletion_gives_the_entry_its_own_tasks_area_not_that_of_a_tas
     let dir = tempfile::tempdir().unwrap();
     let store = notebook(&dir).await;
     let sessions = practice_store(&dir);
-    let tactics = Some(PracticeSurface::Chessriddle);
+    let tactics = Some(TrainingActivity::Chessriddle);
     let other_area = area(&store).await;
     let first = task(&store, "Tactics", Some(30), tactics).await;
     session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;

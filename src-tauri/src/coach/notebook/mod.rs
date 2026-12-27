@@ -34,6 +34,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+mod activity;
 pub(crate) mod auto_log;
 pub(crate) mod calendar;
 mod coach_access;
@@ -48,6 +49,7 @@ mod puzzle_notes;
 mod recovery;
 mod schema;
 mod training;
+pub(crate) use activity::*;
 use auto_log::{V20_ADDITIONS_SQL, V22_ADDITIONS_SQL};
 use calendar::{V23_ADDITIONS_SQL, V8_ADDITIONS_SQL};
 pub(crate) use coach_access::*;
@@ -73,7 +75,7 @@ use crate::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
             MaterialFileStore, MaterialStoreError,
         },
-        practice_sessions::{PracticeSessionStore, PracticeSurface},
+        practice_sessions::PracticeSessionStore,
         puzzle_notes::copy_old_notes,
         puzzle_records::puzzle_label,
         review_cache::{

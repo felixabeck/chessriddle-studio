@@ -4288,11 +4288,13 @@ async fn training_plan_save_load_and_dismiss_setup() {
                         id: None,
                         name: "  Tactics  ".into(),
                         weekly_target_minutes: Some(90),
+                        activities: Vec::new(),
                     },
                     SaveTrainingAreaInput {
                         id: None,
                         name: "Endgames".into(),
                         weekly_target_minutes: None,
+                        activities: Vec::new(),
                     },
                 ],
                 weekly_questions: vec!["What went well?".into()],
@@ -4334,11 +4336,13 @@ async fn training_areas_rename_swap_duplicate_and_remove_clears_notes_and_materi
                         id: None,
                         name: "Tactics".into(),
                         weekly_target_minutes: Some(60),
+                        activities: Vec::new(),
                     },
                     SaveTrainingAreaInput {
                         id: None,
                         name: "Endgames".into(),
                         weekly_target_minutes: Some(45),
+                        activities: Vec::new(),
                     },
                 ],
                 weekly_questions: vec![],
@@ -4413,11 +4417,13 @@ async fn training_areas_rename_swap_duplicate_and_remove_clears_notes_and_materi
                             id: Some(tactics_id.clone()),
                             name: "Tactics".into(),
                             weekly_target_minutes: None,
+                            activities: Vec::new(),
                         },
                         SaveTrainingAreaInput {
                             id: None,
                             name: "tactics".into(),
                             weekly_target_minutes: None,
+                            activities: Vec::new(),
                         },
                     ],
                     weekly_questions: vec![],
@@ -4441,6 +4447,7 @@ async fn training_areas_rename_swap_duplicate_and_remove_clears_notes_and_materi
                         id: Some("does-not-exist".into()),
                         name: "Ghost".into(),
                         weekly_target_minutes: None,
+                        activities: Vec::new(),
                     }],
                     weekly_questions: vec![],
                     monthly_questions: vec![],
@@ -4465,11 +4472,13 @@ async fn training_areas_rename_swap_duplicate_and_remove_clears_notes_and_materi
                         id: Some(tactics_id.clone()),
                         name: old_tmp_pattern.clone(),
                         weekly_target_minutes: Some(60),
+                        activities: Vec::new(),
                     },
                     SaveTrainingAreaInput {
                         id: Some(endgames_id.clone()),
                         name: "Endgames".into(),
                         weekly_target_minutes: Some(45),
+                        activities: Vec::new(),
                     },
                 ],
                 weekly_questions: vec![],
@@ -4496,11 +4505,13 @@ async fn training_areas_rename_swap_duplicate_and_remove_clears_notes_and_materi
                         id: Some(tactics_id.clone()),
                         name: "Calculation".into(),
                         weekly_target_minutes: Some(90),
+                        activities: Vec::new(),
                     },
                     SaveTrainingAreaInput {
                         id: None,
                         name: "Tactics".into(),
                         weekly_target_minutes: Some(30),
+                        activities: Vec::new(),
                     },
                 ],
                 weekly_questions: vec![],
@@ -4609,6 +4620,7 @@ async fn training_plan_bounds_refused() {
             id: None,
             name: format!("Area {i}"),
             weekly_target_minutes: None,
+            activities: Vec::new(),
         });
     }
     assert_eq!(
@@ -4623,6 +4635,7 @@ async fn training_plan_bounds_refused() {
         id: None,
         name: "Tactics".into(),
         weekly_target_minutes: Some(MAX_WEEKLY_TARGET_MINUTES + 1),
+        activities: Vec::new(),
     });
     assert_eq!(
         store
@@ -4636,6 +4649,7 @@ async fn training_plan_bounds_refused() {
         id: None,
         name: "x".repeat(MAX_TRAINING_AREA_NAME_CHARS + 1),
         weekly_target_minutes: None,
+        activities: Vec::new(),
     });
     assert_eq!(
         store.save_training_plan(long_area, EditBase::Replace).await,
@@ -4687,6 +4701,7 @@ async fn training_materials_crud_finish_reopen_delete_clears_session_notes() {
                     id: None,
                     name: "Openings".into(),
                     weekly_target_minutes: None,
+                    activities: Vec::new(),
                 }],
                 weekly_questions: vec![],
                 monthly_questions: vec![],
@@ -5069,11 +5084,13 @@ async fn session_notes_crud_paging_order_bounds_and_minutes_summary() {
                         id: None,
                         name: "Tactics".into(),
                         weekly_target_minutes: Some(90),
+                        activities: Vec::new(),
                     },
                     SaveTrainingAreaInput {
                         id: None,
                         name: "Endgames".into(),
                         weekly_target_minutes: Some(60),
+                        activities: Vec::new(),
                     },
                 ],
                 weekly_questions: vec![],
@@ -6012,6 +6029,7 @@ async fn export_markdown_includes_training_plan_materials_sessions_by_month_and_
                     id: None,
                     name: "Tactics".into(),
                     weekly_target_minutes: Some(120),
+                    activities: Vec::new(),
                 }],
                 weekly_questions: vec!["What went well?".into()],
                 monthly_questions: vec!["What improved?".into()],

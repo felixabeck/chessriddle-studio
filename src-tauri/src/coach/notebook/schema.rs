@@ -66,6 +66,7 @@ pub(super) const SCHEMA_STEPS: &[SchemaStep] = &[
     step(21, V21_ADDITIONS_SQL, &["PuzzleNotes"]),
     step(22, V22_ADDITIONS_SQL, &[]),
     step(23, V23_ADDITIONS_SQL, &[]),
+    step(24, V24_ADDITIONS_SQL, &["CombinedSessions", "AnalysisTime"]),
 ];
 
 pub(super) const SCHEMA_VERSION: i32 = SCHEMA_STEPS[SCHEMA_STEPS.len() - 1].version;

@@ -18,8 +18,14 @@ export type PracticeSessionOutcome = { stored: number; cut: boolean; failed: boo
  */
 export const runSessionId = (run: number) => `run-${run}`;
 
-/** A pause longer than this may end a trainer's session ({@link isAnotherDaysTraining}). */
-const MAX_SESSION_PAUSE_MS = 10 * 60_000;
+/**
+ * The most of a pause that counts as training (`MAX_ACTIVE_GAP_MS` natively); a longer one may end a
+ * trainer's session ({@link isAnotherDaysTraining}).
+ */
+export const MAX_SESSION_PAUSE_MS = 10 * 60_000;
+
+/** After a pause longer than this the board was left open: none of it counts (`LEFT_OPEN_RESPONSE_MS` natively). */
+export const LEFT_OPEN_PAUSE_MS = 60 * 60_000;
 
 /**
  * Whether an exercise finished at `at` starts another session than the tab's last one, finished at

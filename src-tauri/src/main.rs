@@ -2315,8 +2315,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_update_session_note,
             coach::notebook::notebook_delete_session_note,
             coach::notebook::notebook_training_minutes_summary,
-            coach::notebook::auto_log::notebook_get_auto_log,
-            coach::notebook::auto_log::notebook_set_auto_log,
+            coach::notebook::auto_log::games::notebook_get_auto_log,
+            coach::notebook::auto_log::games::notebook_log_played_games,
+            coach::notebook::auto_log::games::notebook_played_games_since,
+            coach::notebook::auto_log::games::notebook_record_analysis_time,
+            coach::notebook::auto_log::games::notebook_set_auto_log,
             coach::notebook::auto_log::notebook_log_pending_sessions,
             coach::notebook::auto_log::account::notebook_log_account_training,
             coach::notebook::notebook_training_review_offer_facts,
@@ -7990,6 +7993,18 @@ mod blocking_offload_scans {
             (
                 "notebook_log_pending_sessions",
                 "reads ended and open practice sessions (coach/practice-sessions.db3) and writes training log entries in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_played_games_since",
+                "reads from when on online games are logged, and sets it once, in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_log_played_games",
+                "writes training log entries of the player's online games in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_record_analysis_time",
+                "keeps the time spent on the player's own games and writes training log entries in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_log_account_training",

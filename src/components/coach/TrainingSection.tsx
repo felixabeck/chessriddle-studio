@@ -176,7 +176,12 @@ export function TrainingSection({
     // An answer is kept while the page is mounted, even after a newer pass started (a plan
     // Retry): what an earlier pass wrote is read again either way.
     void reloadNonce;
-    for (const pass of [tauri.notebookLogPendingSessions(), tauri.notebookLogAccountTraining()]) {
+    for (const pass of [
+      tauri.notebookLogPendingSessions(),
+      tauri.notebookLogAccountTraining(),
+      // The player's online games: the renderer knows their databases, so it hands them over.
+      import("@/state/playedGamesLog").then(({ logPlayedGames }) => logPlayedGames(atoms)),
+    ]) {
       pass
         .then((written) => {
           if (mountedRef.current && written > 0) setSessionsReloadNonce((n) => n + 1);
@@ -187,7 +192,7 @@ export function TrainingSection({
           if (isNotebookStoreFatalError(code)) setStoreFatal(code);
         });
     }
-  }, [reloadNonce]);
+  }, [reloadNonce, atoms]);
 
   // A Coach turn that wrote the plan bumps the notebook revision (area 3).
   useEffect(() => {

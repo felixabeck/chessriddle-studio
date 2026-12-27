@@ -1,5 +1,8 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Emoji } from "@/components/common/Emoji";
+import { emojiOf } from "@/components/common/iconCatalog";
+import type { AreaLook } from "@/utils/coach/trainingActivity";
 import { CoachMeter } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 
@@ -8,6 +11,8 @@ export type TrainingMinutesAreaRow = {
   name: string;
   logged: number;
   target: number | null;
+  /** The area's icon and colour; a past review's facts keep none and stay neutral. */
+  look?: AreaLook;
   testId?: string;
 };
 
@@ -21,7 +26,8 @@ export type TrainingMinutesAreaRow = {
  *   target and the without-area row draw bars without a tick.
  * - The total row uses its own scale (the larger of total minutes and the sum of targets),
  *   with a reference tick at the target sum when at least one area has a target.
- * - A scale of 0 draws no fill and no tick. Every mark uses the neutral tone.
+ * - A scale of 0 draws no fill and no tick. An area with a look has its icon and colour; every
+ *   other mark uses the neutral tone.
  */
 export function TrainingMinutesRows({
   areas,
@@ -75,9 +81,17 @@ export function TrainingMinutesRows({
               : t("Coach.Training.Week.Minutes", { minutes: row.logged });
             return (
               <div key={row.key} className={classes.weekMeterRow} data-testid={row.testId}>
-                <span className={classes.weekMeterLabel}>{row.name}</span>
+                <span className={classes.weekMeterLabel}>
+                  {row.look && (
+                    <span className={classes.weekMeterIcon}>
+                      <Emoji glyph={emojiOf(row.look.icon)} />
+                    </span>
+                  )}
+                  {row.name}
+                </span>
                 <CoachMeter
                   tone="neutral"
+                  colour={row.look?.colour}
                   track={hasTarget}
                   fraction={fraction}
                   reference={reference}

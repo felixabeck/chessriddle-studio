@@ -60,6 +60,8 @@ pub(crate) struct TrainingArea {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) weekly_target_minutes: Option<u32>,
+    /// What Studio logs into this area by itself; an activity belongs to at most one area.
+    pub(crate) activities: Vec<TrainingActivity>,
     pub(crate) sort_order: u32,
 }
 
@@ -97,6 +99,7 @@ pub(crate) struct SaveTrainingAreaInput {
     pub(crate) id: Option<String>,
     pub(crate) name: String,
     pub(crate) weekly_target_minutes: Option<u32>,
+    pub(crate) activities: Vec<TrainingActivity>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -238,12 +241,13 @@ pub(crate) struct TrainingSessionNote {
     pub(crate) material_id: Option<String>,
     pub(crate) material_title: Option<String>,
     pub(crate) text: String,
-    /// The trainer of an entry Studio wrote by itself when a practice session ended (#21); `None`
-    /// for one logged by hand.
-    pub(crate) source: Option<PracticeSurface>,
+    /// The activity of an entry Studio wrote by itself (#21); `None` for one logged by hand.
+    pub(crate) source: Option<TrainingActivity>,
+    /// What an automatic entry was about: the two players of a game.
+    pub(crate) subject: Option<String>,
     /// An automatic entry of ChessRiddle puzzles solved on the website or in the app.
     pub(crate) solved_elsewhere: bool,
-    /// How many exercises an automatic entry's session asked.
+    /// How many exercises an automatic entry's session asked; a game has none.
     pub(crate) exercises: Option<u32>,
     /// The task of the same day this entry counts toward.
     pub(crate) task_id: Option<String>,
@@ -1571,6 +1575,7 @@ pub(super) struct ValidatedTrainingArea {
     pub(super) id: Option<String>,
     pub(super) name: String,
     pub(super) weekly_target_minutes: Option<u32>,
+    pub(super) activities: Vec<TrainingActivity>,
 }
 
 pub(super) struct ValidatedTrainingPlan {
@@ -1642,22 +1647,34 @@ pub(super) fn write_training_plan_tx(
         let sort_order = index as i64;
         let name_lower = area.name.to_lowercase();
         let target = area.weekly_target_minutes.map(i64::from);
+        let activities = activities_to_column(&area.activities);
         if let Some(id) = &area.id {
             tx.execute(
                 "UPDATE TrainingAreas \
-                 SET Name = ?1, NameLower = ?2, WeeklyTargetMinutes = ?3, SortOrder = ?4 \
+                 SET Name = ?1, NameLower = ?2, WeeklyTargetMinutes = ?3, SortOrder = ?4, \
+                     Activities = ?6 \
                  WHERE Id = ?5",
-                params![&area.name, &name_lower, target, sort_order, id],
+                params![&area.name, &name_lower, target, sort_order, id, activities],
             )?;
         } else {
             let new_id = Uuid::new_v4().to_string();
             tx.execute(
-                "INSERT INTO TrainingAreas (Id, Name, NameLower, WeeklyTargetMinutes, SortOrder) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![&new_id, &area.name, &name_lower, target, sort_order],
+                "INSERT INTO TrainingAreas \
+                    (Id, Name, NameLower, WeeklyTargetMinutes, SortOrder, Activities) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    &new_id,
+                    &area.name,
+                    &name_lower,
+                    target,
+                    sort_order,
+                    activities
+                ],
             )?;
         }
     }
+
+    auto_log::give_entries_their_area(tx)?;
 
     tx.execute("DELETE FROM TrainingReviewQuestions", [])?;
     for (index, text) in validated.weekly_questions.iter().enumerate() {
@@ -1739,7 +1756,11 @@ pub(super) fn validate_training_plan_input(
             id: area.id,
             name,
             weekly_target_minutes: area.weekly_target_minutes,
+            activities: area.activities,
         });
+    }
+    if names_an_activity_twice(areas.iter().map(|area| area.activities.as_slice())) {
+        return Err(NotebookError::InvalidInput);
     }
 
     if input.weekly_questions.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD
@@ -1811,15 +1832,18 @@ pub(super) fn fetch_all_training_areas(
     cancel: &CancellationToken,
 ) -> Result<Vec<TrainingArea>, StoreOpError<NotebookError>> {
     let mut stmt = conn.prepare(
-        "SELECT Id, Name, WeeklyTargetMinutes, SortOrder \
+        "SELECT Id, Name, WeeklyTargetMinutes, SortOrder, Activities \
          FROM TrainingAreas \
          ORDER BY SortOrder ASC, Id ASC",
     )?;
     let rows = stmt.query_map([], |row| {
         let target: Option<i64> = row.get(2)?;
         let sort_order: i64 = row.get(3)?;
+        let id: String = row.get(0)?;
+        let activities: String = row.get(4)?;
         Ok(TrainingArea {
-            id: row.get(0)?,
+            activities: activities_from_column(&activities, &id),
+            id,
             name: row.get(1)?,
             weekly_target_minutes: target.map(|v| v.max(0) as u32),
             sort_order: sort_order.max(0) as u32,
@@ -2119,9 +2143,11 @@ pub(super) struct ValidatedSessionNoteFields {
     pub(super) material_id: Option<String>,
     pub(super) text: String,
     pub(super) task_id: Option<String>,
-    /// Set only by the automatic log (#21): the trainer and the exercises of its session.
-    pub(super) source: Option<PracticeSurface>,
+    /// Set only by the automatic log (#21): the activity, the exercises and the subject of its
+    /// session.
+    pub(super) source: Option<TrainingActivity>,
     pub(super) exercises: Option<u32>,
+    pub(super) subject: Option<String>,
 }
 
 pub(super) fn validate_session_note_fields(
@@ -2149,6 +2175,7 @@ pub(super) fn validate_session_note_fields(
         task_id,
         source: None,
         exercises: None,
+        subject: None,
     })
 }
 
@@ -2192,8 +2219,8 @@ pub(super) fn insert_session_note_tx(
     conn.execute(
         "INSERT INTO TrainingSessionNotes ( \
             Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt, TaskId, Source, \
-            Exercises \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            Exercises, Subject \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             id,
             &validated.date,
@@ -2204,8 +2231,9 @@ pub(super) fn insert_session_note_tx(
             now,
             now,
             validated.task_id.as_deref(),
-            validated.source.map(PracticeSurface::key),
+            validated.source.map(TrainingActivity::key),
             validated.exercises,
+            validated.subject.as_deref(),
         ],
     )?;
     if let Some(task_id) = validated.task_id.as_deref() {
@@ -2227,6 +2255,11 @@ pub(super) fn update_session_note_tx(
         return Err(StoreOpError::Domain(NotebookError::NotFound));
     };
     ensure_session_note_refs(conn, validated)?;
+    // The area Studio gave an entry is not the player's choice: a task the entry is linked to
+    // replaces it.
+    let takes_task_area = auto_log::is_untouched(conn, id)?
+        && validated.area_id == previous.area_id
+        && validated.material_id == previous.material_id;
     conn.execute(
         "UPDATE TrainingSessionNotes \
          SET Date = ?1, Minutes = ?2, AreaId = ?3, MaterialId = ?4, Text = ?5, UpdatedAt = ?6, \
@@ -2244,7 +2277,11 @@ pub(super) fn update_session_note_tx(
         ],
     )?;
     if validated.task_id != previous.task_id {
-        auto_log::take_task_refs(conn, id)?;
+        if takes_task_area {
+            auto_log::replace_task_refs(conn, id)?;
+        } else {
+            auto_log::take_task_refs(conn, id)?;
+        }
     }
     auto_log::refresh_task_progress(
         conn,
@@ -2264,7 +2301,7 @@ pub(super) const SESSION_NOTE_SELECT: &str = "SELECT s.Id, s.Date, s.Minutes, s.
         s.MaterialId, m.Title, s.Text, s.CreatedAt, s.UpdatedAt, s.Writer, s.Source, s.Exercises, \
         s.TaskId, t.Title, \
         EXISTS (SELECT 1 FROM AutoLoggedSessions l \
-            WHERE l.NoteId = s.Id AND l.PracticeSessionId GLOB 'account-*') \
+            WHERE l.NoteId = s.Id AND l.PracticeSessionId GLOB 'account-*'), s.Subject \
      FROM TrainingSessionNotes s \
      LEFT JOIN TrainingAreas a ON a.Id = s.AreaId \
      LEFT JOIN TrainingMaterials m ON m.Id = s.MaterialId \
@@ -2280,11 +2317,12 @@ pub(super) fn row_to_session_note(
     let id: String = row.get(0)?;
     let exercises: Option<i64> = row.get(12)?;
     Ok(TrainingSessionNote {
-        source: auto_log::surface_column(row.get(11)?, "session note", &id),
+        source: activity_column(row.get(11)?, "session note", &id),
         exercises: exercises.and_then(|count| u32::try_from(count).ok()),
         task_id: row.get(13)?,
         task_title: row.get(14)?,
         solved_elsewhere: row.get(15)?,
+        subject: row.get(16)?,
         id,
         date: row.get(1)?,
         minutes: u32::try_from(minutes.max(0)).unwrap_or(u32::MAX),

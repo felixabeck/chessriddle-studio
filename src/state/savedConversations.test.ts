@@ -111,7 +111,7 @@ function deferred<T>() {
     return { promise, resolve, reject };
 }
 
-const flush = () => drainSavedConversations(1000);
+const flush = () => drainSavedConversations();
 
 let atoms: Store;
 let stopSaver: (() => void) | null = null;
@@ -196,8 +196,8 @@ describe("the stored projection", () => {
                 goal: "Reach 2000",
                 note: "Endgames first",
                 areas: [
-                    { name: "Endgames", weeklyTargetMinutes: 90 },
-                    { name: "Openings", weeklyTargetMinutes: null },
+                    { name: "Endgames", weeklyTargetMinutes: 90, activities: [] },
+                    { name: "Openings", weeklyTargetMinutes: null, activities: [] },
                 ],
                 weeklyQuestions: ["What went well?"],
                 monthlyQuestions: [],
@@ -823,7 +823,7 @@ describe("the quit drain", () => {
         stopSaver = startSavedConversationSaver(atoms);
         atoms.set(personalConversationAtom, conversation());
         let drained = false;
-        const draining = drainSavedConversations(5000).then(() => {
+        const draining = drainSavedConversations().then(() => {
             drained = true;
         });
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -831,12 +831,5 @@ describe("the quit drain", () => {
         slow.resolve(null);
         await draining;
         expect(drained).toBe(true);
-    });
-
-    test("gives up after its bound and never rejects", async () => {
-        mocks.save.mockReturnValueOnce(new Promise(() => {}));
-        stopSaver = startSavedConversationSaver(atoms);
-        atoms.set(personalConversationAtom, conversation());
-        await expect(drainSavedConversations(10)).resolves.toBeUndefined();
     });
 });

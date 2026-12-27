@@ -15,8 +15,8 @@ use std::{
 use rusqlite::Connection;
 
 use super::{
-    auto_log_since, meta_ms, note_failure, set_meta_ms, write_sessions, PassFailure, PassWritten,
-    MAX_ACTIVE_GAP_MS,
+    auto_log_since, meta_ms, note_failure, set_meta_ms, write_sessions, LoggedSession, PassFailure,
+    PassWritten, MAX_ACTIVE_GAP_MS,
 };
 use crate::{
     chessriddle::{AccountError, AccountOwner},
@@ -132,6 +132,7 @@ fn account_days(
                 surface: PracticeSurface::Chessriddle,
                 started_at: attempt.at,
                 ended_at: attempt.at,
+                open: false,
                 active_ms,
                 exercises: 1,
             }),
@@ -172,6 +173,11 @@ impl NotebookStore {
             }
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
+            let days: Vec<LoggedSession> = days
+                .into_iter()
+                .map(LoggedSession::from)
+                .filter(LoggedSession::is_long_enough)
+                .collect();
             let written = write_sessions(&tx, &days, &*local_day, now, max_session_notes)?;
             // A pass that asked earlier and answers later does not take the mark back.
             let read_to = meta_ms(&tx, READ_TO_KEY)?.map_or(window.to, |mark| mark.max(window.to));

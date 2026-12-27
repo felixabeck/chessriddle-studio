@@ -110,6 +110,7 @@ beforeEach(() => {
     events: [],
     occurrences: [],
     tasks: [],
+    additional: [],
     truncated: false,
   });
   container = document.createElement("div");

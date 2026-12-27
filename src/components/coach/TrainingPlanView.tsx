@@ -2,6 +2,9 @@ import { Alert, Button, Card, Divider, Group, Loader, Stack, Text, Title } from 
 import { AlertCircle, Pencil } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingPlan } from "@/bindings";
+import { Emoji } from "@/components/common/Emoji";
+import { emojiOf } from "@/components/common/iconCatalog";
+import { activityLabel, areaLook } from "@/utils/coach/trainingActivity";
 import classes from "./CoachPage.module.css";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { formatWeekdayName } from "./trainingFormat";
@@ -139,7 +142,7 @@ export function TrainingPlanView({
                 {t("Coach.Training.PlanDialog.AreasHeading")}
               </Text>
               <Stack gap={6}>
-                {plan.areas.map((area) => (
+                {plan.areas.map((area, index) => (
                   <Group
                     key={area.id}
                     justify="space-between"
@@ -149,7 +152,15 @@ export function TrainingPlanView({
                     data-testid="training-plan-area-item"
                   >
                     <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+                      <span className={classes.weekMeterIcon}>
+                        <Emoji glyph={emojiOf(areaLook(area, index).icon)} />
+                      </span>
                       {area.name}
+                      {area.activities.length > 0 && (
+                        <Text span size="xs" c="dimmed">
+                          {` · ${area.activities.map((one) => activityLabel(t, one)).join(", ")}`}
+                        </Text>
+                      )}
                     </Text>
                     {area.weeklyTargetMinutes !== null && (
                       <Text size="xs" c="dimmed" className={classes.tabular}>

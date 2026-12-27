@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     warnSafely: vi.fn(),
     show: vi.fn(),
     completionChanged: vi.fn(),
+    logPlayedGames: vi.fn(),
 }));
 
 vi.mock("@/platform/tauri", async (importOriginal) => ({
@@ -38,6 +39,7 @@ vi.mock("@/platform/errors", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/platform/errors")>()),
     warnSafely: mocks.warnSafely,
 }));
+vi.mock("./playedGamesLog", () => ({ logPlayedGames: mocks.logPlayedGames }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.show } }));
 vi.mock("@/hooks/useDatabaseList", () => ({ publishDatabaseList: mocks.publishDatabaseList }));
 vi.mock("@/utils/files", () => ({ ensureFileWorkspace: async () => ({ id: { id: "library" } }) }));
@@ -228,6 +230,14 @@ test("a background download without a saved folder says that it was skipped", as
         database: plain as never,
     } as const;
     expect(await downloadInAccountTurn(store, account, { mutate })).toEqual({ status: "skipped" });
+    expect(mocks.logPlayedGames).not.toHaveBeenCalled();
+});
+
+test("a finished download writes the games into the training log; its failure stays its own", async () => {
+    mocks.logPlayedGames.mockRejectedValue(new Error("busy"));
+    const account = { provider: "lichess", username: "Ann", title: "Ann", database: null } as const;
+    expect(await downloadAccountGames(store, account, { mutate })).toEqual({ status: "finished" });
+    await vi.waitFor(() => expect(mocks.logPlayedGames).toHaveBeenCalledExactlyOnceWith(store));
 });
 
 test("a download waiting for its turn stays marked while another one of the account ends", async () => {

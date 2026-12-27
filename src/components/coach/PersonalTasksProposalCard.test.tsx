@@ -84,6 +84,7 @@ const RANGE: CalendarRange = {
   ],
   occurrences: [{ eventId: "open", startDate: "2026-12-12", endDate: "2026-12-12" }],
   tasks: [],
+  additional: [],
   truncated: false,
 };
 
@@ -103,6 +104,7 @@ function stored(date: string): TrainingTask {
     seriesId: null,
     activity: null,
     loggedMinutes: null,
+    doneMinutes: null,
     createdAt: 0,
     updatedAt: 0,
   };

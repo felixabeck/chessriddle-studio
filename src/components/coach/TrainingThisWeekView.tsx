@@ -13,6 +13,7 @@ import { automaticEntryLine } from "@/utils/coach/trainingActivity";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { areaLook } from "@/utils/coach/trainingActivity";
 import { readNotebookRows } from "@/utils/coach/notebook";
 import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import {
@@ -35,6 +36,7 @@ import { TrainingAutoLogSwitch } from "./TrainingAutoLogSwitch";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { TrainingMinutesRows } from "./TrainingMinutesRows";
+import { weekSentence } from "./weekSentence";
 
 type LoadedWeekData = {
   rangeKey: string;
@@ -199,11 +201,12 @@ export function TrainingThisWeekView({
       minutesByArea.set(item.areaId, item.minutes);
     }
 
-    return (plan?.areas ?? []).map((area) => ({
+    return (plan?.areas ?? []).map((area, index) => ({
       key: area.id,
       name: area.name,
       logged: minutesByArea.get(area.id) ?? 0,
       target: area.weeklyTargetMinutes,
+      look: areaLook(area, index),
       testId: `training-week-area-${area.id}`,
     }));
   }, [plan?.areas, summary]);
@@ -321,6 +324,10 @@ export function TrainingThisWeekView({
                     ` · ${t("Coach.Training.Week.DoneTaskCount", { count: summary.doneTaskCount })}`}
                 </Text>
               </div>
+
+              <Text size="sm" data-testid="training-week-sentence">
+                {weekSentence(t, areaRows, summary.totalMinutes, weekRange.endDate < today)}
+              </Text>
 
               <TrainingMinutesRows
                 areas={areaRows}

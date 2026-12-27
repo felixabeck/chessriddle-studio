@@ -69,6 +69,7 @@ export function mergeImportPlans(plans: PersonalPlanProposal[]): MergedImportPla
             if (known.weeklyTargetMinutes === null && area.weeklyTargetMinutes !== null) {
                 known.weeklyTargetMinutes = area.weeklyTargetMinutes;
             }
+            if (known.activities.length === 0) known.activities = area.activities;
         } else if (areas.length < TRAINING_MAX_AREAS) {
             areas.push({ ...area });
         }

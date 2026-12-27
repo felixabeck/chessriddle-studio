@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => ({
   notebookDeleteSessionNote: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
   notebookLogPendingSessions: vi.fn(),
+  logPlayedGames: vi.fn(),
   notebookLogAccountTraining: vi.fn(),
   notebookGetAutoLog: vi.fn(),
   notebookSetAutoLog: vi.fn(),
@@ -83,6 +84,7 @@ const mocks = vi.hoisted(() => ({
   notebookStartEmpty: vi.fn(),
 }));
 
+vi.mock("@/state/playedGamesLog", () => ({ logPlayedGames: mocks.logPlayedGames }));
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },
 }));
@@ -168,8 +170,8 @@ function makePlan(overrides: Partial<TrainingPlan> = {}): TrainingPlan {
     note: "Rest on Sundays",
     firstWeekday: 1,
     areas: [
-      { id: "area-1", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
-      { id: "area-2", name: "Endgames", weeklyTargetMinutes: null, sortOrder: 1 },
+      { id: "area-1", name: "Tactics", weeklyTargetMinutes: 90, activities: [], sortOrder: 0 },
+      { id: "area-2", name: "Endgames", weeklyTargetMinutes: null, activities: [], sortOrder: 1 },
     ],
     weeklyQuestions: [{ id: "wq-1", text: "What went well?", sortOrder: 0 }],
     monthlyQuestions: [{ id: "mq-1", text: "What improved?", sortOrder: 0 }],
@@ -232,6 +234,7 @@ function makeSessionNote(overrides: Partial<TrainingSessionNote> = {}): Training
     source: null,
     solvedElsewhere: false,
     exercises: null,
+    subject: null,
     taskId: null,
     taskTitle: null,
     createdAt: 1000,
@@ -327,10 +330,12 @@ describe("TrainingSection", () => {
       events: [],
       occurrences: [],
       tasks: [],
+      additional: [],
       truncated: false,
     });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
     mocks.notebookLogPendingSessions.mockResolvedValue(0);
+    mocks.logPlayedGames.mockResolvedValue(0);
     mocks.notebookLogAccountTraining.mockResolvedValue(0);
     mocks.notebookGetAutoLog.mockResolvedValue(true);
     mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
@@ -869,9 +874,21 @@ describe("TrainingSection", () => {
       note: "Rest on Friday",
       firstWeekday: 7,
       areas: [
-        { id: "area-1", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
-        { id: "area-2", name: "Endgames", weeklyTargetMinutes: 60, sortOrder: 1 },
-        { id: "area-3", name: "Openings", weeklyTargetMinutes: null, sortOrder: 2 },
+        {
+          id: "area-1",
+          name: "Tactics",
+          weeklyTargetMinutes: 90,
+          activities: ["practice"],
+          sortOrder: 0,
+        },
+        {
+          id: "area-2",
+          name: "Endgames",
+          weeklyTargetMinutes: 60,
+          activities: ["endgames"],
+          sortOrder: 1,
+        },
+        { id: "area-3", name: "Openings", weeklyTargetMinutes: null, activities: [], sortOrder: 2 },
       ],
       weeklyQuestions: [{ id: "wq-1", text: "What went well?", sortOrder: 0 }],
       monthlyQuestions: [{ id: "mq-1", text: "What improved?", sortOrder: 0 }],
@@ -952,9 +969,50 @@ describe("TrainingSection", () => {
     const payload = mocks.notebookSaveTrainingPlan.mock.calls[0][0];
     expect(payload.firstWeekday).toBe(7);
     expect(payload.areas).toEqual([
-      { id: "area-2", name: "Tactics", weeklyTargetMinutes: 60 },
-      { id: "area-1", name: "Endgames", weeklyTargetMinutes: 90 },
-      { id: null, name: "Strategy", weeklyTargetMinutes: null },
+      { id: "area-2", name: "Tactics", weeklyTargetMinutes: 60, activities: ["endgames"] },
+      { id: "area-1", name: "Endgames", weeklyTargetMinutes: 90, activities: ["practice"] },
+      { id: null, name: "Strategy", weeklyTargetMinutes: null, activities: [] },
+    ]);
+  });
+
+  test("an activity chosen for one area leaves the other", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({
+      plan: makePlan({
+        areas: [
+          {
+            id: "area-1",
+            name: "Study",
+            weeklyTargetMinutes: 90,
+            activities: ["practice", "endgames"],
+            sortOrder: 0,
+          },
+          { id: "area-2", name: "Fix", weeklyTargetMinutes: 60, activities: [], sortOrder: 1 },
+        ],
+      }),
+      setupDismissed: false,
+    });
+    await renderTraining("plan");
+    const press = (el: Element | null | undefined) => {
+      expect(el).toBeTruthy();
+      return act(async () => (el as HTMLElement).click());
+    };
+    await press(container.querySelector('[data-testid="training-plan-edit-button"]'));
+    const fields = document.querySelectorAll<HTMLElement>(
+      'input[data-testid="training-plan-area-activities"]',
+    );
+    expect(fields).toHaveLength(2);
+    await press(fields[1]);
+    const list = document.getElementById(fields[1].getAttribute("aria-controls") ?? "");
+    await press(
+      [...(list?.querySelectorAll('[role="option"]') ?? [])].find((option) =>
+        option.textContent?.includes("Coach.Training.Activity.Endgames"),
+      ),
+    );
+    await press(document.querySelector('[data-testid="training-plan-save-button"]'));
+    const [{ areas }] = mocks.notebookSaveTrainingPlan.mock.calls[0];
+    expect(areas.map((area: { activities: string[] }) => area.activities)).toEqual([
+      ["practice"],
+      ["endgames"],
     ]);
   });
 
@@ -1661,10 +1719,16 @@ describe("TrainingSection", () => {
     const plan = makePlan({
       firstWeekday: 1,
       areas: [
-        { id: "a-target", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
-        { id: "a-over", name: "Own games", weeklyTargetMinutes: 60, sortOrder: 1 },
-        { id: "a-notarget", name: "Openings", weeklyTargetMinutes: null, sortOrder: 2 },
-        { id: "a-zero", name: "Endgames", weeklyTargetMinutes: 50, sortOrder: 3 },
+        { id: "a-target", name: "Tactics", weeklyTargetMinutes: 90, activities: [], sortOrder: 0 },
+        { id: "a-over", name: "Own games", weeklyTargetMinutes: 60, activities: [], sortOrder: 1 },
+        {
+          id: "a-notarget",
+          name: "Openings",
+          weeklyTargetMinutes: null,
+          activities: [],
+          sortOrder: 2,
+        },
+        { id: "a-zero", name: "Endgames", weeklyTargetMinutes: 50, activities: [], sortOrder: 3 },
       ],
     });
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan, setupDismissed: false });
@@ -1799,7 +1863,9 @@ describe("TrainingSection", () => {
 
   test("This week target of 0 with 0 minutes draws neither fill nor tick, and empty week shows one sentence", async () => {
     const plan = makePlan({
-      areas: [{ id: "a-zero-target", name: "Rest", weeklyTargetMinutes: 0, sortOrder: 0 }],
+      areas: [
+        { id: "a-zero-target", name: "Rest", weeklyTargetMinutes: 0, activities: [], sortOrder: 0 },
+      ],
     });
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan, setupDismissed: false });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
@@ -1987,7 +2053,13 @@ describe("TrainingSection", () => {
           materials: [makeMaterial({ id: "stale-mat", title: "Stale Book" })],
           total: 1,
           areas: [
-            { id: "stale-area", name: "Stale Area", weeklyTargetMinutes: null, sortOrder: 0 },
+            {
+              id: "stale-area",
+              name: "Stale Area",
+              weeklyTargetMinutes: null,
+              activities: [],
+              sortOrder: 0,
+            },
           ],
         }),
       );
@@ -2113,6 +2185,7 @@ describe("TrainingSection", () => {
       seriesId: null,
       activity: "endgames",
       loggedMinutes: null,
+      doneMinutes: null,
       createdAt: 0,
       updatedAt: 0,
       ...fields,
@@ -2125,6 +2198,7 @@ describe("TrainingSection", () => {
       events: [],
       occurrences: [],
       tasks: startDate === "2026-11-29" ? [dayTask({})] : [],
+      additional: [],
       truncated: false,
     }));
     await renderTraining("week");
@@ -2220,7 +2294,7 @@ describe("TrainingSection", () => {
     // Until the next answer the failure stays, never reading as a day without tasks.
     expect(document.querySelector('[data-testid="training-session-task-error"]')).not.toBeNull();
     await act(async () => {
-      answer({ events: [], occurrences: [], tasks: [], truncated: false });
+      answer({ events: [], occurrences: [], tasks: [], additional: [], truncated: false });
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
     expect(document.querySelector('[data-testid="training-session-task-error"]')).toBeNull();
@@ -2272,6 +2346,24 @@ describe("TrainingSection", () => {
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(before);
     // The day card too: its tasks' logged minutes and ticks come from the new entries.
     expect(dayReads()).toBeGreaterThan(dayBefore);
+  });
+
+  test("online games the page logs are read at once", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    let answer!: (written: number) => void;
+    mocks.logPlayedGames.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await renderTraining("week");
+    const before = mocks.notebookListSessionNotes.mock.calls.length;
+    await act(async () => answer(1));
+    expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  test("a store found broken by the online games shows its card", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    mocks.logPlayedGames.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    await renderTraining("week");
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(container.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
   });
 
   test("puzzles solved on the website reach the week without holding up the local pass", async () => {
@@ -2651,8 +2743,8 @@ describe("TrainingSection", () => {
   test("This week without any targets draws no track or reference tick on any row including total, and total reads as minutes only", async () => {
     const plan = makePlan({
       areas: [
-        { id: "u-1", name: "Tactics", weeklyTargetMinutes: null, sortOrder: 0 },
-        { id: "u-2", name: "Endgames", weeklyTargetMinutes: null, sortOrder: 1 },
+        { id: "u-1", name: "Tactics", weeklyTargetMinutes: null, activities: [], sortOrder: 0 },
+        { id: "u-2", name: "Endgames", weeklyTargetMinutes: null, activities: [], sortOrder: 1 },
       ],
     });
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan, setupDismissed: false });
@@ -3027,8 +3119,20 @@ describe("TrainingSection", () => {
     const existingPlan = makePlan({
       firstWeekday: 7,
       areas: [
-        { id: "area-tactics", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
-        { id: "area-openings", name: "Openings", weeklyTargetMinutes: 60, sortOrder: 1 },
+        {
+          id: "area-tactics",
+          name: "Tactics",
+          weeklyTargetMinutes: 90,
+          activities: [],
+          sortOrder: 0,
+        },
+        {
+          id: "area-openings",
+          name: "Openings",
+          weeklyTargetMinutes: 60,
+          activities: [],
+          sortOrder: 1,
+        },
       ],
     });
     mocks.notebookGetTrainingPlan.mockResolvedValue({
@@ -3043,8 +3147,8 @@ describe("TrainingSection", () => {
         goal: "Reach 1950 rapid",
         note: "Rest on Sundays.",
         areas: [
-          { name: "tactics", weeklyTargetMinutes: 120 },
-          { name: "Endgames", weeklyTargetMinutes: 60 },
+          { name: "tactics", weeklyTargetMinutes: 120, activities: [] },
+          { name: "Endgames", weeklyTargetMinutes: 60, activities: [] },
         ],
         weeklyQuestions: ["What worked?"],
         monthlyQuestions: ["What improved?"],
@@ -3092,8 +3196,8 @@ describe("TrainingSection", () => {
         note: "Rest on Sundays.",
         firstWeekday: 7,
         areas: [
-          { id: "area-tactics", name: "tactics", weeklyTargetMinutes: 120 },
-          { id: null, name: "Endgames", weeklyTargetMinutes: 60 },
+          { id: "area-tactics", name: "tactics", weeklyTargetMinutes: 120, activities: [] },
+          { id: null, name: "Endgames", weeklyTargetMinutes: 60, activities: [] },
         ],
         weeklyQuestions: ["What worked?"],
         monthlyQuestions: ["What improved?"],
@@ -3120,7 +3224,7 @@ describe("TrainingSection", () => {
         {
           goal: "Expired proposal",
           note: "",
-          areas: [{ name: "Tactics", weeklyTargetMinutes: 60 }],
+          areas: [{ name: "Tactics", weeklyTargetMinutes: 60, activities: [] }],
           weeklyQuestions: [],
           monthlyQuestions: [],
         },
@@ -3160,7 +3264,7 @@ describe("TrainingSection", () => {
           {
             goal: "Unmodified replacement goal",
             note: "",
-            areas: [{ name: "Tactics", weeklyTargetMinutes: 100 }],
+            areas: [{ name: "Tactics", weeklyTargetMinutes: 100, activities: [] }],
             weeklyQuestions: [],
             monthlyQuestions: [],
           },
@@ -3191,7 +3295,7 @@ describe("TrainingSection", () => {
           {
             goal: "Proposed replacement goal",
             note: "",
-            areas: [{ name: "Tactics", weeklyTargetMinutes: 150 }],
+            areas: [{ name: "Tactics", weeklyTargetMinutes: 150, activities: [] }],
             weeklyQuestions: [],
             monthlyQuestions: [],
           },
@@ -3226,7 +3330,7 @@ describe("TrainingSection", () => {
           {
             goal: "Accepted replacement goal",
             note: "",
-            areas: [{ name: "Tactics", weeklyTargetMinutes: 180 }],
+            areas: [{ name: "Tactics", weeklyTargetMinutes: 180, activities: [] }],
             weeklyQuestions: [],
             monthlyQuestions: [],
           },

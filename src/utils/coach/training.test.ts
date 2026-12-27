@@ -1,3 +1,4 @@
+import type { TrainingPlan } from "@/bindings";
 import type { TFunction } from "i18next";
 import { describe, expect, test } from "vitest";
 import {
@@ -38,6 +39,12 @@ describe("buildStartingPlanSuggestion", () => {
                 "Coach.Training.Suggestion.Area.Study",
                 "Coach.Training.Suggestion.Area.Play",
                 "Coach.Training.Suggestion.Area.Fix",
+            ]);
+            expect(suggestion?.areas.map((a) => a.activities)).toEqual([
+                ["chessriddle", "offlinePuzzles", "coordinates"],
+                ["practice", "endgames"],
+                ["onlineGames"],
+                ["gameAnalysis"],
             ]);
             expect(suggestion?.note).toBe("Coach.Training.Suggestion.Note");
             expect(suggestion?.weeklyQuestions).toHaveLength(3);
@@ -100,8 +107,8 @@ describe("validateTrainingPlanDraft", () => {
             note: "Rest on Sundays",
             firstWeekday: 1,
             areas: [
-                { key: "a1", id: "id-1", name: "Tactics", weeklyTargetText: "90" },
-                { key: "a2", id: null, name: "Endgames", weeklyTargetText: "" },
+                { key: "a1", id: "id-1", name: "Tactics", weeklyTargetText: "90", activities: [] },
+                { key: "a2", id: null, name: "Endgames", weeklyTargetText: "", activities: [] },
             ],
             weeklyQuestions: [{ key: "wq1", text: "What went well?" }],
             monthlyQuestions: [{ key: "mq1", text: "What improved?" }],
@@ -116,19 +123,27 @@ describe("validateTrainingPlanDraft", () => {
             note: "n".repeat(TRAINING_MAX_PLAN_NOTE_BYTES + 1),
             firstWeekday: 8,
             areas: [
-                { key: "a1", id: null, name: "Tactics", weeklyTargetText: "abc" },
+                { key: "a1", id: null, name: "Tactics", weeklyTargetText: "abc", activities: [] },
                 {
                     key: "a2",
                     id: null,
                     name: "tactics",
                     weeklyTargetText: String(TRAINING_MAX_WEEKLY_TARGET_MINUTES + 1),
+                    activities: [],
                 },
-                { key: "a3", id: null, name: "   ", weeklyTargetText: "" },
+                {
+                    key: "a3",
+                    id: null,
+                    name: "   ",
+                    weeklyTargetText: "",
+                    activities: [],
+                },
                 {
                     key: "a4",
                     id: null,
                     name: "x".repeat(TRAINING_MAX_AREA_NAME_CHARS + 1),
                     weeklyTargetText: "",
+                    activities: [],
                 },
             ],
             weeklyQuestions: [
@@ -167,6 +182,7 @@ describe("validateTrainingPlanDraft", () => {
                 id: null,
                 name: `Area ${i}`,
                 weeklyTargetText: "",
+                activities: [],
             })),
             weeklyQuestions: [],
             monthlyQuestions: [],
@@ -278,9 +294,9 @@ describe("mapProposalToEditorSuggestion", () => {
             goal: "Reach 1950 rapid",
             note: "Keep Sundays light.",
             areas: [
-                { name: "tactics", weeklyTargetMinutes: 120 },
-                { name: "Rook endgames", weeklyTargetMinutes: 60 },
-                { name: "Game review", weeklyTargetMinutes: null },
+                { name: "tactics", weeklyTargetMinutes: 120, activities: [] },
+                { name: "Rook endgames", weeklyTargetMinutes: 60, activities: [] },
+                { name: "Game review", weeklyTargetMinutes: null, activities: [] },
             ],
             weeklyQuestions: ["What worked?"],
             monthlyQuestions: ["What improved?"],
@@ -288,14 +304,32 @@ describe("mapProposalToEditorSuggestion", () => {
 
         // Against an existing plan: matching area keeps its id, firstWeekday is preserved,
         // and unmatched existing areas are listed in leftOutAreaNames.
-        const existingPlan = {
+        const existingPlan: TrainingPlan = {
             goal: "Old goal",
             note: "Old note",
             firstWeekday: 7, // Sunday
             areas: [
-                { id: "area-tactics", name: "Tactics", weeklyTargetMinutes: 90, sortOrder: 0 },
-                { id: "area-openings", name: "Openings", weeklyTargetMinutes: 60, sortOrder: 1 },
-                { id: "area-endgames", name: "Endgames", weeklyTargetMinutes: null, sortOrder: 2 },
+                {
+                    id: "area-tactics",
+                    name: "Tactics",
+                    weeklyTargetMinutes: 90,
+                    sortOrder: 0,
+                    activities: ["chessriddle"],
+                },
+                {
+                    id: "area-openings",
+                    name: "Openings",
+                    weeklyTargetMinutes: 60,
+                    sortOrder: 1,
+                    activities: ["practice"],
+                },
+                {
+                    id: "area-endgames",
+                    name: "Endgames",
+                    weeklyTargetMinutes: null,
+                    sortOrder: 2,
+                    activities: [],
+                },
             ],
             weeklyQuestions: [],
             monthlyQuestions: [],
@@ -309,13 +343,31 @@ describe("mapProposalToEditorSuggestion", () => {
         expect(mapped.note).toBe("Keep Sundays light.");
         expect(mapped.firstWeekday).toBe(7);
         expect(mapped.areas).toEqual([
-            { id: "area-tactics", name: "tactics", weeklyTargetMinutes: 120 },
-            { id: null, name: "Rook endgames", weeklyTargetMinutes: 60 },
-            { id: null, name: "Game review", weeklyTargetMinutes: null },
+            {
+                // The proposal names no activity, so the plan keeps its own.
+                id: "area-tactics",
+                name: "tactics",
+                weeklyTargetMinutes: 120,
+                activities: ["chessriddle"],
+            },
+            { id: null, name: "Rook endgames", weeklyTargetMinutes: 60, activities: [] },
+            { id: null, name: "Game review", weeklyTargetMinutes: null, activities: [] },
         ]);
         expect(mapped.weeklyQuestions).toEqual(["What worked?"]);
         expect(mapped.monthlyQuestions).toEqual(["What improved?"]);
         expect(mapped.leftOutAreaNames).toEqual(["Openings", "Endgames"]);
+
+        // One that names an activity decides all of them.
+        const naming = {
+            ...proposal,
+            areas: proposal.areas.map((area, i) => ({
+                ...area,
+                activities: i === 1 ? (["endgames"] as const).slice() : [],
+            })),
+        };
+        expect(
+            mapProposalToEditorSuggestion(naming, existingPlan).areas.map((a) => a.activities),
+        ).toEqual([[], ["endgames"], []]);
 
         // Without an existing plan: defaults to Monday (1), all area ids null, no left-out areas.
         const withoutExisting = mapProposalToEditorSuggestion(proposal, null);

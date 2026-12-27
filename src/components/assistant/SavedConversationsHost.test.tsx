@@ -17,7 +17,7 @@ vi.mock("@/state/savedConversations", () => ({
   resumeNewestAtStart: mocks.resume,
   drainSavedConversations: mocks.drain,
 }));
-vi.mock("@/state/quitGate", () => ({ registerCoachConversationDrain: mocks.register }));
+vi.mock("@/state/quitGate", () => ({ registerExitDrain: mocks.register }));
 
 import { SavedConversationsHost } from "./SavedConversationsHost";
 

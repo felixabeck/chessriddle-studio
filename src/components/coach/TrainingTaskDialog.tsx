@@ -14,7 +14,7 @@ import { AlertCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, PracticeSurface, TrainingTask } from "@/bindings";
+import type { NotebookError, TrainingActivity, TrainingTask } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -98,7 +98,7 @@ export function TrainingTaskDialog({
   const [minutesText, setMinutesText] = useState("");
   const [areaId, setAreaId] = useState<string | null>(null);
   const [materialId, setMaterialId] = useState<string | null>(null);
-  const [activity, setActivity] = useState<PracticeSurface | null>(null);
+  const [activity, setActivity] = useState<TrainingActivity | null>(null);
   const [repeat, setRepeat] = useState(false);
   const [weekdays, setWeekdays] = useState<number[]>([]);
   const [until, setUntil] = useState("");

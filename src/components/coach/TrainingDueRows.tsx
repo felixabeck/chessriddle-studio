@@ -14,7 +14,12 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { LessonTrainingItem, NotebookError, PracticeSurface, StudioTrainer } from "@/bindings";
+import type {
+  LessonTrainingItem,
+  NotebookError,
+  StudioTrainer,
+  TrainingActivity,
+} from "@/bindings";
 import type { RepertoireFolder } from "@/components/library/libraryData";
 import {
   dueRepertoireCount,
@@ -33,7 +38,7 @@ import { tauri } from "@/platform/tauri";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
 import { coachNotebookRevisionAtom } from "@/state/coachNotebookRevision";
 import { buildLessonQueue, earliestLessonDue } from "@/state/lessonTraining";
-import { openTrainer, takeBackTrainerOpen, trainerOfSurface } from "@/utils/coach/openTrainer";
+import { openTrainer, takeBackTrainerOpen, startOfActivity } from "@/utils/coach/openTrainer";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { formatTrainingErrorMessage } from "./trainingErrors";
@@ -200,21 +205,26 @@ function StartButton({ testId, ...rest }: ComponentPropsWithRef<"button"> & { te
 }
 
 /** The Start of a task naming `activity`, on today's card only; nothing on another day. */
-export function TaskStartButton({ activity, title }: { activity: PracticeSurface; title: string }) {
+export function TaskStartButton({
+  activity,
+  title,
+}: {
+  activity: TrainingActivity;
+  title: string;
+}) {
   const { t } = useTranslation();
   const today = useTodayTraining();
   if (!today) return null;
-  // `null`: repertoire practice has no trainer tab and starts from the due positions, as Train
-  // openings does.
-  const trainer = trainerOfSurface(activity);
+  const trainer = startOfActivity(activity);
+  if (trainer === null) return null;
   const button = (
     <StartButton
       testId="training-task-start"
       aria-label={t("Coach.Training.Today.StartTask", { title })}
-      onClick={trainer === null ? undefined : () => void today.startTrainer(trainer)}
+      onClick={trainer === "duePositions" ? undefined : () => void today.startTrainer(trainer)}
     />
   );
-  return trainer === null ? <RepertoireStart today={today} trigger={button} /> : button;
+  return trainer === "duePositions" ? <RepertoireStart today={today} trigger={button} /> : button;
 }
 
 /**

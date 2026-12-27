@@ -284,7 +284,7 @@ export function tasksByDay(tasks: TrainingTask[]): Map<CalendarDate, TrainingTas
 /**
  * A day's tasks in numbers: done of all, and minutes done of minutes planned. A task with sessions
  * attached counts their minutes (done or not, and above its plan), one without counts its planned
- * minutes once ticked (#21).
+ * minutes once ticked, or the ones the player says it took (#21).
  */
 export function summarizeTasks(tasks: TrainingTask[]): {
     done: number;
@@ -300,9 +300,38 @@ export function summarizeTasks(tasks: TrainingTask[]): {
         if (task.minutes !== null) plannedMinutes += task.minutes;
         // A task with sessions attached counts their real minutes, never its planned ones (#21).
         if (task.loggedMinutes !== null) doneMinutes += task.loggedMinutes;
-        else if (task.done && task.minutes !== null) doneMinutes += task.minutes;
+        else if (task.done) doneMinutes += task.doneMinutes ?? task.minutes ?? 0;
     }
     return { done, total: tasks.length, doneMinutes, plannedMinutes };
+}
+
+/** A day's plan beside its training: the tasks' numbers, and the sessions that belong to no task. */
+export type DayTraining = ReturnType<typeof summarizeTasks> & {
+    additionalMinutes: number;
+    trainedMinutes: number;
+};
+
+export function dayTraining(tasks: TrainingTask[], additionalMinutes: number): DayTraining {
+    const summary = summarizeTasks(tasks);
+    return {
+        ...summary,
+        additionalMinutes,
+        trainedMinutes: summary.doneMinutes + additionalMinutes,
+    };
+}
+
+/** {@link dayTraining} of every day of `range` that has a task or a session. */
+export function trainingByDay(
+    range: Pick<CalendarRange, "tasks" | "additional">,
+): Map<CalendarDate, DayTraining> {
+    const tasks = tasksByDay(range.tasks);
+    const additional = new Map(range.additional.map(({ date, minutes }) => [date, minutes]));
+    return new Map(
+        [...new Set([...tasks.keys(), ...additional.keys()])].map((day) => [
+            day,
+            dayTraining(tasks.get(day) ?? [], additional.get(day) ?? 0),
+        ]),
+    );
 }
 
 /**

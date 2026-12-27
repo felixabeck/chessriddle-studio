@@ -222,7 +222,14 @@ export async function downloadInAccountTurn(
           })
         : undefined;
     try {
-        return await importAccount(store, account, background);
+        const result = await importAccount(store, account, background);
+        // Its own failures stay its own: the download is finished either way.
+        if (result.status === "finished") {
+            void import("./playedGamesLog")
+                .then(({ logPlayedGames }) => logPlayedGames(store))
+                .catch(() => undefined); // The run has logged it.
+        }
+        return result;
     } finally {
         unobserve?.();
         if (marks) clearInFlight(store, key);

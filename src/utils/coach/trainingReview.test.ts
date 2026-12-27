@@ -180,8 +180,20 @@ describe("computeMonthlyAreaTarget & buildTrainingFactsBlock", () => {
                 doneTaskCount: 0,
             },
             areas: [
-                { id: "a1", name: "Tactics", weeklyTargetMinutes: 120, sortOrder: 0 },
-                { id: "a2", name: "Openings", weeklyTargetMinutes: null, sortOrder: 1 },
+                {
+                    id: "a1",
+                    name: "Tactics",
+                    weeklyTargetMinutes: 120,
+                    activities: [],
+                    sortOrder: 0,
+                },
+                {
+                    id: "a2",
+                    name: "Openings",
+                    weeklyTargetMinutes: null,
+                    activities: [],
+                    sortOrder: 1,
+                },
             ],
             periodKind: "month",
             startDate: "2026-11-01",

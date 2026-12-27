@@ -69,3 +69,50 @@ test("logs a database list that cannot be read", async () => {
   );
   await act(async () => root.unmount());
 });
+
+test("fetches again when the player comes back, at least five minutes apart", async () => {
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  // A return before the first fetch leaves the start's delay alone.
+  window.dispatchEvent(new Event("focus"));
+  await pass(4_000);
+  expect(mocks.sync).not.toHaveBeenCalled();
+  await pass(1_000);
+  await vi.waitFor(() => expect(mocks.sync).toHaveBeenCalledOnce());
+
+  await pass(60_000);
+  window.dispatchEvent(new Event("focus"));
+  await pass(3 * 60_000);
+  expect(mocks.sync).toHaveBeenCalledOnce();
+  await pass(60_000);
+  expect(mocks.sync).toHaveBeenCalledTimes(2);
+
+  await pass(20 * 60_000);
+  window.dispatchEvent(new Event("focus"));
+  await pass(1);
+  expect(mocks.sync).toHaveBeenCalledTimes(3);
+  await act(async () => root.unmount());
+  window.dispatchEvent(new Event("focus"));
+  await pass(60 * 60_000);
+  expect(mocks.sync).toHaveBeenCalledTimes(3);
+});
+
+test("fetches every half hour, only while the window is visible", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  await pass(5_000);
+  await vi.waitFor(() => expect(mocks.sync).toHaveBeenCalledOnce());
+  await pass(30 * 60_000);
+  expect(mocks.sync).toHaveBeenCalledTimes(2);
+
+  visibility.mockReturnValue("hidden");
+  await pass(90 * 60_000);
+  expect(mocks.sync).toHaveBeenCalledTimes(2);
+  visibility.mockReturnValue("visible");
+  document.dispatchEvent(new Event("visibilitychange"));
+  await pass(1);
+  expect(mocks.sync).toHaveBeenCalledTimes(3);
+  await act(async () => root.unmount());
+  visibility.mockRestore();
+});

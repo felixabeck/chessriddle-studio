@@ -1,6 +1,7 @@
 //! Account training in the log, against a real notebook and an account whose server answers with
 //! the attempts of each test.
 
+use crate::coach::notebook::TrainingActivity;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use serde_json::{json, Value};
@@ -107,7 +108,7 @@ async fn a_day_on_the_website_is_one_entry_that_ticks_its_task_and_grows() {
         &fx.store,
         "Calculation",
         Some(10),
-        Some(PracticeSurface::Chessriddle),
+        Some(TrainingActivity::Chessriddle),
     )
     .await;
     let morning = website(1, DAY_START + 8 * HOUR, 3);
@@ -116,7 +117,7 @@ async fn a_day_on_the_website_is_one_entry_that_ticks_its_task_and_grows() {
     let entry = entries(&fx.store).await.remove(0);
     assert_eq!((entry.date.as_str(), entry.minutes), (DAY, 6));
     assert_eq!(entry.exercises, Some(3));
-    assert_eq!(entry.source, Some(PracticeSurface::Chessriddle));
+    assert_eq!(entry.source, Some(TrainingActivity::Chessriddle));
     assert!(entry.solved_elsewhere);
     assert_eq!(entry.task_id.as_deref(), Some(planned.id.as_str()));
     assert!(!task_now(&fx.store, &planned.id).await.unwrap().done);
@@ -353,6 +354,7 @@ async fn a_switch_changed_while_the_account_answers_writes_nothing() {
     let day = vec![LoggableSession {
         id: format!("{ACCOUNT_DAY_PREFIX}{DAY}"),
         surface: PracticeSurface::Chessriddle,
+        open: false,
         started_at: DAY_START + 8 * HOUR,
         ended_at: DAY_START + 8 * HOUR,
         active_ms: 5 * MINUTE,

@@ -1,7 +1,7 @@
 import { useStore } from "jotai";
 import { useEffect } from "react";
 import { warnSafely } from "@/platform/errors";
-import { registerCoachConversationDrain } from "@/state/quitGate";
+import { registerExitDrain } from "@/state/quitGate";
 import { createLazyModuleLoader } from "@/utils/lazyModule";
 
 const loadSavedConversations = createLazyModuleLoader(() => import("@/state/savedConversations"));
@@ -20,7 +20,7 @@ export function SavedConversationsHost() {
       .then((saved) => {
         if (stopped) return;
         const stopSaver = saved.startSavedConversationSaver(atoms);
-        const unregister = registerCoachConversationDrain(() => saved.drainSavedConversations());
+        const unregister = registerExitDrain(() => saved.drainSavedConversations());
         cleanup = () => {
           stopSaver();
           unregister();

@@ -30,8 +30,8 @@ test("goals and notes are joined in order, areas united by name with the first t
         plan({
             goal: "Reach 1800",
             areas: [
-                { name: "Tactics", weeklyTargetMinutes: null },
-                { name: "Endgames", weeklyTargetMinutes: 60 },
+                { name: "Tactics", weeklyTargetMinutes: null, activities: ["chessriddle"] },
+                { name: "Endgames", weeklyTargetMinutes: 60, activities: [] },
             ],
             weeklyQuestions: ["Did I solve puzzles?"],
         }),
@@ -39,9 +39,9 @@ test("goals and notes are joined in order, areas united by name with the first t
             goal: "Play a tournament",
             note: "Saturdays only",
             areas: [
-                { name: "tactics", weeklyTargetMinutes: 90 },
-                { name: "ENDGAMES", weeklyTargetMinutes: 30 },
-                { name: "Openings", weeklyTargetMinutes: null },
+                { name: "tactics", weeklyTargetMinutes: 90, activities: ["practice"] },
+                { name: "ENDGAMES", weeklyTargetMinutes: 30, activities: ["endgames"] },
+                { name: "Openings", weeklyTargetMinutes: null, activities: [] },
             ],
             weeklyQuestions: ["did i solve puzzles?", "Did I review a game?"],
             monthlyQuestions: ["What did I learn?"],
@@ -52,9 +52,9 @@ test("goals and notes are joined in order, areas united by name with the first t
         goal: "Reach 1800\n\nPlay a tournament",
         note: "Saturdays only",
         areas: [
-            { name: "Tactics", weeklyTargetMinutes: 90 },
-            { name: "Endgames", weeklyTargetMinutes: 60 },
-            { name: "Openings", weeklyTargetMinutes: null },
+            { name: "Tactics", weeklyTargetMinutes: 90, activities: ["chessriddle"] },
+            { name: "Endgames", weeklyTargetMinutes: 60, activities: ["endgames"] },
+            { name: "Openings", weeklyTargetMinutes: null, activities: [] },
         ],
         weeklyQuestions: ["Did I solve puzzles?", "Did I review a game?"],
         monthlyQuestions: ["What did I learn?"],
@@ -67,8 +67,8 @@ test("every merged field is cut at the bounds of the plan", () => {
             goal: "ü".repeat(400),
             note: "n".repeat(1_000),
             areas: [
-                { name: `Area ${i}`, weeklyTargetMinutes: i },
-                { name: `Other ${i}`, weeklyTargetMinutes: null },
+                { name: `Area ${i}`, weeklyTargetMinutes: i, activities: [] },
+                { name: `Other ${i}`, weeklyTargetMinutes: null, activities: [] },
             ],
             weeklyQuestions: [`Question ${i}?`],
             monthlyQuestions: ["q".repeat(TRAINING_MAX_REVIEW_QUESTION_CHARS + 10)],

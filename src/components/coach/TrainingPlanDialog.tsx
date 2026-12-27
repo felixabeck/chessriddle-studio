@@ -3,6 +3,7 @@ import {
   Button,
   Divider,
   Group,
+  MultiSelect,
   Paper,
   Select,
   Stack,
@@ -21,7 +22,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, TrainingPlan } from "@/bindings";
+import type { NotebookError, TrainingActivity, TrainingPlan } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
@@ -41,6 +42,7 @@ import {
   type TrainingPlanDraftErrors,
   validateTrainingPlanDraft,
 } from "@/utils/coach/training";
+import { activityLabel, TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivity";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { weekdaySelectOptions } from "./trainingFormat";
@@ -204,7 +206,7 @@ function serializePlanDraftSnapshot(fields: {
     goal: fields.goal,
     note: fields.note,
     firstWeekday: fields.firstWeekday,
-    areas: fields.areas.map((a) => [a.id, a.name, a.weeklyTargetText]),
+    areas: fields.areas.map((a) => [a.id, a.name, a.weeklyTargetText, a.activities]),
     weeklyQuestions: fields.weeklyQuestions.map((q) => q.text),
     monthlyQuestions: fields.monthlyQuestions.map((q) => q.text),
   });
@@ -271,6 +273,7 @@ export function TrainingPlanDialog({
               id: null,
               name: a.name,
               weeklyTargetMinutes: a.weeklyTargetMinutes,
+              activities: a.activities,
             })),
             weeklyQuestions: suggestion.weeklyQuestions,
             monthlyQuestions: suggestion.monthlyQuestions,
@@ -292,6 +295,7 @@ export function TrainingPlanDialog({
                 id: string | null;
                 name: string;
                 weeklyTargetMinutes: number | null;
+                activities: TrainingActivity[];
               }>,
               weeklyQuestions: [] as string[],
               monthlyQuestions: [] as string[],
@@ -302,6 +306,7 @@ export function TrainingPlanDialog({
       id: a.id,
       name: a.name,
       weeklyTargetText: a.weeklyTargetMinutes === null ? "" : String(a.weeklyTargetMinutes),
+      activities: a.activities,
     }));
     const nextWeeklyQuestions: PlanQuestionDraftRow[] = source.weeklyQuestions.map((text) => ({
       key: makeKey("wq"),
@@ -382,6 +387,7 @@ export function TrainingPlanDialog({
             id: row.id,
             name: row.name.trim(),
             weeklyTargetMinutes: prepared.parsedTargetsByKey[row.key] ?? null,
+            activities: row.activities,
           })),
           weeklyQuestions: weeklyQuestions.map((row) => row.text.trim()),
           monthlyQuestions: monthlyQuestions.map((row) => row.text.trim()),
@@ -536,7 +542,13 @@ export function TrainingPlanDialog({
               onClick={() =>
                 setAreas((prev) => [
                   ...prev,
-                  { key: makeKey("area"), id: null, name: "", weeklyTargetText: "" },
+                  {
+                    key: makeKey("area"),
+                    id: null,
+                    name: "",
+                    weeklyTargetText: "",
+                    activities: [],
+                  },
                 ])
               }
               data-testid="training-plan-add-area"
@@ -654,6 +666,36 @@ export function TrainingPlanDialog({
                         </IconAction>
                       </Group>
                     </Group>
+                    <MultiSelect
+                      mt="xs"
+                      size="xs"
+                      label={t("Coach.Training.PlanDialog.ActivitiesLabel")}
+                      description={
+                        index === 0 ? t("Coach.Training.PlanDialog.ActivitiesHint") : undefined
+                      }
+                      data={TRAINING_ACTIVITIES.map((activity) => ({
+                        value: activity,
+                        label: activityLabel(t, activity),
+                      }))}
+                      value={row.activities}
+                      onChange={(chosen) => {
+                        const activities = TRAINING_ACTIVITIES.filter((one) =>
+                          chosen.includes(one),
+                        );
+                        // An activity belongs to one area: chosen here, it leaves the other.
+                        setAreas((prev) =>
+                          prev.map((item) => ({
+                            ...item,
+                            activities:
+                              item.key === row.key
+                                ? activities
+                                : item.activities.filter((one) => !activities.includes(one)),
+                          })),
+                        );
+                      }}
+                      disabled={submitting}
+                      data-testid="training-plan-area-activities"
+                    />
                   </Paper>
                 );
               })}

@@ -32,15 +32,15 @@ use super::{
             format_occurrence_lines, format_task_line, CalendarRangeQuery, MAX_PROPOSED_TASKS,
             MAX_TASK_TITLE_CHARS,
         },
-        parse_calendar_date,
+        names_an_activity_twice, parse_calendar_date,
         profile::{
             background_version, validate_profile_text, BackgroundSave, BackgroundWrite,
             ProfileField, ProfileTextProblem, MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
         },
-        CoachCreateMaterialInput, NotebookError, NotebookStore, TrainingMaterial,
+        CoachCreateMaterialInput, NotebookError, NotebookStore, TrainingActivity, TrainingMaterial,
         TrainingMaterialStatus, TrainingMinutesSummaryQuery, TrainingPlanState,
         TrainingReviewPeriodKind, TrainingSessionNoteListQuery, TrainingSessionNoteListResult,
-        MAX_COACH_CHANGES_PER_TURN, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES,
+        ACTIVITY_KEYS, MAX_COACH_CHANGES_PER_TURN, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES,
         MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS, MAX_TRAINING_AREAS,
         MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
     },
@@ -180,8 +180,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                                 },
                                 "activity": {
                                     "type": "string",
-                                    "enum": ["practice", "chessriddle", "offline_puzzles", "endgames", "coordinates"],
-                                    "description": "The trainer whose sessions Studio logs by itself and counts toward the task; leave out for other training."
+                                    "enum": ACTIVITY_KEYS,
+                                    "description": "What Studio logs by itself and counts toward the task: a trainer, online_games (a game on a connected account) or game_analysis (work on an own finished game in Studio); leave out for other training."
                                 }
                             },
                             "required": ["date", "title"],
@@ -478,6 +478,11 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                                     "minimum": 0,
                                     "maximum": MAX_WEEKLY_TARGET_MINUTES,
                                     "description": "Optional weekly target in minutes (0 to 10080)."
+                                },
+                                "activities": {
+                                    "type": "array",
+                                    "items": { "type": "string", "enum": ACTIVITY_KEYS },
+                                    "description": "What Studio logs by itself into this area when no task says otherwise; each activity in one area only."
                                 }
                             },
                             "required": ["name"],
@@ -800,6 +805,8 @@ struct ProposePlanAreaArgs {
     name: String,
     #[serde(default)]
     weekly_target_minutes: Option<u32>,
+    #[serde(default)]
+    activities: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -1066,10 +1073,27 @@ fn validate_plan_proposal(args: ProposePlanArgs) -> Result<PersonalPlanProposal,
                 ));
             }
         }
+        let Some(activities) = area
+            .activities
+            .iter()
+            .map(|key| TrainingActivity::from_key(key))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Err(error_result(&format!(
+                "Invalid arguments: activities are of {}.",
+                ACTIVITY_KEYS.join(", ")
+            )));
+        };
         areas.push(ProposedTrainingArea {
             name: trimmed.to_owned(),
             weekly_target_minutes: area.weekly_target_minutes,
+            activities,
         });
+    }
+    if names_an_activity_twice(areas.iter().map(|area| area.activities.as_slice())) {
+        return Err(error_result(
+            "Invalid arguments: an activity belongs to one area only.",
+        ));
     }
     if args.weekly_questions.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD
         || args.monthly_questions.len() > MAX_REVIEW_QUESTIONS_PER_PERIOD
@@ -1326,11 +1350,12 @@ impl PersonalTools {
                 summary.without_area_minutes
             ));
         }
-        // #21: whether Studio writes practice sessions into the log by itself.
-        match self.notebook.auto_log_on().await {
-            Ok(on) => lines.push(format!(
-                "Automatic logging of practice sessions: {} (write_calendar set_auto_log changes it).",
-                if on { "on" } else { "off" }
+        // #21: whether Studio logs training by itself.
+        match self.notebook.auto_log_settings().await {
+            Ok(settings) => lines.push(format!(
+                "Automatic logging of training: {}; online blitz and bullet games: {} (write_calendar set_auto_log changes it).",
+                if settings.on { "on" } else { "off" },
+                if settings.fast_games { "counted" } else { "not counted" },
             )),
             Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
             Err(err) => {
@@ -1339,7 +1364,7 @@ impl PersonalTools {
                     self.turn_id
                 );
                 lines.push(format!(
-                    "Automatic logging of practice sessions: {STORE_UNREADABLE_LINE}"
+                    "Automatic logging of training: {STORE_UNREADABLE_LINE}"
                 ));
             }
         }
@@ -2001,11 +2026,12 @@ impl PersonalTools {
             };
             let activity = match task.activity.as_deref() {
                 None => None,
-                Some(key) => match crate::coach::practice_sessions::PracticeSurface::from_key(key) {
+                Some(key) => match TrainingActivity::from_key(key) {
                     Some(surface) => Some(surface),
                     None => {
                         return Ok(error_result(&format!(
-                            "Unknown activity {key:?}: use one of practice, chessriddle, offline_puzzles, endgames, coordinates, or leave it out."
+                            "Unknown activity {key:?}: use one of {}, or leave it out.",
+                            ACTIVITY_KEYS.join(", ")
                         )))
                     }
                 },
@@ -2033,7 +2059,7 @@ impl PersonalTools {
     fn run_propose_plan(&mut self, arguments: &str) -> Result<String, CoachError> {
         let args: ProposePlanArgs = match tool_arguments(
             arguments,
-            "expected { goal?, note?, areas?: [{ name, weekly_target_minutes? }], \
+            "expected { goal?, note?, areas?: [{ name, weekly_target_minutes?, activities? }], \
              weekly_questions?, monthly_questions? }.",
         ) {
             Ok(args) => args,
@@ -2116,6 +2142,7 @@ pub(super) mod tests {
             updated_at: 0.0,
             activity: None,
             logged_minutes: None,
+            done_minutes: None,
         };
         let event = CalendarEvent {
             id: "event-1".into(),
@@ -2143,6 +2170,7 @@ pub(super) mod tests {
                 }],
                 events: vec![event],
                 tasks: vec![task],
+                additional: Vec::new(),
                 truncated: false,
             },
             usize::MAX,
@@ -2157,6 +2185,7 @@ pub(super) mod tests {
                 occurrences: Vec::new(),
                 events: Vec::new(),
                 tasks: Vec::new(),
+                additional: Vec::new(),
                 truncated: true,
             },
             usize::MAX,
@@ -2428,6 +2457,27 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_proposed_plan_takes_known_activities_each_in_one_area() {
+        let propose = |first: &[&str], second: &[&str]| {
+            validate_plan_proposal(
+                serde_json::from_value(json!({ "areas": [
+                    { "name": "Study", "activities": first },
+                    { "name": "Fix", "activities": second }
+                ] }))
+                .unwrap(),
+            )
+        };
+        let plan = propose(&["practice"], &["game_analysis"]).unwrap();
+        assert_eq!(plan.areas[1].activities, [TrainingActivity::GameAnalysis]);
+        assert!(propose(&["chess"], &[])
+            .unwrap_err()
+            .contains("activities are of"));
+        assert!(propose(&["practice"], &["practice"])
+            .unwrap_err()
+            .contains("one area only"));
+    }
+
+    #[test]
     fn a_background_page_ends_on_a_character_boundary() {
         assert_eq!(background_page("abc", 0), Some(("abc", None)));
         assert_eq!(background_page("abc", 1), Some(("bc", None)));
@@ -2560,6 +2610,7 @@ pub(super) mod tests {
                         id: None,
                         name,
                         weekly_target_minutes: Some(MAX_WEEKLY_TARGET_MINUTES),
+                        activities: Vec::new(),
                     })
                     .collect(),
                 weekly_questions: questions.clone(),

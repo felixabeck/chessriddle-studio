@@ -1,7 +1,7 @@
 import { Switch, Text } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookError } from "@/bindings";
+import type { AutoLogSettings, NotebookError } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
@@ -10,9 +10,10 @@ import { formatTrainingErrorMessage } from "./trainingErrors";
 type SwitchError = { kind: "read" | "save"; code: NotebookError };
 
 /**
- * The switch for the automatic training log (#21): practice sessions become training
- * log entries while it is on. The Coach turns it on and off through `write_calendar`'s
- * `set_auto_log`; this is the same notebook value.
+ * The switches of the automatic training log (#21): what Studio sees the player train becomes
+ * log entries while the first is on, and the second counts online blitz and bullet games too. The
+ * Coach sets both through `write_calendar`'s
+ * `set_auto_log`; these are the same notebook values.
  */
 export function TrainingAutoLogSwitch({
   reloadKey,
@@ -22,7 +23,7 @@ export function TrainingAutoLogSwitch({
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
 }) {
   const { t } = useTranslation();
-  const [on, setOn] = useState<boolean | null>(null);
+  const [settings, setSettings] = useState<AutoLogSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<SwitchError | null>(null);
   // The newest read or save owns the shown value; the newest save owns `saving`.
@@ -58,7 +59,7 @@ export function TrainingAutoLogSwitch({
       .notebookGetAutoLog()
       .then((value) => {
         if (!mountedRef.current || valueTokenRef.current !== token) return;
-        setOn(value);
+        setSettings(value);
         setError((previous) => (startedDuringSave && previous?.kind === "save" ? previous : null));
       })
       .catch((caught: unknown) => {
@@ -66,24 +67,24 @@ export function TrainingAutoLogSwitch({
       });
   }, [reloadKey, fail]);
 
-  const change = async (next: boolean) => {
+  const change = async (next: AutoLogSettings) => {
     const token = ++valueTokenRef.current;
     const saveToken = ++saveTokenRef.current;
-    const before = on;
+    const before = settings;
     savePendingRef.current = true;
-    setOn(next);
+    setSettings(next);
     setSaving(true);
     setError(null);
     try {
       const saved = await tauri.notebookSetAutoLog(next);
       if (mountedRef.current && valueTokenRef.current === token) {
-        setOn(saved);
+        setSettings(saved);
         setError(null);
       }
     } catch (caught) {
       if (!mountedRef.current) return;
       // A newer read or save owns the shown value; the failure is still said.
-      if (valueTokenRef.current === token) setOn(before);
+      if (valueTokenRef.current === token) setSettings(before);
       fail("save", caught);
     } finally {
       if (saveTokenRef.current === saveToken) {
@@ -97,13 +98,26 @@ export function TrainingAutoLogSwitch({
     <div data-testid="training-auto-log">
       <Switch
         size="sm"
-        checked={on ?? false}
-        disabled={on === null || saving}
-        onChange={(event) => void change(event.currentTarget.checked)}
+        checked={settings?.on ?? false}
+        disabled={settings === null || saving}
+        onChange={(event) =>
+          settings && void change({ ...settings, on: event.currentTarget.checked })
+        }
         label={t("Coach.Training.AutoLog.Label")}
         description={t("Coach.Training.AutoLog.Description")}
         data-testid="training-auto-log-switch"
       />
+      {settings?.on && (
+        <Switch
+          size="sm"
+          mt="xs"
+          checked={settings.fastGames}
+          disabled={saving}
+          onChange={(event) => void change({ ...settings, fastGames: event.currentTarget.checked })}
+          label={t("Coach.Training.AutoLog.FastGames")}
+          data-testid="training-auto-log-fast-games"
+        />
+      )}
       {error && (
         <Text size="xs" c="danger" mt={4} data-testid="training-auto-log-error">
           {error.kind === "save"

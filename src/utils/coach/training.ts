@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { PersonalPlanProposal, TrainingPlan } from "@/bindings";
+import type { PersonalPlanProposal, TrainingActivity, TrainingPlan } from "@/bindings";
 import { charCount, hasControlChars, utf8ByteLength } from "@/utils/coach/notebook";
 import { isValidCalendarDate } from "@/utils/coach/week";
 import { MINUTES_PER_HOUR } from "@/utils/format";
@@ -28,6 +28,7 @@ export const TRAINING_SUGGESTION_MAX_HOURS = 40;
 export type SuggestedArea = {
     name: string;
     weeklyTargetMinutes: number;
+    activities: TrainingActivity[];
 };
 
 export type StartingPlanSuggestion = {
@@ -42,6 +43,7 @@ export type SuggestedPlanArea = {
     id: string | null;
     name: string;
     weeklyTargetMinutes: number | null;
+    activities: TrainingActivity[];
 };
 
 /**
@@ -106,8 +108,16 @@ export function mapProposalToEditorSuggestion(
             id,
             name: proposed.name,
             weeklyTargetMinutes: proposed.weeklyTargetMinutes ?? null,
+            activities: proposed.activities,
         };
     });
+    // A proposal that says nothing about what Studio logs where keeps what the plan says.
+    if (areas.every((area) => area.activities.length === 0)) {
+        for (const area of areas) {
+            area.activities =
+                existingPlan?.areas.find((existing) => existing.id === area.id)?.activities ?? [];
+        }
+    }
 
     const leftOutAreaNames = (existingPlan?.areas ?? [])
         .filter((area) => !matchedIds.has(area.id))
@@ -146,17 +156,24 @@ export function buildStartingPlanSuggestion(
         return null;
     }
 
-    const areaNames = [
-        t("Coach.Training.Suggestion.Area.Calculation"),
-        t("Coach.Training.Suggestion.Area.Study"),
-        t("Coach.Training.Suggestion.Area.Play"),
-        t("Coach.Training.Suggestion.Area.Fix"),
+    // The same activities as the migration gives such a plan (`V24_ADDITIONS_SQL`).
+    const areas: { name: string; activities: TrainingActivity[] }[] = [
+        {
+            name: t("Coach.Training.Suggestion.Area.Calculation"),
+            activities: ["chessriddle", "offlinePuzzles", "coordinates"],
+        },
+        {
+            name: t("Coach.Training.Suggestion.Area.Study"),
+            activities: ["practice", "endgames"],
+        },
+        { name: t("Coach.Training.Suggestion.Area.Play"), activities: ["onlineGames"] },
+        { name: t("Coach.Training.Suggestion.Area.Fix"), activities: ["gameAnalysis"] },
     ];
-    const weeklyTargetMinutes = (hoursPerWeek * MINUTES_PER_HOUR) / areaNames.length;
+    const weeklyTargetMinutes = (hoursPerWeek * MINUTES_PER_HOUR) / areas.length;
 
     return {
         hoursPerWeek,
-        areas: areaNames.map((name) => ({ name, weeklyTargetMinutes })),
+        areas: areas.map((area) => ({ ...area, weeklyTargetMinutes })),
         note: t("Coach.Training.Suggestion.Note"),
         weeklyQuestions: [
             t("Coach.Training.Suggestion.WeeklyQuestion.WentWell"),
@@ -212,6 +229,7 @@ export type PlanAreaDraftRow = {
     id: string | null;
     name: string;
     weeklyTargetText: string;
+    activities: TrainingActivity[];
 };
 
 export type PlanQuestionDraftRow = {

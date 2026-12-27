@@ -1077,7 +1077,7 @@ test.each([
             case "notebookGetAutoLog":
                 return tauri.notebookGetAutoLog();
             case "notebookSetAutoLog":
-                return tauri.notebookSetAutoLog(false);
+                return tauri.notebookSetAutoLog({ on: false, fastGames: false });
             case "notebookLogPendingSessions":
                 return tauri.notebookLogPendingSessions();
             case "notebookLogAccountTraining":
@@ -1167,7 +1167,7 @@ test.each([
                     { kind: "replace" },
                 );
             case "notebookSetTaskDone":
-                return tauri.notebookSetTaskDone("task-1", true);
+                return tauri.notebookSetTaskDone("task-1", true, null);
             case "notebookSetTaskComment":
                 return tauri.notebookSetTaskComment("task-1", "Went well", { kind: "replace" });
             case "notebookDeleteTask":

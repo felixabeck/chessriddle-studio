@@ -79,6 +79,7 @@ export function TrainingCalendarView({
   const [taskDialog, setTaskDialog] = useState<TaskDialogTarget | null>(null);
   const [eventDialog, setEventDialog] = useState<EventDialogTarget | null>(null);
   const [deleteTask, setDeleteTask] = useState<TrainingTask | null>(null);
+  const [deleteSession, setDeleteSession] = useState<TrainingSessionNote | null>(null);
   const [deleteEvent, setDeleteEvent] = useState<{
     event: CalendarEvent;
     day: CalendarDate;
@@ -169,6 +170,8 @@ export function TrainingCalendarView({
         onStoreFatal={onStoreFatal}
         onEditTask={(task) => setTaskDialog({ mode: "edit", task })}
         onDeleteTask={setDeleteTask}
+        onEditSession={onEditSession}
+        onDeleteSession={setDeleteSession}
         onMoreTask={(taskDay, title) => setTaskDialog({ mode: "create", day: taskDay, title })}
         onAddEvent={(eventDay) => setEventDialog({ mode: "create", day: eventDay })}
         onEditEvent={(event, eventDay) => setEventDialog({ mode: "edit", event, day: eventDay })}
@@ -310,6 +313,18 @@ export function TrainingCalendarView({
             : null
         }
         fullKind="tasks"
+        onDeleted={onChanged}
+        onStoreFatal={onStoreFatal}
+      />
+      <TrainingDeleteConfirmModal
+        target={deleteSession}
+        onClearTarget={() => setDeleteSession(null)}
+        title={t("Coach.Training.SessionDialog.DeleteTitle")}
+        confirmMessage={t("Coach.Training.SessionDialog.DeleteConfirm")}
+        dialogTestId="training-additional-delete-dialog"
+        confirmTestId="training-additional-confirm-delete"
+        onDelete={(note) => tauri.notebookDeleteSessionNote(note.id)}
+        fullKind="sessionNotes"
         onDeleted={onChanged}
         onStoreFatal={onStoreFatal}
       />

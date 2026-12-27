@@ -39,22 +39,20 @@ use super::{
         CalendarEventInput, NewTask, TrainingTask, MAX_TASK_COMMENT_BYTES,
     },
     ensure_as_left, fetch_all_mistake_categories, fetch_material_by_id, fetch_session_note_by_id,
-    fetch_training_plan, insert_session_note_tx, maybe_run_daily_backup, parse_calendar_date,
-    puzzle_notes, record_coach_change, update_material_tx, update_session_note_tx, validate_id,
-    validate_material_fields, validate_optional_short, validate_review_answers,
-    validate_review_ratings, validate_session_note_fields, validate_training_plan_input,
-    write_training_plan_tx, CoachChangeAction, CoachChangeKind, MaterialFields, NewCoachChange,
-    NotebookEntryWriter, NotebookError, NotebookStore, PuzzleNote, SaveTrainingAreaInput,
-    SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow, TrainingMaterial,
-    TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer, TrainingReviewPeriodKind,
-    TrainingReviewQuestion, TrainingReviewRatingLine, TrainingSessionNote, UndoStop,
-    AREA_LINK_TABLES, MATERIAL_LINK_TABLES, MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES,
-    MAX_PLAN_NOTE_BYTES, MAX_SESSION_TEXT_BYTES,
+    fetch_training_plan, insert_session_note_tx, maybe_run_daily_backup, names_an_activity_twice,
+    parse_calendar_date, puzzle_notes, record_coach_change, update_material_tx,
+    update_session_note_tx, validate_id, validate_material_fields, validate_optional_short,
+    validate_review_answers, validate_review_ratings, validate_session_note_fields,
+    validate_training_plan_input, write_training_plan_tx, CoachChangeAction, CoachChangeKind,
+    MaterialFields, NewCoachChange, NotebookEntryWriter, NotebookError, NotebookStore, PuzzleNote,
+    SaveTrainingAreaInput, SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow,
+    TrainingActivity, TrainingMaterial, TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer,
+    TrainingReviewPeriodKind, TrainingReviewQuestion, TrainingReviewRatingLine,
+    TrainingSessionNote, UndoStop, AREA_LINK_TABLES, MATERIAL_LINK_TABLES,
+    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES, MAX_PLAN_NOTE_BYTES, MAX_SESSION_TEXT_BYTES,
 };
 use crate::coach::{
-    practice_sessions::{
-        valid_note, AttemptRow, PracticeAttemptNote, PracticeAttemptResult, PracticeSurface,
-    },
+    practice_sessions::{valid_note, AttemptRow, PracticeAttemptNote, PracticeAttemptResult},
     puzzle_records::puzzle_label,
 };
 
@@ -816,7 +814,7 @@ pub(crate) struct CoachTaskPatch {
     pub(crate) minutes: Patch<u32>,
     pub(crate) area_id: Patch<String>,
     pub(crate) material_id: Patch<String>,
-    pub(crate) activity: Patch<PracticeSurface>,
+    pub(crate) activity: Patch<TrainingActivity>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -932,6 +930,8 @@ pub(crate) struct CoachAreaChange {
     pub(crate) name: String,
     pub(crate) new_name: Option<String>,
     pub(crate) weekly_target_minutes: Patch<u32>,
+    /// The whole new list; each activity leaves the area that had it.
+    pub(crate) activities: Option<Vec<TrainingActivity>>,
 }
 
 /// One answer the Coach saves into a review: the plan's question by its text or its 1-based
@@ -1094,8 +1094,9 @@ impl NotebookStore {
         minutes: Option<u32>,
         area_id: Option<String>,
         material_id: Option<String>,
-        activity: Option<PracticeSurface>,
+        activity: Option<TrainingActivity>,
     ) -> Result<CoachTrainingOutcome<TrainingTask>, NotebookError> {
+        let today = self.local_now().date();
         self.coach_training_write("coach_add_task", turn_id, move |tx, log, _cancel| {
             let fields = match validate_task_fields(
                 &date,
@@ -1108,6 +1109,9 @@ impl NotebookStore {
                 Ok(fields) => fields,
                 Err(_) => return Ok(Err(CoachTrainingRefusal::Invalid)),
             };
+            if fields.date < today {
+                return Ok(Err(CoachTrainingRefusal::Breaks(RULE_PAST_TASK)));
+            }
             let date = format_date(fields.date);
             let inserted = refusal_of((|| {
                 ensure_task_capacity(tx, &std::collections::BTreeMap::from([(date.clone(), 1)]))?;
@@ -1153,6 +1157,7 @@ impl NotebookStore {
         player_agreed: bool,
     ) -> Result<CoachTrainingOutcome<TrainingTask>, NotebookError> {
         validate_id(&id)?;
+        let today = self.local_now().date();
         self.coach_training_write("coach_change_task", turn_id, move |tx, log, _cancel| {
             let snapshot = match check_change(tx, OwnedTable::Tasks, &id, true, player_agreed)? {
                 Ok(snapshot) => snapshot,
@@ -1161,6 +1166,10 @@ impl NotebookStore {
             let Some(current) = fetch_task(tx, &id)? else {
                 return Ok(Err(CoachTrainingRefusal::NotFound));
             };
+            let moved = patch
+                .date
+                .as_ref()
+                .is_some_and(|date| *date != current.date);
             let date = patch.date.unwrap_or(current.date);
             let title = patch.title.unwrap_or(current.title);
             let minutes = patch.minutes.unwrap_or(current.minutes);
@@ -1178,6 +1187,9 @@ impl NotebookStore {
                 Ok(fields) => fields,
                 Err(_) => return Ok(Err(CoachTrainingRefusal::Invalid)),
             };
+            if moved && fields.date < today {
+                return Ok(Err(CoachTrainingRefusal::Breaks(RULE_PAST_TASK)));
+            }
             if let Err(refusal) = refusal_of(update_task_tx(tx, &id, &fields, log.now))? {
                 return Ok(Err(refusal));
             }
@@ -1199,6 +1211,7 @@ impl NotebookStore {
         turn_id: String,
         id: String,
         done: bool,
+        minutes: Option<u32>,
     ) -> Result<CoachTrainingOutcome<TrainingTask>, NotebookError> {
         validate_id(&id)?;
         self.coach_training_write("coach_tick_task", turn_id, move |tx, log, _cancel| {
@@ -1206,8 +1219,11 @@ impl NotebookStore {
                 Ok(snapshot) => snapshot,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-            let item = match refusal_of(set_task_done_tx(tx, &id, done, log.now))? {
+            let item = match refusal_of(set_task_done_tx(tx, &id, done, minutes, log.now))? {
                 Ok(item) => item,
+                Err(CoachTrainingRefusal::Invalid) => {
+                    return Ok(Err(CoachTrainingRefusal::Breaks(RULE_TICK_MINUTES)))
+                }
                 Err(refusal) => return Ok(Err(refusal)),
             };
             let recorded =
@@ -1826,6 +1842,9 @@ impl NotebookStore {
                     }
                 }
             };
+            if names_an_activity_twice(input.areas.iter().map(|area| area.activities.as_slice())) {
+                return Ok(Err(CoachTrainingRefusal::Breaks(RULE_ACTIVITY_TWICE)));
+            }
             let Ok(validated) = validate_training_plan_input(input) else {
                 return Ok(Err(CoachTrainingRefusal::Invalid));
             };
@@ -2164,12 +2183,13 @@ fn same_plan(before: &TrainingPlan, after: &TrainingPlan) -> bool {
 
 /// A whole plan written over `plan` keeps the id of every area it names again (by name, case
 /// ignored), so the tasks, sessions and materials of that area stay linked to it; only the areas
-/// it leaves out are removed.
+/// it leaves out are removed. A plan that names no activity at all keeps those of these areas too.
 fn with_kept_area_ids(
     mut input: SaveTrainingPlanInput,
     plan: &TrainingPlan,
 ) -> SaveTrainingPlanInput {
     let mut taken = HashSet::new();
+    let names_no_activity = input.areas.iter().all(|area| area.activities.is_empty());
     for area in &mut input.areas {
         if area.id.is_some() {
             continue;
@@ -2182,6 +2202,9 @@ fn with_kept_area_ids(
         {
             taken.insert(existing.id.clone());
             area.id = Some(existing.id.clone());
+            if names_no_activity {
+                area.activities = existing.activities.clone();
+            }
         }
     }
     input
@@ -2193,6 +2216,14 @@ const RULE_SESSION_TEXT: BrokenRule =
     "A session's text is at most 2 KiB, what is stored included. Nothing was written.";
 const RULE_MATERIAL_NOTE: BrokenRule =
     "A material's note is at most 2 KiB, what is stored included. Nothing was written.";
+const RULE_ACTIVITY_TWICE: BrokenRule =
+    "An activity belongs to one area only. Nothing was written: name each activity once.";
+const RULE_PAST_TASK: BrokenRule =
+    "A task is something to do from today on. Training the player already did is logged with \
+     log_session; the plan of a past day stays as it was.";
+const RULE_TICK_MINUTES: BrokenRule =
+    "minutes are 1 to 1440, go only with done true, and not on a task Studio logged training for: \
+     that training's minutes count. Nothing was written.";
 const RULE_NOTE_TWICE: BrokenRule =
     "note replaces the plan's note and note_add adds to it: give only one of them.";
 const RULE_NOTE_ADDED_TOO_LONG: BrokenRule =
@@ -2215,6 +2246,14 @@ fn note_with(stored: String, added: &str) -> Result<String, CoachTrainingRefusal
     Ok(note)
 }
 
+/// Takes `activities` from the areas that have them: an activity belongs to one area.
+fn take_activities(areas: &mut [SaveTrainingAreaInput], activities: &[TrainingActivity]) {
+    for area in areas {
+        area.activities
+            .retain(|activity| !activities.contains(activity));
+    }
+}
+
 /// The whole plan a patch makes of `plan`. A name means the area that has it in the stored plan,
 /// whatever the patch renames; only a name the stored plan does not have means the area an earlier
 /// change of the patch gave it to.
@@ -2229,6 +2268,7 @@ fn patched_plan(
             id: Some(area.id.clone()),
             name: area.name.clone(),
             weekly_target_minutes: area.weekly_target_minutes,
+            activities: area.activities.clone(),
         })
         .collect();
     // `areas` keeps the order of `plan.areas` until the end, so one index means the same area in
@@ -2252,6 +2292,10 @@ fn patched_plan(
         if let Some(target) = change.weekly_target_minutes {
             areas[index].weekly_target_minutes = target;
         }
+        if let Some(activities) = change.activities {
+            take_activities(&mut areas, &activities);
+            areas[index].activities = activities;
+        }
     }
     let mut removed = HashSet::new();
     for name in patch.areas_remove {
@@ -2267,6 +2311,9 @@ fn patched_plan(
         .filter(|(index, _)| !removed.contains(index))
         .map(|(_, area)| area)
         .collect();
+    for added in &patch.areas_add {
+        take_activities(&mut areas, &added.activities);
+    }
     areas.extend(
         patch
             .areas_add
@@ -2387,7 +2434,7 @@ fn restore_training_change(
         (CoachChangeAction::Written, _) => {
             if table == OwnedTable::Tasks {
                 // What the task gave its untouched automatic entries goes with it.
-                auto_log::detach_notes_of_other_trainers(
+                auto_log::detach_notes_of_other_activities(
                     conn,
                     &record.entry_id,
                     None,
@@ -2519,7 +2566,7 @@ fn relink_task_notes(
     let named: BTreeSet<&str> = strings_of(attached).collect();
     if attached.is_some() {
         // Before the day, as in `update_task_tx`: a wrong trainer's entries go without its area.
-        auto_log::detach_notes_of_other_trainers(conn, task_id, task.activity, &named)?;
+        auto_log::detach_notes_of_other_activities(conn, task_id, task.activity, &named)?;
     }
     detach_notes_off_date(conn, task_id, &date)?;
     for note_id in named {
@@ -2656,6 +2703,47 @@ mod tests {
             .remove(0)
     }
 
+    #[tokio::test]
+    async fn the_coach_puts_no_task_on_a_past_day() {
+        let (store, _dir) = test_store().await;
+        let yesterday = "2026-11-27";
+        let added = store
+            .coach_add_task(
+                TURN.into(),
+                yesterday.into(),
+                "Caro-Kann".into(),
+                Some(10),
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            added,
+            Err(CoachTrainingRefusal::Breaks(RULE_PAST_TASK))
+        ));
+        let task = add_task(&store, "Caro-Kann").await.item;
+        let patch = |date: &str| CoachTaskPatch {
+            date: Some(date.into()),
+            ..Default::default()
+        };
+        let moved = store
+            .coach_change_task(TURN.into(), task.id.clone(), patch(yesterday), true)
+            .await
+            .unwrap();
+        assert!(matches!(
+            moved,
+            Err(CoachTrainingRefusal::Breaks(RULE_PAST_TASK))
+        ));
+        let today = store
+            .coach_change_task(TURN.into(), task.id, patch("2026-11-28"), true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(today.item.date, "2026-11-28");
+    }
+
     fn plan_input(goal: &str, areas: &[&str]) -> SaveTrainingPlanInput {
         SaveTrainingPlanInput {
             goal: goal.into(),
@@ -2667,6 +2755,7 @@ mod tests {
                     id: None,
                     name: (*name).into(),
                     weekly_target_minutes: Some(60),
+                    activities: Vec::new(),
                 })
                 .collect(),
             weekly_questions: vec!["What went well?".into(), "What next?".into()],
@@ -2759,9 +2848,23 @@ mod tests {
             .undo_coach_change(done.change_id.clone())
             .await
             .is_err());
+        // Minutes it cannot take are refused in words.
+        for (done_now, minutes) in [(true, 0), (true, 1441), (false, 20)] {
+            let refused = store
+                .coach_tick_task(TURN.into(), done.item.id.clone(), done_now, Some(minutes))
+                .await
+                .unwrap();
+            assert!(
+                matches!(
+                    refused,
+                    Err(CoachTrainingRefusal::Breaks(RULE_TICK_MINUTES))
+                ),
+                "{done_now} {minutes}"
+            );
+        }
         // A tick needs no agreement and does not hand the task back to the Coach.
         let ticked = store
-            .coach_tick_task(TURN.into(), done.item.id.clone(), true)
+            .coach_tick_task(TURN.into(), done.item.id.clone(), true, None)
             .await
             .unwrap()
             .unwrap();
@@ -3102,6 +3205,7 @@ mod tests {
                 id: format!("id-{index}"),
                 name: (*name).into(),
                 weekly_target_minutes: None,
+                activities: Vec::new(),
                 sort_order: index as u32,
             })
             .collect();
@@ -3122,6 +3226,7 @@ mod tests {
                     name: (*name).into(),
                     new_name: Some((*new_name).into()),
                     weekly_target_minutes: None,
+                    activities: None,
                 })
                 .collect(),
             areas_remove: remove.iter().map(|name| (*name).into()).collect(),
@@ -3198,6 +3303,7 @@ mod tests {
                         name: "Endgames".into(),
                         new_name: None,
                         weekly_target_minutes: Some(Some(90)),
+                        activities: None,
                     }],
                     ..CoachPlanPatch::default()
                 }),
@@ -4134,6 +4240,7 @@ mod tests {
             name: name.into(),
             new_name: Some(new_name.into()),
             weekly_target_minutes: None,
+            activities: None,
         };
         let patched = store
             .coach_write_plan(
@@ -4144,6 +4251,7 @@ mod tests {
                         id: None,
                         name: "Openings".into(),
                         weekly_target_minutes: Some(30),
+                        activities: Vec::new(),
                     }],
                     areas_change: vec![
                         rename("Tactics", "Swap"),

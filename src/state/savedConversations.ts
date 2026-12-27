@@ -9,6 +9,7 @@ import type {
 import { isCoachError, savedConversationErrorCode } from "@/platform/coach";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivity";
 import { type Atoms, MAX_CHAT_PICTURES } from "./aiTurnController";
 import {
     type PersonalAnswerMessage,
@@ -36,8 +37,6 @@ import { loadPersonalTurnChanges, startNewPersonalConversation } from "./persona
 export const MAX_TITLE_CHARS = 120;
 /** The native body bound (`MAX_BODY_BYTES`), less room for the envelope. */
 export const MAX_STORED_BODY_BYTES = 1024 * 1024 - 1024;
-/** How long the quit gate waits for queued saves. */
-export const QUIT_DRAIN_MS = 3000;
 const TRUNCATION_MARK = " […]";
 
 const gameLinkSchema = z.object({
@@ -104,7 +103,14 @@ const segmentSchema = z.discriminatedUnion("type", [
 const planProposalSchema = z.object({
     goal: z.string(),
     note: z.string(),
-    areas: z.array(z.object({ name: z.string(), weeklyTargetMinutes: z.number().nullable() })),
+    areas: z.array(
+        z.object({
+            name: z.string(),
+            weeklyTargetMinutes: z.number().nullable(),
+            // Absent before 2026-12-27.
+            activities: z.array(z.enum(TRAINING_ACTIVITIES)).default([]),
+        }),
+    ),
     weeklyQuestions: z.array(z.string()),
     monthlyQuestions: z.array(z.string()),
 });
@@ -121,10 +127,7 @@ const tasksProposalSchema = z.object({
             materialId: z.string().nullable(),
             materialTitle: z.string().nullable(),
             // #21: the trainer a proposed task names; a conversation saved before has none.
-            activity: z
-                .enum(["practice", "chessriddle", "coordinates", "offlinePuzzles", "endgames"])
-                .nullable()
-                .default(null),
+            activity: z.enum(TRAINING_ACTIVITIES).nullable().default(null),
         }),
     ),
     added: z.object({ count: z.number(), firstDay: z.string() }).optional(),
@@ -377,23 +380,9 @@ export function startSavedConversationSaver(atoms: Atoms): () => void {
     };
 }
 
-/**
- * Waits for the queued saves at most `ms`; never rejects, so the quit gate always closes the
- * window. A wait that runs out is logged.
- */
-export async function drainSavedConversations(ms = QUIT_DRAIN_MS): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timedOut = new Promise<"timeout">((resolve) => {
-        timer = setTimeout(() => resolve("timeout"), ms);
-    });
-    try {
-        const outcome = await Promise.race([queue.then(() => "done" as const), timedOut]);
-        if (outcome === "timeout") logFailure("drain", new Error("queued saves still running"));
-    } catch (cause) {
-        logFailure("drain", cause);
-    } finally {
-        clearTimeout(timer);
-    }
+/** Waits for the queued saves; the quit gate bounds the wait. */
+export async function drainSavedConversations(): Promise<void> {
+    await queue;
 }
 
 /** Reads the list of saved conversations, after the queued saves. */

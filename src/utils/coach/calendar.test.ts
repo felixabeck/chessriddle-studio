@@ -50,6 +50,7 @@ function task(fields: Partial<TrainingTask>): TrainingTask {
         seriesId: null,
         activity: null,
         loggedMinutes: null,
+        doneMinutes: null,
         createdAt: 0,
         updatedAt: 0,
         ...fields,

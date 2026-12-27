@@ -393,6 +393,8 @@ pub(crate) struct LoggableSession {
     pub surface: PracticeSurface,
     pub started_at: i64,
     pub ended_at: i64,
+    /// Still open: `ended_at` is its last answer so far.
+    pub open: bool,
     /// The time spent, as [`SessionSummary::active_ms`] counts it.
     pub active_ms: i64,
     /// The exercises asked: attempts without introduced cards and too-short submissions, which
@@ -682,6 +684,7 @@ impl PracticeSessionStore {
                     surface: summary.surface,
                     started_at: summary.started_at,
                     ended_at: summary.ended_at.unwrap_or(summary.last_at),
+                    open: summary.ended_at.is_none(),
                     active_ms: summary.active_ms,
                 });
             }

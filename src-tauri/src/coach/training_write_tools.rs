@@ -29,16 +29,16 @@ use super::{
             CoachTrainingOutcome, CoachTrainingRefusal, MAX_COACH_SORTED_MATERIALS_PER_TURN,
         },
         parse_calendar_date, truncate_chars, CoachChangeKind, NotebookEntryWriter, NotebookError,
-        NotebookStore, SaveTrainingAreaInput, SaveTrainingPlanInput, TrainingMaterial,
-        TrainingMaterialStatus, TrainingReviewPeriodKind, TrainingSessionNote, MAX_ID_CHARS,
-        MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_RATING_LINES, MAX_REVIEW_RATING_VALUE,
-        MAX_TRAINING_AREAS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
+        NotebookStore, SaveTrainingAreaInput, SaveTrainingPlanInput, TrainingActivity,
+        TrainingMaterial, TrainingMaterialStatus, TrainingReviewPeriodKind, TrainingSessionNote,
+        ACTIVITY_KEYS, MAX_ID_CHARS, MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_RATING_LINES,
+        MAX_REVIEW_RATING_VALUE, MAX_TRAINING_AREAS, MAX_TRAINING_MATERIALS,
+        MAX_WEEKLY_TARGET_MINUTES,
     },
     personal::PersonalActivity,
     personal_tools::{parse_status, resolve_area},
     practice_sessions::{
-        is_valid_session_id, PracticeSessionStore, PracticeStoreError, PracticeSurface,
-        MAX_NOTE_CHARS,
+        is_valid_session_id, PracticeSessionStore, PracticeStoreError, MAX_NOTE_CHARS,
     },
     puzzle_notes::{copy_old_notes, judged_attempt},
     tool_result::{
@@ -94,7 +94,7 @@ type FieldTable = [(&'static str, &'static [&'static [&'static str]])];
 const CALENDAR_OP_FIELDS: [(&str, &[&[&str]]); 14] = [
     ("add_task", &[TASK_FIELDS]),
     ("change_task", &[ID, TASK_FIELDS]),
-    ("tick_task", &[ID, &["done"]]),
+    ("tick_task", &[ID, &["done", "minutes"]]),
     ("comment_task", &[ID, &["text", "mode"]]),
     ("delete_task", &[ID]),
     ("add_date", &[DATE_FIELDS]),
@@ -105,7 +105,7 @@ const CALENDAR_OP_FIELDS: [(&str, &[&[&str]]); 14] = [
     ("log_session", &[SESSION_FIELDS]),
     ("change_session", &[ID, SESSION_FIELDS, &["mode"]]),
     ("delete_session", &[ID]),
-    ("set_auto_log", &[&["on"]]),
+    ("set_auto_log", &[&["on", "fast_games"]]),
 ];
 
 const PLAN_FIELDS: &[&str] = &[
@@ -155,11 +155,16 @@ pub(crate) fn tool_specs(writes_training: bool) -> Vec<ToolSpec> {
 }
 
 fn plan_spec() -> ToolSpec {
+    let activities = json!({
+        "type": "array", "items": { "type": "string", "enum": ACTIVITY_KEYS },
+        "description": "What Studio logs by itself into this area when no task says otherwise. An activity belongs to one area: giving it to one takes it from the other."
+    });
     let area = json!({
         "type": "object",
         "properties": {
             "name": { "type": "string", "description": "1 to 64 characters." },
-            "weekly_target_minutes": { "type": "integer", "minimum": 0, "maximum": MAX_WEEKLY_TARGET_MINUTES }
+            "weekly_target_minutes": { "type": "integer", "minimum": 0, "maximum": MAX_WEEKLY_TARGET_MINUTES },
+            "activities": activities.clone()
         },
         "required": ["name"],
         "additionalProperties": false
@@ -213,7 +218,8 @@ fn plan_spec() -> ToolSpec {
                             "weekly_target_minutes": {
                                 "type": ["integer", "null"], "minimum": 0, "maximum": MAX_WEEKLY_TARGET_MINUTES,
                                 "description": "null removes the target."
-                            }
+                            },
+                            "activities": activities
                         },
                         "required": ["name"],
                         "additionalProperties": false
@@ -238,14 +244,13 @@ fn calendar_spec() -> ToolSpec {
         description: "Write the player's calendar and training log directly, 1 to 42 \
                       operations per call. op: add_task (date, title, minutes?, area?, \
                       material_id?, activity?), change_task (id and the fields to change), \
-                      tick_task (id, \
-                      done), comment_task (id, text, mode?), delete_task (id), \
+                      tick_task (id, done, minutes? it took), comment_task (id, text, mode?), delete_task (id), \
                       add_date (kind, title, start_date, end_date?, start_time?, end_time?, \
                       location?, note?, repeat_weekly?, repeat_until?), change_date (id and the \
                       fields to change, mode? for note), skip_week and restore_week (id, date), \
                       delete_date (id), log_session \
                       (date, minutes, area?, material_id?, text?, task_id?), change_session (id and the fields to \
-                      change, mode? for text), delete_session (id), set_auto_log (on). A field \
+                      change, mode? for text), delete_session (id), set_auto_log (on?, fast_games?). A field \
                       its operation does not take is refused. Ids come from training_log. A weekly date is one item \
                       under one id: change_date and delete_date act on all its weeks, past and \
                       coming. When a single week falls out, use skip_week with the day in that \
@@ -256,11 +261,13 @@ fn calendar_spec() -> ToolSpec {
                       weeks before the new start_date, so for a change from some week on end the \
                       series with repeat_until and add a new one. Only a date of one day has \
                       times or repeats weekly. minutes 0, area '', material_id '', activity '' and task_id \
-                      '' remove the value. activity is the trainer whose sessions Studio \
-                      logs by itself and counts toward the task. task_id names a task of the \
+                      '' remove the value. activity is what Studio \
+                      logs by itself and counts toward the task. add_task takes no day before \
+                      today: training already done is a session, never a task added afterwards. task_id names a task of the \
                       session's own day that the session counts toward; the session takes the \
                       task's area and material where it has none. set_auto_log switches \
-                      Studio's automatic logging of practice sessions on or off; it is a \
+                      Studio's automatic logging on or off, and with fast_games whether online \
+                      blitz and bullet games count too; it is a \
                       setting, not undone from the change list, and the player can switch it \
                       back on the Training page. The result says per operation what was done or \
                       refused, with the change id; 'unchanged' means the item already was \
@@ -303,11 +310,12 @@ fn calendar_spec() -> ToolSpec {
                             "repeat_until": { "type": "string" },
                             "activity": {
                                 "type": "string",
-                                "enum": ["", "practice", "chessriddle", "offline_puzzles", "endgames", "coordinates"],
-                                "description": "practice: repertoire practice; chessriddle: ChessRiddle tactics; offline_puzzles; endgames: the endgame trainer; coordinates."
+                                "enum": std::iter::once("").chain(ACTIVITY_KEYS).collect::<Vec<_>>(),
+                                "description": "practice: repertoire practice; chessriddle: ChessRiddle tactics; offline_puzzles; endgames: the endgame trainer; coordinates; online_games: games on a connected account; game_analysis: work on the player's own finished games in Studio."
                             },
                             "task_id": { "type": "string" },
                             "on": { "type": "boolean" },
+                            "fast_games": { "type": "boolean" },
                             "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
                         },
                         "required": ["op"],
@@ -502,6 +510,8 @@ struct AreaArg {
     name: String,
     #[serde(default)]
     weekly_target_minutes: Option<u32>,
+    #[serde(default)]
+    activities: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -513,6 +523,8 @@ struct AreaChangeArg {
     /// Absent keeps the target, `null` removes it.
     #[serde(default, deserialize_with = "present")]
     weekly_target_minutes: Option<Option<u32>>,
+    #[serde(default)]
+    activities: Option<Vec<String>>,
 }
 
 /// A present field, `null` included, as `Some`: tells "remove" from "keep".
@@ -604,6 +616,8 @@ struct CalendarOp {
     task_id: Option<String>,
     #[serde(default)]
     on: Option<bool>,
+    #[serde(default)]
+    fast_games: Option<bool>,
     #[serde(default)]
     player_agreed: bool,
 }
@@ -879,8 +893,8 @@ fn task_value(task: &TrainingTask) -> Value {
     json!({
         "id": task.id, "date": task.date, "title": task.title, "minutes": task.minutes,
         "area": task.area_name, "done": task.done, "comment": task.comment,
-        "activity": task.activity.map(PracticeSurface::key),
-        "logged_minutes": task.logged_minutes,
+        "activity": task.activity.map(TrainingActivity::key),
+        "logged_minutes": task.logged_minutes, "done_minutes": task.done_minutes,
     })
 }
 
@@ -987,7 +1001,8 @@ fn session_value(note: &TrainingSessionNote) -> Value {
     json!({
         "id": note.id, "date": note.date, "minutes": note.minutes, "area": note.area_name,
         "text": note.text, "task_id": note.task_id,
-        "source": note.source.map(PracticeSurface::key), "exercises": note.exercises,
+        "source": note.source.map(TrainingActivity::key), "exercises": note.exercises,
+        "subject": note.subject,
         "solved_elsewhere": note.solved_elsewhere,
     })
 }
@@ -1220,10 +1235,33 @@ impl TrainingWriteTools {
         {
             return Ok(self.finish("write_plan_result", refused(&reason)));
         }
+        let known = |keys: &[String]| -> Option<Vec<TrainingActivity>> {
+            keys.iter()
+                .map(|key| TrainingActivity::from_key(key.trim()))
+                .collect()
+        };
+        let all_known = args
+            .areas
+            .iter()
+            .chain(&args.areas_add)
+            .map(|area| &area.activities)
+            .chain(
+                args.areas_change
+                    .iter()
+                    .filter_map(|change| change.activities.as_ref()),
+            )
+            .all(|keys| known(keys).is_some());
+        if !all_known {
+            return Ok(self.finish(
+                "write_plan_result",
+                refused(&format!("activities are of {}.", ACTIVITY_KEYS.join(", "))),
+            ));
+        }
         let area = |a: AreaArg| SaveTrainingAreaInput {
             id: None,
             name: a.name,
             weekly_target_minutes: a.weekly_target_minutes,
+            activities: known(&a.activities).unwrap_or_default(),
         };
         let write = match args.mode.trim() {
             "create" => CoachPlanWrite::Create(SaveTrainingPlanInput {
@@ -1247,6 +1285,7 @@ impl TrainingWriteTools {
                         name: change.name,
                         new_name: change.new_name,
                         weekly_target_minutes: change.weekly_target_minutes,
+                        activities: change.activities.as_deref().and_then(known),
                     })
                     .collect(),
                 areas_remove: args.areas_remove,
@@ -1268,6 +1307,7 @@ impl TrainingWriteTools {
                 "first_weekday": plan.first_weekday,
                 "areas": plan.areas.iter().map(|a| json!({
                     "name": a.name, "weekly_target_minutes": a.weekly_target_minutes,
+                    "activities": a.activities.iter().map(|activity| activity.key()).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
                 "weekly_questions": plan.weekly_questions.iter().map(|q| &q.text).collect::<Vec<_>>(),
                 "monthly_questions": plan.monthly_questions.iter().map(|q| &q.text).collect::<Vec<_>>(),
@@ -1385,9 +1425,9 @@ impl TrainingWriteTools {
         let activity = match op.activity.as_deref().map(str::trim) {
             None => None,
             Some("") => Some(None),
-            Some(key) => match PracticeSurface::from_key(key) {
+            Some(key) => match TrainingActivity::from_key(key) {
                 Some(surface) => Some(Some(surface)),
-                None => return Ok(refused("activity is not one of the trainers.")),
+                None => return Ok(refused("activity is not one Studio logs by itself.")),
             },
         };
         let task_link = clearable(op.task_id.clone());
@@ -1438,7 +1478,10 @@ impl TrainingWriteTools {
                 let (Some(id), Some(done)) = (need_id(), op.done) else {
                     return Ok(refused("tick_task needs id and done."));
                 };
-                outcome(store.coach_tick_task(turn, id, done).await, task_value)?
+                outcome(
+                    store.coach_tick_task(turn, id, done, op.minutes).await,
+                    task_value,
+                )?
             }
             "comment_task" => {
                 let (Some(id), Some(text)) = (need_id(), op.text) else {
@@ -1563,13 +1606,14 @@ impl TrainingWriteTools {
                 )?
             }
             "set_auto_log" => {
-                let Some(on) = op.on else {
-                    return Ok(refused("set_auto_log needs on."));
-                };
-                match store.set_auto_log(on).await {
+                if op.on.is_none() && op.fast_games.is_none() {
+                    return Ok(refused("set_auto_log needs on or fast_games."));
+                }
+                match store.set_auto_log_settings(op.on, op.fast_games).await {
                     Ok(stored) => Written::Value(json!({
                         "outcome": "done",
-                        "auto_log": stored,
+                        "auto_log": stored.on,
+                        "fast_games": stored.fast_games,
                         "note": "A setting: not in the change list; the player switches it on the \
                                  Training page.",
                     })),
@@ -2221,6 +2265,61 @@ mod tests {
         .await;
         assert_eq!(off["operations"][0]["auto_log"], false);
         assert!(!fx.notebook.auto_log_on().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_plan_and_the_log_switch_take_activities_and_fast_games() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let areas = |study: Value, fix: Value| {
+            json!({ "mode": "create", "goal": "g", "areas": [
+                { "name": "Study", "activities": study },
+                { "name": "Fix", "activities": fix }
+            ] })
+        };
+        let unknown = call(&on, WRITE_PLAN, areas(json!(["chess"]), json!([]))).await;
+        assert!(
+            unknown.to_string().contains("activities are of"),
+            "{unknown}"
+        );
+        let twice = areas(json!(["practice"]), json!(["practice"]));
+        let twice = call(&on, WRITE_PLAN, twice).await;
+        assert!(twice.to_string().contains("one area only"), "{twice}");
+
+        let plan = areas(json!(["practice", "endgames"]), json!(["game_analysis"]));
+        let written = call(&on, WRITE_PLAN, plan).await;
+        assert_eq!(written["outcome"], "done", "{written}");
+        // An activity given to one area leaves the other; an area without the field keeps its own.
+        let patch = json!({ "mode": "patch", "player_agreed": true, "areas_change": [
+            { "name": "Fix", "activities": ["game_analysis", "endgames"] },
+            { "name": "Study", "weekly_target_minutes": 60 }
+        ] });
+        let patched = call(&on, WRITE_PLAN, patch).await;
+        assert_eq!(patched["outcome"], "done", "{patched}");
+        let plan = fx.notebook.get_training_plan().await.unwrap().plan.unwrap();
+        let held: Vec<_> = plan
+            .areas
+            .iter()
+            .map(|area| area.activities.clone())
+            .collect();
+        assert_eq!(
+            held,
+            [
+                vec![TrainingActivity::Practice],
+                vec![TrainingActivity::GameAnalysis, TrainingActivity::Endgames],
+            ]
+        );
+
+        let empty = write_one_op(&on, json!({ "op": "set_auto_log" })).await;
+        assert!(
+            empty["reason"].as_str().unwrap().contains("fast_games"),
+            "{empty}"
+        );
+        let fast = write_one_op(&on, json!({ "op": "set_auto_log", "fast_games": true })).await;
+        assert_eq!(
+            (&fast["auto_log"], &fast["fast_games"]),
+            (&json!(true), &json!(true))
+        );
     }
 
     #[tokio::test]

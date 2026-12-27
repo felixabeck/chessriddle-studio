@@ -16,6 +16,7 @@ export function ProportionBar({
   soft = false,
   track = false,
   reference = null,
+  colour,
   className,
 }: {
   /** Bar length as a share (0..1) of the available width; `null` or `<= 0` draws no fill. */
@@ -27,6 +28,8 @@ export function ProportionBar({
   track?: boolean;
   /** Position (0..1) of a reference tick on the scale. */
   reference?: number | null;
+  /** A colour of its own instead of the tone's, for bars that stand for named things. */
+  colour?: string;
   className?: string;
 }) {
   const width =
@@ -47,7 +50,7 @@ export function ProportionBar({
           data-bar-fill=""
           data-tone={tone}
           data-soft={soft || undefined}
-          style={{ width: `${width * 100}%` }}
+          style={{ width: `${width * 100}%`, ...(colour ? { background: colour } : {}) }}
         />
       )}
       {refPos !== null && (
@@ -67,6 +70,7 @@ export function CoachMeter({
   soft = false,
   track = false,
   reference = null,
+  colour,
   value,
   muted = false,
   compact = false,
@@ -83,6 +87,8 @@ export function CoachMeter({
   track?: boolean;
   /** Position (0..1) of a reference tick on the scale. */
   reference?: number | null;
+  /** See {@link ProportionBar}. */
+  colour?: string;
   value: string;
   /** De-emphasises the printed value (e.g. zero cells in the tally). */
   muted?: boolean;
@@ -107,6 +113,7 @@ export function CoachMeter({
         soft={soft}
         track={track}
         reference={reference}
+        colour={colour}
       />
       <span
         className={valueClassName ? `${classes.meterValue} ${valueClassName}` : classes.meterValue}

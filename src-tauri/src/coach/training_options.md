@@ -59,3 +59,10 @@ Playing against an engine (New Tab, "Play"), and going through one's own games o
 
 ## Outside Studio
 Books, courses, a trainer, the club and other websites are just as valid. Keep what already works for the player.
+
+## What Studio logs by itself
+While "Log training automatically" is on (Training page), Studio writes these into the training log with their active time and ticks a task of that day that names them:
+- The five trainers above, and ChessRiddle puzzles solved on the website or in the app.
+- Online games of the connected accounts, with the time both sides used: rapid and classical games, blitz and bullet only when the player switched that on. Studio fetches new games at the start, when the player comes back to its window and every half hour.
+- Work on the player's own finished games on an analysis board, talking to you about the game included. Pauses count up to 10 minutes.
+A session under 2 minutes is not logged alone: the short sessions of one kind count together once the day's training of that kind reaches 2 minutes. Videos, books, club games and other websites Studio cannot see; the player logs them, or tells you.
