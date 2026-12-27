@@ -41246,7 +41246,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### The test compile of the main crate reaches the gate scope's 18 GiB cap and is killed, while the gate sizes it at 8 GiB
 
-* **ID:** f-20261225-50 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-50 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 99047c30-8b51-4775-a716-4c37c26bf2cf
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, drain session 99047c30, `push-gate` attempt QecNke on 6f3c56dd0 (tuxedo-atlas or its sibling clone; the host was not recorded).
@@ -41256,6 +41256,12 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Not known:** the peak of a compile that is not killed, and why it grew. The sibling checkout's compile of the same crate stood at 8.9 GiB RSS after 94 s, unfinished.
 * **Fix direction:** measure `memory.peak` of a cold `cargo test --bins --no-run` first. Then reduce it (`CARGO_PROFILE_TEST_DEBUG=line-tables-only` is known to work for runs in a session scope) or correct the charge and the cap to what was measured.
 * **Proof:** a cold build of the test binary in the gate scope with `oom_kill 0`, its `memory.peak` recorded beside the constant.
+* **Resolution (2026-12-27, 957f0832d, d-20261227-12):** the crate has line tables instead of full debug info in debug and test builds, and the gate charges 19 GiB per compiler job instead of 8. One job is still admitted from 9 GiB usable. The release-surface checker accepts exactly this one profile entry.
+* **Why it grew:** the crate itself. About 8 GB are resident after borrow checking alone; full debug info added 3.4 GiB on top. Incremental compilation, codegen units and the dependencies' debug info make no real difference (measured).
+* **Rejected:** refusing below the full charge, which would stop every Rust gate on the laptop; raising the scope cap.
+* **Proof:** cold `cargo test --bins --no-run` in the gate scope: before, one `rustc` at 19181174784 bytes and `memory.peak` at the cap (534 limit events); after, 15503155200 bytes, `memory.peak` 16300843008, swap 0, `oom_kill 0`. With the laptop's cap reproduced: `oom_kill 0`, 3688833024 bytes of swap. The full native suite passed.
+* **Left:** the laptop's scope has about 0.6 GiB left; filed as "The main crate's test compile has about 0.6 GiB of memory left in the laptop's gate scope and grows with the crate".
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"cf37e445e62b1d62d518013eedaf84fe77b6bd3b6cf4963b0bfcd290f42791f0","header_sha256":"df26c7bffc7634f75ef9d9dace5020bab38b65876f1350d2b3209357fa83ac51","header_status":"handled","input_sha256":"96576f15b6eed7353933d70a1766c6931ab8bb685f9e5a83ac6d617863eb50af","kind":"mutation-receipt","operation":"d5ac92c1a2702cec4a03f4bff453161db37a16f7a4cda682336b084661d190a2","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-50"],"target":"f-20261225-50","v":1} -->
 
 ---
 
