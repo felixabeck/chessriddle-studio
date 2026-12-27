@@ -41638,7 +41638,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### CI rust: the Library sync disconnect test counts reports before the worker has handled the disconnect
 
-* **ID:** f-20261227-03 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261227-03 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 52093791189
 * **Repair owner:** e1fe4e45-d3c7-4d2d-baf1-073d954769de on tuxedo-felix, 2026-12-27T11:00:00Z
@@ -41651,3 +41651,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** with the disconnect message delayed the old test fails and the new one passes.
 * **Open question:** none; a test-only change.
 * **Related:** f-20261221-02 (same file, a wait that returned at an intermediate report).
+* **Handled (2026-12-27, Claude Code, Opus 5.6, direct work on the comment caret fix):** commit "test(library-sync): count the disconnect's reports only once it is handled". The mock's 503 asks for a retry after one second. When the machine stalls longer between the sign-out and the disconnect message, the retry ends first, the run starts again without an account and reports `SignInNeeded`; the disconnect message then reports it a second time. The test now sends a message that the worker refuses without a report and takes its baseline after the reply, because the worker handles messages in order.
+* **Proof:** with a 1.5 s stall at that place the old test fails with CI's own numbers (`left: 6, right: 5`) and the new one passes; it also passes without the stall.
+* **Rejected:** holding the retry open with a gate in the mock server. The baseline is right on both paths without it.
+* **Known limit of this test:** `next_scan_at` is never armed before the disconnect here, so the test does not notice if the disconnect handler stops clearing it.
+* **Repair owner line:** the host was tuxedo-atlas, not tuxedo-felix.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"4d9f1d764b017f8aaa06f9b4f56e9aabfc37996beead986011954999be8a2d57","header_sha256":"90ab91aaf512945ca54e51dfab59fa7fa641deb265c5187800e18bce59ae66d0","header_status":"handled","input_sha256":"68c335cbb6e55602c6f1a99600860db4ff6598d61c94ff433e47844ccaa52122","kind":"mutation-receipt","operation":"d7056d398f77e4935536e1402f8f23d10fe69fd64e74d851cb790c834d839428","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-03"],"target":"f-20261227-03","v":1} -->
