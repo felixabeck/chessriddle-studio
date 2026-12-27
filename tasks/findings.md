@@ -40374,6 +40374,9 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Proof:** `trainingDay.test.ts`, `opening.test.ts`, `session.test.ts`, `runPlanner.test.ts`, `PracticeModals.test.tsx`, `personalToolHandlers.test.ts`, `lessonTraining.test.ts`; each part of the fix was reverted in turn and its test went red. Both clock changes, 23:50 and 00:10 are covered. The lesson and repertoire practice e2e specs pass. Not driven in the real app.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"40a597429a93f47fa590431d634a988b1b45f5cfa9f8cae480117ccbfae9b868","header_sha256":"e36edba09d3f769c356746b7936061c7daa76520755419ad92b3a435823ac51c","header_status":"handled","input_sha256":"32c74238b54116425c9f1aa7c532e2adc0f469def2715aeaa693722eba1cc6dd","kind":"mutation-receipt","operation":"3b7d247b0131449aadab748b7ea863eb2f01f9640363a14c40d240eedcf25adf","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-07"],"target":"f-20261225-07","v":1} -->
 
+* **Commit:** after the rebase the change is 2c46bb904, "fix(practice): make a card due on its training day, not at the minute of the last answer" (537875b88 before it). Pushed in 84672e2f3; every `Test` job green.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2265d853eeaf628bc276f85be6f22c539f931b2472701d9b50e7b5d86adb0136","input_sha256":"6db0eee939c2c50a5dc34d8f48ece44195e254f93c481e77c3dbf7ff367ac199","kind":"mutation-receipt","operation":"f8a18a2c3dfbd3e794306f9826198f1b8562d65f63e3223349fd7a418121fe38","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-07"],"target":"f-20261225-07","v":1} -->
+
 ### Leaving a "Train openings" run drops the current answers from its summary, and an old run's summary with its Coach button stays above later sessions
 
 * **ID:** f-20261225-08 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
