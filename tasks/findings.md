@@ -41631,3 +41631,23 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Cause:** ten screenshot comparisons in `book-pdf`, `assistant`, `guide` and `chessriddle-training` still showed the training filter's old name. `378fb2d78` re-recorded those ten.
 * **Proof:** the logs of jobs 160768555222 (3 failed) and 160768555418 (7 failed) show only `toHaveScreenshot` failures in those four specs. The later run 52005255356 on `1c9e4cbc1` is green, and so is the newest completed run 52072319504 on `248d212ea`.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"42d4037a1dbe9524b00a68c45d25bddd1bf8c58513f17b36fa88d1a4e7704ab8","header_sha256":"4d5d70f2e57d207f6a15b651c2b78cdd7a78edd97ee8e1819bdb24d47cdbd844","header_status":"handled","input_sha256":"227eb529c53cb35622a9abfa94d76fc3006cc0e2e07030b3e2bed2160fbe53e9","kind":"mutation-receipt","operation":"0dbd40ceab0daee1245bbd3e44944a8bc3134be7a8c102528c1ddca9276003df","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-10"],"target":"f-20261226-10","v":1} -->
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### CI rust: the Library sync disconnect test counts reports before the worker has handled the disconnect
+
+* **ID:** f-20261227-03 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 52093791189
+* **Repair owner:** e1fe4e45-d3c7-4d2d-baf1-073d954769de on tuxedo-felix, 2026-12-27T11:00:00Z
+* **Found by:** Claude Code (Opus 5.6), 2026-12-27, `pnpm ci:remote:check` before the push of the comment caret fix
+* **Where:** `src-tauri/src/library_sync/worker.rs`, test `disconnect_during_retry_wait_stays_paused_as_sign_in_needed` (assertion at line 5234)
+* **Spotted outside diff:** yes; first red run 52093791189 on 91bb5c86f, a records-only commit, so no code change caused it.
+* **Failure scenario:** on a loaded machine the job `rust` fails with `left: 6, right: 5` at the revision assertion. Every push is then refused.
+* **Defect:** the worker can publish `SignInNeeded` twice, from the account error of the running request (`handle_account_error`) and from the `AccountDisconnected` message. `wait_for_state` returns at the first one, so the revision taken as the baseline is one short.
+* **Next step:** take the baseline only after the worker has handled the disconnect message.
+* **Proof:** with the disconnect message delayed the old test fails and the new one passes.
+* **Open question:** none; a test-only change.
+* **Related:** f-20261221-02 (same file, a wait that returned at an intermediate report).
