@@ -40065,7 +40065,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Each new notebook version needs nine edits by hand, two of which repeat what the step table already says
 
-* **ID:** f-20261224-89 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-89 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/notebook/schema.rs:6-26`, `:166-203`, `:412-873`, `:917-1286`, `:1297-1450`, `:1761-1770`; `src-tauri/src/coach/notebook/recovery.rs:394-436`; model in `src-tauri/src/coach/review_cache.rs:2604-2607`
@@ -40074,6 +40074,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** (1) The open path asks the step table. (2) Names of backups come from the version number; constants stay only where code branches. (3) One function builds the schema at a version from the steps, for the fresh file and all tests; `SCHEMA_VERSION` comes from the last step. (4) The next version that touches `CoachChanges` drops the check on action and kind, which the code tests on reading. Keep one backup copy per step: d-20261221-13 names one as its way back.
 * **Proof:** one test over the step table: a file at each version opens and ends with the same structure as a fresh one. Control: with one step removed it fails. All migration tests stay green.
 * **Prior art:** f-20261219-13 moved the code here unchanged; d-20261130-09 has the table for the review cache.
+* **Handled:** 2026-12-27, Claude Code (Opus 5.6), drain, commit `c4d401cf0`. `SCHEMA_STEPS` in `src-tauri/src/coach/notebook/schema.rs` has one line per notebook version (number, SQL, the tables it adds). The current version, a fresh file, the migration, the tables a file must hold, the check of a backup and the names of the backups all follow from it; a gap, a doubled or a misplaced line does not compile. The lists of tables, the 44 backup-name constants, the version constants and the 22 builders of old schemas are gone (705 lines fewer in the file). Named versions stay only where code branches: the first with lesson pictures (6) and the first with deleted lessons in the change log (19).
+* **Already done before:** the open path's own list of old versions had become a range up to `SCHEMA_VERSION` earlier (point 1 of the fix direction).
+* **Unchanged:** every SQL step (compared with the version before), every backup name and one backup copy per step (d-20261221-13).
+* **For the next version:** the comment at `V21_ADDITIONS_SQL` says that the next rebuild of `CoachChanges` leaves out the CHECKs of `Action` and `EntryKind` (point 4). No version was raised for it now.
+* **Proof run:** `a_notebook_of_every_version_ends_with_the_structure_of_a_fresh_one` in `notebook/tests.rs` opens a file of each version, compares its tables, indexes and views with a fresh file, compares its tables with the step table, and checks one copy per step. Control: with the SQL of step 18 skipped in the migration it fails at the structure; a table without step 13 does not compile. All 319 notebook tests are green. New tests also hold the literal backup name, a file of version 0 (damaged, unchanged) and the picture sweep at versions 6 and 19.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"c73543e09f7fcbc477069a44a7ac34fc55830bf259dba55975c93a86e3ef4760","header_sha256":"3c14eb572b59305ba8d4b6e2086c5511677c7e2f65370c277ac1b868fa484b49","header_status":"handled","input_sha256":"b9a019b669c690a44b0af1b24a8d2c9d01fceee81dd936396512636435a24425","kind":"mutation-receipt","operation":"d091567a0db76c488641e9f08d24a2cfda174009f1b0f05e13210bd4cffdc0bc","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-89"],"target":"f-20261224-89","v":1} -->
 
 ### The Coach's notice promises "You can undo every change", which is no longer true, and the Guide's list of what is sent is out of date
 
