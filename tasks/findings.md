@@ -41400,7 +41400,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Enter pressed in the instant after a click is lost, and the board then stays without the keyboard until the next click
 
-* **ID:** f-20261226-15 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-15 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-26, two review lenses of the repair for `Test` run 52001545709, which hit it with synthetic input
@@ -41410,6 +41410,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** a keydown that finds a check pending from a pointer release is not keyboard navigation. Run the check first, then let the hotkeys see the key as pressed on the board.
 * **Proof:** a case in `src/utils/boardFocus.test.ts`: pointer release on a radio, Enter before the timers run, then the focus is on the board and the next Enter reaches the hotkeys. Tab and a control reached with Tab keep their behaviour.
 * **Prior art:** f-20261225-38 (584d8e9ba) introduced the return of the keys after a click on a switch or menu.
+* **Closed (2026-12-27, drain session 2737fbdd-9d22-4f76-813a-d0c2e1aa89bb):** 1d3074f9f. A keydown other than Tab that finds a check pending runs it first (`runPendingCheckAndRetarget` in `src/utils/boardFocus.ts`). If the focus moved, the event's `target` is shadowed with the element that now has it, so React, the hotkeys and `isKeyboardActivation` treat the key as pressed on the board. The first Enter already starts the round.
+  * **Measured:** with trusted keys in Chromium and WebKit, Enter and Space cause no click on the button, link, checkbox or radio that lost the focus during the keydown. Only an arrow key still walked the radio group, so that default is prevented.
+  * **Proof:** unit cases in `boardFocus.test.ts` and `CoordinatesTraining.test.tsx`, and e2e tests with held zero-delay timers in `board-focus.spec.ts` (Chromium and WebKit) and `coordinates-training.spec.ts`. The unit cases and the `board-focus` test are red with the old source, the `coordinates-training` test is red without the radio line.
+  * **Rejected:** dispatching a copy of the event on the board (d-20261128-40), and a target lookup in each hotkey hook, which would leave the clicked control's own React handlers running.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"51168380802f04e111dae34c7b3d3e8accb6154ace2984c69842f4aa0e72c0e7","header_sha256":"0a5db49b8cb28b257a512c331e7652404c973e6f453125aad81cabd8e9383c52","header_status":"handled","input_sha256":"50a2b5f694ed67930d6f6330cdeca37936808f2e84f3ba137628a2524e168862","kind":"mutation-receipt","operation":"45cf9bbe18c0ff98f5a6c7354e01c5bdb29dd5e931636722f009445373d212ea","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-15"],"target":"f-20261226-15","v":1} -->
 
 ### Remote CI repair: Test
 * **ID:** f-20261226-16 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
