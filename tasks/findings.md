@@ -41171,6 +41171,9 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Fix direction:** then one native command, sent when an aid is shown on a puzzle whose choice is fixed as rated, and confirmed before the next submission, with Retry when it fails. After it `ratedPin` and `rated` are false. An older website answers 403 (`updateRequired`): the attempt stays shown as rated and goes on. The hint route is no substitute.
 * **Proof:** store test: a rated too short verdict, then Show pieces: the report is sent once, the label turns to Unrated after its answer, and a submission waits for it (red today). Controls: 403 leaves Rated; pieces shown before the first submission send no report.
 * **Prior art:** f-20261225-15, d-20261225-25; the website's f-20261222-12.
+* **Website part done (2026-12-27, chess-tactics-app `5d6a5c83e2`), not deployed:** `DESKTOP_ROUTE_ALLOWLIST` names `POST /api/v1/puzzles/{puzzle_id}/solving-aid`. A desktop test proves that a recorded aid makes a puzzle already fixed as rated unrated, and an old training protocol is still refused with 409. /privacy (DE, EN, ES, revision 2026-12-27) and `LEGAL.md` say what Studio sends. The consent text already covers it.
+* **Still blocked:** by the website's production deploy only. Then Studio's part as in the fix direction. It also needs the report when Show moves is already on as a puzzle fixed as rated loads (`applyShownMoves` in `next`).
+<!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"1a04a74ce17b0572c42c414dc18b9731c676d99d3fd459ffc8eac6af81ef79da","input_sha256":"0f758a92d543a4d702b315501579ad6e8335cd5ca78a9571701fc9b1cf2e11f3","kind":"mutation-receipt","operation":"a13844451d55429595f9a40af257abcab72c274cf7482a03c637a8f6cdf8462b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-49"],"target":"f-20261225-49","v":1} -->
 
 ---
 
