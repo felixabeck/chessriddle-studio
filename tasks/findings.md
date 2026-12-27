@@ -41734,7 +41734,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### rust-windows-test runs into nextest's 35-minute global timeout on a slow hosted runner
 
-* **ID:** f-20261227-06 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261227-06 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** e70cba6b-dcf9-4513-b6a6-1b3e8ab09ee2
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-27, waiting for CI after a push that changed one e2e mock and the ledger
@@ -41745,3 +41745,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Defect:** the limit lies inside the spread of the hosted Windows runners again. The test step of the 29 green runs before it took 19.6 to 27.7 min and once 31.5 min (52136726256); the suite grew from 4399 to 5239 tests since the limit was set (d-20261218-10).
 * **Fix direction:** raise nextest's global timeout and the step bound above the slowest projected run (about 36 min), and keep the job bound above the sum of the step bounds. The 5-minute `slow-timeout` still ends a hung test. Prior art: f-20261218-09.
 * **Proof:** the next `Test` run's `rust-windows-test` is green.
+* **Resolution (2026-12-27):** nextest's `global-timeout` is 45 minutes, the test step 46 and the job 102 (d-20261227-13). The 5-minute `slow-timeout` per test is unchanged. Fix commit: "ci(rust): give the grown Windows test suite time for a slow hosted runner".
+* **Proof:** `scripts/check-tool-version-parity.mjs` and its 190 tests pass. The hosted proof is `rust-windows-test` on the `Test` run of the push that carries this entry; reopen it if that job meets the limit again.
+* **Not adopted:** a checker clause that pins nextest's own limit below the step bound (review-tests, should-fix). The gap is older than this change and has caused no failure.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"856c4b976785a4eb8a5f0a4b074f652fcc3b9b5647316012a7645dc553f50900","header_sha256":"436c34401b780481062bd1d6b706b2ce39f86651a658a51c4ad8a1f9b730d4f6","header_status":"handled","input_sha256":"f167a85875d4107a16b9b713b0dd002b4166efb93904c2e6f6bbe68df969914d","kind":"mutation-receipt","operation":"3643afe780f4caa5cde5bccefa90e4aa5ead7b03233aa886b211a7a2ab8c3430","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-06"],"target":"f-20261227-06","v":1} -->
