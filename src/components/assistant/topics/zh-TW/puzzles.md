@@ -2,7 +2,7 @@
 id: puzzles
 title: 戰術謎題與訓練
 summary: 透過 ChessRiddle 線上訓練或離線謎題資料庫進行戰術練習。
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 若要開始解題，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Puzzle.Title}}。
@@ -15,7 +15,7 @@ source: fe0526bcd76227e2
 - 三種模式訓練在腦中看棋盤。所需資訊在訓練欄下方的面板中；送出後，引擎會出現在那裡。
   - {{label:Training.PreMoves}}：面板列出剛走的著法，但棋盤仍顯示這些著法之前的局面。請解答它們所到達的局面。
   - {{label:Training.Pieceless}}：棋盤是空的，面板列出棋子。{{label:Training.ShowPieces}} 會顯示它們。
-  - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 清單中有一步是對手的錯誤。先選取它，再輸入反駁著法。開啟 {{label:Training.ShowOpeningMoves}} 後，棋盤會跟隨清單。
+  - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 清單中有一步是對手的錯誤。先選取它，再輸入反駁著法。開啟 {{label:Training.ShowOpeningMoves}} 後，棋盤會跟隨清單。透過清單上方的 {{label:Training.Opening.All}}，可以只訓練某一個開局或變例。
   - 點選面板標題列中的 {{label:Training.Voice.TurnOn}}，語音會讀出著法或棋子。按`空白鍵`播放或暫停。在你輸入著法之前，方向鍵在清單中移動。語音使用英語。
   - 顯示棋子或著法，或請求提示，都會使本次嘗試不計分。
 - 在{{label:Training.Evaluation.Mode}}中不走子。用棋盤旁的評估條或面板中的數字，從 -5 到 +5 估計引擎的評估。正值對白方有利。你的估計可以與實際值相差 40%，且至少允許相差 0.7 兵。{{label:Training.Settings.ShowMoves}} 在這裡不影響等級分。

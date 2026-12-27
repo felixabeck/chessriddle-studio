@@ -31,6 +31,14 @@ pub(crate) const MAX_TRAINING_DURATION_MS: u32 = 86_400_000;
 pub(crate) const MAX_TRAINING_EXCLUSIONS: usize = 50;
 // Bounds the allowlisted motif catalogue retained from the server.
 const MAX_TRAINING_MOTIFS: usize = 200;
+/// The website's catalogue has 118 openings with at most a few hundred variations each.
+const MAX_OPENINGS: usize = 500;
+const MAX_OPENING_VARIATIONS: usize = 1000;
+const MAX_OPENING_ALIASES: usize = 32;
+const MAX_OPENING_KEY_LENGTH: usize = 200;
+/// Between the parts of a variation's key: "najdorf-variation--english-attack".
+const VARIATION_SEPARATOR: &str = "--";
+const MAX_OPENING_NAME_LENGTH: usize = 300;
 // The length limit is the server's. ASCII alphanumeric identifiers are Studio's
 // stricter boundary policy.
 pub(crate) const MAX_TRAINING_MOTIF_LENGTH: usize = 50;
@@ -316,6 +324,28 @@ fn valid_positional_percentage(value: u8) -> bool {
         && value.is_multiple_of(POSITIONAL_PERCENTAGE_STEP)
 }
 
+/// The website's key of an opening or variation: words of `a-z` and `0-9` joined by hyphens.
+fn valid_opening_key(value: &str) -> bool {
+    (1..=MAX_OPENING_KEY_LENGTH).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+/// An opening of the website's catalogue, or one of its variations with everything under it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OpeningFilter {
+    pub opening: String,
+    pub variation: Option<String>,
+}
+
+impl OpeningFilter {
+    fn is_valid(&self) -> bool {
+        valid_opening_key(&self.opening) && self.variation.as_deref().is_none_or(valid_opening_key)
+    }
+}
+
 /// A request for the next puzzle.
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -333,6 +363,8 @@ pub(crate) struct TrainingNextRequest {
     pub pieces: Option<u8>,
     /// Opening blunder mode only, where it is required: the opening's length in full moves.
     pub opening_moves: Option<u8>,
+    /// Opening blunder mode only: the opening its puzzles come from; none for all openings.
+    pub opening: Option<OpeningFilter>,
     /// The longest solution a training session asks for, in the server's count, which for every
     /// mode but the opening blunder includes the move into the puzzle.
     pub max_solution: Option<u8>,
@@ -350,6 +382,7 @@ impl TrainingNextRequest {
             positional_percentage,
             pieces,
             opening_moves,
+            opening,
             max_solution,
         } = self;
         validate_filters(*source, *difficulty, motif.as_deref())?;
@@ -369,6 +402,9 @@ impl TrainingNextRequest {
             || !belongs(opening_moves, TrainingMode::OpeningBlunder, &|value| {
                 OPENING_MOVES.contains(value)
             })
+            || opening
+                .as_ref()
+                .is_some_and(|filter| *mode != TrainingMode::OpeningBlunder || !filter.is_valid())
             || max_solution.is_some_and(|tokens| {
                 *source == TrainingSource::Mistakes
                     || !runs::takes_max_solution(*mode)
@@ -410,6 +446,12 @@ impl TrainingNextRequest {
         }
         if let Some(moves) = self.opening_moves {
             query.push(("max_ply", (u16::from(moves) * 2).to_string()));
+        }
+        if let Some(filter) = &self.opening {
+            query.push(("opening_family_key", filter.opening.clone()));
+            if let Some(variation) = &filter.variation {
+                query.push(("opening_node_key", variation.clone()));
+            }
         }
         if let Some(tokens) = self.max_solution {
             query.push(("max_pv_length", tokens.to_string()));
@@ -581,6 +623,106 @@ pub(crate) fn motifs(body: &[u8]) -> Result<Vec<String>, AccountError> {
         }
     }
     Ok(names)
+}
+
+/// A variation of an opening the website has opening blunder puzzles for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OpeningVariation {
+    pub key: String,
+    /// English, without the opening's name: "Najdorf Variation, English Attack".
+    pub name: String,
+    pub count: u32,
+    /// Other spellings of the name, some with the opening's name before them.
+    pub aliases: Vec<String>,
+}
+
+/// An opening the website has opening blunder puzzles for. The catalogue's spellings of it are left
+/// out: they also hold the names of its variations, which would find the opening instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingOpening {
+    pub key: String,
+    /// English, as Studio names openings everywhere.
+    pub name: String,
+    pub count: u32,
+    pub popular: bool,
+    pub variations: Vec<OpeningVariation>,
+}
+
+/// The website's catalogue of openings. An entry Studio cannot use is left out alone; when
+/// none of the entries sent can be used, that is an error, not an empty choice.
+pub(crate) fn openings(body: &[u8]) -> Result<Vec<TrainingOpening>, AccountError> {
+    #[derive(Deserialize)]
+    struct Wire {
+        families: Vec<serde_json::Value>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Family {
+        family_key: String,
+        label: String,
+        count: u32,
+        popular: bool,
+        nodes: Vec<serde_json::Value>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Node {
+        node_key: String,
+        label: String,
+        count: u32,
+        search_aliases: Vec<String>,
+    }
+    // "base" is the website's own mark for an opening without a variation, not a name.
+    let usable = |key: &str, name: &str| {
+        valid_opening_key(key)
+            && valid_opening_name(name)
+            && !name.trim().eq_ignore_ascii_case("base")
+            && key.split(VARIATION_SEPARATOR).all(|part| part != "base")
+    };
+    let aliases = |names: Vec<String>| -> Vec<String> {
+        let names = names.into_iter().filter(|name| valid_opening_name(name));
+        names.take(MAX_OPENING_ALIASES).collect()
+    };
+    let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
+    let sent = wire.families.len();
+    let families = wire.families.into_iter().filter_map(|value| {
+        let family: Family = serde_json::from_value(value).ok()?;
+        if !usable(&family.family_key, &family.label) {
+            return None;
+        }
+        Some(TrainingOpening {
+            key: family.family_key,
+            name: family.label,
+            count: family.count,
+            popular: family.popular,
+            variations: family
+                .nodes
+                .into_iter()
+                .filter_map(|value| serde_json::from_value::<Node>(value).ok())
+                .filter(|node| usable(&node.node_key, &node.label))
+                .take(MAX_OPENING_VARIATIONS)
+                .map(|node| OpeningVariation {
+                    key: node.node_key,
+                    name: node.label,
+                    count: node.count,
+                    aliases: aliases(node.search_aliases),
+                })
+                .collect(),
+        })
+    });
+    let openings: Vec<_> = families.take(MAX_OPENINGS).collect();
+    if openings.is_empty() && sent > 0 {
+        return Err(AccountError::Server);
+    }
+    Ok(openings)
+}
+
+fn valid_opening_name(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.len() <= MAX_OPENING_NAME_LENGTH
+        && !value.chars().any(char::is_control)
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
@@ -2511,8 +2653,117 @@ mod tests {
             positional_percentage: None,
             pieces: None,
             opening_moves: None,
+            opening: None,
             max_solution: None,
         }
+    }
+
+    fn najdorf() -> OpeningFilter {
+        OpeningFilter {
+            opening: "sicilian-defense".into(),
+            variation: Some("najdorf-variation--english-attack".into()),
+        }
+    }
+
+    #[test]
+    fn an_opening_belongs_to_opening_blunders_and_is_a_key_of_the_catalogue() {
+        let asked = |source, mode, opening| TrainingNextRequest {
+            opening_moves: (mode == TrainingMode::OpeningBlunder).then_some(8),
+            opening: Some(opening),
+            ..next(source, mode)
+        };
+        let whole = OpeningFilter {
+            variation: None,
+            ..najdorf()
+        };
+        for filter in [najdorf(), whole.clone()] {
+            let request = asked(
+                TrainingSource::Tactics,
+                TrainingMode::OpeningBlunder,
+                filter,
+            );
+            assert_eq!(request.validate(), Ok(()), "{request:?}");
+        }
+        for (source, mode) in [
+            (TrainingSource::Tactics, TrainingMode::Tactic),
+            (TrainingSource::Tactics, TrainingMode::PreMoves),
+            (TrainingSource::Mistakes, TrainingMode::Tactic),
+        ] {
+            assert!(
+                asked(source, mode, najdorf()).validate().is_err(),
+                "{mode:?}"
+            );
+        }
+        for key in ["", "Sicilian Defense", "a&b=c", &"a".repeat(201)] {
+            for filter in [
+                OpeningFilter {
+                    opening: key.into(),
+                    ..najdorf()
+                },
+                OpeningFilter {
+                    variation: Some(key.into()),
+                    ..najdorf()
+                },
+            ] {
+                let request = asked(
+                    TrainingSource::Tactics,
+                    TrainingMode::OpeningBlunder,
+                    filter,
+                );
+                assert!(request.validate().is_err(), "{request:?}");
+            }
+        }
+        let (_, query) =
+            asked(TrainingSource::Tactics, TrainingMode::OpeningBlunder, whole).query();
+        assert!(query.contains(&("opening_family_key", "sicilian-defense".into())));
+        assert!(!query.iter().any(|(name, _)| *name == "opening_node_key"));
+    }
+
+    #[test]
+    fn the_opening_catalogue_leaves_out_only_what_it_cannot_use() {
+        let node = |key: &str, label: &str| json!({"nodeKey": key, "label": label, "count": 3, "searchAliases": [label, ""]});
+        let family = |key: &str, label: &str, nodes: Vec<Value>| {
+            json!({"familyKey": key, "label": label, "count": 9, "popular": true,
+                "searchAliases": [label], "nodes": nodes})
+        };
+        let body = json!({"version": 1, "families": [
+            family("sicilian-defense", "Sicilian Defense", vec![
+                node("najdorf-variation", "Najdorf Variation"),
+                node("base", "Main"),
+                node("najdorf-variation--base", "Najdorf Variation, Main"),
+                node("main", " BASE "),
+                node("long", &"a".repeat(301)),
+                node("control", "Two\nlines"),
+                node("Bad Key", "Bad"),
+                json!({"nodeKey": "no-count"}),
+            ]),
+            family("base", "Base", vec![]),
+            json!({"familyKey": "broken"}),
+            family("ruy-lopez", "Ruy Lopez", vec![]),
+        ]});
+        let openings = openings(body.to_string().as_bytes()).unwrap();
+        let keys: Vec<&str> = openings
+            .iter()
+            .map(|opening| opening.key.as_str())
+            .collect();
+        assert_eq!(keys, ["sicilian-defense", "ruy-lopez"]);
+        assert_eq!(
+            openings[0].variations,
+            [OpeningVariation {
+                key: "najdorf-variation".into(),
+                name: "Najdorf Variation".into(),
+                count: 3,
+                aliases: vec!["Najdorf Variation".into()],
+            }]
+        );
+        for unusable in [
+            json!({}),
+            json!({"families": [{"key": "sicilian-defense"}]}),
+        ] {
+            let read = super::openings(unusable.to_string().as_bytes());
+            assert_eq!(read, Err(AccountError::Server));
+        }
+        assert_eq!(super::openings(br#"{"families": []}"#), Ok(vec![]));
     }
 
     #[test]
@@ -2667,6 +2918,16 @@ mod tests {
                 ..tactics(OpeningBlunder)
             }),
             "/puzzles/opening-blunder/next?difficulty=250&max_ply=16"
+        );
+        assert_eq!(
+            spelled(&TrainingNextRequest {
+                opening_moves: Some(8),
+                opening: Some(najdorf()),
+                ..tactics(OpeningBlunder)
+            }),
+            "/puzzles/opening-blunder/next?difficulty=250&max_ply=16\
+             &opening_family_key=sicilian-defense\
+             &opening_node_key=najdorf-variation--english-attack"
         );
         assert_eq!(
             spelled(&TrainingNextRequest {

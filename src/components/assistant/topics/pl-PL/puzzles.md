@@ -2,7 +2,7 @@
 id: puzzles
 title: Zagadki i trening taktyczny
 summary: Rozwiązuj zadania taktyczne w internetowym treningu ChessRiddle lub z lokalnych baz zagadek offline.
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 Aby zacząć rozwiązywać zagadki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Puzzle.Title}}.
@@ -15,7 +15,7 @@ Gdy dostępny jest trening ChessRiddle, możesz przełączać się między {{lab
 - Trzy tryby ćwiczą widzenie szachownicy w pamięci. Potrzebne informacje są w panelu pod kolumną treningu, gdzie po wysłaniu pojawia się silnik.
   - {{label:Training.PreMoves}}: panel podaje ostatnio zagrane ruchy, ale szachownica pokazuje jeszcze pozycję sprzed nich. Rozwiąż pozycję, do której prowadzą.
   - {{label:Training.Pieceless}}: szachownica jest pusta, a panel wymienia figury. {{label:Training.ShowPieces}} je wyświetla.
-  - {{label:Training.OpeningBlunder}}: jeden ruch na liście {{label:Training.OpeningMoves}} był błędem przeciwnika. Wybierz go, a potem wprowadź obalenie. Z włączonym {{label:Training.ShowOpeningMoves}} szachownica podąża za listą.
+  - {{label:Training.OpeningBlunder}}: jeden ruch na liście {{label:Training.OpeningMoves}} był błędem przeciwnika. Wybierz go, a potem wprowadź obalenie. Z włączonym {{label:Training.ShowOpeningMoves}} szachownica podąża za listą. Przycisk {{label:Training.Opening.All}} nad listą pozwala trenować jeden debiut lub wariant.
   - {{label:Training.Voice.TurnOn}} w nagłówku panelu sprawia, że głos czyta ruchy lub figury. `Spacja` odtwarza go i wstrzymuje. Dopóki nie wprowadzisz ruchu, strzałki przechodzą przez listę.
   - Pokazanie figur lub ruchów albo podpowiedź sprawia, że próba nie wpływa na ranking.
 - W trybie {{label:Training.Evaluation.Mode}} nie wykonujesz ruchów. Oszacuj ocenę silnika od -5 do +5 paskiem obok szachownicy albo liczbą w panelu. Plus jest lepszy dla białych. Twoja ocena może różnić się o 40% od prawdziwej wartości, a zawsze o 0,7 pionka. {{label:Training.Settings.ShowMoves}} nie wpływa tu na ranking.

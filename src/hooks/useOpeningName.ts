@@ -32,6 +32,14 @@ function knownPrefixName(fens: string[]): string | undefined {
  * is pending it shows the name of the line's longest cached leading part (`knownPrefixName`).
  */
 export function useOpeningName(root: TreeNode, position: number[]): string {
+    return useOpeningLookup(root, position).name;
+}
+
+/** `useOpeningName` with whether the line's own lookup has ended, so "" means that it has no name. */
+export function useOpeningLookup(
+    root: TreeNode,
+    position: number[],
+): { name: string; settled: boolean } {
     // The line key and name of the most recent lookup this mount completed, shown only while that
     // line is still current. The cache read below is memoized on `key` by React Compiler, so a result
     // arriving after the render reaches the screen through here.
@@ -74,5 +82,5 @@ export function useOpeningName(root: TreeNode, position: number[]): string {
         };
     }, [key, root, position]);
 
-    return openingName;
+    return { name: openingName, settled: lastLookup?.key === key || openingNameCache.has(key) };
 }

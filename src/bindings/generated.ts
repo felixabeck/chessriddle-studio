@@ -213,6 +213,14 @@ async chessriddleTrainingMotifs() : Promise<Result<string[], AccountError>> {
     else return { status: "error", error: e  as any };
 }
 },
+async chessriddleTrainingOpenings() : Promise<Result<TrainingOpening[], AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_openings") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async librarySyncSnapshot(workspace: FileWorkspaceHandle) : Promise<Result<LibrarySyncSnapshot, LibrarySyncError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("library_sync_snapshot", { workspace }) };
@@ -5681,7 +5689,23 @@ annotation: number | null; mark: BookMark | null }
  * A position that is not in the book has no games and no moves.
  */
 export type OpeningBookPosition = { figures: OpeningBookFigures; moves: OpeningBookMove[] }
+/**
+ * An opening of the website's catalogue, or one of its variations with everything under it.
+ */
+export type OpeningFilter = { opening: string; variation: string | null }
 export type OpeningStatsData = { time_control: string; is_player_white: boolean; opening: string; won: number; drawn: number; lost: number }
+/**
+ * A variation of an opening the website has opening blunder puzzles for.
+ */
+export type OpeningVariation = { key: string; 
+/**
+ * English, without the opening's name: "Najdorf Variation, English Attack".
+ */
+name: string; count: number; 
+/**
+ * Other spellings of the name, some with the opening's name before them.
+ */
+aliases: string[] }
 export type OpponentAccount = { provider: OpponentProvider; username: string }
 export type OpponentAccountGames = { account: OpponentAccount; games: number }
 export type OpponentImportOutcome = { kind: "imported"; database: DatabaseHandle | null; accounts: OpponentAccountGames[]; merged: boolean } | { kind: "accountFailed"; account: OpponentAccount; error: ErrorPayload }
@@ -7684,10 +7708,23 @@ pieces: number | null;
  */
 openingMoves: number | null; 
 /**
+ * Opening blunder mode only: the opening its puzzles come from; none for all openings.
+ */
+opening: OpeningFilter | null; 
+/**
  * The longest solution a training session asks for, in the server's count, which for every
  * mode but the opening blunder includes the move into the puzzle.
  */
 maxSolution: number | null }
+/**
+ * An opening the website has opening blunder puzzles for. The catalogue's spellings of it are left
+ * out: they also hold the names of its variations, which would find the opening instead.
+ */
+export type TrainingOpening = { key: string; 
+/**
+ * English, as Studio names openings everywhere.
+ */
+name: string; count: number; popular: boolean; variations: OpeningVariation[] }
 /**
  * Which move of an opening was named as the blunder. `TrainingSubmission::decision_fen` is then the
  * position after that move, where the submitted line starts.

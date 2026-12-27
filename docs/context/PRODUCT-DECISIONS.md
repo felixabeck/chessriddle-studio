@@ -2332,4 +2332,11 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** the server alone decides when a tactic is
   explained: the first own move was wrong, or the solution was opened without a move. Studio repeats no
   part of that rule. The Guide names it in every language.
+
+## 2026-12-27 — Opening mistakes can be limited to one opening or variation
+
+- **Question:** A user (feedback report #27) asked whether the "Opening mistakes" training will let them choose the opening and variation as the app does. The filter was left out by the implementing session on 2026-12-17.
+- **Choice (Felix, 2026-12-27, accepting the recommendation):** The same filter as in the app, in the mode's own panel: all openings, one opening or one of its variations, found by name or by playing its moves on a board. Choosing one loads another puzzle at once.
+- **Felix's words (verbatim, 2026-12-27):** "I think he just wants an opening filter in studio." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree." and "Try to reuse as much as possible to make it look consistent."
+- **Decided by the implementing session (not Felix's words):** the openings keep the English names Studio shows everywhere else, while the app translates them. The choice holds for every tab while Studio runs and is not saved, as on the website. A training session ignores it. The app's filter by the colour that made the mistake is not part of this.
 - **Date:** 2026-12-27.

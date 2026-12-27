@@ -1,14 +1,11 @@
-import { Box, Button, Stack } from "@mantine/core";
-import { useForceUpdate } from "@mantine/hooks";
+import { Button, Stack } from "@mantine/core";
 import type { Color, NormalMove } from "chessops";
-import { chessgroundDests } from "chessops/compat";
 import { ArrowUpDown, LayoutGrid, Undo2 } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardOrientation } from "@/bindings";
-import PromotionModal from "@/components/boards/PromotionModal";
-import { usePromotionDrop } from "@/components/boards/usePromotionDrop";
 import { MiniBoard } from "@/components/common/MiniBoard";
+import { MoveEntryBoard } from "@/components/common/MoveEntryBoard";
 import {
   appendLessonLineMove,
   type LessonLineProgressError,
@@ -77,7 +74,6 @@ export function LessonBoardPreview({
   testIdPrefix: string;
 }) {
   const { t } = useTranslation();
-  const resetBoard = useForceUpdate();
 
   const lineText = recording?.lineText ?? "";
   const progress = useMemo(() => {
@@ -118,32 +114,18 @@ export function LessonBoardPreview({
     currentPosition !== null &&
     (progress?.moves.length ?? 0) < NOTEBOOK_MAX_LINE_MOVES;
 
-  function playRecordedMove(move: NormalMove) {
-    if (!recording || validation?.status !== "ok") {
-      resetBoard();
-      return;
-    }
+  function playRecordedMove(move: NormalMove): boolean {
+    if (!recording || validation?.status !== "ok") return false;
     const next = appendLessonLineMove(
       validation.fen,
       validation.position,
       recording.lineText,
       move,
     );
-    drop.clearPending();
-    if (next === null) {
-      resetBoard();
-      return;
-    }
+    if (next === null) return false;
     recording.onLineTextChange(next);
+    return true;
   }
-
-  const drop = usePromotionDrop({
-    position: currentPosition,
-    positionFen: currentFen ?? undefined,
-    canPlay: canRecord,
-    play: playRecordedMove,
-    reset: resetBoard,
-  });
 
   const lastStep = progress?.steps.at(-1);
   const lastMove = lastStep && lastMoveSquares(lastStep);
@@ -155,16 +137,17 @@ export function LessonBoardPreview({
           className={classes.notebookDialogPreviewBoard}
           data-testid={`${testIdPrefix}-board-preview`}
         >
-          <Box pos="relative">
-            {recording && (
-              <PromotionModal
-                pendingMove={drop.pendingMove}
-                cancelMove={drop.cancelMove}
-                confirmMove={drop.confirmMove}
-                turn={currentPosition.turn}
-                orientation={orientation}
-              />
-            )}
+          {recording ? (
+            <MoveEntryBoard
+              position={currentPosition}
+              fen={currentFen ?? validation.fen}
+              scaledSize={boardSize}
+              orientation={orientation}
+              lastMove={lastMove}
+              canPlay={canRecord}
+              onMove={playRecordedMove}
+            />
+          ) : (
             <MiniBoard
               fen={currentFen ?? validation.fen}
               scaledSize={boardSize}
@@ -172,17 +155,8 @@ export function LessonBoardPreview({
               turnColor={currentPosition.turn}
               check={currentPosition.isCheck()}
               lastMove={lastMove}
-              movable={
-                recording
-                  ? {
-                      dests: canRecord ? chessgroundDests(currentPosition) : new Map(),
-                      color: canRecord ? currentPosition.turn : undefined,
-                      onAfter: drop.after,
-                    }
-                  : undefined
-              }
             />
-          </Box>
+          )}
         </div>
       )}
       <Stack gap="xs" align="flex-start" className={classes.notebookDialogPreviewControls}>

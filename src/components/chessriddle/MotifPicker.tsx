@@ -50,6 +50,7 @@ export default function MotifPicker({
         key={name ?? "all"}
         className={classes.motif}
         aria-pressed={value === name}
+        data-chosen={value === name || undefined}
         aria-description={hint ?? undefined}
         data-tooltip={hint ?? undefined}
         onClick={() => choose(name)}

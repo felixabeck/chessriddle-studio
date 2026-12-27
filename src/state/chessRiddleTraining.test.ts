@@ -103,7 +103,10 @@ function fixture(
     let clock = 0;
     let key = 0;
     const today = { now: 1_765_620_000_000 };
-    const settings = createTrainingSettingsStore(settingsApi);
+    const settings = createTrainingSettingsStore({
+        chessriddleTrainingOpenings: vi.fn().mockResolvedValue([]),
+        ...settingsApi,
+    });
     const readAccount = vi.fn().mockResolvedValue({
         status: "connected",
         account: { handle: "account", tactic_rating: 1500, positional_rating: null },
@@ -2224,6 +2227,19 @@ test("each visualization mode asks with its own setting only", async () => {
     }
 });
 
+test("a chosen opening filters the opening blunders, whichever tab asks, and no other mode", async () => {
+    const { api, sessions, settings } = await visualization(openingBlunderPuzzle);
+    const najdorf = { opening: "sicilian-defense", variation: "najdorf-variation" };
+    settings.chooseOpening(najdorf);
+    const asked = () => api.chessriddleTrainingNext.mock.lastCall![0];
+    await sessions.next("tab");
+    expect(asked()).toMatchObject({ mode: "openingBlunder", opening: najdorf });
+    await sessions.next("tab", "tactics", "tactic");
+    expect(asked()).toMatchObject({ mode: "tactic", opening: null });
+    await sessions.next("tab", "mistakes");
+    expect(asked()).toMatchObject({ source: "mistakes", opening: null });
+});
+
 test("a pre-moves board stays before the announced moves, whatever is shown or entered", async () => {
     vi.mocked(playSound).mockClear();
     const before = trainingGameSteps(preMovesPuzzle.game!.moves);
@@ -3010,9 +3026,11 @@ describe("the exercises of a training session", () => {
         expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
             expect.objectContaining({ mode: "pieceless", pieces: 4 }),
         );
+        // A training session decides what it asks for; the player's opening is not part of it.
+        settings.chooseOpening({ opening: "sicilian-defense", variation: null });
         await sessions.serve("tab", { ...exercise, mode: "openingBlunder", openingMoves: 12 }, run);
         expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-            expect.objectContaining({ mode: "openingBlunder", openingMoves: 12 }),
+            expect.objectContaining({ mode: "openingBlunder", openingMoves: 12, opening: null }),
         );
         expect(save).not.toHaveBeenCalled();
         expect(settings.get().values.motif).toBeNull();

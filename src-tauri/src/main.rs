@@ -1961,6 +1961,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             chessriddle::chessriddle_training_settings,
             chessriddle::chessriddle_save_training_settings,
             chessriddle::chessriddle_training_motifs,
+            chessriddle::chessriddle_training_openings,
             library_sync::commands::library_sync_snapshot,
             library_sync::commands::library_sync_turn_on,
             library_sync::commands::library_sync_turn_off,
@@ -7506,6 +7507,10 @@ mod blocking_offload_scans {
             (
                 "chessriddle_training_motifs",
                 "reads online motif catalog from ChessRiddle HTTPS API only",
+            ),
+            (
+                "chessriddle_training_openings",
+                "reads online opening catalog from ChessRiddle HTTPS API only",
             ),
             (
                 "chessriddle_open_page",

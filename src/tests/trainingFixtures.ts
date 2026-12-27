@@ -3,6 +3,7 @@ import type {
     EvaluationVerdict,
     TrainingExplanation,
     TrainingNextRequest,
+    TrainingOpening,
     TrainingPuzzle,
     TrainingVerdict,
 } from "@/bindings";
@@ -70,6 +71,7 @@ export function nextRequest(
         positionalPercentage,
         pieces: null,
         openingMoves: null,
+        opening: null,
         maxSolution: null,
     };
 }
@@ -167,3 +169,55 @@ export const conversionExplanation: TrainingExplanation = {
     language: "en",
     referenceMove: "f3e5",
 };
+
+/** A small catalogue of openings, spelled as the website sends it. */
+export const trainingOpenings: TrainingOpening[] = [
+    {
+        key: "grunfeld-defense",
+        name: "Grünfeld Defense",
+        count: 40,
+        popular: false,
+        variations: [],
+    },
+    {
+        key: "queens-gambit",
+        name: "Queen's Gambit",
+        count: 300,
+        popular: true,
+        variations: [
+            {
+                key: "declined--exchange-variation",
+                name: "Declined, Exchange Variation",
+                count: 60,
+                aliases: [
+                    "Declined, Exchange Variation",
+                    "Queen's Gambit Declined",
+                    "Queen's Gambit Declined: Exchange Variation",
+                ],
+            },
+            // After its own variation, so what several share cannot be the first one by chance.
+            {
+                key: "declined",
+                name: "Declined",
+                count: 200,
+                aliases: ["Declined", "Queen's Gambit Declined", "Queen's Gambit: Declined"],
+            },
+        ],
+    },
+    {
+        key: "sicilian-defense",
+        name: "Sicilian Defense",
+        count: 1200,
+        popular: true,
+        variations: [
+            { key: "najdorf-variation", name: "Najdorf Variation", count: 260, aliases: [] },
+            {
+                key: "najdorf-variation--english-attack",
+                name: "Najdorf Variation, English Attack",
+                count: 45,
+                aliases: [],
+            },
+            { key: "okelly-variation", name: "O'Kelly Variation", count: 12, aliases: [] },
+        ],
+    },
+];

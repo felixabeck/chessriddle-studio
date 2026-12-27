@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzels en tactische training
 summary: Los tactiek op met de onlinetraining van ChessRiddle of met offlinepuzzeldatabases.
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 Open [[page:new-tab]] en klik op {{label:Home.Card.Puzzle.Title}} om puzzels op te lossen.
@@ -15,7 +15,7 @@ Voor **{{label:Puzzle.Source.ChessRiddle}}** is een verbonden ChessRiddle-accoun
 - Drie modi trainen het zien van het bord in je hoofd. Wat je nodig hebt, staat in het paneel onder de trainingskolom, waar na het indienen de engine verschijnt.
   - {{label:Training.PreMoves}}: het paneel toont de zetten die net zijn gespeeld, maar het bord toont nog de stelling ervoor. Los de stelling op waartoe ze leiden.
   - {{label:Training.Pieceless}}: het bord is leeg en het paneel noemt de stukken. {{label:Training.ShowPieces}} toont ze.
-  - {{label:Training.OpeningBlunder}}: één zet in de lijst {{label:Training.OpeningMoves}} was een fout van je tegenstander. Selecteer hem en voer dan de weerlegging in. Met {{label:Training.ShowOpeningMoves}} volgt het bord de lijst.
+  - {{label:Training.OpeningBlunder}}: één zet in de lijst {{label:Training.OpeningMoves}} was een fout van je tegenstander. Selecteer hem en voer dan de weerlegging in. Met {{label:Training.ShowOpeningMoves}} volgt het bord de lijst. Met {{label:Training.Opening.All}} boven de lijst train je één opening of variant.
   - {{label:Training.Voice.TurnOn}} in de kop van het paneel laat een stem de zetten of stukken voorlezen. Met `Spatie` speel je af en pauzeer je. Totdat je een zet invoert, ga je met de pijltoetsen door de lijst.
   - Als je de stukken of zetten toont of om een hint vraagt, telt de poging niet voor je rating.
 - Bij {{label:Training.Evaluation.Mode}} speel je geen zetten. Schat de evaluatie van de engine van -5 tot +5 met de balk naast het bord of het getal in het paneel. Plus is beter voor wit. Je schatting mag 40% van de werkelijke waarde afwijken, en altijd 0,7 pion. {{label:Training.Settings.ShowMoves}} heeft hier geen invloed op de rating.

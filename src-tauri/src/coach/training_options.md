@@ -21,7 +21,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
   - Mistakes: the player's earlier wrong puzzles again, unrated.
   - Pre-moves: the last moves are only listed, and the board still shows the position before them.
   - Pieceless: the board is empty and the pieces are listed.
-  - Opening blunder: find the opponent's mistake in a list of opening moves, then refute it.
+  - Opening blunder: find the opponent's mistake in a list of opening moves, then refute it. The player can limit it to one opening or variation in the panel.
   - Evaluation: no moves; the player estimates the engine's evaluation of a position as a number from -5 to +5. This trains judging a position.
   - Conversion: the player is clearly better and finds the one move that keeps the advantage. This trains winning won positions.
   - Resistance: the player is worse and finds the one move that resists most. This trains defending.

@@ -1,4 +1,10 @@
-import type { AccountError, TrainingSettingField, TrainingSettings } from "@/bindings";
+import type {
+    AccountError,
+    OpeningFilter,
+    TrainingOpening,
+    TrainingSettingField,
+    TrainingSettings,
+} from "@/bindings";
 import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
 import { tauri } from "@/platform/tauri";
 
@@ -40,7 +46,10 @@ export const defaultTrainingSettings: TrainingSettings = {
 };
 type Api = Pick<
     typeof tauri,
-    "chessriddleTrainingSettings" | "chessriddleSaveTrainingSettings" | "chessriddleTrainingMotifs"
+    | "chessriddleTrainingSettings"
+    | "chessriddleSaveTrainingSettings"
+    | "chessriddleTrainingMotifs"
+    | "chessriddleTrainingOpenings"
 >;
 type State = {
     status: "idle" | "loading" | "ready" | "unavailable";
@@ -48,6 +57,14 @@ type State = {
     motifs: string[];
     error: AccountError | null;
     motifError: AccountError | null;
+    /** The website's catalogue of openings; null until it has been read. */
+    openings: TrainingOpening[] | null;
+    openingsError: AccountError | null;
+    /**
+     * The opening the opening blunders come from; null for all. The website keeps it for the visit
+     * and not with the account, so Studio keeps it while it runs.
+     */
+    opening: OpeningFilter | null;
     saveError: AccountError | null;
     saving: boolean;
     reconciling: boolean;
@@ -65,6 +82,9 @@ export function createTrainingSettingsStore(api: Api) {
         motifs: [],
         error: null,
         motifError: null,
+        openings: null,
+        openingsError: null,
+        opening: null,
         saveError: null,
         saving: false,
         reconciling: false,
@@ -74,6 +94,7 @@ export function createTrainingSettingsStore(api: Api) {
     let generation = Symbol();
     let loading: Promise<void> | null = null;
     let motifRequest: symbol | null = null;
+    let openingsRequest: Promise<void> | null = null;
     let desired: TrainingSettings = { ...defaultTrainingSettings };
     // The fields changed here and not yet sent; the server's value wins for every other field.
     const pending = new Set<TrainingSettingField>();
@@ -124,6 +145,30 @@ export function createTrainingSettingsStore(api: Api) {
         } finally {
             if (motifRequest === request) motifRequest = null;
         }
+    };
+    const readOpenings = async () => {
+        const identity = generation;
+        publish({ openingsError: null });
+        try {
+            const openings = await api.chessriddleTrainingOpenings();
+            if (generation === identity) publish({ openings });
+        } catch (cause) {
+            if (generation !== identity) return;
+            const code = new ChessRiddleCommandError(cause).code;
+            publish({ openingsError: code });
+            // A lost connection shows in the panel, which offers to connect again.
+            if (requiresChessRiddleConnection(code)) unavailable(code);
+        }
+    };
+    /** Reads the openings when they are first needed; after a failed read, again. */
+    const loadOpenings = (): Promise<void> => {
+        if (state.openings) return Promise.resolve();
+        if (openingsRequest) return openingsRequest;
+        const request = readOpenings().finally(() => {
+            if (openingsRequest === request) openingsRequest = null;
+        });
+        openingsRequest = request;
+        return request;
     };
     const load = (force = false): Promise<void> => {
         if (loading) return loading;
@@ -193,6 +238,10 @@ export function createTrainingSettingsStore(api: Api) {
             }
         },
         retryMotifs: readMotifs,
+        loadOpenings,
+        chooseOpening(opening: OpeningFilter | null) {
+            publish({ opening });
+        },
         /** Reads the account again, for a change made on the website. Local changes win. */
         async refresh() {
             if (readError()) return load();
@@ -247,6 +296,7 @@ export function createTrainingSettingsStore(api: Api) {
             generation = Symbol();
             loading = null;
             motifRequest = null;
+            openingsRequest = null;
             refreshRequest = null;
             desired = { ...defaultTrainingSettings };
             pending.clear();
@@ -261,4 +311,5 @@ export const trainingSettings = createTrainingSettingsStore({
     chessriddleTrainingSettings: () => tauri.chessriddleTrainingSettings(),
     chessriddleSaveTrainingSettings: (change) => tauri.chessriddleSaveTrainingSettings(change),
     chessriddleTrainingMotifs: () => tauri.chessriddleTrainingMotifs(),
+    chessriddleTrainingOpenings: () => tauri.chessriddleTrainingOpenings(),
 });

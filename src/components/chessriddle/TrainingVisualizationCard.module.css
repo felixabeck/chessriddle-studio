@@ -16,6 +16,12 @@
   width: 4.5rem;
 }
 
+.opening {
+  flex-shrink: 0;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--cf-border);
+}
+
 .pieces {
   display: flex;
   align-items: baseline;

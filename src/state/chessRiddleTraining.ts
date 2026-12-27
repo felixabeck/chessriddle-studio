@@ -806,6 +806,9 @@ export function createChessRiddleTrainingSessions(
                 positionalPercentage: fetchMode === "mixed" ? effective.positionalPercentage : null,
                 pieces: fetchMode === "pieceless" ? effective.pieces : null,
                 openingMoves: fetchMode === "openingBlunder" ? effective.openingMoves : null,
+                // A training session's exercise takes puzzles of every opening.
+                opening:
+                    fetchMode === "openingBlunder" && !exercise ? settings.get().opening : null,
                 maxSolution: exercise?.maxSolution ?? null,
             });
             if (!current(tabId, entry, identity)) return;

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     chessriddleTrainingSettings: vi.fn(),
     chessriddleSaveTrainingSettings: vi.fn(),
     chessriddleTrainingMotifs: vi.fn(),
+    chessriddleTrainingOpenings: vi.fn(),
     chessriddleActiveRun: vi.fn(),
     chessriddleTrainingPlans: vi.fn(),
     chessriddleStartRun: vi.fn(),
@@ -291,6 +292,7 @@ test.each([
     "chessriddleTrainingSettings",
     "chessriddleSaveTrainingSettings",
     "chessriddleTrainingMotifs",
+    "chessriddleTrainingOpenings",
     "chessriddleActiveRun",
     "chessriddleTrainingPlans",
     "chessriddleStartRun",
@@ -315,6 +317,7 @@ test.each([
                     positionalPercentage: null,
                     pieces: null,
                     openingMoves: null,
+                    opening: null,
                     maxSolution: null,
                 });
             case "chessriddleMistakeCount":
@@ -383,6 +386,8 @@ test.each([
                 });
             case "chessriddleTrainingMotifs":
                 return tauri.chessriddleTrainingMotifs();
+            case "chessriddleTrainingOpenings":
+                return tauri.chessriddleTrainingOpenings();
             case "chessriddleActiveRun":
                 return tauri.chessriddleActiveRun();
             case "chessriddleTrainingPlans":
@@ -1409,6 +1414,7 @@ vi.mock("@/bindings/generated", () => ({
         chessriddleTrainingSettings: mocks.chessriddleTrainingSettings,
         chessriddleSaveTrainingSettings: mocks.chessriddleSaveTrainingSettings,
         chessriddleTrainingMotifs: mocks.chessriddleTrainingMotifs,
+        chessriddleTrainingOpenings: mocks.chessriddleTrainingOpenings,
         chessriddleActiveRun: mocks.chessriddleActiveRun,
         chessriddleTrainingPlans: mocks.chessriddleTrainingPlans,
         chessriddleStartRun: mocks.chessriddleStartRun,

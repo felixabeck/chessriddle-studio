@@ -15,7 +15,7 @@ export type MiniBoardMovable = {
 
 /**
  * The small board: the engine line's hover preview and the notation's diagrams. It is read-only
- * and takes no pointer events unless `movable` is set (the lesson dialog's line recording).
+ * and takes no pointer events unless `movable` is set (`MoveEntryBoard`).
  */
 export function MiniBoard({
   fen,
@@ -45,7 +45,7 @@ export function MiniBoard({
    * MINI_BOARD_SIZE does. Ignored when `size` is given.
    */
   scaledSize?: number;
-  /** When set, the board accepts legal moves from `dests`. Omitted everywhere except recording. */
+  /** When set, the board accepts legal moves from `dests`. Set by `MoveEntryBoard`. */
   movable?: MiniBoardMovable;
 }) {
   const interactive = movable !== undefined;

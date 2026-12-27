@@ -2,7 +2,7 @@
 id: puzzles
 title: パズルとタクティクスのトレーニング
 summary: ChessRiddle のオンライントレーニングまたはオフラインのパズルデータベースでタクティクスを解きます。
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 パズルを始めるには、[[page:new-tab]] を開いて「{{label:Home.Card.Puzzle.Title}}」をクリックします。
@@ -15,7 +15,7 @@ ChessRiddle のトレーニングが使えるときは、パズルパネル上�
 - 3 つのモードでは、頭の中で盤を見る練習をします。必要な情報は、トレーニング欄の下のパネルにあります。回答を送ると、そこにエンジンが表示されます。
   - {{label:Training.PreMoves}}: パネルに直前に指された手が並びますが、盤にはそれより前の局面が表示されたままです。それらの手の後の局面を解きます。
   - {{label:Training.Pieceless}}: 盤は空で、パネルに駒が並びます。「{{label:Training.ShowPieces}}」で駒を表示します。
-  - {{label:Training.OpeningBlunder}}: 「{{label:Training.OpeningMoves}}」の一覧のうち 1 手が相手のミスです。その手を選び、とがめる手を入力します。「{{label:Training.ShowOpeningMoves}}」で盤が一覧に合わせて動きます。
+  - {{label:Training.OpeningBlunder}}: 「{{label:Training.OpeningMoves}}」の一覧のうち 1 手が相手のミスです。その手を選び、とがめる手を入力します。「{{label:Training.ShowOpeningMoves}}」で盤が一覧に合わせて動きます。一覧の上の「{{label:Training.Opening.All}}」で、1 つのオープニングや変化だけを練習できます。
   - パネルの見出しの「{{label:Training.Voice.TurnOn}}」で、音声が手や駒を読み上げます。`Space` で再生と一時停止をします。手を入力するまでは、矢印キーで一覧を順にたどれます。
   - 駒や手を表示したりヒントを求めたりすると、その回答はレーティングの対象外になります。
 - 「{{label:Training.Evaluation.Mode}}」では手を指しません。盤の横のバーまたはパネルの数字で、エンジンの評価値を -5 から +5 の範囲で見積もります。プラスは白が有利という意味です。実際の値の 40% までのずれが許され、0.7 ポーン分までのずれは常に許されます。ここでは「{{label:Training.Settings.ShowMoves}}」はレーティングに影響しません。

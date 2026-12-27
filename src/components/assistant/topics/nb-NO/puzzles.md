@@ -2,7 +2,7 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
@@ -15,7 +15,7 @@ Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Sou
 - Tre moduser trener deg i å se brettet i hodet. Det du trenger, står i panelet under treningskolonnen, der motoren vises etter at du har sendt inn.
   - {{label:Training.PreMoves}}: Panelet lister opp de siste trekkene, men brettet viser fortsatt stillingen før dem. Løs stillingen de fører til.
   - {{label:Training.Pieceless}}: Brettet er tomt, og panelet lister opp brikkene. {{label:Training.ShowPieces}} viser dem.
-  - {{label:Training.OpeningBlunder}}: Ett trekk i listen {{label:Training.OpeningMoves}} var en feil av motstanderen. Velg det, og skriv så inn gjendrivelsen. Med {{label:Training.ShowOpeningMoves}} følger brettet listen.
+  - {{label:Training.OpeningBlunder}}: Ett trekk i listen {{label:Training.OpeningMoves}} var en feil av motstanderen. Velg det, og skriv så inn gjendrivelsen. Med {{label:Training.ShowOpeningMoves}} følger brettet listen. Med {{label:Training.Opening.All}} over listen kan du trene på én enkelt åpning eller variant.
   - Med {{label:Training.Voice.TurnOn}} øverst i panelet leser en stemme opp trekkene eller brikkene. `Mellomrom` starter den og setter den på pause. Til du skriver inn et trekk, går piltastene gjennom listen. Stemmen snakker engelsk.
   - Å vise brikkene eller trekkene, eller å be om et hint, gjør at forsøket ikke påvirker ratingen.
 - I {{label:Training.Evaluation.Mode}} spiller du ingen trekk. Anslå motorens evaluering fra -5 til +5 med stolpen ved siden av brettet eller tallet i panelet. Pluss er bedre for Hvit. Anslaget kan avvike med 40 % av den virkelige verdien, og alltid med 0,7 bønder. {{label:Training.Settings.ShowMoves}} påvirker ikke ratingen her.

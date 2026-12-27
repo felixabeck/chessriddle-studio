@@ -15,6 +15,7 @@ import {
     evaluationPuzzle,
     missedEstimate,
     openingBlunderPuzzle,
+    trainingOpenings,
     piecelessPuzzle,
     preMovesPuzzle,
 } from "../src/tests/trainingFixtures";
@@ -92,6 +93,7 @@ const commands: NonNullable<MockScenario["commands"]> = {
     chessriddle_open_page: { result: null },
     chessriddle_training_settings: { result: settings },
     chessriddle_training_motifs: { result: ["fork", "pin", "mateIn2"] },
+    chessriddle_training_openings: { result: trainingOpenings },
     chessriddle_account: { result: { status: "disconnected" } },
     connect_chessriddle: {
         result: {
@@ -3446,6 +3448,67 @@ test("Opening blunder wants the mistake first and then its refutation", async ({
             }),
         },
     ]);
+});
+
+test("one opening or variation can be chosen by name and by its moves", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const { card } = await openVisualization(
+        page,
+        mockScenario,
+        openingBlunderPuzzle,
+        en.translation["Training.OpeningBlunder"],
+        {},
+        {},
+        {
+            chessriddle_training_next: {
+                outcomes: [
+                    { result: puzzle },
+                    ...Array.from({ length: 4 }, () => ({ result: openingBlunderPuzzle })),
+                ],
+            },
+            get_opening_from_fens: { result: "Sicilian Defense: Najdorf Variation" },
+        },
+    );
+    const text = en.translation;
+    const trigger = card.locator("[data-training-opening]");
+    const picker = page.getByRole("dialog", { name: text["Training.Opening.Label"] });
+    const asked = async () => ((await nextRequests(page)).at(-1) as { request: unknown }).request;
+    await expect(trigger).toHaveText(new RegExp(text["Training.Opening.All"]));
+    await trigger.click();
+    await expect(picker.getByRole("textbox")).toBeFocused();
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await captureTraining(page, page, "en-US-desktop-opening-filter.png");
+    const sicilian = picker.getByRole("button", { name: /^Sicilian Defense/ });
+    // The training's keys rest: "?" would show its shortcuts.
+    await sicilian.press("?");
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await sicilian.press("Enter");
+    await picker.getByRole("button", { name: /^Najdorf Variation 260/ }).press("Enter");
+    await expect(picker).toHaveCount(0);
+    await expect(trigger).toHaveText(/Sicilian Defense: Najdorf Variation/);
+    await expect.poll(asked).toMatchObject({
+        opening: { opening: "sicilian-defense", variation: "najdorf-variation" },
+    });
+    await trigger.click();
+    await picker.getByText(text["Training.Opening.ByMoves"], { exact: true }).click();
+    const board = picker.locator("cg-board");
+    await playBoardMove(page, board, "e2", "e4");
+    await playBoardMove(page, board, "c7", "c5");
+    await expect(picker.locator("[data-training-opening-moves]")).toHaveText("1.e4 c5");
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await captureTraining(page, page, "en-US-desktop-opening-filter-moves.png");
+    await picker.getByRole("button", { name: /^Sicilian Defense 1,200/ }).click();
+    await expect
+        .poll(asked)
+        .toMatchObject({ opening: { opening: "sicilian-defense", variation: null } });
+    await trigger.click();
+    await picker.getByRole("button", { name: text["Training.Opening.All"], exact: true }).click();
+    await expect.poll(asked).toMatchObject({ opening: null });
 });
 
 test("with Show moves on, the board follows the opening and does not mark the blunder", async ({

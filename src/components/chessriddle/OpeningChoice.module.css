@@ -1,0 +1,33 @@
+.back {
+  align-self: flex-start;
+}
+
+.row {
+  composes: choice from "./choice.module.css";
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.opens {
+  flex-shrink: 0;
+}
+
+.moves {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

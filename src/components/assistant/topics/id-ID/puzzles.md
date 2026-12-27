@@ -2,7 +2,7 @@
 id: puzzles
 title: Teka-teki dan latihan taktik
 summary: Selesaikan taktik dengan latihan daring ChessRiddle atau basis data teka-teki luring.
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 Untuk mulai menyelesaikan teka-teki, buka [[page:new-tab]] dan klik {{label:Home.Card.Puzzle.Title}}.
@@ -15,7 +15,7 @@ Jika latihan ChessRiddle tersedia, Anda dapat beralih antara {{label:Puzzle.Sour
 - Tiga mode melatih Anda melihat papan di dalam kepala. Yang Anda perlukan ada di panel di bawah kolom latihan, tempat mesin muncul setelah Anda mengirim jawaban.
   - {{label:Training.PreMoves}}: panel mencantumkan langkah yang baru saja dimainkan, tetapi papan masih menunjukkan posisi sebelumnya. Selesaikan posisi yang dihasilkannya.
   - {{label:Training.Pieceless}}: papan kosong dan panel mencantumkan buahnya. {{label:Training.ShowPieces}} menampilkannya.
-  - {{label:Training.OpeningBlunder}}: satu langkah di daftar {{label:Training.OpeningMoves}} adalah kesalahan lawan Anda. Pilih langkah itu, lalu masukkan bantahannya. {{label:Training.ShowOpeningMoves}} membuat papan mengikuti daftar itu.
+  - {{label:Training.OpeningBlunder}}: satu langkah di daftar {{label:Training.OpeningMoves}} adalah kesalahan lawan Anda. Pilih langkah itu, lalu masukkan bantahannya. {{label:Training.ShowOpeningMoves}} membuat papan mengikuti daftar itu. Dengan {{label:Training.Opening.All}} di atas daftar, Anda dapat melatih satu pembukaan atau variasi saja.
   - {{label:Training.Voice.TurnOn}} di bagian atas panel membuat sebuah suara membacakan langkah atau buah. `Space` memutar dan menjedanya. Sampai Anda memasukkan langkah, tombol panah menelusuri daftar itu.
   - Menampilkan buah atau langkah, atau meminta petunjuk, membuat percobaan tidak dihitung untuk peringkat.
 - Di {{label:Training.Evaluation.Mode}}, Anda tidak memainkan langkah. Perkirakan evaluasi mesin dari -5 sampai +5 dengan bilah di samping papan atau angka di panel. Plus berarti lebih baik untuk Putih. Perkiraan Anda boleh meleset 40% dari nilai sebenarnya, dan selalu boleh meleset 0,7 bidak. {{label:Training.Settings.ShowMoves}} tidak memengaruhi peringkat di sini.

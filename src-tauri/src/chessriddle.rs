@@ -6,8 +6,9 @@ use crate::{
         history::{self, AccountPeriod, AttemptReview, StoredAnswer},
         runs::{self, RunFeedback, RunPlan, RunPosition, RunStart, RunSubmission, TrainingRun},
         CoordinatesSaved, CoordinatesSubmission, TrainingClassification, TrainingClassifyRequest,
-        TrainingHintRequest, TrainingNextRequest, TrainingPuzzle, TrainingSettings,
-        TrainingSettingsChange, TrainingSource, TrainingSubmission, TrainingVerdict,
+        TrainingHintRequest, TrainingNextRequest, TrainingOpening, TrainingPuzzle,
+        TrainingSettings, TrainingSettingsChange, TrainingSource, TrainingSubmission,
+        TrainingVerdict,
     },
     credentials::{ChessRiddleAccountHandle, ChessRiddleAccountMetadata, ChessRiddleCredentials},
     error::Error,
@@ -44,6 +45,8 @@ pub(crate) const RELEASE_AVAILABLE: bool = true;
 const DEV_API_ORIGIN: Option<&str> = option_env!("CHESSRIDDLE_API_ORIGIN");
 const DEV_WEB_ORIGIN: Option<&str> = option_env!("CHESSRIDDLE_WEB_ORIGIN");
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+/// Read cap of the opening catalogue: about 2,300 names with their other spellings.
+const OPENINGS_READ_CAP_BYTES: usize = 4 * 1024 * 1024;
 /// Read cap of a Library content download: twice the website's upload limit, so a body just above
 /// the limit is still read and reported per file instead of as a server error.
 const CONTENT_READ_CAP_BYTES: usize = 2 * library_wire::LIBRARY_MAX_BYTES as usize;
@@ -505,6 +508,7 @@ enum Action {
     Next(TrainingNextRequest),
     Settings(Option<TrainingSettingsChange>),
     Motifs,
+    Openings,
     OpenPage(WebsitePage, BrowserOpener),
     MistakeCount,
     Submit(TrainingSubmission),
@@ -540,6 +544,7 @@ enum Reply {
     Review(Box<AttemptReview>),
     Settings(TrainingSettings),
     Motifs(Vec<String>),
+    Openings(Vec<TrainingOpening>),
     Puzzle(Option<TrainingPuzzle>),
     MistakeCount(u32),
     Verdict(TrainingVerdict),
@@ -1259,6 +1264,21 @@ impl Worker {
         training::motifs(&body).map(Reply::Motifs)
     }
 
+    async fn openings(&mut self) -> Result<Reply, AccountError> {
+        let url = self
+            .endpoints
+            .api("/puzzles/opening-blunder/openings/catalog");
+        let (status, _, body) = self
+            .authenticated_raw(self.http.clone(), OPENINGS_READ_CAP_BYTES, |http| {
+                http.get(&url)
+            })
+            .await?;
+        if status != 200 {
+            return Err(training::server_error(status, &body));
+        }
+        training::openings(&body).map(Reply::Openings)
+    }
+
     async fn submit(&mut self, request: TrainingSubmission) -> Result<Reply, AccountError> {
         let body = training::submit_body(&request)?;
         let url = self.endpoints.api(&request.route());
@@ -1594,6 +1614,7 @@ impl Worker {
             Action::Next(request) => self.next(request).await,
             Action::Settings(settings) => self.settings(settings).await,
             Action::Motifs => self.motifs().await,
+            Action::Openings => self.openings().await,
             Action::OpenPage(page, opener) => {
                 let link = format!("{}{}", self.endpoints.web_origin, page.path()?);
                 self.endpoints.open_link(&link, opener.as_ref())?;
@@ -1805,6 +1826,17 @@ pub(crate) async fn chessriddle_training_motifs(
 ) -> Result<Vec<String>, AccountError> {
     match owner(&state)?.request(Action::Motifs).await? {
         Reply::Motifs(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_training_openings(
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Vec<TrainingOpening>, AccountError> {
+    match owner(&state)?.request(Action::Openings).await? {
+        Reply::Openings(value) => Ok(value),
         _ => Err(AccountError::Server),
     }
 }
@@ -2102,6 +2134,7 @@ mod tests {
         classify_bodies: Mutex<Vec<serde_json::Value>>,
         coordinates_status: AtomicU16,
         coordinates_bodies: Mutex<Vec<serde_json::Value>>,
+        openings_status: AtomicU16,
         run_status: AtomicU16,
         run_requests: Mutex<Vec<String>>,
         /// The access token of every Library transfer that arrived.
@@ -2151,6 +2184,7 @@ mod tests {
             positional_percentage: None,
             pieces: None,
             opening_moves: None,
+            opening: None,
             max_solution: None,
         })
     }
@@ -2274,6 +2308,20 @@ mod tests {
         attribution(&headers);
         assert!(!headers.contains_key("authorization"));
         Json(serde_json::json!({"motifs":[{"id":1,"name":"fork","hidden":"secret"}]}))
+    }
+
+    /// Larger than the read cap of the other answers, as the real catalogue is.
+    async fn training_openings(
+        State(state): State<Arc<ServerState>>,
+        headers: HeaderMap,
+    ) -> impl IntoResponse {
+        attribution(&headers);
+        assert!(headers.contains_key("authorization"));
+        let status = StatusCode::from_u16(state.openings_status.load(Ordering::SeqCst)).unwrap();
+        let body = serde_json::json!({"version": 1, "padding": "x".repeat(MAX_RESPONSE_BYTES),
+            "families": [{"familyKey": "ruy-lopez", "label": "Ruy Lopez", "count": 7,
+                "popular": true, "searchAliases": ["Ruy Lopez"], "nodes": []}]});
+        (status, Json(body))
     }
 
     async fn training_submit(
@@ -2591,6 +2639,7 @@ mod tests {
                 classify_bodies: Mutex::new(Vec::new()),
                 coordinates_status: AtomicU16::new(201),
                 coordinates_bodies: Mutex::new(Vec::new()),
+                openings_status: AtomicU16::new(200),
                 run_status: AtomicU16::new(200),
                 run_requests: Mutex::new(Vec::new()),
                 transfer_tokens: Mutex::new(Vec::new()),
@@ -2610,6 +2659,10 @@ mod tests {
                 .route("/api/v1/desktop-auth/revoke", post(revoke))
                 .route("/api/v1/puzzles/next", get(training_next))
                 .route("/api/v1/puzzles/opening-blunder/next", get(training_next))
+                .route(
+                    "/api/v1/puzzles/opening-blunder/openings/catalog",
+                    get(training_openings),
+                )
                 .route("/api/v1/puzzles/mistakes/next", get(training_next))
                 .route("/api/v1/puzzles/mistakes/count", get(training_count))
                 .route("/api/v1/puzzles/1/submit", post(training_submit))
@@ -2859,6 +2912,14 @@ mod tests {
         assert!(
             matches!(owner.request(Action::Motifs).await.unwrap(), Reply::Motifs(names) if names == ["fork"])
         );
+        assert!(
+            matches!(owner.request(Action::Openings).await.unwrap(), Reply::Openings(openings) if openings.len() == 1 && openings[0].key == "ruy-lopez")
+        );
+        fixture.state.openings_status.store(429, Ordering::SeqCst);
+        assert!(matches!(
+            owner.request(Action::Openings).await,
+            Err(AccountError::RateLimited)
+        ));
         let settings = match owner.request(Action::Settings(None)).await.unwrap() {
             Reply::Settings(value) => value,
             _ => panic!("expected settings"),
@@ -2947,6 +3008,7 @@ mod tests {
                     positional_percentage: percentage,
                     pieces: None,
                     opening_moves,
+                    opening: None,
                     max_solution: None,
                 }))
                 .await
@@ -3008,6 +3070,7 @@ mod tests {
                         positional_percentage: percentage,
                         pieces: None,
                         opening_moves: None,
+                        opening: None,
                         max_solution: None,
                     }))
                     .await,
@@ -3573,6 +3636,7 @@ mod tests {
                 fields: vec![TrainingSettingField::ShowMoves],
             })),
             Action::Motifs,
+            Action::Openings,
         ] {
             assert!(matches!(
                 owner.request(action).await,

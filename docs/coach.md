@@ -789,6 +789,7 @@ By-hand features without a Coach tool, each with its reason. A new feature adds 
 - Asking by voice: the microphone opens only when the player presses its button.
 - "Save to game" in the Report panel (the evaluations, marks and better lines of a shown report): the Coach writes comments and lines of its own, and what the engine's report puts into a game is the player's choice. The notation's view options, "Show engine lines" and "Show engine marks" among them: they change only what this window shows.
 - A timed run of opening training (Train openings for all repertoires, a folder, one repertoire, or a section or chapter of it, "Train folder", "Train whole repertoire", "Train" and "Train section" on a chapter, and "Train from here" on a move): the run is the player's own time box and takes over their board tabs one after another. The Coach starts the practice of one repertoire (`open_in_studio` with `practice`).
+- The opening filter of the opening blunders in ChessRiddle Training: it belongs to the panel of the puzzle being solved, choosing it loads another puzzle there, and it is forgotten when Studio closes. The Coach names the opening to choose.
 - The list at the notation's transposition icon: it only shows and opens the open file's other games or chapters with a position. The Coach looks up a position itself (`repertoire_lookup`, `position_stats`) and links the places it names.
 
 ### One Coach (2026-12-15)

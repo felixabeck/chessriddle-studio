@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles y entrenamiento táctico
 summary: Resuelve táctica con el entrenamiento en línea de ChessRiddle o con bases de datos de puzles sin conexión.
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 Para empezar a resolver puzles, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Puzzle.Title}}.
@@ -15,7 +15,7 @@ Cuando el entrenamiento de ChessRiddle esté disponible, puedes cambiar entre {{
 - Tres modos entrenan a ver el tablero mentalmente. Lo que necesitas está en el panel bajo la columna de entrenamiento, donde aparece el motor después de enviar.
   - {{label:Training.PreMoves}}: el panel muestra las últimas jugadas, pero el tablero sigue en la posición anterior a ellas. Resuelve la posición a la que llevan.
   - {{label:Training.Pieceless}}: el tablero está vacío y el panel enumera las piezas. {{label:Training.ShowPieces}} las muestra.
-  - {{label:Training.OpeningBlunder}}: una jugada de la lista {{label:Training.OpeningMoves}} fue un error de tu rival. Selecciónala y luego introduce la refutación. Con {{label:Training.ShowOpeningMoves}}, el tablero sigue la lista.
+  - {{label:Training.OpeningBlunder}}: una jugada de la lista {{label:Training.OpeningMoves}} fue un error de tu rival. Selecciónala y luego introduce la refutación. Con {{label:Training.ShowOpeningMoves}}, el tablero sigue la lista. Con {{label:Training.Opening.All}}, encima de la lista, puedes entrenar una sola apertura o variante.
   - Con {{label:Training.Voice.TurnOn}}, en la cabecera del panel, una voz lee las jugadas o las piezas. La tecla `Espacio` la inicia y la pausa. Hasta que introduzcas una jugada, las flechas recorren la lista.
   - Mostrar las piezas o las jugadas, o pedir una pista, hace que el intento no puntúe.
 - En {{label:Training.Evaluation.Mode}} no juegas ningún movimiento. Estima la evaluación del motor de -5 a +5 con la barra junto al tablero o con el número del panel. Más es mejor para las blancas. Tu estimación puede desviarse un 40 % del valor real, y siempre 0,7 peones. {{label:Training.Settings.ShowMoves}} no afecta aquí a la puntuación.

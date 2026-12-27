@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { TrainingSettings, TrainingSettingsChange } from "@/bindings";
+import { trainingOpenings } from "@/tests/trainingFixtures";
 import {
     createTrainingSettingsStore,
     defaultTrainingSettings,
@@ -23,6 +24,7 @@ function fixture() {
             async (change: TrainingSettingsChange): Promise<TrainingSettings> => change.settings,
         ),
         chessriddleTrainingMotifs: vi.fn().mockResolvedValue(["fork", "pin"]),
+        chessriddleTrainingOpenings: vi.fn().mockResolvedValue(trainingOpenings),
     };
     return { api, store: createTrainingSettingsStore(api) };
 }
@@ -364,4 +366,49 @@ test("while a later change waits, a confirmed save shows the server's other valu
     });
     await store.settled();
     expect(store.effective().motif).toBe("pin");
+});
+
+test("the openings are read once when they are needed, and again after a failure", async () => {
+    const { api, store } = fixture();
+    await store.load();
+    expect(api.chessriddleTrainingOpenings).not.toHaveBeenCalled();
+    api.chessriddleTrainingOpenings.mockRejectedValueOnce("network");
+    await store.loadOpenings();
+    expect(store.get()).toMatchObject({ openings: null, openingsError: "network" });
+    await Promise.all([store.loadOpenings(), store.loadOpenings()]);
+    expect(store.get()).toMatchObject({ openings: trainingOpenings, openingsError: null });
+    await store.loadOpenings();
+    expect(api.chessriddleTrainingOpenings).toHaveBeenCalledTimes(2);
+});
+
+test.each([false, true])(
+    "another account starts without the opening, and a late answer does not reach it, failure=%s",
+    async (failure) => {
+        const { api, store } = fixture();
+        const late = deferred<typeof trainingOpenings>();
+        api.chessriddleTrainingOpenings.mockReturnValueOnce(late.promise);
+        store.chooseOpening({ opening: "sicilian-defense", variation: null });
+        const reading = store.loadOpenings();
+        store.reset();
+        const own = deferred<typeof trainingOpenings>();
+        api.chessriddleTrainingOpenings.mockReturnValueOnce(own.promise);
+        const ownReading = store.loadOpenings();
+        if (failure) late.reject("network");
+        else late.resolve([]);
+        await reading;
+        expect(store.get()).toMatchObject({ opening: null, openings: null, openingsError: null });
+        // The late answer did not end the new account's own read either.
+        expect(store.loadOpenings()).toBe(ownReading);
+        own.resolve(trainingOpenings);
+        await ownReading;
+        expect(store.get().openings).toEqual(trainingOpenings);
+    },
+);
+
+test("a connection lost while the openings are read shows in the settings too", async () => {
+    const { api, store } = fixture();
+    await store.load();
+    api.chessriddleTrainingOpenings.mockRejectedValueOnce("invalidGrant");
+    await store.loadOpenings();
+    expect(store.get()).toMatchObject({ status: "unavailable", error: "invalidGrant" });
 });

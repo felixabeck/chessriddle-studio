@@ -14,7 +14,7 @@ When ChessRiddle training is available, you can switch between {{label:Puzzle.So
 - Three modes train seeing the board in your head. What you need is in the panel under the training column, where the engine appears after you submit.
   - {{label:Training.PreMoves}}: the panel lists the moves that were just played, but the board still shows the position before them. Solve the position they lead to.
   - {{label:Training.Pieceless}}: the board is empty and the panel lists the pieces. {{label:Training.ShowPieces}} shows them.
-  - {{label:Training.OpeningBlunder}}: one move in the {{label:Training.OpeningMoves}} list was a mistake by your opponent. Select it, then enter the refutation. {{label:Training.ShowOpeningMoves}} lets the board follow the list.
+  - {{label:Training.OpeningBlunder}}: one move in the {{label:Training.OpeningMoves}} list was a mistake by your opponent. Select it, then enter the refutation. {{label:Training.ShowOpeningMoves}} lets the board follow the list. {{label:Training.Opening.All}} above the list lets you train a single opening or variation instead.
   - {{label:Training.Voice.TurnOn}} in the panel's header lets a voice read the moves or pieces aloud. `Space` plays and pauses it. Until you enter a move, the arrow keys step through the list.
   - Showing the pieces or moves, or asking for a hint, makes the attempt unrated.
 - In {{label:Training.Evaluation.Mode}}, you play no moves. Estimate the engine's evaluation from -5 to +5 with the bar beside the board or the number in the panel. Plus is better for White. Your estimate may be off by 40% of the real value, and always by 0.7 pawns. {{label:Training.Settings.ShowMoves}} does not affect the rating here.

@@ -17,6 +17,7 @@ import {
 } from "@/state/chessRiddleTrainingSettings";
 import { announcedFrom, pieceList, type VisualizationType } from "@/utils/trainingVisualization";
 import TrainingCardHeader from "./TrainingCardHeader";
+import OpeningPicker from "./OpeningPicker";
 import TrainingMoveList from "./TrainingMoveList";
 import TrainingVoiceControls, { TrainingVoiceSwitch } from "./TrainingVoiceControls";
 import type { TrainingVoice } from "./useTrainingVoice";
@@ -116,6 +117,17 @@ export default function TrainingVisualizationCard({
           />
         )}
       </TrainingCardHeader>
+      {type === "openingBlunder" && picksPuzzle && (
+        <div className={classes.opening}>
+          <OpeningPicker
+            disabled={fixed}
+            onChange={(opening) => {
+              trainingSettings.chooseOpening(opening);
+              void sessions.next(id);
+            }}
+          />
+        </div>
+      )}
       {voice?.enabled && <TrainingVoiceControls voice={voice} />}
       <div className={classes.body}>
         {type === "preMoves" && game && (

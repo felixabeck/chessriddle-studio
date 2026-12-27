@@ -2,7 +2,7 @@
 id: puzzles
 title: 퍼즐과 전술 훈련
 summary: ChessRiddle 온라인 훈련 또는 오프라인 퍼즐 데이터베이스로 전술 문제 풀기.
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 퍼즐을 풀려면 [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을(를) 클릭하세요.
@@ -15,7 +15,7 @@ ChessRiddle 훈련을 사용할 수 있을 때는 퍼즐 패널 상단의 소스
 - 세 가지 모드는 머릿속으로 보드를 보는 연습입니다. 필요한 정보는 훈련 열 아래 패널에 있으며, 제출하면 그 자리에 엔진이 나타납니다.
   - {{label:Training.PreMoves}}: 패널에 방금 둔 수가 나오지만 보드는 그 이전 포지션을 보여 줍니다. 그 수들이 이르는 포지션을 푸세요.
   - {{label:Training.Pieceless}}: 보드는 비어 있고 패널에 기물이 나열됩니다. {{label:Training.ShowPieces}}를 켜면 기물이 보입니다.
-  - {{label:Training.OpeningBlunder}}: {{label:Training.OpeningMoves}} 목록의 한 수가 상대의 실수입니다. 그 수를 선택한 다음 응징하는 수를 입력하세요. {{label:Training.ShowOpeningMoves}}를 켜면 보드가 목록을 따라갑니다.
+  - {{label:Training.OpeningBlunder}}: {{label:Training.OpeningMoves}} 목록의 한 수가 상대의 실수입니다. 그 수를 선택한 다음 응징하는 수를 입력하세요. {{label:Training.ShowOpeningMoves}}를 켜면 보드가 목록을 따라갑니다. 목록 위의 {{label:Training.Opening.All}}에서 한 가지 오프닝이나 변형만 골라 훈련할 수 있습니다.
   - 패널 머리글의 {{label:Training.Voice.TurnOn}}를 누르면 음성이 수나 기물을 읽어 줍니다. `Space` 키로 재생하고 일시 정지합니다. 수를 입력하기 전까지 화살표 키로 목록을 이동합니다. 음성은 영어로 나옵니다.
   - 기물이나 수를 표시하거나 힌트를 요청하면 그 시도는 레이팅에 반영되지 않습니다.
 - {{label:Training.Evaluation.Mode}}에서는 수를 두지 않습니다. 보드 옆의 막대나 패널의 숫자로 엔진 평가를 -5에서 +5까지 추정하세요. 플러스는 백에게 유리합니다. 추정값은 실제 값의 40%까지, 최소 0.7폰까지 벗어나도 됩니다. {{label:Training.Settings.ShowMoves}} 설정은 여기서 레이팅에 영향을 주지 않습니다.

@@ -2,7 +2,7 @@
 id: puzzles
 title: 谜题与战术训练
 summary: 使用 ChessRiddle 在线训练或离线谜题数据库解答战术题。
-source: fe0526bcd76227e2
+source: db0548f0fcead033
 ---
 
 要开始解题，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Puzzle.Title}}。
@@ -15,7 +15,7 @@ source: fe0526bcd76227e2
 - 三种模式训练在脑中看棋盘。所需信息在训练栏下方的面板中；提交后，引擎会出现在那里。
   - {{label:Training.PreMoves}}：面板列出刚走的着法，但棋盘仍显示这些着法之前的局面。请解答它们所到达的局面。
   - {{label:Training.Pieceless}}：棋盘是空的，面板列出棋子。{{label:Training.ShowPieces}} 会显示它们。
-  - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 列表中有一步是对手的错误。先选中它，再输入反驳着法。开启 {{label:Training.ShowOpeningMoves}} 后，棋盘会跟随列表。
+  - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 列表中有一步是对手的错误。先选中它，再输入反驳着法。开启 {{label:Training.ShowOpeningMoves}} 后，棋盘会跟随列表。通过列表上方的 {{label:Training.Opening.All}}，可以只训练某一个开局或变例。
   - 点击面板标题栏中的 {{label:Training.Voice.TurnOn}}，语音会读出着法或棋子。按`空格键`播放或暂停。在你输入着法之前，方向键在列表中移动。语音使用英语。
   - 显示棋子或着法，或请求提示，都会使本次尝试不计分。
 - 在{{label:Training.Evaluation.Mode}}中不走子。用棋盘旁的评估条或面板中的数字，从 -5 到 +5 估计引擎的评估。正值对白方有利。你的估计可以与实际值相差 40%，且至少允许相差 0.7 兵。{{label:Training.Settings.ShowMoves}} 在这里不影响等级分。
