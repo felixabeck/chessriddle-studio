@@ -1,4 +1,4 @@
-import { inScopeCards } from "@/components/files/opening";
+import { getCardStatus, inScopeCards } from "@/components/files/opening";
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
 import { getBoardState } from "@/utils/treeReducer";
@@ -118,7 +118,7 @@ export function collectRunCandidates(
                 treeIndex,
             };
             if (candidate.kind === "unseen") unseen.push(candidate);
-            else if (new Date(position.card.due) <= now) due.push(candidate);
+            else if (getCardStatus(position.card, now) === "due") due.push(candidate);
             else practised.push(candidate);
         });
     }

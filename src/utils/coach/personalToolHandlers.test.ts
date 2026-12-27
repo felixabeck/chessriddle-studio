@@ -737,6 +737,39 @@ describe("answerPersonalTool", () => {
             '"Sicilian.pgn": this position is a practice card (due, 3 reviews, 1 lapses)',
         );
 
+        // A card with an interval of days is named by its training day.
+        const DAY_MS = 86_400_000;
+        const morning = new Date(2026, 11, 21, 9);
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(morning);
+        try {
+            for (const [days, state] of [
+                [1, "due"],
+                [2, "due 2026-12-22"],
+            ] as const) {
+                // After midnight: the stored due time lies a calendar day after the training day.
+                const answered = new Date(2026, 11, 21, 0, 10);
+                const learned = card(
+                    fens[2],
+                    3,
+                    new Date(answered.getTime() + days * DAY_MS).toISOString(),
+                );
+                Object.assign(learned.card, {
+                    scheduled_days: days,
+                    last_review: answered.toISOString(),
+                });
+                mocks.readPracticeDeckPositions.mockResolvedValueOnce([learned]);
+                const named = await answerPersonalTool(
+                    atoms(),
+                    { kind: "repertoireLookup", fen: fens[2], color: "white" },
+                    signal(),
+                );
+                expect(textOf(named)).toContain(`practice card (${state}, 3 reviews, 0 lapses)`);
+            }
+        } finally {
+            vi.useRealTimers();
+        }
+
         // Another colour's chapters are not read for practice.
         const black = await answerPersonalTool(
             atoms(),

@@ -14,6 +14,7 @@ import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { repeatCard } from "@/components/files/opening";
 import { isSameMove } from "@/utils/chessops";
+import { dueFrom } from "@/utils/trainingDay";
 import {
     buildLessonAnalysisTree,
     replayLessonLine,
@@ -128,6 +129,15 @@ export function lessonCard(review: LessonReview | null, now: Date): Card {
     };
 }
 
+/** From when a rated lesson counts as due (epoch milliseconds): the practice cards' rule. */
+function lessonDueFrom(review: LessonReview): number {
+    return dueFrom({
+        due: new Date(review.due),
+        scheduled_days: review.scheduledDays,
+        ...(review.lastReview === null ? {} : { last_review: new Date(review.lastReview) }),
+    }).getTime();
+}
+
 /** A ts-fsrs card as the schedule the notebook stores for `entryId`. */
 export function lessonReviewInput(entryId: string, card: Card): RecordLessonReviewInput {
     return {
@@ -193,7 +203,7 @@ export function buildLessonQueue(
     const trainable = trainableLessons(items, group);
     const chosen = ahead
         ? trainable
-        : trainable.filter((item) => item.review === null || item.review.due <= now);
+        : trainable.filter((item) => item.review === null || lessonDueFrom(item.review) <= now);
     const rated = chosen
         .filter((item) => item.review !== null)
         .sort((a, b) => a.review!.due - b.review!.due || a.entry.id.localeCompare(b.entry.id));
@@ -212,8 +222,10 @@ export function earliestLessonDue(
 ): number | null {
     let earliest: number | null = null;
     for (const { review } of items) {
-        if (!review || review.due <= after) continue;
-        if (earliest === null || review.due < earliest) earliest = review.due;
+        if (!review) continue;
+        const due = lessonDueFrom(review);
+        if (due <= after) continue;
+        if (earliest === null || due < earliest) earliest = due;
     }
     return earliest;
 }

@@ -227,6 +227,21 @@ describe("collectRunCandidates", () => {
         ]);
     });
 
+    it("takes a card of today in the morning, whatever time it was answered last", () => {
+        const answered = new Date(2026, 10, 23, 18, 20);
+        const positions = [1, 2].map((days) => {
+            const due = new Date(answered.getTime() + days * 86_400_000);
+            const position = card({ fen: `8/8/8/8/8/8/K7/${days}k5 w - - 0 1`, reps: 1, due });
+            return {
+                ...position,
+                card: { ...position.card, scheduled_days: days, last_review: answered },
+            };
+        });
+        const morning = new Date(2026, 10, 24, 9);
+        const collected = collectRunCandidates([{ file: "a", game: 0, positions }], morning, false);
+        expect(collected.map((entry) => entry.treeIndex)).toEqual([0]);
+    });
+
     it("ignores out-of-scope cards and future due cards", () => {
         const collected = collectRunCandidates(
             [

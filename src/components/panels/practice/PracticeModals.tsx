@@ -24,6 +24,7 @@ import {
   fileDeckKey,
 } from "@/state/practiceStorage";
 import type { RepertoireColor } from "@/state/repertoireDocument";
+import { dueFrom } from "@/utils/trainingDay";
 import { getBoardState, type TreeState } from "@/utils/treeReducer";
 
 /** The positions list draws rows of this many cards. */
@@ -234,7 +235,7 @@ function PositionsList({
                       key={position.fen}
                       title={`${formatMoveNumber(live.frame.node.halfMoves + 1)} ${formatSan(live.answer)}`}
                       badge={{ heading: t("Board.Practice.Status"), ...statusBadge[status] }}
-                      date={{ heading: t("Board.Practice.Due"), at: position.card.due }}
+                      date={{ heading: t("Board.Practice.Due"), at: dueFrom(position.card) }}
                       fen={position.fen}
                       repertoireColor={repertoireColor}
                       onNavigated={onNavigated}

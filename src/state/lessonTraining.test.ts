@@ -5,6 +5,7 @@ import { NotebookCommandError } from "@/platform/coach";
 import {
     buildLessonQueue,
     createLessonTrainingSessions,
+    earliestLessonDue,
     effectiveLessonGroup,
     LESSON_AGAIN_GAP,
     lessonCard,
@@ -14,8 +15,10 @@ import {
     type LessonTrainingApi,
 } from "./lessonTraining";
 
-const NOW = 1_700_000_000_000;
+const NOW = new Date(2023, 10, 15, 12).getTime();
 const DAY = 86_400_000;
+/** The start of the training day `days` after NOW's: from then on a lesson of that day is due. */
+const dayStart = (days: number) => new Date(2023, 10, 15 + days, 4).getTime();
 const SICILIAN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 const CASTLE = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
 
@@ -120,6 +123,21 @@ describe("lesson queue", () => {
             "new-early",
             "new-late",
         ]);
+    });
+
+    test("a lesson of today is due from the morning, one rated Again only at its minute", () => {
+        const EVENING = NOW + 6 * 3_600_000;
+        const items = [
+            item("today", {}, review(EVENING)),
+            item("tomorrow", {}, review(EVENING + DAY)),
+            item("again", {}, review(NOW + 60_000, { scheduledDays: 0, lastReview: NOW })),
+        ];
+        expect(buildLessonQueue(items, null, NOW)).toEqual(["today"]);
+        expect(earliestLessonDue(items, NOW)).toBe(NOW + 60_000);
+        expect(earliestLessonDue(items.slice(0, 2), NOW)).toBe(dayStart(1));
+        const withoutLast = [item("tomorrow", {}, review(EVENING + DAY, { lastReview: null }))];
+        expect(buildLessonQueue(withoutLast, null, NOW)).toEqual([]);
+        expect(earliestLessonDue(withoutLast, NOW)).toBe(dayStart(1));
     });
 
     test("a group filters and unreadable positions are left out", () => {
@@ -266,7 +284,7 @@ describe("lesson training session", () => {
         ]);
         await sessions.load("tab", null);
         expect(sessions.get("tab")?.phase).toBe("caughtUp");
-        expect(sessions.get("tab")?.nextDue).toBe(NOW + DAY);
+        expect(sessions.get("tab")?.nextDue).toBe(dayStart(1));
         sessions.trainAhead("tab");
         expect(sessions.get("tab")?.phase).toBe("thinking");
         expect(sessions.get("tab")?.queue).toEqual(["soon", "later"]);
@@ -284,7 +302,7 @@ describe("lesson training session", () => {
         ]);
         await sessions.load("tab", null);
         expect(sessions.get("tab")?.phase).toBe("caughtUp");
-        expect(sessions.get("tab")?.nextDue).toBe(NOW + 5 * DAY);
+        expect(sessions.get("tab")?.nextDue).toBe(dayStart(5));
     });
 
     test("listeners hear changes and the engine starts once", async () => {
@@ -319,10 +337,9 @@ describe("lesson training session", () => {
 
     test("a clock behind the last rating schedules from the last rating", async () => {
         const later = NOW + DAY;
-        const { api, sessions } = sessionsWith([
-            item("a", {}, review(NOW - DAY, { lastReview: later })),
-        ]);
+        const { api, sessions } = sessionsWith([item("a", {}, review(later + 2 * DAY))]);
         await sessions.load("tab", null);
+        sessions.trainAhead("tab");
         sessions.enter("tab", "c7c5");
         sessions.reveal("tab");
         await sessions.rate("tab", Rating.Good);
@@ -599,7 +616,7 @@ describe("entering lesson training again", () => {
         await sessions.rate("tab", Rating.Good);
         release({ items: [item("a")], groups: [] });
         await refreshing;
-        await vi.waitFor(() => expect(sessions.get("tab")?.nextDue).toBe(NOW + DAY));
+        await vi.waitFor(() => expect(sessions.get("tab")?.nextDue).toBe(dayStart(1)));
         expect(sessions.get("tab")?.phase).toBe("caughtUp");
     });
 
@@ -626,7 +643,7 @@ describe("entering lesson training again", () => {
         sessions.reveal("tab");
         api.items.mockResolvedValue({ items: [item("a", {}, review(NOW + DAY))], groups: [] });
         await sessions.rate("tab", Rating.Good);
-        await vi.waitFor(() => expect(sessions.get("tab")?.nextDue).toBe(NOW + DAY));
+        await vi.waitFor(() => expect(sessions.get("tab")?.nextDue).toBe(dayStart(1)));
         fail(new NotebookCommandError("damaged"));
         await refreshing;
         expect(sessions.get("tab")?.phase).toBe("caughtUp");

@@ -73,6 +73,7 @@ import {
 import { linkedOnlineSource } from "@/utils/opponentSource";
 import type { Position } from "@/utils/practicePosition";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
+import { dueFrom } from "@/utils/trainingDay";
 import { getBoardState } from "@/utils/treeReducer";
 import { chapterOrientation } from "@/utils/preparationNotation";
 
@@ -267,9 +268,9 @@ function practiceText(practice: FilePractice): string {
 
 /** The state of one practice card, as the Coach reads it; the due day is the player's local day. */
 function cardText(card: Position): string {
-    if (getCardStatus(card.card) === "unseen") return "never practised";
-    const due = new Date(card.card.due);
-    return `${due <= new Date() ? "due" : `due ${localTodayCalendarDate(due)}`}, ${card.card.reps} reviews, ${card.card.lapses} lapses`;
+    const status = getCardStatus(card.card);
+    if (status === "unseen") return "never practised";
+    return `${status === "due" ? "due" : `due ${localTodayCalendarDate(dueFrom(card.card))}`}, ${card.card.reps} reviews, ${card.card.lapses} lapses`;
 }
 
 /** Whether the snapshot holds no readable chapter although files may exist. */

@@ -1,4 +1,4 @@
-import { inScopeCards } from "@/components/files/opening";
+import { getCardStatus, inScopeCards } from "@/components/files/opening";
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
 import type { PracticeSessionStats, PracticeState } from "@/state/atoms";
@@ -59,7 +59,7 @@ export function buildPracticeQueue(
 
     const remainingPositionKeys = scoped
         .filter((position, index) => {
-            if (position.card.reps > 0) return new Date(position.card.due) <= now;
+            if (position.card.reps > 0) return getCardStatus(position.card, now) === "due";
             return selectedUnseen.has(index);
         })
         .map(({ fen }) => getBoardState(fen));

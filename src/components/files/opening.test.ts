@@ -8,6 +8,7 @@ import {
     getNextReviewTimes,
     getStats,
     inScopeCards,
+    repeatCard,
     resolvePracticeCard,
     retentionForWeight,
     syncDeck,
@@ -1167,4 +1168,62 @@ test("a reply held elsewhere is the alternative on a trained line, paused on a p
     expect(classify([{ root: marked, color: "white", start: [] }])).toBe("paused");
     const chapter = openingLine(["Nf3", "Nc6", "e4", "e5", "d4"]);
     expect(classify([{ root: chapter, color: "white", start: [] }])).toBe("alternative");
+});
+
+/** A learned card with an interval of `days`, last answered at 18:20 on 20 December 2026. */
+function learnedCard(days: number): Card {
+    const lastReview = new Date(2026, 11, 20, 18, 20);
+    return {
+        ...createEmptyCard(lastReview),
+        due: new Date(lastReview.getTime() + days * 86_400_000),
+        stability: 1.2,
+        difficulty: 5,
+        scheduled_days: days,
+        reps: 3,
+        state: 2,
+        last_review: lastReview,
+    };
+}
+
+test("a card of today is due from the morning, one of tomorrow or in ten minutes is not", () => {
+    const morning = new Date(2026, 11, 21, 9);
+    const inTenMinutes = {
+        ...learnedCard(0),
+        due: new Date(2026, 11, 21, 9, 10),
+        last_review: morning,
+    };
+    expect(getCardStatus(learnedCard(1), morning)).toBe("due");
+    expect(getCardStatus(learnedCard(1), new Date(2026, 11, 21, 3, 59))).toBe("practiced");
+    expect(getCardStatus(learnedCard(2), morning)).toBe("practiced");
+    expect(getCardStatus(inTenMinutes, morning)).toBe("practiced");
+
+    const [first, second] = buildFromTree(
+        openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]),
+        "white",
+        [],
+    );
+    const positions = [
+        { ...first, card: learnedCard(1) },
+        { ...second, card: learnedCard(2) },
+    ];
+    expect(getStats(positions, morning)).toMatchObject({
+        due: 1,
+        nextDue: new Date(2026, 11, 22, 4),
+    });
+});
+
+test("a card answered earlier in its day grows as strong as at its exact time", () => {
+    const card = learnedCard(1);
+    const good = (now: Date) => repeatCard(card, undefined, { now, enableFuzz: false })[3];
+    const early = new Date(2026, 11, 21, 9);
+    const onTime = good(card.due);
+    expect(onTime.card.stability).toBeGreaterThan(card.stability * 2);
+    expect(good(early).card.stability).toBe(onTime.card.stability);
+    expect(good(early).card.scheduled_days).toBe(onTime.card.scheduled_days);
+    // Within the training day of the last answer nothing has elapsed.
+    expect(good(new Date(2026, 11, 21, 3, 59)).card.stability).toBe(card.stability);
+    // The card and the log keep the real times.
+    expect(good(early).card.last_review).toEqual(early);
+    expect(good(early).log).toMatchObject({ review: early, due: card.last_review });
+    expect(card).toEqual(learnedCard(1));
 });

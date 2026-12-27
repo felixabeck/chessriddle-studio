@@ -1,7 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { createEmptyCard } from "ts-fsrs";
+import { createEmptyCard, formatDate } from "ts-fsrs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { buildFromTree } from "@/components/files/opening";
@@ -134,6 +134,21 @@ test("the positions dialog walks the tree once for all its cards, and never whil
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await edit();
   expect(mocks.walks).toBe(1);
+});
+
+test("the positions dialog dates a card from when it counts as due", async () => {
+  const answered = new Date(2026, 11, 20, 18, 20);
+  const card = {
+    ...cards[0].card,
+    reps: 1,
+    scheduled_days: 1,
+    last_review: answered,
+    due: new Date(2026, 11, 21, 18, 20),
+  };
+  await render(positions(true, [{ ...cards[0], card }]));
+  const text = document.querySelector('[role="dialog"]')!.textContent;
+  expect(text).toContain(formatDate(new Date(2026, 11, 21, 4)));
+  expect(text).not.toContain(formatDate(card.due));
 });
 
 test("the logs dialog walks the tree once for all its entries, and not after an edit once closed", async () => {

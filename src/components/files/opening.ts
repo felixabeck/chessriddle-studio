@@ -6,9 +6,11 @@ import {
     type Grade,
     type ReviewLog,
     generatorParameters,
+    Grades,
 } from "ts-fsrs";
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
+import { dueFrom, MS_PER_DAY, trainingDaysBetween } from "@/utils/trainingDay";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { hasMistakeNag } from "@/utils/annotation";
 import {
@@ -59,12 +61,24 @@ function schedulerFor(retention: number, enableFuzz: boolean): FSRS {
     return created;
 }
 
-/** The four possible next schedules of `card`, by grade (the practice scheduler, fuzz on). */
+/**
+ * The four possible next schedules of `card`, by grade (the practice scheduler, fuzz on). The time
+ * since the last review counts in training days, as `dueFrom` does: the scheduler itself counts
+ * full 24 hours, so a one-day card answered minutes earlier than yesterday would not grow stronger.
+ */
 export function repeatCard(card: Card, weight: unknown, options?: ScheduleOptions) {
-    return schedulerFor(retentionForWeight(weight), options?.enableFuzz ?? true).repeat(
-        card,
-        options?.now ?? new Date(),
+    const now = options?.now ?? new Date();
+    const scheduler = schedulerFor(retentionForWeight(weight), options?.enableFuzz ?? true);
+    if (!card.last_review) return scheduler.repeat(card, now);
+    const lastReview = new Date(card.last_review);
+    const elapsed = trainingDaysBetween(lastReview, now) * MS_PER_DAY;
+    const schedules = scheduler.repeat(
+        { ...card, last_review: new Date(now.getTime() - elapsed) },
+        now,
     );
+    // The scheduler logs the last review as the entry's `due`; the log keeps the real time.
+    for (const grade of Grades) schedules[grade].log.due = lastReview;
+    return schedules;
 }
 
 export function inScopeCards(positions: readonly Position[]): Position[] {
@@ -219,7 +233,7 @@ export type CardStatus = "unseen" | "due" | "practiced";
 
 export function getCardStatus(card: Card, now: Date = new Date()): CardStatus {
     if (card.reps === 0) return "unseen";
-    return new Date(card.due) <= now ? "due" : "practiced";
+    return dueFrom(card) <= now ? "due" : "practiced";
 }
 
 export function getStats(positions: Position[], now: Date = new Date()) {
@@ -236,7 +250,7 @@ export function getStats(positions: Position[], now: Date = new Date()) {
         if (status === "unseen" || status === "due") stats[status]++;
         if (card.card.reps > 0) stats.learned++;
         if (status === "practiced") {
-            const dueDate = new Date(card.card.due);
+            const dueDate = dueFrom(card.card);
             if (!stats.nextDue || dueDate < stats.nextDue) {
                 stats.nextDue = dueDate;
             }

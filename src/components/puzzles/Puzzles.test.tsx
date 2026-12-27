@@ -753,9 +753,15 @@ test("caught up offers training anyway", async () => {
 test("lesson training reads the notebook again when entered, when it changed and when a lesson is due", async () => {
   const caughtUp = () => document.querySelector("[data-lesson-training-caught-up]");
   const phase = () => lessonSessions.get("puzzles-test")?.phase;
+  // Intervals of minutes: they end at their exact time, not with the start of a training day.
   const answer = (due: number | null) =>
     mocks.notebookLessonTrainingItems.mockResolvedValue({
-      items: [{ entry: lessonEntry, review: due === null ? null : { ...lessonReviewStored, due } }],
+      items: [
+        {
+          entry: lessonEntry,
+          review: due === null ? null : { ...lessonReviewStored, scheduledDays: 0, due },
+        },
+      ],
       groups: [],
     });
   mocks.notebookLessonTrainingItems.mockResolvedValue({ items: [], groups: [] });

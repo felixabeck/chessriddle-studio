@@ -373,6 +373,23 @@ describe("practice queue", () => {
         expect(positions).toEqual(before);
     });
 
+    it("asks a card of today in the morning, whatever time it was answered last", () => {
+        const answered = new Date(2026, 10, 9, 18, 20);
+        const interval = (days: number) => ({
+            scheduled_days: days,
+            last_review: answered,
+            due: new Date(answered.getTime() + days * 86_400_000),
+        });
+        const deck = [1, 2].map((days, index) => ({
+            ...positions[index],
+            card: { ...positions[index].card, reps: 1, ...interval(days) },
+        }));
+        const morning = new Date(2026, 10, 10, 9);
+        expect(buildPracticeQueue(deck, "anki", 0, morning).remainingPositionKeys).toEqual([
+            keys[0],
+        ]);
+    });
+
     it("includes every card in full mode, including future reviews and unlimited new cards", () => {
         expect(buildPracticeQueue(positions, "full", 0, now).remainingPositionKeys).toEqual(keys);
         expect(buildPracticeQueue([], "anki", 10, now).remainingPositionKeys).toEqual([]);

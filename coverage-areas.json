@@ -145,6 +145,7 @@
         "src/utils/scoresheet.ts",
         "src/utils/textField.ts",
         "src/utils/timeControl.ts",
+        "src/utils/trainingDay.ts",
         "src/utils/trainingPause.ts",
         "src/utils/treeReducer.ts",
         "src/utils/treeTabSave.ts",
