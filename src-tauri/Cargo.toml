@@ -141,6 +141,12 @@ dbus = "0.9.12"
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }
 
+# Full debug info for this crate alone took the test compile from 14.5 to 17.9 GiB, against the
+# gate scope's 18 GiB cap, and from 4 to 7 minutes (f-20261225-50). Line tables keep file and line
+# in backtraces; a debugger shows no variables of this crate. The test profile inherits this.
+[profile.dev.package.chessriddle-studio]
+debug = "line-tables-only"
+
 [patch.crates-io]
 pgn-reader = { path = "vendor/pgn-reader" }
 tempfile = { path = "vendor/tempfile" }

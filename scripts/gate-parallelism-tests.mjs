@@ -35,7 +35,11 @@ test("Rust compiler jobs spend the measured envelope instead of CPU-only fan-out
       availableParallelism: () => cpus,
     });
   assert.equal(allocation(Math.floor(9.8 * GIB)).CARGO_BUILD_JOBS, "1");
-  assert.equal(allocation(34 * GIB).CARGO_BUILD_JOBS, "4");
+  // A gate scope capped at 18 GiB (17 GiB usable): two jobs there reached the cap.
+  assert.equal(allocation(17 * GIB).CARGO_BUILD_JOBS, "1");
+  assert.equal(allocation(39 * GIB - 1).CARGO_BUILD_JOBS, "1");
+  assert.equal(allocation(39 * GIB).CARGO_BUILD_JOBS, "2");
+  assert.equal(allocation(77 * GIB).CARGO_BUILD_JOBS, "4");
   assert.equal(allocation(90 * GIB, 2).CARGO_BUILD_JOBS, "2");
   assert.equal(allocation(90 * GIB, 24, { GATE_CPU_SHARE: "0.125" }).CARGO_BUILD_JOBS, "3");
   assert.equal(allocation(9 * GIB).CARGO_BUILD_JOBS, "1");
@@ -109,7 +113,7 @@ test("Rust allocation respects lower inherited Cargo jobs and clamps positive, n
     };
     const result = rustBuildEnvironment({
       env,
-      getGateBudgetBytes: () => 34 * GIB,
+      getGateBudgetBytes: () => 77 * GIB,
       availableParallelism: () => 24,
     });
     assert.equal(result.CARGO_BUILD_JOBS, expected, String(inherited));
@@ -121,7 +125,7 @@ test("Rust allocation respects lower inherited Cargo jobs and clamps positive, n
       () =>
         rustBuildEnvironment({
           env: { CARGO_BUILD_JOBS: value },
-          getGateBudgetBytes: () => 34 * GIB,
+          getGateBudgetBytes: () => 77 * GIB,
           availableParallelism: () => 24,
         }),
       /CARGO_BUILD_JOBS/u,
@@ -129,7 +133,7 @@ test("Rust allocation respects lower inherited Cargo jobs and clamps positive, n
   }
   const result = rustBuildEnvironment({
     env: {},
-    getGateBudgetBytes: () => 34 * GIB,
+    getGateBudgetBytes: () => 77 * GIB,
     availableParallelism: () => 24,
   });
   assert.equal(Object.hasOwn(result, "RUST_TEST_THREADS"), false);

@@ -1419,7 +1419,7 @@ export function checkGateInvisibleRegions(
   return [...new Set(violations)];
 }
 
-function scanToml(contents, allowVendoredPatches = false) {
+function scanToml(contents, isPackageManifest = false) {
   const approvedVendoredPatches = [
     ["patch.crates-io", 'pgn-reader = { path = "vendor/pgn-reader" }'],
     ["patch.crates-io", 'tempfile = { path = "vendor/tempfile" }'],
@@ -1429,6 +1429,10 @@ function scanToml(contents, allowVendoredPatches = false) {
       'vampirc-uci = { path = "vendor/vampirc-uci" }',
     ],
   ];
+  // Debug info changes neither cfgs, checks nor lints, so the gates still see the same program.
+  // Only this table with only this entry is approved; every other profile key stays refused.
+  const approvedProfileTable = "profile.dev.package.chessriddle-studio";
+  const approvedProfileEntry = 'debug = "line-tables-only"';
   const bareCode = [];
   const keySegments = [];
   const basicStringBackslashes = [];
@@ -1524,7 +1528,8 @@ function scanToml(contents, allowVendoredPatches = false) {
         keySegments.push(...tableSegments);
       } else if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
         tableSegments = parseSegments(trimmed.slice(1, -1));
-        keySegments.push(...tableSegments);
+        if (!isPackageManifest || trimmed !== `[${approvedProfileTable}]`)
+          keySegments.push(...tableSegments);
       }
     }
 
@@ -1557,13 +1562,18 @@ function scanToml(contents, allowVendoredPatches = false) {
         // These reviewed third-party patches are outside the application's source scope.
         // Keep every other path key subject to R5, including changes to these destinations.
         const approvedPatchPath =
-          allowVendoredPatches &&
+          isPackageManifest &&
           approvedVendoredPatches.some(
             ([table, entry]) => tableSegments.join(".") === table && line.trim() === entry,
           ) &&
           segments.length === 1 &&
           segments[0] === "path";
         if (!approvedPatchPath) keySegments.push(...segments);
+        if (
+          tableSegments.join(".") === approvedProfileTable &&
+          line.slice(0, comment).trim() !== approvedProfileEntry
+        )
+          keySegments.push("profile");
       }
     }
   }

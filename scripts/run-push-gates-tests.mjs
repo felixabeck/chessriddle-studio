@@ -2228,7 +2228,7 @@ test("pre-review Windows compilation uses Rust allocation at both budget sizes",
   const maxFive = String(Math.min(availableParallelism(), 5));
   for (const [budgetBytes, expectedJobs] of [
     [10 * GIB, "1"],
-    [41 * GIB, maxFive],
+    [96 * GIB, maxFive],
   ]) {
     const windows = "pnpm rust:windows:check";
     const harness = await makeHarness(t, { budgetBytes, commands: { [windows]: { delayMs: 50 } } });
@@ -2799,7 +2799,7 @@ test("in-scope Rust sizing mode propagates CARGO_BUILD_JOBS, fails closed, maps 
     async () => {
       for (const [budgetBytes, expectedJobs] of [
         [10 * GIB, "1"],
-        [41 * GIB, "5"],
+        [96 * GIB, "5"],
       ]) {
         let spawned;
         let stderr = "";

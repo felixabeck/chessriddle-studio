@@ -84,12 +84,16 @@ All three stayed under 6 GiB, so no light command was promoted into the slot-tak
 
 The shared Rust allocator runs inside each Rust-compiling command's `agent-gate` scope (P1 bindings
 exporter, `rust-lint`'s `cargo clippy` and `pnpm rust:windows:check`, `related-tests` `cargo test`,
-and pre-review `windows-clippy`). Cold calibration covers bindings, native clippy/test, Windows GNU
-clippy and nightly coverage. It allocates 8 GiB per compiler job plus 1 GiB Rust overhead, beside
-the existing 1 GiB generic reserve. The largest measured process was native test at 6704693248
-bytes, about 6.24 GiB. Known budgets below 9 GiB usable refuse before compilation. Unavailable
+and pre-review `windows-clippy`). It charges 19 GiB per compiler
+job plus 1 GiB Rust overhead, beside the existing 1 GiB generic reserve. The largest process is the
+`rustc` of the native test binary, 15560200192 bytes (14.5 GiB) in a cold compile on 2026-12-27;
+the measurements are recorded on `RUST_COMPILER_JOB_BYTES`. One job is admitted from 9 GiB usable,
+below its full charge, because a lone compile cannot be split and the laptop's 10.8 GiB scope
+finishes it with 3.4 of its 4 GiB of swap. Known budgets below that refuse before compilation. Unavailable
 detection uses a one-job Rust fallback assuming that minimum, which requires 10 GiB including the
-reserve and does not establish that an unknown machine has sufficient memory. CPU sizing and
+reserve and does not establish that an unknown machine has sufficient memory. `src-tauri/Cargo.toml`
+limits this crate's debug info to line tables in debug and test builds, because full debug info
+reached the 18 GiB cap (`f-20261225-50`). CPU sizing and
 lower valid inherited `CARGO_BUILD_JOBS` limits still apply, including Cargo's negative/default
 semantics. Ordinary Cargo configuration cannot raise the computed bound. Libtest concurrency is
 unchanged.

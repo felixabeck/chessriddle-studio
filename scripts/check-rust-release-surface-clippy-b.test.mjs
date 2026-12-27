@@ -116,4 +116,37 @@ describe("R5 clippy cfg and gate-invisible regions", () => {
       );
     },
   );
+  const approvedProfile =
+    '\n[profile.dev.package.chessriddle-studio]\ndebug = "line-tables-only"\n';
+  test("R5 accepts the reviewed debug-info profile entry in the package manifest", async () => {
+    const result = await runCheckerOver([
+      { path: "src-tauri/Cargo.toml", contents: `${packageManifest}${approvedProfile}` },
+    ]);
+    expectCliStatus(result, 0);
+  });
+  test.each([
+    ["another key in the approved table", "src-tauri/Cargo.toml", "debug-assertions = false\n"],
+    ["a quoted key in the approved table", "src-tauri/Cargo.toml", '"opt-level" = 3\n'],
+    ["a second profile table", "src-tauri/Cargo.toml", "[profile.dev]\noverflow-checks = false\n"],
+    ["the approved entry in the workspace manifest", "Cargo.toml", ""],
+  ])("R5 rejects %s", async (_name, path, suffix) => {
+    const manifest = path === "Cargo.toml" ? "" : packageManifest;
+    const result = await runCheckerOver([
+      { path, contents: `${manifest}${approvedProfile}${suffix}` },
+    ]);
+    expectCliStatus(result, 1);
+    expect(result.output).toContain(
+      `${path}: R5: Cargo manifests may not override the gate compilation profile`,
+    );
+  });
+  test("R5 rejects another debug level in the approved table", async () => {
+    const result = await runCheckerOver([
+      {
+        path: "src-tauri/Cargo.toml",
+        contents: `${packageManifest}${approvedProfile.replace("line-tables-only", "none")}`,
+      },
+    ]);
+    expectCliStatus(result, 1);
+    expect(result.output).toContain("may not override the gate compilation profile");
+  });
 });
