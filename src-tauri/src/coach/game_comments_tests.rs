@@ -1990,7 +1990,7 @@ mod tool {
 
         let many = vec![json!({ "game": "board", "white": "A" }); MAX_DETAILS_PER_CALL + 1];
         let many = call_text(&tools, WRITE_GAME_DETAILS, json!({ "games": many })).await;
-        assert!(many.contains("Invalid arguments"), "{many}");
+        assert!(many.contains("games per call."), "{many}");
         for name in [WRITE_GAME_DETAILS, CREATE_GAME] {
             let off = call_text(&s.tools(false, true), name, json!({})).await;
             assert!(off.contains("switched off"), "{off}");
@@ -2638,7 +2638,19 @@ mod tool {
 
             let many = vec![lines(&["d4"])[0].clone(); 21];
             let answer = call_text(&tools, WRITE_REPERTOIRE, write(many)).await;
-            assert!(answer.contains("up to 20"), "{answer}");
+            assert!(answer.contains("add up to 20 lines"), "{answer}");
+            let chapters = vec![json!({ "title": "T", "line": ["e4"] }); 21];
+            let chapters = json!({ "file": alias, "add_chapters": chapters });
+            let answer = call_text(&tools, WRITE_REPERTOIRE, chapters).await;
+            assert!(answer.contains("and 20 chapters per call"), "{answer}");
+            let none = call_text(&tools, WRITE_REPERTOIRE, write(Vec::new())).await;
+            assert!(
+                none.contains("give add_lines, add_chapters or both"),
+                "{none}"
+            );
+            let none = json!({ "name": "New", "color": "white", "chapters": [] });
+            let none = call_text(&tools, CREATE_REPERTOIRE, none).await;
+            assert!(none.contains("give 1 to 20 chapters"), "{none}");
 
             *s.games.file_text.lock().unwrap() = Some(file.into());
             let answer = call_text(&tools, WRITE_REPERTOIRE, write(lines(&seconds))).await;

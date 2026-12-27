@@ -24,6 +24,7 @@ use super::{
     personal_databases::{bounded_lookup, stored_game_link, LOOKUP_DEADLINE},
     personal_game_links::record_resolved_game,
     personal_tools::error_result,
+    tool_result::{invalid_arguments, parse_arguments, parse_value, tool_arguments},
 };
 use crate::{
     db::{
@@ -164,8 +165,8 @@ const DETAIL_NAMES: &str =
 
 /// What is left of an object after its other arguments were taken out.
 fn details_of(object: Map<String, Value>) -> Result<DetailsChange, String> {
-    serde_json::from_value(Value::Object(object))
-        .map_err(|_| format!("The details are {DETAIL_NAMES}, and nothing else."))
+    parse_value(Value::Object(object))
+        .map_err(|reason| format!("{reason}; the details are {DETAIL_NAMES}, and nothing else."))
 }
 
 /// Moves in SAN from a start position, checked one by one; the library's own spelling.
@@ -310,15 +311,21 @@ impl CommentWriteTools<'_> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args = match serde_json::from_str::<DetailsArgs>(arguments) {
-            Ok(args) if (1..=MAX_DETAILS_PER_CALL).contains(&args.games.len()) => args,
-            _ => {
-                return Ok(error_result(&format!(
-                    "Invalid arguments: expected {{ games: [1 to {MAX_DETAILS_PER_CALL} of {{ \
-                     game, and what changes }}] }}; {DETAIL_NAMES}."
-                )))
-            }
+        let args: DetailsArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ games: [1 to {MAX_DETAILS_PER_CALL} of {{ game, and what changes }}] \
+                 }}; {DETAIL_NAMES}."
+            ),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
+        if !(1..=MAX_DETAILS_PER_CALL).contains(&args.games.len()) {
+            return Ok(invalid_arguments(&format!(
+                "give 1 to {MAX_DETAILS_PER_CALL} games per call."
+            )));
+        }
         on_activity(PersonalActivity::with_text(
             PersonalActivitySource::GameDetails,
             None,
@@ -348,8 +355,9 @@ impl CommentWriteTools<'_> {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let refused = |reason: &str| Ok(error_result(&format!("Nothing was created: {reason}")));
-        let Ok(mut args) = serde_json::from_str::<Map<String, Value>>(arguments) else {
-            return refused("the arguments are no object.");
+        let mut args: Map<String, Value> = match parse_arguments(arguments) {
+            Ok(args) => args,
+            Err(reason) => return refused(&format!("the arguments cannot be read: {reason}.")),
         };
         let alias = take_text(&mut args, "database").unwrap_or_default();
         let fen = match args.remove("fen") {
@@ -357,11 +365,14 @@ impl CommentWriteTools<'_> {
             Some(Value::String(fen)) => Some(fen),
             Some(_) => return refused("fen is a text."),
         };
-        let moves = args
-            .remove("moves")
-            .and_then(|moves| serde_json::from_value::<Vec<String>>(moves).ok());
-        let Some(moves) = moves else {
-            return refused("moves is a list of moves in SAN.");
+        let Some(moves) = args.remove("moves") else {
+            return refused("moves is a list of moves in SAN, and it is missing.");
+        };
+        let moves: Vec<String> = match parse_value(moves) {
+            Ok(moves) => moves,
+            Err(reason) => {
+                return refused(&format!("moves is a list of moves in SAN: {reason}."));
+            }
         };
         let details = match details_of(args) {
             Ok(details) => details,

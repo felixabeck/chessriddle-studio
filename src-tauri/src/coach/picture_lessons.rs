@@ -29,7 +29,7 @@ use super::{
         MAX_LINE_MOVES,
     },
     personal::{PersonalActivity, PersonalActivitySource},
-    personal_materials::{map_files_error, material_id, no_file_line, no_material_line},
+    personal_materials::{map_files_error, named_material, no_file_line, no_material_line},
     personal_tools::{
         bound_tool_result, bound_tool_result_with_tail, error_result, map_store_error,
         parse_line_tokens, parse_orientation, validate_note_fields, MAX_TOOL_RESULT_BYTES,
@@ -37,6 +37,7 @@ use super::{
     picture_position::{read_picture_boards, PictureBoard, PictureReading},
     scoresheet_photo::{encode_jpeg_data_url, MAX_OUTPUT_JPEG_BYTES},
     scoresheet_photo_store::{photo_id, store_photo, PhotoDirOpener, PhotoStoreError},
+    tool_result::{parse_value, tool_arguments},
 };
 use crate::{
     db::BoardOrientation,
@@ -545,10 +546,9 @@ impl<'a> PictureLessonTools<'a> {
                 pictures: self.question_pictures.clone(),
             }));
         };
-        let Some(id) = material_id(raw) else {
-            return Ok(Err(error_result(
-                "Invalid arguments: material must be a material's identifier.",
-            )));
+        let id = match named_material(raw) {
+            Ok(id) => id,
+            Err(refusal) => return Ok(Err(refusal)),
         };
         let titles = match self.notebook.material_titles().await {
             Ok(titles) => titles,
@@ -596,11 +596,13 @@ impl<'a> PictureLessonTools<'a> {
             PersonalActivitySource::ReadingPictures,
             None,
         ));
-        let Ok(args) = serde_json::from_str::<ReadArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { material?: string, pictures?: [integer from 1], \
+        let args: ReadArgs = match tool_arguments(
+            arguments,
+            "expected { material?: string, pictures?: [integer from 1], \
                  again?: boolean }.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let mut named = match self
             .named_pictures(args.material.as_deref(), READ_PICTURE_POSITIONS)
@@ -776,12 +778,14 @@ impl<'a> PictureLessonTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<WriteArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { material?: string, lessons: [{ title, text, \
+        let args: WriteArgs = match tool_arguments(
+            arguments,
+            "expected { material?: string, lessons: [{ title, text, \
                  board | picture, side_to_move?, fen?, line?, group?, source?, orientation?, \
                  another? }] }.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         if args.lessons.is_empty() || args.lessons.len() > MAX_LESSONS_PER_CALL {
             return Ok(error_result(&format!(
@@ -847,9 +851,9 @@ impl<'a> PictureLessonTools<'a> {
         lessons: &mut Vec<LessonBoards>,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<ItemOutcome, CoachError> {
-        let lesson: LessonArg = match serde_json::from_value(raw) {
+        let lesson: LessonArg = match parse_value(raw) {
             Ok(lesson) => lesson,
-            Err(error) => return Ok(ItemOutcome::Refused(format!("not a lesson: {error}."))),
+            Err(reason) => return Ok(ItemOutcome::Refused(format!("not a lesson: {reason}."))),
         };
         let checked = match check_lesson(&lesson, &named.pictures, lessons) {
             Ok(checked) => checked,

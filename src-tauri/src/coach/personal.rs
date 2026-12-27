@@ -3121,7 +3121,8 @@ pub(crate) mod tests {
             ),
             (
                 json!({ "field": "mentalGame" }),
-                "Invalid arguments: expected { field: one of 'style', 'mentalGame', \
+                "Invalid arguments: missing field `text` at line 1 column 22; expected { field: one \
+                 of 'style', 'mentalGame', \
                  'timeManagement', 'strengths', 'weaknesses', 'other', text: string }. Nothing \
                  was changed.",
             ),
@@ -14472,7 +14473,14 @@ pub(crate) mod tests {
                     json!({ "reason": "Why", "tasks": many }),
                     "propose 1 to 42 tasks",
                 ),
-                (json!({ "tasks": [] }), "Invalid arguments"),
+                (
+                    json!({ "tasks": [] }),
+                    "Invalid arguments: missing field `reason`",
+                ),
+                (
+                    one(json!({ "date": "2026-12-06", "title": "t", "activity": 1 })),
+                    "tasks[0].activity: invalid type",
+                ),
             ] {
                 let out = tools
                     .execute(&call(PROPOSE_TASKS, args.clone()), &mut |_| {})

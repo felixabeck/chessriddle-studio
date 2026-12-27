@@ -28,6 +28,7 @@ use super::{
         evaluation_text, kind_text, puzzle_id, puzzle_totals, reason_counts, reason_text,
         PracticePuzzle, PuzzleReason, PuzzleRow, PUZZLE_MARK_PREFIX,
     },
+    tool_result::{coded_invalid_arguments, coded_tool_arguments},
 };
 use crate::chessriddle_training::{
     history::{AccountAttempt, AccountPeriod, AnswerMode, AttemptPlace},
@@ -38,8 +39,8 @@ pub(crate) const TRAINING_OVERVIEW: &str = "training_overview";
 /// Below this many judged puzzles in either period a difference between them says nothing.
 const MIN_COMPARED_PUZZLES: usize = 20;
 
-pub(crate) const ARGUMENTS_EXPECTED: &str =
-    "Invalid arguments: expected { start_date: 'YYYY-MM-DD', end_date: 'YYYY-MM-DD', offset?: \
+const ARGUMENTS_EXPECTED: &str =
+    "expected { start_date: 'YYYY-MM-DD', end_date: 'YYYY-MM-DD', offset?: \
      integer from 0 }, with end_date on or after start_date and at most 92 days apart.";
 
 pub(crate) fn tool_spec() -> ToolSpec {
@@ -100,16 +101,38 @@ fn day_start<Z: TimeZone>(zone: &Z, day: NaiveDate) -> Option<i64> {
         .map(|time| time.timestamp_millis())
 }
 
-/// Reads the tool's arguments; `None` when they are not what [`ARGUMENTS_EXPECTED`] says.
-pub(crate) fn request<Z: TimeZone>(arguments: &str, zone: &Z) -> Option<OverviewRequest> {
-    let args: OverviewArgs = serde_json::from_str(arguments).ok()?;
-    let start = parse_calendar_date(&args.start_date)?;
-    let end = parse_calendar_date(&args.end_date)?;
+/// Reads the tool's arguments; an error result when they are not what [`ARGUMENTS_EXPECTED`] says.
+pub(crate) fn request<Z: TimeZone>(arguments: &str, zone: &Z) -> Result<OverviewRequest, String> {
+    let args: OverviewArgs = coded_tool_arguments(arguments, ARGUMENTS_EXPECTED)?;
+    let (Some(start), Some(end)) = (
+        parse_calendar_date(&args.start_date),
+        parse_calendar_date(&args.end_date),
+    ) else {
+        return Err(coded_invalid_arguments(
+            "start_date and end_date must be valid YYYY-MM-DD dates.",
+        ));
+    };
     let span = (end - start).num_days();
     if !(0..=MAX_TRAINING_LOG_DAYS).contains(&span) {
-        return None;
+        return Err(coded_invalid_arguments(&format!(
+            "end_date must be on or after start_date and at most {MAX_TRAINING_LOG_DAYS} days \
+             after it."
+        )));
     }
-    let before_start = start.checked_sub_days(Days::new(span as u64 + 1))?;
+    period(start, end, args.offset.unwrap_or(0) as usize, zone)
+        .ok_or_else(|| coded_invalid_arguments("the calendar has no such days."))
+}
+
+/// The period from `start` to `end` with the equally long one before it, or `None` when one of
+/// their days is outside the calendar.
+fn period<Z: TimeZone>(
+    start: NaiveDate,
+    end: NaiveDate,
+    offset: usize,
+    zone: &Z,
+) -> Option<OverviewRequest> {
+    let days = (end - start).num_days() as u64;
+    let before_start = start.checked_sub_days(Days::new(days + 1))?;
     Some(OverviewRequest {
         start,
         end,
@@ -117,7 +140,7 @@ pub(crate) fn request<Z: TimeZone>(arguments: &str, zone: &Z) -> Option<Overview
         before_from: day_start(zone, before_start)?,
         from: day_start(zone, start)?,
         to: day_start(zone, end.succ_opt()?)?,
-        offset: args.offset.unwrap_or(0) as usize,
+        offset,
     })
 }
 

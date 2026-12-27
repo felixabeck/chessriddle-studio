@@ -32,9 +32,11 @@ use super::{
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{resolve_position, LookupFailure, LookupList},
     personal_games::{date_key, search_text, DEFAULT_FOUND_GAMES},
-    personal_tools::{bound_tool_result, coded_error_result, error_result},
+    personal_tools::{bound_tool_result, coded_error_result},
+    plain,
     repertoire_links::ResolvedRepertoireLink,
-    review_cache::{normalized_game_id, MAX_FOUND_GAMES},
+    review_cache::{normalized_game_id, GAME_ID_LENGTH, MAX_FOUND_GAMES},
+    tool_result::{invalid_arguments, tool_arguments},
 };
 use crate::infra::path_authority::DatabaseHandle;
 
@@ -799,12 +801,12 @@ impl<'a> BridgeTools<'a> {
     }
 
     fn repertoire_lookup(&self, arguments: &str) -> Result<PersonalToolCall, String> {
-        let invalid = |detail: &str| error_result(&format!("Invalid arguments: {detail}"));
-        let args = serde_json::from_str::<RepertoireLookupArgs>(arguments).map_err(|_| {
-            invalid("expected { line?: SAN moves, fen?: FEN, color?: 'white' | 'black' }.")
-        })?;
+        let args: RepertoireLookupArgs = tool_arguments(
+            arguments,
+            "expected { line?: SAN moves, fen?: FEN, color?: 'white' | 'black' }.",
+        )?;
         let fen = resolve_position(args.line.as_deref(), args.fen.as_deref())
-            .map_err(|detail| invalid(&detail))?;
+            .map_err(|detail| invalid_arguments(&detail))?;
         Ok(PersonalToolCall::RepertoireLookup {
             fen,
             color: args.color,
@@ -812,23 +814,26 @@ impl<'a> BridgeTools<'a> {
     }
 
     fn opponent_preparation(&self, arguments: &str) -> Result<PersonalToolCall, String> {
-        let invalid = || {
-            error_result(&format!(
-                "Invalid arguments: expected {{ database: alias, player: exact name, \
-                 opponent_color: 'white' | 'black', period_years?: 1 | 3 | 5, \
-                 min_games?: 1-{MAX_PREPARATION_MIN_GAMES} }}."
-            ))
-        };
-        let args =
-            serde_json::from_str::<OpponentPreparationArgs>(arguments).map_err(|_| invalid())?;
+        let args: OpponentPreparationArgs = tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ database: alias, player: exact name, opponent_color: 'white' | \
+                 'black', period_years?: 1 | 3 | 5, min_games?: 1-{MAX_PREPARATION_MIN_GAMES} }}."
+            ),
+        )?;
         let player = args.player.trim().to_owned();
-        if player.is_empty()
-            || player.chars().count() > MAX_PLAYER_NAME_CHARS
-            || player.chars().any(char::is_control)
-            || !matches!(args.period_years, None | Some(1 | 3 | 5))
-            || !matches!(args.min_games, None | Some(1..=MAX_PREPARATION_MIN_GAMES))
-        {
-            return Err(invalid());
+        if !plain(&player, MAX_PLAYER_NAME_CHARS) {
+            return Err(invalid_arguments(&format!(
+                "player must be one line of 1 to {MAX_PLAYER_NAME_CHARS} characters."
+            )));
+        }
+        if !matches!(args.period_years, None | Some(1 | 3 | 5)) {
+            return Err(invalid_arguments("period_years must be 1, 3 or 5."));
+        }
+        if !matches!(args.min_games, None | Some(1..=MAX_PREPARATION_MIN_GAMES)) {
+            return Err(invalid_arguments(&format!(
+                "min_games must be between 1 and {MAX_PREPARATION_MIN_GAMES}."
+            )));
         }
         let database = self
             .list
@@ -844,71 +849,77 @@ impl<'a> BridgeTools<'a> {
     }
 
     fn practice_results(&self, arguments: &str) -> Result<PersonalToolCall, String> {
-        let invalid = || {
-            error_result(&format!(
-                "Invalid arguments: expected {{ days?: 1-{MAX_PRACTICE_DAYS}, file?: repertoire \
-                 file name }}."
-            ))
-        };
-        let args = serde_json::from_str::<PracticeResultsArgs>(arguments).map_err(|_| invalid())?;
+        let args: PracticeResultsArgs = tool_arguments(
+            arguments,
+            &format!("expected {{ days?: 1-{MAX_PRACTICE_DAYS}, file?: repertoire file name }}."),
+        )?;
         let days = args.days.unwrap_or(DEFAULT_PRACTICE_DAYS);
         if !(1..=MAX_PRACTICE_DAYS).contains(&days) {
-            return Err(invalid());
+            return Err(invalid_arguments(&format!(
+                "days must be between 1 and {MAX_PRACTICE_DAYS}."
+            )));
         }
-        let file = file_name(args.file).ok_or_else(invalid)?;
+        let file = file_name("file", args.file)?;
         Ok(PersonalToolCall::PracticeResults { days, file })
     }
 }
 
-/// An optional file name of a call, trimmed; `None` when it is empty, too long or no line of text.
-fn file_name(written: Option<String>) -> Option<Option<String>> {
+/// An optional file name of a call's `field`, trimmed; an error result when it is empty, too long
+/// or no line of text.
+fn file_name(field: &str, written: Option<String>) -> Result<Option<String>, String> {
     let name = written.map(|name| name.trim().to_owned());
-    let valid = name.as_ref().is_none_or(|name| {
-        !name.is_empty()
-            && name.chars().count() <= MAX_FILE_NAME_CHARS
-            && !name.chars().any(char::is_control)
-    });
-    valid.then_some(name)
+    let valid = name
+        .as_ref()
+        .is_none_or(|name| plain(name, MAX_FILE_NAME_CHARS));
+    valid.then_some(name).ok_or_else(|| {
+        invalid_arguments(&format!(
+            "{field} must be one line of 1 to {MAX_FILE_NAME_CHARS} characters."
+        ))
+    })
 }
 
 /// Checks `opening_books`' arguments; which books the player's list holds only the window knows.
 fn opening_books(arguments: &str) -> Result<PersonalToolCall, String> {
-    let invalid = |detail: &str| error_result(&format!("Invalid arguments: {detail}"));
-    let expected = || invalid("expected { line?: SAN moves, fen?: FEN, book?: name of a book }.");
-    let args = serde_json::from_str::<OpeningBooksArgs>(arguments).map_err(|_| expected())?;
-    let book = file_name(args.book).ok_or_else(expected)?;
+    let args: OpeningBooksArgs = tool_arguments(
+        arguments,
+        "expected { line?: SAN moves, fen?: FEN, book?: name of a book }.",
+    )?;
+    let book = file_name("book", args.book)?;
     let fen = resolve_position(args.line.as_deref(), args.fen.as_deref())
-        .map_err(|detail| invalid(&detail))?;
+        .map_err(|detail| invalid_arguments(&detail))?;
     Ok(PersonalToolCall::OpeningBooks { fen, book })
 }
 
 /// Checks `unreviewed_games`' arguments with the rules of `find_games`.
 fn unreviewed_games(arguments: &str) -> Result<PersonalToolCall, String> {
-    let invalid = |detail: &str| error_result(&format!("Invalid arguments: {detail}"));
-    let args = serde_json::from_str::<UnreviewedGamesArgs>(arguments).map_err(|_| {
-        invalid(&format!(
+    let args: UnreviewedGamesArgs = tool_arguments(
+        arguments,
+        &format!(
             "expected {{ start_date?, end_date?: YYYY-MM-DD, opponent?: string, limit?: \
              1-{MAX_FOUND_GAMES} }}."
-        ))
-    })?;
+        ),
+    )?;
     let date = |raw: Option<String>| {
         raw.map(|raw| {
-            date_key(&raw)
-                .ok_or_else(|| invalid("start_date and end_date must be valid YYYY-MM-DD dates."))
+            date_key(&raw).ok_or_else(|| {
+                invalid_arguments("start_date and end_date must be valid YYYY-MM-DD dates.")
+            })
         })
         .transpose()
     };
     let (start_date_key, end_date_key) = (date(args.start_date)?, date(args.end_date)?);
     if matches!((&start_date_key, &end_date_key), (Some(start), Some(end)) if start > end) {
-        return Err(invalid("end_date must be on or after start_date."));
+        return Err(invalid_arguments(
+            "end_date must be on or after start_date.",
+        ));
     }
     let opponent_lower = args
         .opponent
-        .map(|raw| search_text(&raw).ok_or_else(|| invalid("opponent must be 1 to 64 characters.")))
+        .map(|raw| search_text("opponent", &raw))
         .transpose()?;
     let limit = args.limit.unwrap_or(DEFAULT_FOUND_GAMES);
     if !(1..=MAX_FOUND_GAMES).contains(&limit) {
-        return Err(invalid(&format!(
+        return Err(invalid_arguments(&format!(
             "limit must be between 1 and {MAX_FOUND_GAMES}."
         )));
     }
@@ -922,19 +933,25 @@ fn unreviewed_games(arguments: &str) -> Result<PersonalToolCall, String> {
 
 /// Checks `request_reviews`' identifiers; one named twice is requested once.
 fn request_reviews(arguments: &str) -> Result<PersonalToolCall, String> {
-    let invalid = || {
-        error_result(&format!(
-            "Invalid arguments: expected {{ games: 1 to {MAX_REQUESTED_REVIEWS} identifiers of 12 \
+    let args: RequestReviewsArgs = tool_arguments(
+        arguments,
+        &format!(
+            "expected {{ games: 1 to {MAX_REQUESTED_REVIEWS} identifiers of {GAME_ID_LENGTH} \
              characters from unreviewed_games }}."
-        ))
-    };
-    let args = serde_json::from_str::<RequestReviewsArgs>(arguments).map_err(|_| invalid())?;
+        ),
+    )?;
     if !(1..=MAX_REQUESTED_REVIEWS).contains(&args.games.len()) {
-        return Err(invalid());
+        return Err(invalid_arguments(&format!(
+            "give 1 to {MAX_REQUESTED_REVIEWS} games per call."
+        )));
     }
     let mut games = Vec::with_capacity(args.games.len());
     for written in &args.games {
-        let id = normalized_game_id(written).ok_or_else(invalid)?;
+        let id = normalized_game_id(written).ok_or_else(|| {
+            invalid_arguments(&format!(
+                "each game is the {GAME_ID_LENGTH} characters in brackets from unreviewed_games."
+            ))
+        })?;
         if !games.contains(&id) {
             games.push(id);
         }

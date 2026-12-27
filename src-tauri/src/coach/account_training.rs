@@ -27,6 +27,7 @@ use super::{
         PracticeVerdict,
     },
     puzzle_records::{puzzle_id, PracticeOpening, PracticePuzzle},
+    tool_result::{coded_invalid_arguments, coded_tool_arguments},
 };
 use crate::{
     chessriddle::{AccountError, AccountOwner},
@@ -136,19 +137,19 @@ impl AccountTraining {
             #[serde(default)]
             arena_answer: Option<i32>,
         }
-        let answer = serde_json::from_str::<Args>(arguments)
-            .ok()
-            .and_then(|args| match (args.attempt, args.arena_answer) {
-                (Some(id), None) if id > 0 => Some(StoredAnswer::Attempt(id)),
-                (None, Some(id)) if id > 0 => Some(StoredAnswer::Arena(id)),
-                _ => None,
-            });
-        let Some(answer) = answer else {
-            return Ok(coded_error_result(
-                "invalidArguments",
-                "Invalid arguments: expected { attempt: an attempt number } or { arena_answer: an \
-                 Arena answer number }, both from training_overview.",
-            ));
+        const EXPECTED: &str = "expected { attempt: an attempt number } or { arena_answer: an \
+                                Arena answer number }, both from training_overview.";
+        let answer = match coded_tool_arguments::<Args>(arguments, EXPECTED) {
+            Ok(Args {
+                attempt: Some(id),
+                arena_answer: None,
+            }) if id > 0 => StoredAnswer::Attempt(id),
+            Ok(Args {
+                attempt: None,
+                arena_answer: Some(id),
+            }) if id > 0 => StoredAnswer::Arena(id),
+            Ok(_) => return Ok(coded_invalid_arguments(EXPECTED)),
+            Err(refusal) => return Ok(refusal),
         };
         let read = self
             .ask(&format!("{answer:?}"), |owner| async move {

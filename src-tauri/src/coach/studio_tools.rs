@@ -29,6 +29,7 @@ use super::{
     personal_tools::error_result,
     repertoire_files::{find_chapter, find_file, RepertoireFile},
     review_cache::{ReviewCache, MAX_SOURCE_ID_BYTES},
+    tool_result::{invalid_arguments, tool_arguments},
 };
 use crate::{
     db::{
@@ -438,12 +439,16 @@ impl StudioTools<'_> {
         &self,
         arguments: &str,
     ) -> Result<Result<StudioTarget, String>, CoachError> {
-        let invalid = |detail: &str| Ok(Err(error_result(&format!("Invalid arguments: {detail}"))));
-        let Ok(args) = serde_json::from_str::<OpenArgs>(arguments) else {
-            return invalid(&format!(
-                "give exactly one of page ({PAGE_NAMES}), game, repertoire (with practice?), \
-                 trainer ({TRAINER_NAMES})."
-            ));
+        let invalid = |detail: &str| Ok(Err(invalid_arguments(detail)));
+        let args: OpenArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "give exactly one of page ({PAGE_NAMES}), game (with move_number? and side?), \
+                 repertoire (with practice?), trainer ({TRAINER_NAMES})."
+            ),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(Err(refusal)),
         };
         let given = [
             args.page.is_some(),
@@ -588,13 +593,10 @@ impl StudioTools<'_> {
 }
 
 fn settings_request(arguments: &str) -> Result<StudioSettingsRequest, String> {
-    let invalid = || {
-        error_result(
-            "Invalid arguments: expected { action: read } or { action: set, key, value } with a \
-             key as read lists it.",
-        )
-    };
-    let args = serde_json::from_str::<SettingsArgs>(arguments).map_err(|_| invalid())?;
+    const EXPECTED: &str =
+        "expected { action: read } or { action: set, key, value } with a key as \
+                            read lists it.";
+    let args: SettingsArgs = tool_arguments(arguments, EXPECTED)?;
     match (args.action, args.key, args.value) {
         (SettingsAction::Read, None, None) => Ok(StudioSettingsRequest::Read),
         (SettingsAction::Set, Some(key), Some(value)) => {
@@ -602,33 +604,40 @@ fn settings_request(arguments: &str) -> Result<StudioSettingsRequest, String> {
                 Value::String(text) => text,
                 Value::Number(number) => number.to_string(),
                 Value::Bool(flag) => flag.to_string(),
-                _ => return Err(invalid()),
+                _ => {
+                    return Err(invalid_arguments(
+                        "value must be a text, a number, true or false.",
+                    ))
+                }
             };
             let value = value.trim().to_owned();
             if value.is_empty() || value.chars().count() > MAX_SETTING_VALUE_CHARS {
-                return Err(invalid());
+                return Err(invalid_arguments(&format!(
+                    "value must have 1 to {MAX_SETTING_VALUE_CHARS} characters."
+                )));
             }
             Ok(StudioSettingsRequest::Set { key, value })
         }
-        _ => Err(invalid()),
+        _ => Err(invalid_arguments(EXPECTED)),
     }
 }
 
 fn own_games_request(arguments: &str) -> Result<OwnGamesRequest, String> {
-    let invalid = || {
-        error_result(
-            "Invalid arguments: expected { action: read }, { action: add_name or remove_name, \
-             name } with a name of at most 128 characters, or { action: switch_source, source, \
-             on } with a source as read lists it.",
-        )
-    };
-    let args = serde_json::from_str::<OwnGamesArgs>(arguments).map_err(|_| invalid())?;
+    let expected = format!(
+        "expected {{ action: read }}, {{ action: add_name or remove_name, name }} with a name of \
+         at most {MAX_OWN_NAME_CHARS} characters, or {{ action: switch_source, source, on }} with \
+         a source as read lists it."
+    );
+    let invalid = || invalid_arguments(&expected);
+    let args: OwnGamesArgs = tool_arguments(arguments, &expected)?;
     // A name or source the player's files gave: one line, no control characters, within bound.
-    let text = |value: Option<String>, fits: &dyn Fn(&str) -> bool| {
+    let text = |field: &str, value: Option<String>, fits: &dyn Fn(&str) -> bool| {
         let value = value.ok_or_else(invalid)?;
         let value = value.trim();
         if value.is_empty() || value.chars().any(char::is_control) || !fits(value) {
-            return Err(invalid());
+            return Err(invalid_arguments(&format!(
+                "{field} must be one line, not empty and not too long; {expected}"
+            )));
         }
         Ok(value.to_owned())
     };
@@ -637,14 +646,14 @@ fn own_games_request(arguments: &str) -> Result<OwnGamesRequest, String> {
     match (args.action, args.name, args.source, args.on) {
         (OwnGamesAction::Read, None, None, None) => Ok(OwnGamesRequest::Read),
         (OwnGamesAction::AddName, name, None, None) => Ok(OwnGamesRequest::AddName {
-            name: text(name, &name_fits)?,
+            name: text("name", name, &name_fits)?,
         }),
         (OwnGamesAction::RemoveName, name, None, None) => Ok(OwnGamesRequest::RemoveName {
-            name: text(name, &name_fits)?,
+            name: text("name", name, &name_fits)?,
         }),
         (OwnGamesAction::SwitchSource, None, source, Some(on)) => {
             Ok(OwnGamesRequest::SwitchSource {
-                source: text(source, &source_fits)?,
+                source: text("source", source, &source_fits)?,
                 on,
             })
         }

@@ -71,6 +71,7 @@ use super::{
     personal_game_moves::marked_move,
     prompt,
     review_cache::ReviewCache,
+    tool_result::{invalid_arguments, tool_arguments},
 };
 
 pub(crate) const SEARCH_NOTEBOOK: &str = "search_notebook";
@@ -2806,13 +2807,12 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args: SearchNotebookArgs = match serde_json::from_str(arguments) {
+        let args: SearchNotebookArgs = match tool_arguments(
+            arguments,
+            "expected { query?: string, kind?: string, offset?: integer from 0 }.",
+        ) {
             Ok(args) => args,
-            Err(_) => {
-                return Ok(error_result(
-                    "Invalid arguments: expected { query?: string, kind?: string, offset?: integer from 0 }.",
-                ))
-            }
+            Err(refusal) => return Ok(refusal),
         };
         // Without a query (or with a blank one) the newest items are listed (step 8, R3.4).
         let query = args
@@ -2871,18 +2871,17 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args: ReadNotebookArgs = match serde_json::from_str(arguments) {
+        let args: ReadNotebookArgs = match tool_arguments(
+            arguments,
+            &format!("expected {{ ids: string[] }} with 1 to {MAX_COACH_READ_IDS} identifiers."),
+        ) {
             Ok(args) => args,
-            Err(_) => {
-                return Ok(error_result(
-                    "Invalid arguments: expected { ids: string[] } with 1 to 6 identifiers.",
-                ))
-            }
+            Err(refusal) => return Ok(refusal),
         };
         if args.ids.is_empty() || args.ids.len() > MAX_COACH_READ_IDS {
-            return Ok(error_result(
-                "Invalid arguments: ids must contain 1 to 6 identifiers.",
-            ));
+            return Ok(invalid_arguments(&format!(
+                "ids must contain 1 to {MAX_COACH_READ_IDS} identifiers."
+            )));
         }
         if args.ids.iter().any(|id| id.trim().is_empty()) {
             return Ok(error_result("Invalid arguments: ids must be non-empty."));
@@ -2920,11 +2919,12 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args: TrainingLogArgs = match serde_json::from_str(arguments) {
+        let args: TrainingLogArgs = match tool_arguments(
+            arguments,
+            "expected { start_date: 'YYYY-MM-DD', end_date: 'YYYY-MM-DD' }.",
+        ) {
             Ok(args) => args,
-            Err(_) => return Ok(error_result(
-                "Invalid arguments: expected { start_date: 'YYYY-MM-DD', end_date: 'YYYY-MM-DD' }.",
-            )),
+            Err(refusal) => return Ok(refusal),
         };
         let (Some(start), Some(end)) = (
             parse_calendar_date(&args.start_date),
@@ -3118,14 +3118,19 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args = match serde_json::from_str::<MaterialsArgs>(arguments) {
-            Ok(args) if (args.offset as usize) < MAX_TRAINING_MATERIALS => args,
-            _ => {
-                return Ok(error_result(
-                    "Invalid arguments: expected { status?: 'active' | 'library' | 'completed' | 'none', source?, series?, offset?: integer from 0 to 499 }.",
-                ))
-            }
+        let args: MaterialsArgs = match tool_arguments(
+            arguments,
+            "expected { status?: 'active' | 'library' | 'completed' | 'none', source?, series?, \
+             offset?: integer from 0 }.",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
+        if args.offset as usize >= MAX_TRAINING_MATERIALS {
+            return Ok(invalid_arguments(&format!(
+                "offset must be below {MAX_TRAINING_MATERIALS}."
+            )));
+        }
         let status = match args.status.as_deref().map(str::trim) {
             None | Some("") => None,
             Some("none") => Some(None),
@@ -3191,13 +3196,12 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args: ReviewsArgs = match serde_json::from_str(arguments) {
+        let args: ReviewsArgs = match tool_arguments(
+            arguments,
+            "expected { period: 'week' | 'month', limit?: 1..4 }.",
+        ) {
             Ok(args) => args,
-            Err(_) => {
-                return Ok(error_result(
-                    "Invalid arguments: expected { period: 'week' | 'month', limit?: 1..4 }.",
-                ))
-            }
+            Err(refusal) => return Ok(refusal),
         };
         let period_kind = match args.period.as_str() {
             "week" => TrainingReviewPeriodKind::Week,
@@ -3247,13 +3251,17 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args: WriteNoteArgs = match serde_json::from_str(arguments) {
+        let args: WriteNoteArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ kind: 'coachNote' | 'principle' | 'note' | 'procedure' | 'lesson', \
+                 title: string, body: string, group?: string, when_to_use?: string, position?: \
+                 object, line?: string, source?: string, orientation?: 'white' | 'black' }}. \
+                 {LESSON_POSITION_FORM}"
+            ),
+        ) {
             Ok(args) => args,
-            Err(_) => {
-                return Ok(error_result(&format!(
-                    "Invalid arguments: expected {{ kind: 'coachNote' | 'principle' | 'note' | 'procedure' | 'lesson', title: string, body: string, group?: string, when_to_use?: string, position?: object, line?: string, source?: string, orientation?: 'white' | 'black' }}. {LESSON_POSITION_FORM}",
-                )))
-            }
+            Err(refusal) => return Ok(refusal),
         };
         let kind = match args.kind.as_str() {
             "coachNote" => NotebookEntryKind::CoachNote,
@@ -3338,13 +3346,16 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args: ChangeNoteArgs = match serde_json::from_str(arguments) {
+        let args: ChangeNoteArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ id: string, title: string, body: string, group?: string, \
+                 when_to_use?: string, position?: object, line?: string, source?: string, \
+                 orientation?: 'white' | 'black', origin?: 'none' }}. {LESSON_POSITION_FORM}"
+            ),
+        ) {
             Ok(args) => args,
-            Err(_) => {
-                return Ok(error_result(&format!(
-                    "Invalid arguments: expected {{ id: string, title: string, body: string, group?: string, when_to_use?: string, position?: object, line?: string, source?: string, orientation?: 'white' | 'black', origin?: 'none' }}. {LESSON_POSITION_FORM}",
-                )))
-            }
+            Err(refusal) => return Ok(refusal),
         };
         if let Err(err_json) = validate_entry_id(&args.id) {
             return Ok(err_json);
@@ -3474,11 +3485,9 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args: ArchiveNoteArgs = match serde_json::from_str(arguments) {
+        let args: ArchiveNoteArgs = match tool_arguments(arguments, "expected { id: string }.") {
             Ok(args) => args,
-            Err(_) => {
-                return Ok(error_result("Invalid arguments: expected { id: string }."));
-            }
+            Err(refusal) => return Ok(refusal),
         };
         if let Err(err_json) = validate_entry_id(&args.id) {
             return Ok(err_json);
@@ -3499,12 +3508,16 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<UpdateProfileArgs>(arguments) else {
-            return Ok(error_result(&format!(
-                "Invalid arguments: expected {{ field: one of {}, text: string }}. Nothing was \
+        let args: UpdateProfileArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ field: one of {}, text: string }}. Nothing was \
                  changed.",
                 profile_field_names()
-            )));
+            ),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let Some(field) = ProfileField::parse_short(&args.field) else {
             return Ok(error_result(&format!(
@@ -3536,10 +3549,14 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<SaveBackgroundArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { mode: 'replace' | 'append' | 'edit', text?: 'passage' | 'composed' | 'whole_message', from?: 'player' | 'coach', message?: integer, begins_with?, ends_with?, body?, version?: integer, player_agreed?: boolean }.",
-            ));
+        let args: SaveBackgroundArgs = match tool_arguments(
+            arguments,
+            "expected { mode: 'replace' | 'append' | 'edit', text?: 'passage' | 'composed' | \
+             'whole_message', from?: 'player' | 'coach', message?: integer, begins_with?, \
+             ends_with?, body?, version?: integer, player_agreed?: boolean }.",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let write = match background_write(&self.copy_messages, args) {
             Ok(write) => write,
@@ -3601,10 +3618,12 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<ReadBackgroundArgs>(arguments) else {
-            return Ok(error_result(&format!(
-                "Invalid arguments: expected {{ offset?: integer from 0 to {MAX_BACKGROUND_CHARS} }}."
-            )));
+        let args: ReadBackgroundArgs = match tool_arguments(
+            arguments,
+            &format!("expected {{ offset?: integer from 0 to {MAX_BACKGROUND_CHARS} }}."),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         on_activity(PersonalActivity::looking_up(None));
         let profile = match self.notebook.get_player_profile().await {
@@ -3645,10 +3664,11 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        if serde_json::from_str::<ReadTrainingPlanArgs>(arguments).is_err() {
-            return Ok(error_result(
-                "Invalid arguments: read_training_plan takes none; send {}.",
-            ));
+        if let Err(refusal) = tool_arguments::<ReadTrainingPlanArgs>(
+            arguments,
+            "read_training_plan takes none; send {}.",
+        ) {
+            return Ok(refusal);
         }
         on_activity(PersonalActivity::looking_up(None));
         match self.notebook.get_training_plan().await {
@@ -3668,10 +3688,14 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<CreateMaterialArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { title, kind?, area?, source?, series?, status?, note?, text?: 'whole_message' | 'passage' | 'composed', from?: 'player' | 'coach', message?: integer, begins_with?, ends_with?, body? }.",
-            ));
+        let args: CreateMaterialArgs = match tool_arguments(
+            arguments,
+            "expected { title, kind?, area?, source?, series?, status?, note?, text?: \
+             'whole_message' | 'passage' | 'composed', from?: 'player' | 'coach', message?: \
+             integer, begins_with?, ends_with?, body? }.",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let text = match material_text(
             &self.copy_messages,
@@ -3823,13 +3847,13 @@ impl PersonalTools {
     /// Checks a task proposal against today, the plan's areas and the player's materials, and keeps
     /// it for the answer. Stores nothing. An invalid call keeps an earlier valid proposal.
     async fn run_propose_tasks(&mut self, arguments: &str) -> Result<String, CoachError> {
-        let args: ProposeTasksArgs = match serde_json::from_str(arguments) {
+        let args: ProposeTasksArgs = match tool_arguments(
+            arguments,
+            "expected { reason, tasks: [{ date: 'YYYY-MM-DD', title, minutes?, area?, \
+             material_id?, activity? }] }.",
+        ) {
             Ok(args) => args,
-            Err(_) => {
-                return Ok(error_result(
-                    "Invalid arguments: expected { reason, tasks: [{ date: 'YYYY-MM-DD', title, minutes?, area?, material_id? }] }.",
-                ))
-            }
+            Err(refusal) => return Ok(refusal),
         };
         let reason = args.reason.trim();
         if reason.is_empty() || reason.chars().count() > MAX_PROPOSAL_REASON_CHARS {
@@ -3971,13 +3995,13 @@ impl PersonalTools {
     }
 
     fn run_propose_plan(&mut self, arguments: &str) -> Result<String, CoachError> {
-        let args: ProposePlanArgs = match serde_json::from_str(arguments) {
+        let args: ProposePlanArgs = match tool_arguments(
+            arguments,
+            "expected { goal?, note?, areas?: [{ name, weekly_target_minutes? }], \
+             weekly_questions?, monthly_questions? }.",
+        ) {
             Ok(args) => args,
-            Err(_) => {
-                return Ok(error_result(
-                    "Invalid arguments: expected { goal?, note?, areas?: [{ name, weekly_target_minutes? }], weekly_questions?, monthly_questions? }.",
-                ))
-            }
+            Err(refusal) => return Ok(refusal),
         };
         let proposal = match validate_plan_proposal(args) {
             Ok(proposal) => proposal,

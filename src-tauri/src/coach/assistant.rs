@@ -19,7 +19,9 @@ use super::{
     driver::{self, DrivenTurn, TurnOutcome, UpdateEmitter},
     error::CoachError,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor, WithoutWords},
-    prompt, HistoryEntry, MAX_ASSISTANT_DESCRIPTION_CHARS, MAX_ASSISTANT_ENGINES,
+    prompt,
+    tool_result::tool_arguments,
+    HistoryEntry, MAX_ASSISTANT_DESCRIPTION_CHARS, MAX_ASSISTANT_ENGINES,
     MAX_ASSISTANT_ENGINE_NAME_CHARS, MAX_ASSISTANT_ID_CHARS, MAX_ASSISTANT_LANGUAGE_CHARS,
     MAX_ASSISTANT_PAGE_CHARS, MAX_ASSISTANT_SETTINGS, MAX_ASSISTANT_SETTINGS_TOTAL_BYTES,
     MAX_ASSISTANT_SUMMARY_CHARS, MAX_ASSISTANT_TAB_KIND_CHARS, MAX_ASSISTANT_TARGETS,
@@ -429,10 +431,12 @@ impl<'a> AssistantTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(Vec<String>) + Send),
     ) -> String {
-        let Ok(args) = serde_json::from_str::<ReadTopicsArgs>(arguments) else {
-            return tool_error(
-                "Invalid arguments: expected an object with an `ids` array of strings.",
-            );
+        let args: ReadTopicsArgs = match tool_arguments(
+            arguments,
+            "expected an object with an `ids` array of strings.",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return refusal,
         };
         if args.ids.is_empty() {
             return tool_error("Provide at least one topic id.");
@@ -468,11 +472,12 @@ impl<'a> AssistantTools<'a> {
     }
 
     fn execute_draft_feedback(&mut self, arguments: &str) -> String {
-        let Ok(args) = serde_json::from_str::<DraftFeedbackArgs>(arguments) else {
-            return tool_error(
-                "Invalid arguments: expected `feedback_type` (bug, suggestion, praise, or other) \
-                 and `message` (string).",
-            );
+        let args: DraftFeedbackArgs = match tool_arguments(
+            arguments,
+            "expected `feedback_type` (bug, suggestion, praise, or other) and `message` (string).",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return refusal,
         };
         let message = args.message.trim();
         let chars = message.chars().count();

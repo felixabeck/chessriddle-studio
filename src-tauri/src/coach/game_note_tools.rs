@@ -43,6 +43,7 @@ use super::{
         normalized_game_id, short_game_id, GameNoteTarget, NamedGame, ReviewCache,
         ReviewCacheError, ReviewTimeClass, ReviewUserSide,
     },
+    tool_result::{invalid_arguments, tool_arguments},
 };
 use crate::{
     db::{BoardOrientation, DbGameLookup},
@@ -391,11 +392,13 @@ impl<'a> NoteWriteTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<WriteArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { notes: [{ game, side?, conclusion?, takeaways?, \
+        let args: WriteArgs = match tool_arguments(
+            arguments,
+            "expected { notes: [{ game, side?, conclusion?, takeaways?, \
                  principle_marks?, mode?, player_agreed? }] }.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         if args.notes.is_empty() || args.notes.len() > MAX_NOTES_PER_CALL {
             return Ok(error_result(&format!(
@@ -702,13 +705,12 @@ impl<'a> NoteWriteTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let invalid = || {
-            error_result(&format!(
-                "Give exactly one of last_answer: true or change_ids (1 to {MAX_COACH_UNDO_IDS})."
-            ))
-        };
-        let Ok(args) = serde_json::from_str::<UndoArgs>(arguments) else {
-            return Ok(invalid());
+        let expected = format!(
+            "give exactly one of last_answer: true or change_ids (1 to {MAX_COACH_UNDO_IDS})."
+        );
+        let args: UndoArgs = match tool_arguments(arguments, &expected) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let selection = match (args.last_answer, args.change_ids) {
             (Some(true), None) => CoachUndoSelection::LastAnswer {
@@ -719,7 +721,7 @@ impl<'a> NoteWriteTools<'a> {
             {
                 CoachUndoSelection::Ids(ids.into_iter().map(|id| id.trim().to_owned()).collect())
             }
-            _ => return Ok(invalid()),
+            _ => return Ok(invalid_arguments(&expected)),
         };
         on_activity(PersonalActivity::noting(None));
         if self.cancellation.is_cancelled() {
@@ -740,7 +742,7 @@ impl<'a> NoteWriteTools<'a> {
             }
             Ok(outcome) => Ok(undo_result(&outcome)),
             Err(NotebookError::Cancelled) => Err(CoachError::Cancelled),
-            Err(NotebookError::InvalidInput) => Ok(invalid()),
+            Err(NotebookError::InvalidInput) => Ok(invalid_arguments(&expected)),
             Err(err) => {
                 log::warn!(
                     "personal_coach: undo_changes failed (turn_id={}): {err:?}",

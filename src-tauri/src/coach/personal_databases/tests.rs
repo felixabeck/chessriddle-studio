@@ -542,17 +542,23 @@ async fn player_games_builds_the_query_and_lists_references_without_a_handle() {
     assert!(matches!(options.sort, GameSort::Newest));
     assert!(matches!(options.direction, SortDirection::Desc));
 
-    for bad in [
-        json!({ "database": alias, "player_id": 7, "color": "green" }),
-        json!({ "database": alias, "player_id": 7, "result": "win" }),
-        json!({ "database": alias, "player_id": 7, "limit": 21 }),
-        json!({ "database": alias, "player_id": 7, "limit": 0 }),
-        json!({ "database": alias, "player_id": 7, "since": "May" }),
-        json!({ "database": alias, "player_id": 7, "offset": -1 }),
-        json!({ "database": alias }),
+    for (field, value, reason) in [
+        ("color", json!("green"), "color must be"),
+        ("result", json!("win"), "result must be"),
+        ("limit", json!(21), "limit must be"),
+        ("limit", json!(0), "limit must be"),
+        ("since", json!("May"), "since and until must be"),
+        ("offset", json!(-1), "offset: invalid value"),
+        ("player_id", json!("7"), "player_id: invalid type"),
     ] {
+        let mut bad = json!({ "database": alias, "player_id": 7 });
+        bad[field] = value;
         let (result, _) = run(&list, &fake, call(PLAYER_GAMES, bad)).await;
-        assert!(result.unwrap().contains("Invalid arguments"));
+        let result = result.unwrap();
+        assert!(
+            result.contains("Invalid arguments") && result.contains(reason),
+            "{reason}: {result}"
+        );
     }
     assert_eq!(fake.queries.lock().unwrap().len(), 1);
 }

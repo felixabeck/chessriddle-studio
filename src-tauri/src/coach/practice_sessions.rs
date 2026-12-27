@@ -70,6 +70,7 @@ use super::{
         add_missing_column, map_store_run, open_or_recreate_store, valid_renderer_time,
         CoachSqliteStore, OpenOutcome, StoreDomainError, StoreFileSpec, StoreOpError,
     },
+    tool_result::{coded_invalid_arguments, coded_tool_arguments},
     training_overview::{self, TRAINING_OVERVIEW},
 };
 use crate::{
@@ -2090,11 +2091,9 @@ impl PracticeSessionTools {
     }
 
     async fn run_overview(&self, arguments: &str) -> Result<String, CoachError> {
-        let Some(request) = training_overview::request(arguments, &Local) else {
-            return Ok(coded_error_result(
-                "invalidArguments",
-                training_overview::ARGUMENTS_EXPECTED,
-            ));
+        let request = match training_overview::request(arguments, &Local) {
+            Ok(request) => request,
+            Err(refusal) => return Ok(refusal),
         };
         let Some(store) = self.store.as_ref() else {
             return Ok(unavailable());
@@ -2131,15 +2130,11 @@ impl PracticeSessionTools {
     }
 
     async fn run(&self, arguments: &str) -> Result<String, CoachError> {
-        let invalid = || {
-            coded_error_result(
-                "invalidArguments",
-                "Invalid arguments: expected { session?: a session id from the list, offset?: \
-                 integer from 0 }.",
-            )
-        };
-        let Ok(args) = serde_json::from_str::<SessionsArgs>(arguments) else {
-            return Ok(invalid());
+        const EXPECTED: &str =
+            "expected { session?: a session id from the list, offset?: integer from 0 }.";
+        let args: SessionsArgs = match coded_tool_arguments(arguments, EXPECTED) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let Some(store) = self.store.as_ref() else {
             return Ok(unavailable());
@@ -2172,7 +2167,7 @@ impl PracticeSessionTools {
             };
         };
         if !is_valid_session_id(&id) {
-            return Ok(invalid());
+            return Ok(coded_invalid_arguments(EXPECTED));
         }
         let offset = args.offset.unwrap_or(0);
         let session = id.clone();

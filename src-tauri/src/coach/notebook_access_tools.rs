@@ -17,6 +17,7 @@ use super::{
     },
     personal::PersonalActivity,
     personal_tools::{error_result, map_store_error, notes_budget_refusal},
+    tool_result::{invalid_arguments, tool_arguments},
 };
 
 pub(crate) const SET_FOCUS: &str = "set_focus";
@@ -249,20 +250,24 @@ impl NotebookAccessTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args =
-            match serde_json::from_str::<FocusArgs>(arguments) {
-                Ok(args)
-                    if (1..=2 * MAX_FOCUS_PRINCIPLES)
-                        .contains(&(args.ids_in.len() + args.ids_out.len()))
-                        && !args.ids_in.iter().any(|id| args.ids_out.contains(id)) =>
-                {
-                    args
-                }
-                _ => return Ok(error_result(
-                    "Invalid arguments: expected { ids_in?: [id], ids_out?: [id] }, at least one \
-                     id, none in both.",
-                )),
-            };
+        let args: FocusArgs = match tool_arguments(
+            arguments,
+            "expected { ids_in?: [id], ids_out?: [id] }, at least one id, none in both.",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
+        };
+        if !(1..=2 * MAX_FOCUS_PRINCIPLES).contains(&(args.ids_in.len() + args.ids_out.len())) {
+            return Ok(invalid_arguments(&format!(
+                "give 1 to {} ids in ids_in and ids_out together.",
+                2 * MAX_FOCUS_PRINCIPLES
+            )));
+        }
+        if let Some(id) = args.ids_in.iter().find(|id| args.ids_out.contains(id)) {
+            return Ok(invalid_arguments(&format!(
+                "'{id}' is in both ids_in and ids_out."
+            )));
+        }
         on_activity(PersonalActivity::noting(None));
         match self
             .notebook
@@ -289,8 +294,9 @@ impl NotebookAccessTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<RestoreArgs>(arguments) else {
-            return Ok(error_result("Invalid arguments: expected { id: string }."));
+        let args: RestoreArgs = match tool_arguments(arguments, "expected { id: string }.") {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         // A restored Coach's note is in every briefing again, so it needs room like a new one.
         let entry = match self.notebook.get_entry(args.id.clone()).await {
@@ -333,15 +339,21 @@ impl NotebookAccessTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args = match serde_json::from_str::<KindsArgs>(arguments) {
-            Ok(args) if (1..=MAX_ACCESS_ITEMS).contains(&args.operations.len()) => args,
-            _ => {
-                return Ok(error_result(&format!(
-                    "Invalid arguments: expected {{ operations: [1 to {MAX_ACCESS_ITEMS} of {{ op: \
-                     add|rename|move|delete, name, new_name?, position? }}] }}."
-                )))
-            }
+        let args: KindsArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ operations: [1 to {MAX_ACCESS_ITEMS} of {{ op: \
+                 add|rename|move|delete, name, new_name?, position? }}] }}."
+            ),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
+        if !(1..=MAX_ACCESS_ITEMS).contains(&args.operations.len()) {
+            return Ok(invalid_arguments(&format!(
+                "give 1 to {MAX_ACCESS_ITEMS} operations per call."
+            )));
+        }
         on_activity(PersonalActivity::noting(None));
         let mut items = Items::default();
         for operation in args.operations {
@@ -369,15 +381,21 @@ impl NotebookAccessTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args = match serde_json::from_str::<DeleteArgs>(arguments) {
-            Ok(args) if (1..=MAX_ACCESS_ITEMS).contains(&args.items.len()) => args,
-            _ => {
-                return Ok(error_result(&format!(
-                    "Invalid arguments: expected {{ items: [1 to {MAX_ACCESS_ITEMS} of {{ kind: \
-                     entry|game_note|material, id }}], player_agreed: boolean }}."
-                )))
-            }
+        let args: DeleteArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ items: [1 to {MAX_ACCESS_ITEMS} of {{ kind: \
+                 entry|game_note|material, id }}], player_agreed: boolean }}."
+            ),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
+        if !(1..=MAX_ACCESS_ITEMS).contains(&args.items.len()) {
+            return Ok(invalid_arguments(&format!(
+                "give 1 to {MAX_ACCESS_ITEMS} items per call."
+            )));
+        }
         if !args.player_agreed {
             return Ok(error_result(
                 "Refused, nothing was deleted: ask the player first, then call again with \
@@ -538,16 +556,51 @@ mod tests {
         assert_eq!(swapped["changes"][0]["outcome"], "unfocused");
         assert_eq!(swapped["changes"][1]["outcome"], "focused");
         let both = json!({ "ids_in": [ids[5]], "ids_out": [ids[5]] });
-        for invalid in [both, json!({})] {
+        for (invalid, reason) in [(both, "in both"), (json!({}), "give 1 to 10 ids")] {
             let refused = run(&store, ALL, SET_FOCUS, invalid).await;
-            assert!(refused["error"]
-                .as_str()
-                .unwrap()
-                .starts_with("Invalid arguments"));
+            let error = refused["error"].as_str().unwrap();
+            assert!(
+                error.starts_with("Invalid arguments") && error.contains(reason),
+                "{error}"
+            );
         }
         let note = entry(&store, NotebookEntryKind::Note, "Note").await;
         let refused = run(&store, ALL, SET_FOCUS, json!({ "ids_in": [note] })).await;
         assert!(refused["error"].as_str().unwrap().contains("no principle"));
+    }
+
+    #[tokio::test]
+    async fn too_many_items_are_refused_with_the_limit_and_a_wrong_one_with_its_place() {
+        let (store, _dir) = store().await;
+        let kinds = |count: usize| json!({ "operations": vec![json!({ "op": "add", "name": "K" }); count] });
+        let items = |count: usize| json!({ "items": vec![json!({ "kind": "entry", "id": "e" }); count], "player_agreed": true });
+        for (name, arguments, reason) in [
+            (WRITE_MISTAKE_KINDS, kinds(0), "operations per call."),
+            (
+                WRITE_MISTAKE_KINDS,
+                kinds(MAX_ACCESS_ITEMS + 1),
+                "operations per call.",
+            ),
+            (
+                WRITE_MISTAKE_KINDS,
+                json!({ "operations": [{ "op": "add", "name": "K" }, { "op": "rise", "name": "K" }] }),
+                "operations[1]",
+            ),
+            (DELETE_ITEMS, items(0), "items per call."),
+            (DELETE_ITEMS, items(MAX_ACCESS_ITEMS + 1), "items per call."),
+            (
+                DELETE_ITEMS,
+                json!({ "items": [{ "kind": "entry", "id": 7 }], "player_agreed": true }),
+                "items[0].id: invalid type",
+            ),
+        ] {
+            let refused = run(&store, ALL, name, arguments).await;
+            let error = refused["error"].as_str().unwrap();
+            assert!(
+                error.starts_with("Invalid arguments") && error.contains(reason),
+                "{reason}: {error}"
+            );
+        }
     }
 
     #[tokio::test]

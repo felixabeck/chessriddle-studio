@@ -43,6 +43,7 @@ use super::{
         MAX_NOTE_CHARS,
     },
     puzzle_notes::{copy_old_notes, judged_attempt},
+    tool_result::{invalid_arguments, tool_arguments},
 };
 
 pub(crate) const WRITE_PLAN: &str = "write_plan";
@@ -1204,12 +1205,14 @@ impl TrainingWriteTools {
     }
 
     async fn write_plan(&self, arguments: &str) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<PlanArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { mode: 'create' | 'patch', goal?, note?, \
+        let args: PlanArgs = match tool_arguments(
+            arguments,
+            "expected { mode: 'create' | 'patch', goal?, note?, \
                  note_add?, first_weekday?, areas?, areas_add?, areas_change?, areas_remove?, \
                  weekly_questions?, monthly_questions?, player_agreed? }.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let given = serde_json::from_str::<Value>(arguments).unwrap_or_default();
         if let Some(reason) =
@@ -1283,11 +1286,13 @@ impl TrainingWriteTools {
     }
 
     async fn write_calendar(&self, arguments: &str) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<CalendarArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { operations: [{ op, ... }] } with the fields the \
+        let args: CalendarArgs = match tool_arguments(
+            arguments,
+            "expected { operations: [{ op, ... }] } with the fields the \
                  description names.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         if args.operations.is_empty() || args.operations.len() > MAX_CALENDAR_OPS {
             return Ok(error_result(&format!(
@@ -1579,11 +1584,13 @@ impl TrainingWriteTools {
     }
 
     async fn write_review(&self, arguments: &str) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<ReviewArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { period: 'week' | 'month', date, answers?: \
+        let args: ReviewArgs = match tool_arguments(
+            arguments,
+            "expected { period: 'week' | 'month', date, answers?: \
                  [{ question?, answer, mode? }], ratings?: [{ label, value }], player_agreed? }.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let period_kind = match args.period.trim() {
             "week" => TrainingReviewPeriodKind::Week,
@@ -1649,11 +1656,13 @@ impl TrainingWriteTools {
 
     async fn sort_materials(&self, arguments: &str) -> Result<String, CoachError> {
         const TAG: &str = "sort_materials_result";
-        let Ok(args) = serde_json::from_str::<SortArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { groups: [{ ids, source?, series?, status? }], \
+        let args: SortArgs = match tool_arguments(
+            arguments,
+            "expected { groups: [{ ids, source?, series?, status? }], \
                  player_agreed? }.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let groups = match sort_groups(args.groups) {
             Ok(groups) => groups,
@@ -1716,15 +1725,21 @@ impl TrainingWriteTools {
 
     async fn write_puzzle_notes(&self, arguments: &str) -> Result<String, CoachError> {
         const TAG: &str = "write_puzzle_notes_result";
-        let args = match serde_json::from_str::<PuzzleNotesArgs>(arguments) {
-            Ok(args) if (1..=MAX_PUZZLE_NOTES_PER_CALL).contains(&args.notes.len()) => args,
-            _ => {
-                return Ok(error_result(&format!(
-                    "Invalid arguments: expected {{ notes: [1 to {MAX_PUZZLE_NOTES_PER_CALL} of \
-                     {{ session, attempt, text?, kind?, remove? }}], player_agreed? }}."
-                )))
-            }
+        let args: PuzzleNotesArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ notes: [1 to {MAX_PUZZLE_NOTES_PER_CALL} of {{ session, attempt, \
+                 text?, kind?, remove? }}], player_agreed? }}."
+            ),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
+        if !(1..=MAX_PUZZLE_NOTES_PER_CALL).contains(&args.notes.len()) {
+            return Ok(invalid_arguments(&format!(
+                "give 1 to {MAX_PUZZLE_NOTES_PER_CALL} notes per call."
+            )));
+        }
         let Some(practice) = self.practice.as_deref() else {
             return Ok(self.finish(TAG, Written::StoreFailed(NotebookError::Unavailable)));
         };
@@ -1813,13 +1828,15 @@ impl TrainingWriteTools {
     }
 
     async fn edit_material(&self, arguments: &str) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<MaterialArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { id, title?, kind?, area?, source?, series?, status?, location?, \
+        let args: MaterialArgs = match tool_arguments(
+            arguments,
+            "expected { id, title?, kind?, area?, source?, series?, status?, location?, \
                  note?, note_mode?, text?: 'whole_message' | 'passage' | 'composed', from?: \
                  'player' | 'coach', message?: integer, begins_with?, ends_with?, body?, \
                  player_agreed? }.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let id = args.id.trim().to_owned();
         let note = match args.note {
@@ -2204,6 +2221,45 @@ mod tests {
         .await;
         assert_eq!(off["operations"][0]["auto_log"], false);
         assert!(!fx.notebook.auto_log_on().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_wrong_value_in_a_long_call_is_named_with_its_place() {
+        let fx = fixture();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let note = |minutes: Value| json!({ "op": "add_task", "date": "2026-12-20", "title": "Endgames", "minutes": minutes });
+        let refused = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [note(json!(30)), note(json!(30)), note(json!("30"))] }),
+        )
+        .await
+        .to_string();
+        assert!(
+            refused.contains("operations[2].minutes: invalid type: string"),
+            "{refused}"
+        );
+        let unknown = call(
+            &on,
+            WRITE_CALENDAR,
+            json!({ "operations": [{ "op": "add_task", "minuts": 30 }] }),
+        )
+        .await
+        .to_string();
+        assert!(
+            unknown.contains("operations[0].minuts: unknown field `minuts`"),
+            "{unknown}"
+        );
+        let notes = call(&on, WRITE_PUZZLE_NOTES, json!({ "notes": [] })).await;
+        let notes = notes.to_string();
+        assert!(notes.contains("notes per call."), "{notes}");
+        // Too many operations are no wrong type.
+        let many = vec![note(json!(30)); MAX_CALENDAR_OPS + 1];
+        let many = call(&on, WRITE_CALENDAR, json!({ "operations": many }))
+            .await
+            .to_string();
+        assert!(many.contains("operations per call."), "{many}");
+        assert!(!many.contains("expected {"), "{many}");
     }
 
     /// The result of a `write_calendar` call with `operation` alone.

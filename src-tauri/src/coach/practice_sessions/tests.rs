@@ -532,14 +532,17 @@ async fn the_tool_answers_coded_errors() {
         .await
         .unwrap();
     let tools = tools(&store, &dir);
-    for arguments in [
-        json!({ "session": 3 }),
-        json!({ "other": true }),
-        json!({ "offset": 1 }),
-        json!({ "session": "bad id" }),
+    for (arguments, reason) in [
+        (json!({ "session": 3 }), "session: invalid type"),
+        (json!({ "other": true }), "unknown field `other`"),
+        (json!({ "offset": 1 }), "offset must be below 1"),
+        (json!({ "session": "bad id" }), "expected { session?"),
     ] {
         let text = run_tool(&tools, arguments).await;
-        assert!(text.contains("\"code\":\"invalidArguments\""), "{text}");
+        assert!(
+            text.contains("\"code\":\"invalidArguments\"") && text.contains(reason),
+            "{reason}: {text}"
+        );
     }
     let text = run_tool(&tools, json!({ "session": "s1", "offset": 1 })).await;
     assert!(text.contains("\"code\":\"invalidArguments\""), "{text}");

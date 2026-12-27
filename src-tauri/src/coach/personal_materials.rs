@@ -28,6 +28,7 @@ use super::{
     picture_lessons::{pictures_line, PICTURES_MISSING_LINE},
     plain, prompt,
     search_text::FoldedSearchText,
+    tool_result::{invalid_arguments, tool_arguments},
 };
 
 pub(crate) const MATERIAL_CONTENTS: &str = "material_contents";
@@ -151,9 +152,14 @@ struct SearchArgs {
 }
 
 /// A material identifier as the model sent it, or `None` when it cannot be one.
-pub(crate) fn material_id(raw: &str) -> Option<String> {
+fn material_id(raw: &str) -> Option<String> {
     let id = raw.trim();
     plain(id, MAX_ID_CHARS).then(|| id.to_owned())
+}
+
+/// A material identifier as the model sent it, or the refusal the model reads.
+pub(super) fn named_material(raw: &str) -> Result<String, String> {
+    material_id(raw).ok_or_else(|| invalid_arguments("material must be a material's identifier."))
 }
 
 /// The query of a search, trimmed and with white space joined, when its length is within bounds.
@@ -276,14 +282,17 @@ impl MaterialTools {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let reading = PersonalActivity::reading_material;
-        let Some((id, offset)) = serde_json::from_str::<ContentsArgs>(arguments)
-            .ok()
-            .and_then(|args| Some((material_id(&args.material)?, args.offset)))
-        else {
-            on_activity(reading(None));
-            return Ok(error_result(
-                "Invalid arguments: expected { material: string, offset?: integer from 0 }.",
-            ));
+        let named = tool_arguments::<ContentsArgs>(
+            arguments,
+            "expected { material: string, offset?: integer from 0 }.",
+        )
+        .and_then(|args| Ok((named_material(&args.material)?, args.offset)));
+        let (id, offset) = match named {
+            Ok(named) => named,
+            Err(refusal) => {
+                on_activity(reading(None));
+                return Ok(refusal);
+            }
         };
         let titles = match self.titles(MATERIAL_CONTENTS).await? {
             Ok(titles) => titles,
@@ -364,14 +373,17 @@ impl MaterialTools {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let reading = PersonalActivity::reading_material;
-        let Some((id, number)) = serde_json::from_str::<ReadArgs>(arguments)
-            .ok()
-            .and_then(|args| Some((material_id(&args.material)?, args.part)))
-        else {
-            on_activity(reading(None));
-            return Ok(error_result(
-                "Invalid arguments: expected { material: string, part: integer from 1 }.",
-            ));
+        let named = tool_arguments::<ReadArgs>(
+            arguments,
+            "expected { material: string, part: integer from 1 }.",
+        )
+        .and_then(|args| Ok((named_material(&args.material)?, args.part)));
+        let (id, number) = match named {
+            Ok(named) => named,
+            Err(refusal) => {
+                on_activity(reading(None));
+                return Ok(refusal);
+            }
         };
         if self.reads_left == 0 {
             on_activity(reading(None));
@@ -439,26 +451,25 @@ impl MaterialTools {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let searching = PersonalActivity::searching_materials;
-        let Ok(args) = serde_json::from_str::<SearchArgs>(arguments) else {
-            on_activity(searching(None));
-            return Ok(error_result(
-                "Invalid arguments: expected { query: string, material?: string }.",
-            ));
-        };
+        let args: SearchArgs =
+            match tool_arguments(arguments, "expected { query: string, material?: string }.") {
+                Ok(args) => args,
+                Err(refusal) => {
+                    on_activity(searching(None));
+                    return Ok(refusal);
+                }
+            };
         let Some(query) = search_query(&args.query) else {
             on_activity(searching(None));
-            return Ok(error_result(&format!(
-                "Invalid arguments: query must be {MIN_QUERY_CHARS} to {MAX_QUERY_CHARS} characters."
+            return Ok(invalid_arguments(&format!(
+                "query must be {MIN_QUERY_CHARS} to {MAX_QUERY_CHARS} characters."
             )));
         };
-        let only = match args.material.as_deref().map(material_id) {
-            None => None,
-            Some(Some(id)) => Some(id),
-            Some(None) => {
+        let only = match args.material.as_deref().map(named_material).transpose() {
+            Ok(only) => only,
+            Err(refusal) => {
                 on_activity(searching(None));
-                return Ok(error_result(
-                    "Invalid arguments: material must be a material's identifier.",
-                ));
+                return Ok(refusal);
             }
         };
         let titles = match self.titles(SEARCH_MATERIALS).await? {

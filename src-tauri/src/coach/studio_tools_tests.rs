@@ -563,22 +563,61 @@ async fn own_games_asks_the_window_with_a_checked_name_or_source() {
             "{arguments}"
         );
     }
-    for wrong in [
-        json!({ "action": "read", "name": "x" }),
-        json!({ "action": "add_name" }),
-        json!({ "action": "add_name", "name": "   " }),
-        json!({ "action": "add_name", "name": "a\nb" }),
-        json!({ "action": "add_name", "name": "n".repeat(MAX_OWN_NAME_CHARS + 1) }),
-        json!({ "action": "add_name", "name": "x", "on": true }),
-        json!({ "action": "remove_name", "source": "database:a.db3" }),
-        json!({ "action": "switch_source", "source": "database:a.db3" }),
-        json!({ "action": "switch_source", "on": true }),
-        json!({ "action": "switch_source", "source": "s".repeat(MAX_SOURCE_ID_BYTES + 1), "on": true }),
-        json!({ "action": "switch_source", "source": "database:a.db3", "on": "yes" }),
-        json!({ "action": "rename", "name": "x" }),
+    for (wrong, reason) in [
+        (
+            json!({ "action": "read", "name": "x" }),
+            "Invalid arguments: expected {",
+        ),
+        (
+            json!({ "action": "add_name" }),
+            "Invalid arguments: expected {",
+        ),
+        (
+            json!({ "action": "add_name", "name": "   " }),
+            "name must be one line",
+        ),
+        (
+            json!({ "action": "add_name", "name": "a\nb" }),
+            "name must be one line",
+        ),
+        (
+            json!({ "action": "add_name", "name": "n".repeat(MAX_OWN_NAME_CHARS + 1) }),
+            "name must be one line",
+        ),
+        (
+            json!({ "action": "add_name", "name": "x", "on": true }),
+            "Invalid arguments: expected {",
+        ),
+        (
+            json!({ "action": "remove_name", "source": "database:a.db3" }),
+            "Invalid arguments: expected {",
+        ),
+        (
+            json!({ "action": "switch_source", "source": "database:a.db3" }),
+            "Invalid arguments: expected {",
+        ),
+        (
+            json!({ "action": "switch_source", "on": true }),
+            "Invalid arguments: expected {",
+        ),
+        (
+            json!({ "action": "switch_source", "source": "s".repeat(MAX_SOURCE_ID_BYTES + 1), "on": true }),
+            "source must be one line",
+        ),
+        (
+            json!({ "action": "switch_source", "source": "database:a.db3", "on": "yes" }),
+            "on: invalid type",
+        ),
+        (
+            json!({ "action": "rename", "name": "x" }),
+            "action: unknown variant `rename`",
+        ),
     ] {
         let answer = call(&tools, OWN_GAMES, wrong.clone()).await;
-        assert!(answer.contains("Invalid arguments"), "{wrong}: {answer}");
+        assert!(
+            answer.contains("Invalid arguments") && answer.contains(reason),
+            "{wrong}: {answer}"
+        );
     }
     assert!(fake.asked.lock().unwrap().is_empty());
 }

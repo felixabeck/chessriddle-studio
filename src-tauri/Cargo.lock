@@ -924,6 +924,7 @@ dependencies = [
  "scid_parse",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "sha2",
  "shakmaty",
  "shakmaty-syzygy",

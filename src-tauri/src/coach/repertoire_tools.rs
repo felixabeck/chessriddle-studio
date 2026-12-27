@@ -41,6 +41,7 @@ use super::{
     },
     prompt,
     repertoire_files::{chapter_ref, find_file, RepertoireFile},
+    tool_result::{invalid_arguments, parse_arguments, tool_arguments},
 };
 use crate::{
     chessriddle_training::same_position,
@@ -468,10 +469,12 @@ impl CommentWriteTools<'_> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<ReadArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { file: alias, chapter?: number, offset?: integer from 0 }.",
-            ));
+        let args: ReadArgs = match tool_arguments(
+            arguments,
+            "expected { file: alias, chapter?: number, offset?: integer from 0 }.",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let file = match self.repertoire_file(&args.file) {
             Ok(file) => file,
@@ -536,23 +539,26 @@ impl CommentWriteTools<'_> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let args = match serde_json::from_str::<WriteArgs>(arguments) {
-            Ok(args)
-                if args.add_lines.len() + args.add_chapters.len() > 0
-                    && args.add_lines.len() <= MAX_ADDED_LINES
-                    && args.add_chapters.len() <= MAX_ADDED_CHAPTERS =>
-            {
-                args
-            }
-            _ => {
-                return Ok(error_result(&format!(
-                    "Invalid arguments: expected {{ file: alias, add_lines?: [up to \
-                     {MAX_ADDED_LINES} of {{ chapter, line: [SAN], comments?: [{{ index, text }}], \
-                     by_player? }}], add_chapters?: [up to {MAX_ADDED_CHAPTERS} of {{ title, line, \
-                     comments?, by_player?, fen? }}] }}, at least one of them."
-                )))
-            }
+        let args: WriteArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ file: alias, add_lines?: [up to {MAX_ADDED_LINES} of {{ chapter, \
+                 line: [SAN], comments?: [{{ index, text }}], by_player? }}], add_chapters?: [up \
+                 to {MAX_ADDED_CHAPTERS} of {{ title, line, comments?, by_player?, fen? }}] }}, at \
+                 least one of them."
+            ),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
+        if args.add_lines.is_empty() && args.add_chapters.is_empty() {
+            return Ok(invalid_arguments("give add_lines, add_chapters or both."));
+        }
+        if args.add_lines.len() > MAX_ADDED_LINES || args.add_chapters.len() > MAX_ADDED_CHAPTERS {
+            return Ok(invalid_arguments(&format!(
+                "add up to {MAX_ADDED_LINES} lines and {MAX_ADDED_CHAPTERS} chapters per call."
+            )));
+        }
         let file = match self.repertoire_file(&args.file) {
             Ok(file) => file,
             Err(answer) => return Ok(answer),
@@ -701,15 +707,19 @@ impl CommentWriteTools<'_> {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let refused = |reason: &str| Ok(error_result(&format!("Nothing was created: {reason}")));
-        let args = match serde_json::from_str::<CreateArgs>(arguments) {
-            Ok(args) if (1..=MAX_ADDED_CHAPTERS).contains(&args.chapters.len()) => args,
-            _ => {
+        let args: CreateArgs = match parse_arguments(arguments) {
+            Ok(args) => args,
+            Err(reason) => {
                 return refused(&format!(
-                    "expected {{ name, color: white|black, chapters: [1 to {MAX_ADDED_CHAPTERS} \
-                     of {{ title, line: [SAN], comments?, by_player?, fen? }}] }}."
+                    "{reason}; expected {{ name, color: white|black, chapters: [1 to \
+                     {MAX_ADDED_CHAPTERS} of {{ title, line: [SAN], comments?, by_player?, fen? \
+                     }}] }}."
                 ))
             }
         };
+        if !(1..=MAX_ADDED_CHAPTERS).contains(&args.chapters.len()) {
+            return refused(&format!("give 1 to {MAX_ADDED_CHAPTERS} chapters."));
+        }
         let name = args.name.trim().to_owned();
         if name.is_empty()
             || name.chars().count() > MAX_FILE_NAME_CHARS

@@ -43,6 +43,7 @@ use super::{
     repertoire_files::{chapter_ref, find_chapter, RepertoireFile},
     repertoire_tools::{self, CREATE_REPERTOIRE, READ_REPERTOIRE, WRITE_REPERTOIRE},
     review_cache::ReviewCache,
+    tool_result::tool_arguments,
 };
 use crate::{
     db::{coach_game_write::CoachGameRef, DbGameLookup},
@@ -610,14 +611,16 @@ impl<'a> CommentWriteTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<WriteArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { games: [{ game, game_comment?, comments?: \
+        let args: WriteArgs = match tool_arguments(
+            arguments,
+            "expected { games: [{ game, game_comment?, comments?: \
                  [{ move_number, side, move, line?, player_comment?, coach_comment?, symbols?, \
                  training? }], \
                  variations?: [{ move_number, side, move, line?, action: add|continue|delete, \
                  moves?, comments?, by_player? }] }] }.",
-            ));
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         if args.games.is_empty() || args.games.len() > MAX_GAMES_PER_CALL {
             return Ok(error_result(&format!(

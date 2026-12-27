@@ -363,16 +363,38 @@ async fn the_tool_answers_and_refuses_what_is_no_period() {
         empty.contains("No training is recorded in this Studio yet."),
         "{empty}"
     );
-    for refused in [
-        json!({}),
-        json!({ "start_date": "2025-12-15" }),
-        json!({ "start_date": "2025-12-21", "end_date": "2025-12-15" }),
-        json!({ "start_date": "2025-13-01", "end_date": "2025-13-02" }),
-        json!({ "start_date": "2025-01-01", "end_date": "2025-12-15" }),
-        json!({ "start_date": "2025-12-15", "end_date": "2025-12-21", "offset": 1 }),
+    for (refused, reason) in [
+        (json!({}), "missing field `start_date`"),
+        (
+            json!({ "start_date": "2025-12-15" }),
+            "missing field `end_date`",
+        ),
+        (
+            json!({ "start_date": "2025-12-15", "end_date": "2025-12-21", "offset": "1" }),
+            "offset: invalid type",
+        ),
+        (
+            json!({ "start_date": "2025-12-21", "end_date": "2025-12-15" }),
+            "on or after start_date",
+        ),
+        (
+            json!({ "start_date": "2025-13-01", "end_date": "2025-13-02" }),
+            "valid YYYY-MM-DD dates",
+        ),
+        (
+            json!({ "start_date": "2025-01-01", "end_date": "2025-12-15" }),
+            "at most 92 days",
+        ),
+        (
+            json!({ "start_date": "2025-12-15", "end_date": "2025-12-21", "offset": 1 }),
+            "offset must be below 0",
+        ),
     ] {
         let text = run(refused).await;
-        assert!(text.contains("invalidArguments"), "{text}");
+        assert!(
+            text.contains("invalidArguments") && text.contains(reason),
+            "{reason}: {text}"
+        );
     }
 }
 

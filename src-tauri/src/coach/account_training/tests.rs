@@ -342,18 +342,18 @@ async fn every_failure_of_a_puzzle_is_an_answer_of_the_tool() {
         .await
         .unwrap();
     assert!(text.contains("\"code\":\"notConnected\""), "{text}");
-    for arguments in [
-        "",
-        "{}",
-        r#"{"attempt":0}"#,
-        r#"{"attempt":"7"}"#,
-        r#"{"attempt":7,"x":1}"#,
-        r#"{"arena_answer":0}"#,
-        r#"{"attempt":7,"arena_answer":7}"#,
+    for (arguments, reason) in [
+        ("", "EOF"),
+        ("{}", "expected { attempt"),
+        (r#"{"attempt":0}"#, "expected { attempt"),
+        (r#"{"attempt":"7"}"#, "attempt: invalid type"),
+        (r#"{"attempt":7,"x":1}"#, "unknown field `x`"),
+        (r#"{"arena_answer":0}"#, "expected { attempt"),
+        (r#"{"attempt":7,"arena_answer":7}"#, "expected { attempt"),
     ] {
         let text = training.run_puzzle(arguments, stamp).await.unwrap();
         assert!(
-            text.contains("\"code\":\"invalidArguments\""),
+            text.contains("\"code\":\"invalidArguments\"") && text.contains(reason),
             "{arguments} {text}"
         );
     }

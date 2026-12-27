@@ -86,6 +86,7 @@ pub(crate) mod studio_tools;
 mod studio_tools_tests;
 #[cfg(test)]
 pub(crate) mod test_server;
+pub(crate) mod tool_result;
 pub(crate) mod tools;
 pub(crate) mod tracking_sheet_import;
 pub(crate) mod training_options;

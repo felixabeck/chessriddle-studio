@@ -384,46 +384,77 @@ async fn the_tools_validate_resolve_the_alias_and_fence_the_answer() {
         })
     );
 
-    for (name, bad) in [
-        (OPENING_BOOKS, json!({ "line": "e5" })),
-        (OPENING_BOOKS, json!({ "line": "e4", "book": " " })),
-        (OPENING_BOOKS, json!({ "line": "e4", "book": "a\nb" })),
+    for (name, bad, reason) in [
+        (OPENING_BOOKS, json!({ "line": "e5" }), "e5"),
+        (
+            OPENING_BOOKS,
+            json!({ "line": "e4", "book": " " }),
+            "book must be one line",
+        ),
+        (
+            OPENING_BOOKS,
+            json!({ "line": "e4", "book": "a\nb" }),
+            "book must be one line",
+        ),
         (
             OPENING_BOOKS,
             json!({ "line": "e4", "book": "x".repeat(MAX_FILE_NAME_CHARS + 1) }),
+            "book must be one line",
         ),
         (
             OPENING_BOOKS,
             json!({ "line": "e4", "path": "/books/a.ctg" }),
+            "unknown field `path`",
         ),
-        (REPERTOIRE_LOOKUP, json!({ "line": "e5" })),
-        (REPERTOIRE_LOOKUP, json!({ "line": "e4", "fen": "x" })),
-        (REPERTOIRE_LOOKUP, json!({ "color": "green" })),
+        (REPERTOIRE_LOOKUP, json!({ "line": "e5" }), "e5"),
+        (
+            REPERTOIRE_LOOKUP,
+            json!({ "line": "e4", "fen": "x" }),
+            "not both",
+        ),
+        (
+            REPERTOIRE_LOOKUP,
+            json!({ "color": "green" }),
+            "color: unknown variant",
+        ),
         (
             OPPONENT_PREPARATION,
             json!({ "database": alias(&list), "player": "", "opponent_color": "white" }),
+            "player must be one line",
         ),
         (
             OPPONENT_PREPARATION,
             json!({ "database": alias(&list), "player": "A", "opponent_color": "white", "period_years": 2 }),
+            "period_years must be",
         ),
         (
             OPPONENT_PREPARATION,
             json!({ "database": alias(&list), "player": "A", "opponent_color": "white", "min_games": 0 }),
+            "min_games must be",
         ),
         (
             OPPONENT_PREPARATION,
             json!({ "database": alias(&list), "player": "A", "opponent_color": "white",
                     "min_games": MAX_PREPARATION_MIN_GAMES + 1 }),
+            "min_games must be",
         ),
-        (PRACTICE_RESULTS, json!({ "days": 0 })),
-        (PRACTICE_RESULTS, json!({ "days": MAX_PRACTICE_DAYS + 1 })),
-        (PRACTICE_RESULTS, json!({ "file": " " })),
+        (PRACTICE_RESULTS, json!({ "days": 0 }), "days must be"),
+        (
+            PRACTICE_RESULTS,
+            json!({ "days": MAX_PRACTICE_DAYS + 1 }),
+            "days must be",
+        ),
+        (
+            PRACTICE_RESULTS,
+            json!({ "file": " " }),
+            "file must be one line",
+        ),
     ] {
         let (result, activities) = run(&tools, call(name, bad.clone())).await;
+        let result = result.unwrap();
         assert!(
-            result.unwrap().contains("Invalid arguments"),
-            "{name} {bad}"
+            result.contains("Invalid arguments") && result.contains(reason),
+            "{name} {bad}: {result}"
         );
         assert!(activities.is_empty());
     }

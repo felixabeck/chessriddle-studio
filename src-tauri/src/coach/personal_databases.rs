@@ -32,6 +32,7 @@ use super::{
     prompt,
     review_cache::MAX_SOURCE_ID_BYTES,
     stats::{stats_document, MoveStats},
+    tool_result::{invalid_arguments, tool_arguments},
 };
 use crate::{
     db::{
@@ -1094,11 +1095,11 @@ impl<'a> DatabaseTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let Ok(args) = serde_json::from_str::<FindPlayerArgs>(arguments) else {
-            return Ok(error_result(
-                "Invalid arguments: expected { name: string, database?: alias }.",
-            ));
-        };
+        let args: FindPlayerArgs =
+            match tool_arguments(arguments, "expected { name: string, database?: alias }.") {
+                Ok(args) => args,
+                Err(refusal) => return Ok(refusal),
+            };
         let name = args.name.trim().to_owned();
         let length = name.chars().count();
         if !(MIN_PLAYER_NAME_CHARS..=MAX_PLAYER_NAME_CHARS).contains(&length)
@@ -1163,15 +1164,16 @@ impl<'a> DatabaseTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let invalid = || {
-            error_result(
-                "Invalid arguments: expected { database: alias, player_id: integer, color?: 'white' \
-                 | 'black', result?: '1-0' | '0-1' | '1/2-1/2', opponent_id?: integer, since?: \
-                 date, until?: date, limit?: 1-20, offset?: integer from 0 }.",
-            )
-        };
-        let Ok(args) = serde_json::from_str::<PlayerGamesArgs>(arguments) else {
-            return Ok(invalid());
+        let args: PlayerGamesArgs = match tool_arguments(
+            arguments,
+            &format!(
+                "expected {{ database: alias, player_id: integer, color?: 'white' | 'black', \
+                 result?: '1-0' | '0-1' | '1/2-1/2', opponent_id?: integer, since?: date, until?: \
+                 date, limit?: 1-{MAX_PLAYER_GAMES}, offset?: integer from 0 }}."
+            ),
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let db = match self.database(&args.database) {
             Ok(db) => db,
@@ -1181,12 +1183,16 @@ impl<'a> DatabaseTools<'a> {
             None => Sides::Any,
             Some("white") => Sides::WhiteBlack,
             Some("black") => Sides::BlackWhite,
-            Some(_) => return Ok(invalid()),
+            Some(_) => return Ok(invalid_arguments("color must be 'white' or 'black'.")),
         };
         let outcome = match args.result.as_deref() {
             None => None,
             Some(result @ ("1-0" | "0-1" | "1/2-1/2")) => Some(result.to_owned()),
-            Some(_) => return Ok(invalid()),
+            Some(_) => {
+                return Ok(invalid_arguments(
+                    "result must be '1-0', '0-1' or '1/2-1/2'.",
+                ))
+            }
         };
         let date = |value: &Option<String>, start: bool| match value {
             None => Ok(None),
@@ -1194,11 +1200,15 @@ impl<'a> DatabaseTools<'a> {
         };
         let (Ok(start_date), Ok(end_date)) = (date(&args.since, true), date(&args.until, false))
         else {
-            return Ok(invalid());
+            return Ok(invalid_arguments(
+                "since and until must be YYYY, YYYY-MM or YYYY-MM-DD.",
+            ));
         };
         let limit = args.limit.unwrap_or(DEFAULT_PLAYER_GAMES);
         if !(1..=MAX_PLAYER_GAMES).contains(&limit) {
-            return Ok(invalid());
+            return Ok(invalid_arguments(&format!(
+                "limit must be between 1 and {MAX_PLAYER_GAMES}."
+            )));
         }
         let query = GameQuery {
             options: Some(QueryOptions {
@@ -1256,20 +1266,17 @@ impl<'a> DatabaseTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let invalid = || {
-            error_result(
-                "Invalid arguments: expected { game: '<database alias>:<id>', from_move?: move \
-                 number from 1 }.",
-            )
-        };
-        let Ok(args) = serde_json::from_str::<ReadDbGameArgs>(arguments) else {
-            return Ok(invalid());
+        const EXPECTED: &str =
+            "expected { game: '<database alias>:<id>', from_move?: move number from 1 }.";
+        let args: ReadDbGameArgs = match tool_arguments(arguments, EXPECTED) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let Some((alias, id)) = args.game.trim().split_once(':') else {
-            return Ok(invalid());
+            return Ok(invalid_arguments(EXPECTED));
         };
         let Ok(id) = id.parse::<i32>() else {
-            return Ok(invalid());
+            return Ok(invalid_arguments(EXPECTED));
         };
         let db = match self.database(alias) {
             Ok(db) => db,
@@ -1305,12 +1312,13 @@ impl<'a> DatabaseTools<'a> {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let invalid = |detail: &str| error_result(&format!("Invalid arguments: {detail}"));
-        let Ok(args) = serde_json::from_str::<PositionStatsArgs>(arguments) else {
-            return Ok(invalid(
-                "expected { database: alias, line?: SAN moves, fen?: FEN, player_id?: integer, \
-                 player_color?: 'white' | 'black', since?: date }.",
-            ));
+        let args: PositionStatsArgs = match tool_arguments(
+            arguments,
+            "expected { database: alias, line?: SAN moves, fen?: FEN, player_id?: integer, \
+             player_color?: 'white' | 'black', since?: date }.",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
         };
         let db = match self.database(&args.database) {
             Ok(db) => db,
@@ -1318,7 +1326,7 @@ impl<'a> DatabaseTools<'a> {
         };
         let position = match resolve_position(args.line.as_deref(), args.fen.as_deref()) {
             Ok(position) => position,
-            Err(detail) => return Ok(invalid(&detail)),
+            Err(detail) => return Ok(invalid_arguments(&detail)),
         };
         let filter = match (args.player_id, args.player_color.as_deref()) {
             (None, None) if args.since.is_none() => None,
@@ -1337,7 +1345,7 @@ impl<'a> DatabaseTools<'a> {
                 include_unknown_results: None,
             }),
             _ => {
-                return Ok(invalid(
+                return Ok(invalid_arguments(
                     "player_id needs player_color 'white' or 'black', and player_color needs \
                      player_id.",
                 ))
@@ -1349,7 +1357,9 @@ impl<'a> DatabaseTools<'a> {
                 .and_then(|f| f.start_date.as_ref())
                 .is_none()
         {
-            return Ok(invalid("since must be YYYY, YYYY-MM or YYYY-MM-DD."));
+            return Ok(invalid_arguments(
+                "since must be YYYY, YYYY-MM or YYYY-MM-DD.",
+            ));
         }
         on_activity(PersonalActivity::searching_database(Some(&db.title)));
         let handle = db.handle.clone();

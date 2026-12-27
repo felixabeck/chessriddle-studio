@@ -19,6 +19,7 @@ use super::{
         TurnPosition,
     },
     stats::{stats_document, Statistics, StatsError},
+    tool_result::tool_arguments,
 };
 
 pub(crate) const ANALYSE: &str = "analyse";
@@ -102,7 +103,10 @@ pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
 
 /// The moves of a line as a model may send them: one string, or a list of moves.
 #[derive(Deserialize)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected moves as one string or a list of strings"
+)]
 enum LineArgument {
     Text(String),
     Moves(Vec<String>),
@@ -244,11 +248,13 @@ pub(crate) async fn execute(
     } else {
         call.arguments.as_str()
     };
-    let Ok(arguments) = serde_json::from_str::<ToolArguments>(arguments) else {
-        return Ok(tool_error(
-            "The arguments are not a JSON object with a \"line\" string and, for the engine, \
-             an optional \"lines\" number.",
-        ));
+    let arguments: ToolArguments = match tool_arguments(
+        arguments,
+        "expected a JSON object with a \"line\" string and, for the engine, an optional \
+         \"lines\" number.",
+    ) {
+        Ok(arguments) => arguments,
+        Err(refusal) => return Ok(refusal),
     };
     let tokens = arguments
         .line
@@ -680,7 +686,13 @@ pub(crate) mod tests {
             "[1,2]",
         ] {
             let (result, activity) = run(&mut analyst, arguments).await;
-            assert!(result["error"].is_string(), "{arguments}");
+            let error = result["error"].as_str().expect(arguments);
+            if arguments.contains("7") {
+                assert!(
+                    error.contains("line: expected moves as one string"),
+                    "{error}"
+                );
+            }
             assert!(activity.is_none());
         }
         let unknown = execute(

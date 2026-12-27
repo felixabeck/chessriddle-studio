@@ -25,6 +25,7 @@ use super::{
         GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
     },
     search_text::{FoldedSearchText, NameSearchText},
+    tool_result::{invalid_arguments, tool_arguments},
 };
 
 pub(crate) const FIND_GAMES: &str = "find_games";
@@ -37,9 +38,8 @@ pub(super) const DEFAULT_FOUND_GAMES: u32 = 10;
 /// How many lines of openings `find_games` answers with `group_by`; the rest are summed up in one
 /// line.
 const MAX_OPENING_GROUPS: usize = 40;
-const INVALID_FIND_GAMES_ARGUMENTS: &str = "Invalid arguments: expected { start_date?, \
-end_date?, opponent?, color?, result?, time_classes?, opening?, limit?, group_by?: \"opening\", \
-newest? }.";
+const FIND_GAMES_EXPECTED: &str = "expected { start_date?, end_date?, opponent?, color?, result?, \
+time_classes?, opening?, note?, limit?, group_by?: \"opening\", newest? }.";
 
 /// Shared by every tool that takes a reviewed game's identifier.
 pub(crate) const AMBIGUOUS_GAME_ID_LINE: &str =
@@ -201,11 +201,17 @@ pub(super) fn date_key(raw: &str) -> Option<String> {
     parse_calendar_date(raw).map(|date| date.format("%Y%m%d").to_string())
 }
 
-/// A search text: trimmed and plain (1 to 64 characters, no control characters), folded with
-/// `to_lowercase`.
-pub(super) fn search_text(raw: &str) -> Option<String> {
+/// The search text of a call's `field`: trimmed and plain (at most [`MAX_GAME_SEARCH_CHARS`], no
+/// control characters), folded with `to_lowercase`; an error result when it is not.
+pub(super) fn search_text(field: &str, raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
-    super::plain(trimmed, MAX_GAME_SEARCH_CHARS).then(|| trimmed.to_lowercase())
+    if super::plain(trimmed, MAX_GAME_SEARCH_CHARS) {
+        Ok(trimmed.to_lowercase())
+    } else {
+        Err(invalid_arguments(&format!(
+            "{field} must be 1 to {MAX_GAME_SEARCH_CHARS} characters."
+        )))
+    }
 }
 
 /// The start of an ECO code when the opening text has its form (a letter A–E and up to two digits).
@@ -221,12 +227,11 @@ fn eco_prefix(raw: &str) -> Option<String> {
 /// Checks `find_games`' arguments; an error result names what was wrong. With `group_by`,
 /// `limit` is neither checked nor used; `newest` is valid only with `group_by`.
 fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, String> {
-    let args: FindGamesArgs =
-        serde_json::from_str(arguments).map_err(|_| error_result(INVALID_FIND_GAMES_ARGUMENTS))?;
+    let args: FindGamesArgs = tool_arguments(arguments, FIND_GAMES_EXPECTED)?;
     let by_opening = match args.group_by.as_deref() {
         None => false,
         Some("opening") => true,
-        Some(_) => return Err(error_result(INVALID_FIND_GAMES_ARGUMENTS)),
+        Some(_) => return Err(invalid_arguments("group_by can only be \"opening\".")),
     };
     if let Some(newest) = args.newest {
         if !by_opening {
@@ -262,9 +267,7 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
     }
     let opponent = match args.opponent.as_deref() {
         None => None,
-        Some(raw) => Some(NameSearchText::new(search_text(raw).ok_or_else(|| {
-            error_result("Invalid arguments: opponent must be 1 to 64 characters.")
-        })?)),
+        Some(raw) => Some(NameSearchText::new(search_text("opponent", raw)?)),
     };
     let user_side = match args.color.as_deref() {
         None => None,
@@ -304,9 +307,7 @@ fn parse_find_games(arguments: &str, rules_version: u32) -> Result<FindGames, St
     let (opening, eco) = match args.opening.as_deref() {
         None => (None, None),
         Some(raw) => (
-            Some(FoldedSearchText::new(search_text(raw).ok_or_else(
-                || error_result("Invalid arguments: opening must be 1 to 64 characters."),
-            )?)),
+            Some(FoldedSearchText::new(search_text("opening", raw)?)),
             eco_prefix(raw),
         ),
     };
@@ -555,13 +556,14 @@ impl GameTools {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
         let reading = PersonalActivity::reading_game;
-        let written = match serde_json::from_str::<ReadGameArgs>(arguments) {
-            Ok(args) => args.id,
-            Err(_) => {
-                on_activity(reading(None));
-                return Ok(error_result("Invalid arguments: expected { id: string }."));
-            }
-        };
+        let ReadGameArgs { id: written } =
+            match tool_arguments(arguments, "expected { id: string }.") {
+                Ok(args) => args,
+                Err(refusal) => {
+                    on_activity(reading(None));
+                    return Ok(refusal);
+                }
+            };
         let Some(id) = normalized_game_id(&written) else {
             on_activity(reading(None));
             return Ok(error_result(&format!(
@@ -1070,16 +1072,22 @@ mod tests {
             res,
             bound_tool_result("find_games_result", NOTHING_FOUND_LINE)
         );
-        // An unknown grouping is the invalid-arguments answer naming group_by, with no activity.
-        for args in [
-            json!({ "group_by": "eco" }),
-            json!({ "group_by": 1 }),
-            json!({ "group_by": "opening", "limit": "x" }),
+        // An unknown grouping or a wrong type is an answer naming the field, with no activity.
+        for (args, reason) in [
+            (
+                json!({ "group_by": "eco" }),
+                "group_by can only be \\\"opening\\\".",
+            ),
+            (json!({ "group_by": 1 }), "group_by: invalid type"),
+            (
+                json!({ "group_by": "opening", "limit": "x" }),
+                "limit: invalid type",
+            ),
         ] {
             let (res, activities) = call(&tools, FIND_GAMES, args.clone()).await;
             let res = res.unwrap();
             assert!(res.contains("\"error\""), "{args}: {res}");
-            assert!(res.contains("group_by?: \\\"opening\\\""), "{args}: {res}");
+            assert!(res.contains(reason), "{args}: {res}");
             assert!(activities.is_empty(), "{args}");
         }
         // The list and the counts take the same filter and count the same games.
@@ -1190,7 +1198,16 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Only with group_by"));
-        assert!(INVALID_FIND_GAMES_ARGUMENTS.contains("newest?"));
+        for field in ["opponent", "opening"] {
+            let refused = parse_find_games(&json!({ field: " " }).to_string(), RULES).unwrap_err();
+            assert!(
+                refused.contains(&format!("{field} must be 1 to 64 characters.")),
+                "{refused}"
+            );
+        }
+        for name in ["newest?", "note?"] {
+            assert!(FIND_GAMES_EXPECTED.contains(name), "{name}");
+        }
     }
 
     #[tokio::test]
