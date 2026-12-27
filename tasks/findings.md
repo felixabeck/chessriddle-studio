@@ -37371,7 +37371,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### A speech helper test fails on a slow macOS runner because its fake child has only 300 to 400 ms of real time
 
-* **ID:** f-20261222-73 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-73 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, CI wait after pushing 94bc3492a
 * **CI run:** 50980057648 (head 94bc3492a, job `rust-macos-test` 157385736409)
@@ -37381,6 +37381,10 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** give the tests that expect a `Good` child to answer generous deadlines, and keep short ones only where a timeout is the expected result (`a_missed_deadline_times_out_and_the_child_is_replaced`, the silent greeting). `supervisor_with` already takes deadlines per test. Check the sibling tests that share `deadlines()`. Production deadlines stay unchanged.
 * **Proof:** delay the `Good` fake's answer by more than 400 ms: the test is red with today's deadlines and green with the new ones; the missed-deadline test still gets `TimedOut`. Then `rust-macos-test` green.
 * **Prior art:** "The over-cap revocation loopback test times out at its 3 s wall clock on the macOS runner" is the same kind of failure in another test.
+* **Handled 2026-12-27:** 9f6ab11ea. The tests in `src-tauri/src/speech/helper.rs` no longer race real time. `deadlines()` gives every phase 60 s. Only a limit a test expects to run out is short, and no answering child passes through it: the greeting timeout uses two silent children, and the missed synthesis is followed by a recognition. The sibling tests had the same flaw in their 50 ms cancel sleeps and the 400 ms idle sleep; they now wait for a signal from the fake child. Production deadlines are unchanged.
+* **Proof:** with a temporary 700 ms delay before every fake reply the old file failed 11 of 11 tests and the new one passed 12 of 12. Without the delay all 12 pass in 0.40 s. The original macOS failure itself was not reproduced.
+* **Rejected:** only raising the numbers in `deadlines()`, because the tests that expect a timeout share them with the healthy child that follows, and the cancel sleeps would still race.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"a8c583d0777f241c604c07f0a88ad7625d9e7e9edfd094d26b23f79f16173b49","header_sha256":"dfb3fe0dec2d44ce668f0c9a9446b56777946341a9c8ae23f364d11e284115af","header_status":"handled","input_sha256":"993d95c42ed6d077f0d9ecca7c3d73bac651caf5557d1259a984bbab87aefd5c","kind":"mutation-receipt","operation":"289481876e0abe79abb4b8e6a77e89e15154487380ee6b3b51f0627209c8d533","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-73"],"target":"f-20261222-73","v":1} -->
 
 ---
 
