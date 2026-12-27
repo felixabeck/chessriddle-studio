@@ -23731,3 +23731,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The note is forgotten when the player goes on, so that is where it is asked for. Known limit: closing the tab after a wrong puzzle does not ask. Reversal path: remove the atom, its registry key and the switch; stored notes are untouched.
 * **Decided by:** Felix approved the recommendation on 2026-12-27 ("Do everything as you recommend"); the setting's key and storage by Claude Code (Opus 5.6), interactive session, full auto · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"de6952c342e8635c40d5834b23ef3814988110194024b1f6926079c2d6176fac","input_sha256":"2566ba8f9d91c407d5f92acacb5a19a050b51954580d68ea1caa4f5fbd1d1ffb","kind":"mutation-receipt","operation":"9d421e84a7b01607158f114f4dd0638e25ac25ffbdebc3b7a836a123984cc6d3","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261227-11 — Which total bundle ceiling does the question after a wrong puzzle ship with?
+
+* **Question:** The setting that asks for the note after a wrong puzzle (one stored preference, one switch, two new strings and one sentence of the Guide in each of the 20 languages, no new library) exceeds the total ceiling by 22 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Total rises to 5,398,000 B, superseding that of d-20261227-06; Entry stays 775,000 B and largest lazy 844,000 B. Base `d3ce7e263`, built from an export of that commit: 773,082 B Entry, 842,598 B largest lazy (`src/routes/index.lazy.tsx`), 5,392,661 B total. Candidate: 773,143 B Entry, 842,868 B largest lazy (same route), 5,395,022 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +61 B Entry, +270 B largest lazy, +2,361 B total.
+* **Rejected:** Leaving out the Guide's sentence: it is where a player learns when the note opens and that Skip goes on without one.
+* **Reason:** Most of the growth is text in 20 languages; every required behaviour is kept. Reversal path: restore the previous ceiling if the feature goes.
+* **Decided by:** Claude Code (Opus 5.6), interactive session, full auto, 2026-12-27 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"feb31576775d76b59e20197be0cd3da5407c87e84123ac56ddc06722452bae14","input_sha256":"77b6de0a9255a95a090661bfc8f0be8b1da2b7553eed1b5a1cf82ca2fffd818c","kind":"mutation-receipt","operation":"0c639c5f2eed47afdb69d7e0839615da6db03f2d8666e794e69b3b877e3f6c02","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-11"],"target":"decisions-ledger","v":1} -->
