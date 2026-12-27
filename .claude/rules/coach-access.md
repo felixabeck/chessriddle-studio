@@ -4,6 +4,7 @@ paths:
   - "src/state/**"
   - "src/utils/coach/**"
   - "src-tauri/src/coach/**"
+  - "docs/coach.md"
 ---
 
 # Coach Access Rule
@@ -33,6 +34,8 @@ gap in `docs/coach.md` → "What the Coach cannot do yet" with the reason.**
 * Treat the player's request as the approval: no extra confirmation step, no "do it yourself".
 * Name new data the Coach reads in the privacy notice (`PersonalCoach.Notice.*`, next
   `personal-coach-notice-accepted-vN`) and the website's privacy text in the same change.
+* Describe a change in `docs/coach.md` in the section of its subject, replacing what it makes false;
+  never add a section for a step, a check or a date.
 
 ## DO NOT
 
