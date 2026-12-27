@@ -3,238 +3,111 @@
 
 use super::*;
 
-pub(super) const SCHEMA_VERSION_V1: i32 = 1;
-pub(super) const SCHEMA_VERSION_V2: i32 = 2;
-pub(super) const SCHEMA_VERSION_V3: i32 = 3;
-pub(super) const SCHEMA_VERSION_V4: i32 = 4;
-pub(super) const SCHEMA_VERSION_V5: i32 = 5;
-pub(super) const SCHEMA_VERSION_V6: i32 = 6;
-pub(super) const SCHEMA_VERSION_V7: i32 = 7;
-pub(super) const SCHEMA_VERSION_V8: i32 = 8;
-pub(super) const SCHEMA_VERSION_V9: i32 = 9;
-pub(super) const SCHEMA_VERSION_V10: i32 = 10;
-pub(super) const SCHEMA_VERSION_V11: i32 = 11;
-pub(super) const SCHEMA_VERSION_V12: i32 = 12;
-pub(super) const SCHEMA_VERSION_V13: i32 = 13;
-pub(super) const SCHEMA_VERSION_V14: i32 = 14;
-pub(super) const SCHEMA_VERSION_V15: i32 = 15;
-pub(super) const SCHEMA_VERSION_V16: i32 = 16;
-pub(super) const SCHEMA_VERSION_V17: i32 = 17;
-pub(super) const SCHEMA_VERSION_V18: i32 = 18;
-pub(super) const SCHEMA_VERSION_V19: i32 = 19;
-pub(super) const SCHEMA_VERSION_V20: i32 = 20;
-pub(super) const SCHEMA_VERSION_V21: i32 = 21;
-pub(super) const SCHEMA_VERSION_V22: i32 = 22;
-pub(super) const SCHEMA_VERSION_V23: i32 = 23;
-pub(super) const SCHEMA_VERSION: i32 = SCHEMA_VERSION_V23;
-pub(super) const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
-pub(super) const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
-    "Entries",
-    "NotebookMeta",
-    "MistakeCategories",
-    "GameNotes",
-    "GameNoteTakeaways",
-    "GameNotePrincipleMarks",
+/// One schema version: the SQL that leads to it from the version before, and the tables it adds.
+pub(super) struct SchemaStep {
+    pub(super) version: i32,
+    pub(super) sql: &'static str,
+    pub(super) new_tables: &'static [&'static str],
+}
+
+const fn step(version: i32, sql: &'static str, new_tables: &'static [&'static str]) -> SchemaStep {
+    SchemaStep {
+        version,
+        sql,
+        new_tables,
+    }
+}
+
+/// Every schema version, oldest first. A new version is one more line here: the current version,
+/// a fresh file, the migration, the tables a file must hold and the backup's name all follow from
+/// it.
+pub(super) const SCHEMA_STEPS: &[SchemaStep] = &[
+    step(1, V1_ENTRIES_SCHEMA_SQL, &["Entries"]),
+    step(
+        2,
+        V2_ADDITIONS_SQL,
+        &[
+            "NotebookMeta",
+            "MistakeCategories",
+            "GameNotes",
+            "GameNoteTakeaways",
+            "GameNotePrincipleMarks",
+        ],
+    ),
+    step(
+        3,
+        V3_ADDITIONS_SQL,
+        &[
+            "TrainingPlan",
+            "TrainingAreas",
+            "TrainingReviewQuestions",
+            "TrainingMaterials",
+            "TrainingSessionNotes",
+            "TrainingReviews",
+        ],
+    ),
+    step(4, V4_ADDITIONS_SQL, &["CoachChanges"]),
+    step(5, V5_ADDITIONS_SQL, &["PlayerProfile"]),
+    step(6, V6_ADDITIONS_SQL, &[]),
+    step(7, V7_ADDITIONS_SQL, &[]),
+    step(8, V8_ADDITIONS_SQL, &["TrainingTasks", "CalendarEvents"]),
+    step(9, V9_ADDITIONS_SQL, &[]),
+    step(10, V10_ADDITIONS_SQL, &[]),
+    step(11, V11_ADDITIONS_SQL, &[]),
+    step(12, V12_ADDITIONS_SQL, &[]),
+    step(13, V13_ADDITIONS_SQL, &[]),
+    step(14, V14_ADDITIONS_SQL, &[]),
+    step(15, V15_ADDITIONS_SQL, &[]),
+    step(16, V16_ADDITIONS_SQL, &["LessonReviews"]),
+    step(17, V17_ADDITIONS_SQL, &[]),
+    step(18, V18_ADDITIONS_SQL, &[]),
+    step(19, V19_ADDITIONS_SQL, &[]),
+    step(20, V20_ADDITIONS_SQL, &["AutoLoggedSessions"]),
+    step(21, V21_ADDITIONS_SQL, &["PuzzleNotes"]),
+    step(22, V22_ADDITIONS_SQL, &[]),
+    step(23, V23_ADDITIONS_SQL, &[]),
 ];
-pub(super) const NOTEBOOK_V3_REQUIRED_TABLES: &[&str] = &[
-    "Entries",
-    "NotebookMeta",
-    "MistakeCategories",
-    "GameNotes",
-    "GameNoteTakeaways",
-    "GameNotePrincipleMarks",
-    "TrainingPlan",
-    "TrainingAreas",
-    "TrainingReviewQuestions",
-    "TrainingMaterials",
-    "TrainingSessionNotes",
-    "TrainingReviews",
-];
-pub(super) const NOTEBOOK_V4_REQUIRED_TABLES: &[&str] = &[
-    "Entries",
-    "NotebookMeta",
-    "MistakeCategories",
-    "GameNotes",
-    "GameNoteTakeaways",
-    "GameNotePrincipleMarks",
-    "TrainingPlan",
-    "TrainingAreas",
-    "TrainingReviewQuestions",
-    "TrainingMaterials",
-    "TrainingSessionNotes",
-    "TrainingReviews",
-    "CoachChanges",
-];
-/// Schema 6 adds a column only, so version 5 requires the same tables.
-pub(super) const NOTEBOOK_V5_REQUIRED_TABLES: &[&str] = NOTEBOOK_V7_REQUIRED_TABLES;
-/// Schema 7 rebuilds a table under the same name, so version 6 requires the same tables.
-pub(super) const NOTEBOOK_V6_REQUIRED_TABLES: &[&str] = NOTEBOOK_V7_REQUIRED_TABLES;
-pub(super) const NOTEBOOK_V7_REQUIRED_TABLES: &[&str] = &[
-    "Entries",
-    "NotebookMeta",
-    "MistakeCategories",
-    "GameNotes",
-    "GameNoteTakeaways",
-    "GameNotePrincipleMarks",
-    "TrainingPlan",
-    "TrainingAreas",
-    "TrainingReviewQuestions",
-    "TrainingMaterials",
-    "TrainingSessionNotes",
-    "TrainingReviews",
-    "CoachChanges",
-    "PlayerProfile",
-];
-/// Schema 9 adds columns and rebuilds a table under the same name, so version 8 requires the
-/// same tables.
-pub(super) const NOTEBOOK_V8_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
-/// Schema 10 adds columns and rebuilds a table under the same name, so version 9 requires the
-/// same tables.
-pub(super) const NOTEBOOK_V9_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
-/// Schema 11 rebuilds a table under the same name, so version 10 requires the same tables.
-pub(super) const NOTEBOOK_V10_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
-/// Schema 12 adds columns and rebuilds a table under the same name, so version 11 requires the
-/// same tables.
-pub(super) const NOTEBOOK_V11_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
-/// Schema 13 adds nullable origin columns on GameNotes, so version 12 requires the same tables.
-pub(super) const NOTEBOOK_V12_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
-/// Schema 14 rebuilds Entries and CoachChanges under the same names, so version 13 requires the
-/// same tables.
-pub(super) const NOTEBOOK_V13_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
-/// Schema 15 rebuilds Entries and CoachChanges under the same names, so version 14 requires the
-/// same tables.
-pub(super) const NOTEBOOK_V14_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
-/// Schema 16 adds `LessonReviews`, so version 15 requires the tables before it.
-pub(super) const NOTEBOOK_V15_REQUIRED_TABLES: &[&str] = &[
-    "Entries",
-    "NotebookMeta",
-    "MistakeCategories",
-    "GameNotes",
-    "GameNoteTakeaways",
-    "GameNotePrincipleMarks",
-    "TrainingPlan",
-    "TrainingAreas",
-    "TrainingReviewQuestions",
-    "TrainingMaterials",
-    "TrainingSessionNotes",
-    "TrainingReviews",
-    "CoachChanges",
-    "PlayerProfile",
-    "TrainingTasks",
-    "CalendarEvents",
-];
-/// Schema 17 changes `TrainingMaterials` only, so version 16 requires the same tables.
-pub(super) const NOTEBOOK_V16_REQUIRED_TABLES: &[&str] = NOTEBOOK_V19_REQUIRED_TABLES;
-/// Schemas 18 and 19 add no table; schema 20 adds `AutoLoggedSessions`, so version 19 requires the
-/// tables before it.
-pub(super) const NOTEBOOK_V19_REQUIRED_TABLES: &[&str] = &[
-    "Entries",
-    "NotebookMeta",
-    "MistakeCategories",
-    "GameNotes",
-    "GameNoteTakeaways",
-    "GameNotePrincipleMarks",
-    "TrainingPlan",
-    "TrainingAreas",
-    "TrainingReviewQuestions",
-    "TrainingMaterials",
-    "TrainingSessionNotes",
-    "TrainingReviews",
-    "CoachChanges",
-    "PlayerProfile",
-    "TrainingTasks",
-    "CalendarEvents",
-    "LessonReviews",
-];
-pub(super) const NOTEBOOK_V20_REQUIRED_TABLES: &[&str] = &[
-    "Entries",
-    "NotebookMeta",
-    "MistakeCategories",
-    "GameNotes",
-    "GameNoteTakeaways",
-    "GameNotePrincipleMarks",
-    "TrainingPlan",
-    "TrainingAreas",
-    "TrainingReviewQuestions",
-    "TrainingMaterials",
-    "TrainingSessionNotes",
-    "TrainingReviews",
-    "CoachChanges",
-    "PlayerProfile",
-    "TrainingTasks",
-    "CalendarEvents",
-    "LessonReviews",
-    "AutoLoggedSessions",
-];
-/// Schema 22 adds a column only, so version 21 requires the same tables.
-pub(super) const NOTEBOOK_V21_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
-/// Schema 23 adds a column only, so version 22 requires the same tables.
-pub(super) const NOTEBOOK_V22_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
-pub(super) const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
-    "Entries",
-    "NotebookMeta",
-    "MistakeCategories",
-    "GameNotes",
-    "GameNoteTakeaways",
-    "GameNotePrincipleMarks",
-    "TrainingPlan",
-    "TrainingAreas",
-    "TrainingReviewQuestions",
-    "TrainingMaterials",
-    "TrainingSessionNotes",
-    "TrainingReviews",
-    "CoachChanges",
-    "PlayerProfile",
-    "TrainingTasks",
-    "CalendarEvents",
-    "LessonReviews",
-    "AutoLoggedSessions",
-    "PuzzleNotes",
-];
-pub(super) const MIGRATION_V2_BACKUP_NAME: &str = "notebook-before-v2.db3";
-pub(super) const MIGRATION_V2_TMP_NAME: &str = "notebook-before-v2.tmp";
-pub(super) const MIGRATION_V3_BACKUP_NAME: &str = "notebook-before-v3.db3";
-pub(super) const MIGRATION_V3_TMP_NAME: &str = "notebook-before-v3.tmp";
-pub(super) const MIGRATION_V4_BACKUP_NAME: &str = "notebook-before-v4.db3";
-pub(super) const MIGRATION_V4_TMP_NAME: &str = "notebook-before-v4.tmp";
-pub(super) const MIGRATION_V5_BACKUP_NAME: &str = "notebook-before-v5.db3";
-pub(super) const MIGRATION_V5_TMP_NAME: &str = "notebook-before-v5.tmp";
-pub(super) const MIGRATION_V6_BACKUP_NAME: &str = "notebook-before-v6.db3";
-pub(super) const MIGRATION_V6_TMP_NAME: &str = "notebook-before-v6.tmp";
-pub(super) const MIGRATION_V7_BACKUP_NAME: &str = "notebook-before-v7.db3";
-pub(super) const MIGRATION_V7_TMP_NAME: &str = "notebook-before-v7.tmp";
-pub(super) const MIGRATION_V8_BACKUP_NAME: &str = "notebook-before-v8.db3";
-pub(super) const MIGRATION_V8_TMP_NAME: &str = "notebook-before-v8.tmp";
-pub(super) const MIGRATION_V9_BACKUP_NAME: &str = "notebook-before-v9.db3";
-pub(super) const MIGRATION_V9_TMP_NAME: &str = "notebook-before-v9.tmp";
-pub(super) const MIGRATION_V10_BACKUP_NAME: &str = "notebook-before-v10.db3";
-pub(super) const MIGRATION_V10_TMP_NAME: &str = "notebook-before-v10.tmp";
-pub(super) const MIGRATION_V11_BACKUP_NAME: &str = "notebook-before-v11.db3";
-pub(super) const MIGRATION_V11_TMP_NAME: &str = "notebook-before-v11.tmp";
-pub(super) const MIGRATION_V12_BACKUP_NAME: &str = "notebook-before-v12.db3";
-pub(super) const MIGRATION_V12_TMP_NAME: &str = "notebook-before-v12.tmp";
-pub(super) const MIGRATION_V13_BACKUP_NAME: &str = "notebook-before-v13.db3";
-pub(super) const MIGRATION_V13_TMP_NAME: &str = "notebook-before-v13.tmp";
-pub(super) const MIGRATION_V14_BACKUP_NAME: &str = "notebook-before-v14.db3";
-pub(super) const MIGRATION_V14_TMP_NAME: &str = "notebook-before-v14.tmp";
-pub(super) const MIGRATION_V15_BACKUP_NAME: &str = "notebook-before-v15.db3";
-pub(super) const MIGRATION_V15_TMP_NAME: &str = "notebook-before-v15.tmp";
-pub(super) const MIGRATION_V16_BACKUP_NAME: &str = "notebook-before-v16.db3";
-pub(super) const MIGRATION_V16_TMP_NAME: &str = "notebook-before-v16.tmp";
-pub(super) const MIGRATION_V17_BACKUP_NAME: &str = "notebook-before-v17.db3";
-pub(super) const MIGRATION_V17_TMP_NAME: &str = "notebook-before-v17.tmp";
-pub(super) const MIGRATION_V18_BACKUP_NAME: &str = "notebook-before-v18.db3";
-pub(super) const MIGRATION_V18_TMP_NAME: &str = "notebook-before-v18.tmp";
-pub(super) const MIGRATION_V19_BACKUP_NAME: &str = "notebook-before-v19.db3";
-pub(super) const MIGRATION_V19_TMP_NAME: &str = "notebook-before-v19.tmp";
-pub(super) const MIGRATION_V20_BACKUP_NAME: &str = "notebook-before-v20.db3";
-pub(super) const MIGRATION_V20_TMP_NAME: &str = "notebook-before-v20.tmp";
-pub(super) const MIGRATION_V21_BACKUP_NAME: &str = "notebook-before-v21.db3";
-pub(super) const MIGRATION_V21_TMP_NAME: &str = "notebook-before-v21.tmp";
-pub(super) const MIGRATION_V22_BACKUP_NAME: &str = "notebook-before-v22.db3";
-pub(super) const MIGRATION_V22_TMP_NAME: &str = "notebook-before-v22.tmp";
-pub(super) const MIGRATION_V23_BACKUP_NAME: &str = "notebook-before-v23.db3";
-pub(super) const MIGRATION_V23_TMP_NAME: &str = "notebook-before-v23.tmp";
+
+pub(super) const SCHEMA_VERSION: i32 = SCHEMA_STEPS[SCHEMA_STEPS.len() - 1].version;
+
+/// A missing, doubled or misplaced step does not compile.
+const _: () = {
+    let mut index = 0;
+    while index < SCHEMA_STEPS.len() {
+        assert!(
+            SCHEMA_STEPS[index].version == index as i32 + 1,
+            "SCHEMA_STEPS must run from version 1 without a gap"
+        );
+        index += 1;
+    }
+};
+
+/// The first version with `Entries.PictureId`.
+pub(super) const LESSON_PICTURES_VERSION: i32 = 6;
+/// The first version whose change log can hold a deleted lesson.
+pub(super) const DELETED_LESSONS_VERSION: i32 = 19;
+
+fn steps_up_to(version: i32) -> impl Iterator<Item = &'static SchemaStep> {
+    SCHEMA_STEPS
+        .iter()
+        .take_while(move |step| step.version <= version)
+}
+
+/// The tables a notebook of `version` must hold.
+pub(super) fn required_tables(version: i32) -> Vec<&'static str> {
+    steps_up_to(version)
+        .flat_map(|step| step.new_tables.iter().copied())
+        .collect()
+}
+
+/// The name of the copy kept of a notebook before it moves to `version`.
+pub(super) fn migration_backup_name(version: i32) -> String {
+    format!("notebook-before-v{version}.db3")
+}
+
+pub(super) fn migration_tmp_name(version: i32) -> String {
+    format!("notebook-before-v{version}.tmp")
+}
 
 pub(super) const V2_ADDITIONS_SQL: &str = "\
     CREATE TABLE NotebookMeta ( \
@@ -951,6 +824,9 @@ pub(super) const V19_ADDITIONS_SQL: &str = "\
 /// Schema 21: the notes on puzzles ([`super::puzzle_notes`]), and `CoachChanges` rebuilt to admit
 /// the Coach's changes of them. `Id` is `<session>:<attempt>:<at>`. No foreign key to
 /// `MistakeCategories`: a note keeps the kind's name it was written with.
+///
+/// The next version that rebuilds `CoachChanges` leaves out the CHECKs of `Action` and `EntryKind`:
+/// reading a change already tests both words, and each new word cost a rebuild of the table.
 pub(super) const V21_ADDITIONS_SQL: &str = "\
     CREATE TABLE PuzzleNotes ( \
         Id TEXT PRIMARY KEY NOT NULL, \
@@ -1018,597 +894,19 @@ pub(super) const V21_ADDITIONS_SQL: &str = "\
     CREATE INDEX CoachChangesByEntry \
         ON CoachChanges(EntryId, Seq DESC);";
 
-pub(super) fn notebook_schema_sql() -> String {
+/// The SQL of a new, empty notebook of `version`: every step up to it.
+pub(super) fn notebook_schema_sql(version: i32) -> String {
+    let steps: String = steps_up_to(version).map(|step| step.sql).collect();
     format!(
         "PRAGMA journal_mode=DELETE; \
          PRAGMA synchronous=NORMAL; \
          PRAGMA temp_store=FILE; \
          BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         {V9_ADDITIONS_SQL} \
-         {V10_ADDITIONS_SQL} \
-         {V11_ADDITIONS_SQL} \
-         {V12_ADDITIONS_SQL} \
-         {V13_ADDITIONS_SQL} \
-         {V14_ADDITIONS_SQL} \
-         {V15_ADDITIONS_SQL} \
-         {V16_ADDITIONS_SQL} \
-         {V17_ADDITIONS_SQL} \
-         {V18_ADDITIONS_SQL} \
-         {V19_ADDITIONS_SQL} \
-         {V20_ADDITIONS_SQL} \
-         {V21_ADDITIONS_SQL} \
-         {V22_ADDITIONS_SQL} \
-         {V23_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION}; \
+         {steps} \
+         PRAGMA user_version = {version}; \
          COMMIT;"
     )
 }
-
-#[cfg(test)]
-pub(super) fn notebook_v22_schema_sql() -> String {
-    notebook_schema_sql()
-        .replace(V23_ADDITIONS_SQL, "")
-        .replace(
-            &format!("user_version = {SCHEMA_VERSION}"),
-            &format!("user_version = {SCHEMA_VERSION_V22}"),
-        )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v21_schema_sql() -> String {
-    notebook_v22_schema_sql()
-        .replace(V22_ADDITIONS_SQL, "")
-        .replace(
-            &format!("user_version = {SCHEMA_VERSION_V22}"),
-            &format!("user_version = {SCHEMA_VERSION_V21}"),
-        )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v20_schema_sql() -> String {
-    notebook_v21_schema_sql()
-        .replace(V21_ADDITIONS_SQL, "")
-        .replace(
-            &format!("user_version = {SCHEMA_VERSION_V21}"),
-            &format!("user_version = {SCHEMA_VERSION_V20}"),
-        )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v19_schema_sql() -> String {
-    notebook_v20_schema_sql()
-        .replace(V20_ADDITIONS_SQL, "")
-        .replace(
-            &format!("user_version = {SCHEMA_VERSION_V20}"),
-            &format!("user_version = {SCHEMA_VERSION_V19}"),
-        )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v18_schema_sql() -> String {
-    notebook_v19_schema_sql()
-        .replace(V19_ADDITIONS_SQL, "")
-        .replace(
-            &format!("user_version = {SCHEMA_VERSION_V19}"),
-            &format!("user_version = {SCHEMA_VERSION_V18}"),
-        )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v17_schema_sql() -> String {
-    notebook_v18_schema_sql()
-        .replace(V18_ADDITIONS_SQL, "")
-        .replace(
-            &format!("user_version = {SCHEMA_VERSION_V18}"),
-            &format!("user_version = {SCHEMA_VERSION_V17}"),
-        )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v16_schema_sql() -> String {
-    notebook_v17_schema_sql()
-        .replace(V17_ADDITIONS_SQL, "")
-        .replace(
-            &format!("user_version = {SCHEMA_VERSION_V17}"),
-            &format!("user_version = {SCHEMA_VERSION_V16}"),
-        )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v1_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V1}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v2_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V2}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v4_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V4}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v7_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V7}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v10_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         {V9_ADDITIONS_SQL} \
-         {V10_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V10}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v11_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         {V9_ADDITIONS_SQL} \
-         {V10_ADDITIONS_SQL} \
-         {V11_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V11}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v12_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         {V9_ADDITIONS_SQL} \
-         {V10_ADDITIONS_SQL} \
-         {V11_ADDITIONS_SQL} \
-         {V12_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V12}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v13_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         {V9_ADDITIONS_SQL} \
-         {V10_ADDITIONS_SQL} \
-         {V11_ADDITIONS_SQL} \
-         {V12_ADDITIONS_SQL} \
-         {V13_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V13}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v15_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         {V9_ADDITIONS_SQL} \
-         {V10_ADDITIONS_SQL} \
-         {V11_ADDITIONS_SQL} \
-         {V12_ADDITIONS_SQL} \
-         {V13_ADDITIONS_SQL} \
-         {V14_ADDITIONS_SQL} \
-         {V15_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V15}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v14_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         {V9_ADDITIONS_SQL} \
-         {V10_ADDITIONS_SQL} \
-         {V11_ADDITIONS_SQL} \
-         {V12_ADDITIONS_SQL} \
-         {V13_ADDITIONS_SQL} \
-         {V14_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V14}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v9_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         {V9_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V9}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v8_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         {V7_ADDITIONS_SQL} \
-         {V8_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V8}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v6_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         {V6_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V6}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v5_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         {V4_ADDITIONS_SQL} \
-         {V5_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V5}; \
-         COMMIT;"
-    )
-}
-
-#[cfg(test)]
-pub(super) fn notebook_v3_schema_sql() -> String {
-    format!(
-        "PRAGMA journal_mode=DELETE; \
-         PRAGMA synchronous=NORMAL; \
-         PRAGMA temp_store=FILE; \
-         BEGIN IMMEDIATE; \
-         {V1_ENTRIES_SCHEMA_SQL} \
-         {V2_ADDITIONS_SQL} \
-         {V3_ADDITIONS_SQL} \
-         PRAGMA user_version = {SCHEMA_VERSION_V3}; \
-         COMMIT;"
-    )
-}
-
-pub(super) struct MigrationStep {
-    pub(super) from_version: i32,
-    pub(super) to_version: i32,
-    pub(super) from_required_tables: &'static [&'static str],
-    pub(super) additions_sql: &'static str,
-    pub(super) backup_name: &'static str,
-    pub(super) tmp_name: &'static str,
-}
-
-pub(super) const MIGRATION_STEPS: &[MigrationStep] = &[
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V1,
-        to_version: SCHEMA_VERSION_V2,
-        from_required_tables: NOTEBOOK_V1_REQUIRED_TABLES,
-        additions_sql: V2_ADDITIONS_SQL,
-        backup_name: MIGRATION_V2_BACKUP_NAME,
-        tmp_name: MIGRATION_V2_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V2,
-        to_version: SCHEMA_VERSION_V3,
-        from_required_tables: NOTEBOOK_V2_REQUIRED_TABLES,
-        additions_sql: V3_ADDITIONS_SQL,
-        backup_name: MIGRATION_V3_BACKUP_NAME,
-        tmp_name: MIGRATION_V3_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V3,
-        to_version: SCHEMA_VERSION_V4,
-        from_required_tables: NOTEBOOK_V3_REQUIRED_TABLES,
-        additions_sql: V4_ADDITIONS_SQL,
-        backup_name: MIGRATION_V4_BACKUP_NAME,
-        tmp_name: MIGRATION_V4_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V4,
-        to_version: SCHEMA_VERSION_V5,
-        from_required_tables: NOTEBOOK_V4_REQUIRED_TABLES,
-        additions_sql: V5_ADDITIONS_SQL,
-        backup_name: MIGRATION_V5_BACKUP_NAME,
-        tmp_name: MIGRATION_V5_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V5,
-        to_version: SCHEMA_VERSION_V6,
-        from_required_tables: NOTEBOOK_V5_REQUIRED_TABLES,
-        additions_sql: V6_ADDITIONS_SQL,
-        backup_name: MIGRATION_V6_BACKUP_NAME,
-        tmp_name: MIGRATION_V6_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V6,
-        to_version: SCHEMA_VERSION_V7,
-        from_required_tables: NOTEBOOK_V6_REQUIRED_TABLES,
-        additions_sql: V7_ADDITIONS_SQL,
-        backup_name: MIGRATION_V7_BACKUP_NAME,
-        tmp_name: MIGRATION_V7_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V7,
-        to_version: SCHEMA_VERSION_V8,
-        from_required_tables: NOTEBOOK_V7_REQUIRED_TABLES,
-        additions_sql: V8_ADDITIONS_SQL,
-        backup_name: MIGRATION_V8_BACKUP_NAME,
-        tmp_name: MIGRATION_V8_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V8,
-        to_version: SCHEMA_VERSION_V9,
-        from_required_tables: NOTEBOOK_V8_REQUIRED_TABLES,
-        additions_sql: V9_ADDITIONS_SQL,
-        backup_name: MIGRATION_V9_BACKUP_NAME,
-        tmp_name: MIGRATION_V9_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V9,
-        to_version: SCHEMA_VERSION_V10,
-        from_required_tables: NOTEBOOK_V9_REQUIRED_TABLES,
-        additions_sql: V10_ADDITIONS_SQL,
-        backup_name: MIGRATION_V10_BACKUP_NAME,
-        tmp_name: MIGRATION_V10_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V10,
-        to_version: SCHEMA_VERSION_V11,
-        from_required_tables: NOTEBOOK_V10_REQUIRED_TABLES,
-        additions_sql: V11_ADDITIONS_SQL,
-        backup_name: MIGRATION_V11_BACKUP_NAME,
-        tmp_name: MIGRATION_V11_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V11,
-        to_version: SCHEMA_VERSION_V12,
-        from_required_tables: NOTEBOOK_V11_REQUIRED_TABLES,
-        additions_sql: V12_ADDITIONS_SQL,
-        backup_name: MIGRATION_V12_BACKUP_NAME,
-        tmp_name: MIGRATION_V12_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V12,
-        to_version: SCHEMA_VERSION_V13,
-        from_required_tables: NOTEBOOK_V12_REQUIRED_TABLES,
-        additions_sql: V13_ADDITIONS_SQL,
-        backup_name: MIGRATION_V13_BACKUP_NAME,
-        tmp_name: MIGRATION_V13_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V13,
-        to_version: SCHEMA_VERSION_V14,
-        from_required_tables: NOTEBOOK_V13_REQUIRED_TABLES,
-        additions_sql: V14_ADDITIONS_SQL,
-        backup_name: MIGRATION_V14_BACKUP_NAME,
-        tmp_name: MIGRATION_V14_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V14,
-        to_version: SCHEMA_VERSION_V15,
-        from_required_tables: NOTEBOOK_V14_REQUIRED_TABLES,
-        additions_sql: V15_ADDITIONS_SQL,
-        backup_name: MIGRATION_V15_BACKUP_NAME,
-        tmp_name: MIGRATION_V15_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V15,
-        to_version: SCHEMA_VERSION_V16,
-        from_required_tables: NOTEBOOK_V15_REQUIRED_TABLES,
-        additions_sql: V16_ADDITIONS_SQL,
-        backup_name: MIGRATION_V16_BACKUP_NAME,
-        tmp_name: MIGRATION_V16_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V16,
-        to_version: SCHEMA_VERSION_V17,
-        from_required_tables: NOTEBOOK_V16_REQUIRED_TABLES,
-        additions_sql: V17_ADDITIONS_SQL,
-        backup_name: MIGRATION_V17_BACKUP_NAME,
-        tmp_name: MIGRATION_V17_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V17,
-        to_version: SCHEMA_VERSION_V18,
-        from_required_tables: NOTEBOOK_V19_REQUIRED_TABLES,
-        additions_sql: V18_ADDITIONS_SQL,
-        backup_name: MIGRATION_V18_BACKUP_NAME,
-        tmp_name: MIGRATION_V18_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V18,
-        to_version: SCHEMA_VERSION_V19,
-        from_required_tables: NOTEBOOK_V19_REQUIRED_TABLES,
-        additions_sql: V19_ADDITIONS_SQL,
-        backup_name: MIGRATION_V19_BACKUP_NAME,
-        tmp_name: MIGRATION_V19_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V19,
-        to_version: SCHEMA_VERSION_V20,
-        from_required_tables: NOTEBOOK_V19_REQUIRED_TABLES,
-        additions_sql: V20_ADDITIONS_SQL,
-        backup_name: MIGRATION_V20_BACKUP_NAME,
-        tmp_name: MIGRATION_V20_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V20,
-        to_version: SCHEMA_VERSION_V21,
-        from_required_tables: NOTEBOOK_V20_REQUIRED_TABLES,
-        additions_sql: V21_ADDITIONS_SQL,
-        backup_name: MIGRATION_V21_BACKUP_NAME,
-        tmp_name: MIGRATION_V21_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V21,
-        to_version: SCHEMA_VERSION_V22,
-        from_required_tables: NOTEBOOK_V21_REQUIRED_TABLES,
-        additions_sql: V22_ADDITIONS_SQL,
-        backup_name: MIGRATION_V22_BACKUP_NAME,
-        tmp_name: MIGRATION_V22_TMP_NAME,
-    },
-    MigrationStep {
-        from_version: SCHEMA_VERSION_V22,
-        to_version: SCHEMA_VERSION,
-        from_required_tables: NOTEBOOK_V22_REQUIRED_TABLES,
-        additions_sql: V23_ADDITIONS_SQL,
-        backup_name: MIGRATION_V23_BACKUP_NAME,
-        tmp_name: MIGRATION_V23_TMP_NAME,
-    },
-];
 
 pub(super) enum MigrationStepOutcome {
     Migrated(BoundConnection<Connection>),
@@ -1619,7 +917,7 @@ pub(super) enum MigrationStepOutcome {
 
 pub(super) fn run_migration_step(
     dir: &AuthorizedDir,
-    step: &MigrationStep,
+    step: &SchemaStep,
     cancel: &CancellationToken,
     #[cfg(test)] fault: Option<MigrationFault>,
 ) -> MigrationStepOutcome {
@@ -1627,17 +925,19 @@ pub(super) fn run_migration_step(
         return MigrationStepOutcome::Cancelled;
     }
 
+    let from_version = step.version - 1;
+    let from_required_tables = required_tables(from_version);
+    let backup_name = migration_backup_name(step.version);
+    let tmp_name = migration_tmp_name(step.version);
+
     // Validate the old version's integrity and required tables before copying or migrating;
     // a corrupt old file stays Damaged, untouched and not copied.
-    if let Err(error) = validate_existing_readonly(
-        dir,
-        NOTEBOOK_FILE_NAME,
-        step.from_version,
-        step.from_required_tables,
-    ) {
+    if let Err(error) =
+        validate_existing_readonly(dir, NOTEBOOK_FILE_NAME, from_version, &from_required_tables)
+    {
         return MigrationStepOutcome::Damaged(format!(
             "version {} notebook validation failed: {error}",
-            step.from_version
+            from_version
         ));
     }
 
@@ -1659,7 +959,7 @@ pub(super) fn run_migration_step(
         }
     };
 
-    let backup_exists = match entry_exists(&backups_dir, step.backup_name) {
+    let backup_exists = match entry_exists(&backups_dir, &backup_name) {
         Ok(exists) => exists,
         Err(reason) => {
             return MigrationStepOutcome::Unavailable(format!(
@@ -1669,7 +969,7 @@ pub(super) fn run_migration_step(
     };
 
     if !backup_exists {
-        let tmp_os = OsStr::new(step.tmp_name);
+        let tmp_os = OsStr::new(&tmp_name);
         // Overwrite any leftover .tmp file.
         remove_file_if_present(&backups_dir, tmp_os);
 
@@ -1727,12 +1027,9 @@ pub(super) fn run_migration_step(
             return MigrationStepOutcome::Cancelled;
         }
 
-        if let Err(error) = validate_existing_readonly(
-            &backups_dir,
-            step.tmp_name,
-            step.from_version,
-            step.from_required_tables,
-        ) {
+        if let Err(error) =
+            validate_existing_readonly(&backups_dir, &tmp_name, from_version, &from_required_tables)
+        {
             remove_file_if_present(&backups_dir, tmp_os);
             return MigrationStepOutcome::Unavailable(format!(
                 "migration backup integrity check failed: {error}"
@@ -1746,10 +1043,10 @@ pub(super) fn run_migration_step(
                     "injected migration backup rename failure",
                 ))))
             } else {
-                rename_identified_regular_file(&backups_dir, tmp_os, OsStr::new(step.backup_name))
+                rename_identified_regular_file(&backups_dir, tmp_os, OsStr::new(&backup_name))
             }
             #[cfg(not(test))]
-            rename_identified_regular_file(&backups_dir, tmp_os, OsStr::new(step.backup_name))
+            rename_identified_regular_file(&backups_dir, tmp_os, OsStr::new(&backup_name))
         };
         match rename_result {
             Ok(AtomicFileOutcome::DurableCommit) => {}
@@ -1778,14 +1075,14 @@ pub(super) fn run_migration_step(
     let connection = match open_existing_and_validate(
         dir,
         NOTEBOOK_FILE_NAME,
-        step.from_version,
-        step.from_required_tables,
+        from_version,
+        &from_required_tables,
     ) {
         Ok(connection) => connection,
         Err(error) => {
             return MigrationStepOutcome::Unavailable(format!(
                 "migration open v{} notebook failed: {error}",
-                step.from_version
+                from_version
             ));
         }
     };
@@ -1795,14 +1092,14 @@ pub(super) fn run_migration_step(
             let tx = connection
                 .unchecked_transaction()
                 .map_err(|error| Error::Conflict(format!("migration tx begin failed: {error}")))?;
-            tx.execute_batch(step.additions_sql).map_err(|error| {
+            tx.execute_batch(step.sql).map_err(|error| {
                 Error::Conflict(format!("migration schema batch failed: {error}"))
             })?;
             #[cfg(test)]
             if matches!(fault, Some(MigrationFault::FailMigrationSql)) {
                 return Err(Error::Conflict("injected migration SQL failure".into()));
             }
-            tx.execute_batch(&format!("PRAGMA user_version = {};", step.to_version))
+            tx.execute_batch(&format!("PRAGMA user_version = {};", step.version))
                 .map_err(|error| {
                     Error::Conflict(format!("migration user_version update failed: {error}"))
                 })?;
@@ -1820,7 +1117,7 @@ pub(super) fn run_migration_step(
         }
         Err(error) => MigrationStepOutcome::Unavailable(format!(
             "migration v{}->v{} failed: {error}",
-            step.from_version, step.to_version
+            from_version, step.version
         )),
     }
 }
@@ -1831,9 +1128,9 @@ pub(super) fn migrate_notebook_from(
     cancel: &CancellationToken,
     #[cfg(test)] mut fault: Option<TargetedMigrationFault>,
 ) -> OpenOutcome<OpenNotebook> {
-    let steps: Vec<&MigrationStep> = MIGRATION_STEPS
+    let steps: Vec<&SchemaStep> = SCHEMA_STEPS
         .iter()
-        .filter(|step| step.from_version >= start_version)
+        .filter(|step| step.version > start_version)
         .collect();
     if steps.is_empty() {
         return OpenOutcome::Damaged(format!(
@@ -1846,8 +1143,7 @@ pub(super) fn migrate_notebook_from(
         #[cfg(test)]
         let step_fault = match fault {
             Some(targeted)
-                if targeted.to_version.is_none()
-                    || targeted.to_version == Some(step.to_version) =>
+                if targeted.to_version.is_none() || targeted.to_version == Some(step.version) =>
             {
                 fault = None;
                 Some(targeted.fault)
@@ -1908,7 +1204,7 @@ pub(super) fn open_notebook_store(
             &dir,
             NOTEBOOK_FILE_NAME,
             SCHEMA_VERSION,
-            NOTEBOOK_REQUIRED_TABLES,
+            &required_tables(SCHEMA_VERSION),
         ) {
             Ok(connection) => OpenOutcome::Opened(OpenNotebook {
                 connection,
@@ -1920,8 +1216,7 @@ pub(super) fn open_notebook_store(
                 "notebook schema version {found} is newer than supported {expected}"
             )),
             Err(OpenExistingError::WrongVersion {
-                // Every older version has its step in `MIGRATION_STEPS`.
-                found: found @ SCHEMA_VERSION_V1..SCHEMA_VERSION,
+                found: found @ 1..SCHEMA_VERSION,
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -1934,7 +1229,7 @@ pub(super) fn open_notebook_store(
         };
     }
 
-    let schema_sql = notebook_schema_sql();
+    let schema_sql = notebook_schema_sql(SCHEMA_VERSION);
     match create_fresh_database(&dir, NOTEBOOK_FILE_NAME, &schema_sql) {
         Ok(connection) => OpenOutcome::Opened(OpenNotebook {
             connection,

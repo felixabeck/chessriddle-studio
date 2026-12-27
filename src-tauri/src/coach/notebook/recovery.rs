@@ -258,7 +258,7 @@ impl NotebookStore {
                         "injected failure after partial notebook creation".into(),
                     ));
                 }
-                let schema_sql = notebook_schema_sql();
+                let schema_sql = notebook_schema_sql(SCHEMA_VERSION);
                 create_fresh_database(coach_dir, NOTEBOOK_FILE_NAME, &schema_sql)
                     .map(Some)
                     .map_err(RecoveryInstallError::Storage)
@@ -391,10 +391,10 @@ pub(crate) fn lesson_picture_ids_for_sweep(
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(db)?;
     match version {
-        SCHEMA_VERSION_V1..=SCHEMA_VERSION_V5 => return Ok(Vec::new()),
-        // Every version from 6 on has `Entries.PictureId`, so the range runs to the current
+        1..LESSON_PICTURES_VERSION => return Ok(Vec::new()),
+        // Every later version has `Entries.PictureId`, so the range runs to the current
         // `SCHEMA_VERSION`; a migration that moves or drops the column must change this arm.
-        SCHEMA_VERSION_V6..=SCHEMA_VERSION => {}
+        LESSON_PICTURES_VERSION..=SCHEMA_VERSION => {}
         _ => return Err(ErrorCategory::Database),
     }
     // One read transaction: an undo that brings a lesson back between the two reads cannot hide
@@ -416,9 +416,9 @@ pub(crate) fn lesson_picture_ids_for_sweep(
     }
     drop(rows);
     drop(statement);
-    // The pictures of lessons a Coach's delete can still bring back (schema 19). A record that
-    // cannot be read fails the whole read, so the sweep deletes nothing.
-    if version >= SCHEMA_VERSION_V19 {
+    // The pictures of lessons a Coach's delete can still bring back. A record that cannot be read
+    // fails the whole read, so the sweep deletes nothing.
+    if version >= DELETED_LESSONS_VERSION {
         ids.extend(deleted_lesson_pictures(&connection).map_err(db)?);
     }
     Ok(ids)
@@ -428,22 +428,16 @@ pub(super) fn validate_backup_version(
     dir: &AuthorizedDir,
     file_name: &str,
 ) -> Result<i32, OpenExistingError> {
-    match validate_existing_readonly(dir, file_name, SCHEMA_VERSION, NOTEBOOK_REQUIRED_TABLES) {
-        Ok(()) => Ok(SCHEMA_VERSION),
-        Err(OpenExistingError::WrongVersion { found, .. }) => {
-            let Some(step) = MIGRATION_STEPS
-                .iter()
-                .find(|step| step.from_version == found)
-            else {
-                return Err(OpenExistingError::WrongVersion {
-                    found,
-                    expected: SCHEMA_VERSION,
-                });
-            };
-            validate_existing_readonly(dir, file_name, found, step.from_required_tables)?;
-            Ok(found)
-        }
-        Err(error) => Err(error),
+    let validate = |version| {
+        validate_existing_readonly(dir, file_name, version, &required_tables(version))
+            .map(|()| version)
+    };
+    match validate(SCHEMA_VERSION) {
+        Err(OpenExistingError::WrongVersion {
+            found: found @ 1..SCHEMA_VERSION,
+            ..
+        }) => validate(found),
+        result => result,
     }
 }
 
@@ -840,7 +834,7 @@ pub(super) fn copy_backup_to_notebook(
         coach_dir,
         NOTEBOOK_FILE_NAME,
         SCHEMA_VERSION,
-        NOTEBOOK_REQUIRED_TABLES,
+        &required_tables(SCHEMA_VERSION),
     )
     .map(Some)
     .map_err(|error| {

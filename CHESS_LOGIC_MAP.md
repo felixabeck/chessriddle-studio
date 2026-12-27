@@ -195,7 +195,7 @@ and training plan, materials, session notes, and reviews (`TrainingPlan`, `Train
 in `coach/notebook.db3` through `CoachSqliteStore`.
 Unlike `reviews.db3`, `notebook.db3` is never deleted or recreated automatically: an unopenable or
 corrupt file enters `Damaged` and a newer schema version enters `TooNew`, leaving the file untouched.
-Sequential migrations (`MIGRATION_STEPS`) write a staged pre-upgrade backup per step
+Sequential migrations (`SCHEMA_STEPS`) write a staged pre-upgrade backup per step
 (`coach/backups/notebook-before-v<n>.db3`) before altering the schema. Before the first validated write
 of each local calendar day, `maybe_run_daily_backup` writes an online SQLite snapshot via
 `backup_connection_to_target` (`src-tauri/src/db/bound_sqlite.rs`) to

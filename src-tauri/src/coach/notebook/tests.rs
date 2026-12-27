@@ -1,7 +1,9 @@
 use super::profile::ProfileField;
 use super::*;
 use std::{
+    collections::HashSet,
     fs,
+    path::Path,
     sync::atomic::{AtomicI64, Ordering},
 };
 
@@ -2106,7 +2108,7 @@ fn create_v1_notebook_with_entry(dir: &tempfile::TempDir, title: &str) -> std::p
     fs::create_dir_all(&coach_dir).unwrap();
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     let conn = Connection::open(&db_path).unwrap();
-    conn.execute_batch(&notebook_v1_schema_sql()).unwrap();
+    conn.execute_batch(&notebook_schema_sql(1)).unwrap();
     conn.execute(
         "INSERT INTO Entries ( \
             Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -2180,7 +2182,7 @@ async fn migrates_v1_notebook_creating_validated_backup_and_keeping_entries() {
     // Plant a leftover .tmp file that must be overwritten.
     let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
     fs::create_dir_all(&backups_dir).unwrap();
-    let tmp_path = backups_dir.join(MIGRATION_V2_TMP_NAME);
+    let tmp_path = backups_dir.join(migration_tmp_name(2));
     fs::write(&tmp_path, b"stale tmp bytes").unwrap();
 
     let store = make_store(&dir, true, MAX_ENTRIES);
@@ -2192,7 +2194,7 @@ async fn migrates_v1_notebook_creating_validated_backup_and_keeping_entries() {
     assert_eq!(listed.entries[0].title, "Check forcing moves");
     assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
 
-    let backup_path = backups_dir.join(MIGRATION_V2_BACKUP_NAME);
+    let backup_path = backups_dir.join(migration_backup_name(2));
     assert!(backup_path.exists(), "migration backup must be created");
     assert!(!tmp_path.exists(), "leftover .tmp must be renamed away");
     assert_eq!(read_user_version(&backup_path), 1);
@@ -2231,8 +2233,8 @@ async fn failed_migration_copy_or_rename_leaves_v1_untouched_and_store_unavailab
         );
         assert_eq!(read_user_version(&db_path), 1);
         let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
-        assert!(!backups_dir.join(MIGRATION_V2_BACKUP_NAME).exists());
-        assert!(!backups_dir.join(MIGRATION_V2_TMP_NAME).exists());
+        assert!(!backups_dir.join(migration_backup_name(2)).exists());
+        assert!(!backups_dir.join(migration_tmp_name(2)).exists());
 
         // Store stays unavailable for the rest of the run (not damaged).
         assert_eq!(
@@ -2262,7 +2264,7 @@ async fn failed_migration_sql_rolls_back_to_v1_and_marks_store_unavailable() {
         .path()
         .join("coach")
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V2_BACKUP_NAME)
+        .join(migration_backup_name(2))
         .exists());
 }
 
@@ -2319,7 +2321,7 @@ async fn corrupt_v1_file_stays_damaged_untouched_and_not_migrated() {
     assert_eq!(fs::read(&db_path).unwrap(), original);
     assert!(!coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V2_BACKUP_NAME)
+        .join(migration_backup_name(2))
         .exists());
 }
 
@@ -2334,7 +2336,7 @@ async fn v1_daily_backup_can_be_restored_and_migrated_on_next_open() {
     let backup_path = backups_dir.join("notebook-20261127.db3");
     {
         let conn = Connection::open(&backup_path).unwrap();
-        conn.execute_batch(&notebook_v1_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(1)).unwrap();
         conn.execute(
             "INSERT INTO Entries ( \
                 Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -3992,7 +3994,7 @@ fn create_v2_notebook_with_entry_and_game_note(
     fs::create_dir_all(&coach_dir).unwrap();
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     let conn = Connection::open(&db_path).unwrap();
-    conn.execute_batch(&notebook_v2_schema_sql()).unwrap();
+    conn.execute_batch(&notebook_schema_sql(2)).unwrap();
     conn.execute(
         "INSERT INTO Entries ( \
             Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -4022,7 +4024,7 @@ async fn v2_notebook_migrates_to_v3_with_backup_and_preserves_entries_and_game_n
 
     let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
     fs::create_dir_all(&backups_dir).unwrap();
-    let tmp_path = backups_dir.join(MIGRATION_V3_TMP_NAME);
+    let tmp_path = backups_dir.join(migration_tmp_name(3));
     fs::write(&tmp_path, b"stale v3 tmp").unwrap();
 
     let store = make_store(&dir, true, MAX_ENTRIES);
@@ -4036,10 +4038,10 @@ async fn v2_notebook_migrates_to_v3_with_backup_and_preserves_entries_and_game_n
     assert_eq!(note.conclusion, "Good endgame");
     assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
 
-    let backup_path = backups_dir.join(MIGRATION_V3_BACKUP_NAME);
+    let backup_path = backups_dir.join(migration_backup_name(3));
     assert!(backup_path.exists());
     assert!(!tmp_path.exists());
-    assert_eq!(read_user_version(&backup_path), SCHEMA_VERSION_V2);
+    assert_eq!(read_user_version(&backup_path), 2);
 
     // Existing migration backup is kept on a subsequent v2 open (never overwritten).
     store.shutdown().await;
@@ -4070,12 +4072,12 @@ async fn v1_notebook_migrates_through_v2_to_v3_with_both_backups() {
     assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
 
     let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
-    let v2_bak = backups_dir.join(MIGRATION_V2_BACKUP_NAME);
-    let v3_bak = backups_dir.join(MIGRATION_V3_BACKUP_NAME);
+    let v2_bak = backups_dir.join(migration_backup_name(2));
+    let v3_bak = backups_dir.join(migration_backup_name(3));
     assert!(v2_bak.exists());
     assert!(v3_bak.exists());
-    assert_eq!(read_user_version(&v2_bak), SCHEMA_VERSION_V1);
-    assert_eq!(read_user_version(&v3_bak), SCHEMA_VERSION_V2);
+    assert_eq!(read_user_version(&v2_bak), 1);
+    assert_eq!(read_user_version(&v3_bak), 2);
 }
 
 #[tokio::test]
@@ -4093,10 +4095,10 @@ async fn v2_to_v3_migration_faults_leave_v2_untouched_or_cancelled() {
             store.get_training_plan().await,
             Err(NotebookError::Unavailable)
         );
-        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+        assert_eq!(read_user_version(&db_path), 2);
         let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
-        assert!(!backups_dir.join(MIGRATION_V3_BACKUP_NAME).exists());
-        assert!(!backups_dir.join(MIGRATION_V3_TMP_NAME).exists());
+        assert!(!backups_dir.join(migration_backup_name(3)).exists());
+        assert!(!backups_dir.join(migration_tmp_name(3)).exists());
     }
 
     // SQL failure rolls back to v2 and keeps backup.
@@ -4113,12 +4115,12 @@ async fn v2_to_v3_migration_faults_leave_v2_untouched_or_cancelled() {
             store.get_training_plan().await,
             Err(NotebookError::Unavailable)
         );
-        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+        assert_eq!(read_user_version(&db_path), 2);
         assert!(dir
             .path()
             .join("coach")
             .join(BACKUPS_DIR_NAME)
-            .join(MIGRATION_V3_BACKUP_NAME)
+            .join(migration_backup_name(3))
             .exists());
     }
 
@@ -4139,7 +4141,7 @@ async fn v2_to_v3_migration_faults_leave_v2_untouched_or_cancelled() {
             store.get_training_plan().await,
             Err(NotebookError::Cancelled)
         );
-        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+        assert_eq!(read_user_version(&db_path), 2);
         let state = store.get_training_plan().await.unwrap();
         assert!(state.plan.is_none());
         assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
@@ -4150,15 +4152,15 @@ async fn v2_to_v3_migration_faults_leave_v2_untouched_or_cancelled() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = create_v1_notebook_with_entry(&dir, "Chain v1->v2->v3 fail at v3");
         let store = make_store(&dir, true, MAX_ENTRIES);
-        store.set_migration_fault_for_step(SCHEMA_VERSION_V3, MigrationFault::FailMigrationSql);
+        store.set_migration_fault_for_step(3, MigrationFault::FailMigrationSql);
         assert_eq!(
             store.get_training_plan().await,
             Err(NotebookError::Unavailable)
         );
-        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+        assert_eq!(read_user_version(&db_path), 2);
         let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
-        assert!(backups_dir.join(MIGRATION_V2_BACKUP_NAME).exists());
-        assert!(backups_dir.join(MIGRATION_V3_BACKUP_NAME).exists());
+        assert!(backups_dir.join(migration_backup_name(2)).exists());
+        assert!(backups_dir.join(migration_backup_name(3)).exists());
     }
 }
 
@@ -4181,7 +4183,7 @@ async fn corrupt_v2_file_stays_damaged_untouched_and_not_migrated() {
     assert_eq!(fs::read(&db_path).unwrap(), original);
     assert!(!coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V3_BACKUP_NAME)
+        .join(migration_backup_name(3))
         .exists());
 }
 
@@ -4195,7 +4197,7 @@ async fn v2_daily_backup_can_be_restored_and_migrated_on_next_open() {
     let backup_path = backups_dir.join("notebook-20261127.db3");
     {
         let conn = Connection::open(&backup_path).unwrap();
-        conn.execute_batch(&notebook_v2_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(2)).unwrap();
         conn.execute(
             "INSERT INTO Entries ( \
                 Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -4216,7 +4218,7 @@ async fn v2_daily_backup_can_be_restored_and_migrated_on_next_open() {
     assert_eq!(status.restorable_backup_date.as_deref(), Some("2026-11-27"));
 
     store.restore_backup().await.unwrap();
-    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V2);
+    assert_eq!(read_user_version(&db_path), 2);
 
     let listed = store
         .list_entries(default_query(NotebookEntryKind::Principle))
@@ -6476,7 +6478,7 @@ fn create_v3_notebook_with_entry_and_plan(
     fs::create_dir_all(&coach_dir).unwrap();
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     let conn = Connection::open(&db_path).unwrap();
-    conn.execute_batch(&notebook_v3_schema_sql()).unwrap();
+    conn.execute_batch(&notebook_schema_sql(3)).unwrap();
     conn.execute(
         "INSERT INTO Entries ( \
             Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -6502,7 +6504,7 @@ async fn v4_notebook_migrates_to_v5_keeping_coach_changes_and_adding_the_profile
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v4_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(4)).unwrap();
         conn.execute(
             "INSERT INTO Entries ( \
                 Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -6530,7 +6532,7 @@ async fn v4_notebook_migrates_to_v5_keeping_coach_changes_and_adding_the_profile
         .path()
         .join("coach")
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V5_BACKUP_NAME)
+        .join(migration_backup_name(5))
         .exists());
     store
         .coach_update_profile("turn-v5".into(), ProfileField::Style, "Positional".into())
@@ -6562,7 +6564,7 @@ async fn v3_notebook_migrates_to_v4_with_backup_and_existing_entries_become_user
 
     let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
     fs::create_dir_all(&backups_dir).unwrap();
-    let tmp_path = backups_dir.join(MIGRATION_V4_TMP_NAME);
+    let tmp_path = backups_dir.join(migration_tmp_name(4));
     fs::write(&tmp_path, b"stale v4 tmp").unwrap();
 
     let store = make_store(&dir, true, MAX_ENTRIES);
@@ -6578,10 +6580,10 @@ async fn v3_notebook_migrates_to_v4_with_backup_and_existing_entries_become_user
     assert_eq!(plan_state.plan.unwrap().goal, "Reach 1800");
     assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
 
-    let backup_path = backups_dir.join(MIGRATION_V4_BACKUP_NAME);
+    let backup_path = backups_dir.join(migration_backup_name(4));
     assert!(backup_path.exists());
     assert!(!tmp_path.exists());
-    assert_eq!(read_user_version(&backup_path), SCHEMA_VERSION_V3);
+    assert_eq!(read_user_version(&backup_path), 3);
 
     // Existing migration backup is kept on a subsequent v3 open (never overwritten).
     store.shutdown().await;
@@ -6614,15 +6616,15 @@ async fn v1_notebook_migrates_through_v2_v3_to_v4_with_all_backups() {
     assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
 
     let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
-    let v2_bak = backups_dir.join(MIGRATION_V2_BACKUP_NAME);
-    let v3_bak = backups_dir.join(MIGRATION_V3_BACKUP_NAME);
-    let v4_bak = backups_dir.join(MIGRATION_V4_BACKUP_NAME);
+    let v2_bak = backups_dir.join(migration_backup_name(2));
+    let v3_bak = backups_dir.join(migration_backup_name(3));
+    let v4_bak = backups_dir.join(migration_backup_name(4));
     assert!(v2_bak.exists());
     assert!(v3_bak.exists());
     assert!(v4_bak.exists());
-    assert_eq!(read_user_version(&v2_bak), SCHEMA_VERSION_V1);
-    assert_eq!(read_user_version(&v3_bak), SCHEMA_VERSION_V2);
-    assert_eq!(read_user_version(&v4_bak), SCHEMA_VERSION_V3);
+    assert_eq!(read_user_version(&v2_bak), 1);
+    assert_eq!(read_user_version(&v3_bak), 2);
+    assert_eq!(read_user_version(&v4_bak), 3);
 }
 
 #[tokio::test]
@@ -6639,10 +6641,10 @@ async fn v3_to_v4_migration_faults_leave_v3_untouched_or_cancelled() {
             store.list_coach_changes(None).await,
             Err(NotebookError::Unavailable)
         );
-        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V3);
+        assert_eq!(read_user_version(&db_path), 3);
         let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
-        assert!(!backups_dir.join(MIGRATION_V4_BACKUP_NAME).exists());
-        assert!(!backups_dir.join(MIGRATION_V4_TMP_NAME).exists());
+        assert!(!backups_dir.join(migration_backup_name(4)).exists());
+        assert!(!backups_dir.join(migration_tmp_name(4)).exists());
     }
 
     // SQL failure rolls back to v3 and keeps backup.
@@ -6655,12 +6657,12 @@ async fn v3_to_v4_migration_faults_leave_v3_untouched_or_cancelled() {
             store.list_coach_changes(None).await,
             Err(NotebookError::Unavailable)
         );
-        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V3);
+        assert_eq!(read_user_version(&db_path), 3);
         assert!(dir
             .path()
             .join("coach")
             .join(BACKUPS_DIR_NAME)
-            .join(MIGRATION_V4_BACKUP_NAME)
+            .join(migration_backup_name(4))
             .exists());
     }
 
@@ -6677,7 +6679,7 @@ async fn v3_to_v4_migration_faults_leave_v3_untouched_or_cancelled() {
             store.list_coach_changes(None).await,
             Err(NotebookError::Cancelled)
         );
-        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V3);
+        assert_eq!(read_user_version(&db_path), 3);
         let changes = store.list_coach_changes(None).await.unwrap();
         assert!(changes.is_empty());
         assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
@@ -6688,16 +6690,16 @@ async fn v3_to_v4_migration_faults_leave_v3_untouched_or_cancelled() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = create_v1_notebook_with_entry(&dir, "Chain v1->v4 fail at v4");
         let store = make_store(&dir, true, MAX_ENTRIES);
-        store.set_migration_fault_for_step(SCHEMA_VERSION_V4, MigrationFault::FailMigrationSql);
+        store.set_migration_fault_for_step(4, MigrationFault::FailMigrationSql);
         assert_eq!(
             store.list_coach_changes(None).await,
             Err(NotebookError::Unavailable)
         );
-        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V3);
+        assert_eq!(read_user_version(&db_path), 3);
         let backups_dir = dir.path().join("coach").join(BACKUPS_DIR_NAME);
-        assert!(backups_dir.join(MIGRATION_V2_BACKUP_NAME).exists());
-        assert!(backups_dir.join(MIGRATION_V3_BACKUP_NAME).exists());
-        assert!(backups_dir.join(MIGRATION_V4_BACKUP_NAME).exists());
+        assert!(backups_dir.join(migration_backup_name(2)).exists());
+        assert!(backups_dir.join(migration_backup_name(3)).exists());
+        assert!(backups_dir.join(migration_backup_name(4)).exists());
     }
 }
 
@@ -6722,7 +6724,7 @@ async fn corrupt_v3_file_stays_damaged_untouched_and_not_migrated() {
     assert_eq!(fs::read(&db_path).unwrap(), original);
     assert!(!coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V4_BACKUP_NAME)
+        .join(migration_backup_name(4))
         .exists());
 }
 
@@ -6736,7 +6738,7 @@ async fn v3_daily_backup_can_be_restored_and_migrated_to_v4_on_next_open() {
     let backup_path = backups_dir.join("notebook-20261128.db3");
     {
         let conn = Connection::open(&backup_path).unwrap();
-        conn.execute_batch(&notebook_v3_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(3)).unwrap();
         conn.execute(
             "INSERT INTO Entries ( \
                 Id, Kind, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -6760,7 +6762,7 @@ async fn v3_daily_backup_can_be_restored_and_migrated_to_v4_on_next_open() {
     assert_eq!(status.restorable_backup_date.as_deref(), Some("2026-11-28"));
 
     store.restore_backup().await.unwrap();
-    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V3);
+    assert_eq!(read_user_version(&db_path), 3);
 
     let listed = store
         .list_entries(default_query(NotebookEntryKind::Note))
@@ -8259,7 +8261,7 @@ async fn v5_notebook_migrates_to_v6_and_its_lessons_have_no_picture() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v5_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(5)).unwrap();
         conn.execute(
             "INSERT INTO Entries ( \
                 Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -8281,8 +8283,8 @@ async fn v5_notebook_migrates_to_v6_and_its_lessons_have_no_picture() {
     assert_eq!(listed.entries[0].picture_id, None);
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V6_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V5);
+        .join(migration_backup_name(6));
+    assert_eq!(read_user_version(&backup), 5);
 }
 
 // -----------------------------------------------------------------------
@@ -8297,7 +8299,7 @@ async fn v6_notebook_migrates_to_v7_keeps_its_profile_and_takes_a_background() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v6_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(6)).unwrap();
         conn.execute(
             "INSERT INTO PlayerProfile (Field, Text, Writer, UpdatedAt) \
              VALUES ('style', 'Positional', 'coach', 1000), ('other', 'Blitz fan', 'user', 2000)",
@@ -8336,8 +8338,8 @@ async fn v6_notebook_migrates_to_v7_keeps_its_profile_and_takes_a_background() {
     );
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V7_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V6);
+        .join(migration_backup_name(7));
+    assert_eq!(read_user_version(&backup), 6);
 }
 
 // -----------------------------------------------------------------------
@@ -8352,7 +8354,7 @@ async fn v7_notebook_migrates_to_v8_keeps_its_sessions_and_takes_tasks_and_dates
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v7_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(7)).unwrap();
         conn.execute(
             "INSERT INTO TrainingSessionNotes ( \
                 Id, Date, Minutes, AreaId, MaterialId, Text, CreatedAt, UpdatedAt \
@@ -8386,8 +8388,8 @@ async fn v7_notebook_migrates_to_v8_keeps_its_sessions_and_takes_tasks_and_dates
     assert_eq!(tasks.len(), 1);
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V8_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V7);
+        .join(migration_backup_name(8));
+    assert_eq!(read_user_version(&backup), 7);
 }
 
 #[test]
@@ -8398,7 +8400,7 @@ fn the_sweep_reads_the_lesson_picture_ids_of_a_v7_notebook() {
     let coach_dir = dir.path().join("coach");
     fs::create_dir_all(&coach_dir).unwrap();
     let conn = Connection::open(coach_dir.join(NOTEBOOK_FILE_NAME)).unwrap();
-    conn.execute_batch(&notebook_v7_schema_sql()).unwrap();
+    conn.execute_batch(&notebook_schema_sql(7)).unwrap();
     conn.execute(
         &format!(
             "INSERT INTO Entries ( \
@@ -8426,7 +8428,7 @@ async fn a_v1_notebook_migrates_through_every_step_to_the_current_schema() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     Connection::open(&db_path)
         .unwrap()
-        .execute_batch(&notebook_v1_schema_sql())
+        .execute_batch(&notebook_schema_sql(1))
         .unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
     let mut input = lesson_input("After v1");
@@ -8602,7 +8604,7 @@ fn the_sweep_read_treats_only_valid_older_notebooks_as_without_pictures() {
     // A valid version-5 notebook has no PictureId column yet: no references.
     Connection::open(&db_path)
         .unwrap()
-        .execute_batch(&notebook_v5_schema_sql())
+        .execute_batch(&notebook_schema_sql(5))
         .unwrap();
     assert_eq!(
         lesson_picture_ids_for_sweep(&app_data, &token),
@@ -8661,7 +8663,7 @@ async fn v8_notebook_migrates_to_v9_keeps_entries_changes_and_materials() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v8_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(8)).unwrap();
         conn.execute_batch(
             "INSERT INTO Entries ( \
                 Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -8706,15 +8708,16 @@ async fn v8_notebook_migrates_to_v9_keeps_entries_changes_and_materials() {
     .unwrap();
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V9_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V8);
+        .join(migration_backup_name(9));
+    assert_eq!(read_user_version(&backup), 8);
 }
 
 #[test]
-fn the_sweep_reads_the_lesson_picture_ids_of_a_v8_and_a_v9_notebook() {
+fn the_sweep_reads_the_lesson_picture_ids_of_an_older_and_a_current_notebook() {
     for (name, schema) in [
-        ("v8", notebook_v8_schema_sql()),
-        ("v9", notebook_schema_sql()),
+        ("v6", notebook_schema_sql(6)),
+        ("v8", notebook_schema_sql(8)),
+        ("current", notebook_schema_sql(SCHEMA_VERSION)),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let app_data = AppDataDir::for_test(dir.path());
@@ -10193,7 +10196,7 @@ async fn migrates_a_v9_notebook_keeping_notes_and_the_change_log() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v9_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(9)).unwrap();
         conn.execute_batch(&format!(
             "INSERT INTO GameNotes ( \
                 AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
@@ -10234,8 +10237,8 @@ async fn migrates_a_v9_notebook_keeping_notes_and_the_change_log() {
     assert_eq!(stored_note(&store, "9").await.unwrap().conclusion, "Mine.");
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V10_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V9);
+        .join(migration_backup_name(10));
+    assert_eq!(read_user_version(&backup), 9);
 }
 
 /// Area 2: a v10 notebook (the released area 1) migrates to v11: the log keeps its records
@@ -10248,7 +10251,7 @@ async fn migrates_a_v10_notebook_keeping_the_change_log() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v10_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(10)).unwrap();
         conn.execute_batch(
             "INSERT INTO Entries ( \
                 Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -10289,8 +10292,8 @@ async fn migrates_a_v10_notebook_keeping_the_change_log() {
     assert_eq!(written[0].entry_kind, CoachChangeKind::GameComment);
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V11_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V10);
+        .join(migration_backup_name(11));
+    assert_eq!(read_user_version(&backup), 10);
 }
 
 /// Area 3: a v11 notebook migrates to v12: the change log keeps its records, every training
@@ -10303,7 +10306,7 @@ async fn migrates_a_v11_notebook_keeping_the_change_log_and_writers() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v11_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(11)).unwrap();
         conn.execute_batch(
             "INSERT INTO TrainingMaterials ( \
                 Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt, \
@@ -10349,8 +10352,8 @@ async fn migrates_a_v11_notebook_keeping_the_change_log_and_writers() {
     );
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V12_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V11);
+        .join(migration_backup_name(12));
+    assert_eq!(read_user_version(&backup), 11);
 }
 
 fn sample_origin() -> (String, String, u32) {
@@ -10366,7 +10369,7 @@ async fn migrates_a_v12_notebook_adding_null_origin_columns() {
     let key = sample_analysis_key("a1");
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v12_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(12)).unwrap();
         conn.execute(
             "INSERT INTO GameNotes ( \
                 AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
@@ -10388,8 +10391,8 @@ async fn migrates_a_v12_notebook_adding_null_origin_columns() {
     assert_eq!(note.row_number_hint, None);
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V13_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V12);
+        .join(migration_backup_name(13));
+    assert_eq!(read_user_version(&backup), 12);
 }
 
 #[tokio::test]
@@ -10400,7 +10403,7 @@ async fn a_failed_v13_migration_leaves_the_notebook_at_v12() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v12_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(12)).unwrap();
     }
     let store = make_store(&dir, true, MAX_ENTRIES);
     store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
@@ -10416,10 +10419,10 @@ async fn a_failed_v13_migration_leaves_the_notebook_at_v12() {
             .await,
         Err(NotebookError::Unavailable)
     );
-    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V12);
+    assert_eq!(read_user_version(&db_path), 12);
     assert!(coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V13_BACKUP_NAME)
+        .join(migration_backup_name(13))
         .exists());
 }
 
@@ -10431,7 +10434,7 @@ async fn migrates_a_v13_notebook_adding_procedure_kind_and_null_when_to_use() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v13_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(13)).unwrap();
         conn.execute(
             "INSERT INTO Entries ( \
                 Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -10481,8 +10484,8 @@ async fn migrates_a_v13_notebook_adding_procedure_kind_and_null_when_to_use() {
     );
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V14_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V13);
+        .join(migration_backup_name(14));
+    assert_eq!(read_user_version(&backup), 13);
 }
 
 #[tokio::test]
@@ -10493,7 +10496,7 @@ async fn a_failed_v14_migration_leaves_the_notebook_at_v13() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v13_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(13)).unwrap();
     }
     let store = make_store(&dir, true, MAX_ENTRIES);
     store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
@@ -10503,10 +10506,10 @@ async fn a_failed_v14_migration_leaves_the_notebook_at_v13() {
             .await,
         Err(NotebookError::Unavailable)
     );
-    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V13);
+    assert_eq!(read_user_version(&db_path), 13);
     assert!(coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V14_BACKUP_NAME)
+        .join(migration_backup_name(14))
         .exists());
 }
 
@@ -11275,7 +11278,7 @@ async fn migrates_a_v14_notebook_dropping_lesson_writer_check_and_adding_origin(
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v14_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(14)).unwrap();
         conn.execute(
             "INSERT INTO Entries ( \
                 Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
@@ -11312,8 +11315,8 @@ async fn migrates_a_v14_notebook_dropping_lesson_writer_check_and_adding_origin(
     assert_eq!(written.writer, NotebookEntryWriter::Coach);
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V15_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V14);
+        .join(migration_backup_name(15));
+    assert_eq!(read_user_version(&backup), 14);
 }
 
 pub(super) fn review_input(entry_id: &str, reps: u32) -> RecordLessonReviewInput {
@@ -11589,7 +11592,7 @@ async fn migrates_a_v15_notebook_adding_lesson_reviews() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v15_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(15)).unwrap();
     }
     let store = make_store(&dir, true, MAX_ENTRIES);
     let lesson = store.create_entry(lesson_input("Lesson")).await.unwrap();
@@ -11600,8 +11603,8 @@ async fn migrates_a_v15_notebook_adding_lesson_reviews() {
         .unwrap();
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V16_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V15);
+        .join(migration_backup_name(16));
+    assert_eq!(read_user_version(&backup), 15);
 }
 
 #[tokio::test]
@@ -11612,7 +11615,7 @@ async fn migrates_a_v14_notebook_through_to_lesson_reviews() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v14_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(14)).unwrap();
     }
     let store = make_store(&dir, true, MAX_ENTRIES);
     assert!(store
@@ -11633,7 +11636,7 @@ async fn a_failed_v16_migration_leaves_the_notebook_at_v15() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v15_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(15)).unwrap();
     }
     let store = make_store(&dir, true, MAX_ENTRIES);
     store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
@@ -11641,7 +11644,7 @@ async fn a_failed_v16_migration_leaves_the_notebook_at_v15() {
         store.lesson_training_items().await,
         Err(NotebookError::Unavailable)
     );
-    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V15);
+    assert_eq!(read_user_version(&db_path), 15);
 }
 
 #[tokio::test]
@@ -11652,7 +11655,7 @@ async fn a_failed_v15_migration_leaves_the_notebook_at_v14() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v14_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(14)).unwrap();
     }
     let store = make_store(&dir, true, MAX_ENTRIES);
     store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
@@ -11662,10 +11665,10 @@ async fn a_failed_v15_migration_leaves_the_notebook_at_v14() {
             .await,
         Err(NotebookError::Unavailable)
     );
-    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V14);
+    assert_eq!(read_user_version(&db_path), 14);
     assert!(coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V15_BACKUP_NAME)
+        .join(migration_backup_name(15))
         .exists());
 }
 
@@ -11679,7 +11682,7 @@ async fn migrates_a_v16_notebook_to_material_statuses_and_keeps_earlier_undos() 
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v16_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(16)).unwrap();
         conn.execute_batch(
             r#"INSERT INTO TrainingMaterials (
                     Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt,
@@ -11769,8 +11772,8 @@ async fn migrates_a_v16_notebook_to_material_statuses_and_keeps_earlier_undos() 
 
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V17_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V16);
+        .join(migration_backup_name(17));
+    assert_eq!(read_user_version(&backup), 16);
 }
 
 #[tokio::test]
@@ -11781,12 +11784,12 @@ async fn a_failed_v17_migration_leaves_the_notebook_at_v16() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     Connection::open(&db_path)
         .unwrap()
-        .execute_batch(&notebook_v16_schema_sql())
+        .execute_batch(&notebook_schema_sql(16))
         .unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
     store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
     assert_eq!(store.all_materials().await, Err(NotebookError::Unavailable));
-    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V16);
+    assert_eq!(read_user_version(&db_path), 16);
 }
 
 #[tokio::test]
@@ -11804,7 +11807,7 @@ async fn migrates_a_v17_notebook_and_takes_the_time_classes_of_its_notes_from_th
          'Club rapid', 4, 'fen', 'white', 'Mine.', 'mine.', 1, 2)";
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v17_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(17)).unwrap();
         conn.execute(insert, [&key]).unwrap();
         conn.execute(insert, ["b".repeat(64)]).unwrap();
     }
@@ -11840,8 +11843,8 @@ async fn migrates_a_v17_notebook_and_takes_the_time_classes_of_its_notes_from_th
 
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V18_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V17);
+        .join(migration_backup_name(18));
+    assert_eq!(read_user_version(&backup), 17);
 }
 
 #[tokio::test]
@@ -11852,12 +11855,12 @@ async fn a_failed_v18_migration_leaves_the_notebook_at_v17() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     Connection::open(&db_path)
         .unwrap()
-        .execute_batch(&notebook_v17_schema_sql())
+        .execute_batch(&notebook_schema_sql(17))
         .unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
     store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
     assert_eq!(store.all_materials().await, Err(NotebookError::Unavailable));
-    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V17);
+    assert_eq!(read_user_version(&db_path), 17);
 }
 
 /// Schema 19 widens the change log: the records of version 18 and their undo stay.
@@ -11869,7 +11872,7 @@ async fn migrates_a_v18_notebook_and_keeps_its_change_log() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&notebook_v18_schema_sql()).unwrap();
+        conn.execute_batch(&notebook_schema_sql(18)).unwrap();
         // An archive of version 18 kept no flags.
         conn.execute_batch(
             "INSERT INTO Entries (Id, Kind, Writer, Title, Body, Archived, SearchText, CreatedAt, \
@@ -11904,8 +11907,8 @@ async fn migrates_a_v18_notebook_and_keeps_its_change_log() {
     );
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V19_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V18);
+        .join(migration_backup_name(19));
+    assert_eq!(read_user_version(&backup), 18);
 }
 
 /// Schema 21 adds the notes on puzzles and widens the change log once more.
@@ -11921,7 +11924,7 @@ async fn migrates_a_v20_notebook_and_keeps_its_change_log() {
             "{} INSERT INTO CoachChanges (Id, ChangedAt, TurnId, Action, EntryId, EntryKind, \
                  EntryTitle, PreviousRow) \
              VALUES ('c-1', 3, 't-1', 'deleted', 'task-1', 'task', 'Old', '[]');",
-            notebook_v20_schema_sql()
+            notebook_schema_sql(20)
         ))
         .unwrap();
     let store = make_store(&dir, true, MAX_ENTRIES);
@@ -11940,8 +11943,8 @@ async fn migrates_a_v20_notebook_and_keeps_its_change_log() {
     assert_eq!(kept, "[]");
     let backup = coach_dir
         .join(BACKUPS_DIR_NAME)
-        .join(MIGRATION_V21_BACKUP_NAME);
-    assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V20);
+        .join(migration_backup_name(21));
+    assert_eq!(read_user_version(&backup), 20);
 }
 
 /// Rapid notes neither count in a classical statistic nor push classical ones out of its
@@ -12116,4 +12119,130 @@ async fn materials_are_listed_active_first_then_unsorted_library_and_completed()
             Err(NotebookError::InvalidInput)
         );
     }
+}
+
+/// Every table, index and view of a notebook with its SQL.
+fn notebook_structure(db_path: &Path) -> Vec<(String, String, String)> {
+    let conn = Connection::open(db_path).unwrap();
+    let mut statement = conn
+        .prepare(
+            "SELECT type, name, COALESCE(sql, '') FROM sqlite_master \
+             WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+        )
+        .unwrap();
+    let rows = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+/// A notebook of every version opens, ends with the structure of a fresh one and leaves one copy
+/// per step; each version holds exactly the tables its step table names.
+#[tokio::test]
+async fn a_notebook_of_every_version_ends_with_the_structure_of_a_fresh_one() {
+    let query = || default_query(NotebookEntryKind::Note);
+    let fresh_dir = tempfile::tempdir().unwrap();
+    let fresh_store = make_store(&fresh_dir, true, MAX_ENTRIES);
+    fresh_store.list_entries(query()).await.unwrap();
+    let fresh_path = fresh_dir.path().join("coach").join(NOTEBOOK_FILE_NAME);
+    let fresh = notebook_structure(&fresh_path);
+    assert_eq!(read_user_version(&fresh_path), SCHEMA_VERSION);
+
+    for version in 1..=SCHEMA_VERSION {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(&notebook_schema_sql(version))
+            .unwrap();
+        let tables: HashSet<String> = notebook_structure(&db_path)
+            .into_iter()
+            .filter(|(kind, _, _)| kind == "table")
+            .map(|(_, name, _)| name)
+            .collect();
+        let named: HashSet<String> = required_tables(version)
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(tables, named, "tables of version {version}");
+
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.list_entries(query()).await.unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(
+            notebook_structure(&db_path),
+            fresh,
+            "from version {version}"
+        );
+        for step in 2..=SCHEMA_VERSION {
+            let backup = coach_dir
+                .join(BACKUPS_DIR_NAME)
+                .join(migration_backup_name(step));
+            assert_eq!(backup.exists(), step > version, "copy before {step}");
+            if step > version {
+                assert_eq!(read_user_version(&backup), step - 1);
+            }
+        }
+    }
+}
+
+/// The names are on players' disks, so they stay as they are.
+#[test]
+fn the_copy_before_a_migration_keeps_its_name() {
+    assert_eq!(migration_backup_name(20), "notebook-before-v20.db3");
+    assert_eq!(migration_tmp_name(20), "notebook-before-v20.tmp");
+}
+
+/// A file of version 0 is no notebook: it is neither migrated nor taken as a backup.
+#[tokio::test]
+async fn a_database_without_a_version_is_damaged_and_stays_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let coach_dir = dir.path().join("coach");
+    fs::create_dir_all(&coach_dir).unwrap();
+    let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+    Connection::open(&db_path)
+        .unwrap()
+        .execute_batch("CREATE TABLE Other (Id TEXT);")
+        .unwrap();
+    let before = fs::read(&db_path).unwrap();
+    let authorized = open_coach_dir(&AppDataDir::for_test(dir.path())).unwrap();
+    assert!(matches!(
+        validate_backup_version(&authorized, NOTEBOOK_FILE_NAME),
+        Err(OpenExistingError::WrongVersion { found: 0, .. })
+    ));
+
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    assert_eq!(
+        store
+            .list_entries(default_query(NotebookEntryKind::Note))
+            .await
+            .unwrap_err(),
+        NotebookError::Damaged
+    );
+    assert_eq!(fs::read(&db_path).unwrap(), before);
+}
+
+/// Version 19 is the first whose change log is read for the pictures of deleted lessons.
+#[test]
+fn the_sweep_reads_the_picture_of_a_deleted_lesson_in_a_v19_notebook() {
+    let dir = tempfile::tempdir().unwrap();
+    let coach_dir = dir.path().join("coach");
+    fs::create_dir_all(&coach_dir).unwrap();
+    Connection::open(coach_dir.join(NOTEBOOK_FILE_NAME))
+        .unwrap()
+        .execute_batch(&format!(
+            "{} INSERT INTO CoachChanges (Id, ChangedAt, TurnId, Action, EntryId, EntryKind, \
+                 EntryTitle, PreviousRow) \
+             VALUES ('c', 1, 't', 'deleted', 'l', 'lesson', 'Old', \
+                 '{{\"entry\":{{\"PictureId\":\"{}\"}}}}');",
+            notebook_schema_sql(19),
+            photo_id('c')
+        ))
+        .unwrap();
+    assert_eq!(
+        lesson_picture_ids_for_sweep(&AppDataDir::for_test(dir.path()), &CancellationToken::new()),
+        Ok(vec![photo_id('c')])
+    );
 }

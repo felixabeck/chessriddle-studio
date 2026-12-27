@@ -2718,7 +2718,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let coach_dir = dir.path().join("coach");
         std::fs::create_dir_all(&coach_dir).unwrap();
-        let schema = super::super::schema::notebook_v22_schema_sql();
+        let schema = super::super::schema::notebook_schema_sql(22);
         Connection::open(coach_dir.join(NOTEBOOK_FILE_NAME))
             .unwrap()
             .execute_batch(&format!(
@@ -2738,17 +2738,17 @@ mod tests {
         assert_eq!(weeks().await, 3);
         let backup = coach_dir
             .join(super::super::BACKUPS_DIR_NAME)
-            .join(super::super::schema::MIGRATION_V23_BACKUP_NAME);
+            .join(super::super::schema::migration_backup_name(23));
         let version = |path: std::path::PathBuf| -> i32 {
             Connection::open(path)
                 .unwrap()
                 .query_row("PRAGMA user_version", [], |row| row.get(0))
                 .unwrap()
         };
-        assert_eq!(version(backup), super::super::schema::SCHEMA_VERSION_V22);
+        assert_eq!(version(backup), 22);
         assert_eq!(
             version(coach_dir.join(NOTEBOOK_FILE_NAME)),
-            super::super::schema::SCHEMA_VERSION_V23
+            super::super::schema::SCHEMA_VERSION
         );
         store
             .skip_event_day("club".into(), "2026-12-10".into())

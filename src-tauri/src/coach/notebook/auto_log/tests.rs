@@ -765,7 +765,7 @@ async fn a_v19_notebook_migrates_with_logging_switched_on_from_that_moment() {
     let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
     {
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(&super::super::schema::notebook_v19_schema_sql())
+        conn.execute_batch(&super::super::schema::notebook_schema_sql(19))
             .unwrap();
         conn.execute_batch(
             "INSERT INTO TrainingTasks (Id, Date, Title, Minutes, Done, SortOrder, CreatedAt, \
@@ -1515,7 +1515,7 @@ async fn a_v21_notebook_follows_its_untouched_entries_and_leaves_changed_ones() 
                  VALUES ('same', '{DAY}', 5, '', 1, 1), ('changed', '{DAY}', 9, '', 1, 2); \
              INSERT INTO AutoLoggedSessions (PracticeSessionId, NoteId, NoteUpdatedAt, LoggedAt) \
                  VALUES ('a', 'same', 1, 1), ('b', 'changed', 1, 1), ('c', NULL, 1, 1);",
-            super::super::schema::notebook_v21_schema_sql()
+            super::super::schema::notebook_schema_sql(21)
         ))
         .unwrap();
     let store = NotebookStore::for_test_in_zone(
