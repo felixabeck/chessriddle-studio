@@ -23761,3 +23761,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Two epoch schemes and a migration path served nobody, in the code that holds the player's progress. Reversal path: revert the commit that closes f-20261225-31; stored data is unchanged by it.
 * **Decided by:** Claude Code (Opus 5.6), drain session 2a955a0f-5987-4059-befc-53d3e12ea45f, 2026-12-27 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"886430f48db0a4e947bc012af8f38705d4d97d3806f36158ec6d7fa728dc920e","input_sha256":"2795b57aba67de9831606b76d2efa9ee1451ec6c998d9ab2f016d2abfcc877df","kind":"mutation-receipt","operation":"ed7363de06108113a3971e6ad7e943a2b3bed5af70a8be47ab1cfb9f8f2f278a","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-10"],"target":"decisions-ledger","v":1} -->
+
+### d-20261227-13 — How long may the Windows Rust test job run now that the suite has grown?
+
+* **Question:** How long may `rust-windows-test` run before its time limits end it, now that the 35 minutes of d-20261218-10 cut off a run without a failed test?
+* **Governs:** f-20261227-06, `src-tauri/.config/nextest.toml`, `rust-windows-test` in `.github/workflows/test.yml`, `scripts/check-tool-version-parity.mjs`
+* **Chosen:** `global-timeout = "45m"`, test step 46 minutes, job 102 minutes (install 12 + build 30 + tests 46 = 88, with the same 14 minutes of slack). This replaces only those values of d-20261218-10 and of the later job value of 92. `slow-timeout` stays 5 minutes, so a hung test is still ended and named.
+* **Rejected:** rerunning the job alone, because the limit lies inside the spread of the runners (29 green runs took 19.6 to 31.5 minutes) and master would turn red again; shards, because the suite fits one job and each shard repeats the build.
+* **Reason:** Test run 52157499787 was cut off after 2110 s with 5203 of 5239 tests run and none failed on its own. At that speed the whole suite needs about 36 minutes. The job still ends below the push skill's 120-minute wait. When a normal run comes near 40 minutes, make the suite faster instead: its slowest tests took 100 to 210 s each in that run.
+* **Reversal path:** lower the three values together in the governed files.
+* **Decided by:** Claude Code (Opus 5.6), interactive session, full auto, 2026-12-27 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"7b617309b5090fd0ca8f5bd50f84782e1c5ef9895826640ccb470e4173eca9d3","input_sha256":"64653b965dd020fd39531bbe5ffbe008bd973c756bf3313673e9f125e5844c05","kind":"mutation-receipt","operation":"9c9e76b55f0953f5c24951e92028cd1566f5aafd7369314f9ac88df89ce5a99f","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-13"],"target":"decisions-ledger","v":1} -->
