@@ -310,6 +310,9 @@ test("print-game: a long game prints on numbered pages of two columns, diagrams 
     page,
     mockScenario,
 }) => {
+    // One long scenario: 24 to 45.1 s in WebKit on green hosted runners, and red at the global 45 s
+    // on a slower one (Test run 52130850732, f-20261227-05).
+    test.slow();
     await openGame(page, mockScenario, longGameTokens());
 
     let dialog = await openPrintDialog(page);
