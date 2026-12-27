@@ -13,6 +13,11 @@
             "message": "mantine-flagpack is ~240 kB gzip; reach it only through the dynamic import in src/components/common/flagpack.ts (d-20260927-22)."
           },
           {
+            "name": "@tiptap/react",
+            "allowTypeImports": true,
+            "message": "@tiptap/react is ~90 kB gzip; only the comment editor (AnnotationEditor.tsx) loads it (d-20261227-15)."
+          },
+          {
             "name": "@mantine/hooks",
             "importNames": ["useHotkeys", "getHotkeyHandler", "HotkeyItem"],
             "message": "Use src/hooks/useHotkeys.ts: one rule decides which key a press is (f-20261224-24)."

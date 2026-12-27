@@ -1,4 +1,5 @@
 import { Markdown } from "@tiptap/markdown";
+// oxlint-disable-next-line no-restricted-imports -- tests of the comment editor's Markdown
 import { Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import type { marked } from "marked";

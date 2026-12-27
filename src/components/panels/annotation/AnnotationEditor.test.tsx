@@ -1,5 +1,7 @@
 import { MantineProvider } from "@mantine/core";
+// oxlint-disable-next-line no-restricted-imports -- tests of the comment editor
 import { Editor, type JSONContent } from "@tiptap/react";
+// oxlint-disable-next-line no-restricted-imports -- tests of the comment editor
 import * as tiptap from "@tiptap/react";
 import { Provider, createStore } from "jotai";
 import { marked } from "marked";

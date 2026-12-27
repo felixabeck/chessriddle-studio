@@ -6,6 +6,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
 import { Markdown } from "@tiptap/markdown";
 import { EditorState, Selection } from "@tiptap/pm/state";
+// oxlint-disable-next-line no-restricted-imports -- this is the comment editor
 import {
   createDocument,
   type Editor,
