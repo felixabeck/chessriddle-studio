@@ -40125,7 +40125,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Split `personal_tools.rs`: the notebook tools share a file with the helpers of all other tool files
 
-* **ID:** f-20261224-92 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-92 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; two agents found it independently, others tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/personal_tools.rs:130-1047`, `:1049-1342`, `:1484-1578`, `:1705-1731`, `:2020-3515`; `src-tauri/src/coach/notebook/profile.rs:22`; order of the tools `src-tauri/src/coach/personal.rs:6058-6085`, `:14090`; `src/utils/coach/notebook.ts:603`
@@ -40134,6 +40134,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** last of the notebook tool work, as its own commit after the other entries that name this file. `tool_result.rs` (results, limits, `map_store_error`, the argument parser), `conversation_text.rs` (messages that can be copied, anchors, `passage_range`, text selection), `notebook_note_tools.rs` (search, read, write, change, archive with the lesson fields, about 1,200 lines). The rest then fits one read. The order of the tool list must not change, it is part of the cached beginning of each request. No source scan names the file.
 * **Proof:** a pure move: the serialised tool list is identical byte for byte, the same tests pass, `pnpm bindings:check` shows no difference.
 * **Prior art:** f-20261219-13 split the notebook only.
+* **Handled:** 2026-12-27, Claude Code (Opus 5.6), lens, drain, as the last of the notebook tool work after f-20261224-91. Commit 07f23d292.
+* **Done:** `tool_result.rs` holds results, limits, `map_store_error`, `map_write_store_error` and the argument parser; `conversation_text.rs` the copyable messages, anchors, `passage_range` and the text selection; `notebook_note_tools.rs` search, read, write, change and archive with the lesson fields. `personal_tools.rs` keeps the training, profile, material and proposal tools, and builds the tool list with `read_specs` and `write_specs` in the old order. Each test went with its code; `personal.rs` uses the one `test_notebook`. `notebook/profile.rs` no longer imports a tool file.
+* **Rejected:** `passage_range` in a file of its own, so that the storage layer imports nothing from the Coach's text selection: one function, and the fix direction names its place.
+* **Proof:** the serialised list of the 15 tools is byte-identical before and after (temporary probe, not committed); every line of the old files stands in one new one; `cargo test coach::` runs the same tests green. No generated type changed.
+* **Review:** correctness, root-cause, code-quality and minimalism on agy; one repair round, closed.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"7d61cbb0196587c72ae16ecfac165a3db1d9f30756fbf57846afd6d61dd3e55c","header_sha256":"e01ae4df0d472f8b75c0aa54ce29b22b49637c85ad0427fddcdc4b94e110d0bf","header_status":"handled","input_sha256":"219c01a86c1db92d3f2b58493901e78b5fad20bfb8ccfca053dacc2c7fe3c69d","kind":"mutation-receipt","operation":"5edb728a60dd4cd0604fb9de11b702a7852d5508fd437fafacf1686b43df51bb","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-92"],"target":"f-20261224-92","v":1} -->
 
 ### `docs/coach.md` states a dozen facts twice, once wrongly, among them that scoresheet photos are never written to disk
 
