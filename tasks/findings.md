@@ -41203,7 +41203,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### Pieces or moves shown after a too short line still leave a ChessRiddle puzzle rated in Studio, while the website's own page makes it unrated
 
-* **ID:** f-20261225-49 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** website-solving-aid-route-for-desktop
+* **ID:** f-20261225-49 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** website-solving-aid-route-for-desktop
 * **Filed from:** 85e75b86-ac2f-4e15-a327-98bb6e365685
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, drain session on f-20261225-15, whose Studio part is done: the label now shows the website's fixed choice (d-20261225-25). This is the part that needs the website first.
@@ -41217,6 +41217,11 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Website part done (2026-12-27, chess-tactics-app `5d6a5c83e2`), not deployed:** `DESKTOP_ROUTE_ALLOWLIST` names `POST /api/v1/puzzles/{puzzle_id}/solving-aid`. A desktop test proves that a recorded aid makes a puzzle already fixed as rated unrated, and an old training protocol is still refused with 409. /privacy (DE, EN, ES, revision 2026-12-27) and `LEGAL.md` say what Studio sends. The consent text already covers it.
 * **Still blocked:** by the website's production deploy only. Then Studio's part as in the fix direction. It also needs the report when Show moves is already on as a puzzle fixed as rated loads (`applyShownMoves` in `next`).
 <!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"1a04a74ce17b0572c42c414dc18b9731c676d99d3fd459ffc8eac6af81ef79da","input_sha256":"0f758a92d543a4d702b315501579ad6e8335cd5ca78a9571701fc9b1cf2e11f3","kind":"mutation-receipt","operation":"a13844451d55429595f9a40af257abcab72c274cf7482a03c637a8f6cdf8462b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-49"],"target":"f-20261225-49","v":1} -->
+
+* **Resolution (2026-12-27):** the website runs `8e3931c6d0`, which has `POST /api/v1/puzzles/{puzzle_id}/solving-aid` in `DESKTOP_ROUTE_ALLOWLIST`. Studio reports shown pieces, shown moves (also when already on as the puzzle loads) and an opening blunder's hint through `chessriddle_training_solving_aid` once the puzzle is fixed as rated. The label turns to Unrated after the answer; the next submission confirms the report first and offers Retry when it fails; a 403 leaves the puzzle rated and goes on. Decision d-20261227-09. Fix commit: "fix(training): report shown help on a puzzle fixed as rated".
+* **Siblings checked:** every place that fixes a choice (`next`, a too short verdict, `classify`) reports help shown before it. Moves switched on while the first line is judged are reported after it. Mistake retries are never rated and send no report.
+* **Proof:** `src/state/chessRiddleTraining.test.ts`: 8 of its tests fail on the old store. `a_shown_solving_aid_is_reported_and_each_answer_mapped` covers the native command. The flow with a failed report and Retry was driven in Chromium against mocked commands, not against the live website.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"aa1b656fa24bbc42cf8addbc138bb5f0b09a0e79bef8b2f5d65504edd3e5ea48","header_sha256":"b8d09c5b54c2beb03885b2ad0d0156ff5dfd01afd3e5ce4a3aafd062718b4b65","header_status":"handled","input_sha256":"3cc1913e0b217f4204b86b3d42fa6097cd7ba22f7fe878c13dc8f27142c1acd2","kind":"mutation-receipt","operation":"5638c3af37d488d1ccc0424bd0cb7c6f7a7874ab42d43a84c3085520cafc6648","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-49"],"target":"f-20261225-49","v":1} -->
 
 ---
 
