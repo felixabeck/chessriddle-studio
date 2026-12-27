@@ -38413,7 +38413,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Test run 51476994127: the `rust` job runs into its 30-minute limit while its tests still pass
 
-* **ID:** f-20261224-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-01 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 852883ed-a0a5-4387-b2a6-ebf201b2a2d5
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before the push of f-20261223-15.
@@ -38425,6 +38425,10 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** on a slower hosted runner the job is cancelled without a failing test, `ci:remote:check` then refuses every push, and no backend coverage is checked.
 * **Fix direction:** a limit above the 18 minutes the desktop packages may take plus the observed work. A hang still ends there.
 * **Proof:** the next `Test` run's `rust` job ends by itself.
+* **Closed (Claude Code drain session 151dbbd5, 2026-12-27, inline):** already repaired by commit `bf737e6f4` (2026-12-24), which gave the `rust` job 60 minutes; only this closure was missing. No code change in this session.
+* **Proof:** in the 99 completed `Test` runs created after 2026-12-24T01:30Z whose jobs were read, no `rust` job was cancelled: 93 succeeded and 6 failed after 27 to 30 minutes. The jobs took 16.9 to 31.9 minutes, 25.4 on average. The longest (run 51939210163, 31.9 minutes, green) would have passed the old 30-minute limit.
+* **Not examined:** the causes of the 6 failures; they ended before any time limit.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"ac6584e5e80f202e28ff442fa3434e67c93f3c820b1ffe86bb6cb6604fbf53e0","header_sha256":"65e187e4070291052f93c238d45da83be25082dac84e28445384bcdb88c9d56f","header_status":"handled","input_sha256":"725335efa0f0851cd8e1226e9bfc56598edae5b4780f6580279e1e09c9294f37","kind":"mutation-receipt","operation":"29117bb9ec4cf86bb779db10ba298dadbc126b05cf2b892a7403e4f2eaa2bbb6","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-01"],"target":"f-20261224-01","v":1} -->
 
 ---
 
