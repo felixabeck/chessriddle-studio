@@ -712,18 +712,17 @@ mod tests {
                 cancellation: &CancellationToken,
             ) -> Result<Round, RoundFailure> {
                 if self.0.rounds() == 1 {
+                    // Only now does the deadline pass: the paused clock jumps to it.
+                    tokio::time::pause();
                     return std::future::pending().await;
                 }
                 self.0.round(request, on_text, cancellation).await
             }
         }
         let backend = SecondRoundHangs(ScriptedBackend::new(vec![counted("{}", 700, 0, 5)]));
-        let (result, ending, counts) = counted_call(
-            &backend,
-            &CancellationToken::new(),
-            Duration::from_millis(50),
-        )
-        .await;
+        let (result, ending, counts) =
+            counted_call(&backend, &CancellationToken::new(), Duration::from_secs(10)).await;
+        tokio::time::resume();
         assert_eq!(result, Err(CoachError::LimitExceeded));
         assert_eq!(ending, TurnEnding::PastDeadline);
         assert_eq!((counts.rounds, counts.input_tokens), (2, Some(700)));

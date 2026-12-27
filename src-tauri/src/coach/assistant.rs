@@ -1370,6 +1370,9 @@ pub(crate) mod tests {
             cancellation: &CancellationToken,
         ) -> Result<Round, RoundFailure> {
             on_text("So far");
+            // Only now does the stop or the deadline come, however long the turn took to get here:
+            // the paused clock jumps to it. The test resumes the clock.
+            tokio::time::pause();
             cancellation.cancelled().await;
             Err(RoundFailure {
                 error: CoachError::Cancelled,
@@ -1385,7 +1388,7 @@ pub(crate) mod tests {
         let cancellation = CancellationToken::new();
         let cancel_later = cancellation.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            tokio::time::sleep(Duration::from_secs(10)).await;
             cancel_later.cancel();
         });
         let parts = sample_input(some_handle()).into_parts().unwrap();
@@ -1398,6 +1401,7 @@ pub(crate) mod tests {
             TURN_DEADLINE,
         )
         .await;
+        tokio::time::resume();
         let expected_stop = AssistantTurnUpdate::Cancelled {
             text: "So far".into(),
         };
@@ -1421,9 +1425,10 @@ pub(crate) mod tests {
             &StalledAssistantBackend,
             &parts.request,
             &cancellation,
-            Duration::from_millis(40),
+            TURN_DEADLINE,
         )
         .await;
+        tokio::time::resume();
         let expected_deadline = AssistantTurnUpdate::Failed {
             error: CoachError::LimitExceeded,
             text: "So far".into(),

@@ -10092,6 +10092,9 @@ pub(crate) mod tests {
             _cancellation: &CancellationToken,
         ) -> Result<Round, RoundFailure> {
             if request.messages.len() > 1 {
+                // Only now does the deadline pass, however long the turn took to get here: the
+                // paused clock jumps to it. The test resumes the clock.
+                tokio::time::pause();
                 std::future::pending::<()>().await;
             }
             Ok(Round {
@@ -10215,9 +10218,10 @@ pub(crate) mod tests {
             request,
             None,
             CancellationToken::new(),
-            Duration::from_millis(300),
+            Duration::from_secs(60),
         )
         .await;
+        tokio::time::resume();
         assert!(matches!(
             driven.update,
             PersonalTurnUpdate::Failed {
@@ -12860,9 +12864,10 @@ pub(crate) mod tests {
             &connection,
             None,
             &cancellation,
-            Duration::from_millis(300),
+            Duration::from_secs(60),
         )
         .await;
+        tokio::time::resume();
         assert_eq!(driven.context, ConversationContext::Transcript);
         assert_eq!(driven.ending, TurnEnding::PastDeadline);
         assert!(matches!(
