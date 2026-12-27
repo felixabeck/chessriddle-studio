@@ -41511,7 +41511,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 ## 2026-12-27 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261227-02 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261227-02 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 12eb9b8a-a5fc-46d8-baee-406e7f470020
 
 * **Impact class:** tooling
@@ -41522,3 +41522,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** `gh run view 52045097328 --log-failed`
 * **CI run:** 52045097328
 * **Repair owner:** 1c6602b9-d8a9-4b89-a8e3-5228e5ca190e on tuxedo-atlas, 2026-12-27T02:35:33Z
+
+**Closed 2026-12-27 (no code change, runner infrastructure; drain session 38a0c34f-ac35-40af-9c71-12142ed6d094, Claude Code Opus 5.6):**
+
+* **Cause:** job `e2e (1/5)` (160922704559) failed 10 s after it started, in the step "Set up repository dependencies": `astral-sh/setup-uv` got `Failed to fetch manifest data: 503` from raw.githubusercontent.com (02:34:37 UTC). The browser tests never started, so this is not the failure of f-20261227-01, which was a test step of the same shard.
+* **Proof:** `gh run rerun 52045097328 --failed` (attempt 2, job 160934629483) ran `e2e (1/5)` from 03:10:37 to 03:23:44 UTC and succeeded on the same commit. Every other job of the run was already green. The same job was also green in the next run 52045256030 on f0a74b3c0, which differs from the red commit 1a3b8d028 only in `tasks/findings.md`.
+* **Rejected:** a retry or a pinned uv version in `.github/actions/setup-ci/action.yml`. The ledger records no earlier failure of this download, and the push skill's single rerun covers a one-off. A second 503 in this step is the evidence that would justify a change there.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"b435beb55150c6a4da2723b01d93d454fe33607ae11ec794cbdba9ac8f585727","header_sha256":"05fc7fe3cfd074cf4c0f044b30d6f407ac4808e4b9f05266ebac03748a5dd4d7","header_status":"handled","input_sha256":"621da0ef3c46bf2fc2200469b1ae8dd481c8b6665f67f205dd163fa47c0fca74","kind":"mutation-receipt","operation":"0a34dc68756f985de36ec602c943b59af5294f821270407243c1820f32690293","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-02"],"target":"f-20261227-02","v":1} -->
