@@ -3,6 +3,13 @@
   color: var(--ai-color, var(--cf-foreground));
 }
 
+/* The colour above beats Mantine's disabled colour, so a disabled action is dimmed as a whole, like a
+   disabled button. A pending IconAction is disabled too, but it is working: its loader keeps full
+   strength. */
+.root:is(:disabled, [data-disabled]):not([aria-busy="true"]) {
+  opacity: 0.5;
+}
+
 .root:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--cf-ring) 30%, transparent);
   outline-offset: 2px;

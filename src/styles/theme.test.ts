@@ -437,6 +437,24 @@ describe("notation mark colours", () => {
         ).toMatchObject({ variant: "filled" });
     });
 
+    test("a disabled icon button is dimmed, and a pending one is not", () => {
+        const css = readCss("src/styles/ActionIcon.module.css");
+        const dimmed = css.match(/(\.root[^{}]*)\{\s*opacity:\s*0\.5;\s*\}/);
+        if (!dimmed) throw new Error("missing the 50% opacity rule in ActionIcon.module.css");
+        const selector = dimmed[1].trim().replace(".root", "button");
+        const button = document.createElement("button");
+        expect(button.matches(selector)).toBe(false);
+        button.disabled = true;
+        expect(button.matches(selector)).toBe(true);
+        // IconAction marks a pending action busy and disables it.
+        button.setAttribute("aria-busy", "true");
+        expect(button.matches(selector)).toBe(false);
+
+        const markedDisabled = document.createElement("button");
+        markedDisabled.dataset.disabled = "true";
+        expect(markedDisabled.matches(selector)).toBe(true);
+    });
+
     test.each(["light", "dark", "dim"] as const)(
         "board clock digits reach 4.5:1 on their papers in %s",
         (scheme) => {

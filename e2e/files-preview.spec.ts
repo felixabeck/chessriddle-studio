@@ -876,6 +876,45 @@ test("files-preview: a repertoire line shows its section icon where it can be fo
     await expect(rows.nth(1).locator('[role="button"]')).not.toHaveAttribute("aria-current");
 });
 
+test("files-preview: a delete button that cannot delete stays hidden until its row is hovered, then dimmed", async ({
+    page,
+    mockScenario,
+}) => {
+    const file = {
+        ...repertoireFile,
+        gameCount: 2,
+        metadata: { type: "game" as const, tags: [] },
+    };
+    const game = {
+        pgn: '[White "White 1"]\n[Black "Black 1"]\n\n1. e4 c5 *',
+        stamp: "1".repeat(64),
+        revision: "delete-revision",
+        present: true,
+    };
+    // Over the native read limit a game comes without text and stamp, so it cannot be deleted.
+    const games = [game, { ...game, pgn: "", stamp: "", omission: "tooLarge" as const }];
+    await mockScenario({
+        commands: filesWorkspaceCommands([[file]], {
+            ...pgnFileCommands,
+            read_games: { pgnGames: games },
+            read_game: { pgnGames: games },
+            file_revision: { result: "delete-revision" },
+        }),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, file.name);
+    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("tab", { name: "Info", exact: true }).click();
+    await page.locator(".mantine-Accordion-control").first().click();
+    const second = page.locator('[data-line-index="1"]');
+    const remove = second.locator("button:has(svg.lucide-trash-2)");
+    await expect(remove).toBeDisabled();
+    await expect(remove).toHaveCSS("opacity", "0");
+    await second.hover();
+    await expect(remove).toHaveCSS("opacity", "0.5");
+});
+
 for (const scheme of ["light", "dark", "dim"] as const) {
     test(`files-preview: the selected row's game count is readable with the pointer elsewhere in ${scheme}`, async ({
         page,

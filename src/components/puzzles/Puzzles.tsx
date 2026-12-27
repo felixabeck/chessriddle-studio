@@ -1073,8 +1073,6 @@ function PuzzleSessionView({ tabId, sourceControl }: { tabId: string; sourceCont
                 label={t("Puzzle.AnalyzePosition")}
                 detail={analyzeLocked}
                 aria-description={analyzeLocked}
-                // Disabled icon buttons keep their full color (ActionIcon.module.css, f-20261226-17).
-                opacity={analyzeLocked ? 0.5 : undefined}
                 disabled={!effectiveSelectedDb || !turnToMove || isPuzzleIncomplete}
                 onClick={() => {
                   const { fen, moves } = puzzles[currentPuzzle];

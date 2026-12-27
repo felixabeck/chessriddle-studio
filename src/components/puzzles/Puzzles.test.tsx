@@ -6415,7 +6415,6 @@ test("Analyze Position stays shut on an open puzzle, also after a right move, an
 
   await act(async () => expectShut());
   expect(analyzeButton().getAttribute("aria-description")).toBe("Puzzle.AnalyzePosition.Locked");
-  expect(analyzeButton().style.opacity).toBe("0.5");
   // A disabled button gets no pointer events, so IconAction's wrapper shows the tooltip.
   await expectHoverTooltip(
     analyzeButton().parentElement!,
@@ -6464,7 +6463,6 @@ test.each([
   expect(storedPuzzles()[0].completion).toBe(completion);
   expect(analyzeButton().disabled).toBe(false);
   expect(analyzeButton().hasAttribute("aria-description")).toBe(false);
-  expect(analyzeButton().style.opacity).toBe("");
   await expectHoverTooltip(analyzeButton(), "Puzzle.AnalyzePosition");
   await act(async () => analyzeButton().click());
   expect(openedAnalysis(store).moves).toEqual(["e4", "e5", "Nf3", "Nc6"]);

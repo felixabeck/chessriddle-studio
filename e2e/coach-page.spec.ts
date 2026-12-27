@@ -5552,6 +5552,12 @@ test("Coach Notebook principle card keeps its box and contents in place when foc
 
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-busy", "true");
+    // Disabled icon actions are dimmed, the pending one keeps its spinner at full strength.
+    await expect(toggle).toHaveCSS("opacity", "1");
+    await expect(card.locator("button:disabled:not([aria-busy])").first()).toHaveCSS(
+        "opacity",
+        "0.5",
+    );
     expect(await layout("stable")).toEqual(stableInFocus);
     await releaseHeld(page, "notebook_set_principle_focus");
     await expect(badge).toBeHidden();

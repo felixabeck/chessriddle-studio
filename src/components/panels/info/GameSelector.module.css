@@ -61,8 +61,12 @@
   user-select: none;
 }
 
-.rowAction {
-  opacity: 0;
+/* With a mouse, a row's actions show on the row they belong to. Only the hidden state sets the
+   opacity, so a shown disabled action keeps the dimming of ActionIcon.module.css. */
+@media (hover: hover) {
+  .row:not(:hover, .active) .rowAction:not(:focus-visible) {
+    opacity: 0;
+  }
 }
 
 .dragPreview {
@@ -85,18 +89,6 @@
   height: 2px;
   pointer-events: none;
   background: var(--cf-primary);
-}
-
-.row:hover .rowAction,
-.active .rowAction,
-.rowAction:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .rowAction {
-    opacity: 1;
-  }
 }
 
 /* The count of selected games and their actions, above the list. */
