@@ -41263,6 +41263,10 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Left:** the laptop's scope has about 0.6 GiB left; filed as "The main crate's test compile has about 0.6 GiB of memory left in the laptop's gate scope and grows with the crate".
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"cf37e445e62b1d62d518013eedaf84fe77b6bd3b6cf4963b0bfcd290f42791f0","header_sha256":"df26c7bffc7634f75ef9d9dace5020bab38b65876f1350d2b3209357fa83ac51","header_status":"handled","input_sha256":"96576f15b6eed7353933d70a1766c6931ab8bb685f9e5a83ac6d617863eb50af","kind":"mutation-receipt","operation":"d5ac92c1a2702cec4a03f4bff453161db37a16f7a4cda682336b084661d190a2","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-50"],"target":"f-20261225-50","v":1} -->
 
+* **Commit after the rebase:** 05b19a5c9, not the hash in the resolution above.
+* **Seen at the push (2026-12-27):** the first gate went red on two tests in `src-tauri/src/chess.rs` whose waits of 2 and 5 s ran out under load. Not caused by this change; repaired in ee70a4e84 (class of f-20261011-03).
+<!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"9bbb63e1a7aa2c2c87fa3102ae2a4bb3b1ea4f726a6cc98c925fa2c44a33e5e4","input_sha256":"ac9e80501ba82123fe61a24efe577f3ffa1bd9b24d0590da52d8a7e510ba75fa","kind":"mutation-receipt","operation":"d68aa7f4ecc6bd6aaaa3fce667eb32b1b06f352e3f777475641393742538438b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-50"],"target":"f-20261225-50","v":1} -->
+
 ---
 
 ## 2026-12-26 — filed through the inbox spool
