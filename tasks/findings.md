@@ -37449,7 +37449,7 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 
 ### The 1,200-game export test takes minutes on Windows and times out the CI job
 
-* **ID:** f-20261222-77 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261222-77 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** df60f2d5-0e02-420d-a62a-0a9d3796ca85
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-22, drain session df60f2d5 before its push
@@ -37460,6 +37460,8 @@ Handled 2026-12-21: the snapshot was re-recorded in the e2e container with `--up
 * **Fix direction:** seed the fixture in one transaction through the PGN importer, as `same_game_pass_tests.rs` does. The game count stays above the export batch size of 500.
 * **Proof:** the renumber tests pass, and `rust-windows-test` of the repair push is green.
 * **Repair owner:** df60f2d5-0e02-420d-a62a-0a9d3796ca85 on tuxedo-atlas, 2026-12-22T12:39:29Z
+* **Closed (2026-12-27):** already repaired by 18ec2fe24 on 2026-12-22, whose session did not flip this status. `Case::imported` seeds the 1,200 games in one transaction through the PGN importer; the smaller cases keep single inserts, because one of them checks what an insert stores. The count stays above the export batch size of 500 and the assertions are unchanged. Proof: `rust-windows-test` succeeded in the repair push's run 51062970781, and in run 52045256030 (f0a74b3c0) the test passed in 5.5 s on the Windows runner, against 105.6 s and a 300 s timeout before. No code changed in the closing session.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"73a6a1b8c874e8788d60aab4697d610e1263d7f90d0a4dfbd3b512c3a5111d8b","header_sha256":"c278a7cfa734d330f3d357e071ff561d0f11838ce722bcab043c9da74b1a56b2","header_status":"handled","input_sha256":"2c3fa73f75c6b48b4b7150221d07037fa58a767dce75ba32ccccfe67d3a531b3","kind":"mutation-receipt","operation":"b6d4d87d8ad17341795c31fb15c5d87fa2958551503455a121b90791054f87ff","options":{"section":null},"request_id_sha256":null,"results":["f-20261222-77"],"target":"f-20261222-77","v":1} -->
 
 ---
 
