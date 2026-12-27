@@ -600,7 +600,7 @@ function cutNonempty(value: string): string | null {
 
 /**
  * Lesson origin label from a stored game ("White – Black, Event Year"), mirroring
- * `lesson_origin_label` in `src-tauri/src/coach/personal_tools.rs`.
+ * `lesson_origin_label` in `src-tauri/src/coach/notebook_note_tools.rs`.
  */
 export function lessonOriginLabel(game: {
     white: string;

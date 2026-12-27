@@ -20,7 +20,7 @@ use super::{
     CoachChangeKind, EditBase, ItemState, NewCoachChange, NotebookEntryWriter, NotebookError,
     NotebookStore, StoreOpError, StoredCoachChangeRow, UndoStop,
 };
-use crate::coach::personal_tools::passage_range;
+use crate::coach::conversation_text::passage_range;
 use crate::AppState;
 
 /// Most characters of one of the short profile fields.

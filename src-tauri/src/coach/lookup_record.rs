@@ -26,17 +26,18 @@ use super::{
     game_detail_tools::{CREATE_GAME, WRITE_GAME_DETAILS},
     game_note_tools::WRITE_GAME_NOTES,
     notebook_access_tools::{DELETE_ITEMS, RESTORE_NOTE, SET_FOCUS, WRITE_MISTAKE_KINDS},
+    notebook_note_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE},
     personal_briefing::pack_counted_items,
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
-        read_background_version, ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, PROPOSE_PLAN,
-        PROPOSE_TASKS, READ_BACKGROUND, READ_BACK_LEFT_OUT, SAVE_BACKGROUND, UPDATE_PROFILE,
-        WRITE_NOTE,
+        read_background_version, CREATE_MATERIAL, PROPOSE_PLAN, PROPOSE_TASKS, READ_BACKGROUND,
+        SAVE_BACKGROUND, UPDATE_PROFILE,
     },
     picture_lessons::WRITE_LESSONS,
     prompt,
     repertoire_tools::{CREATE_REPERTOIRE, WRITE_REPERTOIRE},
     studio_tools::OPEN_IN_STUDIO,
+    tool_result::READ_BACK_LEFT_OUT,
     tools::{ANALYSE, OPENING_STATS},
     training_write_tools::{
         EDIT_MATERIAL, SORT_MATERIALS, WRITE_CALENDAR, WRITE_PLAN, WRITE_PUZZLE_NOTES, WRITE_REVIEW,
@@ -568,8 +569,8 @@ mod tests {
     use super::*;
     use crate::coach::{
         game_note_tools::{UNDO_CHANGES, WRITE_GAME_NOTES},
+        notebook_note_tools::SEARCH_NOTEBOOK,
         personal_games::READ_GAME,
-        personal_tools::SEARCH_NOTEBOOK,
     };
 
     fn call(name: &str, arguments: &str) -> ToolCall {

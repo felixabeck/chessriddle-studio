@@ -1,12 +1,278 @@
-//! What a tool answers the model when it cannot read the call's arguments: the field that is wrong
-//! and why, beside the shape the tool expects.
+//! What a Coach tool answers the model: results fenced and cut to the size limit, pages of whole
+//! lines and items, store failures, and arguments that cannot be read, with the field that is wrong
+//! and why.
 
 use std::fmt::Display;
 
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::personal_tools::{coded_error_result, error_result};
+use super::{
+    error::CoachError,
+    lookup_record::MAX_KEPT_RESULT_BYTES,
+    notebook::{
+        truncate_chars, NotebookError, MAX_COACH_CHANGES_PER_TURN, MAX_COACH_LESSONS_PER_TURN,
+    },
+    personal_briefing::{defused_len, pack_counted_items, truncate_for_fence},
+    prompt,
+};
+
+/// Maximum UTF-8 byte length of any single tool result returned to the model (24 KiB, C4).
+pub(crate) const MAX_TOOL_RESULT_BYTES: usize = 24 * 1024;
+const RESULT_CUT_LINE: &str = "\n(Result was cut to fit the size limit.)";
+
+pub(crate) fn error_result(message: &str) -> String {
+    json!({ "error": message }).to_string()
+}
+
+/// A failed tool call with a stable `code` the model can act on, beside its message.
+pub(crate) fn coded_error_result(code: &str, message: &str) -> String {
+    json!({ "error": message, "code": code }).to_string()
+}
+
+/// A tool result fenced as data under `tag` and cut to [`MAX_TOOL_RESULT_BYTES`] with a line.
+pub(crate) fn bound_tool_result(tag: &str, body: &str) -> String {
+    bound_tool_result_with_tail(tag, body, None)
+}
+
+/// [`bound_tool_result`] whose last line `tail` is kept whole: the body is cut first.
+pub(crate) fn bound_tool_result_with_tail(tag: &str, body: &str, tail: Option<&str>) -> String {
+    let overhead = format!("<{tag}>\n\n</{tag}>").len();
+    let tail_len = tail.map_or(0, |tail| defused_len(tag, tail) + 1);
+    let inner_budget = MAX_TOOL_RESULT_BYTES.saturating_sub(overhead + tail_len);
+    let mut bounded = truncate_for_fence(Some(tag), body, inner_budget, RESULT_CUT_LINE);
+    if let Some(tail) = tail {
+        bounded.push('\n');
+        bounded.push_str(tail);
+    }
+    prompt::fenced(tag, &bounded)
+}
+
+/// The bytes of the longest `end(shown)` that up to `count` lines can have.
+pub(super) fn longest_end(tag: &str, count: usize, end: impl Fn(usize) -> String) -> usize {
+    (0..=count)
+        .map(|shown| defused_len(tag, &end(shown)))
+        .max()
+        .unwrap_or_default()
+}
+
+/// As many whole `lines` as fit in `max_bytes` beside `end(shown)`, which follows them and is always
+/// kept; `shown` is the number of lines that stand before it.
+pub(super) fn whole_lines_with_end(
+    tag: &str,
+    lines: &[String],
+    max_bytes: usize,
+    end: impl Fn(usize) -> String,
+) -> String {
+    let end_len = longest_end(tag, lines.len(), &end);
+    let (text, shown) =
+        pack_counted_items(tag, lines, max_bytes.saturating_sub(end_len), "", false);
+    format!("{}{}", text.trim_end(), end(shown))
+}
+
+/// A page of `lines` (the items from `offset` of `total`) fenced under `tag` within
+/// [`MAX_TOOL_RESULT_BYTES`]: whole lines only, so every item of the page is either shown or named
+/// as the next offset. `head` (lines before them, or empty), the range and `end` (text after it, or
+/// empty) are always kept.
+pub(crate) fn paged_tool_result(
+    tag: &str,
+    head: &str,
+    lines: &[String],
+    offset: usize,
+    total: usize,
+    end: &str,
+) -> String {
+    let head = if head.is_empty() {
+        String::new()
+    } else {
+        format!("{head}\n")
+    };
+    let range = |shown: usize| {
+        let last = offset + shown;
+        let more = if last < total {
+            format!(" Go on from offset {last}.")
+        } else {
+            String::new()
+        };
+        format!("\nShowing {}–{last} of {total}.{more}{end}", offset + 1)
+    };
+    let room = MAX_TOOL_RESULT_BYTES.saturating_sub(prompt::fenced(tag, &head).len());
+    let page = whole_lines_with_end(tag, lines, room, range);
+    prompt::fenced(tag, &format!("{head}{page}"))
+}
+
+/// The items read by identifier (identifier and text), whole ones only, fenced under `tag` within
+/// [`MAX_TOOL_RESULT_BYTES`]; those that do not fit beside the others are named at the end.
+pub(super) fn whole_items_result(tag: &str, items: &[(String, String)]) -> String {
+    const BETWEEN: &str = "\n\n---\n\n";
+    let left_out_line = |ids: &[&str]| {
+        format!(
+            "Not shown, the result would be too long: {}. Read them in a call of their own.",
+            ids.join(", ")
+        )
+    };
+    let texts: Vec<&str> = items.iter().map(|(_, text)| text.as_str()).collect();
+    let whole = prompt::fenced(tag, &texts.join(BETWEEN));
+    if whole.len() <= MAX_TOOL_RESULT_BYTES {
+        return whole;
+    }
+    let all: Vec<&str> = items.iter().map(|(id, _)| id.as_str()).collect();
+    let mut room = MAX_TOOL_RESULT_BYTES
+        .saturating_sub(prompt::fenced(tag, "").len() + defused_len(tag, &left_out_line(&all)));
+    let mut shown = Vec::new();
+    let mut left_out = Vec::new();
+    for (id, text) in items {
+        let needed = defused_len(tag, text) + BETWEEN.len();
+        if needed <= room {
+            room -= needed;
+            shown.push(text.clone());
+        } else {
+            left_out.push(id.as_str());
+        }
+    }
+    if !left_out.is_empty() {
+        shown.push(left_out_line(&left_out));
+    }
+    bound_tool_result(tag, &shown.join(BETWEEN))
+}
+
+/// The offset a paged result names for its next page.
+#[cfg(test)]
+pub(crate) fn next_offset(page: &str) -> Option<usize> {
+    let rest = page.split("Go on from offset ").nth(1)?;
+    rest.split('.').next()?.parse().ok()
+}
+
+/// What stands in a write's result where the stored text of an item was left out.
+pub(crate) const READ_BACK_LEFT_OUT: &str =
+    "Not shown, the result would be too long. The outcome holds.";
+
+/// The characters an outcome's texts are cut to, one after the other, when the outcomes alone are
+/// too long: only names and reasons are ever that long, identifiers are shorter than the last.
+const SHORT_OUTCOME_CHARS: [usize; 3] = [200, 100, 50];
+
+/// The result of a batch of writes, `{ key: items }` fenced under `tag` within
+/// [`MAX_KEPT_RESULT_BYTES`], so the next question still knows its outcomes and change ids. Every
+/// item keeps its outcome, reason and identifiers. What was stored, its field `read_back`, stands whole while there is room, item after item, and otherwise
+/// says that it was left out ([`READ_BACK_LEFT_OUT`]).
+pub(crate) fn written_items_result(
+    tag: &str,
+    key: &str,
+    read_back: &str,
+    items: Vec<Value>,
+) -> String {
+    let render =
+        |items: &[Value]| serde_json::to_string_pretty(&json!({ key: items })).unwrap_or_default();
+    let room = MAX_KEPT_RESULT_BYTES.saturating_sub(prompt::fenced(tag, "").len());
+    let fits = |items: &[Value]| defused_len(tag, &render(items)) <= room;
+    if fits(&items) {
+        return prompt::fenced(tag, &render(&items));
+    }
+    let mut shown = items.clone();
+    for item in &mut shown {
+        if let Some(stored) = item.get_mut(read_back) {
+            *stored = json!(READ_BACK_LEFT_OUT);
+        }
+    }
+    for max_chars in SHORT_OUTCOME_CHARS {
+        if fits(&shown) {
+            break;
+        }
+        for (field, value) in shown.iter_mut().filter_map(Value::as_object_mut).flatten() {
+            if let (true, Value::String(text)) = (field != read_back, value) {
+                *text = truncate_chars(text, max_chars);
+            }
+        }
+    }
+    for (index, item) in items.iter().enumerate() {
+        let Some(stored) = item.get(read_back) else {
+            continue;
+        };
+        let left_out = std::mem::replace(&mut shown[index][read_back], stored.clone());
+        if !fits(&shown) {
+            shown[index][read_back] = left_out;
+        }
+    }
+    bound_tool_result(tag, &render(&shown))
+}
+
+pub(crate) fn map_store_error(
+    err: NotebookError,
+    turn_id: &str,
+    tool: &str,
+) -> Result<String, CoachError> {
+    match err {
+        NotebookError::Cancelled => Err(CoachError::Cancelled),
+        NotebookError::InvalidInput => Ok(error_result("Invalid arguments for notebook query.")),
+        NotebookError::NotFound => Ok(error_result("Requested item was not found.")),
+        NotebookError::Unavailable
+        | NotebookError::Damaged
+        | NotebookError::TooNew
+        | NotebookError::Storage
+        | NotebookError::WriteFailed
+        | NotebookError::Full
+        | NotebookError::FocusLimit
+        | NotebookError::GameNotRestored
+        // Only a player's save is refused as changed meanwhile; listed so a Coach tool that ever
+        // meets it reports a store failure rather than panicking.
+        | NotebookError::Conflict => {
+            log::warn!(
+                "personal_coach: tool store read failed (turn_id={turn_id}, tool={tool}): {err:?}"
+            );
+            Ok(error_result("The notebook store could not be read."))
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum WriteOp {
+    Create,
+    Modify,
+}
+
+pub(super) fn map_write_store_error(
+    err: NotebookError,
+    op: WriteOp,
+    turn_id: &str,
+    tool: &str,
+) -> Result<String, CoachError> {
+    match err {
+        NotebookError::Cancelled => Err(CoachError::Cancelled),
+        NotebookError::Full => Ok(error_result(&match op {
+            WriteOp::Create => format!(
+                "Refused: at most {MAX_COACH_CHANGES_PER_TURN} notebook changes, and \
+                 {MAX_COACH_LESSONS_PER_TURN} new lessons beside them, are allowed in one turn, or \
+                 the notebook is full."
+            ),
+            WriteOp::Modify => format!(
+                "Refused: at most {MAX_COACH_CHANGES_PER_TURN} notebook changes are allowed in one \
+                 turn."
+            ),
+        })),
+        NotebookError::NotFound => Ok(error_result(
+            "Refused: no notebook entry was found with that identifier.",
+        )),
+        NotebookError::InvalidInput => Ok(error_result(match op {
+            WriteOp::Create => "Refused: invalid entry kind or field exceeds notebook bounds.",
+            WriteOp::Modify => "Refused: a field exceeds the notebook's bounds.",
+        })),
+        NotebookError::Unavailable
+        | NotebookError::Damaged
+        | NotebookError::TooNew
+        | NotebookError::Storage
+        | NotebookError::WriteFailed
+        | NotebookError::FocusLimit
+        | NotebookError::GameNotRestored
+        // Only a player's save is refused as changed meanwhile; listed so a Coach tool that ever
+        // meets it reports a store failure rather than panicking.
+        | NotebookError::Conflict => {
+            log::warn!(
+                "personal_coach: tool store write failed (turn_id={turn_id}, tool={tool}): {err:?}"
+            );
+            Ok(error_result("The notebook store could not be written."))
+        }
+    }
+}
 
 /// The most characters of a parser's reason a refusal carries. A reason quotes the wrong value,
 /// which may be a whole note.
@@ -179,5 +445,78 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("items: invalid type"));
+    }
+
+    /// f-20261224-64: every outcome of a batch of writes stands in its result, whatever was stored.
+    #[test]
+    fn a_write_result_keeps_every_outcome_and_leaves_whole_read_backs_out() {
+        let item = |index: usize, stored: usize| {
+            json!({ "game": format!("g{index}"), "outcome": "written",
+                    "change_id": format!("c{index}"), "now": "x".repeat(stored) })
+        };
+        let parsed = |result: &str| -> Vec<Value> {
+            assert!(result.len() <= MAX_KEPT_RESULT_BYTES);
+            let json = result
+                .strip_prefix("<r>\n")
+                .and_then(|rest| rest.strip_suffix("\n</r>"))
+                .unwrap();
+            let value: Value = serde_json::from_str(json).unwrap();
+            value["games"].as_array().unwrap().clone()
+        };
+        // All fit: nothing is left out.
+        let small = vec![item(0, 100), item(1, 100)];
+        assert_eq!(
+            parsed(&written_items_result("r", "games", "now", small.clone())),
+            small
+        );
+        // The second is too long beside the first, the third fits again. The whole stays short
+        // enough for the record the next question carries.
+        let items = vec![item(0, 12_000), item(1, 12_000), item(2, 5_000)];
+        let shown = parsed(&written_items_result("r", "games", "now", items.clone()));
+        assert_eq!(shown[0], items[0]);
+        assert_eq!(shown[1]["now"], READ_BACK_LEFT_OUT);
+        assert_eq!(shown[1]["change_id"], "c1");
+        assert_eq!(shown[2], items[2]);
+        // Outcomes too long by themselves are shortened, never dropped.
+        let refused: Vec<Value> = (0..40)
+            .map(|index| {
+                json!({ "title": "ü".repeat(2_000), "outcome": "refused",
+                        "reason": format!("Reason {index}: {}", "y".repeat(900)) })
+            })
+            .collect();
+        let shown = parsed(&written_items_result("r", "games", "now", refused));
+        assert_eq!(shown.len(), 40);
+        assert!(shown[39]["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Reason 39"));
+    }
+
+    /// Items read by identifier come whole or are named, never cut away at the end.
+    #[test]
+    fn items_that_do_not_fit_are_named_with_their_identifier() {
+        let items: Vec<(String, String)> = [("a", 14_000), ("b", 14_000), ("c", 500)]
+            .iter()
+            .map(|(id, length)| (id.to_string(), id.repeat(*length)))
+            .collect();
+        let result = whole_items_result("r", &items);
+        assert!(result.len() <= MAX_TOOL_RESULT_BYTES);
+        assert!(result.contains(&items[0].1) && result.contains(&items[2].1));
+        assert!(!result.contains("bb") && !result.contains("cut to fit"));
+        assert!(
+            result.contains("would be too long: b. Read them"),
+            "{result}"
+        );
+        // Two that fill the result to its last bytes need no room for that line.
+        let exact = [
+            ("a".to_owned(), "a".repeat(12_000)),
+            ("b".to_owned(), "b".repeat(MAX_TOOL_RESULT_BYTES - 12_020)),
+        ];
+        assert!(!whole_items_result("r", &exact).contains("Not shown"));
+        let both = whole_items_result("r", &items[1..]);
+        assert_eq!(
+            both,
+            format!("<r>\n{}\n\n---\n\n{}\n</r>", items[1].1, items[2].1)
+        );
     }
 }

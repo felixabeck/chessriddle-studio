@@ -21,14 +21,13 @@ use super::{
     notebook::{NotebookStore, MAX_ID_CHARS},
     personal::PersonalActivity,
     personal_briefing::ATTACHED_FILES_UNREADABLE_LINE,
-    personal_tools::{
-        bound_tool_result, bound_tool_result_with_tail, error_result, map_store_error,
-        paged_tool_result,
-    },
     picture_lessons::{pictures_line, PICTURES_MISSING_LINE},
     plain, prompt,
     search_text::FoldedSearchText,
-    tool_result::{invalid_arguments, tool_arguments},
+    tool_result::{
+        bound_tool_result, bound_tool_result_with_tail, error_result, invalid_arguments,
+        map_store_error, paged_tool_result, tool_arguments,
+    },
 };
 
 pub(crate) const MATERIAL_CONTENTS: &str = "material_contents";
@@ -621,7 +620,7 @@ mod tests {
     use crate::coach::{
         material_parts::{MaterialPart, MaterialText},
         notebook::{CreateTrainingMaterialInput, MAX_ENTRIES},
-        personal_tools::{next_offset, MAX_TOOL_RESULT_BYTES},
+        tool_result::{next_offset, MAX_TOOL_RESULT_BYTES},
     };
     use crate::infra::path_authority::AppDataDir;
 

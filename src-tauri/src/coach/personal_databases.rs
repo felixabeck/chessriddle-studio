@@ -28,11 +28,13 @@ use super::{
     personal::PersonalActivity,
     personal_briefing::defused_len,
     personal_game_links::{record_resolved_game, ResolvedTurnGames},
-    personal_tools::{bound_tool_result, coded_error_result, error_result, MAX_TOOL_RESULT_BYTES},
     prompt,
     review_cache::MAX_SOURCE_ID_BYTES,
     stats::{stats_document, MoveStats},
-    tool_result::{invalid_arguments, tool_arguments},
+    tool_result::{
+        bound_tool_result, coded_error_result, error_result, invalid_arguments, tool_arguments,
+        MAX_TOOL_RESULT_BYTES,
+    },
 };
 use crate::{
     db::{

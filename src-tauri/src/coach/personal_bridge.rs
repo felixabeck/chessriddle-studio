@@ -32,11 +32,10 @@ use super::{
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{resolve_position, LookupFailure, LookupList},
     personal_games::{date_key, search_text, DEFAULT_FOUND_GAMES},
-    personal_tools::{bound_tool_result, coded_error_result},
     plain,
     repertoire_links::ResolvedRepertoireLink,
     review_cache::{normalized_game_id, GAME_ID_LENGTH, MAX_FOUND_GAMES},
-    tool_result::{invalid_arguments, tool_arguments},
+    tool_result::{bound_tool_result, coded_error_result, invalid_arguments, tool_arguments},
 };
 use crate::infra::path_authority::DatabaseHandle;
 

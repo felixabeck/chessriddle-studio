@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::{
     backend::{ToolCall, ToolSpec},
+    conversation_text::{material_text, CopySpeaker, CopyableMessage, TextSource},
     error::CoachError,
     game_note_tools::short_title,
     material_file::{MaterialFileStore, MaterialStoreError, TextReplacement},
@@ -34,16 +35,15 @@ use super::{
         MAX_TRAINING_AREAS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
     },
     personal::PersonalActivity,
-    personal_tools::{
-        bound_tool_result, error_result, material_text, parse_status, resolve_area,
-        written_items_result, CopySpeaker, CopyableMessage, TextSource,
-    },
+    personal_tools::{parse_status, resolve_area},
     practice_sessions::{
         is_valid_session_id, PracticeSessionStore, PracticeStoreError, PracticeSurface,
         MAX_NOTE_CHARS,
     },
     puzzle_notes::{copy_old_notes, judged_attempt},
-    tool_result::{invalid_arguments, tool_arguments},
+    tool_result::{
+        bound_tool_result, error_result, invalid_arguments, tool_arguments, written_items_result,
+    },
 };
 
 pub(crate) const WRITE_PLAN: &str = "write_plan";
@@ -3247,7 +3247,7 @@ mod tests {
     #[tokio::test]
     async fn edit_material_copies_the_third_newest_player_message_through_the_shared_helper() {
         use crate::coach::conversation::Exchange;
-        use crate::coach::personal_tools::copyable_messages;
+        use crate::coach::conversation_text::copyable_messages;
         let fx = fixture();
         let id = material_with_text(&fx, "Old text.").await;
         let third = "THIRD-START shared helper passage THIRD-END";

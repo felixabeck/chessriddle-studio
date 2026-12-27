@@ -15,9 +15,9 @@ use super::{
         NotebookError, NotebookStore, MAX_ACCESS_ITEMS, MAX_CATEGORY_NAME_CHARS,
         MAX_FOCUS_PRINCIPLES, MAX_MISTAKE_CATEGORIES,
     },
+    notebook_note_tools::notes_budget_refusal,
     personal::PersonalActivity,
-    personal_tools::{error_result, map_store_error, notes_budget_refusal},
-    tool_result::{invalid_arguments, tool_arguments},
+    tool_result::{error_result, invalid_arguments, map_store_error, tool_arguments},
 };
 
 pub(crate) const SET_FOCUS: &str = "set_focus";

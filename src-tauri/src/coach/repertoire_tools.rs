@@ -35,13 +35,13 @@ use super::{
         activity_of, BridgeFailure, PersonalColor, PersonalToolCall, PersonalToolErrorCode,
         PersonalToolOutcome,
     },
-    personal_tools::{
-        bound_tool_result, bound_tool_result_with_tail, error_result, paged_tool_result,
-        written_items_result, MAX_TOOL_RESULT_BYTES,
-    },
     prompt,
     repertoire_files::{chapter_ref, find_file, RepertoireFile},
-    tool_result::{invalid_arguments, parse_arguments, tool_arguments},
+    tool_result::{
+        bound_tool_result, bound_tool_result_with_tail, error_result, invalid_arguments,
+        paged_tool_result, parse_arguments, tool_arguments, written_items_result,
+        MAX_TOOL_RESULT_BYTES,
+    },
 };
 use crate::{
     chessriddle_training::same_position,

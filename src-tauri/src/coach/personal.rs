@@ -25,6 +25,7 @@ use super::{
     answer_games::{AnswerGameSource, AnswerGames, PersonalAnswerGame},
     backend::{Message, ModelBackend, ToolCall, ToolNamespace, ToolSpec},
     conversation::{self, Block, ConversationStore, Exchange, Transcript, TurnCommit, TurnResult},
+    conversation_text::copyable_messages,
     driver::{self, DrivenTurn, TurnOutcome, UpdateEmitter},
     engine::Analyst,
     error::CoachError,
@@ -37,6 +38,7 @@ use super::{
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor, WithoutWords},
     notebook::{NotebookError, NotebookStore, PersonalReadItem},
     notebook_access_tools::{self, NotebookAccessTools},
+    notebook_note_tools,
     personal_bridge::{self, BridgeTools, PersonalToolBridge},
     personal_briefing::{
         self, MAX_GAMES_DIGEST_BYTES, MAX_GAMES_PACKET_BYTES, STORE_UNREADABLE_LINE,
@@ -50,7 +52,7 @@ use super::{
     personal_games::{self, GameTools},
     personal_materials::{self, MaterialTools},
     personal_overview::{self, PersonalOverviewInput},
-    personal_tools::{self, copyable_messages, PersonalTools},
+    personal_tools::{self, PersonalTools},
     picture_lessons::{self, PictureLessonTools},
     practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
     prompt, puzzle_records,
@@ -1367,7 +1369,7 @@ pub(crate) async fn read_game_note_text(
             category_names,
         }) => GameNoteRead::Note(personal_briefing::truncate_for_fence(
             Some("game_note"),
-            &personal_tools::format_game_note_full(&note, &category_names),
+            &notebook_note_tools::format_game_note_full(&note, &category_names),
             MAX_BOARD_GAME_NOTE_BYTES,
             "\n(The game note was cut to fit the size limit.)",
         )),
@@ -2658,8 +2660,10 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::coach::personal_tools::tests::test_notebook;
     use crate::coach::{
         backend::{Round, RoundFailure, RoundRequest, TextSink, ToolCall},
+        conversation_text::copyable_messages,
         model_loop::ToolExecutor,
         notebook::{
             CoachWriteEntryInput, CreateNotebookEntryInput, CreateTrainingReviewInput,
@@ -2668,15 +2672,14 @@ pub(crate) mod tests {
             SaveTrainingPlanInput, TrainingReviewAnswer, TrainingReviewPeriodKind,
             TrainingReviewRatingLine, MAX_ENTRIES,
         },
+        notebook_note_tools::{READ_NOTEBOOK, SEARCH_NOTEBOOK},
         personal_briefing::{
             build_briefing, current_and_previous_week_bounds, ATTACHED_FILES_UNREADABLE_LINE,
             MAX_BRIEFING_TOTAL_BYTES, MAX_BRIEFING_WITH_PACKET_BYTES, MAX_MATERIALS_BYTES,
             MORE_MATERIALS_LINE, MORE_TO_LOOK_UP_LINE,
         },
-        personal_tools::{
-            copyable_messages, MAX_TOOL_RESULT_BYTES, READ_NOTEBOOK, REVIEWS, SEARCH_NOTEBOOK,
-            TRAINING_LOG,
-        },
+        personal_tools::{REVIEWS, TRAINING_LOG},
+        tool_result::MAX_TOOL_RESULT_BYTES,
         MAX_HISTORY_MESSAGES,
     };
     use crate::db::BoardOrientation;
@@ -2800,15 +2803,6 @@ pub(crate) mod tests {
     /// An unconfigured store: every read of attached files answers unavailable.
     fn unavailable_material_files() -> Arc<MaterialFileStore> {
         Arc::new(MaterialFileStore::new())
-    }
-
-    fn test_notebook() -> (Arc<NotebookStore>, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let app_data = AppDataDir::for_test(dir.path());
-        let counter = Arc::new(AtomicI64::new(1_700_000_000_000));
-        let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
-        let store = NotebookStore::for_test(app_data, true, MAX_ENTRIES, clock);
-        (store, dir)
     }
 
     /// Step 19, E: `save_background` copies the turn's message word for word when asked to, and
@@ -2992,7 +2986,8 @@ pub(crate) mod tests {
     /// like its `Today:` line. Written at 2026-12-10T23:30Z, they read as 2026-12-11 at UTC+1.
     #[tokio::test]
     async fn briefing_dates_store_stamps_by_the_local_day() {
-        use crate::coach::personal_tools::{UPDATE_PROFILE, WRITE_NOTE};
+        use crate::coach::notebook_note_tools::WRITE_NOTE;
+        use crate::coach::personal_tools::UPDATE_PROFILE;
         let dir = tempfile::tempdir().unwrap();
         let counter = Arc::new(AtomicI64::new(1_796_945_400_000));
         let clock = Arc::new(move || counter.fetch_add(1_000, Ordering::SeqCst));
@@ -3066,9 +3061,10 @@ pub(crate) mod tests {
     /// a change that does not grow them passes.
     #[tokio::test]
     async fn profile_tool_and_notes_budget() {
-        use crate::coach::personal_tools::{
-            CHANGE_NOTE, MAX_COACH_NOTES_BUDGET_BYTES, UPDATE_PROFILE, WRITE_NOTE,
+        use crate::coach::notebook_note_tools::{
+            CHANGE_NOTE, MAX_COACH_NOTES_BUDGET_BYTES, WRITE_NOTE,
         };
+        use crate::coach::personal_tools::UPDATE_PROFILE;
         let (store, _dir) = test_notebook();
         let call = |name: &str, arguments: serde_json::Value| ToolCall {
             id: "c".into(),
@@ -5444,7 +5440,7 @@ pub(crate) mod tests {
             CoachChangeAction, MAX_BODY_BYTES, MAX_COACH_CHANGES_PER_TURN, MAX_GROUP_CHARS,
             MAX_TITLE_CHARS,
         };
-        use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
+        use crate::coach::notebook_note_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
 
         let (store, _dir) = test_notebook();
 
@@ -5735,7 +5731,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn completed_cancelled_and_failed_turns_keep_written_changes_under_their_turn_id() {
-        use crate::coach::personal_tools::WRITE_NOTE;
+        use crate::coach::notebook_note_tools::WRITE_NOTE;
 
         let (store, _dir) = test_notebook();
         let today = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
@@ -5945,7 +5941,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn post_driver_store_wait_finishes_in_flight_write_on_deadline_cancellation_and_failed_wait(
     ) {
-        use crate::coach::personal_tools::WRITE_NOTE;
+        use crate::coach::notebook_note_tools::WRITE_NOTE;
 
         // Case 1: Store change running when the deadline ends the turn finishes before command returns.
         {
@@ -6159,10 +6155,12 @@ pub(crate) mod tests {
 
     #[test]
     fn tool_specs_exposes_all_fifteen_tools_with_expected_schemas_and_no_lesson_write() {
+        use crate::coach::notebook_note_tools::{
+            ARCHIVE_NOTE, CHANGE_NOTE, READ_NOTEBOOK, SEARCH_NOTEBOOK, WRITE_NOTE,
+        };
         use crate::coach::personal_tools::{
-            tool_specs, ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, MATERIALS, PROPOSE_PLAN,
-            PROPOSE_TASKS, READ_BACKGROUND, READ_NOTEBOOK, READ_TRAINING_PLAN, REVIEWS,
-            SAVE_BACKGROUND, SEARCH_NOTEBOOK, TRAINING_LOG, UPDATE_PROFILE, WRITE_NOTE,
+            tool_specs, CREATE_MATERIAL, MATERIALS, PROPOSE_PLAN, PROPOSE_TASKS, READ_BACKGROUND,
+            READ_TRAINING_PLAN, REVIEWS, SAVE_BACKGROUND, TRAINING_LOG, UPDATE_PROFILE,
         };
 
         let specs = tool_specs();
@@ -6287,7 +6285,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn write_note_saves_a_procedure_and_read_notebook_returns_a_sixteen_kib_body_uncut() {
         use crate::coach::notebook::{MAX_BODY_BYTES, MAX_WHEN_TO_USE_CHARS};
-        use crate::coach::personal_tools::{
+        use crate::coach::notebook_note_tools::{
             ARCHIVE_NOTE, CHANGE_NOTE, MAX_READ_ITEM_BYTES, SEARCH_NOTEBOOK, WRITE_NOTE,
         };
 
@@ -6571,7 +6569,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn writing_tools_validate_control_chars_nul_bytes_and_id_bounds_as_invalid_arguments() {
         use crate::coach::notebook::MAX_ID_CHARS;
-        use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
+        use crate::coach::notebook_note_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
 
         let (store, _dir) = test_notebook();
         let mut tools = PersonalTools::new(
@@ -6780,7 +6778,8 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn an_answer_without_words_fails_unless_it_shows_a_proposal_or_a_change() {
-        use crate::coach::personal_tools::{PROPOSE_PLAN, PROPOSE_TASKS, WRITE_NOTE};
+        use crate::coach::notebook_note_tools::WRITE_NOTE;
+        use crate::coach::personal_tools::{PROPOSE_PLAN, PROPOSE_TASKS};
 
         let (store, _dir) = test_notebook();
         let blank = || {
@@ -9426,7 +9425,7 @@ pub(crate) mod tests {
                 let from = titles.len() + 1;
                 titles.extend(shown);
                 assert!(page.contains(&format!("Showing {from}–{} of 55.", titles.len())));
-                let Some(next) = crate::coach::personal_tools::next_offset(&page) else {
+                let Some(next) = crate::coach::tool_result::next_offset(&page) else {
                     break;
                 };
                 assert_eq!(next, titles.len());
@@ -9736,7 +9735,7 @@ pub(crate) mod tests {
                 "turn-materials".into(),
             );
             let result = call_materials(&mut tools, json!({})).await.unwrap();
-            assert!(result.len() <= crate::coach::personal_tools::MAX_TOOL_RESULT_BYTES);
+            assert!(result.len() <= crate::coach::tool_result::MAX_TOOL_RESULT_BYTES);
             assert!(result.contains(" Go on from offset "));
             assert!(result.ends_with(&format!(
                 "\n{ATTACHED_FILES_UNREADABLE_LINE}\n</materials_result>"
@@ -10042,7 +10041,7 @@ pub(crate) mod tests {
     fn write_note_call(id: &str) -> ToolCall {
         ToolCall {
             id: id.into(),
-            name: personal_tools::WRITE_NOTE.into(),
+            name: notebook_note_tools::WRITE_NOTE.into(),
             arguments: json!({
                 "kind": "coachNote",
                 "title": "Endgames",
@@ -11019,7 +11018,7 @@ pub(crate) mod tests {
             Ok(Round {
                 tool_calls: vec![ToolCall {
                     id: "w1".into(),
-                    name: personal_tools::WRITE_NOTE.into(),
+                    name: notebook_note_tools::WRITE_NOTE.into(),
                     arguments: json!({
                         "kind": "coachNote",
                         "title": "Goal: 1900 rapid",
@@ -11763,7 +11762,7 @@ pub(crate) mod tests {
     fn read_call(call_id: &str, id: &str) -> ToolCall {
         tool_call(
             call_id,
-            personal_tools::READ_NOTEBOOK,
+            notebook_note_tools::READ_NOTEBOOK,
             json!({ "ids": [id] }),
         )
     }
@@ -15214,9 +15213,8 @@ pub(crate) mod tests {
     /// f-20261224-47: every write names its change, and undoing that id takes back this write alone.
     #[tokio::test]
     async fn each_notebook_write_returns_the_change_id_that_takes_it_back() {
-        use crate::coach::personal_tools::{
-            ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
-        };
+        use crate::coach::notebook_note_tools::{ARCHIVE_NOTE, CHANGE_NOTE, WRITE_NOTE};
+        use crate::coach::personal_tools::{CREATE_MATERIAL, SAVE_BACKGROUND, UPDATE_PROFILE};
         let (store, _dir) = test_notebook();
         let mut entries = Vec::new();
         for title in ["To change", "To archive"] {
@@ -15278,7 +15276,7 @@ pub(crate) mod tests {
     /// principle in focus too (`d-20261220-20`), and the briefing's map follows.
     #[tokio::test]
     async fn change_and_archive_reach_the_players_entries_in_focus_too() {
-        use crate::coach::personal_tools::{ARCHIVE_NOTE, CHANGE_NOTE};
+        use crate::coach::notebook_note_tools::{ARCHIVE_NOTE, CHANGE_NOTE};
         let (store, _dir) = test_notebook();
         let create = |kind: NotebookEntryKind, in_focus: bool| CreateNotebookEntryInput {
             kind,

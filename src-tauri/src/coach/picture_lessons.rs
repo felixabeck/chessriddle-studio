@@ -28,16 +28,16 @@ use super::{
         LessonBoards, NotebookEntryKind, NotebookError, NotebookStore, MAX_COACH_LESSONS_PER_TURN,
         MAX_LINE_MOVES,
     },
+    notebook_note_tools::{parse_line_tokens, parse_orientation, validate_note_fields},
     personal::{PersonalActivity, PersonalActivitySource},
     personal_materials::{map_files_error, named_material, no_file_line, no_material_line},
-    personal_tools::{
-        bound_tool_result, bound_tool_result_with_tail, error_result, map_store_error,
-        parse_line_tokens, parse_orientation, validate_note_fields, MAX_TOOL_RESULT_BYTES,
-    },
     picture_position::{read_picture_boards, PictureBoard, PictureReading},
     scoresheet_photo::{encode_jpeg_data_url, MAX_OUTPUT_JPEG_BYTES},
     scoresheet_photo_store::{photo_id, store_photo, PhotoDirOpener, PhotoStoreError},
-    tool_result::{parse_value, tool_arguments},
+    tool_result::{
+        bound_tool_result, bound_tool_result_with_tail, error_result, map_store_error, parse_value,
+        tool_arguments, MAX_TOOL_RESULT_BYTES,
+    },
 };
 use crate::{
     db::BoardOrientation,

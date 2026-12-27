@@ -23,8 +23,7 @@ use super::{
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{bounded_lookup, stored_game_link, LOOKUP_DEADLINE},
     personal_game_links::record_resolved_game,
-    personal_tools::error_result,
-    tool_result::{invalid_arguments, parse_arguments, parse_value, tool_arguments},
+    tool_result::{error_result, invalid_arguments, parse_arguments, parse_value, tool_arguments},
 };
 use crate::{
     db::{

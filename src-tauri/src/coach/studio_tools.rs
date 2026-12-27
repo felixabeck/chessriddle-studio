@@ -26,10 +26,9 @@ use super::{
     personal_bridge::{ask_window, PersonalToolBridge, PersonalToolCall, PersonalToolErrorCode},
     personal_databases::LookupList,
     personal_game_links::PersonalGameLink,
-    personal_tools::error_result,
     repertoire_files::{find_chapter, find_file, RepertoireFile},
     review_cache::{ReviewCache, MAX_SOURCE_ID_BYTES},
-    tool_result::{invalid_arguments, tool_arguments},
+    tool_result::{error_result, invalid_arguments, tool_arguments},
 };
 use crate::{
     db::{

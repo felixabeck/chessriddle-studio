@@ -18,14 +18,13 @@ use super::{
     error::CoachError,
     notebook::{parse_calendar_date, NotebookError, NotebookStore},
     personal::{read_game_note_text, GameNoteRead, PersonalActivity, NO_GAME_NOTE_LINE},
-    personal_tools::{bound_tool_result, error_result},
     review_cache::{
         normalized_game_id, GameSheetFilter, GameSheetQuery, NamedGame, NoteFilter, OpeningCounts,
         ReviewCache, ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult,
         GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
     },
     search_text::{FoldedSearchText, NameSearchText},
-    tool_result::{invalid_arguments, tool_arguments},
+    tool_result::{bound_tool_result, error_result, invalid_arguments, tool_arguments},
 };
 
 pub(crate) const FIND_GAMES: &str = "find_games";
@@ -629,10 +628,10 @@ mod tests {
     use crate::coach::{
         notebook::{SaveGameNoteInput, MAX_ENTRIES},
         personal::PersonalActivitySource,
-        personal_tools::MAX_TOOL_RESULT_BYTES,
         review_cache::{
             GameSheetInput, GameSheetWrite, GameSummaryState, PutGameSummaryInput, ReviewPlatform,
         },
+        tool_result::MAX_TOOL_RESULT_BYTES,
     };
     use crate::db::BoardOrientation;
     use crate::infra::path_authority::AppDataDir;

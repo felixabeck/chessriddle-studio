@@ -1565,8 +1565,8 @@ mod tool {
             validate_lookup, LookupDatabaseInput, LookupList, PersonalLookupInput,
         },
         personal_game_links::{new_resolved_turn_games, snapshot_resolved_games},
-        personal_tools::{next_offset, MAX_TOOL_RESULT_BYTES},
         review_cache::ReviewCache,
+        tool_result::{next_offset, MAX_TOOL_RESULT_BYTES},
     };
 
     /// The reviewed game of `reviewed_cache` (source `src`, row 7): `1. e4 e5 2. Nf3 Nc6`.

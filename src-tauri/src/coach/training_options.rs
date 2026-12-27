@@ -17,7 +17,7 @@ use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
     personal::PersonalActivity,
-    personal_tools::bound_tool_result,
+    tool_result::bound_tool_result,
 };
 use crate::chessriddle::AccountOwner;
 

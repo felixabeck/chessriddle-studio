@@ -206,7 +206,7 @@ replacement. `notebook_export_markdown` writes one Markdown document (entries wi
 archived appendix, game notes, training plan, materials, session notes by month, and written reviews)
 via `workspace_commands::save_native_export`.
 
-Personal Coach turns (`src-tauri/src/coach/personal.rs`, `personal_briefing.rs`, `personal_tools.rs`)
+Personal Coach turns (`src-tauri/src/coach/personal.rs`, `personal_briefing.rs`, `personal_tools.rs`, `notebook_note_tools.rs`)
 run through `coach::personal_turn(id, ticket, turn)` under a window-owned `prepare_native_read`
 reservation and `Coach.personal_turns` (`MAX_PERSONAL_TURNS = 2`, 1 per window):
 - `personal_briefing::build_briefing` reads `NotebookStore` (date/language, active `coachNote` entries,

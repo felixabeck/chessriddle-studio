@@ -1770,7 +1770,7 @@ mod actual_training_tests {
     fn the_coach_notes_hold_sixteen_kib() {
         assert_eq!(MAX_COACH_NOTES_BYTES, 16 * 1024);
         assert_eq!(
-            crate::coach::personal_tools::MAX_COACH_NOTES_BUDGET_BYTES,
+            crate::coach::notebook_note_tools::MAX_COACH_NOTES_BUDGET_BYTES,
             MAX_COACH_NOTES_BYTES
         );
     }

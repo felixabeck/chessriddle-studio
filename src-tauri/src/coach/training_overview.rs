@@ -18,7 +18,7 @@ use super::{
     backend::ToolSpec,
     coordinates_rounds::{most_frequent, rounds_text},
     notebook::{parse_calendar_date, MAX_MISTAKE_CATEGORIES},
-    personal_tools::{MAX_TOOL_RESULT_BYTES, MAX_TRAINING_LOG_DAYS},
+    personal_tools::MAX_TRAINING_LOG_DAYS,
     practice_sessions::{
         active_minutes, attempt_line, note_text, AttemptRow, PeriodAttempt, PeriodRecords,
         PracticeAttemptResult, PracticeSurface, MAX_ACTIVE_GAP_MS, NOTES_MISSING,
@@ -28,7 +28,7 @@ use super::{
         evaluation_text, kind_text, puzzle_id, puzzle_totals, reason_counts, reason_text,
         PracticePuzzle, PuzzleReason, PuzzleRow, PUZZLE_MARK_PREFIX,
     },
-    tool_result::{coded_invalid_arguments, coded_tool_arguments},
+    tool_result::{coded_invalid_arguments, coded_tool_arguments, MAX_TOOL_RESULT_BYTES},
 };
 use crate::chessriddle_training::{
     history::{AccountAttempt, AccountPeriod, AnswerMode, AttemptPlace},

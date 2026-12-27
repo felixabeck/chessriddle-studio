@@ -37,13 +37,15 @@ use super::{
     personal_briefing::handle_store_read,
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
     personal_games::AMBIGUOUS_GAME_ID_LINE,
-    personal_tools::{bound_tool_result_with_tail, error_result, written_items_result},
     practice_sessions::local_time,
     review_cache::{
         normalized_game_id, short_game_id, GameNoteTarget, NamedGame, ReviewCache,
         ReviewCacheError, ReviewTimeClass, ReviewUserSide,
     },
-    tool_result::{invalid_arguments, tool_arguments},
+    tool_result::{
+        bound_tool_result_with_tail, error_result, invalid_arguments, tool_arguments,
+        written_items_result,
+    },
 };
 use crate::{
     db::{BoardOrientation, DbGameLookup},
@@ -1142,7 +1144,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::coach::notebook::EditBase;
-    use crate::coach::personal_tools::READ_BACK_LEFT_OUT;
+    use crate::coach::tool_result::READ_BACK_LEFT_OUT;
     use crate::coach::{
         lookup_record::MAX_KEPT_RESULT_BYTES,
         notebook::{

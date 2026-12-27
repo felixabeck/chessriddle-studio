@@ -58,7 +58,6 @@ use super::{
     error::CoachError,
     notebook::{NotebookEntryWriter, NotebookStore, OldPuzzleNote, MAX_CATEGORY_NAME_CHARS},
     personal::PersonalActivity,
-    personal_tools::{bound_tool_result_with_tail, coded_error_result, MAX_TOOL_RESULT_BYTES},
     played_line::{cut_text, mistakes_text, valid_line, PracticePlayedLine},
     puzzle_notes::{with_period_notes, with_session_notes, NotesCancelled},
     puzzle_records::{
@@ -70,7 +69,10 @@ use super::{
         add_missing_column, map_store_run, open_or_recreate_store, valid_renderer_time,
         CoachSqliteStore, OpenOutcome, StoreDomainError, StoreFileSpec, StoreOpError,
     },
-    tool_result::{coded_invalid_arguments, coded_tool_arguments},
+    tool_result::{
+        bound_tool_result_with_tail, coded_error_result, coded_invalid_arguments,
+        coded_tool_arguments, MAX_TOOL_RESULT_BYTES,
+    },
     training_overview::{self, TRAINING_OVERVIEW},
 };
 use crate::{

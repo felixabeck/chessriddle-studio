@@ -21,13 +21,14 @@ use tokio_util::sync::CancellationToken;
 use super::{
     backend::ToolSpec,
     error::CoachError,
-    personal_tools::{bound_tool_result, coded_error_result},
     practice_sessions::{
         puzzle_line, AttemptRow, PeriodAttempt, PracticeAttemptResult, PracticeSurface,
         PracticeVerdict,
     },
     puzzle_records::{puzzle_id, PracticeOpening, PracticePuzzle},
-    tool_result::{coded_invalid_arguments, coded_tool_arguments},
+    tool_result::{
+        bound_tool_result, coded_error_result, coded_invalid_arguments, coded_tool_arguments,
+    },
 };
 use crate::{
     chessriddle::{AccountError, AccountOwner},
