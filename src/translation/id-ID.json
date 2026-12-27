@@ -4501,6 +4501,8 @@
     "Training.Session.Success": "Keberhasilan",
     "Training.Session.Title": "Sesi ini",
     "Training.Settings.AllMotifs": "Semua motif",
+    "Training.Settings.AskNote": "Tanyakan apa yang terjadi setelah teka-teki salah",
+    "Training.Settings.AskNoteDescription": "Sebelum Anda lanjut ke teka-teki berikutnya, catatan untuk Pelatih terbuka.",
     "Training.Settings.Categories.All": "Semua",
     "Training.Settings.Categories.Endgames": "Akhir permainan",
     "Training.Settings.Categories.Mates": "Sekakmat",

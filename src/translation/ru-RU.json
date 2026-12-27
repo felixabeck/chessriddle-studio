@@ -4990,6 +4990,8 @@
     "Training.Session.Success": "Успех",
     "Training.Session.Title": "Эта сессия",
     "Training.Settings.AllMotifs": "Все мотивы",
+    "Training.Settings.AskNote": "Спрашивать, что произошло, после неверной задачи",
+    "Training.Settings.AskNoteDescription": "Перед переходом к следующей задаче откроется заметка для тренера.",
     "Training.Settings.Categories.All": "Все",
     "Training.Settings.Categories.Endgames": "Эндшпили",
     "Training.Settings.Categories.Mates": "Маты",

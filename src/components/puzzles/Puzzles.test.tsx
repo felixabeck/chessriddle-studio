@@ -35,6 +35,7 @@ import { getPuzzleProgress, type Puzzle } from "@/utils/puzzles";
 import { defaultPuzzleDatabaseProgressId } from "@/utils/db";
 import { defaultTree, getBoardState, getNodeAtPath, type TreeState } from "@/utils/treeReducer";
 import {
+  askPuzzleNoteAtom,
   puzzleTimerFamily,
   chooseVariationAtom,
   eraseDrawablesOnClickAtom,
@@ -99,6 +100,9 @@ const mocks = vi.hoisted(() => ({
   chessriddleTrainingSubmit: vi.fn(),
   coachPracticeSessionAppend: vi.fn(),
   coachPracticeSessionEnd: vi.fn(),
+  coachPracticeAttemptNote: vi.fn(),
+  coachPracticeAttemptNoteRead: vi.fn(),
+  notebookListMistakeCategories: vi.fn(),
   chessriddleMistakeCount: vi.fn(),
   chessriddleOpenPage: vi.fn(),
   chessriddleAccount: vi.fn(),
@@ -175,6 +179,9 @@ vi.mock("@/platform/tauri", async () => {
       chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
       coachPracticeSessionAppend: mocks.coachPracticeSessionAppend,
       coachPracticeSessionEnd: mocks.coachPracticeSessionEnd,
+      coachPracticeAttemptNote: mocks.coachPracticeAttemptNote,
+      coachPracticeAttemptNoteRead: mocks.coachPracticeAttemptNoteRead,
+      notebookListMistakeCategories: mocks.notebookListMistakeCategories,
       chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
       chessriddleMistakeCount: mocks.chessriddleMistakeCount,
       chessriddleOpenPage: mocks.chessriddleOpenPage,
@@ -1195,6 +1202,206 @@ test("Feedback from the Coach sends the run's attempts so far; leaving for offli
     document.querySelector<HTMLInputElement>('input[value="offline"]')!.click(),
   );
   expect(sessions.get("puzzles-test")?.coachSession).toBeNull();
+});
+
+test("Next asks for the note after a wrong puzzle when the player wants that", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSubmit.mockResolvedValue(wrongVerdict);
+  let stored = 0;
+  mocks.coachPracticeSessionAppend.mockImplementation(async () => ({
+    stored: ++stored,
+    cut: false,
+    lastNumber: stored,
+  }));
+  mocks.coachPracticeAttemptNoteRead.mockResolvedValue(null);
+  mocks.coachPracticeAttemptNote.mockResolvedValue(null);
+  mocks.notebookListMistakeCategories.mockResolvedValue([]);
+  const atoms = await renderSource("chessriddle");
+  await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true));
+  const dialog = () => document.querySelector("[data-training-note-dialog]");
+  const asked = () => mocks.chessriddleTrainingNext.mock.calls.length;
+  /** Fails the shown puzzle and presses Next. */
+  const failAndGoOn = async () => {
+    await act(async () => sessions.playEntrance("puzzles-test"));
+    await clickTraining("Training.ShowSolution");
+    await vi.waitFor(() => expect(document.querySelector("[data-training-note]")).not.toBeNull());
+    // Not with the verdict: the solution stays in sight.
+    expect(dialog()).toBeNull();
+    const before = asked();
+    await clickTraining("Training.Next");
+    return before;
+  };
+
+  // Off by default.
+  expect(await failAndGoOn()).toBe(asked() - 1);
+  expect(dialog()).toBeNull();
+
+  await act(async () => atoms.set(askPuzzleNoteAtom, true));
+  const before = await failAndGoOn();
+  expect(dialog()).not.toBeNull();
+  expect(asked()).toBe(before);
+  // Closing it stays at the puzzle, and the next Next asks again.
+  await clickTraining("Common.Close");
+  expect(dialog()).toBeNull();
+  expect(asked()).toBe(before);
+  await clickTraining("Training.Next");
+  await clickTraining("TrainingRun.Skip");
+  expect(dialog()).toBeNull();
+  expect(asked()).toBe(before + 1);
+  expect(mocks.coachPracticeAttemptNote).not.toHaveBeenCalled();
+
+  // Saving goes on as well; the next puzzle opens no dialog of its own.
+  const saved = await failAndGoOn();
+  const words = document.querySelector<HTMLTextAreaElement>('textarea[maxlength="500"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      words,
+      "Too fast",
+    );
+    words.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await clickTraining("Common.Save");
+  expect(mocks.coachPracticeAttemptNote).toHaveBeenCalledOnce();
+  expect(dialog()).toBeNull();
+  expect(asked()).toBe(saved + 1);
+
+  // Without the Coach there is no note, so nothing asks for one.
+  await failAndGoOn();
+  expect(dialog()).not.toBeNull();
+  await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, false));
+  expect(dialog()).toBeNull();
+  const without = asked();
+  await clickTraining("Training.Next");
+  expect(asked()).toBe(without + 1);
+});
+
+test("Next waits for the attempt to be stored, and a later attempt opens no note by itself", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSubmit.mockResolvedValue(wrongVerdict);
+  mocks.coachPracticeAttemptNoteRead.mockResolvedValue(null);
+  mocks.notebookListMistakeCategories.mockResolvedValue([]);
+  const atoms = await renderSource("chessriddle");
+  await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true));
+  const dialog = () => document.querySelector("[data-training-note-dialog]");
+  const nextButton = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (node) => node.textContent === "Training.Next",
+    )!;
+  const fail = async () => {
+    const storing = deferred<{ stored: number; cut: boolean; lastNumber: number }>();
+    mocks.coachPracticeSessionAppend.mockReturnValueOnce(storing.promise);
+    await act(async () => sessions.playEntrance("puzzles-test"));
+    await clickTraining("Training.ShowSolution");
+    return storing;
+  };
+  const first = await fail();
+  // Without the setting nothing waits.
+  expect(nextButton().disabled).toBe(false);
+  await act(async () => atoms.set(askPuzzleNoteAtom, true));
+  expect(nextButton().disabled).toBe(true);
+  const before = mocks.chessriddleTrainingNext.mock.calls.length;
+  await press("Enter");
+  expect(mocks.chessriddleTrainingNext.mock.calls.length).toBe(before);
+  await act(async () => first.resolve({ stored: 1, cut: false, lastNumber: 1 }));
+  expect(nextButton().disabled).toBe(false);
+  await press("Enter");
+  expect(dialog()).not.toBeNull();
+
+  // The tab moves on while the note is asked for: the next wrong puzzle waits for its own Next,
+  // in another session, whose numbers start again, and in the same one.
+  const firstSession = sessions.get("puzzles-test")!.coachAttempt!.session;
+  await act(async () => sessions.next("puzzles-test", "tactics", "positional"));
+  expect(dialog()).toBeNull();
+  const second = await fail();
+  await act(async () => second.resolve({ stored: 1, cut: false, lastNumber: 1 }));
+  expect(sessions.get("puzzles-test")!.coachAttempt!.session).not.toBe(firstSession);
+  expect(dialog()).toBeNull();
+  await press("Enter");
+  expect(dialog()).not.toBeNull();
+  await act(async () => sessions.next("puzzles-test"));
+  const sameSession = await fail();
+  await act(async () => sameSession.resolve({ stored: 2, cut: false, lastNumber: 2 }));
+  expect(document.querySelector("[data-training-note]")).not.toBeNull();
+  expect(dialog()).toBeNull();
+
+  // A solved puzzle asks for nothing, so nothing waits either.
+  await act(async () => sessions.next("puzzles-test"));
+  mocks.chessriddleTrainingSubmit.mockResolvedValueOnce({ ...wrongVerdict, isCorrect: true });
+  const solved = await fail();
+  expect(sessions.get("puzzles-test")!.coachAttemptPending).toBe(true);
+  expect(nextButton().disabled).toBe(false);
+  await act(async () => solved.resolve({ stored: 3, cut: false, lastNumber: 3 }));
+
+  // An attempt that could not be stored takes no note, so Next goes on.
+  await act(async () => sessions.next("puzzles-test"));
+  const third = await fail();
+  expect(nextButton().disabled).toBe(true);
+  await act(async () => third.reject(new Error("disk full")));
+  const last = mocks.chessriddleTrainingNext.mock.calls.length;
+  await clickTraining("Training.Next");
+  expect(dialog()).toBeNull();
+  expect(mocks.chessriddleTrainingNext.mock.calls.length).toBe(last + 1);
+});
+
+test("in a training session the asked note leads to the next exercise", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSubmit.mockResolvedValue(wrongVerdict);
+  mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
+  mocks.coachPracticeAttemptNoteRead.mockResolvedValue(null);
+  mocks.notebookListMistakeCategories.mockResolvedValue([]);
+  const atoms = createStore();
+  atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true);
+  atoms.set(askPuzzleNoteAtom, true);
+  const onNext = vi.fn();
+  const step = { nextDisabled: false, skipped: false, onNext, onSkip: () => {} };
+  await act(async () =>
+    root.render(
+      <MantineProvider>
+        <Provider store={atoms}>
+          <ChessRiddleTraining id="run-tab" lead={null} run={step} />
+        </Provider>
+      </MantineProvider>,
+    ),
+  );
+  await act(async () => sessions.next("run-tab"));
+  await act(async () => sessions.playEntrance("run-tab"));
+  await clickTraining("Training.ShowSolution");
+  await vi.waitFor(() => expect(sessions.get("run-tab")?.coachAttempt).not.toBeNull());
+  const asked = mocks.chessriddleTrainingNext.mock.calls.length;
+  await clickTraining("TrainingRun.Next");
+  expect(onNext).not.toHaveBeenCalled();
+  await clickTraining("TrainingRun.Skip");
+  expect(onNext).toHaveBeenCalledOnce();
+  // The session decides what comes next; no puzzle of its own is asked for.
+  expect(mocks.chessriddleTrainingNext.mock.calls.length).toBe(asked);
+  sessions.remove("run-tab");
+});
+
+test("Next never asks for a note after a solved puzzle or one that has its note", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
+  const atoms = await renderSource("chessriddle");
+  await act(async () => {
+    atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true);
+    atoms.set(askPuzzleNoteAtom, true);
+  });
+  for (const solved of [true, false]) {
+    await act(async () => sessions.playEntrance("puzzles-test"));
+    mocks.chessriddleTrainingSubmit.mockResolvedValue({ ...wrongVerdict, isCorrect: solved });
+    await clickTraining("Training.ShowSolution");
+    await vi.waitFor(() => expect(sessions.get("puzzles-test")?.coachAttempt?.solved).toBe(solved));
+    if (!solved)
+      await act(async () =>
+        sessions.noted("puzzles-test", sessions.get("puzzles-test")!.coachAttempt!, {
+          category: null,
+          text: "Too fast",
+        }),
+      );
+    const before = mocks.chessriddleTrainingNext.mock.calls.length;
+    await clickTraining("Training.Next");
+    expect(document.querySelector("[data-training-note-dialog]")).toBeNull();
+    expect(mocks.chessriddleTrainingNext.mock.calls.length).toBe(before + 1);
+  }
 });
 
 test("failed availability renders its typed error, Retry and a working offline escape", async () => {

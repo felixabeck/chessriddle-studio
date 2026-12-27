@@ -13,7 +13,8 @@ type BooleanPreference =
     | "repertoireOtherMovesOpenAtom"
     | "printIncludeEvaluationsAtom"
     | "showKeyMomentInaccuraciesAtom"
-    | "readCurrentCommentOnlyAtom";
+    | "readCurrentCommentOnlyAtom"
+    | "askPuzzleNoteAtom";
 
 /** Boolean preferences stored through `createPreferenceStorage(default)`. */
 const preferences: { name: string; atom: BooleanPreference; key: string; fallback: boolean }[] = [
@@ -53,12 +54,18 @@ const preferences: { name: string; atom: BooleanPreference; key: string; fallbac
         key: "read-current-comment-only",
         fallback: true,
     },
+    {
+        name: "asking for the note after a wrong puzzle",
+        atom: "askPuzzleNoteAtom",
+        key: "ask-puzzle-note",
+        fallback: false,
+    },
 ];
 
 /** The named atom from a freshly imported module, as after an app restart. */
 async function freshAtom(atom: BooleanPreference) {
     vi.resetModules();
-    return (await import("./preferences"))[atom];
+    return { ...(await import("./preferences")), ...(await import("./puzzles")) }[atom];
 }
 
 /** A fresh module and store, as after an app restart, read the way a mounted component reads it. */

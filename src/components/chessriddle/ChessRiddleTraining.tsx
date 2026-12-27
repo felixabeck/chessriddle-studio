@@ -23,7 +23,7 @@ import {
 } from "@/state/chessRiddleTraining";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
-import { tabsAtom } from "@/state/atoms";
+import { askPuzzleNoteAtom, tabsAtom } from "@/state/atoms";
 import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { keyMapAtom } from "@/state/keybinds";
@@ -42,7 +42,11 @@ import EvaluationBar from "./EvaluationBar";
 import TrainingEngineCard from "./TrainingEngineCard";
 import TrainingEvaluationCard from "./TrainingEvaluationCard";
 import TrainingExplanationCard from "./TrainingExplanationCard";
-import TrainingNote, { TRAINING_NOTE_KEY, TRAINING_NOTE_SAVE_KEYS } from "./TrainingNote";
+import TrainingNote, {
+  TRAINING_NOTE_KEY,
+  TRAINING_NOTE_SAVE_KEYS,
+  TrainingNoteDialog,
+} from "./TrainingNote";
 import TrainingSettings from "./TrainingSettings";
 import TrainingTopBar from "./TrainingTopBar";
 import { trainingHotkeyOptions } from "./trainingHotkeys";
@@ -117,10 +121,13 @@ export default function ChessRiddleTraining({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  // The attempt whose note Next asked for (`attemptKey`), so that no later attempt opens it.
+  const [askedNote, setAskedNote] = useState<string | null>(null);
   const website = useWebsitePage();
   const setTabs = useSetAtom(tabsAtom);
   const atoms = useAtomStore();
   const coachUsable = useAtomValue(assistantAvailableAtom);
+  const askPuzzleNote = useAtomValue(askPuzzleNoteAtom);
   const keys = useAtomValue(keyMapAtom);
   const { puzzle, phase, verdict, treeStore, atStart, entrancePending, hint, game, opening } =
     state;
@@ -207,8 +214,18 @@ export default function ChessRiddleTraining({
   const noPuzzle = state.error === "noMatch" || phase === "empty";
   const skip = noPuzzle ? run?.onSkip : undefined;
   const anotherPuzzle = () => void sessions.next(id);
-  const next = phase === "verdict" && run ? run.onNext : anotherPuzzle;
-  const nextDisabled = phase === "verdict" && run !== undefined && run.nextDisabled;
+  const goOn = phase === "verdict" && run ? run.onNext : anotherPuzzle;
+  const { coachAttempt } = state;
+  const attemptKey = coachAttempt && `${coachAttempt.session}#${coachAttempt.number}`;
+  // Asked at Next and not with the verdict: the dialog would cover the solution, and what went
+  // wrong is often clear only after looking at it.
+  const notePromptOn = askPuzzleNote && coachUsable;
+  const asksNote = notePromptOn && coachAttempt && !coachAttempt.solved && !coachAttempt.note;
+  const next = asksNote ? () => setAskedNote(attemptKey) : goOn;
+  // A note needs its stored attempt, so Next waits for it instead of going on without asking.
+  const storesAskedAttempt = notePromptOn && state.coachAttemptPending && !verdict?.isCorrect;
+  const nextDisabled =
+    phase === "verdict" && (storesAskedAttempt || (run !== undefined && run.nextDisabled));
   const markEngineAutoStarted = useCallback(() => sessions.markEngineAutoStarted(id), [id]);
   const resume = () => {
     void sessions.resume(id).then(() => sessions.refreshMistakeCount(id));
@@ -515,6 +532,14 @@ export default function ChessRiddleTraining({
         </div>
       </Portal>
       <TrainingSettings id={id} opened={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      {coachUsable && coachAttempt && askedNote === attemptKey && (
+        <TrainingNoteDialog
+          id={id}
+          attempt={coachAttempt}
+          onClose={() => setAskedNote(null)}
+          onGoOn={goOn}
+        />
+      )}
       <AppModal
         opened={confirmSubmitOpen}
         onClose={() => setConfirmSubmitOpen(false)}

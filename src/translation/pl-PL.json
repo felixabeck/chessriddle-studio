@@ -4990,6 +4990,8 @@
     "Training.Session.Success": "Skuteczność",
     "Training.Session.Title": "Ta sesja",
     "Training.Settings.AllMotifs": "Wszystkie motywy",
+    "Training.Settings.AskNote": "Pytaj, co się stało, po błędnym zadaniu",
+    "Training.Settings.AskNoteDescription": "Zanim przejdziesz do następnego zadania, otworzy się notatka dla trenera.",
     "Training.Settings.Categories.All": "Wszystkie",
     "Training.Settings.Categories.Endgames": "Końcówki",
     "Training.Settings.Categories.Mates": "Maty",

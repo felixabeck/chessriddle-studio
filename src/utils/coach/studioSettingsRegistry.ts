@@ -11,6 +11,7 @@ import {
     PRACTICE_TRAIN_MINUTES,
     PRESET_MIN_GAMES,
     THEME_VARIANTS,
+    askPuzzleNoteAtom,
     autoPromoteAtom,
     coachReadAloudAtom,
     coachVoiceSpeedAtom,
@@ -165,6 +166,8 @@ export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
     progressivePuzzles: flag(progressivePuzzlesAtom),
     jumpToNextPuzzle: flag(jumpToNextPuzzleAtom),
     trackPuzzleTime: flag(trackPuzzleTimeAtom),
+    // Whether Next opens the note after a wrong ChessRiddle puzzle that has none.
+    askPuzzleNote: flag(askPuzzleNoteAtom),
     // When the Coach reads its answers aloud by itself: never, after a question asked by voice, always.
     coachReadAloud: choice(coachReadAloudAtom, COACH_READ_ALOUD),
     // The Coach voice's speed in percent of the voice's own rate.

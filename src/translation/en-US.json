@@ -4664,6 +4664,8 @@
     "Training.Session.Success": "Success",
     "Training.Session.Title": "This session",
     "Training.Settings.AllMotifs": "All motifs",
+    "Training.Settings.AskNote": "Ask what happened after a wrong puzzle",
+    "Training.Settings.AskNoteDescription": "When you go on to the next puzzle, the note for the Coach opens first.",
     "Training.Settings.Categories.All": "All",
     "Training.Settings.Categories.Endgames": "Endgames",
     "Training.Settings.Categories.Mates": "Checkmates",

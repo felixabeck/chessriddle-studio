@@ -159,6 +159,8 @@ pub(crate) enum StudioSettingKey {
     ProgressivePuzzles,
     JumpToNextPuzzle,
     TrackPuzzleTime,
+    /// Whether Next opens the note after a wrong ChessRiddle puzzle.
+    AskPuzzleNote,
     /// When the Coach reads its answers aloud by itself.
     CoachReadAloud,
     /// The Coach voice's speed in percent.

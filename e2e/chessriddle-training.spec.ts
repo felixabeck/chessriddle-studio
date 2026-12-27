@@ -3065,6 +3065,84 @@ for (const layout of ["desktop", "window"] as const) {
     });
 }
 
+for (const layout of ["desktop", "window"] as const) {
+    test(`${layout}: with the setting on, Enter after a wrong puzzle asks for the note first`, async ({
+        page,
+        mockScenario,
+        assertAccessible,
+        assertNoHorizontalOverflow,
+    }) => {
+        await page.setViewportSize(
+            layout === "desktop" ? { width: 1440, height: 900 } : { width: 800, height: 648 },
+        );
+        await mockScenario({
+            commands: {
+                ...connectedCommands,
+                coach_available: { result: true },
+                coach_connection_handles: { result: ["conn-1"] },
+                coach_practice_session_append: { result: { stored: 1, cut: false, lastNumber: 1 } },
+                coach_practice_attempt_note_read: { result: null },
+                notebook_list_mistake_categories: {
+                    result: [{ id: "c1", name: "Calculation error", sortOrder: 0 }],
+                },
+                chessriddle_training_submit: { result: { ...verdict, isCorrect: false } },
+            },
+        });
+        await openTraining(page);
+        const panel = page.locator("[data-training-panel]");
+        await panel
+            .getByRole("button", { name: en.translation["Training.Settings.Title"], exact: true })
+            .click();
+        const settings = page.getByRole("dialog", {
+            name: en.translation["Training.Settings.Title"],
+            exact: true,
+        });
+        const ask = settings.getByRole("switch", {
+            name: "Ask what happened after a wrong puzzle",
+        });
+        await expect(ask).not.toBeChecked();
+        await ask.check();
+        await waitForTransitionsSettled(page);
+        await assertAccessible();
+        await assertNoHorizontalOverflow();
+        await expect(settings).toHaveScreenshot(`chessriddle-training-ask-setting-${layout}.png`);
+        await page.keyboard.press("Escape");
+        await expect(settings).toBeHidden();
+        await panel
+            .getByRole("button", { name: en.translation["Training.ShowSolution"], exact: true })
+            .click();
+        await expect(
+            panel.getByRole("button", { name: "What happened?", exact: true }),
+        ).toBeVisible();
+        const dialog = page.getByRole("dialog", { name: "What happened?", exact: true });
+        // The verdict alone opens nothing over the solution.
+        await expect(dialog).toBeHidden();
+        const requests = () =>
+            page.evaluate(
+                () =>
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .filter((call) => call.command === "chessriddle_training_next").length,
+            );
+        const before = await requests();
+        await page.keyboard.press("Enter");
+        const words = dialog.getByLabel("In your own words", { exact: true });
+        await expect(words).toBeFocused();
+        await expect(words).toHaveValue("");
+        await waitForTransitionsSettled(page);
+        await assertAccessible();
+        await expect(dialog).toHaveScreenshot(`chessriddle-training-asked-note-${layout}.png`);
+        // Escape stays at the puzzle; Enter asks again and Skip goes on.
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        expect(await requests()).toBe(before);
+        await page.keyboard.press("Enter");
+        await dialog.getByRole("button", { name: "Skip", exact: true }).click();
+        await expect(dialog).toBeHidden();
+        await expect.poll(requests).toBe(before + 1);
+    });
+}
+
 test("a solved puzzle takes a note with the keyboard alone, then Enter goes on", async ({
     page,
     mockScenario,

@@ -25,7 +25,7 @@ export const TRAINING_NOTE_SAVE_KEYS = "meta+Enter";
  * words, or with a kind of mistake from the notebook, why it went wrong. A solved one takes words
  * alone, such as that it was a guess. Saving sends nothing: the Coach reads the note when the
  * player asks it about the training. So it stands beside "Feedback from the Coach", and it is
- * never asked for.
+ * asked for only where the player wants that (`askPuzzleNoteAtom`).
  */
 export default function TrainingNote({ id, attempt }: { id: string; attempt: CoachAttempt }) {
   const { t } = useTranslation();
@@ -51,14 +51,20 @@ export default function TrainingNote({ id, attempt }: { id: string; attempt: Coa
   );
 }
 
-function TrainingNoteDialog({
+export function TrainingNoteDialog({
   id,
   attempt,
   onClose,
+  onGoOn,
 }: {
   id: string;
   attempt: CoachAttempt;
   onClose: () => void;
+  /**
+   * Set when Next opened the dialog: saving and Skip both go on. Removing the note or closing the
+   * dialog any other way stays at the puzzle.
+   */
+  onGoOn?: () => void;
 }) {
   const { t } = useTranslation();
   const tRef = useRef(t);
@@ -117,6 +123,7 @@ function TrainingNoteDialog({
       await tauri.coachPracticeAttemptNote(session, number, note, base);
       chessRiddleTrainingSessions.noted(id, attempt, note);
       onClose();
+      if (note) onGoOn?.();
     } catch (cause) {
       const code = notebookErrorCode(cause);
       if (isEditConflict(code)) {
@@ -206,8 +213,15 @@ function TrainingNoteDialog({
               {t("Training.Note.Remove")}
             </Button>
           )}
-          <Button variant="default" disabled={saving} onClick={onClose}>
-            {t("Common.Cancel")}
+          <Button
+            variant="default"
+            disabled={saving}
+            onClick={() => {
+              onClose();
+              onGoOn?.();
+            }}
+          >
+            {onGoOn ? t("TrainingRun.Skip") : t("Common.Cancel")}
           </Button>
           <Button
             loading={saving}

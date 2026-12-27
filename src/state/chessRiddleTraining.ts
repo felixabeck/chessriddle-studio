@@ -268,6 +268,8 @@ export type TrainingSession = {
      * until it is stored, and for good when it could not be.
      */
     coachAttempt: CoachAttempt | null;
+    /** The shown verdict's attempt is still being stored; `coachAttempt` follows if that works. */
+    coachAttemptPending: boolean;
 };
 
 /** One stored attempt of a session and the player's note about it. */
@@ -530,6 +532,7 @@ export function createChessRiddleTrainingSessions(
                     classifyError: null,
                     coachSession: null,
                     coachAttempt: null,
+                    coachAttemptPending: false,
                 },
                 request: null,
                 availabilityRequest: null,
@@ -580,14 +583,18 @@ export function createChessRiddleTrainingSessions(
         if (entry.state.coachSession) publish(entry, { coachSession: null });
         void (entry.inflight ?? Promise.resolve()).then(() => recorder.end(record.id));
     };
-    /** Keeps one attempt in `record`; the tab shows it while the record is still its open one. */
+    /**
+     * Keeps one attempt in `record`; the tab shows it while the record is still its open one.
+     * Answers whether the attempt is being stored for `coachAttempt`, which ends the pending state.
+     */
     const recordAttempt = (
         tabId: string,
         entry: Entry,
         record: CoachRecord,
         submitted: CoachCopy,
         verdict: TrainingVerdict,
-    ) => {
+    ): boolean => {
+        let storing = false;
         try {
             const at = wallClock();
             record.lastAt = at;
@@ -599,23 +606,25 @@ export function createChessRiddleTrainingSessions(
                 },
                 trainingAttempt(submitted, verdict, at),
             );
-            if (!verdict.tooShort)
+            if (!verdict.tooShort) {
+                storing = true;
                 void stored.then((number) => {
                     // Only while this very verdict is shown: a later puzzle takes no late answer.
-                    if (
-                        number !== null &&
-                        entries.get(tabId) === entry &&
-                        entry.state.verdict === verdict
-                    )
+                    if (entries.get(tabId) === entry && entry.state.verdict === verdict)
                         publish(entry, {
-                            coachAttempt: {
-                                session: record.id,
-                                number,
-                                solved: verdict.isCorrect,
-                                note: null,
-                            },
+                            coachAttemptPending: false,
+                            coachAttempt:
+                                number === null
+                                    ? null
+                                    : {
+                                          session: record.id,
+                                          number,
+                                          solved: verdict.isCorrect,
+                                          note: null,
+                                      },
                         });
                 });
+            }
             record.attempts += 1;
             if (entry.record === record)
                 publish(entry, { coachSession: { id: record.id, attempts: record.attempts } });
@@ -627,6 +636,7 @@ export function createChessRiddleTrainingSessions(
                 `ChessRiddle Training attempt ${submitted.request.source}#${submitted.request.puzzleId} not kept for the Coach's session ${record.id}: ${cause instanceof Error ? cause.message : "unknown error"}`,
             );
         }
+        return storing;
     };
     /**
      * What the account's settings show on the board costs the rating while the choice is open, also
@@ -770,6 +780,7 @@ export function createChessRiddleTrainingSessions(
             verdict: null,
             solutionMarks: null,
             coachAttempt: null,
+            coachAttemptPending: false,
             elapsedStart: null,
             error: null,
             failedOperation: null,
@@ -919,7 +930,8 @@ export function createChessRiddleTrainingSessions(
             // The server already recorded the attempt, and the summary is global across tabs.
             summary.record(verdict, request.kind, accountIdentity);
             // Kept even when the tab left meanwhile; its end waits for this submission.
-            if (submitted) recordAttempt(tabId, entry, record, submitted, verdict);
+            const coachAttemptPending =
+                submitted !== null && recordAttempt(tabId, entry, record, submitted, verdict);
             if (!current(tabId, entry, identity)) return;
             let solutionMarks: SolutionMarks | null = null;
             if (!verdict.tooShort && entry.state.puzzle && entry.state.treeStore) {
@@ -939,6 +951,7 @@ export function createChessRiddleTrainingSessions(
             }
             publish(entry, {
                 verdict,
+                coachAttemptPending,
                 solutionMarks,
                 rejectedTree: verdict.tooShort
                     ? submissionKey(request.tree, request.opening?.selectedPly ?? null)

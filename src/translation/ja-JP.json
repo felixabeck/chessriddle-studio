@@ -4501,6 +4501,8 @@
     "Training.Session.Success": "正解率",
     "Training.Session.Title": "今回のセッション",
     "Training.Settings.AllMotifs": "すべてのモチーフ",
+    "Training.Settings.AskNote": "間違えたパズルの後に何が起きたかを尋ねる",
+    "Training.Settings.AskNoteDescription": "次のパズルに進む前に、コーチへのメモが開きます。",
     "Training.Settings.Categories.All": "すべて",
     "Training.Settings.Categories.Endgames": "エンドゲーム",
     "Training.Settings.Categories.Mates": "チェックメイト",

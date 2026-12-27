@@ -26,7 +26,7 @@ vi.mock("@/platform/tauri", () => ({
 vi.mock("@/state/chessRiddleTraining", () => ({
   chessRiddleTrainingSessions: { noted: mocks.noted },
 }));
-import TrainingNote from "./TrainingNote";
+import TrainingNote, { TrainingNoteDialog } from "./TrainingNote";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const attempt: CoachAttempt = { session: "run-1", number: 4, solved: false, note: null };
@@ -228,6 +228,43 @@ const press = async (target: EventTarget, key: string, init: KeyboardEventInit =
   await act(async () => void target.dispatchEvent(event));
   return event;
 };
+
+test("asked for by Next, Ctrl+Enter saves and goes on, and removing a note stays at the puzzle", async () => {
+  const onClose = vi.fn();
+  const onGoOn = vi.fn();
+  const renderAsked = (shown: CoachAttempt) =>
+    act(async () =>
+      root.render(
+        <MantineProvider env="test">
+          <TrainingNoteDialog
+            key={shown.note?.text ?? "none"}
+            id="tab"
+            attempt={shown}
+            onClose={onClose}
+            onGoOn={onGoOn}
+          />
+        </MantineProvider>,
+      ),
+    );
+  await renderAsked(attempt);
+  await type("Too fast");
+  mocks.save.mockRejectedValueOnce(new NotebookCommandError("storage"));
+  await press(textarea(), "Enter", { ctrlKey: true });
+  // A failed save loses neither the words nor the puzzle.
+  expect(onGoOn).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  await press(textarea(), "Enter", { ctrlKey: true });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onGoOn).toHaveBeenCalledOnce();
+  // The Coach may have written a note since the verdict.
+  const note = { category: null, text: "By the Coach" };
+  mocks.read.mockResolvedValue({ note, updatedAt: 7 });
+  await renderAsked({ ...attempt, note });
+  await click(button("Training.Note.Remove"));
+  expect(mocks.save.mock.lastCall![2]).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(2);
+  expect(onGoOn).toHaveBeenCalledOnce();
+});
 
 test("N opens the note and Ctrl or Cmd with Enter saves it, but not an empty one", async () => {
   await render();

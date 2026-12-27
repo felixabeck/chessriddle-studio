@@ -2,6 +2,8 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createStore, Provider, type PrimitiveAtom } from "jotai";
+import { askPuzzleNoteAtom } from "@/state/atoms";
 import { defaultTrainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -31,6 +33,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
 }));
+const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
+vi.mock("@/state/coachAvailability", async (importOriginal) => {
+  const { atom } = await import("jotai");
+  coachOn.atom = atom(false);
+  return { ...(await importOriginal<object>()), assistantAvailableAtom: coachOn.atom };
+});
 vi.mock("@/state/chessRiddleTraining", async (importOriginal) => ({
   trainingFetchMode: (await importOriginal<typeof import("@/state/chessRiddleTraining")>())
     .trainingFetchMode,
@@ -60,6 +68,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root;
 let host: HTMLElement;
 let restoreScroll: () => void;
+let atoms: ReturnType<typeof createStore>;
 beforeEach(async () => {
   restoreScroll = stubScrollIntoView();
   installMatchMediaStub();
@@ -71,11 +80,15 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  atoms = createStore();
+  localStorage.removeItem("ask-puzzle-note");
   await act(async () =>
     root.render(
-      <MantineProvider env="test">
-        <TrainingSettings id="tab" opened onClose={() => {}} />
-      </MantineProvider>,
+      <Provider store={atoms}>
+        <MantineProvider env="test">
+          <TrainingSettings id="tab" opened onClose={() => {}} />
+        </MantineProvider>
+      </Provider>,
     ),
   );
 });
@@ -138,6 +151,19 @@ test("Show moves saves the account setting without a new puzzle", async () => {
   expect(showMoves.checked).toBe(false);
   await act(async () => showMoves.click());
   expect(mocks.change).toHaveBeenCalledExactlyOnceWith({ showMoves: true });
+  expect(mocks.next).not.toHaveBeenCalled();
+});
+
+test("asking for the note is a setting of Studio, and only there with the Coach", async () => {
+  const ask = () => document.querySelector<HTMLInputElement>("[data-training-ask-note]");
+  expect(ask()).toBeNull();
+  await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true));
+  expect(ask()!.checked).toBe(false);
+  await act(async () => ask()!.click());
+  expect(ask()!.checked).toBe(true);
+  expect(atoms.get(askPuzzleNoteAtom)).toBe(true);
+  // Nothing of it goes to the account.
+  expect(mocks.change).not.toHaveBeenCalled();
   expect(mocks.next).not.toHaveBeenCalled();
 });
 

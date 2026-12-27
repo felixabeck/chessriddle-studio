@@ -4664,6 +4664,8 @@
     "Training.Session.Success": "Treffprosent",
     "Training.Session.Title": "Denne økten",
     "Training.Settings.AllMotifs": "Alle motiver",
+    "Training.Settings.AskNote": "Spør hva som skjedde etter en feil oppgave",
+    "Training.Settings.AskNoteDescription": "Før du går til neste oppgave, åpnes notatet til treneren.",
     "Training.Settings.Categories.All": "Alle",
     "Training.Settings.Categories.Endgames": "Sluttspill",
     "Training.Settings.Categories.Mates": "Sjakkmatter",

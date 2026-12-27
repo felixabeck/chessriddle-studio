@@ -4501,6 +4501,8 @@
     "Training.Session.Success": "성공률",
     "Training.Session.Title": "이번 세션",
     "Training.Settings.AllMotifs": "모든 주제",
+    "Training.Settings.AskNote": "틀린 문제 뒤에 무슨 일이 있었는지 묻기",
+    "Training.Settings.AskNoteDescription": "다음 문제로 넘어가기 전에 코치를 위한 메모가 열립니다.",
     "Training.Settings.Categories.All": "전체",
     "Training.Settings.Categories.Endgames": "엔드게임",
     "Training.Settings.Categories.Mates": "체크메이트",

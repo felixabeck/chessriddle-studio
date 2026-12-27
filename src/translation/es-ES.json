@@ -4827,6 +4827,8 @@
     "Training.Session.Success": "Aciertos",
     "Training.Session.Title": "Esta sesión",
     "Training.Settings.AllMotifs": "Todos los motivos",
+    "Training.Settings.AskNote": "Preguntar qué pasó tras un problema fallado",
+    "Training.Settings.AskNoteDescription": "Antes de pasar al siguiente problema se abre la nota para el Coach.",
     "Training.Settings.Categories.All": "Todos",
     "Training.Settings.Categories.Endgames": "Finales",
     "Training.Settings.Categories.Mates": "Jaque mates",

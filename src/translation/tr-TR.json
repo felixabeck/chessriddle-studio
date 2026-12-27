@@ -4664,6 +4664,8 @@
     "Training.Session.Success": "Başarı",
     "Training.Session.Title": "Bu oturum",
     "Training.Settings.AllMotifs": "Tüm motifler",
+    "Training.Settings.AskNote": "Yanlış bulmacadan sonra ne olduğunu sor",
+    "Training.Settings.AskNoteDescription": "Sonraki bulmacaya geçmeden önce antrenör için not açılır.",
     "Training.Settings.Categories.All": "Tümü",
     "Training.Settings.Categories.Endgames": "Oyun Sonları",
     "Training.Settings.Categories.Mates": "Mat",

@@ -1,7 +1,9 @@
 import { Button, Group, Input, Select, Slider, Stack, Switch, Text } from "@mantine/core";
+import { useAtom, useAtomValue } from "jotai";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
+import { askPuzzleNoteAtom } from "@/state/atoms";
 import {
   chessRiddleTrainingSessions as sessions,
   trainingFetchMode,
@@ -10,6 +12,7 @@ import {
   POSITIONAL_PERCENTAGE,
   trainingSettings as settings,
 } from "@/state/chessRiddleTrainingSettings";
+import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { difficultyOptions } from "./trainingLabels";
 import MotifPicker from "./MotifPicker";
 import TrainingError from "./TrainingError";
@@ -27,6 +30,8 @@ export default function TrainingSettings({
   const { t, i18n } = useTranslation();
   const state = useSyncExternalStore(settings.subscribe, settings.get);
   const training = useTrainingSession(id);
+  const coachUsable = useAtomValue(assistantAvailableAtom);
+  const [askNote, setAskNote] = useAtom(askPuzzleNoteAtom);
   // The controls follow the fetch's mode: the motif for Tactics, the share for Mixed. Mistakes
   // keep the controls they had before the modes existed (the tactics filters, no share).
   const mode = trainingFetchMode(training.source, training.mode);
@@ -175,6 +180,16 @@ export default function TrainingSettings({
             onChange={(value) => {
               if (value) settings.change({ timerDuration: Number(value) });
             }}
+          />
+        )}
+        {/* Kept in Studio, not with the account: only Studio has the notes. */}
+        {coachUsable && (
+          <Switch
+            label={t("Training.Settings.AskNote")}
+            description={t("Training.Settings.AskNoteDescription")}
+            checked={askNote}
+            onChange={(event) => setAskNote(event.currentTarget.checked)}
+            data-training-ask-note
           />
         )}
         {!training.exercise && (

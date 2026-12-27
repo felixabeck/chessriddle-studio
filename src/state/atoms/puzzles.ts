@@ -26,6 +26,15 @@ export const trackPuzzleTimeAtom = atomWithStorage<boolean>(
     true,
     createPreferenceStorage(true),
 );
+/**
+ * Whether Next opens the note after a wrong ChessRiddle puzzle that has none. Off unless the player
+ * turns it on.
+ */
+export const askPuzzleNoteAtom = atomWithStorage<boolean>(
+    "ask-puzzle-note",
+    false,
+    createPreferenceStorage(false),
+);
 export const puzzleRatingRangeAtom = atomWithStorage<[number, number]>(
     "puzzle-ratings",
     [1000, 1500],

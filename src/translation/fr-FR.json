@@ -4827,6 +4827,8 @@
     "Training.Session.Success": "Réussite",
     "Training.Session.Title": "Cette session",
     "Training.Settings.AllMotifs": "Tous les motifs",
+    "Training.Settings.AskNote": "Demander ce qui s'est passé après un puzzle raté",
+    "Training.Settings.AskNoteDescription": "Avant de passer au puzzle suivant, la note pour le Coach s'ouvre.",
     "Training.Settings.Categories.All": "Tous",
     "Training.Settings.Categories.Endgames": "Finales",
     "Training.Settings.Categories.Mates": "Mats",

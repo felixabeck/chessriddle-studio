@@ -4990,6 +4990,8 @@
     "Training.Session.Success": "Паспяховасць",
     "Training.Session.Title": "Гэта сесія",
     "Training.Settings.AllMotifs": "Усе матывы",
+    "Training.Settings.AskNote": "Пытацца, што здарылася, пасля няправільнай задачы",
+    "Training.Settings.AskNoteDescription": "Перад пераходам да наступнай задачы адкрыецца нататка для трэнера.",
     "Training.Settings.Categories.All": "Усе",
     "Training.Settings.Categories.Endgames": "Эндшпілі",
     "Training.Settings.Categories.Mates": "Маты",

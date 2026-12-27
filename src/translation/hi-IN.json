@@ -4664,6 +4664,8 @@
     "Training.Session.Success": "सफलता",
     "Training.Session.Title": "यह सत्र",
     "Training.Settings.AllMotifs": "सभी थीम",
+    "Training.Settings.AskNote": "गलत पहेली के बाद पूछें कि क्या हुआ",
+    "Training.Settings.AskNoteDescription": "अगली पहेली पर जाने से पहले कोच के लिए नोट खुलता है।",
     "Training.Settings.Categories.All": "सभी",
     "Training.Settings.Categories.Endgames": "अंतिम खेल",
     "Training.Settings.Categories.Mates": "शहमात",

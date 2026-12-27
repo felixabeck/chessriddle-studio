@@ -300,7 +300,7 @@ Studio writes what it can see into the log as session notes, without the Coach (
 - **A ChessRiddle attempt** also keeps the submitted tree, the server's verdict and the ratings; an evaluation puzzle the estimate and the accepted range instead of a tree (`puzzle_records.rs`). The website's written explanation is shown and never recorded.
 - **A training session of the website** is one session across the trainers, with its plan and results. It alone may continue after its end.
 - **What the short fields leave out** (`played_line.rs`): how many own moves a long line had, and for an endgame its first wrong moves.
-- **Notes on puzzles** live in the notebook with their own copy of the attempt, because practice sessions are deleted and notes are not.
+- **Notes on puzzles** live in the notebook with their own copy of the attempt, because practice sessions are deleted and notes are not. With `askPuzzleNoteAtom` on (off by default, kept in Studio), Next opens the note after a wrong puzzle that has none.
 - **"Feedback from the Coach"** sends one stored session with the question. In repertoire Practice the player can have it start by itself (`autoBoardPracticeFeedback`).
 
 ### The overview of a period, and puzzles solved elsewhere

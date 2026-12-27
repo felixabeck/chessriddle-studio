@@ -4,6 +4,7 @@ import type { FileWorkspaceHandle, NormalizedGame, StudioTarget } from "@/bindin
 import type { FileMetadata } from "@/components/files/file";
 import {
     activeTabAtom,
+    askPuzzleNoteAtom,
     closingTabsAtom,
     coachReadAloudAtom,
     coachVoiceSpeedAtom,
@@ -698,6 +699,16 @@ describe("studio_settings", () => {
         expect(store.get(moveInputAtom)).toBe(false);
         expect(set("moveInput", "yes")).toEqual(invalid);
         expect(set("apiKey", "x")).toEqual({ kind: "error", code: "settingUnavailable" });
+    });
+
+    test("asking for the note after a wrong puzzle is read and set", () => {
+        expect(studioSettings(store, { action: "read" }, signal)).toMatchObject({
+            text: expect.stringContaining("askPuzzleNote: false (true or false)"),
+        });
+        expect(
+            studioSettings(store, { action: "set", key: "askPuzzleNote", value: "true" }, signal),
+        ).toEqual({ kind: "ok", text: "askPuzzleNote: false -> true" });
+        expect(store.get(askPuzzleNoteAtom)).toBe(true);
     });
 
     test("the strength of automatic reviews and the better lines of reports are read and set", () => {

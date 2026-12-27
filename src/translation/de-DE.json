@@ -4664,6 +4664,8 @@
     "Training.Session.Success": "Erfolg",
     "Training.Session.Title": "Diese Sitzung",
     "Training.Settings.AllMotifs": "Alle Motive",
+    "Training.Settings.AskNote": "Nach einer falschen Aufgabe fragen, was passiert ist",
+    "Training.Settings.AskNoteDescription": "Bevor du zur nächsten Aufgabe gehst, öffnet sich die Notiz für den Coach.",
     "Training.Settings.Categories.All": "Alle",
     "Training.Settings.Categories.Endgames": "Endspiele",
     "Training.Settings.Categories.Mates": "Mattbilder",

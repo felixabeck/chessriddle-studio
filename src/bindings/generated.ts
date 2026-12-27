@@ -7491,6 +7491,10 @@ export type StudioPage = "library" | "databases" | "coachGames" | "coachProfile"
  */
 export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardImage" | "boardWoodTexture" | "boardBorder" | "showCoordinates" | "boardAnimationSpeed" | "themeVariant" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | "jumpToNextPuzzle" | "trackPuzzleTime" | 
 /**
+ * Whether Next opens the note after a wrong ChessRiddle puzzle.
+ */
+"askPuzzleNote" | 
+/**
  * When the Coach reads its answers aloud by itself.
  */
 "coachReadAloud" | 

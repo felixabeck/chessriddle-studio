@@ -4664,6 +4664,8 @@
     "Training.Session.Success": "Geslaagd",
     "Training.Session.Title": "Deze sessie",
     "Training.Settings.AllMotifs": "Alle motieven",
+    "Training.Settings.AskNote": "Na een foute puzzel vragen wat er gebeurde",
+    "Training.Settings.AskNoteDescription": "Voordat je naar de volgende puzzel gaat, opent de notitie voor de Coach.",
     "Training.Settings.Categories.All": "Alle",
     "Training.Settings.Categories.Endgames": "Eindspelen",
     "Training.Settings.Categories.Mates": "Matpatronen",
