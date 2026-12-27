@@ -87,17 +87,19 @@ export function shouldReturnFocusToBoard(active: Element | null, board: Element)
     return !active.matches(EXPANDED_POPUP_TRIGGER_SELECTOR);
 }
 
-function returnFocusToBoard() {
+/** The check itself. Returns what holds the keyboard after a move, null if the focus stayed. */
+function returnFocusToBoard(): Element | null {
     pendingCheck = null;
-    if (focusNavigation || pointerDown) return;
+    if (focusNavigation || pointerDown) return null;
     const board = shownBoardFocusTarget();
     const page = focusedDocument();
     const active = page.activeElement;
-    if (!board || !shouldReturnFocusToBoard(active, board)) return;
+    if (!board || !shouldReturnFocusToBoard(active, board)) return null;
     // The second window has no board to take the focus. Keys on its page root reach the same
     // hotkeys, and a focused control there would swallow them.
     if (page === board.ownerDocument) board.focus({ preventScroll: true });
     else if (active && !isPageRoot(active)) (active as HTMLElement).blur();
+    return page.activeElement === active ? null : page.activeElement;
 }
 
 /**
@@ -107,6 +109,25 @@ function returnFocusToBoard() {
 export function scheduleBoardFocusCheck(): void {
     if (pendingCheck !== null) return;
     pendingCheck = window.setTimeout(returnFocusToBoard, 0);
+}
+
+/**
+ * A key can arrive before the pending check has run, with the clicked control as its target. The
+ * check then runs first, and the rest of the dispatch (React and the hotkeys) reads the element
+ * that now has the focus as the key's target, as if the key had come after the check. The one
+ * browser default that would still act on the clicked control is prevented.
+ */
+function runPendingCheckAndRetarget(event: KeyboardEvent): void {
+    if (pendingCheck === null) return;
+    window.clearTimeout(pendingCheck);
+    const clicked = event.target;
+    const focused = returnFocusToBoard();
+    if (!focused) return;
+    Object.defineProperty(event, "target", { configurable: true, value: focused });
+    // Enter and Space act on the focused element, but the browser walks a radio group from the
+    // radio that got the arrow key, wherever the focus is by then.
+    const isRadio = clicked instanceof HTMLInputElement && clicked.type === "radio";
+    if (isRadio && event.key.startsWith("Arrow")) event.preventDefault();
 }
 
 function isKeyboardActivation(event: KeyboardEvent): boolean {
@@ -123,6 +144,8 @@ function isKeyboardActivation(event: KeyboardEvent): boolean {
  */
 export function installBoardFocusReturn(): () => void {
     const onKeyDown = (event: KeyboardEvent) => {
+        // Tab walks on from the clicked control.
+        if (event.key !== "Tab") runPendingCheckAndRetarget(event);
         if (event.key === "Tab" || isKeyboardActivation(event)) focusNavigation = true;
         // A key may close the list that a click opened, and the focus does not move then.
         else if (event.target instanceof Element && event.target.matches(SELECT_SELECTOR))

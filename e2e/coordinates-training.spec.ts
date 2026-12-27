@@ -1,6 +1,12 @@
 import type { Page } from "@playwright/test";
 import en from "../src/translation/en-US.json" with { type: "json" };
-import { expect, test, waitForTransitionsSettled, type MockScenario } from "./fixtures";
+import {
+    expect,
+    holdZeroDelayTimers,
+    test,
+    waitForTransitionsSettled,
+    type MockScenario,
+} from "./fixtures";
 
 const text = en.translation;
 
@@ -136,6 +142,30 @@ test("Enter starts a round after clicks on the choices, and a name keeps the key
     await expect(names.first()).toBeFocused();
     await names.nth(1).click();
     await expect(names.nth(1)).toBeFocused();
+});
+
+test("keys pressed before the focus is back on the board leave the choice and start a round", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario(scenario(null));
+    const panel = await openTrainer(page);
+    await panel.getByText(text["Coordinates.Name"], { exact: true }).click();
+    const board = page.getByRole("group", { name: /^Chessboard, / });
+    await expect(board).toBeFocused();
+    await holdZeroDelayTimers(page);
+    const side = panel.locator('input[type="radio"][value="black"]');
+    const choose = async () => {
+        await panel.getByText(text["Endgames.Black"], { exact: true }).click();
+        await expect(side).toBeFocused();
+    };
+    await choose();
+    await page.keyboard.press("ArrowLeft");
+    await expect(board).toBeFocused();
+    await expect(side).toBeChecked();
+    await choose();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[data-coordinates-choice]").first()).toBeVisible();
 });
 
 test("Name marks a square from Black's side without pieces or coordinates", async ({

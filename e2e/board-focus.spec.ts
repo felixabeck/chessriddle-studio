@@ -5,6 +5,7 @@ import {
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     goToLibrary,
+    holdZeroDelayTimers,
     newWorkspaceTabButton,
     openApplicationMenu,
     openWorkspaceTabActions,
@@ -135,6 +136,19 @@ test("board-focus: a clicked panel tab, button, grip or divider hands the move k
     const direction = (await split.getAttribute("class"))?.includes("-row") ? "row" : "column";
     await dragMosaicDivider(page, { root, split, percentage: 55, direction });
     await expectMoveKeysOnBoard(page);
+});
+
+test("board-focus: a move key pressed before the focus is back on the board steps the game", async ({
+    page,
+    mockScenario,
+}) => {
+    await openFileGame(page, mockScenario);
+    await holdZeroDelayTimers(page);
+    const annotate = page.getByRole("tab", { name: "Annotate", exact: true });
+    await click(annotate);
+    await expect(annotate).toBeFocused();
+    await expectMoveKeysStep(page);
+    await expect(board(page)).toBeFocused();
 });
 
 test("board-focus: an expanded game-list accordion header gives the move keys back", async ({

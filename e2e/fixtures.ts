@@ -3363,3 +3363,16 @@ export async function narrowTrainingPanelBesideBoard(page: Page, panel: Locator)
     await expect.poll(() => width(panel)).toBeLessThan(NARROW_TRAINING_PANEL_PX);
     expect(await width(layout)).toBeGreaterThan(NARROW_TRAINING_PANEL_PX);
 }
+
+/**
+ * Stands in for a busy application: from now on, zero-delay timers do not run within the test, so
+ * the focus check that follows a click (`src/utils/boardFocus.ts`) stays pending.
+ */
+export async function holdZeroDelayTimers(page: Page): Promise<void> {
+    await page.evaluate(() => {
+        const setTimer = window.setTimeout.bind(window);
+        const patched = (run: TimerHandler, delay = 0, ...args: unknown[]) =>
+            setTimer(run, delay === 0 ? 600_000 : delay, ...args);
+        window.setTimeout = patched as typeof window.setTimeout;
+    });
+}

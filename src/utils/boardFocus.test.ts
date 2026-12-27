@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { installRealmBridge } from "@/secondWindow/realm";
 import { openSecondDocument } from "@/tests/secondDocument";
 import {
     installBoardFocusReturn,
@@ -7,6 +8,9 @@ import {
     shouldReturnFocusToBoard,
     shownBoardFocusTarget,
 } from "./boardFocus";
+
+// Listeners also reach the second window, as in the app.
+installRealmBridge();
 
 let uninstall: (() => void) | null = null;
 
@@ -20,6 +24,8 @@ beforeEach(() => {
             <div role="tablist"><button role="tab" id="panel-tab">Annotate</button></div>
             <button id="toolbar">Flip</button>
             <div role="slider" tabindex="0" id="slider"></div>
+            <input type="radio" id="radio" />
+            <input type="checkbox" id="checkbox" />
             <button id="accordion" aria-expanded="true">Games</button>
             <button id="menu-trigger" aria-haspopup="menu" aria-expanded="true">Menu</button>
             <input id="move-input" />
@@ -244,6 +250,62 @@ test("Tab and keyboard activation enter focus-navigation mode; a pointer press l
     expect(isFocusNavigationMode()).toBe(true);
 });
 
+/** Presses a key on the focused element. Returns the target a document listener, such as a hotkey, sees. */
+function targetSeenForKey(key: string, page = document): EventTarget | null {
+    let seen: EventTarget | null = null;
+    const listener = (event: Event) => (seen = event.target);
+    page.addEventListener("keydown", listener);
+    const { KeyboardEvent } = page.defaultView!;
+    page.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    page.removeEventListener("keydown", listener);
+    return seen;
+}
+
+test.each(["Enter", " ", "ArrowRight"])(
+    "the key %j right after a click counts as pressed on the board",
+    (key) => {
+        for (const id of ["radio", "toolbar", "slider"]) {
+            pointerPress(byId(id));
+            expect(document.activeElement).toBe(byId(id));
+            expect(targetSeenForKey(key)).toBe(board());
+            expect(document.activeElement).toBe(board());
+            expect(isFocusNavigationMode()).toBe(false);
+            vi.runAllTimers();
+            expect(targetSeenForKey(key)).toBe(board());
+        }
+    },
+);
+
+test("an arrow key right after a click on a radio leaves its group alone", () => {
+    const isPreventedAfterClick = (id: string, key: string) => {
+        pointerPress(byId(id));
+        const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+        byId(id).dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    expect(isPreventedAfterClick("radio", "ArrowRight")).toBe(true);
+    expect(isPreventedAfterClick("radio", "Enter")).toBe(false);
+    expect(isPreventedAfterClick("checkbox", "ArrowRight")).toBe(false);
+});
+
+test("a key right after a click stays with a text field and an open popup", () => {
+    for (const id of ["move-input", "menu-item", "open-select"]) {
+        pointerPress(byId(id));
+        expect(targetSeenForKey("Enter")).toBe(byId(id));
+        vi.runAllTimers();
+        expect(document.activeElement).toBe(byId(id));
+    }
+});
+
+test("Tab right after a click walks on from the control, and Enter then belongs to the control it reached", () => {
+    pointerPress(byId("radio"));
+    expect(targetSeenForKey("Tab")).toBe(byId("radio"));
+    byId("toolbar").focus();
+    expect(targetSeenForKey("Enter")).toBe(byId("toolbar"));
+    vi.runAllTimers();
+    expect(document.activeElement).toBe(byId("toolbar"));
+});
+
 test("Enter or Space in a text field, on the board or on the body is not keyboard activation", () => {
     for (const element of [
         byId("move-input"),
@@ -289,6 +351,21 @@ test("cleanup removes every listener, cancels a pending check and resets the mod
     expect(document.activeElement).toBe(byId("panel-tab"));
     byId("toolbar").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     expect(isFocusNavigationMode()).toBe(false);
+});
+
+test("a key right after a click in the second window counts as pressed on its page root", () => {
+    const second = openSecondDocument();
+    vi.spyOn(second.page, "hasFocus").mockReturnValue(true);
+    const button = second.page.createElement("button");
+    second.page.body.append(button);
+    try {
+        pointerPress(button);
+        expect(second.page.activeElement).toBe(button);
+        expect(targetSeenForKey("Enter", second.page)).toBe(second.page.body);
+        expect(isFocusNavigationMode()).toBe(false);
+    } finally {
+        second.close();
+    }
 });
 
 test("a control clicked in the second window gives up its focus, a text field keeps it", () => {

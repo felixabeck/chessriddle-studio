@@ -240,7 +240,10 @@ test("Name: a wrong answer shows the right one, and no name takes a click until 
   expect(filled.map((choice) => choice.textContent).sort()).toEqual([round().target, wrong].sort());
 });
 
-test("Enter starts a round after a click on a choice", async () => {
+test.each([
+  ["after a click on a choice", () => vi.runOnlyPendingTimers()],
+  ["when it comes before the focus check of the click", () => {}],
+])("Enter starts a round %s", async (_, beforeEnter) => {
   vi.useFakeTimers();
   // The shown tab's panel holds the board.
   $("#left")!.parentElement!.replaceChild(
@@ -252,7 +255,7 @@ test("Enter starts a round after a click on a choice", async () => {
   try {
     await render();
     const black = $<HTMLInputElement>('[data-coordinates-settings] input[value="black"]')!;
-    await clickAndFocus(black, () => vi.runOnlyPendingTimers());
+    await clickAndFocus(black, beforeEnter);
     await act(async () => {
       document.activeElement!.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }),
