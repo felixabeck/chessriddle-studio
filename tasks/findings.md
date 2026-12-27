@@ -41220,7 +41220,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### Two e2e screenshots still show the focus border of a closed select
 
-* **ID:** f-20261226-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-04 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** faa5a65a-e2de-4906-a1b8-ae2a95f7f45b
 * **Impact class:** tooling
 * **CI run:** 51939210163
@@ -41231,6 +41231,9 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Failure scenario:** every push runs red in two e2e shards and refuses the next push. Reproduced locally in the container with the same 1135 and 412 differing pixels, all of them on the border of the select.
 * **Fix direction:** re-record the two images with `pnpm test:e2e:update`; no other image may move.
 * **Proof:** both tests pass in `pnpm test:e2e:container`, and the git diff names no other changed image.
+* **Closed 2026-12-27 (Claude Code, drain):** already repaired by `5f22f5935`, which the ledger did not record. It re-recorded `clock-times-info` and `explorer-chessbase-book` and changed no other file. No code change in this session.
+* **Verified:** Test run 52045256030 on `f0a74b3c0` is green in every job, and its shard logs show both tests passing: `e2e/clock-times.spec.ts:89` (job e2e (2/5)) and `e2e/database-files.spec.ts:5144` (job e2e (3/5)). The container was not rerun locally, because CI runs the same container.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"4465e4afcda6439c7460a7b63547f1ca0900288ac55108985ec0bb333fbe5728","header_sha256":"6439f46a87b9bb46525afc52c722eb10471d0ee498cfb1690754571cb20e05b4","header_status":"handled","input_sha256":"31061d7babc6c0bfc5b414e59bfff9916c46500025eaa35dd3e768a76eabf00f","kind":"mutation-receipt","operation":"d0fa85d4fa1703c03e16067c14ae572aca3330c4ec9ba649a0375ff20316df49","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-04"],"target":"f-20261226-04","v":1} -->
 
 ---
 
