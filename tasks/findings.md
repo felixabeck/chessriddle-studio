@@ -41682,3 +41682,20 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** let a cold run finish and save its build: a limit above the measured cold time (about 73 minutes of build plus the whole test run), or a cache saved after the build even when the tests are cut. Update the comment above `timeout-minutes`, which still says a 35-minute compile. Why no cache was found (expired, evicted, or a changed key) was not examined.
 * **Proof:** a dispatched `macOS` run without a cache reaches the end of the tests, and the next run restores the cache.
 * **Prior art:** f-20261128-19 (handled) raised the limit from 60 to 90 minutes after two progressing suites were cut; d-20261225-11 moved the job to the daily workflow.
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### Three e2e tests run at the 45-second test limit on a slow CI runner, so a green commit turns the shard red
+
+* **ID:** f-20261227-05 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 52130850732
+* **Repair owner:** 47ae6e4a-4063-4062-8961-754ee5f0c594 on tuxedo-atlas, 2026-12-27T17:17:06+01:00
+* **Found by:** Claude Code (Opus 5.6), build session 47ae6e4a, 2026-12-27, reading the red `e2e (1/5)` job 161197110396 of the push `d3ce7e263`.
+* **Where:** `e2e/print-game.spec.ts:309` (project `print-game-webkit`), `e2e/saved-layouts.spec.ts:56`, `e2e/repertoire-practice.spec.ts:131`; limit `timeout: 45_000` in `playwright.config.ts`
+* **Defect:** measured over the nine newest `Test` runs on master, the WebKit print test took 24.0 to 45.1 s when green and 48.8 s when red, the saved-layouts test 32.6 to 47.7 s, the repertoire-practice test 32.6 to 44.3 s. The limit leaves them no margin.
+* **Failure scenario:** run 52130850732 failed with "Test timeout of 45000ms exceeded" in the last step of the print test. Its commit changes only `tasks/build-ledger.md`; the code commit before it, `6eb9c0a85`, was green in run 52130566314 with the same test at 31.3 s. The same shard took 18.2 minutes in the red run and 13.1 in the green one, so the runner was slow.
+* **Fix direction:** `test.slow()` in these three tests, as `e2e/notation-follow-scroll.spec.ts` does. The global limit and every assertion stay.
+* **Proof:** the three tests pass in the container, and `Test` is green on the pushed commit.
