@@ -41759,3 +41759,21 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** `scripts/check-tool-version-parity.mjs` and its 190 tests pass. The hosted proof is `rust-windows-test` on the `Test` run of the push that carries this entry; reopen it if that job meets the limit again.
 * **Not adopted:** a checker clause that pins nextest's own limit below the step bound (review-tests, should-fix). The gap is older than this change and has caused no failure.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"856c4b976785a4eb8a5f0a4b074f652fcc3b9b5647316012a7645dc553f50900","header_sha256":"436c34401b780481062bd1d6b706b2ce39f86651a658a51c4ad8a1f9b730d4f6","header_status":"handled","input_sha256":"f167a85875d4107a16b9b713b0dd002b4166efb93904c2e6f6bbe68df969914d","kind":"mutation-receipt","operation":"3643afe780f4caa5cde5bccefa90e4aa5ead7b03233aa886b211a7a2ab8c3430","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-06"],"target":"f-20261227-06","v":1} -->
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### The main crate's test compile has about 0.6 GiB of memory left in the laptop's gate scope and grows with the crate
+
+* **ID:** f-20261227-07 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** aac5254b-92d7-4f2b-a66a-c4ba21446603
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-27, drain session aac5254b, while working f-20261225-50. Measured on tuxedo-atlas.
+* **Where:** `src-tauri/Cargo.toml` (one binary crate, about 560,000 lines of Rust); `scripts/gate-parallelism.mjs` (`RUST_COMPILER_JOB_BYTES`).
+* **Defect:** one `rustc` compiles the whole application. With the laptop's gate scope reproduced (`memory.max` 11596410880, 4 GiB swap, one job, line tables only) the compile of the test binary finished with `oom_kill 0` but used 3688833024 bytes of swap. The largest `rustc` grew from 6.24 GiB on 2026-10-29 to 17.9 GiB on 2026-12-27, 14.5 GiB after f-20261225-50.
+* **Failure scenario:** the crate grows by a few percent more. The compile on the laptop is then killed on every push that touches Rust, and the 18 GiB scope on tuxedo-atlas follows later.
+* **Measured, does not help:** `CARGO_INCREMENTAL=0` (14.3 GiB), `codegen-units = 16` (13.6 GiB plus 1.3 GiB of swap), line tables for the dependencies too (14.4 GiB). `-Ztime-passes` shows 8.1 GB resident after borrow checking, 10.5 GB after collecting the monomorphizations and 11.9 GB in codegen, so most of it is the size of the crate.
+* **Open question:** which modules become crates of their own (for example the database, PGN and engine code, or the Coach) so that the largest `rustc` halves, and how coverage areas, the release-surface checker (R5 refuses path dependencies) and the Specta registry follow.
+* **Prior art:** f-20261225-50 (debug info and the charge per job), f-20261023-04 (d-20261029-05).
+* **Proof:** a cold `cargo test --bins --no-run` in a scope with `memory.max` 11596410880 finishes with no swap used and `oom_kill 0`.
