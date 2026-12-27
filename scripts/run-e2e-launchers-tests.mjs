@@ -31,54 +31,47 @@ const record = (entry) => appendFileSync(
   process.env.FAKE_DOCKER_RECORD,
   JSON.stringify({ ...entry, pid: process.pid }) + "\n",
 );
+const infoMode = process.env.FAKE_DOCKER_INFO_MODE;
+const runMode = process.env.FAKE_DOCKER_RUN_MODE ?? "success";
+const rmMode = process.env.FAKE_DOCKER_RM_MODE;
+const holdUntilSignal = (onSignal) => {
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
+  setInterval(() => {}, 1000);
+};
+
+// A test may stop this process as soon as it sees the record, so the handlers come first.
+if ((action === "info" && infoMode === "hold") || (action === "run" && runMode === "hold")) {
+  holdUntilSignal(() => process.exit(143));
+} else if (action === "run" && runMode === "delayed-term") {
+  holdUntilSignal(() => {
+    setTimeout(() => {
+      record({ action: "run-settled" });
+      process.exit(143);
+    }, 300);
+  });
+} else if (action === "rm" && rmMode === "hold") {
+  holdUntilSignal(() => {});
+}
 record({ action, args });
 
 if (action === "info") {
-  if (process.env.FAKE_DOCKER_INFO_MODE === "hold") {
-    const finish = () => process.exit(143);
-    process.on("SIGTERM", finish);
-    process.on("SIGINT", finish);
-    setInterval(() => {}, 1000);
-  } else if (process.env.FAKE_DOCKER_INFO_EXIT) {
+  if (infoMode !== "hold" && process.env.FAKE_DOCKER_INFO_EXIT) {
     process.stderr.write(process.env.FAKE_DOCKER_INFO_ERROR ?? "injected info failure\n");
     process.exit(Number(process.env.FAKE_DOCKER_INFO_EXIT));
   }
   process.stdout.write((process.env.FAKE_DOCKER_MEMORY_SUPPORT ?? "true") + "\n");
-} else if (action === "run") {
-  const mode = process.env.FAKE_DOCKER_RUN_MODE ?? "success";
-  if (mode === "hold") {
-    const finish = () => process.exit(143);
-    process.on("SIGTERM", finish);
-    process.on("SIGINT", finish);
-    setInterval(() => {}, 1000);
-  } else if (mode === "delayed-term") {
-    const finish = () => {
-      setTimeout(() => {
-        record({ action: "run-settled" });
-        process.exit(143);
-      }, 300);
-    };
-    process.on("SIGTERM", finish);
-    process.on("SIGINT", finish);
-    setInterval(() => {}, 1000);
-  } else if (mode === "fail") {
-    process.stderr.write("injected runner failure\n");
-    process.exit(Number(process.env.FAKE_DOCKER_RUN_EXIT ?? 17));
-  }
-} else if (action === "rm") {
-  if (process.env.FAKE_DOCKER_RM_MODE === "fail") {
-    process.stderr.write("injected cleanup refusal\n");
-    process.exit(23);
-  } else if (process.env.FAKE_DOCKER_RM_MODE === "slow") {
-    setTimeout(() => {
-      record({ action: "rm-done" });
-      process.exit(0);
-    }, Number(process.env.FAKE_DOCKER_RM_DELAY_MS));
-  } else if (process.env.FAKE_DOCKER_RM_MODE === "hold") {
-    process.on("SIGTERM", () => {});
-    process.on("SIGINT", () => {});
-    setInterval(() => {}, 1000);
-  }
+} else if (action === "run" && runMode === "fail") {
+  process.stderr.write("injected runner failure\n");
+  process.exit(Number(process.env.FAKE_DOCKER_RUN_EXIT ?? 17));
+} else if (action === "rm" && rmMode === "fail") {
+  process.stderr.write("injected cleanup refusal\n");
+  process.exit(23);
+} else if (action === "rm" && rmMode === "slow") {
+  setTimeout(() => {
+    record({ action: "rm-done" });
+    process.exit(0);
+  }, Number(process.env.FAKE_DOCKER_RM_DELAY_MS));
 }
 `;
 
