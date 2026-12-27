@@ -502,7 +502,7 @@ test("a second reply is rated like the answer and the session continues from it"
   const controller = session.atoms.get(practiceMoveControllerFamily(session.tabId));
   await act(async () => controller?.submitMove("Bc4"));
 
-  expect(session.getLatest().alternative).toBe(false);
+  expect(session.getLatest().unrated).toBeNull();
   expect(session.getLatest().practiceState).toMatchObject({ phase: "correct", answer: "Bc4" });
   expect(session.getLatest().sessionStats.correct).toBe(1);
   // The session stands on the move played, not on the card's answer.
@@ -530,7 +530,7 @@ test("a reply marked as a mistake is refused and rated; while learning only the 
   );
   expect(marked.getLatest().practiceState.phase).toBe("retry");
   expect(marked.getLatest().mistake).toBe(true);
-  expect(marked.getLatest().alternative).toBe(false);
+  expect(marked.getLatest().unrated).toBeNull();
   expect(marked.getLatest().sessionStats.incorrect).toBe(1);
   expect(marked.tree.getState().position).toEqual([0, 0, 0, 0]);
   // Rated like a wrong move (automatic grading), and Show move clears the mistake line.
@@ -588,7 +588,7 @@ test("a move held only in another branch keeps the alternative hint and rates no
   const submit = (san: string) =>
     session.atoms.get(practiceMoveControllerFamily(session.tabId))?.submitMove(san);
   await act(async () => submit("d4"));
-  expect(session.getLatest().alternative).toBe(true);
+  expect(session.getLatest().unrated).toBe("alternative");
   expect(session.getLatest().mistake).toBe(false);
   expect(session.getLatest().practiceState.phase).toBe("waiting");
   expect(session.getLatest().sessionStats).toMatchObject({ correct: 0, incorrect: 0 });
@@ -597,7 +597,7 @@ test("a move held only in another branch keeps the alternative hint and rates no
   expect(session.getLatest().practiceState.phase).toBe("retry");
   expect(session.getLatest().mistake).toBe(true);
   await act(async () => submit("d4"));
-  expect(session.getLatest().alternative).toBe(true);
+  expect(session.getLatest().unrated).toBe("alternative");
   expect(session.getLatest().mistake).toBe(false);
 });
 
@@ -824,7 +824,7 @@ test("in a preparation's run the defence not chosen is hinted, and Show move sho
   const session = await mountDefenceRun(1, ["c5"]);
   await submit(session, "e5");
   expect(session.getLatest().practiceState.phase).toBe("waiting");
-  expect(session.getLatest().alternative).toBe(true);
+  expect(session.getLatest().unrated).toBe("alternative");
   expect(session.getLatest().sessionStats.incorrect).toBe(0);
   expect(session.setDeck).not.toHaveBeenCalled();
   await submit(session, "a6");
@@ -891,7 +891,7 @@ test("a run that names no replies teaches the first one and accepts every other"
 test("a run that names no replies counts the second defence as right", async () => {
   const session = await mountDefenceRun(1);
   await submit(session, "c5");
-  expect(session.getLatest().alternative).toBe(false);
+  expect(session.getLatest().unrated).toBeNull();
   expect(session.setDeck).toHaveBeenCalledTimes(1);
 });
 
@@ -1196,3 +1196,24 @@ test.each([
     expect(view()).toEqual(before);
   },
 );
+
+test("a paused reply says so and rates nothing, and the card stays", async () => {
+  const session = await mountSession({
+    extend: (tree) => {
+      addBc4(tree);
+      tree.getState().setTrainingPaused([0, 0, 0, 0, 1], true);
+    },
+  });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  await act(async () =>
+    session.atoms.get(practiceMoveControllerFamily(session.tabId))?.submitMove("Bc4"),
+  );
+  expect(session.getLatest().unrated).toBe("paused");
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  expect(session.getLatest().sessionStats).toMatchObject({ correct: 0, incorrect: 0 });
+  expect(session.setDeck).not.toHaveBeenCalledWith(expect.objectContaining({ type: "rating" }));
+});

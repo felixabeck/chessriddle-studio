@@ -60,6 +60,8 @@ interface MoveCellProps {
   hint?: string;
   /** Flagged as unsure during an active scoresheet photo review. */
   unsure?: boolean;
+  /** On a line whose training is paused: dimmed like the moves after a game's end, but upright. */
+  paused?: boolean;
   /** A finished puzzle's verdict on this move (MoveCell.module.css draws it). */
   solutionMark?: SolutionMark;
   ref?: RefObject<HTMLButtonElement>;
@@ -147,6 +149,7 @@ function MoveCell(props: MoveCellProps) {
       component="button"
       className={`${classes.cell} ${props.fullWidth ? classes.cellFullWidth : ""}`}
       data-notation-analysis={props.analysis ? "true" : undefined}
+      data-notation-paused={props.paused ? "true" : undefined}
       data-notation-open-variation={props.openVariation ? "true" : undefined}
       data-notation-unsure={props.unsure ? "true" : undefined}
       data-notation-solution-mark={props.solutionMark}

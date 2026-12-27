@@ -13,8 +13,11 @@ import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { hasMistakeNag } from "@/utils/annotation";
 import {
     getBoardState,
+    isPausedLine,
+    isPracticeReply,
     practiceCardNodes,
     repertoireNodes,
+    trainedNodes,
     type TreeNode,
     treeIterator,
 } from "@/utils/treeReducer";
@@ -94,7 +97,7 @@ export function resolvePracticeCard(
     // No position matches an empty key; callers without a session pass one on every render.
     if (!positionKey) return undefined;
     if (answers) {
-        for (const { node, position } of repertoireNodes(tree, color)) {
+        for (const { node, position } of trainedNodes(tree, color)) {
             if (
                 !isInPracticeScope(position, start) ||
                 !isUserToMove(node.halfMoves, color) ||
@@ -103,7 +106,7 @@ export function resolvePracticeCard(
                 continue;
             }
             const answer = node.children.find(
-                ({ san, nags }) => san !== null && answers.includes(san) && !hasMistakeNag(nags),
+                (child) => isPracticeReply(child) && answers.includes(child.san!),
             )?.san;
             if (!answer) continue;
             const frame = { node, position };
@@ -190,7 +193,7 @@ const stableBoardStates = new WeakMap<TreeNode, ReadonlySet<string>>();
 /**
  * Every board state of the tree that has a continuation, whatever its marks: the positions it can
  * still practise under some colour, Start or mark. The root is never a card. A card whose reply or
- * line is marked as a mistake for now is still one of them, so it keeps its schedule. `stable` as in
+ * line is marked as a mistake or paused for now is still one of them, so it keeps its schedule. `stable` as in
  * `PracticeSource`.
  */
 function anyScopeBoardStates(tree: TreeNode, stable = false): ReadonlySet<string> {
@@ -266,10 +269,12 @@ export function introducesNewCards(newPerSession: number): boolean {
  * tree, each under its own colour and Start: the card is the whole file's): a reply held there that
  * is not a mistake is an `"alternative"` the session cannot continue from; one held only as a
  * mistake is a `"mistake"`. Anything else is wrong, also a reply that only stands below an own move
- * marked as a mistake (`repertoireNodes`). Where a preparation asks only the card's `answers`, any
+ * marked as a mistake (`repertoireNodes`). A reply whose training is paused is `"paused"`: it asks
+ * for the other move and is not wrong; elsewhere a trained line that holds the reply comes first.
+ * Where a preparation asks only the card's `answers`, any
  * other one held at the card's node is an `"alternative"` too.
  */
-export type PracticeAnswer = "answer" | "own" | "mistake" | "alternative" | "wrong";
+export type PracticeAnswer = "answer" | "own" | "mistake" | "alternative" | "paused" | "wrong";
 
 export function classifyPracticeAnswer(
     card: Pick<Position, "fen" | "answer"> & { node: TreeNode } & Pick<LivePracticeCard, "answers">,
@@ -282,12 +287,14 @@ export function classifyPracticeAnswer(
     const played = card.node.children.find((child) => child.san === san);
     if (played) {
         if (hasMistakeNag(played.nags)) return "mistake";
+        if (played.trainingPaused) return "paused";
         return !card.answers || card.answers.includes(san) ? "own" : "alternative";
     }
     const boardState = getBoardState(card.fen);
     // A card stands where its own side is to move.
     const color = isUserToMove(card.node.halfMoves, "white") ? "white" : "black";
     let mistake = false;
+    let paused = false;
     for (const source of [{ root, color, start }, ...others]) {
         if (source.color !== color) continue;
         const startPath = [...source.start];
@@ -299,10 +306,13 @@ export function classifyPracticeAnswer(
                 continue;
             const held = frame.node.children.find((child) => child.san === san);
             if (!held) continue;
-            if (!hasMistakeNag(held.nags)) return "alternative";
-            mistake = true;
+            if (hasMistakeNag(held.nags)) mistake = true;
+            else if (held.trainingPaused || isPausedLine(source.root, frame.position))
+                paused = true;
+            else return "alternative";
         }
     }
+    if (paused) return "paused";
     return mistake ? "mistake" : "wrong";
 }
 

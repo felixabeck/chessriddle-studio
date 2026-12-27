@@ -21,6 +21,7 @@ const {
     MAX_COACH_REPERTOIRE_BYTES,
     REPERTOIRE_BOUNDS,
     indexedRepertoireColor,
+    onPausedLine,
     readRepertoireIndex,
     refreshRepertoireIndex,
     repertoireContext,
@@ -1048,6 +1049,20 @@ test("the index keeps which moves are marked as a mistake", async () => {
     await refreshRepertoireIndex(workspace);
     const { nodes } = readRepertoireIndex(workspace)!.files[0].chapters[0];
     expect(nodes.filter((node) => node.mistake).map((node) => node.san)).toEqual(["f6", "d4"]);
+});
+
+test("the index keeps the moves whose training is paused, and the Coach's look-up shows the mark", async () => {
+    games = { Paused: ["1. e4 c5 (1... e5 {[%crpause] Old} 2. Nf3) 2. d4 *"] };
+    serve([file("Paused", "repertoire", 1)]);
+    await refreshRepertoireIndex(workspace);
+    const { nodes } = readRepertoireIndex(workspace)!.files[0].chapters[0];
+    expect(nodes.filter((node) => node.paused).map((node) => node.san)).toEqual(["e5"]);
+    expect(nodes.filter((_, index) => onPausedLine(nodes)[index]).map(({ san }) => san)).toEqual([
+        "e5",
+        "Nf3",
+    ]);
+    const told = await repertoireContextWith(AFTER_E4, { maxGames: 1, budget: 4096 });
+    expect(told.text).toContain("[%crpause] Old");
 });
 
 describe("the Coach's look-up tells a position's notes and arrows", () => {

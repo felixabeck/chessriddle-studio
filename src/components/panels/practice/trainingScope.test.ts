@@ -190,6 +190,10 @@ test("a part keeps the positions an earlier branch of the tree reaches first", (
     // A shared position the player reaches below an own mistake is not part of it.
     root.children[1].children[0].children[0].children[0].children[0].nags = [2];
     expect(from([1, 0, 0, 0])).toEqual([["tree", ["Nc3"]]]);
+    // Nor one below a move whose training is paused.
+    root.children[1].children[0].children[0].children[0].children[0].nags = [];
+    root.children[1].children[0].children[0].children[0].children[0].trainingPaused = true;
+    expect(from([1, 0, 0, 0])).toEqual([["tree", ["Nc3"]]]);
 });
 
 test("the choice lists sections and numbered chapters, without paused ones", () => {

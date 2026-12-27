@@ -29,6 +29,9 @@ use crate::{
 pub(crate) const COACH_COMMENT_COMMAND: &str = "crcoach";
 /// The bare command on the first move of a variation the Coach added.
 pub(crate) const COACH_LINE_COMMAND: &str = "crcoachline";
+/// On a repertoire move whose training is paused, with everything after it (`PAUSE_COMMAND` in
+/// `treeReducer.ts`).
+const PAUSE_COMMAND: &str = "crpause";
 /// The diagram marker a comment may carry, kept like a command.
 const DIAGRAM_MARKER: &str = "[#]";
 /// Longest comment text, in UTF-8 bytes of its normalised text.
@@ -364,6 +367,8 @@ pub(crate) enum CommentOperation {
     SetGameComment { text: Option<String> },
     /// Replaces the move's symbols (NAGs); an empty list deletes them.
     SetSymbols { at: MoveRef, symbols: Vec<String> },
+    /// Pauses the training from a repertoire move on, or takes that move's own pause off.
+    SetTrainingPause { at: MoveRef, paused: bool },
     /// Adds a variation as an alternative to a move. `comments` go after variation moves, by
     /// index into `moves`, as the author's comments; a Coach line carries the line mark.
     AddVariation {
@@ -450,6 +455,10 @@ pub(crate) enum EditRefusal {
     NoComment {
         label: String,
     },
+    /// The move carries no training pause of its own.
+    NotPaused {
+        label: String,
+    },
     /// The operation needs a move inside a variation; the move named is on the main line.
     MainLine {
         label: String,
@@ -527,6 +536,10 @@ impl EditRefusal {
                 index + 1
             ),
             Self::NoComment { label } => format!("There is no such comment at {label}."),
+            Self::NotPaused { label } => format!(
+                "Training is not paused at {label} itself. A pause covers everything after its \
+                 move: name the move that carries [%{PAUSE_COMMAND}]."
+            ),
             Self::MainLine { label } => {
                 format!("{label} is a move played; only a variation can be continued or deleted.")
             }
@@ -562,6 +575,8 @@ pub(crate) struct MoveAnnotations {
     pub comment: String,
     pub coach_comment: Option<String>,
     pub symbols: Vec<String>,
+    /// The move's own training pause.
+    pub training_paused: bool,
     /// Each variation stored at the move, in SAN.
     pub variations: Vec<String>,
     /// For a move inside a variation: the moves of its line after it, in SAN.
@@ -1027,6 +1042,7 @@ fn apply(
         CommentOperation::SetComment { at, .. }
         | CommentOperation::RemoveComment { at, .. }
         | CommentOperation::SetSymbols { at, .. }
+        | CommentOperation::SetTrainingPause { at, .. }
         | CommentOperation::AddVariation { at, .. }
         | CommentOperation::ContinueVariation { at, .. }
         | CommentOperation::RemoveVariation { at } => at,
@@ -1121,6 +1137,20 @@ fn apply(
         CommentOperation::SetSymbols { symbols, .. } => {
             set_symbols(list, range, symbols, &label).map(|()| here)
         }
+        CommentOperation::SetTrainingPause { paused, .. } => {
+            // A move paused already keeps its comment as it is.
+            if *paused == is_training_paused(&list[range.clone()]) {
+                if *paused {
+                    Ok(here)
+                } else {
+                    Err(EditRefusal::NotPaused { label })
+                }
+            } else {
+                let command = paused.then(|| format!("[%{PAUSE_COMMAND}]"));
+                replace_command(list, range, is_pause_command, command);
+                Ok(here)
+            }
+        }
         CommentOperation::ContinueVariation {
             author,
             moves,
@@ -1210,15 +1240,44 @@ fn coach_command(text: &str) -> String {
 }
 
 /// Gives the Coach comment of `range` to `text` (`None` deletes it), keeping everything else of
-/// the comments. Every Coach comment of the range goes; the new one leads the range's first
-/// readable comment, or a new comment. Returns whether the range had a Coach comment.
+/// the comments. Returns whether the range had a Coach comment.
 fn set_coach_comment(
     nodes: &mut Vec<RawGameNode>,
     range: std::ops::Range<usize>,
     text: Option<&str>,
 ) -> bool {
+    replace_command(
+        nodes,
+        range,
+        |command| coach_comment_of(command).is_some(),
+        text.map(coach_command),
+    )
+}
+
+/// The bare training pause; one with an argument is not Studio's.
+fn is_pause_command(command: &CommentCommand<'_>) -> bool {
+    command.name == PAUSE_COMMAND && command.tail.is_empty()
+}
+
+/// Whether a move's tokens carry the training pause.
+fn is_training_paused(nodes: &[RawGameNode]) -> bool {
+    nodes.iter().any(|node| match node {
+        RawGameNode::Comment(payload) => comment_text(payload)
+            .is_some_and(|comment| comment_commands(comment).iter().any(is_pause_command)),
+        _ => false,
+    })
+}
+
+/// Takes every command `matches` names out of the comments of `range` and writes `replacement`
+/// before the range's first readable comment, or in a new comment; everything else of the
+/// comments stays. Returns whether the range had such a command.
+fn replace_command(
+    nodes: &mut Vec<RawGameNode>,
+    range: std::ops::Range<usize>,
+    matches: impl Fn(&CommentCommand<'_>) -> bool,
+    mut replacement: Option<String>,
+) -> bool {
     let mut had = false;
-    let mut first = None;
     let mut emptied = Vec::new();
     for index in range.clone() {
         let RawGameNode::Comment(payload) = &nodes[index] else {
@@ -1229,15 +1288,12 @@ fn set_coach_comment(
         };
         let mut rewritten = comment.to_owned();
         for command in comment_commands(comment).iter().rev() {
-            if coach_comment_of(command).is_some() {
+            if matches(command) {
                 had = true;
                 rewritten = remove_range(&rewritten, command.start, command.end);
             }
         }
-        let keep = first.is_none() && text.is_some();
-        first.get_or_insert(index);
-        if keep {
-            let command = coach_command(text.unwrap_or_default());
+        if let Some(command) = replacement.take() {
             rewritten = if rewritten.is_empty() {
                 command
             } else {
@@ -1256,8 +1312,9 @@ fn set_coach_comment(
     for index in emptied.into_iter().rev() {
         nodes.remove(index);
     }
-    if let (Some(text), None) = (text, first) {
-        insert_comment(nodes, range, coach_command(text));
+    // Still here: the range has no readable comment, so nothing was removed from it either.
+    if let Some(command) = replacement {
+        insert_comment(nodes, range, command);
     }
     had
 }
@@ -1527,7 +1584,7 @@ fn annotations_in(
     let mut texts = Vec::new();
     let mut coach_comment = None;
     let mut symbols = Vec::new();
-    for node in &list[range] {
+    for node in &list[range.clone()] {
         match node {
             RawGameNode::Comment(payload) => {
                 if let Some(split) = comment_text(payload).map(split_comment) {
@@ -1544,6 +1601,7 @@ fn annotations_in(
         }
     }
     MoveAnnotations {
+        training_paused: is_training_paused(&list[range]),
         label,
         line,
         comment: texts.join("\n"),
@@ -1783,6 +1841,7 @@ mod tests {
                 comment: "mine. And\nmore!".into(),
                 coach_comment: Some("Old[1].".into()),
                 symbols: vec!["!".into()],
+                training_paused: false,
                 variations: vec!["d4".into()],
                 continues: String::new(),
             }]
@@ -1923,6 +1982,68 @@ mod tests {
         )
         .unwrap();
         assert_eq!(render(START, &removed.moves), "{[%evp 0,1]} 1. e4 e5");
+    }
+
+    #[test]
+    fn a_training_pause_is_written_and_taken_off_keeping_the_rest_of_the_comments() {
+        let start = Chess::default();
+        let pause = |at: MoveRef, paused| CommentOperation::SetTrainingPause { at, paused };
+        let nf3 = || at_line(1, Color::Black, "e5", &["c5", "Nf3"]);
+        let game = stream(
+            &start,
+            &[
+                "e4",
+                "e5",
+                "(",
+                "c5",
+                "Nf3",
+                "{[%crname Old] Mine [%crcoach Fine.]}",
+                "d6",
+                ")",
+            ],
+        );
+        let edited = edit(&start, &game, &[pause(nf3(), true)]).unwrap();
+        assert!(edited.changed && edited.touched[0].training_paused);
+        assert_eq!(edited.touched[0].comment, "Mine");
+        let text = render(START, &edited.moves);
+        assert!(
+            text.contains("2. Nf3 {[%crpause] [%crname Old] Mine [%crcoach Fine.]}"),
+            "{text}"
+        );
+        // Paused already: nothing changes. The move below carries no pause of its own.
+        assert!(
+            !edit(&start, &edited.moves, &[pause(nf3(), true)])
+                .unwrap()
+                .changed
+        );
+        let below = at_line(1, Color::Black, "e5", &["c5", "Nf3", "d6"]);
+        let refusal = edit(&start, &edited.moves, &[pause(below, false)]).unwrap_err();
+        assert!(refusal
+            .text()
+            .contains("name the move that carries [%crpause]"));
+        let resumed = edit(&start, &edited.moves, &[pause(nf3(), false)]).unwrap();
+        assert_eq!(resumed.moves, game);
+        assert!(!resumed.touched[0].training_paused);
+
+        // A move without a comment gets one of its own, which goes again with the pause.
+        let bare = edit(&start, &game, &[pause(at(1, Color::White, "e4"), true)]).unwrap();
+        assert!(render(START, &bare.moves).starts_with("1. e4 {[%crpause]}"));
+        let back = edit(
+            &start,
+            &bare.moves,
+            &[pause(at(1, Color::White, "e4"), false)],
+        )
+        .unwrap();
+        assert_eq!(back.moves, game);
+
+        // Only the bare command is a pause; one with an argument is kept as it is.
+        let other = stream(&start, &["e4", "{[%crpause x]}", "e5"]);
+        let e4 = || at(1, Color::White, "e4");
+        assert!(edit(&start, &other, &[pause(e4(), false)]).is_err());
+        let both = edit(&start, &other, &[pause(e4(), true)]).unwrap();
+        assert!(render(START, &both.moves).contains("{[%crpause] [%crpause x]}"));
+        let kept = edit(&start, &both.moves, &[pause(e4(), false)]).unwrap();
+        assert_eq!(kept.moves, other);
     }
 
     #[test]

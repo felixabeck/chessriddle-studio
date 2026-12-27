@@ -214,7 +214,9 @@ export function usePracticeSession({
     deckIdentityRef.current = deckIdentity;
     const currentTabIdRef = useRef(currentTabId);
     currentTabIdRef.current = currentTabId;
-    const [alternative, setAlternative] = useState(false);
+    // Why the last reply was neither rated nor taken: the repertoire holds it, but another move is
+    // asked (`alternative`), or its training is paused (`paused`).
+    const [unrated, setUnrated] = useState<"alternative" | "paused" | null>(null);
     // The last wrong move was one the repertoire marks as a mistake (`?`, `??`, `?!`). Shown only in
     // the retry phase, and every move that leads there sets it, so a new card needs no reset.
     const [mistake, setMistake] = useState(false);
@@ -525,7 +527,7 @@ export function usePracticeSession({
                       positionKey: key,
                       expected: resolved.answer,
                   };
-            setAlternative(false);
+            setUnrated(null);
             setInvisible(true);
             setShowComments(false);
             setEvalOpen(false);
@@ -663,12 +665,12 @@ export function usePracticeSession({
                 classification !== "answer"
             )
                 return;
-            if (classification === "alternative") {
-                setAlternative(true);
+            if (classification === "alternative" || classification === "paused") {
+                setUnrated(classification);
                 setMistake(false);
                 return;
             }
-            setAlternative(false);
+            setUnrated(null);
             setMistake(classification === "mistake");
             const timeTaken = Date.now() - presentationRef.current.startedAt;
             const presentation = presentationRef.current;
@@ -743,7 +745,7 @@ export function usePracticeSession({
         const session = sessionRef.current;
         if (session.phase !== "retry" || !session.answer) return;
         presentationRef.current.revealed = true;
-        setAlternative(false);
+        setUnrated(null);
         setMistake(false);
         setSession(
             practiceSessionReducer(session, {
@@ -1040,7 +1042,7 @@ export function usePracticeSession({
                 ? completedSummary
                 : null,
         newPerSession,
-        alternative,
+        unrated,
         mistake,
         currentCard,
         liveCard,

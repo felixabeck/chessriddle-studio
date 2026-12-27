@@ -36,6 +36,7 @@ import {
     getBoardState,
     longestBoardStatePath,
     normalizeFen,
+    treeIterator,
     type GameHeaders,
     type TreeNode,
     type TreeState,
@@ -166,6 +167,7 @@ export function compareRepertoireTrees(a: TreeNode, b: TreeNode): "equal" | "ord
     while (stack.length > 0) {
         const [left, right] = stack.pop()!;
         if (differingFields(left, right).length > 0) return "merge";
+        if (left.trainingPaused !== right.trainingPaused) return "merge";
         if (left.children.length !== right.children.length) return "merge";
         const rightStates = right.children.map((child) => getBoardState(child.fen));
         for (const [index, child] of left.children.entries()) {
@@ -177,6 +179,68 @@ export function compareRepertoireTrees(a: TreeNode, b: TreeNode): "equal" | "ord
         }
     }
     return orderOnly ? "order" : "equal";
+}
+
+/** Per node of `root` whether its training is paused, by its own mark or one above it. */
+function pausedStates(root: TreeNode): Map<TreeNode, boolean> {
+    const states = new Map([[root, false]]);
+    // Pre-order: a parent's state is known before its children's.
+    for (const { node } of treeIterator(root)) {
+        for (const child of node.children) {
+            states.set(child, states.get(node)! || child.trainingPaused === true);
+        }
+    }
+    return states;
+}
+
+/**
+ * Brings the games' training pauses in line with the edited tree. A move whose state there differs
+ * from `merged`, the merge of the games after the structural edits, gets the edited state in each
+ * game holding it; every other move keeps its game's own. A pause covers everything below it, so a
+ * game move above one that is trained becomes trained too, and the lines beside it keep their
+ * pause by marks of their own. In the edited tree such a move is trained already, so the games
+ * merge back to it.
+ */
+function settlePauses(
+    edited: TreeNode,
+    merged: TreeNode,
+    holders: ReadonlyMap<TreeNode, readonly { game: EditedGame; node: TreeNode }[]>,
+    games: readonly EditedGame[],
+): void {
+    const before = pausedStates(merged);
+    const after = pausedStates(edited);
+    /** The state the edit gives a game's node; a node without one keeps its own. */
+    const wanted = new Map<TreeNode, boolean>();
+    const stack: [TreeNode, TreeNode][] = [[edited, merged]];
+    while (stack.length > 0) {
+        const [target, held] = stack.pop()!;
+        const paused = after.get(target)!;
+        if (before.get(held) !== paused) {
+            for (const { node } of holders.get(held) ?? []) wanted.set(node, paused);
+        }
+        for (const child of target.children) {
+            const match = childByBoardState(held, getBoardState(child.fen));
+            if (match) stack.push([child, match]);
+        }
+    }
+    if (wanted.size === 0) return;
+    for (const game of games) {
+        const own = pausedStates(game.root);
+        const settled = new Map<TreeNode, boolean>();
+        // Children before their parent.
+        for (const node of [...own.keys()].reverse()) {
+            const paused = wanted.get(node) ?? own.get(node)!;
+            settled.set(node, paused && node.children.every((child) => settled.get(child)));
+        }
+        if ([...own].every(([node, paused]) => settled.get(node) === paused)) continue;
+        for (const node of own.keys()) {
+            for (const child of node.children) {
+                if (settled.get(child) && !settled.get(node)) child.trainingPaused = true;
+                else delete child.trainingPaused;
+            }
+        }
+        game.touched = true;
+    }
 }
 
 /** The board states along `path` from `root`, or `null` when the path does not resolve. */
@@ -425,6 +489,8 @@ export async function planTreeSave(
             if (match) annotate.push([match, child]);
         }
     }
+
+    settlePauses(edited.root, restructured.tree, restructured.holders, remaining());
 
     // C2.5: a touched game's Start mark follows its move, or goes with it.
     for (const game of games) {

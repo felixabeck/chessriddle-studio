@@ -7,7 +7,9 @@ import type { PositionStats } from "@/bindings";
 import {
     type IndexedRepertoireFile,
     indexedRepertoireColor,
+    onLineFrom,
     onOwnMistakeLine,
+    onPausedLine,
 } from "@/state/repertoireIndex";
 import { digest64 } from "@/utils/digest64";
 import { latestGameYear } from "@/utils/gameYears";
@@ -136,25 +138,20 @@ function onRemovedMoveLine(
     removedMoves: ReadonlySet<MoveKey>,
     userColor: PreparationColor,
 ): boolean[] {
-    const removed: boolean[] = [];
-    for (const { parent, san } of nodes) {
-        const from = parent >= 0 ? nodes[parent] : null;
-        removed.push(
-            from !== null &&
-                san !== null &&
-                (removed[parent] ||
-                    (isUserToMove(from.halfMoves, userColor) &&
-                        removedMoves.has(moveKey(from.boardState, san)))),
-        );
-    }
-    return removed;
+    return onLineFrom(
+        nodes,
+        ({ san }, from) =>
+            san !== null &&
+            isUserToMove(from.halfMoves, userColor) &&
+            removedMoves.has(moveKey(from.boardState, san)),
+    );
 }
 
 /**
  * The chapters without those that start from a position the choices take out: one that only stands
  * below a removed move, in a chapter that stays or in one that goes the same way. A chapter whose
- * start no other chapter's repertoire moves reach stays; a line below the user's own mistake
- * reaches nothing.
+ * start no other chapter's repertoire moves reach stays; a line below the user's own mistake or a
+ * paused move reaches nothing.
  */
 function chosenChapters(
     files: readonly IndexedRepertoireFile[],
@@ -178,9 +175,10 @@ function chosenChapters(
         const open = new Set<number>();
         const takenOut = new Set<number>();
         const mistakeLine = onOwnMistakeLine(nodes, userColor);
+        const paused = onPausedLine(nodes);
         const removed = onRemovedMoveLine(nodes, removedMoves, userColor);
         for (const [index, node] of nodes.entries()) {
-            if (node.parent < 0 || mistakeLine[index]) continue;
+            if (node.parent < 0 || mistakeLine[index] || paused[index]) continue;
             for (const start of startingAt.get(node.boardState) ?? []) {
                 (removed[index] ? takenOut : open).add(start);
             }
@@ -205,7 +203,7 @@ function chosenChapters(
     return chapters.filter((_, index) => kept.has(index));
 }
 
-/** The user's moves at every choice point, from all files whatever is chosen. */
+/** The user's trained moves at every choice point, from all files whatever is chosen. */
 function defenceOptions(
     files: readonly IndexedRepertoireFile[],
     opponentColor: PreparationColor,
@@ -216,11 +214,12 @@ function defenceOptions(
         const file = files[fileIndex];
         const { nodes } = file.chapters[chapterIndex];
         const mistakeLine = onOwnMistakeLine(nodes, userColor);
+        const paused = onPausedLine(nodes);
         for (const [index, node] of nodes.entries()) {
             if (node.parent < 0 || node.san === null) continue;
             const parent = nodes[node.parent];
             const userMoved = isUserToMove(parent.halfMoves, userColor);
-            if (!userMoved || mistakeLine[index]) continue;
+            if (!userMoved || mistakeLine[index] || paused[index]) continue;
             // A choice point is the root, or directly follows the opponent's first move: at most
             // the user's own first move stands before that one.
             const depth = parent.path.length;
@@ -490,7 +489,8 @@ function attachBridges(
 /**
  * Builds the graph of every chapter of the user's colour. The user's moves marked as a mistake,
  * the moves the choices take out and all that follows them, also in chapters that start there
- * (`chosenChapters`), are no part of it. A choice whose move
+ * (`chosenChapters`), are no part of it. Nor are the lines whose training is paused; their moves
+ * only count as covered, so they are no gap. A choice whose move
  * the files no longer offer has no effect. With his games, the transpositions they take into the
  * files are part of it too.
  */
@@ -513,6 +513,8 @@ export function buildPreparationGraph(
 
     const positions = new Map<string, GraphPosition>();
     const roots = new Set<string>();
+    /** The moves on paused lines: held by the files, though nothing below them is trained. */
+    const pausedMoves: { from: string; san: string }[] = [];
     let rank = 0;
 
     const chapters = userChapters(files, opponentColor);
@@ -526,6 +528,7 @@ export function buildPreparationGraph(
         const { nodes } = chapter;
         const start = chapter.headers.start ?? [];
         const mistakeLine = onOwnMistakeLine(nodes, userColor);
+        const paused = onPausedLine(nodes);
         const removed = onRemovedMoveLine(nodes, removedMoves, userColor);
         const groups = new Array<MoveKey | null>(nodes.length).fill(null);
         const answers = new Map<number, string[]>();
@@ -539,6 +542,10 @@ export function buildPreparationGraph(
                 // The side that moved to reach this node is the one not to move now.
                 const userMoved = !userToMove;
                 if (mistakeLine[nodeIndex] || removed[nodeIndex]) continue;
+                if (paused[nodeIndex]) {
+                    pausedMoves.push({ from: parent.boardState, san: node.san });
+                    continue;
+                }
                 groups[nodeIndex] = groups[node.parent] ?? (userMoved ? null : key);
                 const from = positions.get(parent.boardState)!;
                 from.moves.set(node.san, node.boardState);
@@ -590,6 +597,8 @@ export function buildPreparationGraph(
         rank += nodes.length;
     }
 
+    // Once every chapter is in, so the order of the chapters does not matter.
+    for (const { from, san } of pausedMoves) positions.get(from)?.covered.add(san);
     if (opponent) attachBridges(positions, opponent);
     const order = linkPositions(positions, roots);
     return {

@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將章節顯示為單一樹狀結構或清單、將變化歸入分組、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫檔案中的對局稱為章節，例如每個變例一章。開啟開局庫檔案時，其所有章節會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -29,6 +29,8 @@ source: 29c9a95a195e0705
 
 暫停你現在不下的開局庫：
 在 [[page:library]] 中選擇一個開局庫檔案，然後在它的 ⋯ 選單中選擇 {{label:Files.TrainingPause.Pause}}；若只想暫停一個章節，就在清單中右鍵點擊該章節。之後 {{label:Home.Card.TrainOpenings.Title}}、待訓練局面數和對手備戰都會將其排除，資料庫會將該檔案標為 {{label:Files.TrainingPause.Paused}} 或 {{label:Files.TrainingPause.PartlyPaused}}。它的著法和你的練習進度都會保留，你仍可以在它自己的分頁中練習它。未暫停的章節也有的局面仍留在訓練中。{{label:Files.TrainingPause.Resume}} 可將其恢復；期間到期的卡片會立即到期。暫停以 [Training "paused"] 寫入每個章節的 PGN，因此會隨檔案同步到你的其他裝置。
+
+若只想暫停一個變化，在棋譜中右鍵點擊它的第一步棋，然後選擇 {{label:Notation.PauseFromHere}}。這步棋及其後的所有著法就會從訓練、待訓練局面數和對手備戰中排除，在開局庫自己的分頁中練習時也一樣。該變化仍留在開局庫中，以暗色和暫停標誌顯示，並繼續計入覆蓋率。如果你在訓練中走了已暫停的著法，Studio 會告訴你，並要求走另一步，不計為錯誤。其他變化也會到達的局面仍留在訓練中。在該變化的任意一步棋上選擇 {{label:Files.TrainingPause.Resume}}，即可連同進度一起恢復。這種暫停也寫在 PGN 中，即該著法處的 [%crpause]。
 
 在分析棋盤的記譜中：
 - 只有一步長的旁支會以虛線框標示為 {{label:Notation.OpenVariation}}，方便您找出尚未完成的分支。按下 {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} 快捷鍵可跳至下一個未完成分支。只有開局庫會顯示此標記；在對局和其他檔案中，只有一步的旁支不會被標示。

@@ -1062,3 +1062,109 @@ function openingLineEnd(root: TreeNode, plies: number): TreeNode {
     for (let ply = 0; ply < plies; ply++) node = node.children[0];
     return node;
 }
+
+/** 1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 5. Nc3, with the older 5... Nc6 paused before 5... e6. */
+function pausedNc6() {
+    const line = ["e4", "c6", "d4", "d5", "exd5", "cxd5", "c4", "Nf6", "Nc3"];
+    const root = openingLine([...line, "Nc6", "Nf3", "Bg4", "cxd5", "Nxd5"]);
+    let nc3 = root;
+    for (const _ of line) nc3 = nc3.children[0];
+    let other = openingLine([...line, "e6", "Nf3", "Bb4"]);
+    for (const _ of line) other = other.children[0];
+    nc3.children.push(...other.children);
+    nc3.children[0].trainingPaused = true;
+    return { root, nc3 };
+}
+
+test("a paused move and everything after it is not asked, and playing it is not wrong", () => {
+    const { root, nc3 } = pausedNc6();
+    const cards = buildFromTree(root, "black", []);
+    expect(cards.map(({ answer }) => answer)).toEqual(["c6", "d5", "cxd5", "Nf6", "e6", "Bb4"]);
+
+    const card = resolvePracticeCard(root, getBoardState(nc3.fen), "black", [])!;
+    expect(card.answer).toBe("e6");
+    const classify = (san: string) =>
+        classifyPracticeAnswer({ ...card, node: card.frame.node }, san, root, []);
+    expect(classify("Nc6")).toBe("paused");
+    expect(classify("a6")).toBe("wrong");
+    // A preparation that names the paused reply does not ask it either.
+    expect(
+        resolvePracticeCard(root, getBoardState(nc3.fen), "black", [], ["Nc6", "e6"])!.answer,
+    ).toBe("e6");
+    // Marked as a mistake too, it is one.
+    nc3.children[0].nags = [6];
+    expect(classify("Nc6")).toBe("mistake");
+});
+
+test("a paused move of the opponent takes the replies below it out", () => {
+    const { root, nc3 } = pausedNc6();
+    nc3.children[1].children[0].trainingPaused = true;
+    expect(buildFromTree(root, "black", []).map(({ answer }) => answer)).not.toContain("Bb4");
+});
+
+test("cards of a paused line wait with their schedule, and a line that shares one still asks it", () => {
+    const { root, nc3 } = pausedNc6();
+    delete nc3.children[0].trainingPaused;
+    const reviewed = buildFromTree(root, "black", []).map((position) => ({
+        ...position,
+        card: { ...position.card, reps: 3 },
+    }));
+    nc3.children[0].trainingPaused = true;
+    const source = { root, color: "black" as const, start: [] };
+    const paused = syncDeck(reviewed, [source]);
+    expect(paused).toMatchObject({ removed: 0 });
+    expect(paused.positions.filter((position) => position.outOfScope)).toHaveLength(2);
+    delete nc3.children[0].trainingPaused;
+    const resumed = syncDeck(paused.positions, [source]).positions;
+    expect(inScopeCards(resumed).filter(({ card }) => card.reps === 3)).toHaveLength(
+        reviewed.length,
+    );
+
+    // 5. Nf3 Nc6 6. Nc3 reaches the position after 5. Nc3 Nc6 6. Nf3, whose reply stays asked.
+    nc3.children[0].trainingPaused = true;
+    const shared = openingLine([
+        "e4",
+        "c6",
+        "d4",
+        "d5",
+        "exd5",
+        "cxd5",
+        "c4",
+        "Nf6",
+        "Nf3",
+        "Nc6",
+        "Nc3",
+        "Bg4",
+    ]);
+    const other = { root: shared, color: "black" as const, start: [] };
+    const both = syncDeck(paused.positions, [source, other]);
+    expect(inScopeCards(both.positions).map(({ answer }) => answer)).toContain("Bg4");
+});
+
+test("a reply held elsewhere is the alternative on a trained line, paused on a paused one", () => {
+    // The card stands after 1. e4 e5 2. Nf3 Nc6; 1. Nf3 Nc6 2. e4 e5 reaches it with 3. d4.
+    const root = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+    const branch = openingLine(["Nf3", "Nc6", "e4", "e5", "d4"]);
+    root.children.push(...branch.children);
+    let node = root;
+    for (let depth = 0; depth < 4; depth++) node = node.children[0];
+    const card = resolvePracticeCard(root, getBoardState(node.fen), "white", [])!;
+    const classify = (others: Parameters<typeof classifyPracticeAnswer>[4] = []) =>
+        classifyPracticeAnswer({ ...card, node: card.frame.node }, "d4", root, [], others);
+    expect(classify()).toBe("alternative");
+    root.children[1].trainingPaused = true;
+    expect(classify()).toBe("paused");
+    // Paused at the reply itself, and paused before a mistake elsewhere.
+    delete root.children[1].trainingPaused;
+    let reply = root.children[1];
+    while (reply.children.length > 0) reply = reply.children[0];
+    reply.trainingPaused = true;
+    expect(classify()).toBe("paused");
+    const marked = openingLine(["Nf3", "Nc6", "e4", "e5", "d4"]);
+    let mistake = marked;
+    while (mistake.children.length > 0) mistake = mistake.children[0];
+    mistake.nags = [2];
+    expect(classify([{ root: marked, color: "white", start: [] }])).toBe("paused");
+    const chapter = openingLine(["Nf3", "Nc6", "e4", "e5", "d4"]);
+    expect(classify([{ root: chapter, color: "white", start: [] }])).toBe("alternative");
+});

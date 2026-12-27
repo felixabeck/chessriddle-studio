@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, przeglądaj jego rozdziały jako jedno drzewo lub jako listę, układaj jego warianty w grupy, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Partie pliku repertuaru nazywają się rozdziałami, na przykład po jednym na wariant. Otwarcie pliku repertuaru pokazuje wszystkie jego rozdziały połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,8 @@ Buduj swój repertuar na karcie {{label:Board.Tabs.Repertoire}}:
 
 Wstrzymanie repertuaru, którego teraz nie grasz:
 W [[page:library]] wybierz plik repertuaru i w jego menu ⋯ wybierz {{label:Files.TrainingPause.Pause}} albo kliknij prawym przyciskiem rozdział na liście, aby wstrzymać tylko ten rozdział. {{label:Home.Card.TrainOpenings.Title}}, liczba pozycji do treningu i przygotowanie do przeciwnika go wtedy pomijają, a Biblioteka oznacza plik jako {{label:Files.TrainingPause.Paused}} lub {{label:Files.TrainingPause.PartlyPaused}}. Jego ruchy i twoje postępy zostają, a nadal możesz go ćwiczyć w jego własnej karcie. Pozycja, którą ma też niewstrzymany rozdział, zostaje w treningu. {{label:Files.TrainingPause.Resume}} go przywraca; karty, których termin minął w tym czasie, są od razu do powtórki. Wstrzymanie zapisuje się w PGN każdego rozdziału jako [Training "paused"], więc trafia razem z plikiem na twoje inne urządzenia.
+
+Aby wstrzymać jeden wariant, kliknij prawym przyciskiem jego pierwszy ruch w notacji i wybierz {{label:Notation.PauseFromHere}}. Ruch i wszystko po nim znika wtedy z treningu, z liczby pozycji do treningu i z przygotowania do przeciwnika, także gdy ćwiczysz we własnej karcie repertuaru. Wariant zostaje w repertuarze, przygaszony i ze znakiem pauzy, i nadal liczy się do pokrycia. Jeśli zagrasz wstrzymany ruch w treningu, Studio o tym powie i poprosi o inny, nie licząc błędu. Pozycja, do której prowadzi też inny wariant, zostaje w treningu. {{label:Files.TrainingPause.Resume}} na dowolnym ruchu wariantu przywraca go razem z twoimi postępami. To wstrzymanie też jest w PGN, jako [%crpause] przy ruchu.
 
 W notacji na tablicy analizy:
 - Odgałęzienie o długości zaledwie jednego ruchu ma przerywaną ramkę jako {{label:Notation.OpenVariation}}, co pomaga wychwycić niedokończone warianty. Naciśnij skrót {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, aby przejść do kolejnego. To oznaczenie występuje tylko w repertuarach; w partiach i innych plikach odgałęzienie złożone z jednego ruchu nie jest oznaczane.

@@ -2,6 +2,8 @@ import type { Color } from "chessops";
 import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import { Box, Menu, Text } from "@mantine/core";
 import {
+  CirclePause,
+  CirclePlay,
   Merge,
   MessageSquareText,
   Pencil,
@@ -52,6 +54,7 @@ import {
   getBoardState,
   getEffectiveGameEnd,
   getNodeAtPath,
+  isPausedLine,
   type TreeNode,
 } from "@/utils/treeReducer";
 import { variationStartPath } from "@/state/store/tree";
@@ -116,7 +119,7 @@ type CompleteMoveCellProps = {
   root: TreeNode;
 };
 
-// The move menu holds up to fifteen items; in a short window it would run past the edge, so it
+// The move menu holds up to sixteen items; in a short window it would run past the edge, so it
 // keeps to the space beside the move and scrolls instead.
 const MOVE_MENU_PROPS = {
   width: 200,
@@ -179,6 +182,12 @@ function CompleteMoveCell({
   }, [fen, fileOccurrences, path, root]);
   const [open, setOpen] = useState(false);
   const { t } = useTranslation();
+  // Shown where the menu can lift it: in the notation of a stored repertoire (`trainFrom`).
+  const repertoireView = useContext(RepertoireNotationContext);
+  const paused = useMemo(
+    () => repertoireView?.trainFrom !== undefined && isPausedLine(root, path),
+    [path, repertoireView, root],
+  );
   const showClockTimes = useAtomValue(showClockTimesAtom);
   const showEngineMarks = useAtomValue(showEngineMarksAtom);
   const annotations = showEngineMarks ? allAnnotations : nagGlyphs(shownNags(node, false));
@@ -233,6 +242,7 @@ function CompleteMoveCell({
       openVariation={openVariation}
       unsure={unsure}
       solutionMark={solutionMark}
+      paused={paused}
     />
   ) : null;
   // Outside the move button, like the clock: not part of the move's accessible name.
@@ -285,6 +295,18 @@ function CompleteMoveCell({
             <EngineIcon aria-hidden />
           </span>
         )}
+        {paused && node.trainingPaused && (
+          // Training is paused from this move on: a small pause sign before it.
+          <span
+            className={classes.trainingPaused}
+            data-notation-training-paused
+            role="img"
+            data-tooltip={t("Notation.TrainingPausedHint")}
+            aria-label={t("Notation.TrainingPausedHint")}
+          >
+            <CirclePause aria-hidden />
+          </span>
+        )}
         {hasNumber && <span className={classes.moveNumber}>{moveNumber}</span>}
         {open && move && moveActions && store.getState().root === root ? (
           <Menu opened onClose={() => setOpen(false)} {...MOVE_MENU_PROPS}>
@@ -317,6 +339,7 @@ function CompleteMoveCell({
             analysis={analysis}
             openVariation={openVariation}
             unsure={unsure}
+            paused={paused}
             onClose={() => setOpen(false)}
           />
         ) : (
@@ -457,6 +480,8 @@ type MoveMenuActions = {
   /** A repertoire in Read: switches to Edit and shows the lines from this move. */
   editLinesFromHere?: () => void;
   trainFromHere?: () => void;
+  pauseTraining?: () => void;
+  resumeTraining?: () => void;
   namePosition?: () => void;
   renamePosition?: () => void;
   removeName?: () => void;
@@ -513,6 +538,22 @@ function MoveActionItems({
           onClick={() => onAction(actions.trainFromHere!)}
         >
           {t("Notation.TrainFromHere")}
+        </Menu.Item>
+      )}
+      {actions.pauseTraining && (
+        <Menu.Item
+          leftSection={<CirclePause size="0.875rem" />}
+          onClick={() => onAction(actions.pauseTraining!)}
+        >
+          {t("Notation.PauseFromHere")}
+        </Menu.Item>
+      )}
+      {actions.resumeTraining && (
+        <Menu.Item
+          leftSection={<CirclePlay size="0.875rem" />}
+          onClick={() => onAction(actions.resumeTraining!)}
+        >
+          {t("Files.TrainingPause.Resume")}
         </Menu.Item>
       )}
       {actions.namePosition && (
@@ -659,6 +700,7 @@ function OpenMoveMenu({
   analysis,
   openVariation,
   unsure,
+  paused,
   onClose,
 }: {
   store: NonNullable<React.ContextType<typeof TreeStateContext>>;
@@ -674,6 +716,8 @@ function OpenMoveMenu({
   analysis?: boolean;
   openVariation?: boolean;
   unsure?: boolean;
+  /** The move is on a line whose training is paused (`isPausedLine`). */
+  paused: boolean;
   onClose: () => void;
 }) {
   const [currentTab] = useOwnerTab();
@@ -708,6 +752,7 @@ function OpenMoveMenu({
           analysis={analysis}
           openVariation={openVariation}
           unsure={unsure}
+          paused={paused}
         />
       </Menu.Target>
       <Menu.Dropdown>
@@ -722,8 +767,17 @@ function OpenMoveMenu({
                   }
                 : undefined,
             trainFromHere:
-              repertoireView?.trainFrom && menuNode.children.length > 0
+              repertoireView?.trainFrom && !paused && menuNode.children.length > 0
                 ? () => repertoireView.trainFrom!(path)
+                : undefined,
+            pauseTraining:
+              repertoireView?.trainFrom && !paused
+                ? () => actions.setTrainingPaused(path, true)
+                : undefined,
+            // On every move of a paused line, so the whole line comes back from wherever it is.
+            resumeTraining:
+              repertoireView?.trainFrom && paused
+                ? () => actions.setTrainingPaused(path, false)
                 : undefined,
             namePosition:
               repertoireView && positionName === undefined

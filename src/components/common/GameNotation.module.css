@@ -77,13 +77,16 @@
 }
 
 .coachLine svg,
-.reportLine svg {
+.reportLine svg,
+.trainingPaused svg {
   width: 0.8em;
   height: 0.8em;
 }
 
-/* The small engine icon before a better line of the game report. */
-.reportLine {
+/* The small engine icon before a better line of the game report, and the pause sign before a move
+   whose training is paused from there on. */
+.reportLine,
+.trainingPaused {
   display: inline-flex;
   margin-right: 3px;
   color: var(--mantine-color-dimmed);

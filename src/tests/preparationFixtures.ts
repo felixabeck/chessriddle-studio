@@ -54,7 +54,13 @@ export function makeFileMetadata(name: string, numGames = 1): FileMetadata {
     };
 }
 
-export type MoveSpec = { san: string; nags?: number[]; children?: MoveSpec[] };
+export type MoveSpec = {
+    san: string;
+    nags?: number[];
+    /** Training is paused from this move on. */
+    paused?: true;
+    children?: MoveSpec[];
+};
 
 /** Builds a real chess tree and its matching `IndexedRepertoireChapter` from SAN specs. */
 export function buildChapter(options: {
@@ -83,6 +89,7 @@ export function buildChapter(options: {
                 halfMoves: parent.halfMoves + 1,
                 shapes: [],
                 nags: (spec.nags ?? []) as TreeNode["nags"],
+                ...(spec.paused ? { trainingPaused: true as const } : {}),
                 comment: "",
             };
             parent.children.push(child);
@@ -103,6 +110,7 @@ export function buildChapter(options: {
             halfMoves: node.halfMoves,
             hasContinuation: node.children.length > 0,
             ...(hasMistakeNag(node.nags) ? { mistake: true as const } : {}),
+            ...(node.trainingPaused ? { paused: true as const } : {}),
         });
         for (let i = 0; i < node.children.length; i++) {
             flatten(node.children[i], index, [...path, i]);

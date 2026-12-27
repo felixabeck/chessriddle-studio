@@ -330,6 +330,22 @@ describe("position order marks", () => {
     });
 });
 
+test("a bare training pause is lifted from a move, once; with an argument or on the root it stays", () => {
+    const marks = { modelNodeMarks: true };
+    expect(splitPgnComment("[%crpause] [%evp 0,1] Old [%crpause]", marks)).toMatchObject({
+        trainingPaused: true,
+        commands: "[%evp 0,1]",
+    });
+    for (const split of [splitPgnComment("[%crpause x]", marks), splitPgnComment("[%crpause]")]) {
+        expect(split.trainingPaused).toBeUndefined();
+        expect(split.commands).toContain("[%crpause");
+    }
+    expect(nodeMarkCommands({ folder: MAIN_FOLDER, trainingPaused: true })).toEqual([
+        "[%crfolder]",
+        "[%crpause]",
+    ]);
+});
+
 describe("folder marks", () => {
     const marks = { modelNodeMarks: true };
 

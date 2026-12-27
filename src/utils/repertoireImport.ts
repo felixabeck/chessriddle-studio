@@ -22,6 +22,7 @@ import {
     createNode,
     defaultTree,
     getBoardState,
+    treeIterator,
     type TreeNode,
     type TreeState,
 } from "./treeReducer";
@@ -408,7 +409,9 @@ export function repertoireSizeRefusal(
  * Every game starts from the board state of `startFen` (its move counters may differ) and lands on
  * the root. A reply that differs from the replies already there is appended beside them and never
  * overwrites them; several replies of the player's own are a normal part of a repertoire, so
- * nothing marks them. The games are never mutated.
+ * nothing marks them. The games are never mutated. A move is paused for training only where every
+ * game holding it pauses it, by its own mark or one above it; the merged tree carries the mark on
+ * the topmost move of each such line.
  *
  * `onNode` is called for every node of a game, its root included, with the merged node it landed
  * on (the root, a matched move or a new one), the game's own node and the game's index in `games`.
@@ -428,6 +431,8 @@ export function mergeRepertoireGames(
     const startState = getBoardState(startFen);
     let nodeCount = 1;
     const posCache = new WeakMap<TreeNode, Chess | null>();
+    /** The merged moves some game trains. */
+    const trained = new Set<TreeNode>();
 
     const getPosition = (node: TreeNode): Chess | null => {
         if (posCache.has(node)) return posCache.get(node)!;
@@ -447,15 +452,22 @@ export function mergeRepertoireGames(
             targetParent: TreeNode;
             sourceParent: TreeNode;
             targetDepth: number;
-        }> = [{ targetParent: merged.root, sourceParent: game, targetDepth: 0 }];
+            /** The source's line is paused at `sourceParent`. */
+            paused: boolean;
+        }> = [{ targetParent: merged.root, sourceParent: game, targetDepth: 0, paused: false }];
 
         while (stack.length > 0) {
-            const { targetParent, sourceParent, targetDepth } = stack.pop()!;
+            const { targetParent, sourceParent, targetDepth, paused } = stack.pop()!;
             const childCount = sourceParent.children.length;
             if (childCount === 0) continue;
 
             let parentPos: Chess | null | undefined;
             const pushStart = stack.length;
+            const pausedAt = (target: TreeNode, sourceChild: TreeNode) => {
+                const pausedHere = paused || sourceChild.trainingPaused === true;
+                if (!pausedHere) trained.add(target);
+                return pausedHere;
+            };
             const follow = (existing: TreeNode, sourceChild: TreeNode) => {
                 onNode?.(existing, sourceChild, index);
                 mergeAnnotationsOntoExistingNode(existing, sourceChild);
@@ -463,6 +475,7 @@ export function mergeRepertoireGames(
                     targetParent: existing,
                     sourceParent: sourceChild,
                     targetDepth: targetDepth + 1,
+                    paused: pausedAt(existing, sourceChild),
                 });
             };
 
@@ -529,6 +542,7 @@ export function mergeRepertoireGames(
                     targetParent: newNode,
                     sourceParent: sourceChild,
                     targetDepth: childDepth,
+                    paused: pausedAt(newNode, sourceChild),
                 });
             }
 
@@ -539,6 +553,10 @@ export function mergeRepertoireGames(
                 stack[right] = tmp;
             }
         }
+    }
+
+    for (const { node } of treeIterator(merged.root, (_, child) => trained.has(child))) {
+        for (const child of node.children) if (!trained.has(child)) child.trainingPaused = true;
     }
 
     const sizeRefusal = repertoireSizeRefusal(merged);

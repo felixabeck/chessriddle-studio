@@ -2562,6 +2562,45 @@ mod tool {
             }
         }
 
+        /// A move's training pause goes into a chapter by its alias, reads back and comes off; a
+        /// stored game of a database takes none.
+        #[tokio::test]
+        async fn a_move_of_a_chapter_is_paused_and_resumed_and_no_other_game_is() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let chapter = format!("{}:1", files[0].alias);
+            let tools = s.tools(true, true).with_repertoire(&files, None);
+            let file = "[White \"Open games\"]\n\n1. e4 e5 {Old.} 2. Nf3 *\n";
+            *s.games.file_text.lock().unwrap() = Some(file.into());
+            let set = |game: &str, training: &str| {
+                json!({ "games": [{ "game": game, "comments": [
+                    { "move_number": 1, "side": "black", "move": "e5", "training": training }
+                ] }] })
+            };
+            let refused = call(&tools, set("board", "paused")).await;
+            assert_eq!(refused["games"][0]["outcome"], "refused", "{refused}");
+            assert!(
+                refused.to_string().contains("only in a repertoire"),
+                "{refused}"
+            );
+            assert_eq!(s.games.moves(), e4_e5());
+
+            let paused = call(&tools, set(&chapter, "paused")).await;
+            assert_eq!(paused["games"][0]["outcome"], "written", "{paused}");
+            assert_eq!(paused["games"][0]["now"][0]["training"], "paused");
+            let written = String::from_utf8(s.games.moves()).unwrap();
+            assert!(written.contains("e5 {[%crpause] Old.}"), "{written}");
+
+            *s.games.file_text.lock().unwrap() = Some(written.clone());
+            let again = call(&tools, set(&chapter, "paused")).await;
+            assert_eq!(again["games"][0]["outcome"], "unchanged", "{again}");
+            let resumed = call(&tools, set(&chapter, "active")).await;
+            assert_eq!(resumed["games"][0]["outcome"], "written", "{resumed}");
+            assert!(!String::from_utf8(s.games.moves())
+                .unwrap()
+                .contains("crpause"));
+        }
+
         /// f-20261224-67: a call takes as many lines as it offers, and a refusal names the line.
         #[tokio::test]
         async fn twelve_lines_go_into_one_chapter_and_a_wrong_one_is_named() {

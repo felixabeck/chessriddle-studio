@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se kapitlene som ett tre eller som en liste, sorter linjene i grupper, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Partiene i en repertoarfil kalles kapitler, for eksempel ett per variant. Når du åpner en repertoarfil, vises alle kapitlene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,8 @@ Bygg repertoaret ditt i fanen {{label:Board.Tabs.Repertoire}}:
 
 Sette et repertoar du ikke spiller nå på pause:
 I [[page:library]] velger du en repertoarfil og så {{label:Files.TrainingPause.Pause}} i ⋯-menyen, eller høyreklikker et kapittel i listen for å sette bare det kapitlet på pause. {{label:Home.Card.TrainOpenings.Title}}, tallet på stillinger å trene på og forberedelsen mot en motstander utelater det da, og Biblioteket merker filen {{label:Files.TrainingPause.Paused}} eller {{label:Files.TrainingPause.PartlyPaused}}. Trekkene og treningsfremgangen din blir værende, og du kan fortsatt øve på det i sin egen fane. En stilling som et kapittel uten pause deler, blir værende i treningen. {{label:Files.TrainingPause.Resume}} henter det tilbake; kort som forfalt i mellomtiden, er forfalt med en gang. Pausen skrives inn i hvert kapittels PGN som [Training "paused"], så den følger filen til de andre enhetene dine.
+
+For å sette en enkelt variant på pause høyreklikker du det første trekket i den i notasjonen og velger {{label:Notation.PauseFromHere}}. Trekket og alt etter det går da ut av treningen, av tallet på stillinger å trene på og av forberedelsen mot en motstander, også når du øver i repertoarets egen fane. Varianten blir værende i repertoaret, dempet med et pausetegn, og teller fortsatt med i dekningen. Spiller du trekket som er på pause i treningen, sier Studio fra og spør etter det andre, uten å telle en feil. En stilling som en annen variant også når, blir værende i treningen. {{label:Files.TrainingPause.Resume}} på et hvilket som helst trekk i varianten henter den tilbake med fremgangen din. Også denne pausen står i PGN-en, som [%crpause] ved trekket.
 
 I notasjonen på analysebrettet:
 - En sidevariant som bare er ett trekk lang får en stiplet ramme som {{label:Notation.OpenVariation}} slik at du ser uferdige grener. Trykk hurtigtasten {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} for å hoppe til den neste. Bare repertoarer viser denne markeringen; i partier og andre filer blir en sidevariant på ett trekk ikke markert.

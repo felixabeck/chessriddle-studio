@@ -12,6 +12,7 @@ import {
     MAX_COACH_COMMENT_BYTES,
     MAX_POSITION_NAME_LENGTH,
     MAX_POSITION_ORDER,
+    PAUSE_COMMAND,
     POSITION_NAME_COMMAND,
     POSITION_ORDER_COMMAND,
     REVIEW_MARK_COMMAND,
@@ -84,6 +85,8 @@ export type SplitComment = {
     coachComment?: string;
     /** A bare `[%crcoachline]`, only when node marks are modeled on a variation's first move. */
     coachLine?: true;
+    /** A bare `[%crpause]`, only when node marks are modeled; repeated ones count as one. */
+    trainingPaused?: true;
 };
 
 export type SplitCommentOptions = {
@@ -92,7 +95,8 @@ export type SplitCommentOptions = {
     /**
      * Lift `[%crname …]`, `[%crorder …]` beside a name, `[%crfolder …]` and `[%crcoach …]`, a bare `[%crcoachline]`
      * on a variation's first move, and drop a bare `[%crkeep]` and redundant ranks (a move, never
-     * the root); a redundant readable `[%crfolder …]` is dropped as well.
+     * the root); a redundant readable `[%crfolder …]` is dropped as well. A bare `[%crpause]` is
+     * lifted.
      */
     modelNodeMarks?: boolean;
     /** The node already holds a name: no `crname` is lifted, every one stays in `commands`. */
@@ -260,14 +264,19 @@ export function isValidCoachComment(text: unknown): text is string {
 
 /**
  * The node marks a node writes into its comment, in writing order: its name and its rank beside
- * it, its folder, the Coach's comment, and the Coach line mark when `variationStart`. They lead the node's verbatim commands, so a
+ * it, its folder, the training pause, the Coach's comment, and the Coach line mark when `variationStart`. They lead the node's verbatim commands, so a
  * second `crname` or `crcoach` kept there is read back as the second one again. An invalid name
  * or Coach comment is not written.
  */
 export function nodeMarkCommands(
     node: Pick<
         TreeNode,
-        "positionName" | "positionOrder" | "folder" | "coachComment" | "coachLine"
+        | "positionName"
+        | "positionOrder"
+        | "folder"
+        | "trainingPaused"
+        | "coachComment"
+        | "coachLine"
     >,
     { variationStart = false }: { variationStart?: boolean } = {},
 ): string[] {
@@ -280,6 +289,7 @@ export function nodeMarkCommands(
         }
     }
     if (isValidFolderMark(node.folder)) marks.push(folderMarkCommand(node.folder));
+    if (node.trainingPaused) marks.push(`[%${PAUSE_COMMAND}]`);
     if (isValidCoachComment(node.coachComment)) {
         marks.push(`[%${COACH_COMMENT_COMMAND} ${encodeCoachComment(node.coachComment)}]`);
     }
@@ -325,7 +335,7 @@ function readEvaluation(command: string, evaluation: Evaluation): CommentEvaluat
  * `modelNodeMarks` lifts a decodable `[%crname …]` (unless the node is already `named`), the
  * first well-formed `[%crorder …]` when the node is or becomes named (unless already `ordered`;
  * other well-formed ranks are dropped), the first readable `[%crfolder …]` (unless already
- * `foldered`; other readable ones are dropped), a decodable `[%crcoach …]` (unless already `coached`), a bare `[%crcoachline]` where the node is
+ * `foldered`; other readable ones are dropped), a decodable `[%crcoach …]` (unless already `coached`), a bare `[%crpause]`, a bare `[%crcoachline]` where the node is
  * a `variationStart`, and drops a bare `[%crkeep]`; without it (the root, or a reader that does
  * not know the node), all of them stay verbatim in `commands`. The retired `[%crreview]` is always dropped. Dropped marks set nothing
  * (`droppedMarks` only tells a migration that the commands changed).
@@ -353,6 +363,7 @@ export function splitPgnComment(
     let pendingOrder: number | undefined;
     let coachComment: string | undefined;
     let coachLine = false;
+    let trainingPaused = false;
     let evaluation: CommentEvaluation | undefined;
     const marker = extractDiagramMarker(drawings.text);
     const rest = marker.text.replace(PGN_COMMENT_COMMAND, (match, name: string, body?: string) => {
@@ -420,6 +431,10 @@ export function splitPgnComment(
                 return " ";
             }
         }
+        if (modelNodeMarks && name === PAUSE_COMMAND && body === undefined) {
+            trainingPaused = true;
+            return " ";
+        }
         if (modelNodeMarks && variationStart && name === COACH_LINE_COMMAND && body === undefined) {
             coachLine = true;
             return " ";
@@ -459,6 +474,7 @@ export function splitPgnComment(
         ...(folder !== undefined ? { folder } : {}),
         ...(coachComment !== undefined ? { coachComment } : {}),
         ...(coachLine ? { coachLine: true as const } : {}),
+        ...(trainingPaused ? { trainingPaused: true as const } : {}),
     };
 }
 

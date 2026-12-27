@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, bölümlerini tek bir ağaç veya liste halinde görme, varyantlarını gruplara ayırma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir parça üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar dosyasının oyunlarına bölüm denir, örneğin her varyant için bir bölüm. Bir repertuvar dosyasını açmak tüm bölümlerini tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -29,6 +29,8 @@ Repertuvarını {{label:Board.Tabs.Practice}} sekmesinde çalış:
 
 Şu an oynamadığınız bir repertuvarı duraklatmak:
 [[page:library]] içinde bir repertuvar dosyası seçin ve ⋯ menüsünde {{label:Files.TrainingPause.Pause}} seçeneğini seçin ya da yalnızca bir bölümü duraklatmak için listesinde o bölüme sağ tıklayın. {{label:Home.Card.TrainOpenings.Title}}, çalışılacak konumların sayısı ve rakibe hazırlık onu dışarıda bırakır, Kütüphane de dosyayı {{label:Files.TrainingPause.Paused}} veya {{label:Files.TrainingPause.PartlyPaused}} olarak işaretler. Hamleleri ve antrenman ilerlemeniz korunur, onu kendi sekmesinde çalışmaya devam edebilirsiniz. Duraklatılmamış bir bölümün de içerdiği bir pozisyon antrenmanda kalır. {{label:Files.TrainingPause.Resume}} onu geri getirir; bu sürede zamanı gelen kartlar hemen tekrar sırasına girer. Duraklatma her bölümün PGN'ine [Training "paused"] olarak yazılır, böylece dosyayla birlikte diğer cihazlarınıza da gider.
+
+Tek bir varyantı duraklatmak için notasyonda ilk hamlesine sağ tıklayın ve {{label:Notation.PauseFromHere}} seçeneğini seçin. Hamle ve sonrasındaki her şey antrenmandan, çalışılacak konumların sayısından ve rakibe hazırlıktan çıkar; repertuvarın kendi sekmesinde çalışırken de böyledir. Varyant soluk ve duraklatma işaretiyle repertuvarda kalır ve kapsama sayılmaya devam eder. Antrenmanda duraklatılmış hamleyi oynarsanız Studio bunu söyler ve hata saymadan diğer hamleyi ister. Başka bir varyantın da ulaştığı bir pozisyon antrenmanda kalır. Varyantın herhangi bir hamlesinde {{label:Files.TrainingPause.Resume}} onu ilerlemenizle birlikte geri getirir. Bu duraklatma da PGN'de, hamlenin yanında [%crpause] olarak bulunur.
 
 Analiz tahtasındaki notasyonda:
 - Yalnızca bir hamle uzunluğundaki bir yan varyant, tamamlanmamış dalları fark edebilmeniz için {{label:Notation.OpenVariation}} olarak kesikli çerçeveyle gösterilir. Bir sonrakine atlamak için {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} kısayoluna basın. Bu işaret yalnızca repertuvarlarda görünür; oyunlarda ve diğer dosyalarda tek hamlelik bir yan varyant işaretlenmez.

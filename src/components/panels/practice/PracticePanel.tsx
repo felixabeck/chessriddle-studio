@@ -39,7 +39,7 @@ import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { partCardKeys } from "@/utils/repertoireCounts";
 import { folderCardKeys } from "@/utils/repertoireFolders";
 import { formatKeymap } from "@/utils/formatKeymap";
-import { getBoardState } from "@/utils/treeReducer";
+import { getBoardState, isPausedLine } from "@/utils/treeReducer";
 import {
   fileWorkspaceAtom,
   notationFocusFamily,
@@ -238,6 +238,7 @@ function PracticePanel() {
   );
   const trainKeys = partKeys ?? tabKeys;
   const partLabel = useFocusLabel(root, focusPath);
+  const partPaused = isPausedLine(root, focusPath);
   // Which cards are due, in the deck and in the focused part, read again once the next falls due.
   const { stats, trainStats } = useDueFigures(
     () => {
@@ -260,7 +261,7 @@ function PracticePanel() {
     sessionStats,
     completedSummary,
     newPerSession,
-    alternative,
+    unrated,
     mistake,
     currentCard,
     liveCard,
@@ -575,11 +576,18 @@ function PracticePanel() {
                       {nothingToStart && (
                         <Paper p="sm" withBorder>
                           <Stack gap="xs" align="center">
-                            <ThemeIcon size="xl" radius="xl" color="success" variant="light">
-                              <Check size={24} />
+                            <ThemeIcon
+                              size="xl"
+                              radius="xl"
+                              color={partPaused ? "gray" : "success"}
+                              variant="light"
+                            >
+                              {partPaused ? <CirclePause size={24} /> : <Check size={24} />}
                             </ThemeIcon>
                             <Text ta="center" fw={500}>
-                              {t("Board.Practice.PracticedAll1")}
+                              {partPaused
+                                ? t("Files.TrainingPause.Paused")
+                                : t("Board.Practice.PracticedAll1")}
                             </Text>
                             <Text ta="center" fz="sm" c="dimmed">
                               {trainStats.nextDue &&
@@ -774,7 +782,13 @@ function PracticePanel() {
                                 })}
                               </Text>
                             )}
-                            {alternative && <Text fz="sm">{t("Board.Practice.Alternative")}</Text>}
+                            {unrated && (
+                              <Text fz="sm">
+                                {unrated === "paused"
+                                  ? t("Board.Practice.PausedMove")
+                                  : t("Board.Practice.Alternative")}
+                              </Text>
+                            )}
                             {practiceState.phase === "retry" && (
                               <Button variant="light" size="xs" onClick={showMove}>
                                 {t("Board.Practice.ShowMove")}

@@ -3761,6 +3761,39 @@ test("setPositionName names, renames and removes as undoable edits and never nam
     expect(store.getState().history.past).toHaveLength(1);
 });
 
+test("setTrainingPaused pauses a line and resumes it from any of its moves, as one undoable step", () => {
+    const initial = defaultTree();
+    addMove(initial.root, "e2e4");
+    const e4 = initial.root.children[0];
+    addMove(e4, "e7e5");
+    addMove(e4.children[0], "g1f3");
+    e4.children[0].children[0].trainingPaused = true;
+    const store = createTreeStore(undefined, initial);
+    const marks = () => {
+        const [first] = store.getState().root.children;
+        return [first, first.children[0], first.children[0].children[0]].map(
+            (node) => node.trainingPaused === true,
+        );
+    };
+    store.getState().setTrainingPaused([], true);
+    store.getState().setTrainingPaused([3], true);
+    store.getState().setTrainingPaused([0], false);
+    expect(store.getState().history.past).toHaveLength(0);
+
+    // The mark covers what follows, so the one below goes.
+    store.getState().setTrainingPaused([0, 0], true);
+    expect(marks()).toEqual([false, true, false]);
+    expect(store.getState().dirty).toBe(true);
+    // A move on the line is paused already.
+    store.getState().setTrainingPaused([0, 0, 0], true);
+    expect(store.getState().history.past).toHaveLength(1);
+    // Resumed from a move further down, the whole line is back.
+    store.getState().setTrainingPaused([0, 0, 0], false);
+    expect(marks()).toEqual([false, false, false]);
+    store.getState().undo();
+    expect(marks()).toEqual([false, true, false]);
+});
+
 test("a Coach line mark leaves a move that becomes its parent's first child", () => {
     const tree = defaultTree();
     tree.root.children = [

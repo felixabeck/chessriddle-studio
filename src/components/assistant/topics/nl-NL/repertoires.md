@@ -2,7 +2,7 @@
 id: repertoires
 title: Openingsrepertoires
 summary: Maak een repertoire, bekijk de hoofdstukken als boom of lijst, verdeel varianten over groepen, importeer en voeg varianten toe, benoem stellingen en werk aan één deel, bouw dekking op met een referentiedatabase, oefen met gespreid herhalen, houd meerdere eigen antwoorden in één stelling, en volg open varianten en zetverwisselingen. Lijsten tonen de varianten na een stelling en de stellingen met meerdere antwoorden van jou.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 Repertoires zijn PGN-bestanden van het type Repertoire die de tabs {{label:Board.Tabs.Repertoire}} en {{label:Board.Tabs.Practice}} aan het analysebord toevoegen. De partijen van een repertoirebestand heten hoofdstukken, bijvoorbeeld één per variant. Als je een repertoirebestand opent, worden alle hoofdstukken samengevoegd tot één boom getoond (zie hieronder). Het bord van een repertoire opent met {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,8 @@ Oefen je repertoire in de tab {{label:Board.Tabs.Practice}}:
 
 Een repertoire pauzeren dat je nu niet speelt:
 Kies in [[page:library]] een repertoirebestand en dan {{label:Files.TrainingPause.Pause}} in het ⋯-menu, of klik met rechts op een hoofdstuk in de lijst om alleen dat hoofdstuk te pauzeren. {{label:Home.Card.TrainOpenings.Title}}, het aantal stellingen om te trainen en de voorbereiding op een tegenstander laten het dan weg, en de Bibliotheek markeert het bestand als {{label:Files.TrainingPause.Paused}} of {{label:Files.TrainingPause.PartlyPaused}}. De zetten en je oefenvoortgang blijven, en je kunt het nog steeds in zijn eigen tabblad oefenen. Een stelling die een niet-gepauzeerd hoofdstuk deelt, blijft in de training. {{label:Files.TrainingPause.Resume}} haalt het terug; kaarten die intussen aan de beurt kwamen, zijn meteen aan de beurt. De pauze wordt in de PGN van elk hoofdstuk geschreven als [Training "paused"], zodat ze met het bestand naar je andere apparaten gaat.
+
+Om één variant te pauzeren, klik je met rechts op de eerste zet ervan in de notatie en kies je {{label:Notation.PauseFromHere}}. De zet en alles erna verdwijnen dan uit de training, uit het aantal stellingen om te trainen en uit de voorbereiding op een tegenstander, ook als je in het eigen tabblad van het repertoire oefent. De variant blijft in het repertoire, gedimd met een pauzeteken, en telt nog mee voor de dekking. Speel je de gepauzeerde zet in de training, dan zegt Studio dat en vraagt het om de andere zet, zonder een fout te tellen. Een stelling die een andere variant ook bereikt, blijft in de training. {{label:Files.TrainingPause.Resume}} op een willekeurige zet van de variant haalt hem terug met je voortgang. Ook deze pauze staat in de PGN, als [%crpause] bij de zet.
 
 In de notatie op het analysebord:
 - Een zijvariant van maar één zet heeft een gestippelde rand als {{label:Notation.OpenVariation}}, zodat je onvoltooide vertakkingen ziet. Ga met de sneltoets {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} naar de volgende. Alleen repertoires tonen dit; in partijen en andere bestanden blijft een zijvariant van één zet zoals ze is.

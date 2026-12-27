@@ -19,6 +19,7 @@ import {
     getNodeAtPath,
     getResolvedPathLength,
     isOwnMistake,
+    isTrainedMove,
     repertoireNodes,
     type TreeNode,
     getBoardState,
@@ -264,7 +265,7 @@ export function roundReachWeight(value: number): number {
 
 /**
  * Reach of each in-scope board state from the reference statistics; an own move marked as a mistake
- * is not played, so nothing is reached through it. Null when Start does not resolve. Keys are `getBoardState`; values are capped at 1 and rounded to four significant digits.
+ * is not played and one whose training is paused is not asked, so nothing is reached through them. Null when Start does not resolve. Keys are `getBoardState`; values are capped at 1 and rounded to four significant digits.
  */
 export function computeReachWeights(
     root: TreeNode,
@@ -286,7 +287,7 @@ export function computeReachWeights(
     addIfInScope(node, [], reach);
     for (let i = 0; i < startPath.length; i++) {
         const child = node.children[startPath[i]];
-        if (isOwnMistake(node, child, color)) return new Map();
+        if (!isTrainedMove(node, child, color)) return new Map();
         reach = childReach(node, child, reach, color, stats);
         node = child;
         addIfInScope(node, startPath.slice(0, i + 1), reach);
@@ -295,7 +296,7 @@ export function computeReachWeights(
     const walkSubtree = (current: TreeNode, path: number[], currentReach: number) => {
         for (let i = 0; i < current.children.length; i++) {
             const child = current.children[i];
-            if (isOwnMistake(current, child, color)) continue;
+            if (!isTrainedMove(current, child, color)) continue;
             const nextReach = childReach(current, child, currentReach, color, stats);
             const childPath = [...path, i];
             addIfInScope(child, childPath, nextReach);

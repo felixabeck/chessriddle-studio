@@ -1152,6 +1152,15 @@ describe("a line that ends on his move without a reply (f-20261225-13)", () => {
         expect(gapsOf(viewOf(chapterOf(line(...TO_BB5, "Bd7"))))).toEqual([]);
     });
 
+    test("a paused reply is no gap, unless it is marked as a mistake", () => {
+        const reply = (nags: number[]) =>
+            chapterOf(lineTo(TO_BB5, [{ san: "Nd7", nags, paused: true, children: [] }]));
+        expect(gapsOf(viewOf(reply([])))).toEqual([]);
+        expect(gapsOf(viewOf(reply([4])))).toEqual([NO_REPLY]);
+        const paused = chapterOf(lineTo(TO_D6, [{ san: "Bb5+", paused: true }]));
+        expect(gapsOf(viewOf(paused))).toEqual([]);
+    });
+
     test("a reply marked as a mistake is none, a reply in another chapter or move order is one", () => {
         const mistake = chapterOf(lineTo(TO_BB5, [{ san: "Nd7", nags: [4], children: [] }]));
         expect(gapsOf(viewOf(mistake))).toEqual([NO_REPLY]);

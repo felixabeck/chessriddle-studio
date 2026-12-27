@@ -135,7 +135,7 @@ export function getMoveText(
             content += makePgnDrawings(tree.shapes);
         }
 
-        // The node's name, rank, folder and Coach marks lead its verbatim commands, so a further `crname`
+        // The node's name, rank, folder, pause and Coach marks lead its verbatim commands, so a further `crname`
         // or `crcoach` kept there is read back as the further one again.
         const coachMarks = opt.coachMarks ?? "stored";
         const nodeMarks = opt.comments
@@ -146,6 +146,7 @@ export function getMoveText(
                             positionName: tree.positionName,
                             positionOrder: tree.positionOrder,
                             folder: tree.folder,
+                            trainingPaused: tree.trainingPaused,
                         },
                   { variationStart: opt.variationStart },
               )
@@ -794,6 +795,7 @@ function innerParsePGN(
             if (comment.folder !== undefined) node.folder = comment.folder;
             if (comment.coachComment !== undefined) node.coachComment = comment.coachComment;
             if (comment.coachLine) node.coachLine = true;
+            if (comment.trainingPaused) node.trainingPaused = true;
 
             if (comment.text) {
                 // Match starting comments: a space replaces the boundary between comment tokens.

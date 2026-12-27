@@ -414,6 +414,7 @@ function createPersistedTreeSchema() {
         // children drop them in `validatePersistedTree`.
         coachComment: z.string().refine(isValidCoachComment).optional().catch(undefined),
         coachLine: z.literal(true).optional().catch(undefined),
+        trainingPaused: z.literal(true).optional().catch(undefined),
     });
 
     return {
@@ -551,13 +552,14 @@ function migrateLegacyNode(
         coached: isValidCoachComment(migrated.coachComment),
         variationStart,
     });
-    // Coach marks lifted out of a comment or of stored commands.
-    const liftCoachMarks = (
+    // Coach marks and the training pause lifted out of a comment or of stored commands.
+    const liftCoachMarksAndPause = (
         migrated: Record<string, unknown>,
-        split: { coachComment?: string; coachLine?: true },
+        split: { coachComment?: string; coachLine?: true; trainingPaused?: true },
     ) => {
         if (split.coachComment !== undefined) migrated.coachComment = split.coachComment;
         if (split.coachLine) migrated.coachLine = true;
+        if (split.trainingPaused) migrated.trainingPaused = true;
     };
 
     const finishNode = (
@@ -582,7 +584,7 @@ function migrateLegacyNode(
             if (positionName !== undefined) migrated.positionName = positionName;
             if (positionOrder !== undefined) migrated.positionOrder = positionOrder;
             if (folder !== undefined) migrated.folder = folder;
-            liftCoachMarks(migrated, split);
+            liftCoachMarksAndPause(migrated, split);
             if (commands.length > 0) migrated.commands = commands;
             if (diagram) migrated.diagram = true;
             retainHydratedDrawings(migrated, shapes);
@@ -599,19 +601,20 @@ function migrateLegacyNode(
                 nodeMarkOptions(migrated, isRoot, variationStart),
             );
             // A retired or redundant mark is dropped from the stored commands, a name, rank,
-            // folder or Coach mark lifted out.
+            // folder, Coach mark or training pause lifted out.
             if (
                 split.droppedMarks ||
                 split.positionName !== undefined ||
                 split.positionOrder !== undefined ||
                 split.folder !== undefined ||
                 split.coachComment !== undefined ||
-                split.coachLine
+                split.coachLine ||
+                split.trainingPaused
             ) {
                 if (split.positionName !== undefined) migrated.positionName = split.positionName;
                 if (split.positionOrder !== undefined) migrated.positionOrder = split.positionOrder;
                 if (split.folder !== undefined) migrated.folder = split.folder;
-                liftCoachMarks(migrated, split);
+                liftCoachMarksAndPause(migrated, split);
                 migrated.commands = split.commands;
             }
         }
@@ -776,6 +779,7 @@ function validatePersistedTree(
             delete node.folder;
             delete node.coachComment;
             delete node.coachLine;
+            delete node.trainingPaused;
             validatedRoot = node;
         }
         for (let index = parsed.data.children.length - 1; index >= 0; index--) {

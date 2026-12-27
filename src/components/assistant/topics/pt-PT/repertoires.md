@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, veja os seus capítulos como uma única árvore ou como uma lista, organize as suas linhas em grupos, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. As partidas de um ficheiro de repertório chamam-se capítulos, por exemplo um por variante. Abrir um ficheiro de repertório mostra todos os seus capítulos fundidos numa única árvore (ver abaixo). O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,8 @@ Pratica o teu repertório no separador {{label:Board.Tabs.Practice}}:
 
 Pausar um repertório que não joga agora:
 Em [[page:library]], selecione um ficheiro de repertório e escolha {{label:Files.TrainingPause.Pause}} no seu menu ⋯, ou clique com o botão direito num capítulo da lista para pausar só esse capítulo. {{label:Home.Card.TrainOpenings.Title}}, o número de posições por treinar e a preparação contra um adversário deixam-no de fora, e a Biblioteca marca o ficheiro como {{label:Files.TrainingPause.Paused}} ou {{label:Files.TrainingPause.PartlyPaused}}. Os lances e o seu progresso mantêm-se, e pode continuar a praticá-lo no seu próprio separador. Uma posição que um capítulo não pausado partilha continua no treino. {{label:Files.TrainingPause.Resume}} trá-lo de volta; os cartões que venceram entretanto ficam logo pendentes. A pausa fica escrita no PGN de cada capítulo como [Training "paused"], por isso viaja com o ficheiro para os seus outros dispositivos.
+
+Para pausar uma só variante, clique com o botão direito no primeiro lance dela na notação e escolha {{label:Notation.PauseFromHere}}. O lance e tudo o que se segue saem então do treino, do número de posições por treinar e da preparação contra um adversário, também quando pratica no separador do próprio repertório. A variante continua no repertório, esbatida e com um sinal de pausa, e continua a contar para a cobertura. Se jogar o lance em pausa no treino, o Studio avisa e pede o outro, sem contar um erro. Uma posição a que outra variante também chega continua no treino. {{label:Files.TrainingPause.Resume}} em qualquer lance da variante trá-la de volta com o seu progresso. Esta pausa também fica no PGN, como [%crpause] junto ao lance.
 
 Na notação do tabuleiro de análise:
 - Uma linha secundária com apenas um lance é destacada com uma moldura tracejada como {{label:Notation.OpenVariation}} para identificar ramos inacabados. Prima o atalho {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar para a próxima. Esta marca só aparece nos repertórios; em partidas e noutros ficheiros, uma linha secundária de um só lance não é assinalada.

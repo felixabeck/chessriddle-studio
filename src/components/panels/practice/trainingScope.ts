@@ -7,7 +7,7 @@ import { lineTitleOf } from "@/utils/lineTitle";
 import { isPrefix } from "@/utils/misc";
 import type { Position } from "@/utils/practicePosition";
 import { isInPracticeScope } from "@/utils/practiceScope";
-import { getBoardState, repertoireNodes, type TreeNode } from "@/utils/treeReducer";
+import { getBoardState, trainedNodes, type TreeNode } from "@/utils/treeReducer";
 import {
     cardTrainingGames,
     type ReadyDocument,
@@ -83,7 +83,7 @@ export function partCards({
     return (file, document, positions) => {
         const color = orientation ?? document.color;
         const partStates = new Set<string>();
-        for (const { node, position } of repertoireNodes(root, color)) {
+        for (const { node, position } of trainedNodes(root, color)) {
             if (isPrefix(path, position) && isInPracticeScope(position, start))
                 partStates.add(getBoardState(node.fen));
         }

@@ -80,6 +80,8 @@ export type RepertoireChapterNode = {
     name?: string;
     /** Present when the move that leads here is marked as a mistake (`?`, `??`, `?!`). */
     mistake?: true;
+    /** Present when training is paused from the move that leads here on. */
+    paused?: true;
     /** Present when the node has a comment, arrows or square marks. */
     notes?: true;
 };
@@ -144,6 +146,24 @@ export function indexedRepertoireColor(
     return color;
 }
 
+/** Per node of a chapter whether it, or a move above it, is one `starts` names. */
+export function onLineFrom(
+    nodes: readonly RepertoireChapterNode[],
+    starts: (node: RepertoireChapterNode, parent: RepertoireChapterNode) => boolean,
+): boolean[] {
+    const result: boolean[] = [];
+    for (const node of nodes) {
+        const parent = nodes[node.parent];
+        result.push(parent !== undefined && (result[node.parent] || starts(node, parent)));
+    }
+    return result;
+}
+
+/** Per node of a chapter whether its training is paused, by its own mark or one above it. */
+export function onPausedLine(nodes: readonly RepertoireChapterNode[]): boolean[] {
+    return onLineFrom(nodes, (node) => node.paused === true);
+}
+
 /**
  * Per node of a chapter whether it lies on a "why not" line: a move of the user's own side marked
  * as a mistake, or anything below one. No such move is a move of the repertoire.
@@ -152,16 +172,10 @@ export function onOwnMistakeLine(
     nodes: readonly RepertoireChapterNode[],
     userColor: RepertoireColor,
 ): boolean[] {
-    const result: boolean[] = [];
-    for (const node of nodes) {
-        const parent = nodes[node.parent];
-        result.push(
-            parent !== undefined &&
-                (result[node.parent] ||
-                    (node.mistake === true && isUserToMove(parent.halfMoves, userColor))),
-        );
-    }
-    return result;
+    return onLineFrom(
+        nodes,
+        (node, parent) => node.mistake === true && isUserToMove(parent.halfMoves, userColor),
+    );
 }
 
 /**
@@ -387,6 +401,7 @@ async function indexFile(
                         ? { name: occurrence.positionName }
                         : {}),
                     ...(occurrence.mistake ? { mistake: true as const } : {}),
+                    ...(occurrence.paused ? { paused: true as const } : {}),
                     ...(occurrence.notes ? { notes: true as const } : {}),
                 });
                 return true;

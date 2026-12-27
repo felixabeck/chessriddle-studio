@@ -180,6 +180,8 @@ async function mountStudy(
     coachComment?: string;
     comments?: { path: number[]; text: string }[];
     annotations?: { path: number[]; annotation: "?" | "??" | "?!" }[];
+    /** The move whose training is paused. */
+    paused?: number[];
     newLimit?: number;
     practicePath?: number[];
   } = {},
@@ -204,6 +206,7 @@ async function mountStudy(
     tree.getState().goToMove(path);
     tree.getState().setAnnotation(annotation);
   }
+  if (options.paused) tree.getState().setTrainingPaused(options.paused, true);
   tree.getState().setHeaders({
     ...tree.getState().headers,
     orientation: spec.orientation,
@@ -1472,6 +1475,16 @@ test("a reply marked as a mistake says so, never that it is in the repertoire, a
   expect(host.textContent).not.toContain("Board.Practice.TryAgain");
   expect(stats().incorrect).toBe(1);
   expect(reviews).toHaveLength(1);
+});
+
+test("a reply whose training is paused says so, counts nothing and leaves the card open", async () => {
+  await mountStudy(cases[0], ["e4", "e5", "Bc4"], false, { paused: [0, 0, 1] });
+  await answer("Bc4");
+  expect(phase()).toBe("waiting");
+  expect(host.textContent).toContain("Board.Practice.PausedMove");
+  expect(host.textContent).not.toContain("Board.Practice.Alternative");
+  expect(stats()).toMatchObject({ correct: 0, incorrect: 0 });
+  expect(reviews).toHaveLength(0);
 });
 
 test("learning publishes the hint, refuses other moves and repeats the card as an unrated quiz", async () => {

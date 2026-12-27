@@ -102,6 +102,41 @@ describe("buildPreparationGraph", () => {
         expect(graph.positions.has(at("e4 c5 Qh5"))).toBe(true);
     });
 
+    test("a paused line is not followed nor offered, but its moves count as covered", () => {
+        const paused = blackFile(
+            [
+                {
+                    san: "e4",
+                    children: [
+                        { san: "e5", paused: true, children: line("Nf3", "Nc6") },
+                        {
+                            san: "c5",
+                            children: [{ san: "Qh5", paused: true, children: line("e6") }],
+                        },
+                    ],
+                },
+            ],
+            // Paused above a move that the first chapter's position after 1. e4 holds too.
+            [{ san: "e4", paused: true, children: line("d5") }],
+        );
+        const graph = buildPreparationGraph([paused], "white");
+        const e4 = graph.positions.get(at("e4"))!;
+        expect([...e4.moves.keys()]).toEqual(["c5"]);
+        expect([...e4.covered].sort()).toEqual(["c5", "d5", "e5"]);
+        expect(graph.options.size).toBe(0);
+        const c5 = graph.positions.get(at("e4 c5"))!;
+        expect([...c5.moves.keys()]).toEqual([]);
+        expect([...c5.covered]).toEqual(["Qh5"]);
+        expect(graph.positions.has(at("e4 c5 Qh5"))).toBe(false);
+        expect(e4.sources.map(({ answers }) => answers)).toEqual([["c5"]]);
+        // The order of the chapters does not matter.
+        const turned = buildPreparationGraph(
+            [{ ...paused, chapters: [...paused.chapters].reverse() }],
+            "white",
+        );
+        expect([...turned.positions.get(at("e4"))!.covered].sort()).toEqual(["c5", "d5", "e5"]);
+    });
+
     test("offers the defences after his first move with their files, whatever is chosen", () => {
         const files = [
             makeFile("Caro", [black(0, line("e4", "c6", "d4", "d5"))]),
@@ -154,6 +189,15 @@ describe("buildPreparationGraph", () => {
             // 1. Nf3 d6 2. e4 c5 comes to the same position by moves nobody took out.
             const other = black(3, line("Nf3", "d6", "e4", "c5"));
             expect(build(najdorf, other).positions.has(at("e4 c5 Nf3 d6 d4"))).toBe(true);
+        });
+
+        test("go with it when only a paused line reaches them", () => {
+            const reaching = (paused?: true) =>
+                black(3, [{ san: "Nf3", paused, children: line("d6", "e4", "c5") }]);
+            const kept = (chapter: IndexedRepertoireChapter) =>
+                build(najdorf, chapter).positions.has(at("e4 c5 Nf3 d6 d4"));
+            expect(kept(reaching())).toBe(true);
+            expect(kept(reaching(true))).toBe(false);
         });
 
         test("go with it when only a line the user marked as a mistake reaches them", () => {

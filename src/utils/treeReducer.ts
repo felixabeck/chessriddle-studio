@@ -86,6 +86,11 @@ export const MAIN_FOLDER = "";
  * released). Practice accepts every own reply now, so a bare one on a move is read and dropped.
  */
 export const KEEP_BOTH_COMMAND = "crkeep";
+/**
+ * Bare Studio comment command on a move whose training is paused, with everything below it:
+ * `[%crpause]`.
+ */
+export const PAUSE_COMMAND = "crpause";
 /** Longest position name, in characters (code points). */
 export const MAX_POSITION_NAME_LENGTH = 80;
 /**
@@ -207,6 +212,11 @@ export interface TreeNode {
      * child); persisted as a bare `[%crcoachline]` on that move.
      */
     coachLine?: true;
+    /**
+     * Training is paused from this move on (never on the root): it and everything below it is not
+     * asked (`trainedNodes`), and stays part of the repertoire. Persisted as a bare `[%crpause]`.
+     */
+    trainingPaused?: true;
 }
 
 /** The game's own evaluation beneath a shown review, and whether the review's mark is shown. */
@@ -581,12 +591,16 @@ export function nextInNotationOrder(
 }
 
 /**
- * The move practice asks for at a node: its first reply that is not marked as a mistake (`?`, `??`
- * or `?!`, `hasMistakeNag`). A reply marked as a mistake is a "why not this move" line, never the
- * answer; a node whose replies are all mistakes asks for nothing.
+ * Whether practice can ask for the reply `child`: not one marked as a mistake (`?`, `??` or `?!`,
+ * `hasMistakeNag`), which is a "why not this move" line, and not one whose training is paused.
  */
+export function isPracticeReply(child: TreeNode): boolean {
+    return child.san !== null && !hasMistakeNag(child.nags) && !child.trainingPaused;
+}
+
+/** The move practice asks for at a node: its first `isPracticeReply`; without one it asks nothing. */
 function practiceAnswer(node: TreeNode): string | undefined {
-    return node.children.find((child) => child.san && !hasMistakeNag(child.nags))?.san ?? undefined;
+    return node.children.find(isPracticeReply)?.san ?? undefined;
 }
 
 /** Whether `child` is a move of `color`'s own side marked as a mistake (`hasMistakeNag`). */
@@ -602,6 +616,31 @@ export function isOwnMistake(parent: TreeNode, child: TreeNode, color: "white" |
  */
 export function repertoireNodes(root: TreeNode, color: "white" | "black"): Generator<ListNode> {
     return treeIterator(root, (parent, child) => !isOwnMistake(parent, child, color));
+}
+
+/** Whether training goes on through `child`: neither an own mistake nor paused from there on. */
+export function isTrainedMove(parent: TreeNode, child: TreeNode, color: "white" | "black") {
+    return !child.trainingPaused && !isOwnMistake(parent, child, color);
+}
+
+/**
+ * The nodes training reaches, in tree order: `repertoireNodes` without the moves whose training is
+ * paused and everything below them. Only training reads it: a paused line stays part of the
+ * repertoire, so coverage, gaps and lists walk `repertoireNodes` (d-20261227-02).
+ */
+export function trainedNodes(root: TreeNode, color: "white" | "black"): Generator<ListNode> {
+    return treeIterator(root, (parent, child) => isTrainedMove(parent, child, color));
+}
+
+/** Whether a move on `path` from `root`, its last one included, has its training paused. */
+export function isPausedLine(root: TreeNode, path: readonly number[]): boolean {
+    let node = root;
+    for (const index of path) {
+        node = node.children[index];
+        if (!node) return false;
+        if (node.trainingPaused) return true;
+    }
+    return false;
 }
 
 const repertoireNodeSets = {
@@ -621,7 +660,7 @@ export function repertoireNodeSet(root: TreeNode, color: "white" | "black"): Rea
 
 /**
  * The card nodes of a tree, in tree order: the first occurrence of each position of the repertoire
- * (`repertoireNodes`) inside the practice scope with the repertoire's side to move and a reply to play (`practiceAnswer`). The one
+ * training reaches (`trainedNodes`) inside the practice scope with the repertoire's side to move and a reply to play (`practiceAnswer`). The one
  * definition of where practice asks; the deck (`firstPracticeCards`) and part counts read it.
  */
 export function* practiceCardNodes(
@@ -630,7 +669,7 @@ export function* practiceCardNodes(
     start: number[],
 ): Generator<ListNode & { boardState: string; answer: string }> {
     const seen = new Set<string>();
-    for (const { node, position } of repertoireNodes(root, color)) {
+    for (const { node, position } of trainedNodes(root, color)) {
         const answer = practiceAnswer(node);
         if (
             !answer ||

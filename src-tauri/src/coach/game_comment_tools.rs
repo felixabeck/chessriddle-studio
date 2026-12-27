@@ -61,6 +61,10 @@ pub(super) const READ_BACK: &str = "now";
 /// What an answer says of a change whose record could not be completed.
 pub(super) const NOT_UNDOABLE: &str = "The change is stored, but it cannot be undone.";
 
+/// The refusal of a training pause outside a repertoire.
+const PAUSE_NEEDS_CHAPTER: &str = "Training is paused only in a repertoire: name the chapter as \
+    '<file alias>:<chapter>'. Nothing was changed.";
+
 /// The stored game behind the board, sent only while the board's tab has no unsaved changes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -128,6 +132,14 @@ fn write_spec() -> ToolSpec {
         "items": { "type": "string" },
         "description": "The move's symbols, replacing the ones there, such as \"!\", \"?!\", \
                         \"±\" or \"=\"; [] deletes them. Set them only when the player asks."
+    });
+    comment["training"] = json!({
+        "type": "string",
+        "enum": ["paused", "active"],
+        "description": "Repertoire chapters only, when the player asks: paused leaves this move \
+                        and everything after it out of opening training and opponent \
+                        preparation, while the line stays in the repertoire ([%crpause] in its \
+                        comment); active takes the pause off the move that carries it."
     });
     let mut variation = move_properties();
     variation["action"] = json!({
@@ -251,6 +263,15 @@ struct CommentArg {
     coach_comment: Option<String>,
     #[serde(default)]
     symbols: Option<Vec<String>>,
+    #[serde(default)]
+    training: Option<TrainingArg>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TrainingArg {
+    Paused,
+    Active,
 }
 
 #[derive(Deserialize)]
@@ -351,9 +372,11 @@ fn operations_of(game: &GameArg) -> Result<Vec<CommentOperation>, String> {
         if comment.player_comment.is_none()
             && comment.coach_comment.is_none()
             && comment.symbols.is_none()
+            && comment.training.is_none()
         {
             return Err(
-                "Each comment item gives player_comment, coach_comment, symbols or several."
+                "Each comment item gives player_comment, coach_comment, symbols, training or \
+                 several."
                     .to_owned(),
             );
         }
@@ -378,8 +401,14 @@ fn operations_of(game: &GameArg) -> Result<Vec<CommentOperation>, String> {
         }
         if let Some(symbols) = &comment.symbols {
             operations.push(CommentOperation::SetSymbols {
-                at,
+                at: at.clone(),
                 symbols: symbols.clone(),
+            });
+        }
+        if let Some(training) = comment.training {
+            operations.push(CommentOperation::SetTrainingPause {
+                at,
+                paused: matches!(training, TrainingArg::Paused),
             });
         }
     }
@@ -437,6 +466,9 @@ fn touched_json(touched: &[MoveAnnotations]) -> Value {
                     "symbols": place.symbols,
                     "variations": place.variations,
                 });
+                if place.training_paused {
+                    value["training"] = json!("paused");
+                }
                 if !place.line.is_empty() {
                     value["line"] = json!(place.line);
                     value["line_continues"] = json!(place.continues);
@@ -581,7 +613,8 @@ impl<'a> CommentWriteTools<'a> {
         let Ok(args) = serde_json::from_str::<WriteArgs>(arguments) else {
             return Ok(error_result(
                 "Invalid arguments: expected { games: [{ game, game_comment?, comments?: \
-                 [{ move_number, side, move, line?, player_comment?, coach_comment?, symbols? }], \
+                 [{ move_number, side, move, line?, player_comment?, coach_comment?, symbols?, \
+                 training? }], \
                  variations?: [{ move_number, side, move, line?, action: add|continue|delete, \
                  moves?, comments?, by_player? }] }] }.",
             ));
@@ -600,7 +633,16 @@ impl<'a> CommentWriteTools<'a> {
             .iter()
             .map(|game| {
                 let name = game.game.trim().to_owned();
-                (name, operations_of(game).map(GameEdit::Comments))
+                let edit = operations_of(game).and_then(|operations| {
+                    let pauses = operations
+                        .iter()
+                        .any(|op| matches!(op, CommentOperation::SetTrainingPause { .. }));
+                    if pauses && find_chapter(self.repertoire_files, &name).is_none() {
+                        return Err(PAUSE_NEEDS_CHAPTER.to_owned());
+                    }
+                    Ok(GameEdit::Comments(operations))
+                });
+                (name, edit)
             })
             .collect();
         self.write_games(store, WRITE_GAME_COMMENTS, edits).await

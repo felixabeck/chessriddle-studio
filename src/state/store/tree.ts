@@ -284,6 +284,13 @@ export interface TreeStoreState extends TreeState {
      * or one invalid mark changes nothing. One undo step; in Read a command, saved at once.
      */
     setFolderMarks: (changes: readonly FolderMarkChange[]) => void;
+    /**
+     * Pauses the training from the move at `path` on, or resumes the paused line the move is on: a
+     * pause covers everything below it, so resuming takes off the mark on the move or above it.
+     * Either way the line below keeps no mark of its own. Never the root; no change, no undo step.
+     * One undo step; in Read a command, saved at once.
+     */
+    setTrainingPaused: (path: number[], paused: boolean) => void;
     /** Replays remaining moves from the scoresheet after a stop or a mid-game correction. One undo step. */
     continueScoresheet: () => void;
     /**
@@ -976,6 +983,7 @@ type TreeMarkupActions = Pick<
     | "setPositionName"
     | "setPositionOrder"
     | "setFolderMarks"
+    | "setTrainingPaused"
 >;
 
 /**
@@ -1976,6 +1984,30 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     }
                 }),
             ),
+
+        setTrainingPaused: (path, paused) =>
+            set(
+                produce((state) => {
+                    if (
+                        !Array.isArray(path) ||
+                        path.length === 0 ||
+                        getResolvedPathLength(state.root, path) !== path.length
+                    ) {
+                        return;
+                    }
+                    // The paused line's first move on the way to `path`, else the move at `path`.
+                    let top: TreeNode = state.root;
+                    for (const index of path) {
+                        top = top.children[index];
+                        if (top.trainingPaused) break;
+                    }
+                    if ((top.trainingPaused === true) === paused) return;
+                    for (const { node } of treeIterator(top)) {
+                        if (node.trainingPaused) delete node.trainingPaused;
+                    }
+                    if (paused) top.trainingPaused = true;
+                }),
+            ),
     };
 }
 
@@ -2019,6 +2051,7 @@ export const UNDOABLE_EDITS = [
     "setPositionName",
     "setPositionOrder",
     "setFolderMarks",
+    "setTrainingPaused",
 ] as const;
 
 /**
@@ -2232,6 +2265,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     setPositionName: "command",
     setPositionOrder: "command",
     setFolderMarks: "command",
+    setTrainingPaused: "command",
     makeMove: "move",
     makeMoves: "move",
     addReadMoves: "command",

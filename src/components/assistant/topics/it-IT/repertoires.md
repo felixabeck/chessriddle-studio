@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi i suoi capitoli come un unico albero o come elenco, ordina le sue linee in gruppi, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Le partite di un file di repertorio si chiamano capitoli, ad esempio uno per variante. Aprendo un file di repertorio, tutti i suoi capitoli vengono mostrati uniti in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,8 @@ Esercita il tuo repertorio nella scheda {{label:Board.Tabs.Practice}}:
 
 Mettere in pausa un repertorio che ora non giochi:
 In [[page:library]], seleziona un file di repertorio e scegli {{label:Files.TrainingPause.Pause}} nel suo menu ⋯, oppure fai clic destro su un capitolo del suo elenco per mettere in pausa solo quel capitolo. {{label:Home.Card.TrainOpenings.Title}}, il numero di posizioni da allenare e la preparazione contro un avversario lo escludono, e la Biblioteca segna il file come {{label:Files.TrainingPause.Paused}} o {{label:Files.TrainingPause.PartlyPaused}}. Le sue mosse e i tuoi progressi restano, e puoi ancora allenarlo nella sua scheda. Una posizione condivisa da un capitolo non in pausa resta nell'allenamento. {{label:Files.TrainingPause.Resume}} lo riporta; le carte scadute nel frattempo sono subito da ripassare. La pausa è scritta nel PGN di ogni capitolo come [Training "paused"], così viaggia con il file sugli altri tuoi dispositivi.
+
+Per mettere in pausa una sola variante, fai clic destro sulla sua prima mossa nella notazione e scegli {{label:Notation.PauseFromHere}}. La mossa e tutto ciò che segue escono allora dall'allenamento, dal numero di posizioni da allenare e dalla preparazione contro un avversario, anche quando ti alleni nella scheda del repertorio. La variante resta nel repertorio, attenuata e con un segno di pausa, e conta ancora per la copertura. Se giochi la mossa in pausa durante l'allenamento, Studio lo dice e chiede l'altra, senza contare un errore. Una posizione raggiunta anche da un'altra variante resta nell'allenamento. {{label:Files.TrainingPause.Resume}} su una qualsiasi mossa della variante la riporta con i tuoi progressi. Anche questa pausa è nel PGN, come [%crpause] accanto alla mossa.
 
 Nella notazione sulla scacchiera di analisi:
 - Una linea secondaria lunga una sola mossa viene incorniciata con bordo tratteggiato come {{label:Notation.OpenVariation}} per aiutarti a individuare rami incompleti. Premi la scorciatoia {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} per passare alla successiva. Questo segno appare solo nei repertori; nelle partite e negli altri file una linea secondaria di una sola mossa non viene evidenziata.

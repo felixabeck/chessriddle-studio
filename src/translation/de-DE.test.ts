@@ -55,6 +55,8 @@ test("de-DE catalogue never says Spiel or Position for a chess game or position"
             "Es gibt keine Stellungen zum Üben. Spiele Züge auf dem Brett, um sie deinem Repertoire hinzuzufügen.",
         "Board.Practice.MistakeMove":
             "Diesen Zug hast du in deinem Repertoire als Fehler markiert. Spiele einen anderen Zug.",
+        "Board.Practice.PausedMove":
+            "Für diese Variante hast du das Training pausiert. Spiele einen anderen Zug.",
         "Board.Practice.MarkStart":
             "Spiele einige Züge und markiere Start, sobald du die Ausgangsstellung der gewünschten Eröffnung erreichst.",
         "Board.Practice.PlayRevealedMove":

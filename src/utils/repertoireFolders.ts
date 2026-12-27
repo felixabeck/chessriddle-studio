@@ -6,7 +6,7 @@ import { lineDeletion, linesFrom, type RepertoireLine } from "./repertoireLines"
 import {
     getBoardState,
     getResolvedPathLength,
-    isOwnMistake,
+    isTrainedMove,
     MAIN_FOLDER,
     type TreeNode,
 } from "./treeReducer";
@@ -174,7 +174,7 @@ export function lineCardPositions(
                 node: child,
                 path: [...path, index],
                 keys: here,
-                held: held && !isOwnMistake(node, child, color),
+                held: held && isTrainedMove(node, child, color),
             }),
         );
     }

@@ -38,9 +38,15 @@
   font-style: italic;
 }
 
+/* Moves of a line whose training is paused, in the same dimmed colour, upright. */
+.cell[data-notation-paused="true"] {
+  --notation-unannotated-move-color: var(--mantine-color-dimmed);
+}
+
 /* `dimmed` misses AA on the hover fill, and on the current move's gold fill over an inset block. */
 .cell:hover,
-.cell[data-notation-analysis="true"][aria-current="true"] {
+.cell[data-notation-analysis="true"][aria-current="true"],
+.cell[data-notation-paused="true"][aria-current="true"] {
   --mantine-color-dimmed: var(--cf-foreground);
 }
 

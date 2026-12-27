@@ -1176,3 +1176,92 @@ test("repertoire-single-tree: Games lists the games with the board's position, a
     ]);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
+
+for (const tableView of [false, true]) {
+    test(`repertoire-single-tree: a move's menu pauses its line, saved at once, and resumes it in ${tableView ? "table" : "inline"} view`, async ({
+        page,
+        mockScenario,
+    }) => {
+        const paused = `${REVISION}-paused`;
+        const stamp = "f".repeat(64);
+        await mockScenario({
+            commands: treeCommands({
+                apply_pgn_batch: { hold: true, result: { revision: paused, stamps: [stamp] } },
+            }),
+        });
+        await seedSettings(page);
+        await page.addInitScript((value) => {
+            localStorage.setItem("table-view", JSON.stringify(value));
+        }, tableView);
+        await openTreeCard(page);
+        await page.locator('[data-named-position="Sicilian"]').getByRole("button").click();
+        await expect(page).toHaveURL("/");
+        const notation = page.locator("#bottomRight");
+        await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+        const move = (san: string) => notation.getByRole("button", { name: san, exact: true });
+        const sign = notation.locator("[data-notation-training-paused]");
+        const pausedMoves = notation.locator('[data-notation-paused="true"]');
+        await expect(sign).toHaveCount(0);
+
+        await move("c5").click({ button: "right" });
+        const pause = page.getByRole("menuitem", { name: "Pause training from here", exact: true });
+        await expect(pause).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("pause-menu.png") });
+        await pause.click();
+        await expect.poll(async () => (await writes(page)).length).toBe(1);
+        const written = ((await writes(page))[0].args as { batch: { replace: { pgn: string }[] } })
+            .batch.replace[0].pgn;
+        expect(written).toContain("1... c5 {[%crname Sicilian] [%crpause] }");
+        const writtenTokens = [...tokens];
+        writtenTokens.splice(10, 0, { type: "Comment", value: "[%crpause]" });
+        await releaseTreeWrite(page, written, stamp, paused, writtenTokens);
+        await expect(page.getByText("Not saved, the change was taken back")).toHaveCount(0);
+
+        // Edit shows the whole tree: the sign stands at the paused move, and its line is dimmed.
+        await notation.getByRole("button", { name: "Edit", exact: true }).click();
+        await page.getByRole("button", { name: "Go to start", exact: true }).click();
+        await expect(sign).toHaveCount(1);
+        await expect(sign).toHaveAttribute("aria-label", "Training is paused from this move on");
+        await expect(pausedMoves).toHaveText([/c5/, /Nf3/, /d6/]);
+        await page.mouse.move(0, 0);
+        await waitForFontsSettled(page);
+        for (const scheme of ["light", "dark"]) {
+            await page.evaluate(
+                (value) =>
+                    document.documentElement.setAttribute("data-mantine-color-scheme", value),
+                scheme,
+            );
+            await notation.screenshot({
+                path: test.info().outputPath(`paused-line-${scheme}.png`),
+            });
+        }
+
+        // The part in focus is the paused line: Practice says so. Without it the repertoire asks two positions
+        // instead of three.
+        await page.locator("#topRight").getByRole("tab", { name: "Practice", exact: true }).click();
+        const panel = page.locator("#topRight");
+        await expect(panel.getByText("Paused", { exact: true })).toBeVisible();
+        await expect(panel).not.toContainText("You have practiced all positions.");
+        await panel.screenshot({ path: test.info().outputPath("paused-part.png") });
+        await panel
+            .locator("[data-practice-part]")
+            .getByRole("button", { name: "Show whole repertoire", exact: true })
+            .click();
+        await expect(page.getByRole("button", { name: /Practice Full Repertoire/ })).toContainText(
+            "2",
+        );
+
+        // Any move of the line resumes it.
+        await move("d6").click({ button: "right" });
+        await expect(
+            page.getByRole("menuitem", { name: "Train from here", exact: true }),
+        ).toHaveCount(0);
+        await page.getByRole("menuitem", { name: "Resume training", exact: true }).click();
+        await expect(sign).toHaveCount(0);
+        await expect(pausedMoves).toHaveCount(0);
+        await expect.poll(async () => (await writes(page)).length).toBe(1);
+        await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(
+            0,
+        );
+    });
+}

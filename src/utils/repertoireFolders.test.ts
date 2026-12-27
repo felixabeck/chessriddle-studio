@@ -251,6 +251,10 @@ test("a line has no card position below an own move marked as a mistake", () => 
     expect(keysOf()).toContain(shared);
     at(root, "e4", "e5", "Bc4").nags = [2];
     expect(keysOf()).toEqual([getBoardState(at(root, "e4", "e5").fen)]);
+    // Nor below a move whose training is paused.
+    at(root, "e4", "e5", "Bc4").nags = [];
+    at(root, "e4", "e5", "Bc4").trainingPaused = true;
+    expect(keysOf()).toEqual([getBoardState(at(root, "e4", "e5").fen)]);
 });
 
 test("a position before or outside Start is no card position of a line", () => {

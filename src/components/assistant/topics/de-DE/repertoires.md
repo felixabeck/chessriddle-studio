@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, seine Kapitel als einen Baum oder als Liste sehen, seine Varianten in Gruppen ordnen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Die Partien einer Repertoiredatei heißen Kapitel, zum Beispiel eines pro Variante. Öffnest du eine Repertoiredatei, werden alle ihre Kapitel zu einem Baum zusammengeführt (siehe unten). Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,8 @@ Baue dein Repertoire im Reiter {{label:Board.Tabs.Repertoire}} auf:
 
 Ein Repertoire pausieren, das du gerade nicht spielst:
 Wähle in [[page:library]] eine Repertoiredatei und dann {{label:Files.TrainingPause.Pause}} in ihrem ⋯-Menü, oder klicke ein Kapitel in ihrer Liste mit der rechten Maustaste an, um nur dieses Kapitel zu pausieren. {{label:Home.Card.TrainOpenings.Title}}, die Zahl der zu trainierenden Stellungen und die Gegnervorbereitung lassen es dann aus, und die Bibliothek kennzeichnet die Datei mit {{label:Files.TrainingPause.Paused}} oder {{label:Files.TrainingPause.PartlyPaused}}. Seine Züge und dein Übungsfortschritt bleiben, und du kannst es in seinem eigenen Tab weiter üben. Eine Stellung, die auch ein nicht pausiertes Kapitel enthält, bleibt im Training. {{label:Files.TrainingPause.Resume}} holt es zurück; Karten, die inzwischen fällig wurden, sind sofort fällig. Die Pause steht im PGN jedes Kapitels als [Training "paused"] und kommt so mit der Datei auf deine anderen Geräte.
+
+Um eine einzelne Variante zu pausieren, klicke ihren ersten Zug in der Notation mit der rechten Maustaste an und wähle {{label:Notation.PauseFromHere}}. Der Zug und alles danach fehlen dann im Training, in der Zahl der zu trainierenden Stellungen und in der Gegnervorbereitung, auch wenn du im eigenen Tab des Repertoires übst. Die Variante bleibt im Repertoire, abgeblendet mit einem Pausenzeichen, und zählt weiter für die Abdeckung. Spielst du den pausierten Zug im Training, sagt Studio das und fragt nach dem anderen Zug, ohne einen Fehler zu zählen. Eine Stellung, die auch eine andere Variante erreicht, bleibt im Training. {{label:Files.TrainingPause.Resume}} bei einem beliebigen Zug der Variante holt sie mit deinem Fortschritt zurück. Auch diese Pause steht im PGN, als [%crpause] beim Zug.
 
 In der Notation auf dem Analysebrett:
 - Eine Nebenvariante, die nur einen Zug lang ist, wird mit gestricheltem Rahmen als {{label:Notation.OpenVariation}} markiert, damit du unfertige Zweige erkennst. Drücke das Tastenkürzel {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, um zur nächsten zu springen. Diese Markierung gibt es nur in Repertoires. In Partien und anderen Dateien bleibt eine Nebenvariante mit nur einem Zug unmarkiert.

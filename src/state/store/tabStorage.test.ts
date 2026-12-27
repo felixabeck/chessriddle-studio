@@ -4363,3 +4363,20 @@ test("migrating stored commands lifts a folder mark, keeps the Main mark and dro
     const lifted = migrateTreeForStorage(older) as ReturnType<typeof defaultTree>;
     expect(lifted.root.children[0]).toMatchObject({ folder: "Smith prep", comment: "Sharp line" });
 });
+
+test("a stored training pause is kept, lifted from stored commands, and never on the root", () => {
+    const tree = treeWithPaths({});
+    tree.root.trainingPaused = true;
+    tree.root.children[0].trainingPaused = true;
+    (tree.root.children[1] as unknown as Record<string, unknown>).trainingPaused = "yes";
+    tree.root.children[0].children[0].commands = "[%evp 0,1] [%crpause]";
+    persistTree("paused-line", tree);
+    const read = storage.read("paused-line")?.state as ReturnType<typeof defaultTree>;
+    expect(read.root.trainingPaused).toBeUndefined();
+    expect(read.root.children[0].trainingPaused).toBe(true);
+    expect(read.root.children[1].trainingPaused).toBeUndefined();
+    expect(read.root.children[0].children[0]).toMatchObject({
+        trainingPaused: true,
+        commands: "[%evp 0,1]",
+    });
+});

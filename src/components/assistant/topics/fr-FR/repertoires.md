@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, affichez ses chapitres en un seul arbre ou en liste, classez ses lignes en groupes, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. Les parties d’un fichier de répertoire s’appellent des chapitres, par exemple un par variante. Ouvrir un fichier de répertoire affiche tous ses chapitres fusionnés en un seul arbre (voir ci-dessous). L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,8 @@ Entraînez votre répertoire dans l’onglet {{label:Board.Tabs.Practice}} :
 
 Mettre en pause un répertoire que vous ne jouez pas en ce moment :
 Dans [[page:library]], sélectionnez un fichier de répertoire et choisissez {{label:Files.TrainingPause.Pause}} dans son menu ⋯, ou faites un clic droit sur un chapitre de sa liste pour mettre ce seul chapitre en pause. {{label:Home.Card.TrainOpenings.Title}}, le nombre de positions à entraîner et la préparation contre un adversaire le laissent alors de côté, et la Bibliothèque marque le fichier {{label:Files.TrainingPause.Paused}} ou {{label:Files.TrainingPause.PartlyPaused}}. Ses coups et votre progression restent, et vous pouvez toujours l'entraîner dans son propre onglet. Une position qu'un chapitre non mis en pause partage reste dans l'entraînement. {{label:Files.TrainingPause.Resume}} le réintègre ; les cartes arrivées à échéance entre-temps sont aussitôt à réviser. La pause est écrite dans le PGN de chaque chapitre sous la forme [Training "paused"] et suit donc le fichier sur vos autres appareils.
+
+Pour mettre une seule variante en pause, faites un clic droit sur son premier coup dans la notation et choisissez {{label:Notation.PauseFromHere}}. Le coup et tout ce qui suit quittent alors l'entraînement, le nombre de positions à entraîner et la préparation contre un adversaire, même quand vous vous entraînez dans l'onglet du répertoire. La variante reste dans le répertoire, estompée avec un signe de pause, et compte toujours pour la couverture. Si vous jouez le coup en pause à l'entraînement, Studio le signale et demande l'autre coup, sans compter d'erreur. Une position qu'une autre variante atteint reste dans l'entraînement. {{label:Files.TrainingPause.Resume}} sur n'importe quel coup de la variante la réintègre avec votre progression. Cette pause est aussi dans le PGN, sous la forme [%crpause] près du coup.
 
 Dans la notation sur l’échiquier d’analyse :
 - Une ligne secondaire d’un seul coup est encadrée en pointillés en tant que {{label:Notation.OpenVariation}} afin de repérer les branches inachevées. Appuyez sur le raccourci {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} pour passer à la suivante. Cette marque n’apparaît que dans les répertoires ; dans les parties et les autres fichiers, une ligne secondaire d’un seul coup n’est pas marquée.

@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertoar pembukaan
 summary: Buat repertoar, lihat babnya sebagai pohon atau daftar, kelompokkan varian, impor dan tambahkan varian, beri nama posisi dan kerjakan satu bagian, bangun cakupan terhadap basis data referensi, berlatih dengan pengulangan berjarak, simpan beberapa balasan sendiri dalam satu posisi, dan lacak varian terbuka serta transposisi. Daftar menampilkan varian di bawah sebuah posisi dan posisi dengan beberapa balasan Anda.
-source: 29c9a95a195e0705
+source: c5ce50009ede23c8
 ---
 
 Repertoar adalah berkas PGN berjenis Repertoar yang menambahkan tab {{label:Board.Tabs.Repertoire}} dan {{label:Board.Tabs.Practice}} ke papan analisis. Partai dalam berkas repertoar disebut bab, misalnya satu bab per varian. Membuka berkas repertoar menampilkan semua babnya digabung menjadi satu pohon (lihat di bawah). Papan sebuah repertoar terbuka di {{label:Board.Tabs.Repertoire}}.
@@ -29,6 +29,8 @@ Latih repertoar Anda di tab {{label:Board.Tabs.Practice}}:
 
 Menjeda repertoar yang sedang tidak Anda mainkan:
 Di [[page:library]], pilih file repertoar lalu pilih {{label:Files.TrainingPause.Pause}} di menu ⋯-nya, atau klik kanan sebuah bab di daftarnya untuk menjeda bab itu saja. {{label:Home.Card.TrainOpenings.Title}}, jumlah posisi yang perlu dilatih, dan persiapan lawan lalu melewatinya, dan Pustaka menandai file itu {{label:Files.TrainingPause.Paused}} atau {{label:Files.TrainingPause.PartlyPaused}}. Langkah dan kemajuan latihan Anda tetap ada, dan Anda masih bisa melatihnya di tabnya sendiri. Posisi yang juga dimiliki bab yang tidak dijeda tetap ada dalam latihan. {{label:Files.TrainingPause.Resume}} mengembalikannya; kartu yang jatuh tempo selama itu langsung jatuh tempo. Jeda ditulis di PGN setiap bab sebagai [Training "paused"], jadi ikut bersama file ke perangkat Anda yang lain.
+
+Untuk menjeda satu varian saja, klik kanan langkah pertamanya di notasi lalu pilih {{label:Notation.PauseFromHere}}. Langkah itu dan semua sesudahnya lalu keluar dari latihan, dari jumlah posisi yang perlu dilatih, dan dari persiapan lawan, juga saat Anda berlatih di tab repertoar itu sendiri. Varian tetap ada di repertoar, diredupkan dengan tanda jeda, dan tetap dihitung untuk cakupan. Jika Anda memainkan langkah yang dijeda saat berlatih, Studio memberi tahu dan meminta langkah lain tanpa menghitung kesalahan. Posisi yang juga dicapai varian lain tetap ada dalam latihan. {{label:Files.TrainingPause.Resume}} pada langkah mana pun dari varian itu mengembalikannya beserta kemajuan Anda. Jeda ini juga ada di PGN, sebagai [%crpause] pada langkahnya.
 
 Di notasi pada papan analisis:
 - Varian sampingan yang hanya sepanjang satu langkah diberi bingkai putus-putus sebagai {{label:Notation.OpenVariation}} agar Anda dapat mengenali cabang yang belum selesai. Tekan pintasan {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} untuk melompat ke yang berikutnya. Hanya repertoar yang menampilkan tanda ini; dalam partai dan berkas lain, varian sampingan sepanjang satu langkah dibiarkan seperti adanya.

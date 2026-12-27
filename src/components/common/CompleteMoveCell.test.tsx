@@ -247,7 +247,10 @@ import CompleteMoveCell, {
 } from "./CompleteMoveCell";
 import { MoveDeletionContext } from "./MoveDeletionContext";
 import styles from "./GameNotation.module.css";
-import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
+import {
+  RepertoireNotationContext,
+  type RepertoireNotationActions,
+} from "@/components/boards/useNotationFocus";
 
 function CurrentGameMoves({
   first,
@@ -2443,7 +2446,7 @@ test("the repertoire view's move menu names, renames and removes names and shows
 
   moveCell.useReal = true;
   try {
-    const render = (repertoireView: boolean) =>
+    const render = (repertoireView: boolean, view: RepertoireNotationActions = actions) =>
       act(async () => {
         const rootNode = store.getState().root;
         const nodeIndex = createNotationNodeIndex(rootNode);
@@ -2465,7 +2468,7 @@ test("the repertoire view's move menu names, renames and removes names and shows
         root.render(
           <TreeStateContext.Provider value={store}>
             <WorkspaceTabScope tabId="tab">
-              <RepertoireNotationContext.Provider value={repertoireView ? actions : null}>
+              <RepertoireNotationContext.Provider value={repertoireView ? view : null}>
                 {cells}
               </RepertoireNotationContext.Provider>
             </WorkspaceTabScope>
@@ -2521,11 +2524,38 @@ test("the repertoire view's move menu names, renames and removes names and shows
     await click("Notation.Name.Remove");
     expect(store.getState().root.children[0].positionName).toBeUndefined();
 
-    // Outside the repertoire view the menu offers none of these.
+    // The pause stands right below "Train from here"; a paused move offers only to resume.
+    await render(true);
+    await openMenu(0);
+    const active = items();
+    expect(active.indexOf("Notation.PauseFromHere")).toBe(
+      active.indexOf("Notation.TrainFromHere") + 1,
+    );
+    expect(active).not.toContain("Files.TrainingPause.Resume");
+    expect(host.querySelector("[data-notation-training-paused]")).toBeNull();
+    await click("Notation.PauseFromHere");
+    expect(store.getState().root.children[0].trainingPaused).toBe(true);
+    await render(true);
+    expect(host.querySelectorAll("[data-notation-training-paused]")).toHaveLength(1);
+    expect(buttons().map((button) => button.dataset.notationPaused)).toEqual(["true", undefined]);
+    await openMenu(0);
+    expect(items()).toContain("Files.TrainingPause.Resume");
+    expect(items()).not.toContain("Notation.PauseFromHere");
+    expect(items()).not.toContain("Notation.TrainFromHere");
+
+    // A repertoire without a stored file is not trained: nothing to lift, so nothing looks paused.
+    await render(true, { focusAt: actions.focusAt, editName: actions.editName });
+    expect(host.querySelector("[data-notation-training-paused]")).toBeNull();
+    expect(buttons()[0].dataset.notationPaused).toBeUndefined();
+
+    // Outside the repertoire view the menu offers none of these, and nothing looks paused.
     await render(false);
+    expect(host.querySelector("[data-notation-training-paused]")).toBeNull();
+    expect(buttons()[0].dataset.notationPaused).toBeUndefined();
     await openMenu(1);
     expect(items()).not.toContain("Notation.Focus.ShowLinesFromHere");
     expect(items()).not.toContain("Notation.Name.NamePosition");
+    expect(items()).not.toContain("Notation.PauseFromHere");
   } finally {
     moveCell.useReal = false;
   }

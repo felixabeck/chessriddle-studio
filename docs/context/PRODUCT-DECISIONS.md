@@ -2285,3 +2285,27 @@ finding ids and date.
   shown.
 - **Finding:** `f-20261225-24`.
 - **Date:** 2026-12-26.
+
+## 2026-12-26 — Pausing training from a single move on
+
+- **Question:** Felix prepared a new line but keeps the older one because he may play it again. Can one move
+  and everything after it be left out of training, without deleting it or marking it as a mistake?
+- **Choice (Felix, 2026-12-26, on the recommendation):** Yes, as an entry in the move's right-click menu:
+  "Pause training from here" below "Train from here", and "Resume training" on a paused line.
+- **Felix's words (verbatim, 2026-12-26):** "Should there be the possibility to exclude a whole move and
+  everything that follows from the training? For example, in this case, I would exclude knight c6 from
+  training because I only want to play e6 from now on." On the recommendation: "So you want to include this
+  as a right-click option on the move. Is this correct? If it doesn't belong into this task, then just file
+  it at the end of your work so that the drain can pick it up later."
+- **Replaces:** in "2026-12-20 — Pausing a repertoire or a chapter for automatic training", the sentence
+  "Single moves cannot be paused" and the ruled-out "Pausing single moves". The rest of it stands.
+- **In the recommendation Felix answered:** the line leaves training, the "to train" number, Train openings
+  and opponent preparation, and stays in the repertoire, dimmed with a pause sign. Playing the paused move is
+  not wrong: Studio says that the line is paused and asks for the other move. Schedules are kept. A position
+  that an active line also reaches is still trained. The pause is a mark in the PGN.
+- **Decided by the implementing session (not Felix's words):** the line still counts for the coverage and is
+  no gap; an opponent's move can be paused too; practice in the repertoire's own tab leaves the line out as
+  well, unlike a paused chapter; every move of a paused line offers "Resume training" for the whole line.
+  Technical record: `d-20261227-02`.
+- **Finding:** `f-20261226-09`.
+- **Date:** 2026-12-27.

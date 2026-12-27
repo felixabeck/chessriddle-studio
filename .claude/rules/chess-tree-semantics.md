@@ -100,6 +100,14 @@ stay, and so does the same position reached by a line without the mark. Whether 
 **removed** is a different question: `anyScopeBoardStates` ignores marks, so a mark never costs a
 card its history.
 
+## Paused lines in a repertoire
+
+A move with `trainingPaused` (`[%crpause]`) and everything below it stays part of the repertoire but
+is not trained (`d-20261227-02`). Training code walks `trainedNodes(root, color)` and tests one move
+with `isTrainedMove`; the workspace index has `onPausedLine`. Coverage, gaps, lists and Game Review
+keep `repertoireNodes`. The mark covers the subtree, so ask `isPausedLine`, never the node's own
+field, whether a move is paused.
+
 ## DO
 
 * Anchor every move number, side to move and annotation colour to the root FEN. Mentally run new

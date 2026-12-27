@@ -874,6 +874,20 @@ describe("answerPersonalTool", () => {
             expect(await lookup(marked("c5"), false, asked)).toContain("is a practice card");
         });
 
+        test("below a paused move of either side nothing is a card", async () => {
+            const sans = ["e4", "c5", "Nf3", "d6", "d4"];
+            const asked = fensAfter(sans)[4];
+            for (const san of ["Nf3", "c5"]) {
+                const whole = chapter(0, sans);
+                const nodes = whole.nodes.map((node) =>
+                    node.san === san ? { ...node, paused: true as const } : node,
+                );
+                expect(await lookup([{ ...whole, nodes }], false, asked)).toContain(
+                    "no practice card",
+                );
+            }
+        });
+
         test("an index read in part neither drops the deck's card nor invents one", async () => {
             // The index ends before the reply to 1... c5, or after a first one that is a mistake.
             const cut = (sans: string[]) => {

@@ -17,6 +17,8 @@ export type ChapterPosition = {
     positionName?: string;
     /** Present when the move carries a mistake mark (`hasMistakeNag`). */
     mistake?: true;
+    /** Present when training is paused from the move on (`[%crpause]`). */
+    paused?: true;
     /** Present when the node has a comment, arrows or square marks (`hasNotes`). */
     notes?: true;
 };
@@ -76,6 +78,7 @@ export async function scanChapterPositions(
             san: node.san,
             ...(node.positionName !== undefined ? { positionName: node.positionName } : {}),
             ...(hasMistakeNag(node.nags) ? { mistake: true as const } : {}),
+            ...(node.trainingPaused ? { paused: true as const } : {}),
             ...(hasNotes(node) ? { notes: true as const } : {}),
         });
         if (shouldContinue === false) break;

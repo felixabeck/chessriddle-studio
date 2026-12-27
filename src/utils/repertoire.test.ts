@@ -1578,6 +1578,20 @@ describe("an own move marked as a mistake", () => {
         });
     });
 
+    test("a paused line keeps its figures, but nothing is reached through it for training", () => {
+        const { root, statistics } = build(null, 0);
+        const before = figures({ root, statistics });
+        const weights = () => computeReachWeights(root, "white", [], statistics)!;
+        const below = getBoardState(nodeAt(root, [...NC6, "Bc4", "Bc5"]).fen);
+        expect(weights().has(below)).toBe(true);
+        nodeAt(root, [...NC6, "Bc4"]).trainingPaused = true;
+        expect(figures({ root, statistics })).toEqual(before);
+        expect(weights().has(below)).toBe(false);
+        expect(weights().has(getBoardState(nodeAt(root, NC6).fen))).toBe(true);
+        // A Start on the paused line reaches nothing.
+        expect(computeReachWeights(root, "white", [0, 0, 0, 0, 0], statistics)).toEqual(new Map());
+    });
+
     test("a marked opponent move stays part of the repertoire", () => {
         const { root, statistics } = build(null, 0);
         nodeAt(root, [...NC6, "Bc4", "Bc5"]).nags = [4];

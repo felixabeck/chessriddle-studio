@@ -317,6 +317,103 @@ describe("planTreeSave", () => {
         expect(at(written, "e4").folder).toBeUndefined();
     });
 
+    describe("training pauses", () => {
+        /** The paused moves of a tree, each with the moves that lead to it. */
+        const pausedIn = (root: TreeNode) => {
+            const found: string[] = [];
+            const visit = (node: TreeNode, line: string[]) => {
+                if (node.trainingPaused) found.push(line.join(" "));
+                for (const child of node.children) visit(child, [...line, child.san!]);
+            };
+            visit(root, []);
+            return found;
+        };
+        const save = async (texts: string[], edit: (root: TreeNode) => void) => {
+            const document = await documentOf(texts);
+            const tree = edited(document);
+            edit(tree.root);
+            const plan = await planTreeSave(document, tree);
+            if (plan.status !== "plan") throw new Error(plan.reason);
+            const out = apply(texts, plan);
+            const rebuilt = await documentOf(out);
+            expect(compareRepertoireTrees(rebuilt.tree!.root, tree.root)).toBe("equal");
+            const roots = await Promise.all(
+                out.map(async (pgn) => pausedIn((await parsePGNWithLossReport(pgn)).tree.root)),
+            );
+            return { written: plan.replace.map((entry) => entry.index), roots };
+        };
+
+        test("the tree pauses a move only where every chapter holding it does, from above too", async () => {
+            const merged = async (...texts: string[]) =>
+                pausedIn((await documentOf(texts)).tree!.root);
+            const active = W("1. e4 e5 2. Nf3");
+            expect(await merged(W("1. e4 {[%crpause]} c5 2. Nf3"), active)).toEqual(["e4 c5"]);
+            expect(
+                await merged(W("1. e4 {[%crpause]} e5 2. Nf3"), W("1. e4 e5 {[%crpause]} 2. d4")),
+            ).toEqual(["e4 e5"]);
+            expect(await merged(W("1. e4 {[%crpause]} e5"), active)).toEqual([]);
+            expect(await merged(W("1. e4 {[%crpause]} e5 2. Nf3 {[%crpause]}"))).toEqual(["e4"]);
+        });
+
+        test("pausing and resuming in the tree writes every chapter that holds the move", async () => {
+            const texts = [W("1. e4 e5 2. Nf3"), W("1. e4 e5 2. d4"), W("1. d4 d5")];
+            const paused = await save(texts, (root) => {
+                at(root, "e4", "e5").trainingPaused = true;
+            });
+            expect(paused).toEqual({ written: [0, 1], roots: [["e4 e5"], ["e4 e5"], []] });
+            const marked = texts.map((text) => text.replace("e5", "e5 {[%crpause]}"));
+            const resumed = await save(marked, (root) => {
+                delete at(root, "e4", "e5").trainingPaused;
+            });
+            expect(resumed).toEqual({ written: [0, 1], roots: [[], [], []] });
+        });
+
+        test("a line resumed below a move its chapter pauses leaves the lines beside it paused", async () => {
+            const texts = [W("1. e4 {[%crpause]} c5 (1... c6 2. d4) 2. Nf3"), W("1. e4 e5")];
+            const { written, roots } = await save(texts, (root) => {
+                expect(pausedIn(root)).toEqual(["e4 c5", "e4 c6"]);
+                delete at(root, "e4", "c5").trainingPaused;
+            });
+            expect(written).toEqual([0]);
+            expect(roots).toEqual([["e4 c6"], []]);
+        });
+
+        test("a new move in the tree is trained though the chapter that takes it pauses the line", async () => {
+            const texts = [W("1. e4 e5"), W("1. e4 {[%crpause]} c5")];
+            const { written, roots } = await save(texts, (root) => {
+                play(at(root, "e4"), "e6");
+            });
+            expect(written).toEqual([1]);
+            expect(roots).toEqual([[], ["e4 c5"]]);
+        });
+
+        test("deleting the trained move beside a paused line saves and changes no pause", async () => {
+            const texts = [W("1. e4 {[%crpause]} c5 2. Nf3"), W("1. e4 e5")];
+            const { written, roots } = await save(texts, (root) => {
+                at(root, "e4").children = at(root, "e4").children.filter(({ san }) => san !== "e5");
+            });
+            // The second chapter still holds 1. e4, so the tree still trains it.
+            expect(written).toEqual([1]);
+            expect(roots).toEqual([["e4"], []]);
+        });
+
+        test("trees that differ only in a pause are not equal", async () => {
+            const { root } = (await documentOf([W("1. e4 e5")])).tree!;
+            const other = structuredClone(root);
+            at(other, "e4").trainingPaused = true;
+            expect(compareRepertoireTrees(root, other)).toBe("merge");
+        });
+
+        test("another edit leaves each chapter's own marks", async () => {
+            const texts = [W("1. e4 {[%crpause]} e5"), W("1. e4 e5 2. Nf3")];
+            const { written, roots } = await save(texts, (root) => {
+                at(root, "e4", "e5").comment = "Main";
+            });
+            expect(written).toEqual([0, 1]);
+            expect(roots).toEqual([["e4"], []]);
+        });
+    });
+
     test("a game holding one move twice is edited through both copies and keeps its Start", async () => {
         const texts = [W("1. e4 (1. e4 e5) c5", '\n[Start "[1,0]"]')];
         const document = await documentOf(texts);

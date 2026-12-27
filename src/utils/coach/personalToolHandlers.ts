@@ -32,6 +32,7 @@ import {
     type IndexedRepertoireFile,
     type RepertoireSnapshot,
     onOwnMistakeLine,
+    onPausedLine,
     repertoireContextWith,
     indexedRepertoireColor,
     repertoireFilesNamed,
@@ -139,7 +140,7 @@ type FilePractice = {
 /**
  * The positions `chapters` of the file ask as practice cards, as `practiceCardNodes` places them:
  * the player to move under the chapter's colour, inside its Start (A11), with a reply that is no
- * marked mistake. Paused chapters ask theirs too; an unusable one asks none. `continued` are the
+ * marked mistake, outside the lines whose training is paused. Paused chapters ask theirs too; an unusable one asks none. `continued` are the
  * same positions whatever their replies: an index read in part may lack the reply that counts.
  */
 function askedPositions(
@@ -154,16 +155,18 @@ function askedPositions(
         const color = colorOf(chapter, file);
         const start = chapter.headers.start ?? [];
         const mistakeLine = onOwnMistakeLine(nodes, color);
+        const paused = onPausedLine(nodes);
+        const trained = nodes.map((_, index) => !mistakeLine[index] && !paused[index]);
         const continues = nodes.map(
             (node, index) =>
                 node.hasContinuation &&
-                !mistakeLine[index] &&
+                trained[index] &&
                 isUserToMove(node.halfMoves, color) &&
                 isInPracticeScope(node.path, start),
         );
         for (const [index, { boardState, parent }] of nodes.entries()) {
             if (continues[index]) continued.add(boardState);
-            if (continues[parent] && !mistakeLine[index]) asked.add(nodes[parent].boardState);
+            if (continues[parent] && trained[index]) asked.add(nodes[parent].boardState);
         }
     }
     return { asked, continued };
