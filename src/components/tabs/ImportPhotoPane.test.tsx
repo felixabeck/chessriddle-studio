@@ -40,7 +40,6 @@ const MODEL: ModelInfo = {
   name: "Vision Model",
   effortLevels: [],
   defaultEffort: null,
-  supportsTools: false,
 };
 
 const mocks = vi.hoisted(() => ({

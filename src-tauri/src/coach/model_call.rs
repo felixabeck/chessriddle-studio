@@ -28,7 +28,7 @@ use futures_util::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    backend::{Message, ModelBackend, CHESS_TOOL_NAMESPACE},
+    backend::{Message, ModelBackend, NO_TOOLS_NAMESPACE},
     coach,
     driver::TURN_DEADLINE,
     error::CoachError,
@@ -120,7 +120,7 @@ where
         effort,
         system: prompt.system,
         tools: &[],
-        namespace: CHESS_TOOL_NAMESPACE,
+        namespace: NO_TOOLS_NAMESPACE,
         cache_key: None,
         cancellation,
     };

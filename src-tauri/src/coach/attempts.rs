@@ -68,7 +68,8 @@ impl SignInAttempts {
 
     /// Runs `work` as the one attempt of its kind and returns its result. An attempt of the same
     /// kind that still runs is cancelled and waited for first. `work` is given the token that
-    /// ends it; an attempt that was cancelled ends as `cancelled` whatever `work` returned.
+    /// ends it; after a cancellation any error of `work` becomes `cancelled`, while a
+    /// success is still returned as it is.
     pub(crate) async fn run<T, F, Fut>(
         self: &Arc<Self>,
         kind: SignInKind,
@@ -229,6 +230,26 @@ mod tests {
         assert!(!attempts.is_idle());
         attempts.cancel("first");
         assert_eq!(within(running).await.unwrap(), Err(CoachError::Cancelled));
+        assert!(attempts.is_idle());
+    }
+
+    #[tokio::test]
+    async fn an_attempt_that_succeeds_after_its_cancellation_returns_the_success() {
+        let attempts = Arc::new(SignInAttempts::default());
+        let canceller = attempts.clone();
+        let done = attempts
+            .run(
+                SignInKind::ChatGpt,
+                "a",
+                "main",
+                |cancellation| async move {
+                    canceller.cancel("a");
+                    assert!(cancellation.is_cancelled());
+                    Ok(7)
+                },
+            )
+            .await;
+        assert_eq!(done, Ok(7));
         assert!(attempts.is_idle());
     }
 

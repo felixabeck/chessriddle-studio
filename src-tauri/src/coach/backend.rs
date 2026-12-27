@@ -16,7 +16,7 @@ pub(crate) const MAX_STREAMED_TOOL_CALLS: usize = 16;
 /// The largest provider document that travels back with one tool call (256 KiB).
 pub(crate) const MAX_TOOL_CALL_EXTRA_BYTES: usize = 256 * 1024;
 
-/// A read-only tool as it is described to the model.
+/// A tool as it is described to the model.
 pub(crate) struct ToolSpec {
     pub name: &'static str,
     pub description: &'static str,
@@ -63,10 +63,10 @@ pub(crate) struct ToolNamespace {
     pub description: &'static str,
 }
 
-/// Namespace used by the board Coach, the Assistant, and scoresheet turns.
-pub(crate) const CHESS_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
-    name: "chess",
-    description: "Read-only chess tools: the engine and the reference database.",
+/// The namespace of a call without tools. A request that declares no tools sends no namespace.
+pub(crate) const NO_TOOLS_NAMESPACE: ToolNamespace = ToolNamespace {
+    name: "no_tools",
+    description: "No tools.",
 };
 
 pub(crate) struct RoundRequest<'a> {

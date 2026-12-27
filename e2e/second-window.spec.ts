@@ -205,7 +205,6 @@ test("second-window: the Coach moves there from its dock and stays with and with
                             name: "GPT Test",
                             effortLevels: [],
                             defaultEffort: null,
-                            supportsTools: true,
                         },
                     ],
                     truncated: false,

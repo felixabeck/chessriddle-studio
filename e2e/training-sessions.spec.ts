@@ -258,7 +258,6 @@ test("the summary hands the whole session to the Coach", async ({ page, mockScen
                             name: "GPT Test",
                             effortLevels: [],
                             defaultEffort: null,
-                            supportsTools: true,
                         },
                     ],
                     truncated: false,

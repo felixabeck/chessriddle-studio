@@ -299,7 +299,7 @@ mod tests {
             effort: None,
             system: "test system",
             tools: &[],
-            namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+            namespace: crate::coach::backend::NO_TOOLS_NAMESPACE,
             cache_key: None,
             cancellation,
         }
@@ -577,7 +577,7 @@ mod tests {
             effort: Some("high"),
             system: "assistant system prompt",
             tools: &tools,
-            namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+            namespace: crate::coach::turn::tests::TEST_TOOL_NAMESPACE,
             cache_key: None,
             cancellation: &cancellation,
         };

@@ -16,7 +16,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    backend::{ModelBackend, CHESS_TOOL_NAMESPACE},
+    backend::{ModelBackend, NO_TOOLS_NAMESPACE},
     coach, effort_is_plain,
     error::CoachError,
     lines::position_fen,
@@ -374,7 +374,7 @@ pub(crate) async fn read_picture_boards(
         effort,
         system: BOARDS_SYSTEM_PROMPT,
         tools: &[],
-        namespace: CHESS_TOOL_NAMESPACE,
+        namespace: NO_TOOLS_NAMESPACE,
         cache_key: None,
         cancellation,
     };
@@ -659,6 +659,7 @@ pub(crate) mod tests {
         );
         let first = backend.seen_round(0);
         assert_eq!(first.system, BOARDS_SYSTEM_PROMPT);
+        assert!(first.tools.is_empty());
         assert_eq!(first.effort.as_deref(), Some("high"));
         assert!(BOARDS_SYSTEM_PROMPT.contains(&format!("at most {MAX_BOARDS_PER_PICTURE}.")));
         assert!(RETRY_BOARDS_FORMAT.contains(&format!("1 to {MAX_BOARDS_PER_PICTURE} ")));

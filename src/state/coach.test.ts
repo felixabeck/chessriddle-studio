@@ -40,7 +40,7 @@ function connection(handle: string): ConnectionSummary {
 }
 
 function model(id: string, effortLevels: string[] = [], defaultEffort: string | null = null) {
-    return { id, name: id, effortLevels, defaultEffort, supportsTools: null } satisfies ModelInfo;
+    return { id, name: id, effortLevels, defaultEffort } satisfies ModelInfo;
 }
 
 function deferred<T>() {

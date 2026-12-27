@@ -72,7 +72,6 @@ function buildCommands() {
                         name: "GPT Test",
                         effortLevels: [],
                         defaultEffort: null,
-                        supportsTools: true,
                     },
                 ],
                 truncated: false,

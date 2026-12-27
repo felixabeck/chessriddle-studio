@@ -988,7 +988,7 @@ pub(crate) mod tests {
                     system: "You are the Coach.",
                     messages: &messages,
                     tools: &[],
-                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    namespace: crate::coach::backend::NO_TOOLS_NAMESPACE,
                     cache_key: None,
                 },
                 &mut ignored,
@@ -1038,7 +1038,7 @@ pub(crate) mod tests {
                     system: "You are the Coach.",
                     messages,
                     tools: &tools,
-                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    namespace: crate::coach::turn::tests::TEST_TOOL_NAMESPACE,
                     cache_key: None,
                 },
                 &mut |delta| streamed.push_str(delta),
@@ -1072,7 +1072,7 @@ pub(crate) mod tests {
                     system: "You are the Coach.",
                     messages: &question(),
                     tools: &tools,
-                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    namespace: crate::coach::turn::tests::TEST_TOOL_NAMESPACE,
                     cache_key: key,
                 },
                 &mut |_| {},
@@ -1415,7 +1415,7 @@ pub(crate) mod tests {
                         system: "You are the Coach.",
                         messages: &[],
                         tools: &[tool()],
-                        namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                        namespace: crate::coach::turn::tests::TEST_TOOL_NAMESPACE,
                         cache_key: None,
                     },
                     provider,
@@ -1799,8 +1799,8 @@ pub(crate) mod tests {
             body["tools"],
             json!([{
                 "type": "namespace",
-                "name": "chess",
-                "description": "Read-only chess tools: the engine and the reference database.",
+                "name": "test_tools",
+                "description": "The tools of a test turn.",
                 "tools": [{
                     "type": "function",
                     "name": "analyse",
@@ -1834,13 +1834,35 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_request_without_tools_sends_neither_tools_nor_a_namespace() {
+        let (server, seen) = provider(vec![Answer::Stream(vec![text_delta("Ok."), completed()])]);
+        backend(&server, Arc::default())
+            .round(
+                RoundRequest {
+                    model: "gpt-test",
+                    effort: None,
+                    system: "You read a picture.",
+                    messages: &question(),
+                    tools: &[],
+                    namespace: crate::coach::backend::NO_TOOLS_NAMESPACE,
+                    cache_key: None,
+                },
+                &mut |_| {},
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(seen.lock().unwrap()[0].1.get("tools"), None);
+    }
+
+    #[tokio::test]
     async fn tool_calls_come_from_the_finished_items_and_go_back_with_their_reasoning() {
         let reasoning = json!({
             "type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "sealed",
         });
         let call = json!({
             "type": "function_call", "id": "fc_1", "call_id": "call_1", "status": "completed",
-            "name": "analyse", "namespace": "chess", "arguments": "{\"line\":\"Nf3\"}",
+            "name": "analyse", "namespace": "test_tools", "arguments": "{\"line\":\"Nf3\"}",
         });
         let (server, seen) = provider(vec![
             Answer::Stream(vec![
@@ -2337,7 +2359,7 @@ pub(crate) mod tests {
                     system: "",
                     messages: &question(),
                     tools: &tools,
-                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    namespace: crate::coach::turn::tests::TEST_TOOL_NAMESPACE,
                     cache_key: None,
                 },
                 &mut |_| {},
@@ -2366,7 +2388,7 @@ pub(crate) mod tests {
                     system: "",
                     messages: &question(),
                     tools: &tools,
-                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    namespace: crate::coach::turn::tests::TEST_TOOL_NAMESPACE,
                     cache_key: None,
                 },
                 &mut |_| {},
@@ -2428,7 +2450,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn chatgpt_namespace_uses_request_namespace_for_personal_and_keeps_chess_unchanged() {
+    async fn chatgpt_declares_the_tools_in_the_namespace_of_the_turn_and_grok_in_none() {
         let (server, seen) = provider(vec![
             Answer::Stream(vec![text_delta("Ok"), completed()]),
             Answer::Stream(vec![text_delta("Ok"), completed()]),
@@ -2437,16 +2459,16 @@ pub(crate) mod tests {
         let tools = [tool()];
         let chatgpt = backend(&server, Arc::default());
 
-        // Existing kinds (board Coach / Assistant): unchanged "chess" namespace.
+        // Assistant turn: "studio_help" namespace.
         chatgpt
             .round(
                 RoundRequest {
                     model: "gpt-test",
                     effort: None,
-                    system: "You are the Coach.",
+                    system: "You are the Assistant.",
                     messages: &question(),
                     tools: &tools,
-                    namespace: crate::coach::backend::CHESS_TOOL_NAMESPACE,
+                    namespace: crate::coach::assistant::ASSISTANT_TOOL_NAMESPACE,
                     cache_key: None,
                 },
                 &mut |_| {},
@@ -2493,10 +2515,10 @@ pub(crate) mod tests {
 
         let requests = seen.lock().unwrap();
         assert_eq!(requests[0].1["tools"][0]["type"], "namespace");
-        assert_eq!(requests[0].1["tools"][0]["name"], "chess");
+        assert_eq!(requests[0].1["tools"][0]["name"], "studio_help");
         assert_eq!(
             requests[0].1["tools"][0]["description"],
-            "Read-only chess tools: the engine and the reference database."
+            crate::coach::assistant::ASSISTANT_TOOL_NAMESPACE.description
         );
         assert_eq!(requests[1].1["tools"][0]["type"], "namespace");
         assert_eq!(requests[1].1["tools"][0]["name"], "coach_notebook");

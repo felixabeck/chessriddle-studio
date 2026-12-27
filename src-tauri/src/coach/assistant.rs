@@ -14,7 +14,7 @@ use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    backend::{Message, ModelBackend, ToolCall, ToolSpec},
+    backend::{Message, ModelBackend, ToolCall, ToolNamespace, ToolSpec},
     brackets,
     driver::{self, DrivenTurn, TurnOutcome, UpdateEmitter},
     error::CoachError,
@@ -336,6 +336,12 @@ impl AssistantTurnInput {
     }
 }
 
+/// ChatGPT Responses API tool namespace of an Assistant turn.
+pub(crate) const ASSISTANT_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
+    name: "studio_help",
+    description: "Read Studio's help topics and prepare a draft for the feedback form.",
+};
+
 /// The two read-only tools declared in every Assistant round.
 pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     vec![
@@ -617,7 +623,7 @@ pub(crate) async fn run_turn(
         effort: request.effort.as_deref(),
         system: prompt::ASSISTANT_SYSTEM_PROMPT,
         tools: &tools,
-        namespace: super::backend::CHESS_TOOL_NAMESPACE,
+        namespace: ASSISTANT_TOOL_NAMESPACE,
         cache_key: None,
         cancellation,
     };
@@ -913,6 +919,7 @@ pub(crate) mod tests {
         // The second round received the topic body from `read_topics`.
         let second_round = backend.seen_round(1);
         assert_eq!(second_round.tools, [READ_TOPICS, DRAFT_FEEDBACK]);
+        assert_eq!(second_round.namespace, ASSISTANT_TOOL_NAMESPACE);
         let tool_result = second_round
             .messages
             .iter()

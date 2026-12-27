@@ -25,7 +25,6 @@ const models: ModelList = {
             name: "Coach model",
             effortLevels: [],
             defaultEffort: null,
-            supportsTools: true,
         },
     ],
     truncated: false,
@@ -181,7 +180,6 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
         name,
         effortLevels: [],
         defaultEffort: null,
-        supportsTools: null,
     });
     await mockScenario({
         commands: {

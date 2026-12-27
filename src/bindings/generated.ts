@@ -5530,11 +5530,7 @@ export type ModelInfo = { id: string; name: string;
 /**
  * The effort levels the provider reports for this model; empty when it reports none.
  */
-effortLevels: string[]; defaultEffort: string | null; 
-/**
- * Whether the provider says the model accepts function calls; `None` when it does not say.
- */
-supportsTools: boolean | null }
+effortLevels: string[]; defaultEffort: string | null }
 export type ModelList = { models: ModelInfo[]; 
 /**
  * The provider listed more than [`MAX_MODELS`] models and the rest was dropped.

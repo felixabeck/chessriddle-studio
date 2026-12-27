@@ -19,8 +19,6 @@ pub(crate) struct ModelInfo {
     /// The effort levels the provider reports for this model; empty when it reports none.
     pub effort_levels: Vec<String>,
     pub default_effort: Option<String>,
-    /// Whether the provider says the model accepts function calls; `None` when it does not say.
-    pub supports_tools: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
@@ -53,8 +51,6 @@ struct WireModel {
     display_name: Option<String>,
     #[serde(default)]
     effort: Option<WireEffort>,
-    #[serde(default)]
-    supported_parameters: Option<Vec<String>>,
 }
 
 fn bounded(text: &str, max_chars: usize) -> Option<String> {
@@ -87,15 +83,11 @@ fn reduce(model: WireModel) -> Option<ModelInfo> {
         }
         None => (Vec::new(), None),
     };
-    let supports_tools = model
-        .supported_parameters
-        .map(|parameters| parameters.iter().any(|parameter| parameter == "tools"));
     Some(ModelInfo {
         id,
         name,
         effort_levels,
         default_effort,
-        supports_tools,
     })
 }
 
@@ -154,7 +146,6 @@ pub(crate) fn parse_plan_models(body: &[u8]) -> Result<ModelList, CoachError> {
                 name,
                 effort_levels: Vec::new(),
                 default_effort: None,
-                supports_tools: None,
             })
         })
         .collect();
@@ -235,7 +226,6 @@ mod tests {
                 { "id": "deepseek-flash", "name": "DeepSeek Flash",
                   "effort": { "supported_levels": ["low", "medium", "high"], "default_level": "high" } },
                 { "id": "author/model", "name": "Routed", "supported_parameters": ["temperature", "tools"] },
-                { "id": "author/plain", "supported_parameters": ["temperature"] },
             ]
         });
         let list = parse_model_list(body.to_string().as_bytes()).unwrap();
@@ -248,28 +238,18 @@ mod tests {
                     name: "gpt-x".into(),
                     effort_levels: vec![],
                     default_effort: None,
-                    supports_tools: None,
                 },
                 ModelInfo {
                     id: "deepseek-flash".into(),
                     name: "DeepSeek Flash".into(),
                     effort_levels: vec!["low".into(), "medium".into(), "high".into()],
                     default_effort: Some("high".into()),
-                    supports_tools: None,
                 },
                 ModelInfo {
                     id: "author/model".into(),
                     name: "Routed".into(),
                     effort_levels: vec![],
                     default_effort: None,
-                    supports_tools: Some(true),
-                },
-                ModelInfo {
-                    id: "author/plain".into(),
-                    name: "author/plain".into(),
-                    effort_levels: vec![],
-                    default_effort: None,
-                    supports_tools: Some(false),
                 },
             ]
         );

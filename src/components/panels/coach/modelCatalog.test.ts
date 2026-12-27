@@ -9,7 +9,7 @@ function connection(kind: ConnectionSummary["kind"], address: string | null): Co
 const gemini = connection("api", "https://generativelanguage.googleapis.com/v1beta/openai");
 
 function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
-    return { id, name: id, effortLevels: [], defaultEffort: null, supportsTools: null, ...extra };
+    return { id, name: id, effortLevels: [], defaultEffort: null, ...extra };
 }
 
 const ids = (models: readonly ModelInfo[]) => models.map((entry) => entry.id);
@@ -116,18 +116,13 @@ test("a recommended model without reported levels takes the common three at medi
     });
 });
 
-test("only whole parts of an id mark a model that cannot chat; a model without tools stays", () => {
+test("only whole parts of an id mark a model that cannot chat", () => {
     const catalog = coachModelCatalog(connection("api", "https://openrouter.ai/api/v1"), [
-        model("author/vision-no-tools", { supportsTools: false }),
         model("author/liveliness-7b"),
         model("author/imagery-chat"),
         model("text-moderation-latest"),
         model("whisper-1"),
         model("gpt-realtime"),
     ]);
-    expect(ids(catalog.models)).toEqual([
-        "author/vision-no-tools",
-        "author/liveliness-7b",
-        "author/imagery-chat",
-    ]);
+    expect(ids(catalog.models)).toEqual(["author/liveliness-7b", "author/imagery-chat"]);
 });

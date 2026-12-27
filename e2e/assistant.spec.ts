@@ -29,7 +29,6 @@ const models: ModelList = {
             name: "Assistant model",
             effortLevels: [],
             defaultEffort: null,
-            supportsTools: true,
         },
     ],
     truncated: false,

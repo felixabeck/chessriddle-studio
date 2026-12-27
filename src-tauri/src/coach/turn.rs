@@ -110,7 +110,9 @@ async fn repair(
 pub(crate) mod tests {
     use super::*;
     use crate::coach::{
-        backend::{ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall},
+        backend::{
+            ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall, ToolNamespace,
+        },
         lines::{GameLine, TurnPosition},
         tools,
     };
@@ -120,6 +122,12 @@ pub(crate) mod tests {
 
     pub(crate) type Script = Result<Round, RoundFailure>;
 
+    /// The namespace of test rounds whose tools belong to no real kind of turn.
+    pub(crate) const TEST_TOOL_NAMESPACE: ToolNamespace = ToolNamespace {
+        name: "test_tools",
+        description: "The tools of a test turn.",
+    };
+
     #[derive(Clone)]
     pub(crate) struct SeenRound {
         pub(crate) model: String,
@@ -127,6 +135,7 @@ pub(crate) mod tests {
         pub(crate) messages: Vec<Message>,
         pub(crate) effort: Option<String>,
         pub(crate) tools: Vec<&'static str>,
+        pub(crate) namespace: ToolNamespace,
     }
 
     /// A model double: answers each round from a script and records what it was sent.
@@ -170,6 +179,7 @@ pub(crate) mod tests {
                     messages: request.messages.to_vec(),
                     effort: request.effort.map(str::to_owned),
                     tools: request.tools.iter().map(|tool| tool.name).collect(),
+                    namespace: request.namespace,
                 });
                 seen.len() - 1
             };
@@ -221,7 +231,7 @@ pub(crate) mod tests {
     // `finish`, the piece a turn with a board part ends with.
     // ---------------------------------------------------------------------------------------
 
-    use crate::coach::{backend::CHESS_TOOL_NAMESPACE, tools::tests::START};
+    use crate::coach::{backend::NO_TOOLS_NAMESPACE, tools::tests::START};
 
     /// What a sink was told, in order, and when its turn ends.
     #[derive(Default)]
@@ -270,7 +280,7 @@ pub(crate) mod tests {
             effort: None,
             system: "test",
             tools: &[],
-            namespace: CHESS_TOOL_NAMESPACE,
+            namespace: NO_TOOLS_NAMESPACE,
             cache_key: None,
             cancellation,
         };

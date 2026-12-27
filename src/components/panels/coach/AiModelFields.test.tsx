@@ -43,7 +43,7 @@ const gemini: ConnectionSummary = {
 };
 
 function model(id: string, name: string): ModelInfo {
-  return { id, name, effortLevels: [], defaultEffort: null, supportsTools: null };
+  return { id, name, effortLevels: [], defaultEffort: null };
 }
 
 const MODELS = [

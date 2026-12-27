@@ -80,7 +80,6 @@ function commands() {
                         name: "GPT Test",
                         effortLevels: [],
                         defaultEffort: null,
-                        supportsTools: true,
                     },
                 ],
                 truncated: false,

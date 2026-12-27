@@ -3828,7 +3828,6 @@ function personalCoachMockCommands(options: { withModel?: boolean } = {}) {
                               name: "GPT Test",
                               effortLevels: [],
                               defaultEffort: null,
-                              supportsTools: true,
                           },
                       ]
                     : [],

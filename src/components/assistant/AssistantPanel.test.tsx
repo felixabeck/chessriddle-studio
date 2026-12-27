@@ -136,9 +136,7 @@ beforeEach(() => {
   mocks.coachConnections.mockResolvedValue([connection]);
   mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
   mocks.coachModels.mockResolvedValue({
-    models: [
-      { id: "gpt-4o", name: "GPT-4o", effortLevels: [], defaultEffort: null, supportsTools: true },
-    ],
+    models: [{ id: "gpt-4o", name: "GPT-4o", effortLevels: [], defaultEffort: null }],
     truncated: false,
   });
   mocks.prepareNativeRead.mockResolvedValue("ticket-1");

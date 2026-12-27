@@ -28,7 +28,6 @@ export const scoresheetModels: ModelList = {
             name: "Vision Model",
             effortLevels: [],
             defaultEffort: null,
-            supportsTools: false,
         },
     ],
     truncated: false,
