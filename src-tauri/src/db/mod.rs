@@ -1844,7 +1844,7 @@ pub(crate) fn schema_database_case(
 /// Bound for a test wait that asserts eventual progress, not latency. A passing run never
 /// reaches it; it only turns a genuine stall into a failure. Loaded hosted macOS runners
 /// overran the earlier 1-2 s bounds (f-20261127-09).
-const TEST_STALL_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
+pub(crate) const TEST_STALL_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[cfg(all(test, unix))]
 /// Yields until `ready` holds, panicking with `what` only after [`TEST_STALL_BOUND`].

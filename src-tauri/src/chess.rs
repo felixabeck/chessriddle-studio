@@ -2203,6 +2203,7 @@ pub(crate) fn scripted_analysis_engine() -> (
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::TEST_STALL_BOUND;
     #[cfg(unix)]
     use crate::engine::EngineSupervisor;
     use shakmaty::FromSetup;
@@ -2308,8 +2309,7 @@ mod tests {
             .unwrap();
         let guard = RegistrationGuard::new(supervisor.clone(), key.clone(), published.generation);
         let reap = tokio::spawn(guard.terminate_now());
-        let deadline = std::time::Duration::from_secs(2);
-        tokio::time::timeout(deadline, async {
+        tokio::time::timeout(TEST_STALL_BOUND, async {
             while !gate.parked.load(Ordering::SeqCst) {
                 tokio::task::yield_now().await;
             }
@@ -2324,11 +2324,11 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         gate.open();
         assert!(pending, "report teardown must await the pending reap");
-        let failures = tokio::time::timeout(deadline, teardown)
+        let failures = tokio::time::timeout(TEST_STALL_BOUND, teardown)
             .await
             .expect("report teardown must finish after the gate opens")
             .unwrap();
-        let reap_error = tokio::time::timeout(deadline, reap)
+        let reap_error = tokio::time::timeout(TEST_STALL_BOUND, reap)
             .await
             .expect("report owner must finish after the gate opens")
             .unwrap()
@@ -3466,7 +3466,7 @@ done
 
     #[cfg(unix)]
     async fn wait_for_fixture_capture(directory: &tempfile::TempDir, marker: &str) {
-        observe_fixture_capture(directory, marker)
+        observe_fixture_capture(directory, marker, TEST_STALL_BOUND)
             .await
             .expect("fixture must reach the requested wire barrier");
     }
@@ -3475,8 +3475,9 @@ done
     async fn observe_fixture_capture(
         directory: &tempfile::TempDir,
         marker: &str,
+        bound: Duration,
     ) -> Result<(), tokio::time::error::Elapsed> {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(bound, async {
             loop {
                 let capture = std::fs::read_to_string(directory.path().join("capture.log"))
                     .unwrap_or_default();
@@ -3689,7 +3690,7 @@ done
         core: tokio::task::JoinHandle<T>,
     ) -> (Vec<EngineLog>, T) {
         let mut core = core;
-        let ready = tokio::time::timeout(Duration::from_secs(10), async {
+        let ready = tokio::time::timeout(TEST_STALL_BOUND, async {
             loop {
                 let capture = std::fs::read_to_string(directory.path().join("capture.log"))
                     .unwrap_or_default();
@@ -3710,7 +3711,7 @@ done
 
         let logs_result = get_engine_logs_from_supervisor(supervisor, key).await;
         std::fs::write(directory.path().join("release"), b"").unwrap();
-        let result = tokio::time::timeout(Duration::from_secs(10), core)
+        let result = tokio::time::timeout(TEST_STALL_BOUND, core)
             .await
             .expect("resource core cleanup must finish")
             .expect("resource core task must finish");
@@ -4152,7 +4153,7 @@ done
                     .await
                 }
             });
-            tokio::time::timeout(Duration::from_secs(2), pending)
+            tokio::time::timeout(TEST_STALL_BOUND, pending)
                 .await
                 .unwrap()
                 .unwrap();
@@ -4198,7 +4199,7 @@ done
             };
             command.abort();
             assert!(command.await.unwrap_err().is_cancelled());
-            tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::time::timeout(TEST_STALL_BOUND, async {
                 loop {
                     let completed = crate::engine::REGISTRATION_GUARD_DROPS
                         .lock()
@@ -4330,7 +4331,7 @@ done
                 )
                 .await
             });
-            tokio::time::timeout(Duration::from_secs(1), entered_rx)
+            tokio::time::timeout(TEST_STALL_BOUND, entered_rx)
                 .await
                 .unwrap()
                 .unwrap();
@@ -4362,7 +4363,7 @@ done
                 .await
                 .unwrap();
             resume_tx.send(()).unwrap();
-            let a_result = tokio::time::timeout(Duration::from_secs(1), a)
+            let a_result = tokio::time::timeout(TEST_STALL_BOUND, a)
                 .await
                 .unwrap()
                 .unwrap();
@@ -5539,7 +5540,7 @@ done
             .await
         });
         // Observe the exchange on the child's wire before requesting termination.
-        tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::time::timeout(TEST_STALL_BOUND, async {
             loop {
                 let capture = std::fs::read_to_string(&capture_path).unwrap_or_default();
                 if capture
@@ -5580,7 +5581,9 @@ done
         });
         // Wire progress excludes child exit, stderr cleanup and the actor join.
         let started = Instant::now();
-        let quit = observe_fixture_capture(&directory, "wire=quit").await;
+        // Must stay below `EngineDeadlines::readyok` (10 s): it proves that `quit` preempts a silent
+        // readiness exchange instead of waiting for its deadline.
+        let quit = observe_fixture_capture(&directory, "wire=quit", Duration::from_secs(5)).await;
         let wire_elapsed = started.elapsed();
         if quit.is_err() {
             eprintln!("{context}: wire=quit observation failed after {wire_elapsed:?}");
@@ -6001,7 +6004,7 @@ done
             )
             .await
         });
-        tokio::time::timeout(Duration::from_secs(2), entered_rx)
+        tokio::time::timeout(TEST_STALL_BOUND, entered_rx)
             .await
             .unwrap()
             .unwrap();
@@ -6014,7 +6017,7 @@ done
                 .stop_generation(&stop_key, stop_generation)
                 .await
         });
-        tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::time::timeout(TEST_STALL_BOUND, async {
             while !supervisor
                 .get_exact(&EngineKey::new(tab.into(), id.into()).unwrap())
                 .unwrap()
@@ -6032,7 +6035,7 @@ done
         stop.await.unwrap().unwrap();
         set_after_resource_verification_hook(None);
         assert!(matches!(
-            tokio::time::timeout(Duration::from_secs(2), core)
+            tokio::time::timeout(TEST_STALL_BOUND, core)
                 .await
                 .unwrap()
                 .unwrap(),
@@ -6092,7 +6095,7 @@ done
             )
             .await
         });
-        tokio::time::timeout(Duration::from_secs(5), entered_rx)
+        tokio::time::timeout(TEST_STALL_BOUND, entered_rx)
             .await
             .unwrap()
             .unwrap();
@@ -6105,7 +6108,7 @@ done
                 .stop_generation(&stop_key, stop_generation)
                 .await
         });
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(TEST_STALL_BOUND, async {
             while !supervisor
                 .get_exact(&EngineKey::new(tab.into(), id.into()).unwrap())
                 .unwrap()
@@ -6122,7 +6125,7 @@ done
         release_tx.send(()).unwrap();
         stop.await.unwrap().unwrap();
         set_interactive_before_go_hook(None);
-        let result = tokio::time::timeout(Duration::from_secs(2), core)
+        let result = tokio::time::timeout(TEST_STALL_BOUND, core)
             .await
             .unwrap()
             .unwrap();
@@ -6171,7 +6174,7 @@ done
             )
             .await
         });
-        let ready = tokio::time::timeout(Duration::from_secs(2), async {
+        let ready = tokio::time::timeout(TEST_STALL_BOUND, async {
             loop {
                 let capture = std::fs::read_to_string(directory.path().join("capture.log"))
                     .unwrap_or_default();
@@ -6196,7 +6199,7 @@ done
         .unwrap();
         std::fs::write(&resource_path, b"replacement").unwrap();
         std::fs::write(directory.path().join("release"), b"").unwrap();
-        let result = tokio::time::timeout(Duration::from_secs(5), core)
+        let result = tokio::time::timeout(TEST_STALL_BOUND, core)
             .await
             .unwrap()
             .unwrap();
