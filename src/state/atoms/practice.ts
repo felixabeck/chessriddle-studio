@@ -15,8 +15,6 @@ import type { RemovedPracticeCard } from "@/components/panels/practice/removedCa
 import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/practice/runPlanner";
 import type { MoveOrder } from "@/utils/opponentPreparation";
 
-export type { PracticeData } from "../practiceStorage";
-
 /**
  * Counts this session's training pause and resume writes (`set_training_paused`). Opponent
  * preparations depend on it, so a write recomputes them; a pause written elsewhere (another

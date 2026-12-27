@@ -2062,7 +2062,7 @@ describe("InfoPanel game loading and cancellation", () => {
   ] as const)(
     "%s releases practice waiters after reconciling tabs and invalidating installed outcomes",
     async (_name, error, installed, refuseMetadata) => {
-      const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileMigrationFailures");
+      const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileFailures");
       const deletion = deferred<void>();
       mocks.deleteGame.mockReturnValueOnce(deletion.promise);
       await act(async () => root.render(renderPanel()));
@@ -2104,7 +2104,7 @@ describe("InfoPanel game loading and cancellation", () => {
   );
 
   test("a renderer exception after native success invalidates the file's caches and releases the barrier", async () => {
-    const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileMigrationFailures");
+    const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileFailures");
     const deletion = deferred<void>();
     mocks.deleteGame.mockReturnValueOnce(deletion.promise);
     await act(async () => root.render(renderPanel()));
@@ -2137,7 +2137,7 @@ describe("InfoPanel game loading and cancellation", () => {
     const count = deferred<number>();
     mocks.deleteGame.mockReturnValueOnce(deletion.promise);
     mocks.countPgnGames.mockReturnValueOnce(count.promise);
-    const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileMigrationFailures");
+    const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileFailures");
     await act(async () => root.render(renderPanel()));
     await primeAndDelete();
     const resumed = vi.fn().mockResolvedValue(null);

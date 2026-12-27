@@ -2333,15 +2333,6 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         sync_practice_positions: { result: 1 },
         reset_practice_deck: { result: 1 },
         load_practice_reviews: { result: { entries: [], nextCursor: null } },
-        migrate_practice_deck: {
-            result: {
-                status: "alreadyMigrated",
-                entries: 0,
-                positions: 0,
-                positionsDigest: "",
-                entriesDigest: "",
-            },
-        },
         acknowledge_practice_orphans: { result: null },
         repair_practice_deck: { result: null },
         create_practice_file_deck: {

@@ -2,13 +2,9 @@ import { ask } from "@/platform/native";
 import { errorCategoryOf } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import i18n from "@/i18n";
-import { initializePathOwners, startupLegacyDeckScanComplete } from "@/state/pathOwners";
-import {
-    ensurePracticeMigration,
-    retireMigratedLegacyDeckKeysFromBrowser,
-    runPracticeMigrationPass,
-    type PracticeMigrationPassResult,
-} from "@/state/practiceStorage";
+import { initializePathOwners } from "@/state/pathOwners";
+import type { PracticeDeckInventory } from "@/bindings";
+import { refreshPracticeInventory } from "@/state/practiceStorage";
 import { nativeUnsavedGames } from "@/state/unsavedGames";
 import {
     getWorkspaceSessionMirror,
@@ -88,39 +84,24 @@ export type ClearSavedDataAfterConfirmationDeps = {
     clear: () => void | Promise<void>;
 };
 
-function affectedPracticeDecks(result: PracticeMigrationPassResult): string[] {
-    const affected = new Set<string>();
-    for (const outcome of result.outcomes) {
-        if (outcome.status === "failed") {
-            affected.add(`${outcome.identity.file} (${outcome.identity.game})`);
-        }
-    }
-    for (const anomaly of result.inventory?.anomalies ?? []) {
-        affected.add(
+function affectedPracticeDecks(inventory: PracticeDeckInventory | null): string[] {
+    if (!inventory) return [i18n.t("Board.Practice.Data")];
+    const affected = new Set(
+        inventory.anomalies.map((anomaly) =>
             anomaly.fileId !== null && anomaly.game !== null
                 ? `${anomaly.fileId} (${anomaly.game})`
                 : anomaly.leaf,
-        );
-    }
-    if (!result.scanTrusted || !result.inventoryTrusted) {
-        affected.add(i18n.t("Board.Practice.Data"));
-    }
+        ),
+    );
     return [...affected].sort();
 }
 
 export async function clearSavedDataAfterConfirmation(
     deps: ClearSavedDataAfterConfirmationDeps,
 ): Promise<void> {
-    const pathOwnersInitialized = await initializePathOwners().then(
-        () => true,
-        () => false,
-    );
-    await ensurePracticeMigration();
-    const result = await runPracticeMigrationPass();
-    if (pathOwnersInitialized && startupLegacyDeckScanComplete()) {
-        retireMigratedLegacyDeckKeysFromBrowser(result.outcomes);
-    }
-    const affected = affectedPracticeDecks(result);
+    // Startup still reads the storage this clears; its failure does not keep the data.
+    await initializePathOwners().catch(() => undefined);
+    const affected = affectedPracticeDecks(await refreshPracticeInventory());
     if (affected.length > 0) {
         throw new Error(deps.blockedMessage(affected));
     }
@@ -158,7 +139,7 @@ export async function clearSavedData(options?: {
     }
     await clearSavedDataAfterConfirmation({
         blockedMessage: (decks) =>
-            t("Menu.Help.ClearSavedData.MigrationBlocked", {
+            t("Menu.Help.ClearSavedData.PracticeBlocked", {
                 decks: decks.join(", "),
                 practiceData: t("Board.Practice.Data"),
             }),

@@ -1,5 +1,5 @@
 import { setFileFreshness } from "./fileFreshness";
-import { clearPracticeFileMigrationFailures } from "./practiceStorage";
+import { clearPracticeFileFailures } from "./practiceStorage";
 import type { Tab } from "./workspaceTypes";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { getTabStoredFile } from "@/utils/tabs";
@@ -30,5 +30,5 @@ export function markFileTabsFreshness(
  * file's own deck is not addressed by ordinal, so its atom stays (f-20261212-09).
  */
 export function invalidateFileStructureCaches(fileKey: string): void {
-    clearPracticeFileMigrationFailures(fileKey);
+    clearPracticeFileFailures(fileKey);
 }

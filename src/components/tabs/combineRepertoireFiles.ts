@@ -97,7 +97,7 @@ export async function combineRepertoireFiles({
                             refusal: t("Repertoire.Combine.Error.OpenTab", { tab: blocking.name }),
                         };
                 }
-                // The migration pass settles before anything is read, evaluated once for the run.
+                // The practice inventory settles before anything is read, evaluated once for the run.
                 readiness = await practiceCarryReadiness();
                 const games: TreeState[] = [];
                 const practice: PracticeSource[] = [];

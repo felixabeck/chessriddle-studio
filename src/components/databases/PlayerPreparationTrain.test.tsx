@@ -22,7 +22,7 @@ import {
   timedRunLaunchAtom,
   timedRunWeightsAtom,
 } from "@/state/atoms";
-import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { fileDeckKey, resetPracticeInventoryForTests } from "@/state/practiceStorage";
 import type { RepertoireChapterNode, RepertoireSnapshot } from "@/state/repertoireIndex";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -389,7 +389,7 @@ describe("PlayerPreparation training run", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    resetPracticeMigrationForTests();
+    resetPracticeInventoryForTests();
     deckAtomFamily.remove(fileDeckKey(keyA));
     deckAtomFamily.remove(fileDeckKey(keyB));
     harness.createTabOverride = null;

@@ -10,10 +10,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
     initializePathOwners: vi.fn(),
-    startupLegacyDeckScanComplete: vi.fn(),
-    ensureMigration: vi.fn(),
-    runMigration: vi.fn(),
-    retireMigratedKeys: vi.fn(),
+    refreshInventory: vi.fn(),
     ask: vi.fn(),
     openAppLog: vi.fn(),
     nativeClear: vi.fn(),
@@ -22,12 +19,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/state/pathOwners", () => ({
     initializePathOwners: mocks.initializePathOwners,
-    startupLegacyDeckScanComplete: mocks.startupLegacyDeckScanComplete,
 }));
 vi.mock("@/state/practiceStorage", () => ({
-    ensurePracticeMigration: mocks.ensureMigration,
-    runPracticeMigrationPass: mocks.runMigration,
-    retireMigratedLegacyDeckKeysFromBrowser: mocks.retireMigratedKeys,
+    refreshPracticeInventory: mocks.refreshInventory,
     isFileDeckKey: (identity: object) => "deck" in identity,
     sameDeckIdentity: (
         left: { file: string; game?: number; deck?: string },
@@ -84,6 +78,12 @@ function deferred<T>() {
     return { promise, resolve, reject };
 }
 
+const CLEAN = { decks: [], fileDecks: [], anomalies: [] };
+const DAMAGED = {
+    ...CLEAN,
+    anomalies: [{ kind: "OrphanShard", leaf: "orphan", fileId: "damaged", game: 2 }],
+};
+
 beforeAll(async () => {
     if (!i18n.isInitialized) {
         await i18n.init({
@@ -98,10 +98,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
     mocks.initializePathOwners.mockReset().mockResolvedValue(undefined);
-    mocks.startupLegacyDeckScanComplete.mockReset().mockReturnValue(true);
-    mocks.ensureMigration.mockReset().mockResolvedValue({});
-    mocks.runMigration.mockReset();
-    mocks.retireMigratedKeys.mockReset();
+    mocks.refreshInventory.mockReset().mockResolvedValue(CLEAN);
     mocks.ask.mockReset();
     mocks.openAppLog.mockReset().mockResolvedValue(undefined);
     mocks.nativeClear.mockReset().mockResolvedValue([]);
@@ -110,209 +107,61 @@ beforeEach(() => {
     sessionStorage.clear();
 });
 
-async function clearThroughProductionPath(
-    result: unknown,
-    clear: () => void | Promise<void>,
-): Promise<void> {
-    mocks.runMigration.mockResolvedValue(result);
-    await clearSavedDataAfterConfirmation({
+function clearThroughProductionPath(clear: () => void | Promise<void>): Promise<void> {
+    return clearSavedDataAfterConfirmation({
         blockedMessage: (decks) => `blocked: ${decks.join(", ")}`,
         clear,
     });
 }
 
-test("the production clear path refuses after a failed migration", async () => {
+test("the production clear path refuses when the inventory failed", async () => {
     const clear = vi.fn();
-    const outcomes = [
-        {
-            key: "deck-failed-0",
-            identity: { file: "failed", game: 0 },
-            status: "failed",
-        },
-    ];
-
-    await expect(
-        clearThroughProductionPath(
-            {
-                outcomes,
-                inventory: { decks: [], fileDecks: [], anomalies: [] },
-                scanTrusted: true,
-                inventoryTrusted: true,
-            },
-            clear,
-        ),
-    ).rejects.toThrow("failed (0)");
-    expect(mocks.retireMigratedKeys).toHaveBeenCalledExactlyOnceWith(outcomes);
+    mocks.refreshInventory.mockResolvedValueOnce(null);
+    await expect(clearThroughProductionPath(clear)).rejects.toThrow(
+        `blocked: ${enUSCatalogue.translation["Board.Practice.Data"]}`,
+    );
     expect(clear).not.toHaveBeenCalled();
 });
 
 test("the production clear path refuses when inventory reports a damaged deck", async () => {
     const clear = vi.fn();
-
-    await expect(
-        clearThroughProductionPath(
-            {
-                outcomes: [],
-                inventory: {
-                    decks: [],
-                    anomalies: [
-                        { kind: "OrphanShard", leaf: "orphan", fileId: "damaged", game: 2 },
-                    ],
-                },
-                scanTrusted: true,
-                inventoryTrusted: true,
-            },
-            clear,
-        ),
-    ).rejects.toThrow("damaged (2)");
+    mocks.refreshInventory.mockResolvedValueOnce(DAMAGED);
+    await expect(clearThroughProductionPath(clear)).rejects.toThrow("blocked: damaged (2)");
     expect(clear).not.toHaveBeenCalled();
 });
 
-test("the production clear path does not name a repaired native deck", async () => {
-    const clear = vi.fn();
-    const outcomes = [
-        {
-            key: "deck-repaired-0",
-            identity: { file: "repaired", game: 0 },
-            status: "migrated",
-        },
-    ];
-
-    await clearThroughProductionPath(
-        {
-            outcomes,
-            inventory: {
-                decks: [{ fileId: "repaired", game: 0 }],
-                anomalies: [],
-            },
-            scanTrusted: true,
-            inventoryTrusted: true,
-        },
-        clear,
-    );
-
-    expect(clear).toHaveBeenCalledOnce();
-    expect(mocks.retireMigratedKeys).toHaveBeenCalledExactlyOnceWith(outcomes);
-});
-
-test("the production clear path waits for migration and runs a fresh pass before clearing", async () => {
-    const migration = deferred<void>();
-    const clear = vi.fn();
-    mocks.ensureMigration.mockReturnValueOnce(migration.promise);
-    mocks.runMigration.mockResolvedValueOnce({
-        outcomes: [],
-        inventory: { decks: [], fileDecks: [], anomalies: [] },
-        scanTrusted: true,
-        inventoryTrusted: true,
-    });
-
-    const clearing = clearSavedDataAfterConfirmation({
-        blockedMessage: (decks) => `blocked: ${decks.join(", ")}`,
-        clear,
-    });
-    await Promise.resolve();
-    expect(clear).not.toHaveBeenCalled();
-    expect(mocks.runMigration).not.toHaveBeenCalled();
-
-    migration.resolve();
-    await clearing;
-    expect(mocks.runMigration).toHaveBeenCalledOnce();
-    expect(clear).toHaveBeenCalledOnce();
-});
-
-test("the production clear path waits for path owners before migrating and retiring", async () => {
+test("the production clear path waits for path owners before its fresh inventory", async () => {
     const initialization = deferred<void>();
     const clear = vi.fn();
-    const outcomes = [
-        {
-            key: "deck-migrated-0",
-            identity: { file: "migrated", game: 0 },
-            status: "migrated",
-        },
-    ];
     mocks.initializePathOwners.mockReturnValueOnce(initialization.promise);
-    mocks.runMigration.mockResolvedValueOnce({
-        outcomes,
-        inventory: { decks: [], fileDecks: [], anomalies: [] },
-        scanTrusted: true,
-        inventoryTrusted: true,
-    });
 
-    const clearing = clearSavedDataAfterConfirmation({
-        blockedMessage: (decks) => `blocked: ${decks.join(", ")}`,
-        clear,
-    });
+    const clearing = clearThroughProductionPath(clear);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mocks.initializePathOwners).toHaveBeenCalledOnce();
-    expect(mocks.ensureMigration).not.toHaveBeenCalled();
-    expect(mocks.runMigration).not.toHaveBeenCalled();
-    expect(mocks.retireMigratedKeys).not.toHaveBeenCalled();
+    expect(mocks.refreshInventory).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
 
     initialization.resolve();
     await clearing;
-
-    expect(mocks.runMigration).toHaveBeenCalledOnce();
-    expect(mocks.retireMigratedKeys).toHaveBeenCalledExactlyOnceWith(outcomes);
+    expect(mocks.refreshInventory).toHaveBeenCalledOnce();
     expect(clear).toHaveBeenCalledOnce();
 });
 
-test("the production clear path still refuses failed migration when path owners reject", async () => {
+test.each([
+    { name: "still refuses damage", inventory: DAMAGED, clears: false },
+    { name: "clears a clean store", inventory: CLEAN, clears: true },
+])("the production clear path $name when path owners reject", async ({ inventory, clears }) => {
     const clear = vi.fn();
     mocks.initializePathOwners.mockRejectedValueOnce(new Error("path owners failed"));
+    mocks.refreshInventory.mockResolvedValueOnce(inventory);
 
-    await expect(
-        clearThroughProductionPath(
-            {
-                outcomes: [
-                    {
-                        key: "deck-migrated-0",
-                        identity: { file: "migrated", game: 0 },
-                        status: "migrated",
-                    },
-                    {
-                        key: "deck-failed-0",
-                        identity: { file: "failed", game: 0 },
-                        status: "failed",
-                    },
-                ],
-                inventory: { decks: [], fileDecks: [], anomalies: [] },
-                scanTrusted: true,
-                inventoryTrusted: true,
-            },
-            clear,
-        ),
-    ).rejects.toThrow("blocked: failed (0)");
-
-    expect(mocks.ensureMigration).toHaveBeenCalledOnce();
-    expect(mocks.runMigration).toHaveBeenCalledOnce();
-    expect(mocks.retireMigratedKeys).not.toHaveBeenCalled();
-    expect(clear).not.toHaveBeenCalled();
-});
-
-test("the production clear path clears clean migration without retirement when path owners reject", async () => {
-    const clear = vi.fn();
-    mocks.initializePathOwners.mockRejectedValueOnce(new Error("path owners failed"));
-
-    await clearThroughProductionPath(
-        {
-            outcomes: [
-                {
-                    key: "deck-migrated-0",
-                    identity: { file: "migrated", game: 0 },
-                    status: "migrated",
-                },
-            ],
-            inventory: { decks: [], fileDecks: [], anomalies: [] },
-            scanTrusted: true,
-            inventoryTrusted: true,
-        },
-        clear,
+    const outcome = await clearThroughProductionPath(clear).then(
+        () => "cleared",
+        (error: Error) => error.message,
     );
 
-    expect(mocks.ensureMigration).toHaveBeenCalledOnce();
-    expect(mocks.runMigration).toHaveBeenCalledOnce();
-    expect(mocks.retireMigratedKeys).not.toHaveBeenCalled();
-    expect(clear).toHaveBeenCalledOnce();
+    expect(outcome).toBe(clears ? "cleared" : "blocked: damaged (2)");
+    expect(clear).toHaveBeenCalledTimes(clears ? 1 : 0);
 });
 
 test("reloadApp reloads the window", () => {
@@ -349,7 +198,7 @@ test("clearSavedData asks first and clears nothing when declined", async () => {
     mocks.ask.mockResolvedValueOnce(false);
     await clearSavedData({ mirror });
     expect(mocks.ask).toHaveBeenCalledOnce();
-    expect(mocks.runMigration).not.toHaveBeenCalled();
+    expect(mocks.refreshInventory).not.toHaveBeenCalled();
     expect(mirror.pause).not.toHaveBeenCalled();
     expect(mocks.nativeClear).not.toHaveBeenCalled();
 });
@@ -361,12 +210,6 @@ test("clearSavedData clears through the supplied unsaved-games mirror after conf
     sessionStorage.setItem("keep", "no");
     const mirror = fakeMirror(async () => ({ finished: true }));
     mocks.ask.mockResolvedValueOnce(true);
-    mocks.runMigration.mockResolvedValueOnce({
-        outcomes: [],
-        inventory: { decks: [], fileDecks: [], anomalies: [] },
-        scanTrusted: true,
-        inventoryTrusted: true,
-    });
     try {
         await clearSavedData({ mirror });
         expect(mirror.pause).toHaveBeenCalledOnce();
@@ -380,26 +223,15 @@ test("clearSavedData clears through the supplied unsaved-games mirror after conf
     }
 });
 
-test("clearSavedData shows the migration refusal and clears nothing", async () => {
+test("clearSavedData shows the practice refusal and clears nothing", async () => {
     const reload = vi.fn();
     vi.stubGlobal("location", { reload });
     localStorage.setItem("keep", "yes");
     const mirror = fakeMirror(async () => ({ finished: true }));
     mocks.ask.mockResolvedValueOnce(true);
-    mocks.runMigration.mockResolvedValueOnce({
-        outcomes: [
-            {
-                key: "deck-failed-0",
-                identity: { file: "failed", game: 0 },
-                status: "failed",
-            },
-        ],
-        inventory: { decks: [], fileDecks: [], anomalies: [] },
-        scanTrusted: true,
-        inventoryTrusted: true,
-    });
+    mocks.refreshInventory.mockResolvedValueOnce(DAMAGED);
     try {
-        await expect(clearSavedData({ mirror })).rejects.toThrow(/failed \(0\)/);
+        await expect(clearSavedData({ mirror })).rejects.toThrow(/damaged \(2\)/);
         expect(mocks.nativeClear).not.toHaveBeenCalled();
         expect(localStorage.getItem("keep")).toBe("yes");
         expect(reload).not.toHaveBeenCalled();
@@ -414,12 +246,6 @@ test("clearSavedData shows the unsaved-games refusal and clears nothing", async 
     localStorage.setItem("keep", "yes");
     const mirror = fakeMirror(async () => ({ finished: false }));
     mocks.ask.mockResolvedValueOnce(true);
-    mocks.runMigration.mockResolvedValueOnce({
-        outcomes: [],
-        inventory: { decks: [], fileDecks: [], anomalies: [] },
-        scanTrusted: true,
-        inventoryTrusted: true,
-    });
     try {
         await expect(clearSavedData({ mirror })).rejects.toThrow(
             enUSCatalogue.translation["Menu.Help.ClearSavedData.UnsavedPending"],

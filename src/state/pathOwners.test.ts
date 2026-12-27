@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import "./atoms";
-// Warms the transform at collection for the dynamic import in the incomplete-startup-scan test (f-20261101-01).
-import "../components/settings/advancedActions";
 import { deserializeStorageValue, serializeStorageValue } from "./store/debouncedStorage";
 import {
     EXPANDED_DIRECTORIES_STORAGE_KEY,
@@ -11,15 +9,12 @@ import {
 const persistError = vi.hoisted(() => ({ report: vi.fn() }));
 const mocks = vi.hoisted(() => ({
     list: vi.fn(),
-    migrate: vi.fn(),
     reconcile: vi.fn(),
     reconcileAttachments: vi.fn(),
 }));
 vi.mock("@/platform/tauri", () => ({
     tauri: {
         listPracticeDecks: mocks.list,
-        migratePracticeDeck: mocks.migrate,
-        practiceEpoch: vi.fn(async () => ({ epoch: "no-map", legacySuperseded: false })),
         reconcileStartupPathOwners: mocks.reconcile,
         reconcileEngineAttachments: mocks.reconcileAttachments,
     },
@@ -30,10 +25,9 @@ import {
     collectOriginalPathOwners,
     initializePathOwners,
     resetPathOwnerInitializationForTests,
-    startupLegacyDeckScanComplete,
 } from "./pathOwners";
 import { resetEngineOwnerCoordinatorForTests, saveEngineOwnerValue } from "./engineOwnerStorage";
-import { ensurePracticeMigration, resetPracticeMigrationForTests } from "./practiceStorage";
+import { resetPracticeInventoryForTests } from "./practiceStorage";
 
 const path = (id: string) => ({ id });
 const fileHandle = (id: string) => ({ id: path(id), kind: "fileWorkspace" as const });
@@ -48,18 +42,11 @@ beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     mocks.list.mockReset().mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-    mocks.migrate.mockReset().mockResolvedValue({
-        status: "migrated",
-        entries: 0,
-        positions: 0,
-        positionsDigest: "positions",
-        entriesDigest: "entries",
-    });
     mocks.reconcile.mockReset().mockResolvedValue(null);
     mocks.reconcileAttachments.mockReset().mockResolvedValue(null);
     resetPathOwnerInitializationForTests();
     resetEngineOwnerCoordinatorForTests();
-    resetPracticeMigrationForTests();
+    resetPracticeInventoryForTests();
     persistError.report.mockReset();
 });
 
@@ -285,11 +272,10 @@ describe("collectOriginalPathOwners", () => {
             pages: [],
             databases: [{ id: crypto.randomUUID(), database: databaseHandle("database-view") }],
         });
-        localStorage.setItem("deck-deck-file-42", "unreadable study value");
 
         const owners = collectOriginalPathOwners(localStorage, sessionStorage);
 
-        expect(owners.trustedFamilies).toHaveLength(10);
+        expect(owners.trustedFamilies).toHaveLength(9);
         expect(owners.retainedIds.map(({ id }) => id)).toEqual(
             expect.arrayContaining([
                 "download",
@@ -306,7 +292,6 @@ describe("collectOriginalPathOwners", () => {
                 "tree-file",
                 "legacy-database",
                 "database-view",
-                "deck-file",
             ]),
         );
         expect(owners.trustedFamilies).not.toContain("expandedDirectories");
@@ -825,44 +810,28 @@ test("initialization shares one native reconciliation promise", async () => {
     expect(mocks.reconcileAttachments).toHaveBeenCalledOnce();
 });
 
-test("builds the practice union after migration and keeps a key inserted during the pass", async () => {
-    localStorage.setItem("deck-before-0", JSON.stringify({ positions: [], logs: [] }));
+test("one trusted inventory retains its files and makes the practice family trusted", async () => {
     mocks.list.mockResolvedValue({
         decks: [{ fileId: "native", game: 1 }],
         fileDecks: [],
         anomalies: [],
     });
-    mocks.migrate.mockImplementation(async () => {
-        localStorage.setItem("deck-during-2", JSON.stringify({ positions: [], logs: [] }));
-        return {
-            status: "migrated",
-            entries: 0,
-            positions: 0,
-            positionsDigest: "positions",
-            entriesDigest: "entries",
-        };
-    });
-    mocks.reconcile.mockImplementation(async () => {
-        expect(localStorage.getItem("deck-before-0")).not.toBeNull();
-        expect(localStorage.getItem("deck-during-2")).not.toBeNull();
-        return null;
-    });
-    mocks.reconcileAttachments.mockImplementation(async () => {
-        expect(localStorage.getItem("deck-before-0")).not.toBeNull();
-        expect(localStorage.getItem("deck-during-2")).not.toBeNull();
-        return null;
-    });
 
-    await ensurePracticeMigration();
     await initializePathOwners();
 
     const owners = mocks.reconcile.mock.calls[0][0];
-    expect(owners.retainedIds).toEqual(
-        expect.arrayContaining([{ id: "before" }, { id: "during" }, { id: "native" }]),
-    );
+    expect(owners.retainedIds).toContainEqual({ id: "native" });
     expect(owners.trustedFamilies).toContain("practiceDeck");
-    expect(localStorage.getItem("deck-before-0")).toBeNull();
-    expect(localStorage.getItem("deck-during-2")).not.toBeNull();
+    expect(mocks.list).toHaveBeenCalledOnce();
+});
+
+test("a failed inventory leaves the practice family untrusted, so no file is given up", async () => {
+    mocks.list.mockRejectedValue(new Error("inventory unavailable"));
+
+    await initializePathOwners();
+
+    expect(mocks.reconcile).toHaveBeenCalledOnce();
+    expect(mocks.reconcile.mock.calls[0][0].trustedFamilies).not.toContain("practiceDeck");
 });
 
 test("retains the capability of a file that has its own deck and of a damaged file deck", async () => {
@@ -879,134 +848,11 @@ test("retains the capability of a file that has its own deck and of a damaged fi
             },
         ],
     });
-    await ensurePracticeMigration();
     await initializePathOwners();
     const owners = mocks.reconcile.mock.calls[0][0];
     expect(owners.retainedIds).toEqual(
         expect.arrayContaining([{ id: "file-deck" }, { id: "damaged-file-deck" }]),
     );
-});
-
-test("retires an already migrated key while retaining its identity from the inventory", async () => {
-    expect(startupLegacyDeckScanComplete()).toBe(false);
-    localStorage.setItem("deck-held-0", JSON.stringify({ positions: [], logs: [] }));
-    mocks.list.mockResolvedValue({
-        decks: [{ fileId: "held", game: 0 }],
-        fileDecks: [],
-        anomalies: [],
-    });
-
-    const migration = await ensurePracticeMigration();
-    expect(migration.outcomes).toEqual([
-        { key: "deck-held-0", identity: { file: "held", game: 0 }, status: "alreadyMigrated" },
-    ]);
-    await initializePathOwners();
-
-    expect(startupLegacyDeckScanComplete()).toBe(true);
-    expect(mocks.migrate).not.toHaveBeenCalled();
-    expect(localStorage.getItem("deck-held-0")).toBeNull();
-    expect(mocks.reconcile.mock.calls[0][0].retainedIds).toContainEqual({ id: "held" });
-});
-
-test("keeps migrated legacy keys when the startup scan is incomplete", async () => {
-    localStorage.setItem("deck-held-0", JSON.stringify({ positions: [], logs: [] }));
-    mocks.list.mockResolvedValue({
-        decks: [{ fileId: "held", game: 0 }],
-        fileDecks: [],
-        anomalies: [],
-    });
-    const migration = await ensurePracticeMigration();
-    expect(migration.outcomes[0]?.status).toBe("alreadyMigrated");
-    const key = vi.spyOn(Storage.prototype, "key").mockImplementationOnce(() => {
-        throw new Error("enumeration denied");
-    });
-
-    try {
-        await initializePathOwners();
-        expect(key).toHaveBeenCalledOnce();
-    } finally {
-        key.mockRestore();
-    }
-
-    expect(localStorage.getItem("deck-held-0")).not.toBeNull();
-    expect(startupLegacyDeckScanComplete()).toBe(false);
-    expect(mocks.reconcile).toHaveBeenCalledOnce();
-    expect(mocks.reconcileAttachments).toHaveBeenCalledOnce();
-    expect(mocks.reconcile.mock.calls[0][0].retainedIds).toContainEqual({ id: "held" });
-});
-
-test("retires migrated legacy keys after a complete but untrusted startup scan", async () => {
-    localStorage.setItem("deck-held-0", JSON.stringify({ positions: [], logs: [] }));
-    mocks.list.mockResolvedValue({
-        decks: [{ fileId: "held", game: 0 }],
-        fileDecks: [],
-        anomalies: [],
-    });
-    await ensurePracticeMigration();
-    localStorage.setItem("deck-malformed", JSON.stringify({ positions: [], logs: [] }));
-
-    await initializePathOwners();
-
-    expect(startupLegacyDeckScanComplete()).toBe(true);
-    expect(localStorage.getItem("deck-held-0")).toBeNull();
-    expect(localStorage.getItem("deck-malformed")).not.toBeNull();
-    expect(mocks.reconcile.mock.calls[0][0].retainedIds).toContainEqual({ id: "held" });
-});
-
-test("refuses clearing without retiring migrated keys after an incomplete startup scan", async () => {
-    vi.resetModules();
-    const practice = await import("./practiceStorage");
-    const owners = await import("./pathOwners");
-    const { clearSavedDataAfterConfirmation } =
-        await import("../components/settings/advancedActions");
-    const legacy = JSON.stringify({ positions: [], logs: [] });
-    localStorage.setItem("deck-migrated-0", legacy);
-    localStorage.setItem("deck-failed-1", legacy);
-    mocks.list.mockResolvedValue({
-        decks: [
-            { fileId: "migrated", game: 0 },
-            { fileId: "failed", game: 1 },
-        ],
-        fileDecks: [],
-        anomalies: [],
-    });
-    await practice.ensurePracticeMigration();
-    const key = vi.spyOn(Storage.prototype, "key").mockImplementationOnce(() => {
-        throw new Error("enumeration denied");
-    });
-    try {
-        await expect(owners.initializePathOwners()).resolves.toBeUndefined();
-        expect(key).toHaveBeenCalledOnce();
-    } finally {
-        key.mockRestore();
-    }
-    expect(localStorage.getItem("deck-migrated-0")).toBe(legacy);
-    expect(localStorage.getItem("deck-failed-1")).toBe(legacy);
-    mocks.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-    mocks.migrate.mockImplementation(async (fileId: string) => {
-        if (fileId === "failed") throw new Error("failed migration");
-        return {
-            status: "migrated",
-            entries: 0,
-            positions: 0,
-            positionsDigest: "positions",
-            entriesDigest: "entries",
-        };
-    });
-    const clear = vi.fn();
-
-    await expect(
-        clearSavedDataAfterConfirmation({
-            blockedMessage: (decks) => `blocked: ${decks.join(", ")}`,
-            clear,
-        }),
-    ).rejects.toThrow("blocked: failed (1)");
-
-    expect(mocks.migrate).toHaveBeenCalledTimes(2);
-    expect(clear).not.toHaveBeenCalled();
-    expect(mocks.reconcile).toHaveBeenCalledOnce();
-    expect(localStorage.getItem("deck-migrated-0")).toBe(legacy);
-    expect(localStorage.getItem("deck-failed-1")).toBe(legacy);
 });
 
 test("retains an orphan identity, distrusts practice data, and reports the anomaly once", async () => {
@@ -1023,7 +869,6 @@ test("retains an orphan identity, distrusts practice data, and reports the anoma
         ],
     });
 
-    await ensurePracticeMigration();
     await initializePathOwners();
 
     const owners = mocks.reconcile.mock.calls[0][0];
@@ -1046,7 +891,6 @@ test("retains a damaged deck identity while distrusting practice data", async ()
         ],
     });
 
-    await ensurePracticeMigration();
     await initializePathOwners();
 
     const owners = mocks.reconcile.mock.calls[0][0];
@@ -1068,7 +912,6 @@ test("retains an unreadable deck identity while distrusting practice data", asyn
         ],
     });
 
-    await ensurePracticeMigration();
     await initializePathOwners();
 
     const owners = mocks.reconcile.mock.calls[0][0];
@@ -1090,31 +933,11 @@ test("does not retain an identity from an IdentityMismatch anomaly", async () =>
         ],
     });
 
-    await ensurePracticeMigration();
     await initializePathOwners();
 
     const owners = mocks.reconcile.mock.calls[0][0];
     expect(owners.retainedIds).not.toContainEqual({ id: "mismatched" });
     expect(owners.trustedFamilies).not.toContain("practiceDeck");
-});
-
-test("retains a native identity on the second startup after the legacy key is removed", async () => {
-    localStorage.setItem("deck-native-0", JSON.stringify({ positions: [], logs: [] }));
-    mocks.list.mockResolvedValue({
-        decks: [{ fileId: "native", game: 0 }],
-        fileDecks: [],
-        anomalies: [],
-    });
-
-    await ensurePracticeMigration();
-    await initializePathOwners();
-    localStorage.removeItem("deck-native-0");
-    resetPathOwnerInitializationForTests();
-    mocks.reconcile.mockClear();
-
-    await initializePathOwners();
-
-    expect(mocks.reconcile.mock.calls[0][0].retainedIds).toContainEqual({ id: "native" });
 });
 
 test("a failed first add leaves absent storage trusted for fresh startup reclamation", async () => {

@@ -12,7 +12,7 @@ import {
   referenceDbAtom,
   tabsAtom,
 } from "@/state/atoms";
-import { resetPracticeMigrationForTests, fileDeckKey } from "@/state/practiceStorage";
+import { resetPracticeInventoryForTests, fileDeckKey } from "@/state/practiceStorage";
 import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
@@ -115,11 +115,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   localStorage.clear();
-  resetPracticeMigrationForTests();
+  resetPracticeInventoryForTests();
   resetReferenceStatisticsForTests();
   mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   mocks.native.syncPracticePositions.mockImplementation(
-    async (_file, _game, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   mocks.native.collectionForDatabase.mockResolvedValue(null);
   mocks.native.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { buildFromTree } from "@/components/files/opening";
 import { tabsAtom } from "@/state/atoms";
-import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { resetPracticeInventoryForTests } from "@/state/practiceStorage";
 import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import type { Position } from "@/utils/practicePosition";
@@ -70,10 +70,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.clear();
   mocks.cachedTrees.clear();
-  resetPracticeMigrationForTests();
+  resetPracticeInventoryForTests();
   mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   mocks.native.syncPracticePositions.mockImplementation(
-    async (_file, _deck, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   host = document.createElement("div");
   document.body.append(host);

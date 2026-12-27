@@ -1,16 +1,13 @@
 import { createStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ReviewLog } from "ts-fsrs";
-import type { PracticeMigrationOutcome } from "@/bindings";
 import type { Position } from "@/utils/practicePosition";
-import { createZodStorage } from "./utils";
 import { beginFileStructureChange } from "./fileStructureChange";
 
 const native = vi.hoisted(() => ({
     acknowledge: vi.fn(),
     load: vi.fn(),
     loadReviews: vi.fn(),
-    migrate: vi.fn(),
     record: vi.fn(),
     repair: vi.fn(),
     reset: vi.fn(),
@@ -19,6 +16,7 @@ const native = vi.hoisted(() => ({
     epoch: vi.fn(),
 }));
 const persistError = vi.hoisted(() => ({ report: vi.fn() }));
+const log = vi.hoisted(() => ({ warn: vi.fn() }));
 
 vi.mock("@/platform/tauri", () => ({
     tauri: {
@@ -27,12 +25,15 @@ vi.mock("@/platform/tauri", () => ({
         loadPracticeDeck: native.load,
         practiceEpoch: native.epoch,
         loadPracticeReviews: native.loadReviews,
-        migratePracticeDeck: native.migrate,
         recordPracticeReview: native.record,
         repairPracticeDeck: native.repair,
         resetPracticeDeck: native.reset,
         syncPracticePositions: native.sync,
     },
+}));
+vi.mock("@/platform/errors", async (original) => ({
+    ...(await original<typeof import("@/platform/errors")>()),
+    warnSafely: log.warn,
 }));
 vi.mock("./persistError", () => ({ reportPersistError: persistError.report }));
 vi.mock("@/i18n", () => ({
@@ -45,30 +46,25 @@ vi.mock("@/i18n", () => ({
 import {
     acknowledgePracticeOrphans,
     createPracticeDeckAtom,
-    clearPracticeFileMigrationFailures,
+    clearPracticeFileFailures,
     fileDeckKey,
-    ensurePracticeMigration,
+    ensurePracticeInventory,
     ensurePracticeFileReorderReady,
     practiceCarryReadiness,
-    practiceDataSchema,
     readPracticeDeckPositions,
     PRACTICE_MAX_CONFLICT_RETRIES,
     PRACTICE_SYNC_DEBOUNCE_MS,
-    resetPracticeMigrationForTests,
+    resetPracticeInventoryForTests,
     loadPracticeDeck,
     loadPracticeReviews,
-    migratePracticeDeck,
     PRACTICE_FILE_DECK_ABSENT_EPOCH,
     readPracticeEpoch,
     recordPracticeReview,
+    refreshPracticeInventory,
     repairPracticeDeck,
     resetPracticeDeck,
-    retireMigratedLegacyDeckKeys,
-    retireMigratedLegacyDeckKeysFromBrowser,
-    runPracticeMigrationPass,
     syncPracticePositions,
     type PracticeDeckValue,
-    type PracticeMigrationDeckOutcome,
     type PracticeRatingMutation,
 } from "./practiceStorage";
 
@@ -143,23 +139,6 @@ function deferred<T>() {
     return { promise, reject, resolve };
 }
 
-function legacyData() {
-    return { positions: [position()], logs: [{ fen: firstFen, rating: 3 }] };
-}
-
-function migrationOutcome(
-    overrides: Partial<PracticeMigrationOutcome> = {},
-): PracticeMigrationOutcome {
-    return {
-        status: "migrated",
-        entries: 1,
-        positions: 1,
-        positionsDigest: "positions-digest",
-        entriesDigest: "entries-digest",
-        ...overrides,
-    };
-}
-
 beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -169,14 +148,14 @@ beforeEach(() => {
         .mockResolvedValue({ epoch: PRACTICE_FILE_DECK_ABSENT_EPOCH, deck: null });
     native.epoch.mockReset().mockResolvedValue({ epoch: "no-map", legacySuperseded: false });
     native.loadReviews.mockReset();
-    native.migrate.mockReset().mockResolvedValue({});
     native.record.mockReset().mockResolvedValue(5);
     native.repair.mockReset().mockResolvedValue(null);
     native.reset.mockReset().mockResolvedValue(5);
     native.sync.mockReset().mockResolvedValue(5);
     native.list.mockReset().mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
     persistError.report.mockReset();
-    resetPracticeMigrationForTests();
+    log.warn.mockReset();
+    resetPracticeInventoryForTests();
 });
 
 afterEach(() => {
@@ -184,11 +163,11 @@ afterEach(() => {
 });
 
 describe("carrying progress into a combined deck", () => {
-    test("a trusted pass is writable", async () => {
+    test("a trusted inventory is writable", async () => {
         await expect(practiceCarryReadiness()).resolves.toEqual({ writable: true });
     });
 
-    test("failing files leave the settled pass writable; no further pass starts", async () => {
+    test("failing files leave the settled inventory writable; no further one starts", async () => {
         native.list.mockResolvedValue({
             decks: [],
             fileDecks: [],
@@ -200,28 +179,89 @@ describe("carrying progress into a combined deck", () => {
         const first = await practiceCarryReadiness();
         expect(first.writable).toBe(true);
         const reports = persistError.report.mock.calls.length;
-        // Asked again (another run), the same pass answers: no new inventory, no new notice.
+        // Asked again (another run), the same inventory answers: no new one, no new notice.
         await practiceCarryReadiness();
         expect(native.list).toHaveBeenCalledOnce();
         expect(persistError.report.mock.calls.length).toBe(reports);
     });
 
-    test("a blocked pass is not writable", async () => {
+    test("a failed inventory stays not writable, without trying again", async () => {
         native.list.mockRejectedValueOnce(new Error("inventory unavailable"));
-        await expect(practiceCarryReadiness()).resolves.toMatchObject({ writable: false });
+        await expect(practiceCarryReadiness()).resolves.toEqual({ writable: false });
+        await expect(practiceCarryReadiness()).resolves.toEqual({ writable: false });
         expect(native.list).toHaveBeenCalledOnce();
     });
 
     test("a file deck that exists is read without its creation step", async () => {
         native.load.mockResolvedValueOnce(snapshot([position()]));
         await expect(readPracticeDeckPositions(fileDeckKey("file-a"))).resolves.toHaveLength(1);
-        // Only the migration pass listed the store.
+        // Only the startup inventory listed the store.
         expect(native.list).toHaveBeenCalledOnce();
     });
 });
 
+describe("taking the inventory again", () => {
+    const unreadable = {
+        decks: [],
+        fileDecks: [],
+        anomalies: [
+            {
+                kind: "Unreadable" as const,
+                leaf: "a.json",
+                fileId: "file-a",
+                game: 0,
+                epoch: "e",
+                fileDeck: false,
+            },
+        ],
+    };
+    const clean = { decks: [], fileDecks: [], anomalies: [] };
+
+    test("a refresh lists the store anew and every later caller uses its result", async () => {
+        await expect(ensurePracticeInventory()).resolves.toEqual(clean);
+        native.list.mockResolvedValue(unreadable);
+        await expect(refreshPracticeInventory()).resolves.toEqual(unreadable);
+        await expect(ensurePracticeInventory()).resolves.toEqual(unreadable);
+        expect(native.list).toHaveBeenCalledTimes(2);
+    });
+
+    test("a refresh waits for an inventory still running, whose older records do not stand", async () => {
+        const older = deferred<typeof unreadable>();
+        native.list.mockReturnValueOnce(older.promise);
+        const first = ensurePracticeInventory();
+        const refreshed = refreshPracticeInventory();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(native.list).toHaveBeenCalledOnce();
+        older.resolve(unreadable);
+        await expect(first).resolves.toEqual(unreadable);
+        await expect(refreshed).resolves.toEqual(clean);
+        await expect(ensurePracticeFileReorderReady("file-a")).resolves.toBeUndefined();
+    });
+
+    test("a failed inventory logs its cause and shows its own text", async () => {
+        const cause = { tag: "backend-error", category: "io", message: "disk unavailable" };
+        native.list.mockRejectedValueOnce(cause);
+        await expect(ensurePracticeInventory()).resolves.toBeNull();
+        expect(log.warn).toHaveBeenCalledExactlyOnceWith(
+            "Practice inventory failed (io): disk unavailable",
+        );
+        const [reported] = persistError.report.mock.calls[0] as [Error];
+        expect(reported.message).toBe("Board.Practice.InventoryFailed");
+        expect(reported.cause).toMatchObject({ backendCategory: "io" });
+    });
+
+    test("a problem the newer inventory no longer finds stops blocking the reorder", async () => {
+        native.list.mockResolvedValueOnce(unreadable);
+        await expect(ensurePracticeFileReorderReady("file-a")).rejects.toThrow(
+            "Board.Practice.InventoryUnreadable",
+        );
+        // The refusal made the next attempt list the store again, and the deck is readable now.
+        await expect(ensurePracticeFileReorderReady("file-a")).resolves.toBeUndefined();
+    });
+});
+
 describe("practice epoch authority", () => {
-    test("reorder waits for the migration pass and accepts a complete trusted result", async () => {
+    test("reorder waits for the startup inventory", async () => {
         const inventory = deferred<{ decks: never[]; fileDecks: never[]; anomalies: never[] }>();
         native.list.mockReturnValueOnce(inventory.promise);
         let ready = false;
@@ -235,25 +275,20 @@ describe("practice epoch authority", () => {
         expect(ready).toBe(true);
     });
 
-    test("reorder refuses an untrusted scan and can retry after the storage is fixed", async () => {
-        localStorage.setItem("deck-invalid", "unread");
-        await expect(ensurePracticeFileReorderReady("file-a")).rejects.toThrow(
-            "Board.Practice.MigrationScanFailed",
-        );
-        localStorage.removeItem("deck-invalid");
-        await expect(ensurePracticeFileReorderReady("file-a")).resolves.toBeUndefined();
-    });
-
-    test("reorder refuses a globally blocked pass", async () => {
+    test("reorder refuses a failed inventory and can retry", async () => {
         native.list.mockRejectedValueOnce(new Error("inventory unavailable"));
         await expect(ensurePracticeFileReorderReady("file-a")).rejects.toThrow(
-            "Board.Practice.MigrationScanFailed",
+            "Board.Practice.InventoryFailed",
         );
-        expect(native.migrate).not.toHaveBeenCalled();
+        expect(persistError.report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ message: "Board.Practice.InventoryFailed" }),
+        );
+        await expect(ensurePracticeFileReorderReady("file-a")).resolves.toBeUndefined();
+        expect(native.list).toHaveBeenCalledTimes(2);
     });
 
     test.each([null, 3])(
-        "reorder refuses every migration failure in its file, including game %s",
+        "reorder refuses every damaged deck or map in its file, including game %s",
         async (game) => {
             native.list.mockResolvedValue({
                 decks: [],
@@ -277,16 +312,14 @@ describe("practice epoch authority", () => {
 
     test.each([
         ["load", () => loadPracticeDeck({ file: "file-a", game: 0 })],
-        ["loadReviews", () => loadPracticeReviews({ file: "file-a", game: 0 }, null, 10, "old")],
+        ["loadReviews", () => loadPracticeReviews(fileDeckKey("file-a"), null, 10, "old")],
         ["epoch", () => readPracticeEpoch({ file: "file-a", game: 0 })],
-        ["migrate", () => migratePracticeDeck("file-a", 0, "{}", "old")],
-        ["sync", () => syncPracticePositions({ file: "file-a", game: 0 }, 1, 2, "{}", "old")],
-        ["reset", () => resetPracticeDeck({ file: "file-a", game: 0 }, 1, 2, "{}", "old")],
-        ["acknowledge", () => acknowledgePracticeOrphans({ file: "file-a", game: 0 }, 1, 2, "old")],
+        ["sync", () => syncPracticePositions(fileDeckKey("file-a"), 1, 2, "{}", "old")],
+        ["reset", () => resetPracticeDeck(fileDeckKey("file-a"), 1, 2, "{}", "old")],
+        ["acknowledge", () => acknowledgePracticeOrphans(fileDeckKey("file-a"), 1, 2, "old")],
         [
             "record",
-            () =>
-                recordPracticeReview({ file: "file-a", game: 0 }, 1, 2, 2, "{}", "{}", "id", "old"),
+            () => recordPracticeReview(fileDeckKey("file-a"), 1, 2, 2, "{}", "{}", "id", "old"),
         ],
         ["repair", () => repairPracticeDeck({ file: "file-a", game: 0 }, "old")],
     ] as const)("%s waits for an in-progress file delete", async (method, call) => {
@@ -358,7 +391,7 @@ describe("practice epoch authority", () => {
         const document = JSON.stringify({ positions: [position()] });
         const entry = JSON.stringify({ fen: firstFen, rating: 3 });
         await recordPracticeReview(
-            { file: "file-a", game: 2 },
+            fileDeckKey("file-a"),
             4,
             9,
             7,
@@ -367,19 +400,14 @@ describe("practice epoch authority", () => {
             "rating-id",
             "epoch-a",
         );
-        expect(native.record).toHaveBeenCalledExactlyOnceWith(
-            "file-a",
-            { kind: "game", ordinal: 2 },
-            "epoch-a",
-            {
-                generation: 4,
-                revision: 9,
-                baseRevision: 7,
-                positionsDocument: document,
-                entry,
-                entryId: "rating-id",
-            },
-        );
+        expect(native.record).toHaveBeenCalledExactlyOnceWith("file-a", "epoch-a", {
+            generation: 4,
+            revision: 9,
+            baseRevision: 7,
+            positionsDocument: document,
+            entry,
+            entryId: "rating-id",
+        });
     });
 
     test("rehydrates an epoch-conflicted rating without resubmitting it or a queued rating", async () => {
@@ -399,7 +427,7 @@ describe("practice epoch authority", () => {
         first.reject({ tag: "backend-error", category: "conflict", message: "epoch changed" });
         await Promise.all([one, two]);
         expect(native.record).toHaveBeenCalledOnce();
-        expect(native.record.mock.calls[0][2]).toBe("old");
+        expect(native.record.mock.calls[0][1]).toBe("old");
         expect(mounted.store.get(mounted.atom)).toMatchObject({ epoch: "new", status: "ready" });
         expect(persistError.report.mock.calls[0][0]).toMatchObject({
             noticeKind: "rating",
@@ -407,121 +435,12 @@ describe("practice epoch authority", () => {
         });
         mounted.unsubscribe();
     });
-
-    test("retains superseded legacy values without importing or blocking practice", async () => {
-        const legacy = JSON.stringify(legacyData());
-        localStorage.setItem("deck-file-a-0", legacy);
-        native.epoch.mockResolvedValue({ epoch: "after-delete", legacySuperseded: true });
-        native.load.mockResolvedValue({ epoch: "after-delete", deck: null });
-        const result = await runPracticeMigrationPass();
-        expect(result.outcomes[0]?.status).toBe("superseded");
-        retireMigratedLegacyDeckKeysFromBrowser(result.outcomes);
-        expect(native.migrate).not.toHaveBeenCalled();
-        expect(localStorage.getItem("deck-file-a-0")).toBe(legacy);
-        expect(persistError.report).not.toHaveBeenCalled();
-        const mounted = mountDeck();
-        await waitForReady(mounted.store, mounted.atom);
-        mounted.unsubscribe();
-    });
-
-    test("does not retire a superseded legacy value when native inventory already has its ordinal", async () => {
-        localStorage.setItem("deck-file-a-0", JSON.stringify(legacyData()));
-        native.list.mockResolvedValue({
-            decks: [{ fileId: "file-a", game: 0 }],
-            fileDecks: [],
-            anomalies: [],
-        });
-        native.epoch.mockResolvedValue({ epoch: "after-delete", legacySuperseded: true });
-        const result = await runPracticeMigrationPass();
-        retireMigratedLegacyDeckKeysFromBrowser(result.outcomes);
-        expect(result.outcomes[0]?.status).toBe("superseded");
-        expect(localStorage.getItem("deck-file-a-0")).not.toBeNull();
-        expect(native.migrate).not.toHaveBeenCalled();
-    });
-});
-
-describe("retiring migrated legacy deck keys", () => {
-    test("removes only migrated and already migrated keys from the outcomes", () => {
-        const outcomes: PracticeMigrationDeckOutcome[] = [
-            { key: "deck-migrated-0", identity: { file: "migrated", game: 0 }, status: "migrated" },
-            { key: "deck-held-0", identity: { file: "held", game: 0 }, status: "alreadyMigrated" },
-            { key: "deck-failed-0", identity: { file: "failed", game: 0 }, status: "failed" },
-        ];
-        for (const key of [...outcomes.map((outcome) => outcome.key), "deck-other-0"]) {
-            localStorage.setItem(key, JSON.stringify(legacyData()));
-        }
-
-        retireMigratedLegacyDeckKeys(localStorage, outcomes);
-
-        expect(localStorage.getItem("deck-migrated-0")).toBeNull();
-        expect(localStorage.getItem("deck-held-0")).toBeNull();
-        expect(localStorage.getItem("deck-failed-0")).toBe(JSON.stringify(legacyData()));
-        expect(localStorage.getItem("deck-other-0")).toBe(JSON.stringify(legacyData()));
-        expect(persistError.report).not.toHaveBeenCalled();
-    });
-
-    test("reports only the first removal failure and continues with later keys", () => {
-        const outcomes: PracticeMigrationDeckOutcome[] = [
-            { key: "deck-first-0", identity: { file: "first", game: 0 }, status: "migrated" },
-            {
-                key: "deck-second-0",
-                identity: { file: "second", game: 0 },
-                status: "alreadyMigrated",
-            },
-            { key: "deck-later-0", identity: { file: "later", game: 0 }, status: "migrated" },
-        ];
-        for (const outcome of outcomes) {
-            localStorage.setItem(outcome.key, JSON.stringify(legacyData()));
-        }
-        const firstError = new Error("first removal denied");
-        const originalRemoveItem = Storage.prototype.removeItem;
-        const removeItem = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (
-            this: Storage,
-            key: string,
-        ) {
-            if (key === "deck-first-0") throw firstError;
-            if (key === "deck-second-0") throw new Error("second removal denied");
-            originalRemoveItem.call(this, key);
-        });
-        try {
-            retireMigratedLegacyDeckKeys(localStorage, outcomes);
-        } finally {
-            removeItem.mockRestore();
-        }
-
-        expect(localStorage.getItem("deck-first-0")).toBe(JSON.stringify(legacyData()));
-        expect(localStorage.getItem("deck-second-0")).toBe(JSON.stringify(legacyData()));
-        expect(localStorage.getItem("deck-later-0")).toBeNull();
-        expect(outcomes.map(({ status }) => status)).toEqual([
-            "migrated",
-            "alreadyMigrated",
-            "migrated",
-        ]);
-        expect(persistError.report).toHaveBeenCalledExactlyOnceWith(firstError);
-    });
-
-    test("reports an unavailable browser storage getter without throwing", () => {
-        const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-        const error = new Error("storage disabled");
-        Object.defineProperty(globalThis, "localStorage", {
-            configurable: true,
-            get: () => {
-                throw error;
-            },
-        });
-        try {
-            expect(() => retireMigratedLegacyDeckKeysFromBrowser([])).not.toThrow();
-        } finally {
-            if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
-        }
-        expect(persistError.report).toHaveBeenCalledExactlyOnceWith(error);
-    });
 });
 
 describe("the real practice deck atom", () => {
-    test("a deck hydration starts and waits for the startup migration pass", async () => {
-        const migration = deferred<{ decks: never[]; fileDecks: never[]; anomalies: never[] }>();
-        native.list.mockReturnValueOnce(migration.promise);
+    test("a deck hydration starts and waits for the startup inventory", async () => {
+        const inventory = deferred<{ decks: never[]; fileDecks: never[]; anomalies: never[] }>();
+        native.list.mockReturnValueOnce(inventory.promise);
         const first = position();
         native.load.mockResolvedValue(snapshot([first]));
 
@@ -530,7 +449,7 @@ describe("the real practice deck atom", () => {
         await vi.waitFor(() => expect(native.list).toHaveBeenCalledOnce());
         expect(native.load).not.toHaveBeenCalled();
 
-        migration.resolve({ decks: [], fileDecks: [], anomalies: [] });
+        inventory.resolve({ decks: [], fileDecks: [], anomalies: [] });
         await waitForReady(mounted.store, mounted.atom);
         expect(mounted.store.get(mounted.atom).positions).toEqual([first]);
         mounted.unsubscribe();
@@ -541,11 +460,10 @@ describe("the real practice deck atom", () => {
         expect(native.load).toHaveBeenCalledTimes(2);
         expect(reloaded.store.get(reloaded.atom).revision).toBe(9);
         reloaded.unsubscribe();
-        expect(await ensurePracticeMigration()).toEqual({
-            outcomes: [],
-            inventory: { decks: [], fileDecks: [], anomalies: [] },
-            scanTrusted: true,
-            inventoryTrusted: true,
+        expect(await ensurePracticeInventory()).toEqual({
+            decks: [],
+            fileDecks: [],
+            anomalies: [],
         });
     });
 
@@ -613,79 +531,6 @@ describe("the real practice deck atom", () => {
         unsubscribe();
     });
 
-    test("an unreadable deck with retained legacy data stays non-repairable after migration I/O failure", async () => {
-        localStorage.setItem("deck-unreadable-0", JSON.stringify(legacyData()));
-        native.list.mockResolvedValue({
-            decks: [{ fileId: "unreadable", game: 0 }],
-            fileDecks: [],
-            anomalies: [
-                {
-                    kind: "Unreadable",
-                    leaf: "unreadable-positions.json",
-                    fileId: "unreadable",
-                    game: 0,
-                },
-            ],
-        });
-        native.migrate.mockRejectedValueOnce({
-            tag: "backend-error",
-            category: "io",
-            message: "practice read failed",
-        });
-
-        const result = await runPracticeMigrationPass();
-        const mounted = mountDeck("unreadable");
-        await vi.waitFor(() => expect(mounted.store.get(mounted.atom).status).toBe("read-failed"));
-
-        expect(result.outcomes[0]?.status).toBe("failed");
-        expect(mounted.store.get(mounted.atom).repairable).toBe(false);
-        expect(native.repair).not.toHaveBeenCalled();
-        mounted.unsubscribe();
-    });
-
-    test("a localStorage read failure during migration is not repairable", async () => {
-        const key = "deck-storage-denied-0";
-        localStorage.setItem(key, JSON.stringify(legacyData()));
-        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-        const originalGetItem = Storage.prototype.getItem;
-        const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
-            this: Storage,
-            candidate: string,
-        ) {
-            if (candidate === key) throw new Error("localStorage read denied");
-            return originalGetItem.call(this, candidate);
-        });
-
-        try {
-            const result = await runPracticeMigrationPass();
-            const mounted = mountDeck("storage-denied");
-            await vi.waitFor(() =>
-                expect(mounted.store.get(mounted.atom).status).toBe("read-failed"),
-            );
-
-            expect(result.outcomes[0]?.status).toBe("failed");
-            expect(mounted.store.get(mounted.atom).repairable).toBe(false);
-            expect(native.repair).not.toHaveBeenCalled();
-            mounted.unsubscribe();
-        } finally {
-            getItem.mockRestore();
-        }
-    });
-
-    test("malformed legacy JSON is not repairable", async () => {
-        localStorage.setItem("deck-malformed-legacy-0", "{not-json");
-        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-
-        const result = await runPracticeMigrationPass();
-        const mounted = mountDeck("malformed-legacy");
-        await vi.waitFor(() => expect(mounted.store.get(mounted.atom).status).toBe("read-failed"));
-
-        expect(result.outcomes[0]?.status).toBe("failed");
-        expect(mounted.store.get(mounted.atom).repairable).toBe(false);
-        expect(native.repair).not.toHaveBeenCalled();
-        mounted.unsubscribe();
-    });
-
     test("adopts the committed reset revision after partial removal", async () => {
         const initial = position();
         const resetPosition = position(sameBoardDifferentFen);
@@ -735,12 +580,12 @@ describe("the real practice deck atom", () => {
             await syncWrite;
 
             expect(native.sync).toHaveBeenCalledOnce();
-            expect(native.sync.mock.calls[0][3]).toBe(5);
-            expect(JSON.parse(native.sync.mock.calls[0][4]).positions).toEqual([
+            expect(native.sync.mock.calls[0][2]).toBe(5);
+            expect(JSON.parse(native.sync.mock.calls[0][3]).positions).toEqual([
                 { ...rated, fen: refreshed },
             ]);
-            expect(JSON.parse(native.record.mock.calls[0][3].entry).fen).toBe(raw);
-            expect(native.record.mock.calls[0][3].entryId).toBe("before-sync");
+            expect(JSON.parse(native.record.mock.calls[0][2].entry).fen).toBe(raw);
+            expect(native.record.mock.calls[0][2].entryId).toBe("before-sync");
             unsubscribe();
         },
     );
@@ -789,7 +634,7 @@ describe("the real practice deck atom", () => {
             const pending = store.set(atom, { type: "sync", positions: [position(raw)] });
             await vi.advanceTimersByTimeAsync(PRACTICE_SYNC_DEBOUNCE_MS);
             await pending;
-            expect(JSON.parse(native.sync.mock.calls[0][4]).positions).toEqual([
+            expect(JSON.parse(native.sync.mock.calls[0][3]).positions).toEqual([
                 { ...first, card: last.card },
             ]);
             expect(store.get(atom).positions).toEqual([{ ...first, card: last.card }]);
@@ -846,9 +691,9 @@ describe("the real practice deck atom", () => {
         await Promise.all([syncWrite, ratingWrite]);
 
         expect(native.record).toHaveBeenCalledOnce();
-        expect(native.record.mock.calls[0][3].revision).toBe(5);
-        expect(native.record.mock.calls[0][3].baseRevision).toBe(5);
-        expect(native.record.mock.calls[0][3].entryId).toBe("after-sync");
+        expect(native.record.mock.calls[0][2].revision).toBe(5);
+        expect(native.record.mock.calls[0][2].baseRevision).toBe(5);
+        expect(native.record.mock.calls[0][2].entryId).toBe("after-sync");
         unsubscribe();
     });
 
@@ -876,8 +721,8 @@ describe("the real practice deck atom", () => {
         await vi.waitFor(() => expect(native.record).toHaveBeenCalledOnce());
         firstResult.resolve(5);
         await vi.waitFor(() => expect(native.record).toHaveBeenCalledTimes(2));
-        expect(native.record.mock.calls[1][3].revision).toBe(5);
-        expect(native.record.mock.calls[1][3].entryId).toBe("second-rating");
+        expect(native.record.mock.calls[1][2].revision).toBe(5);
+        expect(native.record.mock.calls[1][2].entryId).toBe("second-rating");
         secondResult.resolve(6);
         await Promise.all([firstWrite, secondWrite]);
         unsubscribe();
@@ -980,15 +825,15 @@ describe("the real practice deck atom", () => {
             });
 
             expect(native.record).toHaveBeenCalledTimes(2);
-            expect(native.record.mock.calls[0][3].baseRevision).toBe(4);
-            expect(native.record.mock.calls[1][3].baseRevision).toBe(4);
-            expect(native.record.mock.calls[0][3].entryId).toBe("entry-fixed");
-            expect(native.record.mock.calls[1][3].entryId).toBe("entry-fixed");
-            expect(JSON.parse(native.record.mock.calls[1][3].positionsDocument).positions).toEqual([
+            expect(native.record.mock.calls[0][2].baseRevision).toBe(4);
+            expect(native.record.mock.calls[1][2].baseRevision).toBe(4);
+            expect(native.record.mock.calls[0][2].entryId).toBe("entry-fixed");
+            expect(native.record.mock.calls[1][2].entryId).toBe("entry-fixed");
+            expect(JSON.parse(native.record.mock.calls[1][2].positionsDocument).positions).toEqual([
                 { ...changed, fen: refreshed },
                 second,
             ]);
-            expect(JSON.parse(native.record.mock.calls[1][3].entry).fen).toBe(raw);
+            expect(JSON.parse(native.record.mock.calls[1][2].entry).fen).toBe(raw);
             expect(store.get(atom).status).toBe("ready");
             unsubscribe();
         },
@@ -1104,208 +949,42 @@ describe("the real practice deck atom", () => {
         await vi.advanceTimersByTimeAsync(PRACTICE_SYNC_DEBOUNCE_MS);
         await write;
 
-        expect(native.sync.mock.calls[0]?.[3]).toBe(7);
+        expect(native.sync.mock.calls[0]?.[2]).toBe(7);
         mounted.unsubscribe();
     });
 });
 
-describe("the eager legacy migration pass", () => {
-    test("does not hold a damaged native identity over its retained legacy value", async () => {
-        localStorage.setItem("deck-damaged-4", JSON.stringify(legacyData()));
+describe("inventory failures seen from a file deck", () => {
+    test("a damaged map offers its Repair and keeps other files usable", async () => {
         native.list.mockResolvedValue({
-            decks: [{ fileId: "damaged", game: 4 }],
+            decks: [],
             fileDecks: [],
             anomalies: [
                 {
                     kind: "DamagedDeck",
-                    leaf: "damaged-positions.json",
-                    fileId: "damaged",
-                    game: 4,
+                    leaf: "file-a-map.json",
+                    fileId: "file-a",
+                    game: null,
+                    epoch: null,
+                    fileDeck: false,
                 },
             ],
-        });
-        native.migrate.mockResolvedValue(migrationOutcome());
-
-        await runPracticeMigrationPass();
-
-        expect(native.migrate).toHaveBeenCalledWith(
-            "damaged",
-            4,
-            JSON.stringify(legacyData()),
-            "no-map",
-        );
-    });
-
-    test("isolates a failed first deck and still migrates later decks", async () => {
-        localStorage.setItem("deck-first-0", JSON.stringify(legacyData()));
-        localStorage.setItem("deck-later-1", JSON.stringify(legacyData()));
-        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-        native.migrate
-            .mockRejectedValueOnce({
-                tag: "backend-error",
-                category: "invalid-input",
-                message: "first deck failed",
-            })
-            .mockResolvedValueOnce(migrationOutcome());
-
-        const result = await runPracticeMigrationPass();
-
-        expect(native.migrate).toHaveBeenCalledTimes(2);
-        expect(result.outcomes.map(({ status }) => status)).toEqual(["failed", "migrated"]);
-        expect(localStorage.getItem("deck-first-0")).toBe(JSON.stringify(legacyData()));
-        expect(persistError.report).toHaveBeenCalledOnce();
-        const blocked = mountDeck("first");
-        await vi.waitFor(() => expect(blocked.store.get(blocked.atom).status).toBe("read-failed"));
-        // Repair cannot change the legacy value the migration read, and nothing found native damage.
-        expect(blocked.store.get(blocked.atom).repairable).toBe(false);
-        await blocked.store.set(blocked.atom, { type: "sync", positions: [position()] });
-        expect(native.sync).not.toHaveBeenCalled();
-        blocked.unsubscribe();
-    });
-
-    test("parses the real createZodStorage JSON.stringify representation", async () => {
-        createZodStorage(practiceDataSchema, localStorage).setItem(
-            "deck-real-0",
-            legacyData() as never,
-        );
-        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-        native.migrate.mockResolvedValue(migrationOutcome());
-
-        await runPracticeMigrationPass();
-
-        expect(native.migrate).toHaveBeenCalledWith(
-            "real",
-            0,
-            JSON.stringify(legacyData()),
-            "no-map",
-        );
-    });
-
-    test("continues past malformed keys while retaining valid keys and distrusting the family", async () => {
-        localStorage.setItem("deck-before-0", JSON.stringify(legacyData()));
-        localStorage.setItem("deck-malformed", JSON.stringify(legacyData()));
-        localStorage.setItem("deck-held-1", JSON.stringify(legacyData()));
-        native.list.mockResolvedValue({
-            decks: [{ fileId: "held", game: 1 }],
-            fileDecks: [],
-            anomalies: [],
-        });
-        native.migrate.mockResolvedValue(migrationOutcome());
-
-        const result = await runPracticeMigrationPass();
-
-        expect(native.migrate).toHaveBeenCalledWith(
-            "before",
-            0,
-            JSON.stringify(legacyData()),
-            "no-map",
-        );
-        expect(native.migrate).toHaveBeenCalledTimes(1);
-        expect(result.outcomes).toEqual([
-            expect.objectContaining({ identity: { file: "before", game: 0 }, status: "migrated" }),
-            expect.objectContaining({
-                identity: { file: "held", game: 1 },
-                status: "alreadyMigrated",
-            }),
-        ]);
-        expect(result.scanTrusted).toBe(false);
-        expect(persistError.report).toHaveBeenCalledOnce();
-    });
-
-    test("fails closed when whole-storage enumeration throws", async () => {
-        const originalLength = Object.getOwnPropertyDescriptor(Storage.prototype, "length");
-        Object.defineProperty(Storage.prototype, "length", {
-            configurable: true,
-            get: () => {
-                throw new Error("enumeration denied");
-            },
-        });
-        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-        try {
-            const result = await runPracticeMigrationPass();
-            expect(result.scanTrusted).toBe(false);
-            const mounted = mountDeck("unseen");
-            await vi.waitFor(() =>
-                expect(mounted.store.get(mounted.atom).status).toBe("read-failed"),
-            );
-            await mounted.store.set(mounted.atom, { type: "sync", positions: [position()] });
-            expect(native.sync).not.toHaveBeenCalled();
-            mounted.unsubscribe();
-        } finally {
-            if (originalLength) Object.defineProperty(Storage.prototype, "length", originalLength);
-        }
-    });
-
-    test("treats a migrated count mismatch as a failed, write-blocked deck", async () => {
-        localStorage.setItem("deck-count-0", JSON.stringify(legacyData()));
-        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-        native.migrate.mockResolvedValue(migrationOutcome({ entries: 2 }));
-
-        const result = await runPracticeMigrationPass();
-
-        expect(result.outcomes[0]?.status).toBe("failed");
-        expect(localStorage.getItem("deck-count-0")).toBe(JSON.stringify(legacyData()));
-        const mounted = mountDeck("count");
-        await vi.waitFor(() => expect(mounted.store.get(mounted.atom).status).toBe("read-failed"));
-        mounted.unsubscribe();
-    });
-
-    test("does not count-compare an AlreadyMigrated outcome", async () => {
-        localStorage.setItem("deck-already-0", JSON.stringify(legacyData()));
-        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-        native.migrate.mockResolvedValue(
-            migrationOutcome({ status: "alreadyMigrated", entries: 99, positions: 77 }),
-        );
-
-        const result = await runPracticeMigrationPass();
-
-        expect(result.outcomes[0]).toEqual(
-            expect.objectContaining({ status: "alreadyMigrated", entries: 99, positions: 77 }),
-        );
-        expect(persistError.report).not.toHaveBeenCalled();
-    });
-});
-
-describe("migration pass failures seen from a file deck", () => {
-    const damagedMap = {
-        tag: "backend-error",
-        category: "invalid-input",
-        message: "damaged map",
-    };
-
-    test("migration Conflict followed by a damaged-map epoch reread offers the map's Repair", async () => {
-        localStorage.setItem("deck-file-a-0", JSON.stringify(legacyData()));
-        native.epoch
-            .mockResolvedValueOnce({ epoch: "before-delete", legacySuperseded: false })
-            .mockRejectedValueOnce(damagedMap);
-        native.migrate.mockRejectedValueOnce({
-            tag: "backend-error",
-            category: "conflict",
-            message: "epoch changed",
-        });
-        const result = await ensurePracticeMigration();
-        expect(native.migrate).toHaveBeenCalledExactlyOnceWith(
-            "file-a",
-            0,
-            JSON.stringify(legacyData()),
-            "before-delete",
-        );
-        expect(native.epoch).toHaveBeenCalledTimes(2);
-        expect(result.outcomes[0]).toMatchObject({
-            status: "failed",
-            error: { backendCategory: "invalid-input" },
         });
         const damaged = mountDeck();
         const other = mountDeck("file-b");
         await waitForReady(other.store, other.atom);
+        const repairOffered = {
+            status: "read-failed",
+            repairable: true,
+            repairTarget: { kind: "map" },
+        };
         await vi.waitFor(() =>
-            expect(damaged.store.get(damaged.atom)).toMatchObject({
-                status: "read-failed",
-                repairable: true,
-                repairTarget: { kind: "map" },
-            }),
+            expect(damaged.store.get(damaged.atom)).toMatchObject(repairOffered),
         );
-        native.epoch.mockResolvedValue({ epoch: "repaired", legacySuperseded: true });
+        // Retry reruns the inventory; the map is still damaged, so the offer stands.
+        await damaged.store.set(damaged.atom, { type: "retry" });
+        expect(damaged.store.get(damaged.atom)).toMatchObject(repairOffered);
+        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
         await damaged.store.set(damaged.atom, { type: "repair" });
         expect(native.repair).toHaveBeenCalledExactlyOnceWith(
             "file-a",
@@ -1317,213 +996,42 @@ describe("migration pass failures seen from a file deck", () => {
         other.unsubscribe();
     });
 
-    test.each([
-        { held: false, reported: false },
-        { held: false, reported: true },
-        { held: true, reported: false },
-        { held: true, reported: true },
-    ])(
-        "a damaged-map epoch failure keeps the map's Repair and other files usable (held=$held, reported=$reported)",
-        async ({ held, reported }) => {
-            const raw = JSON.stringify(legacyData());
-            localStorage.setItem("deck-file-a-0", raw);
-            native.list.mockResolvedValue({
-                decks: held ? [{ fileId: "file-a", game: 0 }] : [],
-                fileDecks: [],
-                anomalies: reported
-                    ? [
-                          {
-                              kind: "DamagedDeck",
-                              leaf: "file-a-map.json",
-                              fileId: "file-a",
-                              game: null,
-                              epoch: null,
-                              fileDeck: false,
-                          },
-                      ]
-                    : [],
-            });
-            native.epoch.mockImplementation(async (file) => {
-                if (file === "file-a") throw damagedMap;
-                return { epoch: "other", legacySuperseded: false };
-            });
-            const result = await runPracticeMigrationPass();
-            expect(result).toMatchObject({ scanTrusted: true, inventoryTrusted: true });
-            expect(result.outcomes).toEqual([
-                expect.objectContaining({
-                    identity: { file: "file-a", game: 0 },
-                    status: "failed",
-                }),
-            ]);
-            const damaged = mountDeck();
-            const other = mountDeck("file-b");
-            await waitForReady(other.store, other.atom);
-            const repairOffered = {
-                status: "read-failed",
-                repairable: true,
-                repairTarget: { kind: "map" },
-            };
-            await vi.waitFor(() =>
-                expect(damaged.store.get(damaged.atom)).toMatchObject(repairOffered),
-            );
-            expect(native.migrate).not.toHaveBeenCalled();
-            expect(localStorage.getItem("deck-file-a-0")).toBe(raw);
-            // Retry reruns the pass; the map is still damaged, so the offer stands.
-            await damaged.store.set(damaged.atom, { type: "retry" });
-            expect(damaged.store.get(damaged.atom)).toMatchObject(repairOffered);
-            native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-            native.epoch.mockResolvedValue({ epoch: "repaired", legacySuperseded: true });
-            await damaged.store.set(damaged.atom, { type: "repair" });
-            expect(native.repair).toHaveBeenCalledExactlyOnceWith(
-                "file-a",
-                { kind: "game", ordinal: 0 },
-                null,
-            );
-            await waitForReady(damaged.store, damaged.atom);
-            // A superseded legacy value is retained, never imported.
-            expect(localStorage.getItem("deck-file-a-0")).toBe(raw);
-            damaged.unsubscribe();
-            other.unsubscribe();
-        },
-    );
-
-    test.each([false, true])(
-        "an epoch I/O failure stays local to its legacy file and offers no Repair (held legacy=%s)",
-        async (held) => {
-            localStorage.setItem("deck-file-a-0", JSON.stringify(legacyData()));
-            native.list.mockResolvedValue({
-                decks: held ? [{ fileId: "file-a", game: 0 }] : [],
-                fileDecks: [],
-                anomalies: [],
-            });
-            native.epoch.mockImplementation(async (file) => {
-                if (file === "file-a") {
-                    throw { tag: "backend-error", category: "io", message: "I/O failed" };
-                }
-                return { epoch: "other", legacySuperseded: false };
-            });
-            const result = await runPracticeMigrationPass();
-            expect(result.outcomes[0]).toMatchObject({ status: "failed" });
-            const failed = mountDeck();
-            const other = mountDeck("file-b");
-            await waitForReady(other.store, other.atom);
-            await vi.waitFor(() =>
-                expect(failed.store.get(failed.atom)).toMatchObject({
-                    status: "read-failed",
-                    repairable: false,
-                    error: { backendCategory: "io" },
-                }),
-            );
-            await failed.store.set(failed.atom, { type: "repair" });
-            expect(native.repair).not.toHaveBeenCalled();
-            failed.unsubscribe();
-            other.unsubscribe();
-        },
-    );
-
-    test("a file-wide map failure takes precedence over an earlier per-deck migration failure", async () => {
-        localStorage.setItem("deck-file-a-0", "invalid legacy JSON");
-        await runPracticeMigrationPass();
-        native.epoch.mockRejectedValue(damagedMap);
-        await runPracticeMigrationPass();
+    test("Repair of a damaged source deck clears its problem for the file and its reorder", async () => {
+        native.list.mockResolvedValue(damagedSourceInventory());
         const mounted = mountDeck();
         await vi.waitFor(() =>
             expect(mounted.store.get(mounted.atom)).toMatchObject({
                 status: "read-failed",
                 repairable: true,
-                repairTarget: { kind: "map" },
+                repairTarget: { kind: "game", ordinal: 1, epoch: "before-delete" },
             }),
         );
-        mounted.unsubscribe();
-    });
-
-    test("Repair of a damaged source deck migrates its retained legacy data and builds the file deck", async () => {
-        localStorage.setItem("deck-repaired-0", JSON.stringify(legacyData()));
-        native.list
-            .mockResolvedValueOnce({
-                decks: [{ fileId: "repaired", game: 0 }],
-                fileDecks: [],
-                anomalies: [
-                    {
-                        kind: "DamagedDeck",
-                        leaf: "repaired-positions.json",
-                        fileId: "repaired",
-                        game: 0,
-                        epoch: "no-map",
-                        fileDeck: false,
-                    },
-                ],
-            })
-            .mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
-        native.migrate
-            .mockRejectedValueOnce(new Error("repair required"))
-            .mockResolvedValueOnce(migrationOutcome());
-        const mounted = mountDeck("repaired");
-        await vi.waitFor(() =>
-            expect(mounted.store.get(mounted.atom)).toMatchObject({
-                status: "read-failed",
-                repairable: true,
-                repairTarget: { kind: "game", ordinal: 0, epoch: "no-map" },
-            }),
-        );
-
-        native.load.mockResolvedValue(snapshot([position()], { revision: 8 }));
+        await expect(ensurePracticeFileReorderReady("file-a")).rejects.toBeInstanceOf(Error);
+        native.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
         await mounted.store.set(mounted.atom, { type: "repair" });
         expect(native.repair).toHaveBeenCalledExactlyOnceWith(
-            "repaired",
-            { kind: "game", ordinal: 0 },
-            "no-map",
+            "file-a",
+            { kind: "game", ordinal: 1 },
+            "before-delete",
         );
-        const result = await ensurePracticeMigration();
-        expect(native.migrate).toHaveBeenCalledTimes(2);
-        expect(result.inventory?.anomalies).toEqual([]);
-        expect(result.outcomes).toEqual([
-            expect.objectContaining({
-                identity: { file: "repaired", game: 0 },
-                status: "migrated",
-            }),
-        ]);
         await waitForReady(mounted.store, mounted.atom);
-        await expect(ensurePracticeFileReorderReady("repaired")).resolves.toBeUndefined();
+        await expect(ensurePracticeFileReorderReady("file-a")).resolves.toBeUndefined();
         mounted.unsubscribe();
     });
 
-    test("a damaged source deck whose legacy migration keeps failing stays repairable after Retry", async () => {
-        localStorage.setItem("deck-damaged-migration-0", JSON.stringify(legacyData()));
-        native.list.mockResolvedValue({
-            decks: [{ fileId: "damaged-migration", game: 0 }],
-            fileDecks: [],
-            anomalies: [
-                {
-                    kind: "DamagedDeck",
-                    leaf: "damaged-migration-positions.json",
-                    fileId: "damaged-migration",
-                    game: 0,
-                    epoch: "no-map",
-                    fileDeck: false,
-                },
-            ],
-        });
-        native.migrate.mockRejectedValue({
-            tag: "backend-error",
-            category: "io",
-            message: "migration storage unavailable",
-        });
-        const mounted = mountDeck("damaged-migration");
+    test("a source deck that stays damaged stays repairable after Retry", async () => {
+        native.list.mockResolvedValue(damagedSourceInventory());
+        const mounted = mountDeck();
         const offered = {
             status: "read-failed",
             repairable: true,
-            repairTarget: { kind: "game", ordinal: 0, epoch: "no-map" },
+            repairTarget: { kind: "game", ordinal: 1, epoch: "before-delete" },
         };
         await vi.waitFor(() => expect(mounted.store.get(mounted.atom)).toMatchObject(offered));
-        const migrateCalls = native.migrate.mock.calls.length;
         await mounted.store.set(mounted.atom, { type: "retry" });
-        expect(native.migrate.mock.calls.length).toBeGreaterThan(migrateCalls);
         expect(mounted.store.get(mounted.atom)).toMatchObject(offered);
         // The rerun recorded the problem again: the file's reorder is still refused.
-        await expect(ensurePracticeFileReorderReady("damaged-migration")).rejects.toBeInstanceOf(
-            Error,
-        );
+        await expect(ensurePracticeFileReorderReady("file-a")).rejects.toBeInstanceOf(Error);
         mounted.unsubscribe();
     });
 
@@ -1637,7 +1145,7 @@ describe("migration pass failures seen from a file deck", () => {
         mounted.unsubscribe();
     });
 
-    test("a Retry during a pass still in flight forgets only after that pass recorded", async () => {
+    test("a Retry during an inventory still in flight forgets only after that one recorded", async () => {
         let releaseFirst!: (inventory: unknown) => void;
         native.list
             .mockImplementationOnce(
@@ -1649,9 +1157,9 @@ describe("migration pass failures seen from a file deck", () => {
             .mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
         const mounted = mountDeck();
         await vi.waitFor(() => expect(native.list).toHaveBeenCalledOnce());
-        // Retry while the first pass waits for its inventory; the second pass finds no problem.
+        // Retry while the first inventory runs; the second one finds no problem.
         const retry = mounted.store.set(mounted.atom, { type: "retry" });
-        // The first pass then reports a problem it saw before the Retry.
+        // The first inventory then reports a problem it saw before the Retry.
         releaseFirst({
             decks: [],
             fileDecks: [],
@@ -1685,8 +1193,8 @@ describe("migration pass failures seen from a file deck", () => {
                 fileDeck: false,
             })),
         });
-        await ensurePracticeMigration();
-        clearPracticeFileMigrationFailures("file-a");
+        await ensurePracticeInventory();
+        clearPracticeFileFailures("file-a");
         await expect(ensurePracticeFileReorderReady("file-a")).resolves.toBeUndefined();
         await expect(ensurePracticeFileReorderReady("file-ab")).rejects.toBeInstanceOf(Error);
         await expect(ensurePracticeFileReorderReady("file-b")).rejects.toBeInstanceOf(Error);

@@ -16,7 +16,7 @@ import {
   tabsAtom,
 } from "@/state/atoms";
 import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
-import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { fileDeckKey, resetPracticeInventoryForTests } from "@/state/practiceStorage";
 import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
@@ -96,14 +96,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   localStorage.clear();
-  resetPracticeMigrationForTests();
+  resetPracticeInventoryForTests();
   resetReferenceStatisticsForTests();
   mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   mocks.native.syncPracticePositions.mockImplementation(
-    async (_file, _deck, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   mocks.native.resetPracticeDeck.mockImplementation(
-    async (_file, _deck, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   mocks.native.loadPracticeReviews.mockResolvedValue({ entries: [], nextCursor: null });
   mocks.native.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
@@ -270,8 +270,7 @@ test("Reset from a game tab starts every game of the file again and says so", as
   expect(document.body.textContent).toContain("Board.Practice.Reset.FileDescription");
   await click("Common.Reset");
   await vi.waitFor(() => expect(mocks.native.resetPracticeDeck).toHaveBeenCalledOnce());
-  const [, deck, , , positionsDocument] = mocks.native.resetPracticeDeck.mock.calls[0];
-  expect(deck).toEqual({ kind: "file" });
+  const [, , , positionsDocument] = mocks.native.resetPracticeDeck.mock.calls[0];
   const written = JSON.parse(positionsDocument).positions as Position[];
   expect(keys(written).sort()).toEqual(keys(all).sort());
   expect(written.every((card) => card.card.reps === 0)).toBe(true);
@@ -341,7 +340,7 @@ test("the Logs read the file deck's reviews", async () => {
 
   await click("Board.Practice.ShowLogs");
   await vi.waitFor(() => expect(mocks.native.loadPracticeReviews).toHaveBeenCalled());
-  expect(mocks.native.loadPracticeReviews.mock.calls[0][1]).toEqual({ kind: "file" });
+  expect(mocks.native.loadPracticeReviews.mock.calls[0][0]).toBe(fileWorkspaceKey(HANDLE));
 });
 
 test("a game without a colour in a black file asks black's moves", async () => {
@@ -370,7 +369,7 @@ const defences = (...replies: string[][]) =>
 async function answerInSecondChapter(san: string, games: TreeState[], open = games[1]) {
   await mount({ games, gameNumber: 1, stored: due(cardsOf(open, "black")), open });
   mocks.native.recordPracticeReview.mockImplementation(
-    async (_file, _deck, _epoch, write) => write.revision + 1,
+    async (_file, _epoch, write) => write.revision + 1,
   );
   await startPractice();
   await vi.waitFor(() => expect(atoms.get(practiceStateFamily(TAB)).phase).toBe("waiting"), {
@@ -385,7 +384,7 @@ async function submit(san: string) {
     phase: atoms.get(practiceStateFamily(TAB)).phase,
     wrong: atoms.get(practiceSessionStatsFamily(TAB)).incorrect,
     ratings: mocks.native.recordPracticeReview.mock.calls.map(
-      ([, , , write]) => JSON.parse(write.entry).rating,
+      ([, , write]) => JSON.parse(write.entry).rating,
     ),
   };
 }

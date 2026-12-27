@@ -6,7 +6,7 @@ import type { PracticeDeckInventory } from "@/bindings";
 import { fileWorkspaceAtom } from "@/state/atoms";
 import {
   PRACTICE_FILE_DECK_ABSENT_EPOCH,
-  resetPracticeMigrationForTests,
+  resetPracticeInventoryForTests,
 } from "@/state/practiceStorage";
 import {
   PRACTICE_FILE_DECK_DUE_ON_2026_04_01,
@@ -84,7 +84,7 @@ function Consumer({ rows }: { rows: LibraryRow[] }) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-04-01T12:00:00Z"));
-  resetPracticeMigrationForTests();
+  resetPracticeInventoryForTests();
   for (const mock of Object.values(native)) mock.mockReset();
   host = document.createElement("div");
   document.body.append(host);

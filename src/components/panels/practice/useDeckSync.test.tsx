@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildFromTree, getStats } from "@/components/files/opening";
 import { deckAtomFamily, practiceSegmentGateFamily, tabsAtom } from "@/state/atoms";
-import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { fileDeckKey, resetPracticeInventoryForTests } from "@/state/practiceStorage";
 import { buildDocument } from "@/state/repertoireDocument";
 import { createTreeStore } from "@/state/store/tree";
 import { defaultTree } from "@/utils/treeReducer";
@@ -55,13 +55,13 @@ beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.clear();
   localStorage.clear();
-  resetPracticeMigrationForTests();
+  resetPracticeInventoryForTests();
   mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   mocks.native.syncPracticePositions.mockImplementation(
-    async (_file, _game, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   mocks.native.resetPracticeDeck.mockImplementation(
-    async (_file, _game, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   host = document.createElement("div");
   document.body.append(host);
@@ -96,7 +96,7 @@ async function mountSyncedDeck(first?: {
     epoch: "no-map",
     deck: {
       positionsDocument:
-        written.at(-1)?.[4] ?? JSON.stringify({ positions: first?.stored ?? initialCards }),
+        written.at(-1)?.[3] ?? JSON.stringify({ positions: first?.stored ?? initialCards }),
       revision: 1,
       generation: 0,
       migrated: false,
@@ -256,7 +256,7 @@ const keysOf = (positions: readonly { fen: string }[]) => positions.map(({ fen }
 
 const lastWrittenPositions = () =>
   (
-    JSON.parse(String(mocks.native.syncPracticePositions.mock.calls.at(-1)![4])) as {
+    JSON.parse(String(mocks.native.syncPracticePositions.mock.calls.at(-1)![3])) as {
       positions: { fen: string }[];
     }
   ).positions;

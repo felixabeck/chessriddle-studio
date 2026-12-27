@@ -1408,15 +1408,7 @@ async fn practice_decks_follow_native_delete_and_recover_uncertain_publication()
         assert_eq!(loaded.deck.unwrap(), expected);
         assert_ne!(loaded.epoch, "no-map");
         assert_eq!(
-            crate::practice::load_mapped_practice_reviews_in(
-                &practice,
-                &file_id,
-                0,
-                &loaded.epoch,
-                None,
-                100
-            )
-            .unwrap(),
+            crate::practice::load_practice_reviews_in(&practice, &file_id, 1, None, 100).unwrap(),
             reviews
         );
         assert!(

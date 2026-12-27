@@ -25,11 +25,7 @@ import { scoresheetPhotoCommands } from "./scoresheetPhotoImport";
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 import { getBoardState } from "../src/utils/treeReducer";
 import { createEmptyCard } from "ts-fsrs";
-import type {
-    PositionStats,
-    PracticeDeckAddress,
-    PracticeReviewWrite,
-} from "../src/bindings/generated";
+import type { PositionStats, PracticeReviewWrite } from "../src/bindings/generated";
 import type { Locator } from "@playwright/test";
 import { Chess } from "chessops/chess";
 import { INITIAL_FEN, makeFen, parseFen } from "chessops/fen";
@@ -1277,13 +1273,11 @@ test("workspace-tabs: incorrect practice reveals the existing answer and its rev
     expect(writes).toHaveLength(1);
     const reviewArgs = writes[0].args as {
         fileId: string;
-        deck: PracticeDeckAddress;
         expectedEpoch: string;
         write: PracticeReviewWrite;
     };
     expect(reviewArgs).toMatchObject({
         fileId: repertoireFile.handle.id.id,
-        deck: { kind: "file" },
         expectedEpoch: "e2e-practice-epoch",
     });
     const review = reviewArgs.write;
@@ -1615,7 +1609,6 @@ test("workspace-tabs: real transposed practice card selects and reveals the exis
     expect(sync).toHaveLength(1);
     expect(sync[0].args).toMatchObject({
         fileId: repertoireFile.handle.id.id,
-        deck: { kind: "file" },
         generation: 0,
         revision: 0,
         expectedEpoch: "e2e-practice-epoch",

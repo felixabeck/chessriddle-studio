@@ -1769,49 +1769,41 @@ async practiceEpoch(fileId: string, deck: PracticeDeckAddress) : Promise<Result<
     else return { status: "error", error: e  as any };
 }
 },
-async recordPracticeReview(fileId: string, deck: PracticeDeckAddress, expectedEpoch: string, write: PracticeReviewWrite) : Promise<Result<number, ErrorPayload>> {
+async recordPracticeReview(fileId: string, expectedEpoch: string, write: PracticeReviewWrite) : Promise<Result<number, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("record_practice_review", { fileId, deck, expectedEpoch, write }) };
+    return { status: "ok", data: await TAURI_INVOKE("record_practice_review", { fileId, expectedEpoch, write }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async syncPracticePositions(fileId: string, deck: PracticeDeckAddress, generation: number, revision: number, positionsDocument: string, expectedEpoch: string) : Promise<Result<number, ErrorPayload>> {
+async syncPracticePositions(fileId: string, generation: number, revision: number, positionsDocument: string, expectedEpoch: string) : Promise<Result<number, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("sync_practice_positions", { fileId, deck, generation, revision, positionsDocument, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("sync_practice_positions", { fileId, generation, revision, positionsDocument, expectedEpoch }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async resetPracticeDeck(fileId: string, deck: PracticeDeckAddress, generation: number, revision: number, positionsDocument: string, expectedEpoch: string) : Promise<Result<number, ErrorPayload>> {
+async resetPracticeDeck(fileId: string, generation: number, revision: number, positionsDocument: string, expectedEpoch: string) : Promise<Result<number, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("reset_practice_deck", { fileId, deck, generation, revision, positionsDocument, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("reset_practice_deck", { fileId, generation, revision, positionsDocument, expectedEpoch }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async loadPracticeReviews(fileId: string, deck: PracticeDeckAddress, cursor: string | null, limit: number, expectedEpoch: string) : Promise<Result<PracticeReviewPage, ErrorPayload>> {
+async loadPracticeReviews(fileId: string, cursor: string | null, limit: number, expectedEpoch: string) : Promise<Result<PracticeReviewPage, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("load_practice_reviews", { fileId, deck, cursor, limit, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("load_practice_reviews", { fileId, cursor, limit, expectedEpoch }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async migratePracticeDeck(fileId: string, game: number, legacyDocument: string, expectedEpoch: string) : Promise<Result<PracticeMigrationOutcome, ErrorPayload>> {
+async acknowledgePracticeOrphans(fileId: string, generation: number, acknowledgedCount: number, expectedEpoch: string) : Promise<Result<null, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("migrate_practice_deck", { fileId, game, legacyDocument, expectedEpoch }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async acknowledgePracticeOrphans(fileId: string, deck: PracticeDeckAddress, generation: number, acknowledgedCount: number, expectedEpoch: string) : Promise<Result<null, ErrorPayload>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("acknowledge_practice_orphans", { fileId, deck, generation, acknowledgedCount, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("acknowledge_practice_orphans", { fileId, generation, acknowledgedCount, expectedEpoch }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -6743,8 +6735,6 @@ export type PracticeFileDeckIdentity = { fileId: string }
  * One per-game deck the renderer read to build a file deck, as it read it.
  */
 export type PracticeFileDeckSource = { ordinal: number; generation: number; revision: number }
-export type PracticeMigrationOutcome = { status: PracticeMigrationStatus; entries: number; positions: number; positionsDigest: string; entriesDigest: string }
-export type PracticeMigrationStatus = "migrated" | "alreadyMigrated" | "superseded"
 /**
  * A move of an endgame exercise that threw its result away.
  */

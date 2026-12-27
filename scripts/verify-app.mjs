@@ -191,22 +191,6 @@
 // notification close/disappearance, source/catalog/inspector and cleanup diagnostics were not
 // individually staged. Existing seven-test native proof covers actual private-child
 // PermissionDenied and root-label semantics on Linux UID 1000 only.
-// f-20261026-04 practice-retirement staging: 2026-10-26, existing release producer 70587c92.
-// Producer: successful tauri-build in gate-browser-r1.MEoUp8, with no subsequent rebuild.
-// Evidence: /home/felixb/.local/state/chessfable-codex-lane/f-20260930-02/practice-retirement-staging/.
-// full.log records both distinct messages below and actual-exit.txt records observed child exit 1:
-// FAIL  successful startup migration retires the legacy practice localStorage key
-// FAIL  renderer ratings create no legacy keys and do not recreate the retired key
-// Input-only blocks used the existing session to write the unchanged legacyPracticeDocument
-// to the disposable profile's legacyPracticeKey immediately before each existing read.
-// Both previous raw values were null and were restored exactly after their unchanged checks.
-// No predicates, helpers, libraries or fixtures changed. The five production initialization
-// sources and existing release binary retained their hashes. No other checks failed.
-// The corrected consumer was restored byte-identically before this receipt was appended.
-// corrected-verifier.mjs/.sha256, staged-verifier.mjs and input-only.patch retain that proof.
-// cleanup.json records profile removal and closed driver ports 4444/4445 after child exit.
-// Staging covers these two changed predicates only, with no fresh staging claim for inherited
-// assertions or error exits. Root owns ordinary restored native verification after review.
 // --play-tab-switch staging: 2026-12-09. Input-only: the release binary at
 // src-tauri/target/release was replaced by the pre-fix master build (63e396e54, sha256 a4117afa…),
 // whose BoardGame unmount aborts the running game, and restored afterwards (sha256 checked).
@@ -3305,7 +3289,7 @@ async function loadPracticeDeckThroughIpc(session, fileId, game, globalName) {
   );
 }
 
-async function loadAllPracticeReviews(session, fileId, game, globalPrefix, expectedEpoch) {
+async function loadAllPracticeReviews(session, fileId, globalPrefix, expectedEpoch) {
   const ids = [];
   const entries = [];
   let cursor = null;
@@ -3317,7 +3301,6 @@ async function loadAllPracticeReviews(session, fileId, game, globalPrefix, expec
       `${globalPrefix}${page}`,
       `window.__TAURI_INTERNALS__.invoke("load_practice_reviews", ${JSON.stringify({
         fileId,
-        deck: practiceDeckAddress(game),
         cursor,
         limit: PRACTICE_REVIEW_PAGE_LIMIT,
         expectedEpoch,
@@ -5945,11 +5928,11 @@ const handleSignal = () => {
 };
 
 async function verifyFullApplication(profileDirectory, appEnvironment) {
-  // The legacy fixture is a per-game deck; the large one is the file deck a repertoire tab trains.
+  // The large fixture is the file deck a repertoire tab trains; the other is a per-game deck, as
+  // v1.10.0 and earlier stored one per chapter.
   const practiceGame = 0;
   const largePracticeId = "verify-practice-large-00000000-0000-4000-8000-000000000001";
-  const legacyPracticeId = "verify-practice-legacy-00000000-0000-4000-8000-000000000002";
-  const legacyPracticeKey = `deck-${legacyPracticeId}-${practiceGame}`;
+  const gamePracticeId = "verify-practice-game-00000000-0000-4000-8000-000000000002";
   const largePracticeName = "verify-practice-large";
   const extendedPracticeTree = buildPracticeFixtureTree();
   const oraclePracticePositions = collectPracticePositions(extendedPracticeTree);
@@ -5968,16 +5951,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
       `practice fixture disagreed with its independent card oracle (${initialPracticePositions.length}/${extendedPracticePositions.length}; expected ${oraclePracticePositions.length})`,
     );
   }
-  const legacyPracticePositions = practicePositionsDocument(initialPracticePositions.slice(0, 3));
-  const legacyPracticeLogs = legacyPracticePositions.slice(0, 2).map((position, index) => ({
-    ...position.card,
-    fen: position.fen,
-    rating: index + 3,
-  }));
-  const legacyPracticeDocument = JSON.stringify({
-    positions: legacyPracticePositions,
-    logs: legacyPracticeLogs,
-  });
+  const gamePracticePositions = initialPracticePositions.slice(0, 3);
   // WebKit local storage belongs to the isolated profile, but it can only be initialized through
   // the real application origin. Seed valid durable image owners, close cleanly, and only then
   // install the registry fixture that the asserted startup must reconcile.
@@ -6011,7 +5985,6 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
     "file-workspace-display-name": JSON.stringify("Files fixture"),
     "download-destination-capability": JSON.stringify({ id: "verify-download-destination" }),
     "auto-save": "false",
-    [legacyPracticeKey]: legacyPracticeDocument,
   });
   const seedClose = await closeApplicationThroughTitlebar(seedSession, "seed");
   if (!seedClose.gone || seedClose.survivors.length > 0) {
@@ -6042,7 +6015,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const practiceDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/practice");
   const largePracticePath = join(filesWorkspace, `${largePracticeName}.pgn`);
   const largePracticeMetadataPath = join(filesWorkspace, `${largePracticeName}.info`);
-  const legacyPracticePath = join(fixtureDirectory, "legacy-practice-repertoire.pgn");
+  const gamePracticePath = join(fixtureDirectory, "game-practice-repertoire.pgn");
   await mkdir(ownedRoot, { recursive: true });
   await mkdir(permissionPuzzleRoot, { recursive: true, mode: 0o700 });
   await mkdir(join(permissionEngineRoot, "blocked-child"), { recursive: true, mode: 0o700 });
@@ -6077,8 +6050,8 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   await writeFile(largePracticePath, initialLargePracticePgn);
   await writeFile(largePracticeMetadataPath, JSON.stringify({ type: "repertoire", tags: [] }));
   await writeFile(
-    legacyPracticePath,
-    `[Event "legacy practice fixture"]\n[Result "*"]\n\n1. e4 *\n`,
+    gamePracticePath,
+    `[Event "per-game practice fixture"]\n[Result "*"]\n\n1. e4 *\n`,
   );
   const seededLargePractice = await seedNativePracticeDeck(
     practiceDirectory,
@@ -6086,6 +6059,13 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
     PRACTICE_FILE_DECK,
     initialPracticePositions,
     100_001,
+  );
+  await seedNativePracticeDeck(
+    practiceDirectory,
+    gamePracticeId,
+    practiceGame,
+    gamePracticePositions,
+    2,
   );
   const extendedLargePracticePgn = practicePgn(extendedPracticeTree);
   const rewrittenOnlyMoveSan = extendedPracticePositions
@@ -6193,9 +6173,9 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
           false,
         ),
         await pathAuthorityEntry(
-          legacyPracticeId,
-          "Legacy practice fixture",
-          legacyPracticePath,
+          gamePracticeId,
+          "Per-game practice fixture",
+          gamePracticePath,
           "pgnReadOnlyFile",
           ["readPgn"],
           false,
@@ -6281,7 +6261,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
       async () => {
         const registry = await readPathRegistry();
         return registry.entries.some(({ id }) => id.id === largePracticeId) &&
-          registry.entries.some(({ id }) => id.id === legacyPracticeId)
+          registry.entries.some(({ id }) => id.id === gamePracticeId)
           ? registry
           : false;
       },
@@ -6327,7 +6307,7 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
     await waitFor(`${label} renderer to expose Tauri`, () =>
       session.execute("return typeof window.__TAURI_INTERNALS__ === 'object'").catch(() => false),
     );
-    // The renderer's workspace initialization and practice migration must settle before a step
+    // The renderer's workspace initialization and practice inventory must settle before a step
     // closes or opens tabs; the probe above proves only that native reconciliation ran.
     await waitForPracticeOwners(`${label} startup to retain practice capabilities`);
     return reconciledRegistry;
@@ -6421,7 +6401,6 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const largeReviewPage = await loadAllPracticeReviews(
     session,
     largePracticeId,
-    PRACTICE_FILE_DECK,
     "__verifyAppLargeReviews",
     largeDeckSnapshot.value?.epoch,
   );
@@ -6433,43 +6412,6 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
       largeReviewPage.ids.at(-1) === seededLargePractice.reviewIds[0],
     "native practice review paging returns every seeded entry and reaches the oldest review",
     largeReviewPage.error,
-  );
-
-  const migratedDeckSnapshot = await loadPracticeDeckThroughIpc(
-    session,
-    legacyPracticeId,
-    practiceGame,
-    "__verifyAppMigratedDeckSnapshot",
-  );
-  const migratedPositions = practicePositionsFromSnapshot(migratedDeckSnapshot.value?.deck);
-  const migratedReviews = await loadAllPracticeReviews(
-    session,
-    legacyPracticeId,
-    practiceGame,
-    "__verifyAppMigratedReviews",
-    migratedDeckSnapshot.value?.epoch,
-  );
-  check(
-    migratedDeckSnapshot.result.rejected === undefined &&
-      migratedDeckSnapshot.value?.deck?.migrated === true &&
-      migratedPositions?.length === legacyPracticePositions.length &&
-      migratedReviews.complete &&
-      migratedReviews.ids.length === legacyPracticeLogs.length,
-    "the legacy practice deck is migrated into the native store through real IPC",
-    migratedDeckSnapshot.result.rejected ?? migratedDeckSnapshot.error ?? migratedReviews.error,
-  );
-  const migratedRegistry = await waitForPracticeOwners("migrated practice capabilities");
-  check(
-    migratedRegistry.entries.some(({ id }) => id.id === legacyPracticeId),
-    "migration retains the legacy deck capability in path-authority.json",
-  );
-  const legacyValueBeforeWriter = await session.execute(
-    "return localStorage.getItem(arguments[0])",
-    [legacyPracticeKey],
-  );
-  check(
-    legacyValueBeforeWriter === null,
-    "successful startup migration retires the legacy practice localStorage key",
   );
 
   const practiceScreenshot = async (name) => {
@@ -6598,16 +6540,8 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
   const writerReviews = await loadAllPracticeReviews(
     session,
     largePracticeId,
-    PRACTICE_FILE_DECK,
     "__verifyAppWriterReviews",
     writerSnapshot.value?.epoch,
-  );
-  const deckKeysAfterWriter = await session.execute(
-    "return Object.keys(localStorage).filter((key) => key.startsWith('deck-')).sort()",
-  );
-  const legacyValueAfterWriter = await session.execute(
-    "return localStorage.getItem(arguments[0])",
-    [legacyPracticeKey],
   );
   const seededReviewIds = new Set(seededLargePractice.reviewIds);
   const writerNewReviews = writerReviews.entries.filter(({ id }) => !seededReviewIds.has(id));
@@ -6634,19 +6568,6 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
     "the 50 new native reviews record the panel's Good rating",
     `ratings: ${JSON.stringify(writerNewRatings)}`,
   );
-  check(
-    deckKeysAfterWriter.length === 0 && legacyValueAfterWriter === null,
-    "renderer ratings create no legacy keys and do not recreate the retired key",
-    deckKeysAfterWriter.join(", "),
-  );
-
-  const retentionStartupRegistry = await reopenAssertionSession("legacy-key retirement");
-  check(
-    (await session.execute("return localStorage.getItem(arguments[0])", [legacyPracticeKey])) ===
-      null && retentionStartupRegistry.entries.some(({ id }) => id.id === legacyPracticeId),
-    "list_practice_decks retains the migrated capability after legacy-key retirement and fresh startup reconciliation",
-  );
-
   await reopenAssertionSession("large-deck extension");
   await openFilesEntry(session, largePracticeName, PRACTICE_RENDERER_TIMEOUT_MS);
   await selectPracticeTab(session, PRACTICE_RENDERER_TIMEOUT_MS);
@@ -6947,25 +6868,17 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
     PRACTICE_FILE_DECK,
     "__verifyAppFinalLargeSnapshot",
   );
-  const finalLegacySnapshot = await loadPracticeDeckThroughIpc(
+  const finalGameSnapshot = await loadPracticeDeckThroughIpc(
     session,
-    legacyPracticeId,
+    gamePracticeId,
     practiceGame,
-    "__verifyAppFinalLegacySnapshot",
+    "__verifyAppFinalGameSnapshot",
   );
   const finalLargeReviews = await loadAllPracticeReviews(
     session,
     largePracticeId,
-    PRACTICE_FILE_DECK,
     "__verifyAppFinalLargeReviews",
     finalLargeSnapshot.value?.epoch,
-  );
-  const finalLegacyReviews = await loadAllPracticeReviews(
-    session,
-    legacyPracticeId,
-    practiceGame,
-    "__verifyAppFinalLegacyReviews",
-    finalLegacySnapshot.value?.epoch,
   );
   const finalInventory = await invokeJsonAndWait(
     session,
@@ -6974,18 +6887,16 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
     `window.__TAURI_INTERNALS__.invoke("list_practice_decks")`,
   );
   const finalLargePositions = practicePositionsFromSnapshot(finalLargeSnapshot.value?.deck);
-  const finalLegacyPositionCount = practicePositionsFromSnapshot(
-    finalLegacySnapshot.value?.deck,
+  const finalGamePositionCount = practicePositionsFromSnapshot(
+    finalGameSnapshot.value?.deck,
   )?.length;
   check(
     practiceCardsMatch(finalLargePositions, extendedPracticePositions) &&
       finalLargeReviews.ids.length === seededLargePractice.reviewIds.length + 50 &&
       finalLargeReviews.complete &&
-      finalLegacyPositionCount === legacyPracticePositions.length &&
-      finalLegacyReviews.complete &&
-      finalLegacyReviews.ids.length === legacyPracticeLogs.length,
-    "final restart preserves exact native position and review counts for both decks",
-    finalLargeSnapshot.result.rejected ?? finalLegacySnapshot.result.rejected,
+      finalGamePositionCount === gamePracticePositions.length,
+    "final restart preserves the file deck's cards and review count and the per-game deck's positions",
+    finalLargeSnapshot.result.rejected ?? finalGameSnapshot.result.rejected,
   );
   check(
     finalInventory.value?.anomalies?.length === 0 &&
@@ -6993,15 +6904,10 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
       finalInventory.value?.fileDecks?.length === 1 &&
       finalInventory.value.fileDecks[0].fileId === largePracticeId &&
       finalInventory.value.decks.some(
-        ({ fileId, game }) => fileId === legacyPracticeId && game === practiceGame,
+        ({ fileId, game }) => fileId === gamePracticeId && game === practiceGame,
       ),
     "final practice inventory contains no additional native deck",
     finalInventory.result.rejected ?? finalInventory.error,
-  );
-  check(
-    finalLegacyPositionCount === legacyPracticePositions.length &&
-      finalLegacyReviews.ids.length === legacyPracticeLogs.length,
-    "final migrated-deck counts still equal the legacy value's counts",
   );
 
   const persistedDownloadDestination = await session.execute(`

@@ -8,7 +8,7 @@ import { deckAtomFamily } from "@/state/atoms";
 import {
     fileDeckKey,
     type PracticeDeckValue,
-    resetPracticeMigrationForTests,
+    resetPracticeInventoryForTests,
 } from "@/state/practiceStorage";
 import { buildDocument } from "@/state/repertoireDocument";
 import type { IndexedRepertoireChapter, IndexedRepertoireFile } from "@/state/repertoireIndex";
@@ -123,7 +123,7 @@ function deferred<T>() {
 
 beforeEach(() => {
     vi.clearAllMocks();
-    resetPracticeMigrationForTests();
+    resetPracticeInventoryForTests();
     deckAtomFamily.remove(fileDeckKey(keyA));
     deckAtomFamily.remove(fileDeckKey(keyB));
     tauriMocks.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });

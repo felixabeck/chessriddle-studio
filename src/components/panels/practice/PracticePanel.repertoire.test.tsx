@@ -17,7 +17,7 @@ import {
   tabsAtom,
 } from "@/state/atoms";
 import type { PanelAreaId } from "@/state/boardArrangement";
-import { resetPracticeMigrationForTests, fileDeckKey } from "@/state/practiceStorage";
+import { resetPracticeInventoryForTests, fileDeckKey } from "@/state/practiceStorage";
 import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
@@ -91,11 +91,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   localStorage.clear();
-  resetPracticeMigrationForTests();
+  resetPracticeInventoryForTests();
   resetReferenceStatisticsForTests();
   mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   mocks.native.syncPracticePositions.mockImplementation(
-    async (_file, _game, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   mocks.native.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
     fens.map((fen) => ({ fen, moves: [] })),
@@ -362,7 +362,7 @@ test("the Coach's start of a file's practice is dropped when the deck's write is
   });
   // A re-read deck is ready again: the dropped start does not come back.
   mocks.native.syncPracticePositions.mockImplementation(
-    async (_file, _game, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   mocks.native.loadPracticeDeck.mockImplementation(async () => deckResponse(cards()));
   await act(async () => {
@@ -596,7 +596,7 @@ test("a start waiting for its deck is dropped when the deck's write is blocked, 
   });
   // Retry reads the deck again and it is synced: the dropped start does not come back.
   mocks.native.syncPracticePositions.mockImplementation(
-    async (_file, _game, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
   mocks.native.loadPracticeDeck.mockImplementation(async () => deckResponse(cards()));
   await act(async () => {

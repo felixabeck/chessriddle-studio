@@ -130,8 +130,8 @@ use crate::pgn::{
 };
 use crate::practice::{
     acknowledge_practice_orphans, create_practice_file_deck, list_practice_decks,
-    load_practice_deck, load_practice_reviews, migrate_practice_deck, practice_epoch,
-    record_practice_review, repair_practice_deck, reset_practice_deck, sync_practice_positions,
+    load_practice_deck, load_practice_reviews, practice_epoch, record_practice_review,
+    repair_practice_deck, reset_practice_deck, sync_practice_positions,
 };
 use crate::puzzle::{
     delete_puzzle_database, get_puzzle, get_puzzle_folder_status, get_puzzle_themes,
@@ -2122,7 +2122,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sync_practice_positions,
             reset_practice_deck,
             load_practice_reviews,
-            migrate_practice_deck,
             acknowledge_practice_orphans,
             repair_practice_deck,
             create_practice_file_deck,
@@ -8424,10 +8423,6 @@ mod blocking_offload_scans {
             (
                 "load_practice_reviews",
                 "reads non-migrating app-data `practice/` store",
-            ),
-            (
-                "migrate_practice_deck",
-                "migrates legacy deck into non-migrating app-data `practice/` store",
             ),
             (
                 "acknowledge_practice_orphans",

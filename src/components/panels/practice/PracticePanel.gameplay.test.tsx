@@ -23,7 +23,7 @@ import {
 } from "@/state/atoms";
 import {
   PRACTICE_SYNC_DEBOUNCE_MS,
-  resetPracticeMigrationForTests,
+  resetPracticeInventoryForTests,
   fileDeckKey,
 } from "@/state/practiceStorage";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
@@ -136,13 +136,13 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-21T12:00:00Z"));
   sessionStorage.clear();
   localStorage.clear();
-  resetPracticeMigrationForTests();
+  resetPracticeInventoryForTests();
   reviews = [];
   mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   mocks.native.syncPracticePositions.mockImplementation(
-    async (_file, _game, _generation, revision) => revision + 1,
+    async (_file, _generation, revision) => revision + 1,
   );
-  mocks.native.recordPracticeReview.mockImplementation(async (_file, _game, _epoch, write) => {
+  mocks.native.recordPracticeReview.mockImplementation(async (_file, _epoch, write) => {
     reviews.push({ id: write.entryId, entry: write.entry });
     return write.revision + 1;
   });

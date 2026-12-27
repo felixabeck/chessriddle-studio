@@ -17,7 +17,6 @@ import {
 } from "./expandedDirectories";
 import { tabSchema } from "./workspaceTypes";
 import { reportPreferenceStorageFailure } from "./utils";
-import { reportPersistError } from "./persistError";
 import {
     comparisonSourceSchema,
     databaseHandleSchema,
@@ -33,14 +32,7 @@ import {
     collectOriginalEngineOwnerSnapshot,
     reconcileStartupEngineAttachments,
 } from "./engineOwnerStorage";
-import {
-    ensurePracticeMigration,
-    listPracticeDecks,
-    reportPracticeInventoryAnomalies,
-    retireMigratedLegacyDeckKeysFromBrowser,
-    scanLegacyPracticeDeckKeys,
-    type PracticeLegacyDeckScan,
-} from "./practiceStorage";
+import { ensurePracticeInventory } from "./practiceStorage";
 
 type StorageRead = { present: false } | { present: true; value: unknown } | { failed: true };
 
@@ -299,16 +291,7 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
 }
 
 export function collectOriginalPathOwners(local?: Storage, session?: Storage): StartupPathOwners {
-    const snapshots = collectOriginalSnapshots(local, session).pathOwners;
-    const scan = scanLegacyPracticeDeckKeys(local);
-    const retainedIds = new Set(snapshots.retainedIds.map(({ id }) => id));
-    scan.keys.forEach(({ identity }) => retainedIds.add(identity.file));
-    return {
-        retainedIds: [...retainedIds].sort().map((id) => ({ id })),
-        trustedFamilies: scan.trusted
-            ? [...new Set([...snapshots.trustedFamilies, "practiceDeck" as const])].sort()
-            : snapshots.trustedFamilies,
-    };
+    return collectOriginalSnapshots(local, session).pathOwners;
 }
 
 let originalSnapshots: OriginalOwnerSnapshots | undefined;
@@ -327,11 +310,6 @@ export function initializeOriginalPathOwners(): OriginalOwnerSnapshots {
 }
 
 let initialization: Promise<void> | undefined;
-let legacyDeckScanComplete = false;
-
-export function startupLegacyDeckScanComplete(): boolean {
-    return legacyDeckScanComplete;
-}
 
 export function initializePathOwners(): Promise<void> {
     const {
@@ -340,18 +318,7 @@ export function initializePathOwners(): Promise<void> {
     } = initializeOriginalPathOwners();
     if (!initialization) {
         initialization = (async () => {
-            const migration = await ensurePracticeMigration();
-
-            let inventory: Awaited<ReturnType<typeof listPracticeDecks>> | null = null;
-            let inventoryTrusted = true;
-            try {
-                inventory = await listPracticeDecks();
-                reportPracticeInventoryAnomalies(inventory);
-            } catch {
-                inventoryTrusted = false;
-            }
-            const scan: PracticeLegacyDeckScan = scanLegacyPracticeDeckKeys();
-            legacyDeckScanComplete = scan.complete;
+            const inventory = await ensurePracticeInventory();
             const retainedIds = new Set(originalPathOwnersSnapshot.retainedIds.map(({ id }) => id));
             inventory?.decks.forEach(({ fileId }) => retainedIds.add(fileId));
             // A repertoire file's own deck (f-20261212-09) keeps its file's capability as well.
@@ -366,10 +333,9 @@ export function initializePathOwners(): Promise<void> {
                     retainedIds.add(anomaly.fileId);
                 }
             });
-            scan.keys.forEach(({ identity }) => retainedIds.add(identity.file));
 
             const trustedFamilies = new Set(originalPathOwnersSnapshot.trustedFamilies);
-            if (inventoryTrusted && scan.trusted && inventory && inventory.anomalies.length === 0) {
+            if (inventory?.anomalies.length === 0) {
                 trustedFamilies.add("practiceDeck");
             }
             const owners = tauri.reconcileStartupPathOwners({
@@ -377,11 +343,6 @@ export function initializePathOwners(): Promise<void> {
                 trustedFamilies: [...trustedFamilies].sort(),
             });
             await reconcileStartupEngineAttachments(originalEngineAttachmentIds, owners);
-            try {
-                if (scan.complete) retireMigratedLegacyDeckKeysFromBrowser(migration.outcomes);
-            } catch (error) {
-                reportPersistError(error);
-            }
         })();
     }
     const current = initialization;
@@ -390,5 +351,4 @@ export function initializePathOwners(): Promise<void> {
 
 export function resetPathOwnerInitializationForTests() {
     initialization = undefined;
-    legacyDeckScanComplete = false;
 }

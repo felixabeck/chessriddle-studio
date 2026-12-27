@@ -13,7 +13,7 @@ import {
   tabsAtom,
   type RecentDatabaseGame,
 } from "@/state/atoms";
-import { resetPracticeMigrationForTests, fileDeckKey } from "@/state/practiceStorage";
+import { resetPracticeInventoryForTests, fileDeckKey } from "@/state/practiceStorage";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { defaultTree } from "@/utils/treeReducer";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -149,7 +149,7 @@ async function open() {
 test("idle Home lists reviewed repertoire cards as their future due boundaries pass", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-08T12:00:00Z"));
-  resetPracticeMigrationForTests();
+  resetPracticeInventoryForTests();
   const files = ["later", "earlier"].map((name) => ({
     name,
     type: "repertoire" as const,

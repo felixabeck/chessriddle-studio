@@ -25,7 +25,7 @@ vi.mock("@/platform/tauri", async (original) => ({
 vi.mock("@/state/practiceStorage", async (original) => ({
     ...(await original<typeof import("@/state/practiceStorage")>()),
     ensurePracticeFileReorderReady: mocks.ready,
-    clearPracticeFileMigrationFailures: mocks.clear,
+    clearPracticeFileFailures: mocks.clear,
 }));
 vi.mock("@/i18n", async (original) => ({
     ...(await original<typeof import("@/i18n")>()),
