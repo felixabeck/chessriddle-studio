@@ -41483,3 +41483,21 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Closed 2026-12-27 (Claude Code, Opus 5.6, drain session):** `src/styles/ActionIcon.module.css` dims `:disabled` and `[data-disabled]` to 50% for every variant, but not a pending action (`aria-busy`), whose spinner keeps full strength. `GameSelector.module.css` sets the opacity of its row actions only while they are hidden; otherwise a disabled delete button would have shown on every row. The local `opacity` on Analyze Position is removed and `DESIGN.md` names the look. Commit 94a435914.
 * **Proof:** `theme.test.ts` (selector), `e2e/coach-page.spec.ts` (pending 1, disabled 0.5), `e2e/files-preview.spec.ts` (disabled delete button hidden, then dimmed; red with the old CSS). Full container suite: only screenshots differed; 148 snapshots read and re-recorded, then the 115 affected tests green without recording.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"88d9ccfc22f961ee8e8960b7d18cd81560ffc04d993464ef83acab2bfb384458","header_sha256":"319e1e0829de96098e465a19d5e58cbad360bbbcec24d59cfdf605ab7f2f3dbe","header_status":"handled","input_sha256":"a9ba72d182f5c4191016ae560d0c273fd33c1321329fe91fc17a8fc8eda18f51","kind":"mutation-receipt","operation":"ebbd6525f4c4a0745813ec57cdc5844b4d8f37918e81bfcb2fe8d3ab45c9cd09","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-17"],"target":"f-20261226-17","v":1} -->
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### The browser test for the puzzle reply speed clicks a control that is still sliding open, so e2e (1/5) is red
+
+* **ID:** f-20261227-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** db185eb0-3c01-4633-8001-5a2e4756e2cf
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-27, drain session on f-20261226-17, from the trace of the red job.
+* **CI run:** 52037186918
+* **Repair owner:** db185eb0-3c01-4633-8001-5a2e4756e2cf on tuxedo-atlas, 2026-12-27T01:48:35Z
+* **Where:** `e2e/chessriddle-training.spec.ts:1671` ("offline puzzles wait for the chosen reply speed, set in the puzzle settings")
+* **Defect:** the test opens the puzzle settings and clicks "Slow" while the accordion panel is still opening. The trace shows the click at y = 237.6; in the failure screenshot the control stands at y = 375. The click missed, and "Slow" stayed unchecked for 8 s.
+* **Failure scenario:** a slow hosted runner: job `e2e (1/5)` of run 52037186918 (first red SHA d818d3575; its parent run 52035251883 was green), which refuses every push.
+* **Fix direction:** wait until the panel's transition has settled before the click.
+* **Proof:** the test repeated in the container.
