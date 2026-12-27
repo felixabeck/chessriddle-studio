@@ -23680,3 +23680,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Most of the growth is text in 20 languages; every required behaviour is kept. Reversal path: restore the previous ceilings if the feature goes.
 * **Decided by:** Claude Code (Opus 5.6), drain build run, 2026-12-27 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a48b6ea99a6b0bb47172d92c25c18c39108d8ae42ea54dc938e67927dd8bbc39","input_sha256":"7f3ecb20c9068bbe6f95661d092a66138e391275d8ff180127a44c7e3cde8b51","kind":"mutation-receipt","operation":"b8e959571ea7b2e6294e568a7a25d72ae80c6181b7ae7f659809c786079f483a","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-03"],"target":"decisions-ledger","v":1} -->
+
+### d-20261227-04 — Which largest-lazy and total bundle ceilings does the opening filter of the opening blunders ship with?
+
+* **Question:** The opening filter (Felix, 2026-12-27, `docs/context/PRODUCT-DECISIONS.md`; a picker with a search and a small board, eleven new strings and one sentence of the Guide in each of the 20 languages, no new library) exceeds both ceilings.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry stays 772,000 B; largest lazy rises to 842,000 B and total to 5,369,000 B, superseding those of d-20261227-03. Base `bbd60226c`, built in a detached worktree: 771,801 B Entry, 836,226 B largest lazy (`src/routes/index.lazy.tsx`), 5,357,660 B total. Candidate: 771,972 B Entry, 841,381 B largest lazy (same route), 5,366,276 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +171 B Entry, +5,155 B largest lazy, +8,616 B total.
+* **Rejected:** Loading the picker's content when it is first opened. Measured: 773,239 B Entry, 841,105 B largest lazy, 5,373,052 B total. The split moves shared code into chunks of its own, so the route gains 276 B while the start loses 1,267 B and the total 6,776 B.
+* **Reason:** The filter is ordered behaviour and reuses the existing board, popover and opening lookup. Reversal path: restore the previous ceilings if the feature goes.
+* **Decided by:** Claude Code (Opus 5.6), interactive session, full auto, 2026-12-27 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"72c4f6819c5a9798f19356f4affdf6337e814995c8846935197fa93ca482bc33","input_sha256":"f58fc6cf460f69d70f4cc01bfc065e9e3e173de9b2fc63d7bb107d049b393c05","kind":"mutation-receipt","operation":"864661a9a2af39e4a9e318232368ba82cb120080cc1858aab49dc0316d08514e","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-04"],"target":"decisions-ledger","v":1} -->
