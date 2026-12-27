@@ -2056,9 +2056,9 @@ finding ids and date.
 ## 2026-12-20 — Pausing a repertoire or a chapter for automatic training
 
 - **Question:** Felix plays only the Caro-Kann as Black for now, but his Sicilian repertoire still appears in Train openings and in opponent preparation. Can a repertoire be left out without deleting it?
-- **Choice (Felix, 2026-12-20, accepting the recommendation):** A "Pause training" switch for a whole repertoire file and for a single chapter, with a "Paused" label on both. A paused repertoire or chapter is left out of Train openings, the due counts on the New Tab and in the Library, opponent preparation (lines, gaps, "You play" choices, preparation runs) and the Coach's view of the repertoires. Practice inside the repertoire's own tab still trains it, and says that it is paused. Progress is kept, and the pause is saved with the file, so it travels and syncs with it. Single moves cannot be paused.
+- **Choice (Felix, 2026-12-20, accepting the recommendation):** A "Pause training" switch for a whole repertoire file and for a single chapter, with a "Paused" label on both. A paused repertoire or chapter is left out of Train openings, the due counts on the New Tab and in the Library, opponent preparation (lines, gaps, "You play" choices, preparation runs) and the Coach's view of the repertoires. Practice inside the repertoire's own tab still trains it, and says that it is paused. Progress is kept, and the pause is saved with the file, so it travels and syncs with it. Single moves cannot be paused. (Replaced on 2026-12-26: training can be paused from a single move on.)
 - **Felix's words (verbatim, 2026-12-20):** "I want to exclude those in general from all the opening preparation, I mean from all the opening training because I don't play this at the moment." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
-- **Ruled out:** Pausing single moves; a pause kept only on this computer.
+- **Ruled out:** Pausing single moves (replaced on 2026-12-26); a pause kept only on this computer.
 - **Decided by the implementing session (not Felix's words):** the Library has no right-click menu on its rows, so the file's switch is in the file's ⋯ menu and the chapter's in the chapter list's right-click menu; the pause is a `[Training "paused"]` tag in each paused chapter, because the file's side information does not sync. Technical record: `d-20261220-21`.
 - **Date:** 2026-12-20.
 
@@ -2308,4 +2308,14 @@ finding ids and date.
   well, unlike a paused chapter; every move of a paused line offers "Resume training" for the whole line.
   Technical record: `d-20261227-02`.
 - **Finding:** `f-20261226-09`.
+- **Date:** 2026-12-27.
+
+## 2026-12-27 — A card is due on its day, from 04:00
+
+- **Question:** When does a repertoire card count as due: at the minute its interval ends, or on its day? With the exact time, a player who trained at 18:10 yesterday and sits down at 18:00 today was told that nothing is due.
+- **Choice (Felix, 2026-12-27, accepting the recommendation):** On its day. Every card with an interval of a day or more is there from 04:00 local time of its day, whatever time the player trained last. The day changes at 04:00, so a late evening stays one day. Cards just answered wrong still come back after minutes. Lessons follow the same rule.
+- **Felix's words (verbatim, 2026-12-27, on that recommendation):** "Do everything as you recommend."
+- **Accepted cost:** the number on New Tab is higher in the morning, and some reviews come some hours early. An early answer counts as much as one at the exact time.
+- **Ruled out:** Changing the stored due dates, because the cards keep the scheduler's real times, and going back needs no change to stored data. A day change at midnight, because a card answered at 23:50 would be due ten minutes later.
+- **Finding:** f-20261225-07.
 - **Date:** 2026-12-27.
