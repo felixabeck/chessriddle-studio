@@ -41689,7 +41689,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Three e2e tests run at the 45-second test limit on a slow CI runner, so a green commit turns the shard red
 
-* **ID:** f-20261227-05 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261227-05 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 52130850732
 * **Repair owner:** 47ae6e4a-4063-4062-8961-754ee5f0c594 on tuxedo-atlas, 2026-12-27T17:17:06+01:00
@@ -41701,3 +41701,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** the three tests pass in the container, and `Test` is green on the pushed commit.
 * **Correction (2026-12-27, same session):** only the print test lacks margin. `e2e/saved-layouts.spec.ts` and `e2e/repertoire-practice.spec.ts` already set their own higher limit inside the test, which the duration list did not show. The title's "three" is wrong; the repair is the print test alone.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"c350aba26f22885cdfb4b23a159f790b73280ca98a68e10a1c2df81c208c9403","input_sha256":"b114f1a12cb56416bdbbfeedff61549e7138c021126e162710e50fb9e8056525","kind":"mutation-receipt","operation":"ef67e8b4dfdbec1d2036f1a5e3f51f8c9e7c84943ca4eb4143352288cc6a653f","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-05"],"target":"f-20261227-05","v":1} -->
+
+* **Handled in:** `f6d091b37` (2026-12-27, build session 47ae6e4a). The long print scenario calls `test.slow()`; the global limit and every assertion are unchanged.
+* **Proof:** the test passed in the container in Chromium (3.9 s) and WebKit (9.4 s). Reviewed before the commit by agy lenses tests and root-cause, both APPROVED without findings. The hosted `Test` run of the pushed commit is pending at record time.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"281c399710ce24eda938c2205207df6da00897719d8d5ba72f4ee33e085f4f6b","header_sha256":"375aedb4cfbf6941e2cb688eca2e9a8bf567cb5275a0a36e2e29c15ceb951edb","header_status":"handled","input_sha256":"cc0494a3354a34c008ff293f082900239f560b0f53781e57e95f94ab6ebdfafb","kind":"mutation-receipt","operation":"daa11ecac41d9d0bde402f0c7552bc86a22517ad08f360a386d61a5f71f8f330","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-05"],"target":"f-20261227-05","v":1} -->
