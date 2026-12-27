@@ -2,6 +2,88 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## 1.20.0
+
+### Opening training
+
+- One number, "To train", now says what there is to train in a repertoire: the positions you have never trained and the ones up for review, without paused chapters. It is the same in the Library, on New Tab, under "Train openings" and on the Coach's Training page. Before, only positions up for review counted, so a freshly imported repertoire showed almost nothing.
+- A timed run goes on with new positions until its minutes are over, the most played first. "New Moves Per Session" now limits only practice without a time limit. 0 still means reviews only.
+- You can pause a single line: right-click its first move in a repertoire's notation and choose "Pause training from here". The move and everything after it leave training and opponent preparation. The line stays in the repertoire, dimmed with a pause sign, and still counts for coverage. If you play the paused move in training, Studio says so and asks for the other one, without counting a mistake.
+- A position with an interval of a day or more is now due from 04:00 on its day, not at the minute of your last answer. If you train earlier than yesterday, all of today's positions are there. The same holds for lessons.
+- A position you missed is asked again after three others, not at the end of the session.
+- Two repertoire files with the same name are now told apart by their folder: in opponent preparation, in the training log, by the Coach, and when you save a copy or add lines.
+- "Prepare for an opponent" now says when the repertoire could be read only in part.
+
+### Repertoires
+
+- An opponent's move at the start position that you have no answer to now has its own row above "Biggest gap".
+- Creating a repertoire from a PGN and combining repertoires now say how many chapters are not part of the tree. Creating also says so when the PGN's own colour replaces the one you chose.
+
+### Puzzles
+
+- "Opening blunder" now lets you choose what to train: all openings, one opening or one of its variations. Find it by name or by playing its moves on a small board. The choice needs your ChessRiddle account and lasts until you close Studio.
+- After a tactic whose first move was wrong, or whose solution you opened without a move, Studio now shows the explanation from chessriddle.com, if there is one.
+- New setting "Ask what happened after a wrong puzzle", off by default and shown when you use the Coach: going on after a wrong puzzle opens the note first.
+- "Progressive" now follows your result in offline puzzles: harder after a solved puzzle, easier after a missed one, the same level after a skipped one.
+- "Analyze Position" on an offline puzzle opens only once the puzzle has a result. Before, it showed the whole solution of an open puzzle.
+- Space plays the engine's best move once the answer is known, and X switches threat mode, as on the analysis board. This works in puzzles, training sessions and lessons.
+- A puzzle that ChessRiddle has already fixed as rated becomes unrated when you then have the pieces or moves shown or ask for an opening blunder's hint.
+- The solution tree marks each move as its own chip, so the main line is no longer one green block.
+- A selected puzzle stays selected when you look at a wrong move and come back to the tab.
+- Answers no longer wait while a large repertoire is uploaded to your ChessRiddle Library.
+
+### Endgames
+
+- Only a third of the Easy king and pawn positions are now a plain pawn run. In the others the king has to help.
+
+### Training sessions and lessons
+
+- The bar above a session's exercises shows the phase with its icon, the same as in the summary and on the website.
+- After a click on a switch or a menu, Enter, Space and the arrow keys work on the board again.
+- An open lesson tab now shows lessons that were added, changed or have become due since you opened it.
+
+### Coach
+
+- The Calendar now keeps your plan and your training apart. Each day lists what was planned and, below it, "Additional training". The week and the month show the plan in grey and your minutes in the colours of the areas.
+- "Log training automatically" now also logs the rapid and classical games of your connected accounts and the time you work on your own finished games. Blitz and bullet count only if you switch them on. With your ChessRiddle account connected, puzzles you solve on the website or in the app count too.
+- Online games and work on your own games also count toward a task of that kind and tick it. When you tick a task by hand, you can correct its minutes. Sessions under two minutes of the same kind count together per day.
+- You can leave one week out of a weekly date: delete it and choose "Only this week". The .ics export leaves that week out too. Google Calendar gets every week.
+- If the system's keyring is slow to answer at the start, the Coach now recovers its connection by itself. "Send" holds your question until a model can answer, and a failure is named with "Retry". Before, the Coach showed no model until you opened Settings.
+- Dropping photos from a slow network drive no longer freezes the window.
+
+### Notation and comments
+
+- After a comment on White's move, Black's reply shows its move number again, on screen and on paper.
+- In a comment, the space beside a word you retype stays. A link without "https://" is completed.
+- Arrow keys and shortcuts no longer change a comment you have already left.
+- Changing what the notation shows, for example "Show engine lines", keeps the current move in view.
+
+### Print
+
+- Printing a large repertoire no longer freezes the window, and on Linux no line is lost or repeated between columns.
+- A printed game follows "Show engine marks" and "Show engine lines". Comments and the result print at the text size you chose.
+
+### Board and keyboard
+
+- Typed moves are read in the piece letters of the app's language as well as in English, for example "Sf3" in German.
+- Shortcuts work on Russian, Ukrainian, Belarusian and French keyboards. On German ones, Y no longer also toggles the evaluation bar, Ctrl+Y can be recorded, and shortcuts you recorded with umlauts, punctuation or arrows now work for every action.
+- Setting up a position: pieces can be chosen and placed with a finger, and a right to castle stays with its own rook.
+- The description for screen readers is right while you set up a position that is not legal yet.
+- A key pressed right after a click reaches the board.
+
+### Engines
+
+- When an engine fails, the message no longer names a harmless startup line as the reason. It adds the exit code or the command the engine left unanswered.
+- An engine keeps the name you gave it when you install another build from the catalogue.
+
+### Databases and files
+
+- "Update games" for an online opponent keeps boards opened with "Prepare on board" on that opponent's games.
+- Creating the collection of a new account no longer fails on Linux because of a file you deleted before.
+- The question about unsaved changes now says what follows, for example opening another game, instead of always "closing".
+- Icon buttons that cannot be used are now dimmed.
+- New Tab opens faster when you have many repertoires.
+
 ## 1.19.0
 
 ### Library
