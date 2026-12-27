@@ -41516,7 +41516,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The fake `docker` of the e2e launcher tests says "run" before it handles signals, the race that just turned a push gate red elsewhere
 
-* **ID:** f-20261226-13 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-13 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-26, a review lens of the push for f-20261222-32. Read from source, not reproduced.
@@ -41525,6 +41525,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** on a loaded machine the signal arrives in between. The process dies from the signal instead of exiting 143 or recording `run-settled`, and the contract gate refuses a push that changed nothing there. The same order in `scripts/run-frontend-mutation-tests.mjs` failed the push gate on 2026-12-26 and is repaired there and in `scripts/run-backend-mutation-tests.mjs`.
 * **Fix direction:** install the handlers of the `hold` and `delayed-term` modes before `record({ action, args })`.
 * **Proof:** block 300 ms right after the record: the tests that stop a held run are red before the change and green after it.
+* **Closed (2026-12-28, drain session df6f1f3e-bd4d-4ca2-ac63-c1164a628fd9):** the fake `docker` installs the handlers of `info` hold, `run` hold, `run` delayed-term and `rm` hold before it records its action. `git log -S"holdUntilSignal" -- scripts/run-e2e-launchers-tests.mjs` names the commit.
+  * **Proof:** with a 300 ms block right after the record, the old order fails "container cleanup starts before the detached docker run client settles on cancellation" (46 of 47 pass), the new order passes 47 of 47. The tests of the plain `hold` mode are green either way, because they check the launcher's exit code and not the stand-in's.
+  * **Left alone:** `FAKE_COMMAND` in `scripts/run-push-gates-tests.mjs` records `start` before its handlers too, but its unchanged suite passes 124 of 124 with the same block, so no test can fail from it. Reconsider only if a test there asserts `finish` after a signal.
+  * **Rejected:** a permanent test for the order inside the stand-in, which would be a test of a test double.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"6280c384e094b444eb6fbbe77d56751dd9606174fa4a8f9847b7b02f6e1e695b","header_sha256":"704e4ccf59e4a699f860b2d2597bc11e188d9b7242a6f40484948aa5b22109ed","header_status":"handled","input_sha256":"19165b601299d5fc33b0c0a9c03c84790f0291524eb4188374b17e7d254c16a0","kind":"mutation-receipt","operation":"858eba601b216da1b14e2a7d0ecce92ee617cbc100aeb37ec7bc171c6111cdc1","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-13"],"target":"f-20261226-13","v":1} -->
 
 ### Test run 52001545709: the coordinates keyboard test presses Enter before the board has the focus back
 
