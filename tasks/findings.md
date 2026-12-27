@@ -40165,7 +40165,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The Help assistant's tools are announced to the provider as chess tools, and a model field nobody reads is kept in 5 test files
 
-* **ID:** f-20261224-94 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-94 · **Status:** handled · **Area:** bindings-ipc · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "Coach backend" at 077e8647e; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/backend.rs:66-70`; `src-tauri/src/coach/assistant.rs:597`; `src-tauri/src/coach/responses.rs:157-167`, `:2245`; `src-tauri/src/coach/attempts.rs:69-71`, `:122-127`; `src-tauri/src/coach/models.rs:22-23`, `:57-58`, `:90-98`, `:157`
@@ -40174,6 +40174,11 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Fix direction:** an own name space for the assistant and a neutral one for the two callers without tools. Delete the field with its parsing and test data. Correct the comment, and the one in `backend.rs` that calls every tool read-only.
 * **Proof:** `src-tauri/src/coach/assistant.rs`: the name space sent is the assistant's (red today). `pnpm bindings:check` and the type check after the deletion.
 * **Prior art:** d-20261207-15 keeps models without tools in the list and lets the turn say so.
+* **Closed 2026-12-27:** The Help assistant declares its tools in its own namespace `studio_help` ("Read Studio's help topics and prepare a draft for the feedback form."). The two callers without tools (`model_call.rs`, `picture_position.rs`) pass `NO_TOOLS_NAMESPACE`, which is never sent, because a request without tools declares none. The old `chess` namespace then had only test users and was deleted; tests with tools use `TEST_TOOL_NAMESPACE`. `supports_tools` is gone with its parsing, binding and test data. The comments in `attempts.rs` and on `ToolSpec` say what the code does.
+* **Proof:** the assistant's turn test checks the namespace it sends; it fails with the fix reverted and passes with it. `cargo test coach::` 1669 passed, related Vitest 16159 passed, type check green, bindings regenerated.
+* **Rejected:** an optional namespace in the round request: it would change every caller and test for a value that is never sent.
+* **Review:** seven lenses on the staged diff, three test gaps adopted (a request without tools sends no `tools` field, a success after a cancellation is returned, the picture reader sends no tools), closed in round 2; both new tests fail with the guarded code removed. Commit subject: "fix(coach): declare the Help assistant's tools as what they are".
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"f06f4fdf46586e67478f40a33e52df3a8c11aead572569115ba251ce0c0c7c39","header_sha256":"ab2423c582bdd4b9af9c8648bf7a9e3dbd9c5d0e7c3f93679bf4e4d568a709b4","header_status":"handled","input_sha256":"3dc2820089af838e66a4dbe292d5636114fdb1314f5cbe5df10faf1038bdd651","kind":"mutation-receipt","operation":"aa558b7f313abd276ee0d8b9cfd63d526b8dfc4ac49025797174a5a5358b9d18","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-94"],"target":"f-20261224-94","v":1} -->
 
 ---
 
