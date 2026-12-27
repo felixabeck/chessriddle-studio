@@ -843,6 +843,7 @@ mod tests {
     use super::*;
     use crate::speech::protocol::{read_request, write_response, Request};
     use std::sync::atomic::AtomicUsize;
+    use tokio::sync::Notify;
 
     /// How the fake helper behaves.
     #[derive(Clone, Copy, PartialEq)]
@@ -877,21 +878,66 @@ mod tests {
         }
     }
 
+    /// Long enough that a child which answers is never late, even on a loaded machine that leaves
+    /// its thread unscheduled for seconds.
+    const GENEROUS: Duration = Duration::from_secs(60);
+    /// For the one limit a test expects to run out.
+    const SHORT: Duration = Duration::from_millis(100);
+    /// "At once" for a cancel or an interrupt: far below the load it must not wait out, and far
+    /// above what a loaded machine adds.
+    const PROMPT: Duration = Duration::from_secs(20);
+
+    /// A test that expects a timeout shortens only that phase, and lets no answering child run
+    /// through it.
     fn deadlines() -> Deadlines {
         Deadlines {
-            hello: Duration::from_millis(300),
-            load: Duration::from_millis(300),
-            synthesis: Duration::from_millis(400),
-            recognition: Duration::from_millis(400),
-            idle: Duration::from_secs(60),
+            hello: GENEROUS,
+            load: GENEROUS,
+            synthesis: GENEROUS,
+            recognition: GENEROUS,
+            idle: GENEROUS,
         }
     }
 
+    /// What the fake children report to the test.
+    #[derive(Default)]
+    struct Children {
+        spawned: AtomicUsize,
+        /// A child received a load, synthesis or recognition it leaves unanswered.
+        held: Notify,
+        /// The supervisor closed a child's input.
+        stopped: Notify,
+    }
+
+    impl Children {
+        fn spawned(&self) -> usize {
+            self.spawned.load(Ordering::SeqCst)
+        }
+    }
+
+    async fn signalled(signal: &Notify) {
+        tokio::time::timeout(GENEROUS, signal.notified())
+            .await
+            .expect("the fake child never signalled");
+    }
+
+    /// A cancel flag that is set once a child holds a request.
+    fn cancel_once_held(children: &Arc<Children>) -> Arc<AtomicBool> {
+        let cancelled = flag();
+        let (children, setter) = (children.clone(), cancelled.clone());
+        tokio::spawn(async move {
+            signalled(&children.held).await;
+            setter.store(true, Ordering::SeqCst);
+        });
+        cancelled
+    }
+
     /// A spawner whose children are threads speaking the protocol; `behaviour(n)` decides how the
-    /// n-th child (from 0) behaves. Counts the children.
-    fn spawner(behaviour: fn(usize) -> Fake, spawned: Arc<AtomicUsize>) -> Spawner {
+    /// n-th child (from 0) behaves.
+    fn spawner(behaviour: fn(usize) -> Fake, children: Arc<Children>) -> Spawner {
         Box::new(move |_launch| {
-            let n = spawned.fetch_add(1, Ordering::SeqCst);
+            let children = children.clone();
+            let n = children.spawned.fetch_add(1, Ordering::SeqCst);
             let fake = behaviour(n);
             let (requests_out, requests_in) = std::io::pipe()?;
             let (responses_out, responses_in) = std::io::pipe()?;
@@ -918,7 +964,8 @@ mod tests {
                         Request::LoadVoice { .. } | Request::LoadRecognizer { .. }
                             if fake == Fake::SlowLoad =>
                         {
-                            continue
+                            children.held.notify_one();
+                            continue;
                         }
                         Request::LoadVoice { id, .. } | Request::LoadRecognizer { id, .. } => {
                             Response::Ready { id }
@@ -927,6 +974,7 @@ mod tests {
                             Fake::WaitsForCancel if !waited => {
                                 waited = true;
                                 cancel_for = Some(id);
+                                children.held.notify_one();
                                 continue;
                             }
                             Fake::StaleFirst => {
@@ -968,7 +1016,10 @@ mod tests {
                                 continue;
                             }
                         },
-                        Request::Recognize { .. } if fake == Fake::SlowRecognition => continue,
+                        Request::Recognize { .. } if fake == Fake::SlowRecognition => {
+                            children.held.notify_one();
+                            continue;
+                        }
                         Request::Recognize { id, .. } => Response::Text {
                             id,
                             text: "Springer f3".into(),
@@ -986,6 +1037,7 @@ mod tests {
                         return;
                     }
                 }
+                children.stopped.notify_one();
             });
             Ok(Process {
                 input: Box::new(requests_in),
@@ -999,19 +1051,23 @@ mod tests {
     fn supervisor_with(
         behaviour: fn(usize) -> Fake,
         deadlines: Deadlines,
-    ) -> (HelperSupervisor, Arc<AtomicUsize>) {
-        let spawned = Arc::new(AtomicUsize::new(0));
+    ) -> (HelperSupervisor, Arc<Children>) {
+        let children = Arc::<Children>::default();
         (
-            HelperSupervisor::start_with(spawner(behaviour, spawned.clone()), deadlines),
-            spawned,
+            HelperSupervisor::start_with(spawner(behaviour, children.clone()), deadlines),
+            children,
         )
     }
 
-    /// Deadlines long enough that only a cancel or an interrupt can end a load early.
-    fn slow_deadlines() -> Deadlines {
-        Deadlines {
-            load: Duration::from_secs(10),
-            ..deadlines()
+    fn supervisor(behaviour: fn(usize) -> Fake) -> (HelperSupervisor, Arc<Children>) {
+        supervisor_with(behaviour, deadlines())
+    }
+
+    fn recognizer() -> RecognizerFiles {
+        RecognizerFiles {
+            encoder: "/fake/encoder.onnx".into(),
+            decoder: "/fake/decoder.onnx".into(),
+            tokens: "/fake/tokens.txt".into(),
         }
     }
 
@@ -1027,37 +1083,38 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancel_during_a_voice_load_stops_that_child_at_once() {
-        let (supervisor, spawned) = supervisor_with(
-            |n| if n == 0 { Fake::SlowLoad } else { Fake::Good },
-            slow_deadlines(),
-        );
+        let (supervisor, children) =
+            supervisor(|n| if n == 0 { Fake::SlowLoad } else { Fake::Good });
         let cancelled = flag();
-        let setter = cancelled.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            setter.store(true, Ordering::SeqCst);
-        });
+        let loading = {
+            let (supervisor, cancelled) = (supervisor.clone(), cancelled.clone());
+            tokio::spawn(async move {
+                supervisor
+                    .synthesize(launch(), voice(), "a".into(), 1.0, cancelled)
+                    .await
+            })
+        };
+        signalled(&children.held).await;
         let started = Instant::now();
-        let first = supervisor
-            .synthesize(launch(), voice(), "a".into(), 1.0, cancelled)
-            .await;
-        assert_eq!(first.unwrap_err(), HelperFailure::Cancelled);
-        assert!(started.elapsed() < Duration::from_secs(2));
+        cancelled.store(true, Ordering::SeqCst);
+        assert_eq!(
+            loading.await.unwrap().unwrap_err(),
+            HelperFailure::Cancelled
+        );
+        assert!(started.elapsed() < PROMPT);
         // The child left mid-load is not reused.
         assert!(supervisor
             .synthesize(launch(), voice(), "b".into(), 1.0, flag())
             .await
             .is_ok());
-        assert_eq!(spawned.load(Ordering::SeqCst), 2);
+        assert_eq!(children.spawned(), 2);
     }
 
     #[tokio::test]
     async fn retire_and_shutdown_do_not_wait_behind_a_load() {
         for sealing in [false, true] {
-            let (supervisor, spawned) = supervisor_with(
-                |n| if n == 0 { Fake::SlowLoad } else { Fake::Good },
-                slow_deadlines(),
-            );
+            let (supervisor, children) =
+                supervisor(|n| if n == 0 { Fake::SlowLoad } else { Fake::Good });
             let loading = {
                 let supervisor = supervisor.clone();
                 tokio::spawn(async move {
@@ -1066,20 +1123,18 @@ mod tests {
                         .await
                 })
             };
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            signalled(&children.held).await;
             let started = Instant::now();
             if sealing {
                 supervisor.shutdown().await;
             } else {
                 supervisor.retire().await;
             }
-            assert!(
-                started.elapsed() < Duration::from_secs(2),
-                "sealing: {sealing}"
-            );
+            assert!(started.elapsed() < PROMPT, "sealing: {sealing}");
             assert_eq!(
                 loading.await.unwrap().unwrap_err(),
-                HelperFailure::Cancelled
+                HelperFailure::Cancelled,
+                "sealing: {sealing}"
             );
             let next = supervisor
                 .synthesize(launch(), voice(), "b".into(), 1.0, flag())
@@ -1089,17 +1144,17 @@ mod tests {
             } else {
                 // A retire leaves the supervisor usable: the next request starts a fresh child.
                 assert!(next.is_ok());
-                assert_eq!(spawned.load(Ordering::SeqCst), 2);
+                assert_eq!(children.spawned(), 2);
             }
         }
     }
 
     #[tokio::test]
     async fn an_idle_child_is_stopped_and_the_next_request_starts_another() {
-        let (supervisor, spawned) = supervisor_with(
+        let (supervisor, children) = supervisor_with(
             |_| Fake::Good,
             Deadlines {
-                idle: Duration::from_millis(100),
+                idle: SHORT,
                 ..deadlines()
             },
         );
@@ -1107,25 +1162,13 @@ mod tests {
             .synthesize(launch(), voice(), "a".into(), 1.0, flag())
             .await
             .is_ok());
+        signalled(&children.stopped).await;
+        assert_eq!(children.spawned(), 1);
         assert!(supervisor
             .synthesize(launch(), voice(), "b".into(), 1.0, flag())
             .await
             .is_ok());
-        assert_eq!(spawned.load(Ordering::SeqCst), 1);
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        assert!(supervisor
-            .synthesize(launch(), voice(), "c".into(), 1.0, flag())
-            .await
-            .is_ok());
-        assert_eq!(spawned.load(Ordering::SeqCst), 2);
-    }
-
-    fn supervisor(behaviour: fn(usize) -> Fake) -> (HelperSupervisor, Arc<AtomicUsize>) {
-        let spawned = Arc::new(AtomicUsize::new(0));
-        (
-            HelperSupervisor::start_with(spawner(behaviour, spawned.clone()), deadlines()),
-            spawned,
-        )
+        assert_eq!(children.spawned(), 2);
     }
 
     fn flag() -> Arc<AtomicBool> {
@@ -1134,34 +1177,21 @@ mod tests {
 
     #[tokio::test]
     async fn requests_share_one_child_and_get_their_own_answers() {
-        let (supervisor, spawned) = supervisor(|_| Fake::Good);
+        let (supervisor, children) = supervisor(|_| Fake::Good);
         let (a, b) = tokio::join!(
             supervisor.synthesize(launch(), voice(), "a".into(), 1.0, flag()),
-            supervisor.recognize(
-                launch(),
-                RecognizerFiles {
-                    encoder: "/e".into(),
-                    decoder: "/d".into(),
-                    tokens: "/t".into()
-                },
-                16000,
-                vec![0.0; 16],
-                flag()
-            ),
+            supervisor.recognize(launch(), recognizer(), 16000, vec![0.0; 16], flag()),
         );
         assert_eq!(a.unwrap().samples, [0.25, -0.25]);
         assert_eq!(b.unwrap(), "Springer f3");
-        assert_eq!(spawned.load(Ordering::SeqCst), 1);
+        assert_eq!(children.spawned(), 1);
     }
 
     #[tokio::test]
-    async fn a_wrong_version_or_a_missing_greeting_stops_the_child_and_the_next_request_starts_afresh(
-    ) {
-        let (supervisor, spawned) = supervisor(|n| {
+    async fn a_wrong_version_stops_the_child_and_the_next_request_starts_afresh() {
+        let (supervisor, children) = supervisor(|n| {
             if n == 0 {
                 Fake::WrongVersion
-            } else if n == 1 {
-                Fake::Silent
             } else {
                 Fake::Good
             }
@@ -1172,52 +1202,73 @@ mod tests {
         assert!(
             matches!(wrong, Err(HelperFailure::Unavailable(message)) if message.contains("0.9.0"))
         );
-        let silent = supervisor
-            .synthesize(launch(), voice(), "a".into(), 1.0, flag())
-            .await;
-        assert!(matches!(silent, Err(HelperFailure::Unavailable(_))));
         assert!(supervisor
             .synthesize(launch(), voice(), "a".into(), 1.0, flag())
             .await
             .is_ok());
-        assert_eq!(spawned.load(Ordering::SeqCst), 3);
+        assert_eq!(children.spawned(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_missing_greeting_stops_the_child_and_the_next_request_starts_another() {
+        // Both children stay silent: one that answers would have to beat the short deadline.
+        let (supervisor, children) = supervisor_with(
+            |_| Fake::Silent,
+            Deadlines {
+                hello: SHORT,
+                ..deadlines()
+            },
+        );
+        for spawned in [1, 2] {
+            let silent = supervisor
+                .synthesize(launch(), voice(), "a".into(), 1.0, flag())
+                .await;
+            assert_eq!(
+                silent.unwrap_err(),
+                HelperFailure::Unavailable("it did not greet in time".into())
+            );
+            signalled(&children.stopped).await;
+            assert_eq!(children.spawned(), spawned);
+        }
     }
 
     #[tokio::test]
     async fn a_missed_deadline_times_out_and_the_child_is_replaced() {
-        let (supervisor, spawned) = supervisor(|n| {
-            if n == 0 {
-                Fake::WaitsForCancel
-            } else {
-                Fake::Good
-            }
-        });
+        let (supervisor, children) = supervisor_with(
+            |n| {
+                if n == 0 {
+                    Fake::WaitsForCancel
+                } else {
+                    Fake::Good
+                }
+            },
+            Deadlines {
+                synthesis: SHORT,
+                ..deadlines()
+            },
+        );
         let late = supervisor
             .synthesize(launch(), voice(), "a".into(), 1.0, flag())
             .await;
         assert_eq!(late.unwrap_err(), HelperFailure::TimedOut);
+        // A recognition, because the next child's answer must not race the short deadline.
         assert!(supervisor
-            .synthesize(launch(), voice(), "a".into(), 1.0, flag())
+            .recognize(launch(), recognizer(), 16_000, vec![0.1], flag())
             .await
             .is_ok());
-        assert_eq!(spawned.load(Ordering::SeqCst), 2);
+        assert_eq!(children.spawned(), 2);
     }
 
     #[tokio::test]
     async fn a_cancelled_synthesis_ends_and_the_next_request_gets_its_own_audio() {
-        let (supervisor, spawned) = supervisor(|n| {
+        let (supervisor, children) = supervisor(|n| {
             if n == 0 {
                 Fake::WaitsForCancel
             } else {
                 Fake::Good
             }
         });
-        let cancelled = flag();
-        let setter = cancelled.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            setter.store(true, Ordering::SeqCst);
-        });
+        let cancelled = cancel_once_held(&children);
         let first = supervisor
             .synthesize(launch(), voice(), "a".into(), 1.0, cancelled)
             .await;
@@ -1228,29 +1279,19 @@ mod tests {
             .synthesize(launch(), voice(), "b".into(), 1.0, flag())
             .await;
         assert_eq!(next.unwrap().samples, [0.25, -0.25]);
-        assert_eq!(spawned.load(Ordering::SeqCst), 1);
+        assert_eq!(children.spawned(), 1);
     }
 
     #[tokio::test]
     async fn a_cancelled_recognition_ends_its_child_and_the_next_one_runs_in_a_new_child() {
-        let recognizer = || RecognizerFiles {
-            encoder: "/fake/encoder.onnx".into(),
-            decoder: "/fake/decoder.onnx".into(),
-            tokens: "/fake/tokens.txt".into(),
-        };
-        let (supervisor, spawned) = supervisor(|n| {
+        let (supervisor, children) = supervisor(|n| {
             if n == 0 {
                 Fake::SlowRecognition
             } else {
                 Fake::Good
             }
         });
-        let cancelled = flag();
-        let setter = cancelled.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            setter.store(true, Ordering::SeqCst);
-        });
+        let cancelled = cancel_once_held(&children);
         let replaced = supervisor
             .recognize(launch(), recognizer(), 16_000, vec![0.1], cancelled)
             .await;
@@ -1259,12 +1300,12 @@ mod tests {
             .recognize(launch(), recognizer(), 16_000, vec![0.1], flag())
             .await;
         assert_eq!(next.unwrap(), "Springer f3");
-        assert_eq!(spawned.load(Ordering::SeqCst), 2);
+        assert_eq!(children.spawned(), 2);
     }
 
     #[tokio::test]
     async fn a_child_cut_off_mid_frame_is_replaced_by_one_whose_greeting_reads_cleanly() {
-        let (supervisor, spawned) = supervisor(|n| {
+        let (supervisor, children) = supervisor(|n| {
             if n == 0 {
                 Fake::DiesMidFrame
             } else {
@@ -1279,12 +1320,12 @@ mod tests {
             .synthesize(launch(), voice(), "a".into(), 1.0, flag())
             .await
             .is_ok());
-        assert_eq!(spawned.load(Ordering::SeqCst), 2);
+        assert_eq!(children.spawned(), 2);
     }
 
     #[tokio::test]
     async fn a_retired_child_is_started_again_and_a_sealed_supervisor_refuses() {
-        let (supervisor, spawned) = supervisor(|_| Fake::Good);
+        let (supervisor, children) = supervisor(|_| Fake::Good);
         assert!(supervisor
             .synthesize(launch(), voice(), "a".into(), 1.0, flag())
             .await
@@ -1294,7 +1335,7 @@ mod tests {
             .synthesize(launch(), voice(), "a".into(), 1.0, flag())
             .await
             .is_ok());
-        assert_eq!(spawned.load(Ordering::SeqCst), 2);
+        assert_eq!(children.spawned(), 2);
         supervisor.shutdown().await;
         let refused = supervisor
             .synthesize(launch(), voice(), "a".into(), 1.0, flag())
