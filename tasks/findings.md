@@ -37715,7 +37715,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Five database commands repeat the same ticketed conversion shell
 
-* **ID:** f-20261223-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 2bacbfd4-18b2-4d0d-8ee9-4915573ce9cc
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-23, `review-minimalism` lens on the fix for f-20261222-58.
@@ -37725,6 +37725,9 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Open question:** how one shared runner is recognised by the source-scan tests in `src-tauri/src/main.rs` (`every_tauri_command_waits_for_migration_gate_before_claim_or_is_allowlisted`, `phase4_accepted_command_inventory_reaches_one_native_owner`, `s4_database_commands_offload_through_named_blocking_functions`), which today read the gate, the claim and the gateway call out of each command's own body.
 * **Fix direction:** one runner in `src-tauri/src/db/mod.rs` that takes the ticket, owner, name and blocking closure; the scans check the runner once and each command's call of it.
 * **Proof:** the scans fail when the runner claims before it waits, and when a command bypasses the runner; the cancellation tests stay green.
+* **Entry revalidated 2026-12-27** (Claude Code, Opus 5.6, drain session): `build` → `lens`. The open question is settled by an existing pattern in the same scans: `dispatch_position_search` in `src-tauri/src/db/search.rs` is a named choke point whose body is checked once for gate-before-claim and gateway use, and each command is checked for its call of it. The runner takes the same role. The change is bounded to one private function, its five callers and the scans, with no change of behaviour or IPC contract.
+* **Proof planned:** the scans go red when the runner claims before it waits and when a command bypasses the runner; the cancellation tests stay green. Named lens: `review-tests`.
+<!-- ledger-meta {"command":"set-header","effect_lines":2,"effect_sha256":"7518802cfaa0c0608e6792c22441e17abd4d5788f24fba4286326e72d700fa93","header_sha256":"301e086d7115fff25f9ce7920a4354344b83db7e064a227f8a14d8bd31d7b913","header_status":"open","input_sha256":"46615425eab8e075ec560e225d057e503cb7f1c3cc808af3a3d99c1ec523c2b2","kind":"mutation-receipt","operation":"329f45ff26b6463cab5673afd2b3d51f8bce28b984fc3e24b1970c4e6493305d","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
 ---
 
