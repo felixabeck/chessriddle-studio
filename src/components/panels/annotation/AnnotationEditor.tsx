@@ -160,6 +160,21 @@ function loadComment(editor: Editor, comment: string, caretAtEnd: boolean) {
   editor.view.dispatch(after.tr);
 }
 
+/**
+ * Takes the caret, or marked text, out of a comment that lost the focus. WebKit leaves it there, and
+ * every later key would still edit the comment: a shortcut's letter is typed into it, and an arrow
+ * key that steps the moves also moves the caret, which brings the focus back. ProseMirror sets the
+ * selection again on the next focus. When only the window loses the focus, the comment keeps its
+ * focus and selection.
+ */
+function releaseCaret(editor: Editor) {
+  const { dom } = editor.view;
+  const page = dom.ownerDocument;
+  if (page.activeElement === dom) return;
+  const selection = page.getSelection();
+  if (selection && dom.contains(selection.anchorNode)) selection.removeAllRanges();
+}
+
 /** The editor's text as a comment to save, if both readers give it back unchanged. */
 function readEditorComment(editor: Editor) {
   return compareCommentDocument(editor.getJSON(), [
@@ -287,7 +302,10 @@ function AnnotationEditor() {
       editable: !reading,
       autofocus: false,
       onFocus: () => setFocused(true),
-      onBlur: () => setFocused(false),
+      onBlur: ({ editor }) => {
+        setFocused(false);
+        releaseCaret(editor);
+      },
       onUpdate: ({ editor }) => {
         const result = readEditorComment(editor);
         if (result.saved) (writesBefore ? setStartingComment : setComment)(result.source);

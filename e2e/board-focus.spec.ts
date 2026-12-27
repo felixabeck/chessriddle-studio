@@ -1,3 +1,4 @@
+import type { Token } from "../src/bindings/generated";
 import {
     closeSelectedWorkspaceTab,
     dragMosaicDivider,
@@ -65,11 +66,12 @@ async function expectMoveKeysIgnored(page: Page, key = "ArrowRight") {
 async function openFileGame(
     page: Page,
     mockScenario: (scenario: MockScenario) => Promise<void>,
+    commands = pgnFileCommands,
 ): Promise<void> {
     // These checks change the file tab (Flip Board) without writing it; the mock has no write_game.
     await page.addInitScript(() => localStorage.setItem("auto-save", "false"));
     await mockScenario({
-        commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], pgnFileCommands),
+        commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], commands),
     });
     await page.goto("/library");
     await page.getByRole("button", { name: /choose folder/i }).click();
@@ -271,6 +273,83 @@ test("board-focus: the comment editor and the move input keep their arrow keys",
     await page.waitForTimeout(SETTLE_MS);
     await expect(moveInput).toBeFocused();
     await expectMoveKeysIgnored(page);
+});
+
+// WebKit keeps the caret in a comment that lost the focus, and keys then still edit the comment.
+test("board-focus: after leaving a comment no key edits it and the move keys step past comments", async ({
+    page,
+    mockScenario,
+}) => {
+    const tokens: Token[] = [
+        { type: "Header", value: { tag: "Result", value: "*" } },
+        { type: "San", value: "e4" },
+        { type: "Comment", value: "First comment" },
+        { type: "San", value: "c5" },
+        { type: "Comment", value: "Second comment" },
+        { type: "Outcome", value: "*" },
+    ];
+    await openFileGame(page, mockScenario, { ...pgnFileCommands, lex_pgn: { result: tokens } });
+    await click(page.getByRole("tab", { name: "Annotate", exact: true }));
+    const editor = page.locator(".tiptap");
+    const move = (san: string) =>
+        page.locator("#bottomRight").getByRole("button", { name: san, exact: true });
+
+    for (const leave of ["Escape", "click"] as const) {
+        await click(move("c5"));
+        await expect(editor).toHaveText("Second comment");
+        await click(editor);
+        await expect(editor).toBeFocused();
+        if (leave === "Escape") await page.keyboard.press("Escape");
+        else await click(move("c5"));
+        await expect(editor).not.toBeFocused();
+
+        for (const key of ["x", "Backspace"]) {
+            await page.keyboard.press(key);
+            await page.waitForTimeout(SETTLE_MS);
+            await expect(editor).toHaveText("Second comment");
+            await expect(editor).not.toBeFocused();
+        }
+
+        for (const [san, comment] of [
+            ["e4", "First comment"],
+            ["start", ""],
+        ]) {
+            await page.keyboard.press("ArrowLeft");
+            await expect.poll(() => currentMove(page)).toBe(san);
+            await expect(editor).toHaveText(comment);
+            await page.waitForTimeout(SETTLE_MS);
+            await expect(editor).not.toBeFocused();
+        }
+    }
+
+    // The focus brings the caret back without a click, and the arrow keys move it in the text.
+    await click(move("c5"));
+    await editor.focus();
+    await page.waitForTimeout(SETTLE_MS);
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("!");
+    await expect(editor).toHaveText("Second commen!t");
+    expect(await currentMove(page)).toBe("c5");
+});
+
+// The comment gives up its selection to the address field; the link still goes on the marked text.
+test("board-focus: text marked in a comment takes the link entered in the toolbar", async ({
+    page,
+    mockScenario,
+}) => {
+    await openFileGame(page, mockScenario);
+    await click(page.getByRole("tab", { name: "Annotate", exact: true }));
+    const editor = page.locator(".tiptap");
+    await click(editor);
+    await page.keyboard.type("Read this");
+    await page.keyboard.press("Shift+Home");
+    await click(page.getByRole("button", { name: "Link", exact: true }));
+    const address = page.getByRole("textbox", { name: /url/i });
+    await expect(address).toBeFocused();
+    await page.keyboard.type("https://example.com");
+    await page.keyboard.press("Enter");
+    await expect(editor.locator("a")).toHaveText("Read this");
 });
 
 test("board-focus: a dialog keeps its keys and Tab navigation keeps its focus", async ({

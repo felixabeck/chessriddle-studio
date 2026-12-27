@@ -1573,6 +1573,36 @@ test("Escape right after a step from the editor leaves it for good", async () =>
   expect(document.activeElement).not.toBe(editorElement());
 });
 
+test("a comment that loses the focus gives up the caret and takes it back with the focus", async () => {
+  await mount("A long think");
+  const caretInComment = () => editorElement().contains(document.getSelection()!.anchorNode);
+  // jsdom empties the selection after every blur, WebKit does not: read it before that.
+  let leftAt: Node | null | undefined;
+  host.addEventListener("focusout", () => (leftAt = document.getSelection()!.anchorNode));
+  await focusEditor();
+  expect(caretInComment()).toBe(true);
+
+  // The window losing the focus leaves the comment the active element: writing goes on there.
+  await act(async () => editorElement().dispatchEvent(new FocusEvent("blur")));
+  expect(document.activeElement).toBe(editorElement());
+  expect(caretInComment()).toBe(true);
+
+  await press("Escape", "Escape");
+  expect(document.activeElement).not.toBe(editorElement());
+  expect(leftAt).toBeNull();
+
+  await focusEditor();
+  expect(caretInComment()).toBe(true);
+
+  // Text marked elsewhere on the page is not the comment's to clear.
+  const elsewhere = document.createElement("p");
+  elsewhere.textContent = "Marked";
+  host.append(elsewhere);
+  document.getSelection()!.selectAllChildren(elsewhere);
+  await act(async () => editorElement().blur());
+  expect(leftAt).toBe(elsewhere);
+});
+
 test("stepping by another way than the editor's own keys leaves the comment", async () => {
   await mount("");
   await addLine();
