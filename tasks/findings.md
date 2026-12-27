@@ -41662,3 +41662,21 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Known limit of this test:** `next_scan_at` is never armed before the disconnect here, so the test does not notice if the disconnect handler stops clearing it.
 * **Repair owner line:** the host was tuxedo-atlas, not tuxedo-felix.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"4d9f1d764b017f8aaa06f9b4f56e9aabfc37996beead986011954999be8a2d57","header_sha256":"90ab91aaf512945ca54e51dfab59fa7fa641deb265c5187800e18bce59ae66d0","header_status":"handled","input_sha256":"68c335cbb6e55602c6f1a99600860db4ff6598d61c94ff433e47844ccaa52122","kind":"mutation-receipt","operation":"d7056d398f77e4935536e1402f8f23d10fe69fd64e74d851cb790c834d839428","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-03"],"target":"f-20261227-03","v":1} -->
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### The daily macOS test job is cut by its 90-minute limit when it starts without a build cache, and then saves no cache for the next run
+
+* **ID:** f-20261227-04 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 7b2087ac-08c3-48f5-909f-edd3a7666582
+* **Impact class:** tooling
+* **CI run:** 52099766149
+* **Found by:** Claude Code (Opus 5.6), drain session 7b2087ac, 2026-12-27, reading `pnpm ci:remote:check` after a push. Read from the job's log and annotation.
+* **Where:** `.github/workflows/macos.yml`, job `rust-macos-test` (`timeout-minutes: 90`, `Swatinem/rust-cache@v2`)
+* **Defect:** in run 52099766149 (job 161097704589, 2026-12-27) the cache step printed "No cache found.", the test build took 72m 44s, and the tests started at 12:25:29Z. The job was cancelled at its limit at 12:41:55Z ("The job has exceeded the maximum execution time of 1h30m0s") with 3378 of 6760 tests listed as ok and no failure. The tests were still progressing, so this is no hang. The step `Post Cache Rust build artifacts` was skipped, so that run stored no cache.
+* **Failure scenario:** the run before it, 51938061284 (2026-12-26), was a lost hosted runner in `Run Rust tests` and did not store a cache either. Each cold run that is cut leaves the next one cold too, so the daily macOS proof can stay without a result, and a release needs a green newest run (header of `macos.yml`).
+* **Fix direction:** let a cold run finish and save its build: a limit above the measured cold time (about 73 minutes of build plus the whole test run), or a cache saved after the build even when the tests are cut. Update the comment above `timeout-minutes`, which still says a 35-minute compile. Why no cache was found (expired, evicted, or a changed key) was not examined.
+* **Proof:** a dispatched `macOS` run without a cache reaches the end of the tests, and the next run restores the cache.
+* **Prior art:** f-20261128-19 (handled) raised the limit from 60 to 90 minutes after two progressing suites were cut; d-20261225-11 moved the job to the daily workflow.
