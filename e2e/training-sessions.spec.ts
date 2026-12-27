@@ -192,7 +192,7 @@ test("a Quickstart session from the setup to its summary, through a failed save"
     await panel.locator("[data-training-run-start]").click();
     const bar = page.locator("[data-training-run-bar]");
     await expect(bar.locator("[data-training-run-phase]")).toHaveText(
-        text["TrainingRun.Phase.Warmup"],
+        `🔥${text["TrainingRun.Phase.Warmup"]}`,
     );
     await expect(page.locator("[data-training-pieces]")).toHaveCount(2);
     // The board in view is empty; the one that takes the moves lies over it, invisible.
@@ -215,6 +215,9 @@ test("a Quickstart session from the setup to its summary, through a failed save"
     expect(submitted).toHaveLength(2);
     expect(submitted[1]).toEqual(submitted[0]);
 
+    await expect(bar.locator("[data-training-run-phase]")).toHaveText(
+        `💪${text["TrainingRun.Phase.Main"]}`,
+    );
     const round = page.locator("[data-coordinates-panel]");
     await expect(round).toHaveAttribute("data-coordinates-phase", "idle");
     await expect(page.locator("[data-coordinates-settings]")).toHaveCount(0);

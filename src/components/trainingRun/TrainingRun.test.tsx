@@ -183,6 +183,12 @@ test("Quickstart opens with the account's last choice and starts what is shown",
 const icon = (node: Element | null | undefined) =>
   node?.querySelector('[aria-hidden="true"]')?.textContent;
 
+/** The phase in the bar above the exercise: its icon, and the name a screen reader gets. */
+const shownPhase = () => {
+  const phase = $("[data-training-run-phase]")!;
+  return [icon(phase), accessibleText(phase)];
+};
+
 test("the setup shows the website's icons, hidden from the accessible names", async () => {
   await render();
   const title = $("[data-training-run] h3");
@@ -230,6 +236,7 @@ test("an open session that could not be read is an error, never 'none'", async (
   expect($("[data-training-run-problem]")).toBeNull();
   await click(button("TrainingRun.Resume"));
   expect($("[data-training-run-phase]")!.dataset.trainingRunPhase).toBe("warmup");
+  expect(shownPhase()).toEqual(["🔥", "TrainingRun.Phase.Warmup"]);
   expect(mocks.chessriddleStartRun).not.toHaveBeenCalled();
 });
 
@@ -297,6 +304,7 @@ test("a puzzle brings its own filters; Next saves it and the coordinates round f
   expect(mocks.chessriddleSubmitRun).toHaveBeenCalledTimes(1);
   expect(mocks.chessriddleTrainingNext).toHaveBeenCalledTimes(1);
   expect($("[data-training-run-phase]")!.dataset.trainingRunPhase).toBe("main");
+  expect(shownPhase()).toEqual(["💪", "TrainingRun.Phase.Main"]);
   expect($("[data-coordinates-panel]")).not.toBeNull();
   // The section decides how the round is played.
   expect($("[data-coordinates-settings]")).toBeNull();
@@ -343,6 +351,7 @@ test("a finished round goes on with Next instead of another round", async () => 
       expect.objectContaining({ item: { kind: "coordinates", score: 1 }, seconds: 60 }),
     );
     expect($("[data-training-run-phase]")!.dataset.trainingRunPhase).toBe("cooldown");
+    expect(shownPhase()).toEqual(["🧊", "TrainingRun.Phase.Cooldown"]);
   } finally {
     vi.useRealTimers();
   }
@@ -505,7 +514,7 @@ test("the summary shows the website's icon on each figure, and none on Skipped o
     ["📋", "TrainingRun.Summary"],
     ["🎯", "TrainingRun.Accuracy"],
     ["🔥", "TrainingRun.Phase.Warmup"],
-    ["🎯", "TrainingRun.Phase.Main"],
+    ["💪", "TrainingRun.Phase.Main"],
     ["🧊", "TrainingRun.Phase.Cooldown"],
     ["⏱️", "Coordinates.Time"],
     ["📈", "TrainingRun.Ratings"],

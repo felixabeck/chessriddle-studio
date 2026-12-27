@@ -119,7 +119,7 @@ test("the title and the choices show the website's icons, the sides their king",
   ];
   expect(labels.map((label) => [icon(label), accessibleText(label)])).toEqual([
     ["📍", "Coordinates.Title"],
-    ["🎯", "Coordinates.Find"],
+    ["👆", "Coordinates.Find"],
     ["📝", "Coordinates.Name"],
     ["⏱️", "Coordinates.Timed"],
     ["♾️", "Coordinates.Unlimited"],

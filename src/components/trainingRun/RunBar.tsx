@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrainingRun } from "@/bindings";
 import ConfirmModal from "@/components/common/ConfirmModal";
+import { EmojiLabel } from "@/components/common/Emoji";
 import { trainingRuns as runs, type TrainingRunTab } from "@/state/trainingRun";
 import { formatClockInput } from "@/utils/clock";
 import { currentSection } from "@/utils/trainingRun";
 import RunProblem from "./RunProblem";
-import { phaseLabel } from "./runLabels";
+import { PHASE_GLYPHS, phaseLabel } from "./runLabels";
 import classes from "./TrainingRun.module.css";
 
 const CLOCK_INTERVAL_MS = 500;
@@ -39,7 +40,7 @@ export default function RunBar({
     <Paper withBorder className={classes.bar} data-training-run-bar>
       <div className={classes.barRow}>
         <Text fw={600} size="sm" data-training-run-phase={phase}>
-          {phaseLabel(phase, t)}
+          <EmojiLabel glyph={PHASE_GLYPHS[phase]} label={phaseLabel(phase, t)} />
         </Text>
         <Text size="sm" c="dimmed" className={classes.clock} data-training-run-clock>
           {t("TrainingRun.Elapsed", {
