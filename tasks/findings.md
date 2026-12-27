@@ -38875,7 +38875,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### Split `GameNotation.tsx` into scrolling, header and rows, and fix two view switches that lose the current move on the way
 
-* **ID:** f-20261224-23 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-23 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, full review "game tree and notation" at 89eb23963; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/common/GameNotation.tsx:134-527`, `:549-1443`, `:1198-1223`, `:1550-1845`, `:1657-1709`, `:1851-2391`
@@ -38886,6 +38886,12 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Pins:** `coverage-areas.json:80`, `coverage-baselines.json:55`, `.claude/rules/chess-tree-semantics.md:8`, `.claude/skills/push/SKILL.md:513`, `.claude/agents/review-chess-semantics.md:3`, `src/components/common/GameNotation.test.tsx:571`.
 * **Proof:** the notation tests stay green, and `notation-follow-scroll.spec.ts` in `e2e/` or the built app shows distant rows while scrolling; the unit tests mock the virtualizer and cannot show the compiler fault. The table of switches at `src/components/common/GameNotation.test.tsx:1918-1931` gets both. Control: the engine score tests at `:1885-1916`.
 * **Order:** easier after the finding about live engine scores in the tree, which removes the rebuilding of rows by scores.
+* **Fixed 2026-12-27 (Claude Code, Opus 5.6), commit `refactor(notation): split scrolling, header and rows, and centre after every view switch`.** `GameNotation.tsx` went from 2,449 to 922 lines. Scrolling with its refs and the virtualizer is `src/components/common/useNotationScroll.ts`, the header with its menu `NotationHeader.tsx`, the rows `NotationVirtualRow.tsx`. The hook returns plain values, never the virtualizer.
+* **The two switches:** the View menu's switches are now one object, `viewSettings`, that both builds the rows and runs the scroll effect, so a switch cannot reach one without the other. "Only the current move's comment" has its own entry beside it. A switch without effect (fixed view, Read line, hidden parent switch) moves nothing.
+* **Same cause, found in review and fixed:** the preparation settings source, minimum of games, scope and chosen defence change the hidden side lines under one preparation id and did not run the effect either.
+* **Differs from the finding:** the React Compiler skips `GameNotation` today because of its dynamic `import()` as well, so the caching fault could not happen yet. The hook's contract holds for the day that import moves.
+* **Proof:** `GameNotation.test.tsx` (239 tests; removing either switch's trigger, the defence choice or a no-effect gate turned its rows red). 159 browser tests of notation, repertoire, game report and preparation green in the container, `notation-follow-scroll.spec.ts` included. The jump itself was not reproduced with real geometry.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"1aa30dcd1b9e48209987f42bab4b62d014fe83393ac0e057e2810665ec767b82","header_sha256":"c711394947c8157c416211c98fe7c8a8d734dc28eb5c1125fd7e4c8e31eeb4e4","header_status":"handled","input_sha256":"df24b93ea6d24213db2fbd99166ddbe2de7170adbbc4759ae621e019e3141867","kind":"mutation-receipt","operation":"391ab9fb4e112ee8e9082e647d9883c530d78e4ac22490e246a88e9f8bad77c8","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-23"],"target":"f-20261224-23","v":1} -->
 
 ---
 
