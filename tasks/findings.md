@@ -41472,7 +41472,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Disabled icon buttons look enabled everywhere in Studio
 
-* **ID:** f-20261226-17 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261226-17 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-26, browser check of f-20261225-25; seen in screenshots at 1440 and 320 px.
 * **Where:** `src/styles/ActionIcon.module.css:1-4`; `src/styles/theme.ts:587-594`; compare `src/styles/Button.module.css:85-88`
@@ -41480,3 +41480,6 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** open a page with a disabled icon button, for example Analyze Position on an open offline puzzle: the icon looks clickable and nothing happens on a click.
 * **Fix direction:** dim `:disabled` and `[data-disabled]` in `ActionIcon.module.css` to 50% like `Button.module.css`, but not while `[data-loading]`; `IconAction` with `pending` is disabled too and shows a loader, so decide its look there. Then remove the local `opacity` on Analyze Position in `src/components/puzzles/Puzzles.tsx`, and name the look in `DESIGN.md`.
 * **Proof:** `pnpm test:e2e:container`: read each moved snapshot; only disabled icon buttons may differ.
+* **Closed 2026-12-27 (Claude Code, Opus 5.6, drain session):** `src/styles/ActionIcon.module.css` dims `:disabled` and `[data-disabled]` to 50% for every variant, but not a pending action (`aria-busy`), whose spinner keeps full strength. `GameSelector.module.css` sets the opacity of its row actions only while they are hidden; otherwise a disabled delete button would have shown on every row. The local `opacity` on Analyze Position is removed and `DESIGN.md` names the look. Commit 94a435914.
+* **Proof:** `theme.test.ts` (selector), `e2e/coach-page.spec.ts` (pending 1, disabled 0.5), `e2e/files-preview.spec.ts` (disabled delete button hidden, then dimmed; red with the old CSS). Full container suite: only screenshots differed; 148 snapshots read and re-recorded, then the 115 affected tests green without recording.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"88d9ccfc22f961ee8e8960b7d18cd81560ffc04d993464ef83acab2bfb384458","header_sha256":"319e1e0829de96098e465a19d5e58cbad360bbbcec24d59cfdf605ab7f2f3dbe","header_status":"handled","input_sha256":"a9ba72d182f5c4191016ae560d0c273fd33c1321329fe91fc17a8fc8eda18f51","kind":"mutation-receipt","operation":"ebbd6525f4c4a0745813ec57cdc5844b4d8f37918e81bfcb2fe8d3ab45c9cd09","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-17"],"target":"f-20261226-17","v":1} -->
