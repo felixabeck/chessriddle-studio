@@ -41311,7 +41311,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### The entry bundle sits 11 bytes under its ceiling, so changed chunk hashes alone turn the gate red
 
-* **ID:** f-20261226-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261226-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** ae2e4645-c266-4551-b5cd-1c777cb4f485
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-26, while working f-20261224-13. Measured.
@@ -41322,6 +41322,8 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Fix direction:** look first for code or strings in the entry that a lazy view can load; the uncompressed `index` chunk is 617,076 B.
 * **Proof:** the entry measures clearly below its ceiling, and a change to a lazy chunk alone leaves `bundle:check` green.
 * **Prior art:** f-20260920-03 and f-20260920-04 were the same state of the other two ceilings.
+* **Entry revalidated 2026-12-27:** `build` → `lens`. The open question is answered by measurement: `src/utils/score.ts` imported a one-line clamp from `@tiptap/react`, which put Tiptap and ProseMirror (89,741 B gzip) into Entry. The fix is a local clamp in one file plus the ceilings of the decision that governs this finding. The ceiling had meanwhile been raised to 775,000 B (d-20261227-06), which bought room without removing the cause. Proof: `bundle:check` and the related tests.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"1955e081aa11140d0cba728007733d83df2f3121d8faeb59038ccee4a45bee3d","header_sha256":"6b8759cee88a7c13ca25e48973d8f24a99250656fb3077535110360d49064246","header_status":"open","input_sha256":"891e857847621a036362db2e1e0e811ba906ebd129e405bd8668822af307fcf7","kind":"mutation-receipt","operation":"f51e1825350a5105c482b1af0f46d1c39971dee6065b92e0d477d5ebbc46796d","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261226-03"],"target":"f-20261226-03","v":1} -->
 
 ---
 
