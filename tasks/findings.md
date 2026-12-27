@@ -41495,7 +41495,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The weekly backend mutation check never finishes: seven of its eight packages are cancelled after two hours
 
-* **ID:** f-20261226-12 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261226-12 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** build · **Blocked:** mutation-run-52182514330-completed
 * **Filed from:** b71c7395-c656-4bee-a13b-1746d501a82a
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-26, while working f-20261222-32
@@ -41506,6 +41506,13 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Open question:** keep the check and make it finish (sharding, fewer functions, a faster build per mutant), or remove it because no result was used for months?
 * **Fix direction:** measure the minutes per mutant from a cancelled job's log first. If the check stays, correct the names. f-20261222-32 already replaced the dead `DownloadOperation` names in `download-policy` and left out the size constants of `OpClass`, whose 58 arithmetic mutants would only lengthen the job.
 * **Proof:** one scheduled or dispatched run in which every kept package ends `success` or with named survivors, and `cargo mutants --list` shows mutants for every listed function.
+* **Landed (2026-12-27, drain session 35c1f533-63d7-4587-bb62-184a87d58c29):** 859d0828e, decision d-20261227-16. The check stays.
+  * **Cause:** run 52094934328 compiled the crate twice per mutant (test binary and application) with `CARGO_INCREMENTAL=0` from the Rust cache action, 390 to 600 s each. The runner now builds only the unit-test target with incremental output, and the job limit is 330 minutes.
+  * **Names:** corrected, matched as whole names, and a package that lists a function without a mutant is refused. `decode_game`, `render_nodes` and `scan_games` turned out to be test-only wrappers that matched only as the beginning of longer names. `src-tauri/.cargo/mutants.toml`, an unused second list, is deleted.
+  * **Reading the result:** `pnpm ci:remote:check` prints red weekly backend jobs as `Not blocking: Mutation/…`. Nothing read them before.
+  * **Proof so far:** `cargo mutants --list` shows mutants for every listed function (349 in eight packages). A local run of the changed runner over `OpClass::from_operations` on 4 cores tested 24 mutants in 31 minutes with no survivor, 28 to 52 s per build. Three `+` to `*` mutants there had survived in run 52094934328, and the test now asserts the refusal message for every pair of markers.
+  * **Re-check:** `gh run view 52182514330 --json jobs`, dispatched on 0fc46bd6a. Close this entry when every `backend (…)` job ended `success`, or `failure` with named survivors in its `missed.txt`. Survivors get tests or their own finding. A job that ends `cancelled` or loses its runner means that the limit or the memory (one cold build needs about 15 GB of 16 GB) is still a problem.
+<!-- ledger-meta {"command":"set-header","effect_lines":6,"effect_sha256":"36433077502598fa9cc291fe821f6be1590fc7d9fc0213f71c8109b0aa475e1c","header_sha256":"bf80a6f67f9c4997503e00dbb091dadcd67f17131264b57beb72106059257511","header_status":"open","input_sha256":"79f70461791d91f95d14f1f6100ecb4fed0c5c050c24731c23f5ff8bd0f5d876","kind":"mutation-receipt","operation":"b7e42be962b8cf4ec031e9b8a1881ac847105839c69d2bd9cb79cd72c4a62e27","options":{"headers":{"Blocked":"mutation-run-52182514330-completed"},"section":null},"request_id_sha256":null,"results":["f-20261226-12"],"target":"f-20261226-12","v":1} -->
 
 ### The fake `docker` of the e2e launcher tests says "run" before it handles signals, the race that just turned a push gate red elsewhere
 
