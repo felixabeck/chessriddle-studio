@@ -68,6 +68,7 @@ type TrainingApi = Pick<
     | "chessriddleMistakeCount"
     | "chessriddleTrainingSubmit"
     | "chessriddleTrainingHint"
+    | "chessriddleTrainingSolvingAid"
     | "chessriddleTrainingClassify"
     | "chessriddleOpenPage"
 >;
@@ -213,8 +214,9 @@ export type TrainingSession = {
     unratedOnly: boolean;
     /**
      * Whether the website rates this puzzle, once it has fixed that: with the first submission, also
-     * a line that was only too short. From then on `rated` is this value, and of what makes an
-     * attempt unrated only a hint the server gave still counts there. Null until it is fixed.
+     * a line that was only too short. From then on `rated` is this value. Help makes such a puzzle
+     * unrated only once the server knows of it: it gave the hint itself, or it has confirmed
+     * Studio's report (`SolvingAid`). Null until it is fixed.
      */
     ratedPin: boolean | null;
     inputNotice:
@@ -411,8 +413,23 @@ function trainingRun(source: TrainingSource, mode: TrainingMode): CoachRun {
     return { key: `${source} ${mode}`, subject: trainingSubject(source, mode) };
 }
 
+/**
+ * Help Studio itself showed on the entry's puzzle: its pieces, its moves, or an opening blunder's
+ * hint. The website learns of it from the submitted choice while that is open, and from one report
+ * once it has fixed the puzzle as rated.
+ */
+type SolvingAid = {
+    /** The report was sent in the background already; a submission still repeats a failed one. */
+    announced: boolean;
+    /** This website takes no report from Studio, so the puzzle stays rated there. */
+    refused: boolean;
+    /** The report in flight, shared by the background and the submission. */
+    request: Promise<void> | null;
+};
+
 type Entry = {
     state: TrainingSession;
+    solvingAid: SolvingAid | null;
     request: symbol | null;
     availabilityRequest: symbol | null;
     availabilityPromise: Promise<boolean | null> | null;
@@ -463,12 +480,9 @@ const freshAnswer = {
     evaluationGuess: 0,
 } satisfies Partial<TrainingSession>;
 
-/** Makes an attempt unrated for help Studio gave, which cannot change a choice already fixed. */
-const unratedUnlessFixed = ({ ratedPin }: TrainingSession): Partial<TrainingSession> =>
-    ratedPin === null ? { rated: false, unratedOnly: true } : {};
-
 /**
- * The website's fixed choice, null while it is open. It wins over whatever Studio showed before.
+ * The website's fixed choice, null while it is open. It wins over whatever Studio showed before,
+ * until the website has recorded that help too.
  * A mistake retry is never rated.
  */
 const fixedChoice = (
@@ -534,6 +548,7 @@ export function createChessRiddleTrainingSessions(
                     coachAttempt: null,
                     coachAttemptPending: false,
                 },
+                solvingAid: null,
                 request: null,
                 availabilityRequest: null,
                 availabilityPromise: null,
@@ -639,8 +654,57 @@ export function createChessRiddleTrainingSessions(
         return storing;
     };
     /**
-     * What the account's settings show on the board costs the rating while the choice is open, also
-     * when it is switched off again: Show moves for every puzzle that is answered with moves, as on the website, and the
+     * Has the website record the help shown on a puzzle it has fixed as rated; the label follows
+     * once it has. Rejects when that failed. A website that does not take the report from Studio
+     * leaves the puzzle rated.
+     */
+    const confirmAid = (entry: Entry): Promise<void> => {
+        const { solvingAid: aid, state } = entry;
+        if (!aid || aid.refused || !state.puzzle || state.ratedPin !== true)
+            return Promise.resolve();
+        aid.announced = true;
+        if (aid.request) return aid.request;
+        const request = api
+            .chessriddleTrainingSolvingAid(state.puzzle.id)
+            .then(
+                () => {
+                    // Another puzzle has its own help.
+                    if (entry.solvingAid === aid)
+                        publish(entry, { ratedPin: false, rated: false, unratedOnly: true });
+                },
+                (cause: unknown) => {
+                    if (new ChessRiddleCommandError(cause).code !== "updateRequired") throw cause;
+                    aid.refused = true;
+                },
+            )
+            .finally(() => {
+                aid.request = null;
+            });
+        aid.request = request;
+        return request;
+    };
+    /** Reports help once in the background; the next submission repeats a failed report and shows why. */
+    const announceAid = (entry: Entry) => {
+        if (!entry.solvingAid || entry.solvingAid.announced) return;
+        const { puzzle } = entry.state;
+        confirmAid(entry).catch((cause: unknown) =>
+            warnSafely(
+                `ChessRiddle Training could not report the help shown on puzzle ${puzzle?.id} yet: ${new ChessRiddleCommandError(cause).code}`,
+            ),
+        );
+    };
+    /** Notes help Studio shows: it makes the attempt unrated, at once while the choice is open. */
+    const giveAid = (entry: Entry, patch: Partial<TrainingSession>) => {
+        entry.solvingAid ??= { announced: false, refused: false, request: null };
+        publish(entry, {
+            ...patch,
+            ...(entry.state.ratedPin === null && { rated: false, unratedOnly: true }),
+        });
+        announceAid(entry);
+    };
+    /**
+     * What the account's settings show on the board costs the rating, also when it is switched off
+     * again: Show moves for every puzzle that is answered with moves, as on the website, and the
      * opening's positions for an opening blunder.
      */
     const applyShownMoves = (entry: Entry) => {
@@ -649,7 +713,7 @@ export function createChessRiddleTrainingSessions(
         const { showMoves, showOpeningMoves } = settings.get().values;
         const shown = puzzle.kind === "openingBlunder" && (showMoves || showOpeningMoves);
         if (!shown && !showMoves) return;
-        publish(entry, { ...unratedUnlessFixed(entry.state), revealed: revealed || shown });
+        giveAid(entry, { revealed: revealed || shown });
     };
     settings.subscribe(() => entries.forEach(applyShownMoves));
     /**
@@ -766,6 +830,7 @@ export function createChessRiddleTrainingSessions(
         const run = entry.run ?? trainingRun(selectedSource, fetchMode);
         if (entry.record && entry.record.key !== run.key) endRecord(entry);
         disposeTree(entry);
+        entry.solvingAid = null;
         entry.hintRequest = null;
         entry.classifyRequest = null;
         publish(entry, {
@@ -926,6 +991,9 @@ export function createChessRiddleTrainingSessions(
             replacement: null,
         });
         try {
+            // Otherwise the website would still rate this answer. The player has given it, so it is
+            // sent also when the tab is left while the report is on its way.
+            await confirmAid(entry);
             const verdict = await api.chessriddleTrainingSubmit(request);
             // The server already recorded the attempt, and the summary is global across tabs.
             summary.record(verdict, request.kind, accountIdentity);
@@ -963,6 +1031,11 @@ export function createChessRiddleTrainingSessions(
                 ...(verdict.tooShort && fixedChoice(verdict.rated, entry.state.source)),
                 frozenSubmission: null,
             });
+            if (verdict.tooShort) {
+                // Help shown before the choice was known, or moves switched on meanwhile.
+                announceAid(entry);
+                applyShownMoves(entry);
+            }
         } catch (cause) {
             if (current(tabId, entry, identity)) failure(entry, "submit", cause);
         } finally {
@@ -1250,10 +1323,7 @@ export function createChessRiddleTrainingSessions(
             if (evaluationGuess !== entry.state.evaluationGuess)
                 publish(entry, { evaluationGuess });
         },
-        /**
-         * Shows or hides the pieces of a pieceless puzzle; having seen them costs the rating while
-         * the choice is open.
-         */
+        /** Shows or hides the pieces of a pieceless puzzle; having seen them costs the rating. */
         showPieces(tabId: string, piecesShown: boolean) {
             const entry = entries.get(tabId);
             if (
@@ -1262,10 +1332,8 @@ export function createChessRiddleTrainingSessions(
                 entry.state.puzzle?.kind !== "pieceless"
             )
                 return;
-            publish(entry, {
-                piecesShown,
-                ...(piecesShown && { revealed: true, ...unratedUnlessFixed(entry.state) }),
-            });
+            if (piecesShown) giveAid(entry, { piecesShown, revealed: true });
+            else publish(entry, { piecesShown });
         },
         /** After the verdict the board is free for analysis; moves join the same tree as variations. */
         explore(tabId: string, token: string) {
@@ -1396,8 +1464,8 @@ export function createChessRiddleTrainingSessions(
             // There is no move to point at, and the website offers no hint either.
             if (puzzle.kind === "evaluation") return;
             if (puzzle.kind === "openingBlunder") {
-                // Studio names the blunder itself, so an attempt still open is sent as unrated.
-                publish(entry, { hintUsed: true, ...unratedUnlessFixed(entry.state) });
+                // Studio names the blunder itself, so the website learns of it only from Studio.
+                giveAid(entry, { hintUsed: true });
                 return;
             }
             const fen = tree.currentNode().fen;
@@ -1473,6 +1541,7 @@ export function createChessRiddleTrainingSessions(
                     },
                     classifyPending: false,
                 });
+                announceAid(entry);
             } catch (cause) {
                 if (live())
                     publish(entry, {
@@ -1524,6 +1593,7 @@ export const chessRiddleTrainingSessions = createChessRiddleTrainingSessions({
     chessriddleMistakeCount: () => tauri.chessriddleMistakeCount(),
     chessriddleTrainingSubmit: (request) => tauri.chessriddleTrainingSubmit(request),
     chessriddleTrainingHint: (request) => tauri.chessriddleTrainingHint(request),
+    chessriddleTrainingSolvingAid: (puzzleId) => tauri.chessriddleTrainingSolvingAid(puzzleId),
     chessriddleTrainingClassify: (request) => tauri.chessriddleTrainingClassify(request),
     chessriddleOpenPage: (page) => tauri.chessriddleOpenPage(page),
 });

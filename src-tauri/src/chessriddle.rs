@@ -513,6 +513,7 @@ enum Action {
     MistakeCount,
     Submit(TrainingSubmission),
     Hint(TrainingHintRequest),
+    SolvingAid(i32),
     Classify(TrainingClassifyRequest),
     SubmitCoordinates(CoordinatesSubmission),
     Run(RunRequest),
@@ -549,6 +550,7 @@ enum Reply {
     MistakeCount(u32),
     Verdict(TrainingVerdict),
     HintSquare(Option<String>),
+    SolvingAidRecorded,
     Classification(TrainingClassification),
     CoordinatesSaved(CoordinatesSaved),
     ActiveRun(Option<TrainingRun>),
@@ -1318,6 +1320,26 @@ impl Worker {
         training::hint_square(&response).map(Reply::HintSquare)
     }
 
+    /// Tells the server that help was shown on this puzzle, so it no longer rates it, also after a
+    /// first submission had fixed it as rated. Recording it again changes nothing.
+    async fn solving_aid(&mut self, puzzle_id: i32) -> Result<Reply, AccountError> {
+        if puzzle_id <= 0 {
+            return Err(AccountError::InvalidRequest);
+        }
+        let url = self
+            .endpoints
+            .api(&format!("/puzzles/{puzzle_id}/solving-aid"));
+        let (status, response) = self
+            .authenticated(self.http.clone(), |http| {
+                http.post(&url).header("X-Puzzle-Payload-Protocol-Max", "2")
+            })
+            .await?;
+        if status != 204 {
+            return Err(training::server_error(status, &response));
+        }
+        Ok(Reply::SolvingAidRecorded)
+    }
+
     /// Commits a type guess for a mixed puzzle. The server keeps the first guess for the puzzle.
     async fn classify(&mut self, request: TrainingClassifyRequest) -> Result<Reply, AccountError> {
         let body = training::classify_body(&request)?;
@@ -1624,6 +1646,7 @@ impl Worker {
             Action::MistakeCount => self.mistake_count().await,
             Action::Submit(request) => self.submit(request).await,
             Action::Hint(request) => self.hint(request).await,
+            Action::SolvingAid(puzzle_id) => self.solving_aid(puzzle_id).await,
             Action::Classify(request) => self.classify(request).await,
             Action::SubmitCoordinates(request) => self.submit_coordinates(request).await,
             Action::Status => self.status().await.map(Reply::Status),
@@ -1755,6 +1778,21 @@ pub(crate) async fn chessriddle_training_hint(
 ) -> Result<Option<String>, AccountError> {
     match owner(&state)?.request(Action::Hint(request)).await? {
         Reply::HintSquare(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_training_solving_aid(
+    state: tauri::State<'_, crate::AppState>,
+    puzzle_id: i32,
+) -> Result<(), AccountError> {
+    match owner(&state)?
+        .request(Action::SolvingAid(puzzle_id))
+        .await?
+    {
+        Reply::SolvingAidRecorded => Ok(()),
         _ => Err(AccountError::Server),
     }
 }
@@ -2130,6 +2168,8 @@ mod tests {
         delayed_submit: AtomicBool,
         too_short_submit: AtomicBool,
         hint_status: AtomicU16,
+        solving_aid_status: AtomicU16,
+        solving_aid_calls: AtomicUsize,
         hint_bodies: Mutex<Vec<serde_json::Value>>,
         classify_bodies: Mutex<Vec<serde_json::Value>>,
         coordinates_status: AtomicU16,
@@ -2414,6 +2454,22 @@ mod tests {
         }
     }
 
+    /// The mock solving-aid route: 204 without a body, or the refusal `solving_aid_status` names.
+    async fn solving_aid(State(state): State<Arc<ServerState>>, headers: HeaderMap) -> Response {
+        training_headers(&headers);
+        state.solving_aid_calls.fetch_add(1, Ordering::SeqCst);
+        let status = StatusCode::from_u16(state.solving_aid_status.load(Ordering::SeqCst)).unwrap();
+        match status {
+            StatusCode::NO_CONTENT => status.into_response(),
+            StatusCode::FORBIDDEN => (
+                status,
+                r#"{"error":{"code":"FORBIDDEN","details":{"reason":"desktop_route_forbidden"}}}"#,
+            )
+                .into_response(),
+            _ => (status, r#"{"error":{"code":"OTHER"}}"#).into_response(),
+        }
+    }
+
     async fn token(
         State(state): State<Arc<ServerState>>,
         headers: HeaderMap,
@@ -2635,6 +2691,8 @@ mod tests {
                 delayed_submit: AtomicBool::new(false),
                 too_short_submit: AtomicBool::new(false),
                 hint_status: AtomicU16::new(HINT_SQUARE),
+                solving_aid_status: AtomicU16::new(204),
+                solving_aid_calls: AtomicUsize::new(0),
                 hint_bodies: Mutex::new(Vec::new()),
                 classify_bodies: Mutex::new(Vec::new()),
                 coordinates_status: AtomicU16::new(201),
@@ -2671,6 +2729,7 @@ mod tests {
                     post(evaluation_submit),
                 )
                 .route("/api/v1/puzzles/1/hint", post(training_hint))
+                .route("/api/v1/puzzles/1/solving-aid", post(solving_aid))
                 .route("/api/v1/puzzles/1/classify", post(training_classify))
                 .route("/api/v1/coordinates/submit", post(coordinates_submit))
                 .route("/api/v1/training/*rest", axum::routing::any(training_runs))
@@ -3279,6 +3338,45 @@ mod tests {
             Err(AccountError::InvalidRequest)
         ));
         assert_eq!(fixture.state.hint_bodies.lock().unwrap().len(), sent);
+    }
+
+    #[tokio::test]
+    async fn a_shown_solving_aid_is_reported_and_each_answer_mapped() {
+        let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        credentials
+            .store("user".into(), "initial-refresh".into())
+            .await
+            .unwrap();
+        let fixture = Fixture::new(credentials);
+        let owner = fixture.owner();
+        for (status, expected) in [
+            (204, Ok(())),
+            // Only the documented answer counts as recorded.
+            (200, Err(AccountError::Server)),
+            (403, Err(AccountError::UpdateRequired)),
+            (429, Err(AccountError::RateLimited)),
+            (500, Err(AccountError::Server)),
+        ] {
+            fixture
+                .state
+                .solving_aid_status
+                .store(status, Ordering::SeqCst);
+            let reply = owner
+                .request(Action::SolvingAid(1))
+                .await
+                .map(|reply| match reply {
+                    Reply::SolvingAidRecorded => (),
+                    _ => panic!("solving aid answered with another reply"),
+                });
+            assert_eq!(reply, expected, "{status}");
+        }
+        assert_eq!(fixture.state.solving_aid_calls.load(Ordering::SeqCst), 5);
+        // An impossible puzzle is refused before anything is sent.
+        assert!(matches!(
+            owner.request(Action::SolvingAid(0)).await,
+            Err(AccountError::InvalidRequest)
+        ));
+        assert_eq!(fixture.state.solving_aid_calls.load(Ordering::SeqCst), 5);
     }
 
     #[tokio::test]

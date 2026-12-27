@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     chessriddleMistakeCount: vi.fn(),
     chessriddleTrainingSubmit: vi.fn(),
     chessriddleTrainingHint: vi.fn(),
+    chessriddleTrainingSolvingAid: vi.fn(),
     chessriddleCoordinatesSubmit: vi.fn(),
     chessriddleTrainingClassify: vi.fn(),
     chessriddleOpenPage: vi.fn(),
@@ -286,6 +287,7 @@ test.each([
     "chessriddleMistakeCount",
     "chessriddleTrainingSubmit",
     "chessriddleTrainingHint",
+    "chessriddleTrainingSolvingAid",
     "chessriddleCoordinatesSubmit",
     "chessriddleTrainingClassify",
     "chessriddleOpenPage",
@@ -352,6 +354,8 @@ test.each([
                     decisionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
                     moves: [],
                 });
+            case "chessriddleTrainingSolvingAid":
+                return tauri.chessriddleTrainingSolvingAid(1);
             case "chessriddleTrainingClassify":
                 return tauri.chessriddleTrainingClassify({
                     puzzleId: 1,
@@ -1408,6 +1412,7 @@ vi.mock("@/bindings/generated", () => ({
         chessriddleMistakeCount: mocks.chessriddleMistakeCount,
         chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
         chessriddleTrainingHint: mocks.chessriddleTrainingHint,
+        chessriddleTrainingSolvingAid: mocks.chessriddleTrainingSolvingAid,
         chessriddleCoordinatesSubmit: mocks.chessriddleCoordinatesSubmit,
         chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
         chessriddleOpenPage: mocks.chessriddleOpenPage,

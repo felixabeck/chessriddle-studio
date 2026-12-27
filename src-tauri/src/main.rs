@@ -1944,6 +1944,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             chessriddle::chessriddle_mistake_count,
             chessriddle::chessriddle_training_submit,
             chessriddle::chessriddle_training_hint,
+            chessriddle::chessriddle_training_solving_aid,
             chessriddle::chessriddle_training_classify,
             chessriddle::chessriddle_coordinates_submit,
             chessriddle::chessriddle_open_page,
@@ -7492,6 +7493,10 @@ mod blocking_offload_scans {
             (
                 "chessriddle_training_hint",
                 "requests an online puzzle hint from ChessRiddle HTTPS API only",
+            ),
+            (
+                "chessriddle_training_solving_aid",
+                "reports shown help on an online puzzle to ChessRiddle HTTPS API only",
             ),
             (
                 "chessriddle_training_classify",

@@ -363,7 +363,7 @@ export default function ChessRiddleTraining({
           }
         </Text>
       )}
-      {/* Only an opening blunder's hint, which the website never sees, leaves a fixed rating. */}
+      {/* A fixed rating stays until the website has recorded an opening blunder's hint. */}
       {solving && state.hintUsed && state.ratedPin !== true && (
         <Text size="sm" c="dimmed" role="status" data-training-hint-used>
           {t("Training.HintUsed")}

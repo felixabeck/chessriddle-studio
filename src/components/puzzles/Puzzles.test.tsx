@@ -97,6 +97,7 @@ const mocks = vi.hoisted(() => ({
   chessriddleTrainingMotifs: vi.fn(),
   chessriddleTrainingNext: vi.fn(),
   chessriddleTrainingClassify: vi.fn(),
+  chessriddleTrainingSolvingAid: vi.fn(),
   chessriddleTrainingSubmit: vi.fn(),
   coachPracticeSessionAppend: vi.fn(),
   coachPracticeSessionEnd: vi.fn(),
@@ -177,6 +178,7 @@ vi.mock("@/platform/tauri", async () => {
       chessriddleTrainingMotifs: mocks.chessriddleTrainingMotifs,
       chessriddleTrainingNext: mocks.chessriddleTrainingNext,
       chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
+      chessriddleTrainingSolvingAid: mocks.chessriddleTrainingSolvingAid,
       coachPracticeSessionAppend: mocks.coachPracticeSessionAppend,
       coachPracticeSessionEnd: mocks.coachPracticeSessionEnd,
       coachPracticeAttemptNote: mocks.coachPracticeAttemptNote,
@@ -2194,10 +2196,16 @@ test("the Rated choice saves the account default, locks after the first move and
   expect(document.querySelector("[data-training-rated]")).toBeNull();
 });
 
-test("a choice the website has fixed stays shown, and no hint of Studio's own claims otherwise", async () => {
+test("a choice the website has fixed stays shown until it has recorded Studio's own hint", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
   mocks.chessriddleTrainingNext.mockResolvedValue({ ...openingBlunderPuzzle, ratedPin: true });
+  let record!: () => void;
+  mocks.chessriddleTrainingSolvingAid.mockReturnValueOnce(
+    new Promise<null>((resolve) => {
+      record = () => resolve(null);
+    }),
+  );
   await renderSource("chessriddle");
   await act(async () => sessions.hint("puzzles-test"));
   const rated = document.querySelector<HTMLInputElement>(
@@ -2206,6 +2214,9 @@ test("a choice the website has fixed stays shown, and no hint of Studio's own cl
   expect([rated.checked, rated.disabled]).toEqual([true, true]);
   expect(document.querySelector("[data-training-blunder-hint]")).not.toBeNull();
   expect(document.querySelector("[data-training-hint-used]")).toBeNull();
+  await act(async () => record());
+  expect([rated.checked, rated.disabled]).toEqual([false, true]);
+  expect(document.querySelector("[data-training-hint-used]")).not.toBeNull();
   // Where the choice was still open, the same hint makes the attempt unrated and says so.
   mocks.chessriddleTrainingNext.mockResolvedValue(openingBlunderPuzzle);
   await act(async () => sessions.next("puzzles-test"));

@@ -69,6 +69,14 @@ async chessriddleTrainingHint(request: TrainingHintRequest) : Promise<Result<str
     else return { status: "error", error: e  as any };
 }
 },
+async chessriddleTrainingSolvingAid(puzzleId: number) : Promise<Result<null, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_solving_aid", { puzzleId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async chessriddleTrainingClassify(request: TrainingClassifyRequest) : Promise<Result<TrainingClassification, AccountError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_classify", { request }) };

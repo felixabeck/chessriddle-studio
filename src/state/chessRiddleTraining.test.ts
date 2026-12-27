@@ -96,6 +96,9 @@ function fixture(
         chessriddleTrainingHint: vi.fn<(request: TrainingHintRequest) => Promise<string | null>>(
             async () => "g1",
         ),
+        chessriddleTrainingSolvingAid: vi
+            .fn<(puzzleId: number) => Promise<null>>()
+            .mockResolvedValue(null),
         chessriddleTrainingClassify:
             vi.fn<(request: TrainingClassifyRequest) => Promise<TrainingClassification>>(),
         chessriddleOpenPage: vi.fn().mockResolvedValue(undefined),
@@ -2422,12 +2425,16 @@ test("Undo beside an opening blunder's line leaves the line alone", async () => 
     }
 });
 
-/** The website's rule: the first submission fixes the choice, a hint of its own ends it. */
+/** The website's rule: the first submission fixes the choice, its own hint or reported help ends it. */
 function websiteRating(api: ReturnType<typeof fixture>["api"]) {
     let pin: boolean | null = null;
     api.chessriddleTrainingHint.mockImplementation(async () => {
         if (pin !== null) pin = false;
         return "b2";
+    });
+    api.chessriddleTrainingSolvingAid.mockImplementation(async () => {
+        if (pin !== null) pin = false;
+        return null;
     });
     return (tooShort: boolean) =>
         api.chessriddleTrainingSubmit.mockImplementationOnce(async ({ rated }) => {
@@ -2444,29 +2451,162 @@ function websiteRating(api: ReturnType<typeof fixture>["api"]) {
         });
 }
 
-test("a too short line fixes the rated choice, whatever is shown or taken back after it", async () => {
-    const { sessions, api, settings, state } = await visualization(piecelessPuzzle);
-    const answer = websiteRating(api);
-    sessions.append("tab", "b2b1q");
+/** A pieceless puzzle the website has fixed as rated with a first line that was only too short. */
+async function fixedAsRated() {
+    const training = await visualization(piecelessPuzzle);
+    const answer = websiteRating(training.api);
+    training.sessions.append("tab", "b2b1q");
     answer(true);
-    await sessions.submit("tab");
-    expect(state()).toMatchObject({ phase: "solving", rated: true, ratedPin: true });
+    await training.sessions.submit("tab");
+    expect(training.state()).toMatchObject({ phase: "solving", rated: true, ratedPin: true });
+    return { ...training, answer, report: training.api.chessriddleTrainingSolvingAid };
+}
+
+test("a too short line fixes the rated choice, also when it is taken back", async () => {
+    const { sessions, api, state, answer, report } = await fixedAsRated();
     sessions.undo("tab");
     expect(sessions.canChangeRated("tab")).toBe(false);
     sessions.setRated("tab", false);
-    sessions.showPieces("tab", true);
-    settings.change({ showMoves: true });
-    expect(state()).toMatchObject({ rated: true, revealed: true, unratedOnly: false });
+    expect(state().rated).toBe(true);
     sessions.append("tab", "b2b1r");
     answer(false);
     await sessions.submit("tab");
-    // The label said what the website does.
     expect(state()).toMatchObject({ phase: "verdict", rated: true, verdict: { rated: true } });
-    settings.change({ showMoves: false });
-    await settings.settled();
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(2);
+    expect(report).not.toHaveBeenCalled();
     await sessions.next("tab");
     expect(state()).toMatchObject({ rated: true, ratedPin: null });
     expect(sessions.canChangeRated("tab")).toBe(true);
+});
+
+test("help on a puzzle fixed as rated is reported once, and the next submission waits for it", async () => {
+    const { sessions, api, settings, state, answer, report } = await fixedAsRated();
+    const recorded = deferred<null>();
+    const record = report.getMockImplementation()!;
+    report.mockImplementation((puzzleId) => recorded.promise.then(() => record(puzzleId)));
+    sessions.showPieces("tab", true);
+    sessions.showPieces("tab", false);
+    sessions.showPieces("tab", true);
+    settings.change({ showMoves: true });
+    // The website still rates it, and the label says so.
+    expect(state()).toMatchObject({ rated: true, revealed: true, unratedOnly: false });
+    sessions.undo("tab");
+    sessions.append("tab", "b2b1r");
+    answer(false);
+    const submitted = sessions.submit("tab");
+    await settings.settled();
+    expect(state()).toMatchObject({ phase: "submitting", rated: true });
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(1);
+    recorded.resolve(null);
+    await submitted;
+    expect(report.mock.calls).toEqual([[piecelessPuzzle.id]]);
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(2);
+    expect(state()).toMatchObject({
+        phase: "verdict",
+        rated: false,
+        ratedPin: false,
+        unratedOnly: true,
+        verdict: { rated: false },
+    });
+});
+
+test("the label turns to Unrated as soon as the website has recorded the help", async () => {
+    const { sessions, state } = await fixedAsRated();
+    sessions.showPieces("tab", true);
+    await vi.waitFor(() =>
+        expect(state()).toMatchObject({
+            phase: "solving",
+            rated: false,
+            ratedPin: false,
+            unratedOnly: true,
+        }),
+    );
+});
+
+test("a failed report holds the submission back until Retry, which sends both", async () => {
+    const { sessions, api, state, answer, report } = await fixedAsRated();
+    report.mockRejectedValueOnce("network").mockRejectedValueOnce("rateLimited");
+    sessions.showPieces("tab", true);
+    // Settled, so that the submission does not join it.
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(state()).toMatchObject({ phase: "solving", error: null, rated: true });
+    // Only the submission repeats it, not more help.
+    sessions.showPieces("tab", false);
+    sessions.showPieces("tab", true);
+    expect(report).toHaveBeenCalledTimes(1);
+    sessions.undo("tab");
+    sessions.append("tab", "b2b1r");
+    // The background report failed silently; the submission repeats it and says why it stops.
+    await sessions.submit("tab");
+    expect(state()).toMatchObject({ phase: "error", error: "rateLimited", rated: true });
+    expect(sessions.actions("tab")).toEqual(["retry"]);
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(1);
+    const held = state().frozenSubmission;
+    answer(false);
+    await sessions.retry("tab");
+    expect(report).toHaveBeenCalledTimes(3);
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(2);
+    expect(api.chessriddleTrainingSubmit.mock.lastCall![0]).toBe(held);
+    expect(state()).toMatchObject({ phase: "verdict", rated: false, verdict: { rated: false } });
+});
+
+test("a website that takes no report leaves the puzzle rated and lets it go on", async () => {
+    const { sessions, state, answer, report } = await fixedAsRated();
+    report.mockRejectedValue("updateRequired");
+    sessions.showPieces("tab", true);
+    // Settled, so that the submission meets the refusal itself.
+    await new Promise((resolve) => setTimeout(resolve));
+    sessions.undo("tab");
+    sessions.append("tab", "b2b1r");
+    answer(false);
+    await sessions.submit("tab");
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(state()).toMatchObject({ phase: "verdict", rated: true, verdict: { rated: true } });
+});
+
+test("an answer waiting for the report is still sent when its tab is closed", async () => {
+    const { sessions, api, answer, report } = await fixedAsRated();
+    const recorded = deferred<null>();
+    report.mockReturnValueOnce(recorded.promise);
+    sessions.showPieces("tab", true);
+    sessions.undo("tab");
+    sessions.append("tab", "b2b1r");
+    answer(false);
+    const submitted = sessions.submit("tab");
+    sessions.remove("tab");
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(1);
+    recorded.resolve(null);
+    await submitted;
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(2);
+});
+
+test("a report answered after the next puzzle has loaded changes nothing there", async () => {
+    const { sessions, state, report } = await fixedAsRated();
+    const recorded = deferred<null>();
+    report.mockReturnValueOnce(recorded.promise);
+    sessions.showPieces("tab", true);
+    await sessions.next("tab");
+    recorded.resolve(null);
+    await recorded.promise;
+    await Promise.resolve();
+    expect(state()).toMatchObject({ rated: true, ratedPin: null, unratedOnly: false });
+    // The next puzzle's own help is still noted.
+    sessions.showPieces("tab", true);
+    expect(state()).toMatchObject({ rated: false, unratedOnly: true });
+});
+
+test("Show moves switched on while the first line is judged is reported after it", async () => {
+    const { sessions, api, settings, state } = await visualization(piecelessPuzzle);
+    const judged = deferred<TrainingVerdict>();
+    api.chessriddleTrainingSubmit.mockReturnValueOnce(judged.promise);
+    sessions.append("tab", "b2b1q");
+    const submitted = sessions.submit("tab");
+    settings.change({ showMoves: true });
+    judged.resolve({ ...verdict, isCorrect: false, tooShort: true, playerRating: null });
+    await submitted;
+    await vi.waitFor(() => expect(state()).toMatchObject({ rated: false, ratedPin: false }));
+    expect(api.chessriddleTrainingSolvingAid).toHaveBeenCalledTimes(1);
 });
 
 test("a hint of the website still makes a fixed choice unrated", async () => {
@@ -2488,26 +2628,37 @@ test("pieces shown before the first submission are sent unrated, and that stays"
     await sessions.submit("tab");
     expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({ rated: false });
     expect(state()).toMatchObject({ rated: false, ratedPin: false, unratedOnly: true });
+    expect(api.chessriddleTrainingSolvingAid).not.toHaveBeenCalled();
 });
 
 test.each([true, false])(
     "a puzzle served with its choice fixed as %s keeps it over the account's settings",
     async (ratedPin) => {
-        const { sessions, state } = await visualization(
+        const { sessions, api, state } = await visualization(
             { ...openingBlunderPuzzle, ratedPin },
-            { ratedDefault: !ratedPin, showMoves: true },
+            { ratedDefault: !ratedPin },
         );
         expect(state()).toMatchObject({ rated: ratedPin, ratedPin, unratedOnly: false });
         expect(sessions.canChangeRated("tab")).toBe(false);
-        // Studio's own hint for an opening blunder is not known to the website.
+        expect(api.chessriddleTrainingSolvingAid).not.toHaveBeenCalled();
+        // Studio's own hint for an opening blunder is known to the website only from the report.
         await sessions.hint("tab");
-        expect(state()).toMatchObject({ hintUsed: true, rated: ratedPin });
+        await vi.waitFor(() => expect(state()).toMatchObject({ hintUsed: true, rated: false }));
+        expect(api.chessriddleTrainingSolvingAid).toHaveBeenCalledTimes(ratedPin ? 1 : 0);
     },
 );
 
-test("the website's fixed choice wins over what Studio showed before it was known", async () => {
+test("Show moves already on is reported when a puzzle fixed as rated loads", async () => {
+    const { api, state } = await visualization({ ...puzzle, ratedPin: true }, { showMoves: true });
+    await vi.waitFor(() => expect(state()).toMatchObject({ rated: false, ratedPin: false }));
+    expect(api.chessriddleTrainingSolvingAid.mock.calls).toEqual([[puzzle.id]]);
+});
+
+test("help shown before the website's fixed choice was known is reported once it is", async () => {
     // Fixed as rated on the website; Studio learns it only from the verdict.
     const short = await visualization(piecelessPuzzle);
+    const recorded = deferred<null>();
+    short.api.chessriddleTrainingSolvingAid.mockReturnValueOnce(recorded.promise);
     short.sessions.showPieces("tab", true);
     short.sessions.append("tab", "b2b1q");
     short.api.chessriddleTrainingSubmit.mockResolvedValueOnce({
@@ -2519,6 +2670,8 @@ test("the website's fixed choice wins over what Studio showed before it was know
     });
     await short.sessions.submit("tab");
     expect(short.state()).toMatchObject({ rated: true, ratedPin: true, unratedOnly: false });
+    recorded.resolve(null);
+    await vi.waitFor(() => expect(short.state()).toMatchObject({ rated: false, ratedPin: false }));
     // The same with the classification of a mixed puzzle.
     const mixed = await visualization(maskedPuzzle, { showMoves: true });
     expect(mixed.state()).toMatchObject({ rated: false, unratedOnly: true });
@@ -2529,18 +2682,23 @@ test("the website's fixed choice wins over what Studio showed before it was know
         puzzle: { ...puzzle, id: maskedPuzzle.id, ratedPin: true },
     });
     await mixed.sessions.classify("tab", "tactic");
-    expect(mixed.state()).toMatchObject({ rated: true, ratedPin: true, unratedOnly: false });
+    await vi.waitFor(() => expect(mixed.state()).toMatchObject({ rated: false, ratedPin: false }));
+    expect(mixed.api.chessriddleTrainingSolvingAid).toHaveBeenCalledTimes(1);
 });
 
 test("a fixed choice never makes a mistake retry rated", async () => {
-    const { sessions, state } = await visualization({
+    const { sessions, api, settings, state } = await visualization({
         ...puzzle,
         source: "mistakes",
         ratedPin: true,
     });
+    api.chessriddleTrainingSolvingAid.mockClear();
     await sessions.next("tab", "mistakes");
     expect(state().rated).toBe(false);
     expect(sessions.canChangeRated("tab")).toBe(false);
+    // It is never rated, so there is nothing to report either.
+    settings.change({ showMoves: true });
+    expect(api.chessriddleTrainingSolvingAid).not.toHaveBeenCalled();
 });
 
 test("a classified puzzle brings the choice the website has fixed", async () => {
