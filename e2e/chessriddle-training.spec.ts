@@ -90,6 +90,8 @@ const commands: NonNullable<MockScenario["commands"]> = {
     chessriddle_training_next: { result: puzzle },
     chessriddle_mistake_count: { result: 2 },
     chessriddle_training_submit: { result: verdict },
+    // Sent before the next submission once a too short verdict has fixed the puzzle as rated.
+    chessriddle_training_solving_aid: { result: null },
     chessriddle_open_page: { result: null },
     chessriddle_training_settings: { result: settings },
     chessriddle_training_motifs: { result: ["fork", "pin", "mateIn2"] },
