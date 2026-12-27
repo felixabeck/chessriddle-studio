@@ -23792,3 +23792,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The library was in Entry by accident, so removing the import is the repair and the lowered ceiling keeps it out. The bytes in the board route were always loaded there, but counted as Entry. Reversal path: restore the ceilings of d-20261227-06.
 * **Decided by:** Claude Code (Opus 5.6), drain session, full auto (2026-12-27) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"cca9a46e49aa7a83c5225fee611ebba6a4ee0ba7b99e8d51b61ae8c0b1254933","input_sha256":"490b996ee935e09c542e61ad5e8dc35bf5a1840eea9f4fba004bacf93b1c61b0","kind":"mutation-receipt","operation":"13102d6e67f80f271c1764656bcd24d7498f4b09dab94782f2ca845bafbc874b","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-14"],"target":"decisions-ledger","v":1} -->
+
+### d-20261227-15 — What keeps the comment editor's library out of routes that do not show it?
+
+* **Question:** d-20261227-14 left this to the lowered Entry ceiling. The review of its change pointed out that the ceilings would miss `@tiptap/react` in a lazy route smaller than the board route: `total` counts each file once, and `largestLazy` measures the board route only.
+* **Governs:** f-20261226-03, .oxlintrc.json, src/components/panels/annotation/AnnotationEditor.tsx
+* **Chosen:** The flag pack's guard (d-20260927-22) also covers `@tiptap/react`: one `no-restricted-imports` entry with `allowTypeImports`, and an inline exemption at the imports of `AnnotationEditor.tsx` and its tests. This supersedes the lint-rule clause under "Rejected" in d-20261227-14; its ceilings stand. Proof: with `import { minMax } from "@tiptap/react"` back in `src/utils/score.ts`, oxlint exits 1; without it, 0.
+* **Rejected:** Relying on the ceilings alone, for the gap above. A config override for the editor's files: it would replace the whole rule there, dropping its other two entries.
+* **Reason:** The accident happened once and stayed unnoticed for almost three years, and the guard is configuration in a check that already runs. Reversal path: delete the entry and the four exemptions.
+* **Decided by:** Claude Code (Opus 5.6), drain session, full auto (2026-12-27) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3fa6ac624b1a8b392bf1a8db77dcee5763026a58ae486967bd1774c9af8c9eea","input_sha256":"eee55df6dbe7a98727200a25af1aead5c2d870b21e63d8c4dcb31c98536654df","kind":"mutation-receipt","operation":"f6b0cbeaf2fcda3bea49d8bedc2c02aad63a7c72be5890e09e0ec05788922fda","options":{"section":null},"request_id_sha256":null,"results":["d-20261227-15"],"target":"decisions-ledger","v":1} -->
