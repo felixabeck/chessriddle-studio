@@ -40967,7 +40967,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### The first e2e shard has outgrown its 30-minute limit: a run whose tests all pass is cancelled while it uploads its artifact
 
-* **ID:** f-20261225-43 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-43 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** f9ff55cc-9ad5-4639-9b4f-7261cc8b3126
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, `pnpm ci:remote:check` before the push of f-20261224-100. Same kind as f-20261129-05.
@@ -40980,6 +40980,10 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 * **Fix direction:** more shards, as d-20261129-36 chose over a longer limit.
 * **Proof:** the shards of the repair push end well below 30 minutes. Staged: `scripts/check-gate-routing-tests.mjs` refuses a matrix whose shards do not match `E2E_SHARD`.
 * **Prior art:** f-20261129-05, d-20261129-36.
+* **Closed (Claude Code drain session 151dbbd5, 2026-12-27, joined to f-20261224-01):** already repaired by commit `301c8d1d9` (2026-12-25), five shards instead of three (d-20261225-09); only this closure was missing. No code change in this session.
+* **Proof:** 79 completed `Test` runs with five shards: no shard was cancelled, and the longest took 18.9 minutes (`e2e (1/5)`, run 52031277723) against the 30-minute limit. Averages for shards 1 to 5: 15.2, 15.0, 10.7, 13.1 and 9.6 minutes. `node scripts/check-gate-routing-tests.mjs` passes.
+* **Not examined:** the causes of the 10 failed shard jobs in these runs; none ran near its limit.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"ccd9fed39bc9f9dc3e5dfd001c7131b9752a959e241b545d26dc4704eb8df4e7","header_sha256":"1b7451dd5011bfdb725f03bf2cd9f34e8a6bab77ad3c421f7bbfb318bfa3a995","header_status":"handled","input_sha256":"11baed461f393fd530b3897a3ef198742e39defbb1c000c0a59e564105128b5d","kind":"mutation-receipt","operation":"18877ce445cb324c07f9f6bd1e9be0fcf0a00f4bb5b072cc387d85b1c089e96b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-43"],"target":"f-20261225-43","v":1} -->
 
 ---
 
