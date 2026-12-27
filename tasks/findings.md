@@ -41728,7 +41728,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The daily macOS test job is cut by its 90-minute limit when it starts without a build cache, and then saves no cache for the next run
 
-* **ID:** f-20261227-04 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261227-04 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 7b2087ac-08c3-48f5-909f-edd3a7666582
 * **Impact class:** tooling
 * **CI run:** 52099766149
@@ -41739,6 +41739,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** let a cold run finish and save its build: a limit above the measured cold time (about 73 minutes of build plus the whole test run), or a cache saved after the build even when the tests are cut. Update the comment above `timeout-minutes`, which still says a 35-minute compile. Why no cache was found (expired, evicted, or a changed key) was not examined.
 * **Proof:** a dispatched `macOS` run without a cache reaches the end of the tests, and the next run restores the cache.
 * **Prior art:** f-20261128-19 (handled) raised the limit from 60 to 90 minutes after two progressing suites were cut; d-20261225-11 moved the job to the daily workflow.
+* **Resolution (2026-12-28):** the code fix was already on master when this session picked the finding: `fc5f9cfdd` (2026-12-27, another Claude Code session) raised the limit of `rust-macos-test` from 90 to 150 minutes and replaced the comment that named a 35-minute compile. This session checked it and changed no code.
+* **Proof:** run 52175009896 (dispatched on `release/1-20-0-pre`, `669ef65ac`, which carries the 150-minute limit), job 161338809346: "No cache found.", 55m 42s of build, 6748 tests passed with 0 failed and 20 ignored, conclusion `success` after 90 minutes, and the post step uploaded an 849,189,914-byte cache.
+* **Restore:** not yet observed for a cache saved after the change. The same job with the same cache step restored its cache with a full match in run 51796982742 (2026-12-25), and the change did not touch that step. The new cache belongs to the release branch, which runs on master cannot read, so the next run on master may be cold again. The 150 minutes hold such a run, so the daily proof no longer depends on a cache.
+* **Why no cache was found:** not established. The repository's caches were at 11.8 GB on 2026-12-27, above GitHub's 10 GB limit, so eviction is likely.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"9efe696bf94eb3934e39a3c9d5e69cd19a9aec4cec2864e03ee534d374f08729","header_sha256":"bd04224c9cf425606e0db527eb44a51991a098aa3bfad0d681a3110fefe5019e","header_status":"handled","input_sha256":"f11e657ed63bf4547148ca421ef2ad75bed9d22b6d9975679a0ee7f7fb12a3d3","kind":"mutation-receipt","operation":"f855c883002665df4e7fe5de921fd6d4fea0d9d6c8644d786266c8e7b62b351b","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-04"],"target":"f-20261227-04","v":1} -->
 
 ---
 
