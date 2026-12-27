@@ -41636,7 +41636,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The browser test for the puzzle reply speed clicks a control that is still sliding open, so e2e (1/5) is red
 
-* **ID:** f-20261227-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261227-01 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** db185eb0-3c01-4633-8001-5a2e4756e2cf
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-27, drain session on f-20261226-17, from the trace of the red job.
@@ -41647,6 +41647,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** a slow hosted runner: job `e2e (1/5)` of run 52037186918 (first red SHA d818d3575; its parent run 52035251883 was green), which refuses every push.
 * **Fix direction:** wait until the panel's transition has settled before the click.
 * **Proof:** the test repeated in the container.
+* **Resolution (2026-12-28):** already repaired by 669670d72 "test(puzzles): click the reply speed only once the settings are open"; no further code change. The test waits until the accordion panel's `will-change` is `auto` before it clicks "Slow". Mantine's `useCollapse` sets `display: block` and `will-change: height` in one update and clears both only when the height transition has ended at the final height, so the wait after the visible "Reply speed" label cannot pass before or during the opening.
+* **Verified:** container run of the test with `--repeat-each=30`: 30 passed, 0 failed. The original race never reproduced locally, so this run alone does not prove the repair; the source reading above and the hosted runs carry it. `e2e (1/5)` was red four more times after the repair (runs 52130850732, 52151540860, 52153550522, 52156588748); in each of those jobs this test passed, and the failures were other tests with their own causes.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"0b627767028c022e84f60947063b3c60b8e08005c2f0ac429077465fe566704f","header_sha256":"92af63ccd1fd7eabb994549975b08f0ff14fe78001dd68c2f4ac547921f9ff03","header_status":"handled","input_sha256":"00a269cf8013aa1b44979f24702700abe523bd68213a917a2c8fa530886319fc","kind":"mutation-receipt","operation":"c8602bc057076efa4b7563680dbc8b5b1ad518796ea5cde8e228bf65670ee10c","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-01"],"target":"f-20261227-01","v":1} -->
 
 ---
 
