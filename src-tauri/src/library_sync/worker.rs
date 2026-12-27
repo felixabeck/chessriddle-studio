@@ -5211,10 +5211,23 @@ mod tests {
             .unwrap();
         harness.owner.notify_account_disconnected();
 
-        let disconnected_snap = wait_for_state(&harness.owner, &harness.workspace, |s| {
-            s.state == LibrarySyncState::SignInNeeded
-        })
-        .await;
+        // On a slow machine the retry ends before this message arrives: the run starts again, finds
+        // no account and reports SignInNeeded, and the disconnect reports it a second time. The
+        // worker handles messages in order, so once it has refused this one, which reports nothing,
+        // both are counted.
+        let other_folder = FileWorkspaceHandle::new(PathRef {
+            id: "nonexistent-workspace".to_owned(),
+        });
+        assert_eq!(
+            harness.owner.get_remote(other_folder, vec![]).await.err(),
+            Some(LibrarySyncError::NotActive)
+        );
+        let disconnected_snap = harness
+            .owner
+            .snapshot(harness.workspace.clone())
+            .await
+            .unwrap();
+        assert_eq!(disconnected_snap.state, LibrarySyncState::SignInNeeded);
         let rev_at_disconnect = disconnected_snap.revision;
 
         // Edit the file on disk and wait more than two scan intervals: if the disconnect did not
