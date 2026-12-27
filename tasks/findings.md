@@ -40186,7 +40186,7 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 
 ### The browser test for a comment in front of a variation still expects the escaped colon, so e2e (1/3) is red on master
 
-* **ID:** f-20261224-95 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-95 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** a3e5ea12-17da-4033-afb2-a78f5b84960b
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-24, `pnpm ci:remote:check` before the push of f-20261224-45. Follows f-20261224-16.
@@ -40197,6 +40197,8 @@ Proof: `IconAction.tooltip.test.tsx` fails for both components without the key a
 * **Failure scenario:** 6e33b2eb3 (f-20261224-16, d-20261224-20) writes `Also playable:` without a backslash, as decided; the test still matches `Also playable\:`. It fails in every run since, and `ci:remote:check` refuses every push.
 * **Fix direction:** expect the plain colon. No other browser test holds an escaped character.
 * **Proof:** the spec passes in the e2e container; it fails there with the old pattern (the CI runs above).
+* **Handled (2026-12-27, drain session a1f64204-80e2-4494-b098-903175f73b51):** already repaired by afb0000af ("test(e2e): expect the plain colon in a comment before a variation", drain session 579ad280-2e5e-4838-9272-743c24ee53b3, 2026-12-24), which did not close this entry. `e2e/annotation-comment-before.spec.ts:92` now matches `Also playable:` without the backslash, as d-20261224-20 decides. Nothing was changed for this entry here. Hosted proof: the spec passes in job `e2e (1/5)` of `Test` run 52104856876 on 553348bb8, which contains the fix, and every job of that run is green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"0f7ff0f18d2edd8eed1fa4e252052e1980b7281f8b3e40154a77500652034a9d","header_sha256":"628021e7e818e2864430638ff79a429affff933a18bdd0705c47ec6f6152f723","header_status":"handled","input_sha256":"f657d2acca6ec42fd421b32779d9fb002d084df93f60e7b6e7e20c9998e7cbbf","kind":"mutation-receipt","operation":"494137e4a0223cb58bc0889f7504df171373f7e7296cf43888418432c07ddd82","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-95"],"target":"f-20261224-95","v":1} -->
 
 ---
 
