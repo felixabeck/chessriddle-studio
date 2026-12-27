@@ -41335,6 +41335,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Rejected:** taking the paused line out of the coverage (it would come back as a gap to fill); merging the chapters' bare marks (a pause above a shared move would be lost for the lines only that chapter holds).
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ae8abd130a9f5b88ccf5fe12de00473a2c870ec69e5dc026336a7b2b461457de","header_sha256":"e5004f31f504b6edb7f97bac67e12d80afee7bb22e55a6ab3ba2c1539b665000","header_status":"handled","input_sha256":"7d8ccca135589abe62046fa428da0e0ce3aa7d534ba3bec18ae32da4dd15c46b","kind":"mutation-receipt","operation":"e0080f0a9eb72d66706257818c9a679149ad859aacd7e5ebf6d807ec021eae90","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-09"],"target":"f-20261226-09","v":1} -->
 
+* **Correction (2026-12-27):** the published commit is `024ffd5bc`; `4bdb0c864` above is the same commit before the rebase onto `0d068bc56`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"c270306b417a04a409e36b03f0900fb271d2a8b32b070993a228f9abfbe3845b","input_sha256":"008d141a5dee827ecd54d05324714f3b62de91b7a45c603e442740aec6443642","kind":"mutation-receipt","operation":"fffc78bd10045c6bfc37ac44739fc049b615bc37936d51f5b7bcdbf61e324dc9","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-09"],"target":"f-20261226-09","v":1} -->
+
 ---
 
 ## 2026-12-26 — filed through the inbox spool
