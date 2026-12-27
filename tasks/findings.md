@@ -40346,7 +40346,7 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
 
 ### A repertoire card is due only from the minute it was last answered, so training a little earlier than yesterday finds nothing
 
-* **ID:** f-20261225-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-07 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-25, full review "Training and practice" at cc962da09; one agent found it, a second tried to disprove it. The frozen functions were run in node; not reproduced in the running app.
 * **Where:** `src/components/files/opening.ts:184-210`; `src/components/panels/practice/session.ts:55-59`; `src/components/panels/practice/runPlanner.ts:124-149`; `src/state/lessonTraining.ts` (`buildLessonQueue`)
@@ -40363,6 +40363,10 @@ Fixed in e88edcd478: aligned validateAllowlistOwnership in scripts/check-ipc-com
   * **Product impact:** with (a) a player who trains earlier than yesterday finds all of today's cards; with (b) Studio tells them that nothing is due.
   * **Session:** full review "Training and practice", Claude Code, 2026-12-25 (3228f28d-0932-4105-a339-9b3118cf4f9f)
 * **Decision made:** (a) a card counts as due on its day; the day changes at 04:00 — Felix: Felix, 2026-12-27, accepting the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+* **Handled:** 2026-12-27 in 537875b88, option (a). `dueFrom` in `src/utils/trainingDay.ts` gives the start (04:00 local) of the training day an interval of days ends on, counted from the last review so that a clock change moves no card by a day; intervals of minutes keep their exact time. `getCardStatus`, `getStats`, `buildPracticeQueue`, `collectRunCandidates`, the positions dialog, the Coach's card text, `buildLessonQueue` and `earliestLessonDue` (missing in the fix direction) use it. `repeatCard` counts the elapsed time in training days and puts the real last review back into the log.
+* **Different from the fix direction:** the helper is a module of its own, not in `opening.ts`. `preparationRun.ts` keeps exact time: it weighs forgetting and decides nothing about due.
+* **Proof:** `trainingDay.test.ts`, `opening.test.ts`, `session.test.ts`, `runPlanner.test.ts`, `PracticeModals.test.tsx`, `personalToolHandlers.test.ts`, `lessonTraining.test.ts`; each part of the fix was reverted in turn and its test went red. Both clock changes, 23:50 and 00:10 are covered. The lesson and repertoire practice e2e specs pass. Not driven in the real app.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"40a597429a93f47fa590431d634a988b1b45f5cfa9f8cae480117ccbfae9b868","header_sha256":"e36edba09d3f769c356746b7936061c7daa76520755419ad92b3a435823ac51c","header_status":"handled","input_sha256":"32c74238b54116425c9f1aa7c532e2adc0f469def2715aeaa693722eba1cc6dd","kind":"mutation-receipt","operation":"3b7d247b0131449aadab748b7ea863eb2f01f9640363a14c40d240eedcf25adf","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-07"],"target":"f-20261225-07","v":1} -->
 
 ### Leaving a "Train openings" run drops the current answers from its summary, and an old run's summary with its Coach button stays above later sessions
 
