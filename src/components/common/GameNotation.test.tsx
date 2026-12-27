@@ -96,6 +96,7 @@ const notationSettings = vi.hoisted(() => {
       | "tableView"
       | "clockTimes"
       | "evaluations"
+      | "engineLines"
       | "currentCommentOnly",
     updater: boolean | ((prev: boolean) => boolean),
   ) => {
@@ -109,6 +110,7 @@ const notationSettings = vi.hoisted(() => {
     tableView: false,
     clockTimes: true,
     evaluations: true,
+    engineLines: true,
     // Read shows every comment here unless a test asks for the current move's only.
     currentCommentOnly: false,
     invisible: false,
@@ -137,6 +139,9 @@ const notationSettings = vi.hoisted(() => {
     ),
     setEvaluations: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
       apply("evaluations", updater),
+    ),
+    setEngineLines: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
+      apply("engineLines", updater),
     ),
     setCurrentCommentOnly: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
       apply("currentCommentOnly", updater),
@@ -215,6 +220,10 @@ vi.mock("jotai", async () => {
         notationSettings.subscribe,
         () => notationSettings.evaluations,
       );
+      const engineLines = useSyncExternalStore(
+        notationSettings.subscribe,
+        () => notationSettings.engineLines,
+      );
       const currentCommentOnly = useSyncExternalStore(
         notationSettings.subscribe,
         () => notationSettings.currentCommentOnly,
@@ -232,7 +241,8 @@ vi.mock("jotai", async () => {
       if (atom === atoms.invisible)
         return [notationSettings.invisible, notationSettings.setInvisible];
       if (atom === atoms.preparationView) return [prepView, prepState.setView];
-      if (atom === atoms.engineLines || atom === atoms.engineMarks) return [true, vi.fn()];
+      if (atom === atoms.engineLines) return [engineLines, notationSettings.setEngineLines];
+      if (atom === atoms.engineMarks) return [true, vi.fn()];
       return [false, vi.fn()];
     },
     useAtomValue: (atom: symbol) => {
@@ -240,6 +250,10 @@ vi.mock("jotai", async () => {
       const evaluations = useSyncExternalStore(
         notationSettings.subscribe,
         () => notationSettings.evaluations,
+      );
+      const engineLines = useSyncExternalStore(
+        notationSettings.subscribe,
+        () => notationSettings.engineLines,
       );
       const currentCommentOnly = useSyncExternalStore(
         notationSettings.subscribe,
@@ -254,7 +268,8 @@ vi.mock("jotai", async () => {
       if (atom === atoms.keyMap) {
         return { TOGGLE_BLUR: { keys: "ctrl+b" }, COPY_PGN: { keys: "ctrl+k" } };
       }
-      if (atom === atoms.engineLines || atom === atoms.engineMarks) return true;
+      if (atom === atoms.engineLines) return engineLines;
+      if (atom === atoms.engineMarks) return true;
       return false;
     },
   };
@@ -574,7 +589,8 @@ import { elementScroll, Virtualizer } from "@tanstack/react-virtual";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import panelStyles from "@/components/boards/PanelArea.module.css";
-import GameNotation, { holdToggledRow, scrollNotationToIndex } from "./GameNotation";
+import GameNotation from "./GameNotation";
+import { holdToggledRow, scrollNotationToIndex } from "./useNotationScroll";
 import { RepertoireNotationContext } from "@/components/boards/useNotationFocus";
 import styles from "./GameNotation.module.css";
 import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
@@ -602,6 +618,8 @@ beforeEach(() => {
   notationSettings.tableView = false;
   notationSettings.clockTimes = true;
   notationSettings.evaluations = true;
+  notationSettings.engineLines = true;
+  notationSettings.currentCommentOnly = false;
   notationSettings.invisible = false;
   notationSettings.realMenu = false;
   notationSettings.setShowComments.mockClear();
@@ -610,6 +628,8 @@ beforeEach(() => {
   notationSettings.setTableView.mockClear();
   notationSettings.setEvaluations.mockClear();
   notationSettings.setClockTimes.mockClear();
+  notationSettings.setEngineLines.mockClear();
+  notationSettings.setCurrentCommentOnly.mockClear();
   prepState.preparation = null;
   prepState.view = null;
   prepState.setView.mockClear();
@@ -1240,6 +1260,7 @@ async function renderFollowGame({
   viewportTop = 0,
   tableView = false,
   resizeObserver = false,
+  view = {},
 }: {
   height?: number;
   moves?: number;
@@ -1249,6 +1270,8 @@ async function renderFollowGame({
   tableView?: boolean;
   /** Installs a ResizeObserver whose records a test delivers through `resize`. */
   resizeObserver?: boolean;
+  /** `readMode`: a repertoire in Read, whose list is the line to the current move. */
+  view?: { readMode?: boolean; fixedView?: boolean };
 }) {
   notationSettings.tableView = tableView;
   const queue = queueAnimationFrames();
@@ -1315,11 +1338,12 @@ async function renderFollowGame({
     parent = child;
   }
   store.getState().setState({ ...state, position: Array(start).fill(0) });
+  if (view.readMode) store.getState().setEditMode("read");
   await act(async () => {
     root.render(
       <TreeStateContext.Provider value={store}>
         <WorkspaceTabScope tabId="notation-test">
-          <GameNotation />
+          <GameNotation repertoireView={view.readMode} fixedView={view.fixedView} />
         </WorkspaceTabScope>
       </TreeStateContext.Provider>,
     );
@@ -1920,16 +1944,73 @@ describe("notation follow-scroll", () => {
     }
   });
 
-  test.each([
-    ["Show variations", () => notationSettings.setShowVariations((value) => !value)],
-    ["Show diagrams", () => notationSettings.setShowDiagrams((value) => !value)],
-  ])("%s centres instead of following", async (_name, toggle) => {
-    const game = await settled({ start: 10 }, 0);
+  test.each<[string, () => void, { readMode?: boolean }]>([
+    ["Show variations", () => notationSettings.setShowVariations((value) => !value), {}],
+    ["Show diagrams", () => notationSettings.setShowDiagrams((value) => !value), {}],
+    ["Show engine lines", () => notationSettings.setEngineLines((value) => !value), {}],
+    [
+      "Only the current move's comment",
+      () => notationSettings.setCurrentCommentOnly((value) => !value),
+      { readMode: true },
+    ],
+  ])("%s centres instead of following", async (_name, toggle, view) => {
+    notationSettings.showComments = true;
+    const game = await settled({ start: 10, view }, 0);
     try {
       await act(async () => toggle());
       expect(virtualizerMock.indexRequests).toContainEqual(
         expect.objectContaining({ align: "center" }),
       );
+    } finally {
+      await game.restore();
+    }
+  });
+
+  test.each<[string, () => void, () => void, { readMode?: boolean; fixedView?: boolean }]>([
+    [
+      "Only the current move's comment outside a Read line",
+      () => undefined,
+      () => notationSettings.setCurrentCommentOnly((value) => !value),
+      {},
+    ],
+    [
+      "Only the current move's comment while comments are hidden",
+      () => notationSettings.setShowComments(false),
+      () => notationSettings.setCurrentCommentOnly((value) => !value),
+      { readMode: true },
+    ],
+    [
+      "Show engine lines while variations are hidden",
+      () => notationSettings.setShowVariations(false),
+      () => notationSettings.setEngineLines((value) => !value),
+      {},
+    ],
+    [
+      "Show engine lines in a fixed view",
+      () => undefined,
+      () => notationSettings.setEngineLines((value) => !value),
+      { fixedView: true },
+    ],
+    [
+      "Show variations on a Read line",
+      () => undefined,
+      () => notationSettings.setShowVariations((value) => !value),
+      { readMode: true },
+    ],
+    [
+      "Show engine lines on a Read line",
+      () => undefined,
+      () => notationSettings.setEngineLines((value) => !value),
+      { readMode: true },
+    ],
+  ])("%s has no effect and moves no list", async (_name, arrange, toggle, view) => {
+    notationSettings.showComments = true;
+    arrange();
+    const game = await settled({ start: 10, view }, 0);
+    try {
+      await act(async () => toggle());
+      expect(virtualizerMock.offsetCalls).toEqual([]);
+      expect(virtualizerMock.indexRequests).toEqual([]);
     } finally {
       await game.restore();
     }
@@ -3757,6 +3838,38 @@ describe("opponent preparation notation filtering", () => {
     expect(host.querySelector('[data-notation-reveal-variations="2"]')).toBeNull();
     expect(host.querySelector('[data-notation-reveal-variations="1"]')).not.toBeNull();
   });
+
+  test.each([
+    ["the source", { source: "both" as const }, false, true],
+    ["the least number of games", { minGames: 2 as const }, false, true],
+    ["the lines to prepare", { scope: "fill" as const }, false, true],
+    ["the chosen defence", { choices: { "position w - -": "c5" } }, false, true],
+    ["the least number of games while all lines show", { minGames: 2 as const }, true, false],
+    ["the same defences read again", { choices: {} }, false, false],
+    [
+      "reference counts loading in the background",
+      { reference: { status: "failed" as const } },
+      false,
+      false,
+    ],
+  ])(
+    "a changed setting of the same preparation centres when it filters: %s",
+    async (_name, change, showAllLines, centres) => {
+      const { e4, c5 } = setupVariedTree();
+      const played = [getBoardState(e4.fen), getBoardState(c5.fen)];
+      const preparation = makePrep(played);
+      prepState.preparation = preparation;
+      prepState.view = { preparationId: "prep-1", landing: null, showAllLines };
+      await renderTopBar();
+      virtualizerMock.indexRequests.length = 0;
+      await act(async () => {
+        // New view objects each time, as a recomputed preparation brings them.
+        prepState.preparation = { ...preparation, views: makePrep(played).views, ...change };
+        prepState.notify();
+      });
+      expect(virtualizerMock.indexRequests.some(({ align }) => align === "center")).toBe(centres);
+    },
+  );
 
   test("header names the opponent, switches between opponent lines and all lines, and persists showAllLines on the tab", async () => {
     const { e4, c5 } = setupVariedTree();

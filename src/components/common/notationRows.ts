@@ -1252,3 +1252,28 @@ function computeGuides(rows: NotationRow[]): void {
         }));
     }
 }
+
+/**
+ * A move path's indices as one comparable value: the cursor and the focus compared across tree
+ * writes that replace the node objects but move neither (an annotation, a report).
+ */
+export function movePathKey(path: readonly number[]): string {
+    return path.join(",");
+}
+
+/**
+ * The row that shows `current`, or the row of its nearest ancestor the model lists (a folded
+ * heading or a collapsed side line hides the move itself).
+ */
+export function notationRowFor(
+    model: NotationRows,
+    current: TreeNode,
+): { node: TreeNode; rowIndex: number } | null {
+    let node: TreeNode | null = current;
+    while (node) {
+        const rowIndex = model.rowForNode.get(node);
+        if (rowIndex !== undefined) return { node, rowIndex };
+        node = model.index.links.get(node)?.parent ?? null;
+    }
+    return null;
+}

@@ -16,7 +16,7 @@ import {
 
 const REVISION = "e2e-repertoire-focus-rev-1";
 // Opening centres the current move and re-checks it at most 10 times, two animation frames apart
-// (NOTATION_INDEX_SCROLL_MAX_ATTEMPTS in GameNotation.tsx), resetting any scroll made meanwhile.
+// (NOTATION_INDEX_SCROLL_MAX_ATTEMPTS in useNotationScroll.ts), resetting any scroll made meanwhile.
 // Waiting frames rather than milliseconds holds on a slow runner too.
 const CENTRING_FRAMES = 24;
 // A toggle, a scroll or a fold has re-rendered and been measured.

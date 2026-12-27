@@ -137,16 +137,16 @@ const SANS = [
     "f5",
     "h6",
 ];
-// GameNotation's follow margin: three 32 px rows, at most a quarter of the viewport.
+// useNotationScroll's follow margin: three 32 px rows, at most a quarter of the viewport.
 const FOLLOW_MARGIN_PX = 96;
 const FOLLOW_MARGIN_PANEL_DIVISOR = 4;
 const LAYOUT_TOLERANCE_PX = 2;
-// Frames to wait after a step: with reduced motion the turn lands at once and GameNotation's
+// Frames to wait after a step: with reduced motion the turn lands at once and useNotationScroll's
 // settle check needs at most its three stable checks. Each frame prefers rAF (matching
 // followNotationMove) and falls back after SETTLE_FRAME_CAP_MS so a stalled rAF cannot sit
 // through the 135 s slow-test budget (f-20261128-05).
 const SETTLE_FRAMES = 3;
-// Frames for a centring to run its course: GameNotation's scrollNotationToIndex checks up to ten
+// Frames for a centring to run its course: scrollNotationToIndex (useNotationScroll.ts) checks up to ten
 // times, two frames apart (20 frames), plus a margin; the same count as repertoire-focus.spec.ts.
 const CENTRING_FRAMES = 24;
 const SETTLE_FRAME_CAP_MS = 100;
@@ -307,7 +307,7 @@ async function walk(page: Page, key: "ArrowRight" | "ArrowLeft", steps: number) 
                     // Wait for a rendered current move that differs from the one before the key (at
                     // the start position there was none). Wall-clock deadline: a frame-count wait
                     // grew with throttled rAF and ate the whole test timeout. Settle waits prefer
-                    // rAF so GameNotation can retarget after late row measurements, with a 100 ms
+                    // rAF so useNotationScroll can retarget after late row measurements, with a 100 ms
                     // cap so a stalled rAF cannot hold the evaluate until the test timeout.
                     const changed = () => {
                         const now = current();

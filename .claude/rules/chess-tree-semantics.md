@@ -19,6 +19,8 @@ paths:
   - "src/components/files/opening.ts"
   - "src/components/common/notationRows.ts"
   - "src/components/common/GameNotation.tsx"
+  - "src/components/common/NotationVirtualRow.tsx"
+  - "src/components/common/useNotationScroll.ts"
   - "src/components/panels/practice/**"
   - "src-tauri/src/chess.rs"
   - "src-tauri/src/game.rs"

@@ -174,7 +174,7 @@
 
 /*
  * Indentation of a row: one column per enclosing block (a side line or the lines under a heading);
- * GameNotation.tsx `indentColumns` halves the columns of deep levels.
+ * NotationVirtualRow.tsx `indentColumns` halves the columns of deep levels.
  * Source order matters among these equal-specificity rules: .indented overrides .diagram's padding
  * above it, and .foldRow below it overrides .indented to centre their control
  * on the guide column.
