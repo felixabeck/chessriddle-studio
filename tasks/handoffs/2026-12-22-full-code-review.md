@@ -1,6 +1,6 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, and Training and practice are finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, Training and practice, and Library sync and accounts are finished. Continue with the next open area.
 
 ## One area per session
 
@@ -29,9 +29,9 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Engines and analysis | Done at 8f7b85b76: f-20261223-09 to f-20261223-36 |
 | Game tree and notation | Done at 89eb23963: f-20261224-02 to f-20261224-40 |
 | Coach backend | Done at 077e8647e: f-20261224-43 to f-20261224-94 |
-| Coach UI | Open; includes the `Training*` files in `src/components/coach/` and all of `src/utils/coach/` |
+| Coach UI | Next, because the open findings touch it least (counted 2026-12-28: 1 entry, against 9 for App state and tabs and about 19 for Remaining UI); includes the `Training*` files in `src/components/coach/` and all of `src/utils/coach/` |
 | Training and practice | Done at cc962da09: f-20261225-02 to f-20261225-41; included opponent preparation |
-| Library sync and accounts | Next, because the open findings touch it least (counted 2026-12-25: 4 entries, against 12 to 16 for the interface areas); includes the LibrarySync files in `src/components/library/`, left out of the pilot |
+| Library sync and accounts | Done at ee767b8ab: f-20261228-05 to f-20261228-39; included the LibrarySync files left out of the pilot and the FIDE rating actions |
 | App state and tabs | Open; includes the shared backend helpers in `src-tauri/src/infra/` that the pilot left out (operations, blocking, net, locks, game links) |
 | Remaining UI | Open |
 | Scripts | Open; mind rule 4d, tooling hygiene is not a finding |
@@ -46,6 +46,8 @@ The game tree area covered the tree store, PGN in the renderer, comments, clocks
 The Coach backend area read the production code of `src-tauri/src/coach/` completely, with the sign-in and secrets code it uses (`src-tauri/src/credentials.rs`, `src-tauri/src/oauth_pkce.rs`, `src-tauri/src/infra/token_session.rs`), and a narrow pass on what is sent against what the notices say. Test files got targeted reads. It did not open `src-tauri/src/ctg/` (ChessBase books) or most of `src-tauri/src/book/`. The renderer (`src/components/coach/`, `src/utils/coach/`, the Coach's state files) was read only where a path led there; it belongs to the Coach UI area. Nobody asked a real provider, so entries that depend on how a model or provider answers say so.
 
 The training area read the production code of practice, puzzles and lessons, ChessRiddle training, endgames, coordinates, training runs and opponent preparation completely, native and interface, with files the start list did not name (`src/utils/puzzles.ts`, `src/state/offlinePuzzleRecords.ts`, `src/components/panels/analysis/mistakeExercises.ts`, `src/utils/startPreparationRun.ts`, `src/utils/opponentSource.ts` and others). It did not open most CSS modules, most test files, the e2e specs and the translated Guide topics. Read only where a path led there: `src/state/store/tabStorage.ts`, `src/utils/tabs.ts`, `src/state/workspace.ts`, `src/state/pathOwners.ts` (app state and tabs), `src-tauri/src/chessriddle.rs`, `src-tauri/src/infra/token_session.rs` and `src-tauri/src/library_sync/` (Library sync and accounts), the deck part of `src-tauri/src/pgn.rs`, `src/components/files/createRepertoireFromPgn.ts`, `src/components/home/` and the recorder in `src/utils/coach/` (Coach UI). The website's side was read from its local code; whether production runs it was not checked. Nothing was run in the real app.
+
+The Library sync and accounts area read the production code of Library sync, the ChessRiddle, Lichess and Chess.com accounts, sign-in, tokens and account downloads completely, with files the start list did not name (`src-tauri/src/infra/operations/accounts.rs`, `src-tauri/src/db/linked_collections/accounts.rs`, `src/utils/chess.com/`, `src/platform/chessriddle.ts`, `src/hooks/useSignInLink.ts`, `src/state/ownGamesIdentity.ts` and others). It did not open most CSS modules, most inline and component tests, most of the e2e specs, the translated Guide topics beyond single lines, `src-tauri/src/infra/second_window.rs`, and the keyring's macOS and Windows backends. Read only where a path led there: `src-tauri/src/fs.rs` (downloads), `src-tauri/src/infra/net.rs`, `src-tauri/src/infra/path_authority/` (folder switch, database listing), the rest of `src-tauri/src/db/linked_collections/`, `src-tauri/src/main.rs`, `src/components/home/PersonalCardPanels/`, `src/components/home/Databases.tsx`. The website's side was read from its local `develop` code; whether production runs it was not checked. Nothing was run in the real app, and no outside service was asked. Two questions stay open for a later check and are not filed: whether Lichess refuses a Masters game at the address for ordinary games (one public request with a rare Masters id decides), and what Library sync does with an online-only OneDrive or iCloud file (one probe on Windows and one on macOS).
 
 ## Method that worked
 
@@ -125,6 +127,17 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - `findings.py` accepts only the impact classes `security`, `data-loss`, `behaviour`, `ux` and `tooling`, not the longer list in the checkers' brief so far. Performance is `ux`, clean-up is `tooling`.
 - To choose the next area, count the open findings whose `Where` names its files.
 - Use: about 8.7 million subagent tokens, 5.1 for finding and 3.6 for checking.
+
+## Lessons from the Library sync and accounts area
+
+- Ten reviewers (eight parts, one narrow pass across the area on secrets and account switches, one on structure), 53 candidates, 35 findings: 17 merged (the same defect was found up to three times), 5 dropped (no realistic trigger, a cost accepted until somebody notices it, a repair in two repositories for something one click fixes, or a guess about another service), 3 added by the checkers, and 1 question split off for Felix. Five entries wait for an answer from him.
+- The brief must state the present behaviour, not only the recorded decision. Ours said that sync is one-way, because the product record still says so; the structure reviewer noticed. Check such a sentence against `git log` before the reviewers start, and correct the running checkers with a message.
+- The narrow pass that follows whole paths across files found the most important privacy defect; the reviewers of single files had each seen only half of it.
+- For anything between two computers, let a checker port the planner to a small script and replay both computers and the server. It showed that one proposed repair would have deleted the other computer's file.
+- Additions a checker makes to a verdict need a second check as well: three of four were corrected in timing, scope or repair.
+- Name one owner for each overlapping candidate when the checkers start. The merged entry then comes from one hand.
+- `tasks/plans/` is git-ignored and old plans disappear. What a plan decided counts only if a decision or the product record says it too.
+- Use: about 6.0 million subagent tokens, 3.2 for finding and 2.8 for checking.
 
 ## Report to Felix after each area
 
