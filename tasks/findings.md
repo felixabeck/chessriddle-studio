@@ -42318,7 +42318,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### When automatic fetching of new games keeps failing, nothing in Studio says so
 
-* **ID:** f-20261228-33 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-33 · **Status:** open · **Area:** frontend-state · **Root:** account-download-report · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/state/accountDownload.ts:128-176`, `:304-329`; `src/components/home/AccountCard.tsx:244-250`, `:389-395`
@@ -42335,6 +42335,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Product impact:** with (a) the card explains missing games, with (b) a message also appears once, with (c) the games just stay away.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
 * **Decision made:** (a) one quiet line on the account card, no notification — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice.
+* **Approved design (2026-12-28):** plan reviewed by Antigravity in two rounds (plan, root cause, minimalism, persisted state, error handling), all approved. Build it as written; settle names and test details yourself. State version stays 1 and every new persisted field is optional.
+  * An in-memory atom per account, written by the automatic fetch. A connection failure shows from the third in a row, every other failure at once. `migration-required` shows with a button that opens the link question and asks for the current Library folder when pressed. `skipped` and a cancelled fetch change nothing; `migration-required` and `skipped` are logged.
+  * The reasons are fixed translated sentences by error category (no connection, sign-in ended, account not found, the site asks to wait, everything else), never native text.
+  * Any finished download, automatic or by hand, clears the line; so do an answered link question, a new sign-in and the removal of the account.
+<!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"fe87528d1d42e19b9df65befd9afe7cc5140818c3e37a9e2a5ed9c762d27e9a9","header_sha256":"d931b8f1268dafcccd077b978480b9a903baa5db1dde3ea380dea1906f3c13b4","header_status":"open","input_sha256":"108669df53403f36774da3b46046234a3ed8962f126a2f3ea1d009aa2d53d9f4","kind":"mutation-receipt","operation":"428748b8380117994f7f8dc60197ffd95ad74fd38951d71becd9d7f1cf426170","options":{"headers":{"Entry":"lens","Root":"account-download-report"},"section":null},"request_id_sha256":null,"results":["f-20261228-33"],"target":"f-20261228-33","v":1} -->
 
 ### The Lichess explorer's Player filter can show unfinished counts as final and keeps them until Studio restarts
 
