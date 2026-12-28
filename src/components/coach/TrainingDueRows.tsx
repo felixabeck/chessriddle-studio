@@ -80,13 +80,15 @@ function lessonsDueFigures(items: readonly LessonTrainingItem[] | null) {
 }
 
 /**
- * Reads what today's training needs in one place, for the rows inside it. Mounted only on today's card, so
- * the Library is read only when today is shown.
+ * Reads what today's training needs in one place, for the rows inside it. Mounted from the first
+ * time today is shown; while another day shows (`isToday` false) the rows inside get nothing.
  */
 export function TodayTrainingProvider({
+  isToday,
   onStoreFatal,
   children,
 }: {
+  isToday: boolean;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
   children: ReactNode;
 }) {
@@ -168,7 +170,11 @@ export function TodayTrainingProvider({
     reloadLessons: () => setLessonsNonce((n) => n + 1),
     startTrainer,
   };
-  return <TodayTrainingContext.Provider value={value}>{children}</TodayTrainingContext.Provider>;
+  return (
+    <TodayTrainingContext.Provider value={isToday ? value : null}>
+      {children}
+    </TodayTrainingContext.Provider>
+  );
 }
 
 /** The repertoire Start: the Train openings popover, opening a board tab for the run. */

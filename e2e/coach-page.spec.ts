@@ -7993,6 +7993,88 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     });
 });
 
+test("Coach Training Calendar: stepping through the days and months never blanks the card or moves what is below", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "coach-page",
+        "The Calendar flow is pinned in the desktop light project",
+    );
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    // One task on every day, so every day's card has the same height.
+    const tasks = Array.from({ length: 60 }, (_, index) => {
+        const date = new Date(Date.UTC(2026, 10, 1 + index)).toISOString().slice(0, 10);
+        return { ...calendarSunday.tasks[1], id: `daily-${date}`, date, activity: null };
+    });
+    const calendar = { events: [], occurrences: [], tasks, trained: [], truncated: false };
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_calendar: { delay: 80, calendar },
+            notebook_list_session_notes: { delay: 80, result: { notes: [], total: 0 } },
+        },
+    });
+    await page.goto("/coach?section=training");
+    await expect(page.getByTestId("training-week-summary")).toBeVisible();
+    // Leaves today, whose heading has no Today button.
+    await page.getByTestId("training-day-next").click();
+    await expect(page.getByTestId("training-day-title")).toContainText("30");
+
+    /** Runs `steps` and returns every different state the painted frames had meanwhile. */
+    const framesDuring = async (steps: () => Promise<void>) => {
+        const sampler = await page.evaluateHandle(() => {
+            const seen = new Set<string>();
+            let live = true;
+            const sample = () => {
+                const count = (selector: string) => document.querySelectorAll(selector).length;
+                const below = document
+                    .querySelector('[data-testid="training-period-switch"]')!
+                    .getBoundingClientRect().top;
+                seen.add(
+                    `rows ${count('[data-testid="training-task-row"]')}, loaders ${count('[data-testid$="-loading"]')}, below at ${Math.round(below)}`,
+                );
+                if (live) requestAnimationFrame(sample);
+            };
+            sample();
+            return { seen, stop: () => (live = false) };
+        });
+        await steps();
+        return sampler.evaluate(({ seen, stop }) => {
+            stop();
+            return [...seen];
+        });
+    };
+
+    const days = await framesDuring(async () => {
+        for (const day of [
+            "Dec 1",
+            "Dec 2",
+            "Dec 3",
+            "Dec 4",
+            "Dec 5",
+            "Dec 6",
+            "Dec 7",
+            "Dec 8",
+        ]) {
+            await page.getByTestId("training-day-next").click();
+            await expect(page.getByTestId("training-day-title")).toContainText(`${day},`);
+        }
+    });
+    expect(days).toEqual([expect.stringMatching(/^rows 1, loaders 0, /)]);
+
+    await page.getByTestId("training-period-switch").getByText("Month").click();
+    await expect(page.getByTestId("training-month-grid")).toBeVisible();
+    const months = await framesDuring(async () => {
+        await page.getByTestId("training-month-next").click();
+        await expect(page.getByTestId("training-month-day").first()).toHaveAttribute(
+            "data-day",
+            "2026-12-28",
+        );
+    });
+    expect(months).toEqual([expect.stringMatching(/^rows 1, loaders 0, /)]);
+});
+
 const CHAT_PICTURE = `data:image/jpeg;base64,${readFileSync(
     new URL("./book-page.jpg", import.meta.url),
 ).toString("base64")}`;

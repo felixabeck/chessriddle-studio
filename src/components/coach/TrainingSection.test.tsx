@@ -564,8 +564,8 @@ describe("TrainingSection", () => {
     await act(async () => store.set(coachTrainingCalendarDayRequestAtom, "2026-12-14"));
     await vi.waitFor(() =>
       expect(mocks.notebookListCalendar).toHaveBeenCalledWith({
-        startDate: "2026-12-14",
-        endDate: "2026-12-14",
+        startDate: "2026-12-07",
+        endDate: "2026-12-27",
       }),
     );
     expect(store.get(coachTrainingCalendarDayRequestAtom)).toBeNull();
@@ -2335,9 +2335,10 @@ describe("TrainingSection", () => {
       }),
     );
     await renderTraining("week");
+    // The day card and the week's days read the same days, the week with the ones beside it.
     const dayReads = () =>
       mocks.notebookListCalendar.mock.calls.filter(
-        ([query]) => query.startDate === "2026-11-29" && query.endDate === "2026-11-29",
+        ([query]) => query.startDate === "2026-11-16" && query.endDate === "2026-12-06",
       ).length;
     const before = mocks.notebookListSessionNotes.mock.calls.length;
     const dayBefore = dayReads();
@@ -2345,7 +2346,7 @@ describe("TrainingSection", () => {
     expect(mocks.notebookLogPendingSessions).toHaveBeenCalledTimes(1);
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(before);
     // The day card too: its tasks' logged minutes and ticks come from the new entries.
-    expect(dayReads()).toBeGreaterThan(dayBefore);
+    expect(dayReads()).toBe(dayBefore + 2);
   });
 
   test("online games the page logs are read at once", async () => {
@@ -2604,7 +2605,7 @@ describe("TrainingSection", () => {
       makeMaterialsResult({ materials: [activeMat], total: 1, areas: plan.areas }),
     );
     mocks.notebookTrainingMinutesSummary.mockResolvedValueOnce(makeMinutesSummary());
-    mocks.notebookListSessionNotes.mockResolvedValueOnce(makeSessionNotesResult());
+    mocks.notebookListSessionNotes.mockResolvedValue(makeSessionNotesResult());
 
     await renderTraining("week");
 
@@ -2668,7 +2669,7 @@ describe("TrainingSection", () => {
         sessionCount: 1,
       }),
     );
-    mocks.notebookListSessionNotes.mockResolvedValueOnce(
+    mocks.notebookListSessionNotes.mockResolvedValue(
       makeSessionNotesResult({ notes: [createdNote], total: 1 }),
     );
 
@@ -2722,7 +2723,7 @@ describe("TrainingSection", () => {
         sessionCount: 1,
       }),
     );
-    mocks.notebookListSessionNotes.mockResolvedValueOnce(
+    mocks.notebookListSessionNotes.mockResolvedValue(
       makeSessionNotesResult({ notes: [updatedNote], total: 1 }),
     );
 
@@ -2840,8 +2841,8 @@ describe("TrainingSection", () => {
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(
       makeMinutesSummary({ totalMinutes: 90, sessionCount: 2 }),
     );
-    mocks.notebookListSessionNotes.mockResolvedValueOnce(
-      makeSessionNotesResult({ notes: [note1], total: 2 }),
+    mocks.notebookListSessionNotes.mockImplementation(async ({ offset }) =>
+      makeSessionNotesResult({ notes: [offset === 0 ? note1 : note2], total: 2 }),
     );
 
     await renderTraining("week");
@@ -2849,9 +2850,6 @@ describe("TrainingSection", () => {
     expect(container.textContent).not.toContain("Page two note");
 
     // Load more appends page 2.
-    mocks.notebookListSessionNotes.mockResolvedValueOnce(
-      makeSessionNotesResult({ notes: [note2], total: 2 }),
-    );
     const loadMoreBtn = container.querySelector(
       '[data-testid="training-week-load-more"]',
     ) as HTMLButtonElement;
@@ -3051,9 +3049,10 @@ describe("TrainingSection", () => {
     await act(async () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
+    // The day card and the week's days read the same days, the week with the ones beside it.
     const dayReads = () =>
       mocks.notebookListCalendar.mock.calls.filter(
-        ([query]) => query.startDate === "2026-11-29" && query.endDate === "2026-11-29",
+        ([query]) => query.startDate === "2026-11-16" && query.endDate === "2026-12-06",
       ).length;
     const before = dayReads();
     await act(async () => {
@@ -3070,7 +3069,7 @@ describe("TrainingSection", () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
     expect(mocks.notebookDeleteSessionNote).toHaveBeenCalledWith("sn-del-2");
-    expect(dayReads()).toBeGreaterThan(before);
+    expect(dayReads()).toBe(before + 2);
   });
 
   test("recovering from a damaged store refreshes review offers (item 5, 6c)", async () => {

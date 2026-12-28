@@ -36,10 +36,12 @@ import { TrainingAutoLogSwitch } from "./TrainingAutoLogSwitch";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { TrainingMinutesRows } from "./TrainingMinutesRows";
+import { useHeldAnswer } from "./useRangeRead";
 import { weekSentence } from "./weekSentence";
 
 type LoadedWeekData = {
   rangeKey: string;
+  endDate: CalendarDate;
   summary: TrainingMinutesSummary;
   notes: TrainingSessionNote[];
   total: number;
@@ -80,9 +82,10 @@ export function TrainingThisWeekView({
   const [loaded, setLoaded] = useState<LoadedWeekData | null>(null);
   const loadedRef = useRef(loaded);
   loadedRef.current = loaded;
-  const [loading, setLoading] = useState(true);
+  /** The week whose read ended last; a week just selected reads as loading in its first frame. */
+  const [settledKey, setSettledKey] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [weekError, setWeekError] = useState<NotebookError | null>(null);
+  const [failure, setFailure] = useState<{ rangeKey: string; error: NotebookError } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TrainingSessionNote | null>(null);
 
   const requestTokenRef = useRef(0);
@@ -101,20 +104,22 @@ export function TrainingThisWeekView({
     [today, firstWeekday, weekOffset],
   );
   const rangeKey = `${weekRange.startDate}..${weekRange.endDate}`;
+  const loading = settledKey !== rangeKey;
+  const weekError = failure?.rangeKey === rangeKey ? failure.error : null;
 
   const fetchWeek = useCallback(
     async (offset: number, append: boolean) => {
       if (planLoading) return;
       const token = ++requestTokenRef.current;
       const key = rangeKey;
-      setWeekError(null);
+      setFailure(null);
       // A reload of the week on screen keeps it until the new figures replace it, and reads as
       // many notes as it shows, so the view neither blinks nor shrinks (2026-12-10).
       const shown = loadedRef.current?.rangeKey === key ? loadedRef.current.notes.length : 0;
       if (append) {
         setLoadingMore(true);
       } else {
-        setLoading(true);
+        setSettledKey(null);
       }
       const isCurrent = () => mountedRef.current && requestTokenRef.current === token;
 
@@ -160,25 +165,26 @@ export function TrainingThisWeekView({
           if (!read || !isCurrent()) return;
           setLoaded({
             rangeKey: key,
+            endDate: weekRange.endDate,
             summary,
             notes: read.rows,
             total: read.result.total,
           });
         }
-        setWeekError(null);
+        setFailure(null);
       } catch (error) {
         if (!mountedRef.current || requestTokenRef.current !== token) return;
         const code = notebookErrorCode(error);
         if (code === "cancelled") return;
         if (isNotebookStoreFatalError(code)) {
           onStoreFatal(code);
-          setWeekError(null);
+          setFailure(null);
         } else {
-          setWeekError(code);
+          setFailure({ rangeKey: key, error: code });
         }
       } finally {
         if (mountedRef.current && requestTokenRef.current === token) {
-          setLoading(false);
+          setSettledKey(key);
           setLoadingMore(false);
         }
       }
@@ -191,9 +197,10 @@ export function TrainingThisWeekView({
   }, [fetchWeek, reloadKey, localReload]);
 
   const currentData = loaded?.rangeKey === rangeKey ? loaded : null;
-  const summary = currentData?.summary ?? null;
-  const notes = currentData?.notes ?? [];
-  const totalNotes = currentData?.total ?? 0;
+  const { shown, held } = useHeldAnswer(currentData, loading);
+  const summary = shown?.summary ?? null;
+  const notes = shown?.notes ?? [];
+  const totalNotes = shown?.total ?? 0;
 
   const areaRows = useMemo(() => {
     const minutesByArea = new Map<string, number>();
@@ -221,17 +228,17 @@ export function TrainingThisWeekView({
       period: { startDate: weekRange.startDate, endDate: weekRange.endDate },
       periodKind: "week",
       day: selectedDay,
-      loading: planLoading || (loading && !summary),
+      loading: planLoading || (loading && !currentData),
       error: activeError,
       storeFatal: null,
     });
   }, [
     activeError,
+    currentData,
     loading,
     planLoading,
     selectedDay,
     setTrainingSnapshot,
-    summary,
     weekRange.endDate,
     weekRange.startDate,
   ]);
@@ -291,14 +298,14 @@ export function TrainingThisWeekView({
         </Alert>
       )}
 
-      {(planLoading || (loading && !summary)) && !activeError && (
+      {(planLoading || loading) && !summary && !activeError && (
         <Group justify="center" py="lg" data-testid="training-week-loading">
           <Loader size="sm" />
         </Group>
       )}
 
-      {!activeError && summary && (
-        <>
+      {!activeError && summary && shown && (
+        <Stack gap="md" inert={held}>
           <Card
             withBorder
             radius="lg"
@@ -326,7 +333,7 @@ export function TrainingThisWeekView({
               </div>
 
               <Text size="sm" data-testid="training-week-sentence">
-                {weekSentence(t, areaRows, summary.totalMinutes, weekRange.endDate < today)}
+                {weekSentence(t, areaRows, summary.totalMinutes, shown.endDate < today)}
               </Text>
 
               <TrainingMinutesRows
@@ -453,7 +460,7 @@ export function TrainingThisWeekView({
               )}
             </Stack>
           )}
-        </>
+        </Stack>
       )}
 
       <TrainingDeleteConfirmModal

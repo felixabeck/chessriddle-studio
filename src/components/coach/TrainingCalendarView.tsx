@@ -170,6 +170,7 @@ export function TrainingCalendarView({
       <TrainingDayCard
         day={day}
         today={today}
+        firstWeekday={firstWeekday}
         onSelectDay={selectDay}
         reloadKey={reloadKey}
         onChanged={onChanged}

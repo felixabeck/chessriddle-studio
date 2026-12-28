@@ -20,7 +20,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CalendarEvent, NotebookError, TrainingSessionNote, TrainingTask } from "@/bindings";
 import { activityLabel } from "@/utils/coach/trainingActivity";
@@ -35,7 +35,7 @@ import {
 } from "@/utils/coach/calendar";
 import { charCount } from "@/utils/coach/charCount";
 import { TRAINING_MAX_SESSION_MINUTES } from "@/utils/coach/training";
-import { addCalendarDays, type CalendarDate } from "@/utils/coach/week";
+import { addCalendarDays, type CalendarDate, weekOfDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import { CoachWrittenMark } from "./CoachWrittenMark";
 import {
@@ -46,11 +46,12 @@ import {
 import { editBaseOf, isEditConflict } from "./editBase";
 import { TaskStartButton, TodayTrainingProvider, TrainingDueRows } from "./TrainingDueRows";
 import { TrainingCountSessionDialog } from "./TrainingCountSessionDialog";
-import { TrainingAdditionalSessions } from "./TrainingAdditionalSessions";
+import { TrainingAdditionalSessions, useAdditionalSessions } from "./TrainingAdditionalSessions";
 import { TrainingEventLine } from "./TrainingEventLine";
 import { RangeState } from "./TrainingPeriodDays";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useCalendarRange } from "./useCalendarRange";
+import { useHeldAnswer, withNeighbourWeeks } from "./useRangeRead";
 
 /**
  * The selected day on top of the Calendar view (rows 43, 44): its dates, what was planned (its tasks
@@ -59,10 +60,14 @@ import { useCalendarRange } from "./useCalendarRange";
  * view (#21): what is due now with Start above the tasks, and a Start on each open task a trainer
  * can open; a task shows its activity and the minutes logged toward it. Ticking a task without an
  * activity asks whether training Studio logged on its day belongs to it.
+ *
+ * It reads the day's week with the weeks beside it, so stepping from day to day changes the card in
+ * one frame. For a day further away the card keeps the day before, inert, until the new one is read.
  */
 export function TrainingDayCard({
   day,
   today,
+  firstWeekday,
   onSelectDay,
   reloadKey,
   onChanged,
@@ -77,6 +82,7 @@ export function TrainingDayCard({
 }: {
   day: CalendarDate;
   today: CalendarDate;
+  firstWeekday: number;
   onSelectDay: (day: CalendarDate) => void;
   reloadKey: number;
   onChanged: () => void;
@@ -104,21 +110,39 @@ export function TrainingDayCard({
     [onStoreFatal],
   );
 
-  const {
-    range: current,
-    loading,
-    error,
-    retry,
-    update,
-  } = useCalendarRange({
+  const around = useMemo(
+    () => withNeighbourWeeks(weekOfDate(day, firstWeekday)),
+    [day, firstWeekday],
+  );
+  const { range, loading, error, retry, update } = useCalendarRange({
     start: day,
     end: day,
+    around,
     reloadKey,
     onStoreFatal,
   });
-  const tasks = current?.tasks ?? [];
-  const dayEvents = current ? (eventsByDay(current, day, day).get(day) ?? []) : [];
-  const summary = dayTraining(tasks, current?.trained ?? []);
+  const additional = useAdditionalSessions({ day, around, reloadKey, onStoreFatal });
+  const { sessions, error: sessionsError } = additional;
+  const read = useMemo(
+    () => (range ? { day, range, sessions, sessionsError } : null),
+    [day, range, sessions, sessionsError],
+  );
+  // The day before gives way once the new day's sessions are known too, or it would change twice.
+  const sessionsPending = sessions === null && sessionsError === null && additional.loading;
+  const complete = useHeldAnswer(
+    sessionsPending ? null : read,
+    error === null && (sessionsPending || (range === null && loading)),
+  );
+  /** What the card draws. With no day to keep, the new one shows before its sessions are known. */
+  const shown = complete.shown ?? read;
+  /** The day on the card: the selected one, or for a moment the one before it. */
+  const shownDay = shown?.day ?? day;
+  const tasks = shown?.range.tasks.filter(({ date }) => date === shownDay) ?? [];
+  const dayEvents = shown ? (eventsByDay(shown.range, shownDay, shownDay).get(shownDay) ?? []) : [];
+  const summary = dayTraining(
+    tasks,
+    shown?.range.trained.filter(({ date }) => date === shownDay) ?? [],
+  );
 
   /** The task without an activity the player ticked last, while its question is open. */
   const [counting, setCounting] = useState<TrainingTask | null>(null);
@@ -157,7 +181,7 @@ export function TrainingDayCard({
               <ChevronLeft size="1rem" strokeWidth={2} aria-hidden />
             </IconAction>
             <Title order={2} size="h4" className={classes.tabular} data-testid="training-day-title">
-              {formatCalendarDate(day, i18n?.language)}
+              {formatCalendarDate(shownDay, i18n?.language)}
             </Title>
             <IconAction
               variant="default"
@@ -168,7 +192,7 @@ export function TrainingDayCard({
             >
               <ChevronRight size="1rem" strokeWidth={2} aria-hidden />
             </IconAction>
-            {day !== today && (
+            {shownDay !== today && (
               <Button
                 size="xs"
                 variant="subtle"
@@ -202,77 +226,80 @@ export function TrainingDayCard({
 
         <RangeState
           error={error}
-          loading={loading && !current}
+          loading={loading && !shown}
           onRetry={retry}
           testId="training-day"
         />
 
-        {current && (
-          <WithTodayTraining isToday={day === today} onStoreFatal={onStoreFatal}>
-            <TrainingDueRows />
-            {dayEvents.length > 0 && (
-              <Stack gap={6} data-testid="training-day-events">
-                {dayEvents.map(({ event, firstDay, lastDay }) => (
-                  <TrainingEventLine
-                    key={`${event.id}-${firstDay}`}
-                    event={event}
-                    firstDay={firstDay}
-                    lastDay={lastDay}
-                    onEdit={() => onEditEvent(event, firstDay)}
-                  />
-                ))}
-              </Stack>
-            )}
+        <WithTodayTraining isToday={shownDay === today} onStoreFatal={onStoreFatal}>
+          {shown && (
+            <Stack gap="sm" inert={complete.held} data-testid="training-day-content">
+              <TrainingDueRows />
+              {dayEvents.length > 0 && (
+                <Stack gap={6} data-testid="training-day-events">
+                  {dayEvents.map(({ event, firstDay, lastDay }) => (
+                    <TrainingEventLine
+                      key={`${event.id}-${firstDay}`}
+                      event={event}
+                      firstDay={firstDay}
+                      lastDay={lastDay}
+                      onEdit={() => onEditEvent(event, firstDay)}
+                    />
+                  ))}
+                </Stack>
+              )}
 
-            {tasks.length === 0 && dayEvents.length === 0 && summary.additionalMinutes === 0 && (
-              <Text size="sm" c="dimmed" data-testid="training-day-empty">
-                {t("Coach.Training.Day.Empty")}
-              </Text>
-            )}
-
-            {tasks.length > 0 && (
-              <Stack gap={4} data-testid="training-day-tasks">
-                <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-                  {t("Coach.Training.Week.LegendPlanned")}
+              {tasks.length === 0 && dayEvents.length === 0 && summary.additionalMinutes === 0 && (
+                <Text size="sm" c="dimmed" data-testid="training-day-empty">
+                  {t("Coach.Training.Day.Empty")}
                 </Text>
-                {tasks.map((task) => (
-                  <TrainingTaskRow
-                    key={task.id}
-                    task={task}
-                    past={day < today}
-                    onStored={replaceTask}
-                    onChanged={onChanged}
-                    onDoneStored={(changed) =>
-                      setCounting(changed.done && changed.activity === null ? changed : null)
-                    }
-                    onError={handleError}
-                    onEdit={() => onEditTask(task)}
-                    onDelete={() => onDeleteTask(task)}
-                  />
-                ))}
-              </Stack>
-            )}
+              )}
 
-            {summary.additionalMinutes > 0 && (
-              <TrainingAdditionalSessions
-                key={day}
-                day={day}
-                reloadKey={reloadKey}
-                onEdit={onEditSession}
-                onDelete={onDeleteSession}
-                onStoreFatal={onStoreFatal}
+              {tasks.length > 0 && (
+                <Stack gap={4} data-testid="training-day-tasks">
+                  <Text size="xs" fw={600} c="dimmed" tt="uppercase">
+                    {t("Coach.Training.Week.LegendPlanned")}
+                  </Text>
+                  {tasks.map((task) => (
+                    <TrainingTaskRow
+                      key={task.id}
+                      task={task}
+                      past={shownDay < today}
+                      onStored={replaceTask}
+                      onChanged={onChanged}
+                      onDoneStored={(changed) =>
+                        setCounting(changed.done && changed.activity === null ? changed : null)
+                      }
+                      onError={handleError}
+                      onEdit={() => onEditTask(task)}
+                      onDelete={() => onDeleteTask(task)}
+                    />
+                  ))}
+                </Stack>
+              )}
+
+              {summary.additionalMinutes > 0 && (
+                <TrainingAdditionalSessions
+                  sessions={shown.sessions}
+                  loading={additional.loading && !complete.held}
+                  error={shown.sessionsError}
+                  onRetry={additional.retry}
+                  onEdit={onEditSession}
+                  onDelete={onDeleteSession}
+                />
+              )}
+
+              <QuickAddTask
+                key={shownDay}
+                day={shownDay}
+                onAdded={onChanged}
+                onError={handleError}
+                onMore={(title) => onMoreTask(shownDay, title)}
+                onAddEvent={() => onAddEvent(shownDay)}
               />
-            )}
-
-            <QuickAddTask
-              day={day}
-              onAdded={onChanged}
-              onError={handleError}
-              onMore={(title) => onMoreTask(day, title)}
-              onAddEvent={() => onAddEvent(day)}
-            />
-          </WithTodayTraining>
-        )}
+            </Stack>
+          )}
+        </WithTodayTraining>
       </Stack>
       <TrainingCountSessionDialog
         task={counting}
@@ -284,7 +311,10 @@ export function TrainingDayCard({
   );
 }
 
-/** Today's training (#21) around today's card only: another day reads neither Library nor lessons. */
+/**
+ * Today's training (#21) around the day's content. The Library and the lessons are first read when
+ * today is shown, and then stay read, so coming back to today shows what is due at once.
+ */
 function WithTodayTraining({
   isToday,
   onStoreFatal,
@@ -294,8 +324,14 @@ function WithTodayTraining({
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
   children: ReactNode;
 }) {
-  if (!isToday) return <>{children}</>;
-  return <TodayTrainingProvider onStoreFatal={onStoreFatal}>{children}</TodayTrainingProvider>;
+  const [todayShown, setTodayShown] = useState(isToday);
+  if (isToday && !todayShown) setTodayShown(true);
+  if (!isToday && !todayShown) return <>{children}</>;
+  return (
+    <TodayTrainingProvider isToday={isToday} onStoreFatal={onStoreFatal}>
+      {children}
+    </TodayTrainingProvider>
+  );
 }
 
 /**
@@ -531,8 +567,9 @@ function TrainingTaskRow({
         draft,
         editBaseOf(commentBaseRef.current, replaceCommentRef.current),
       );
-      if (!mountedRef.current) return;
+      // Also when the row is gone: the days read ahead keep the comment for coming back.
       onStored(stored);
+      if (!mountedRef.current) return;
       setEditing(false);
     } catch (cause) {
       if (!mountedRef.current) return;
@@ -747,9 +784,10 @@ function QuickAddTask({
         materialId: null,
         repeat: null,
       });
+      // Also when another day shows by now: the days read ahead need the new task.
+      onAdded();
       if (!mountedRef.current) return;
       setTitle("");
-      onAdded();
     } catch (cause) {
       if (!mountedRef.current) return;
       const code = onError(cause);

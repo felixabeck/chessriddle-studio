@@ -25,6 +25,7 @@ import {
   coachTrainingSnapshotAtom,
   coachTrainingWeekOffsetAtom,
 } from "./coachPageState";
+import { HOLD_ANSWER_MS } from "./useRangeRead";
 
 const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
@@ -120,6 +121,11 @@ const { coachNotebookRevisionAtom } = await import("@/state/coachNotebookRevisio
 const { addCalendarDays } = await import("@/utils/coach/week");
 
 const TODAY = "2026-12-09"; // a Wednesday
+/** What the day card and the week read for a day of TODAY's week: that week and the ones beside it. */
+const AROUND_TODAY = { startDate: "2026-11-30", endDate: "2026-12-20" };
+/** A day outside {@link AROUND_TODAY}, and what is read for it. */
+const FAR_DAY = "2027-01-06";
+const AROUND_FAR_DAY = { startDate: "2026-12-28", endDate: "2027-01-17" };
 
 function makeTask(fields: Partial<TrainingTask>): TrainingTask {
   return {
@@ -198,6 +204,20 @@ let stored: {
 
 function area(id: string, name: string, sortOrder: number): TrainingArea {
   return { id, name, weeklyTargetMinutes: 60, sortOrder, activities: [] };
+}
+
+function makePlan(fields: Partial<TrainingPlan>): TrainingPlan {
+  return {
+    goal: "",
+    note: "",
+    firstWeekday: 1,
+    areas: [],
+    weeklyQuestions: [],
+    monthlyQuestions: [],
+    createdAt: 0,
+    updatedAt: 0,
+    ...fields,
+  };
 }
 
 function rangeOf(startDate: string, endDate: string): CalendarRange {
@@ -382,6 +402,12 @@ describe("Training calendar view", () => {
       el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
     );
 
+  /** Selects a day as a link from elsewhere does, without stepping there; `null` is today. */
+  async function select(store: ReturnType<typeof createStore>, day: string | null) {
+    await act(async () => store.set(coachTrainingSelectedDayAtom, day));
+    await flush();
+  }
+
   const rows = () => [
     ...container.querySelectorAll<HTMLElement>('[data-testid="training-task-row"]'),
   ];
@@ -392,7 +418,7 @@ describe("Training calendar view", () => {
 
   test("the day lists its dates and tasks with ticks, comments and a summary", async () => {
     await render();
-    expect(mocks.notebookListCalendar).toHaveBeenCalledWith({ startDate: TODAY, endDate: TODAY });
+    expect(mocks.notebookListCalendar).toHaveBeenCalledWith(AROUND_TODAY);
     const event = container.querySelector('[data-testid="training-event-line"]');
     expect(event?.textContent).toContain("Club night");
     expect(event?.textContent).toContain("19:30");
@@ -870,10 +896,7 @@ describe("Training calendar view", () => {
 
     await act(async () => (club as HTMLButtonElement).click());
     await flush();
-    expect(mocks.notebookListCalendar).toHaveBeenCalledWith({
-      startDate: "2026-12-16",
-      endDate: "2026-12-16",
-    });
+    expect(byTestId("training-event-line")?.textContent).toContain("Club night");
     expect(club?.getAttribute("data-selected")).toBe("true");
   });
 
@@ -1089,6 +1112,10 @@ describe("Training calendar view", () => {
     await click(byTestId("training-day-next"));
     expect(byTestId("training-today-due")).toBeNull();
     expect(document.querySelector('[data-testid="training-task-start"]')).toBeNull();
+
+    // Coming back, what is due is there at once: it stayed read.
+    await click(byTestId("training-day-prev"));
+    expect(byTestId("training-today-due")).not.toBeNull();
     expect(mocks.notebookLessonTrainingItems).toHaveBeenCalledTimes(1);
   });
 
@@ -1524,29 +1551,26 @@ describe("Training calendar view", () => {
   });
 
   test("a failed day read offers Try again; a broken store is handed on", async () => {
-    let failures: string[] = ["storage"];
+    let failure: "storage" | "damaged" | null = "storage";
     mocks.notebookListCalendar.mockImplementation(async ({ startDate, endDate }) => {
-      const code = startDate === endDate ? failures.shift() : undefined;
-      if (code) throw new NotebookCommandError(code as "storage");
+      if (failure) throw new NotebookCommandError(failure);
       return rangeOf(startDate, endDate);
     });
-    await render();
+    const store = await render();
     expect(byTestId("training-day-error")).not.toBeNull();
     expect(rows()).toHaveLength(0);
+    failure = null;
     await click(byTestId("training-day-error")!.querySelector("button"));
     expect(byTestId("training-day-error")).toBeNull();
     expect(rows()).toHaveLength(2);
 
-    failures = ["damaged"];
-    await click(byTestId("training-day-next"));
+    failure = "damaged";
+    await select(store, FAR_DAY);
     expect(onStoreFatal).toHaveBeenCalledWith("damaged");
   });
 
   test("a cancelled day read shows no error and hands nothing on", async () => {
-    mocks.notebookListCalendar.mockImplementation(async ({ startDate, endDate }) => {
-      if (startDate === endDate) throw new NotebookCommandError("cancelled");
-      return rangeOf(startDate, endDate);
-    });
+    mocks.notebookListCalendar.mockRejectedValue(new NotebookCommandError("cancelled"));
     await render();
     expect(byTestId("training-day-error")).toBeNull();
     expect(onStoreFatal).not.toHaveBeenCalled();
@@ -1599,15 +1623,14 @@ describe("Training calendar view", () => {
   });
 
   test("a failed read for a day no longer shown is dropped", async () => {
-    await render();
+    const store = await render();
     const slow = deferred<CalendarRange>();
     mocks.notebookListCalendar.mockImplementation(async ({ startDate, endDate }) =>
-      startDate === "2026-12-10" && endDate === "2026-12-10"
-        ? slow.promise
-        : rangeOf(startDate, endDate),
+      startDate === AROUND_FAR_DAY.startDate ? slow.promise : rangeOf(startDate, endDate),
     );
-    await click(byTestId("training-day-next"));
-    await click(byTestId("training-day-prev"));
+    await select(store, FAR_DAY);
+    expect(mocks.notebookListCalendar).toHaveBeenLastCalledWith(AROUND_FAR_DAY);
+    await select(store, null);
     await act(async () => slow.reject(new NotebookCommandError("storage")));
     await flush();
     expect(byTestId("training-day-error")).toBeNull();
@@ -1615,20 +1638,19 @@ describe("Training calendar view", () => {
   });
 
   test("an answer for a day no longer shown is dropped", async () => {
-    await render();
+    const store = await render();
     const slow = deferred<CalendarRange>();
     mocks.notebookListCalendar.mockImplementation(async ({ startDate, endDate }) =>
-      startDate === "2026-12-10" && endDate === "2026-12-10"
-        ? slow.promise
-        : rangeOf(startDate, endDate),
+      startDate === AROUND_FAR_DAY.startDate ? slow.promise : rangeOf(startDate, endDate),
     );
-    await click(byTestId("training-day-next"));
-    await click(byTestId("training-day-prev"));
+    await select(store, FAR_DAY);
+    expect(mocks.notebookListCalendar).toHaveBeenLastCalledWith(AROUND_FAR_DAY);
+    await select(store, null);
     await act(async () =>
       slow.resolve({
         events: [],
         occurrences: [],
-        tasks: [makeTask({ id: "late", date: "2026-12-10", title: "Stale" })],
+        tasks: [makeTask({ id: "late", title: "Stale" })],
         trained: [],
         truncated: false,
       }),
@@ -1642,19 +1664,311 @@ describe("Training calendar view", () => {
     await render();
     expect(byTestId("training-day-today")).toBeNull();
     await click(byTestId("training-day-next"));
-    expect(mocks.notebookListCalendar).toHaveBeenCalledWith({
-      startDate: "2026-12-10",
-      endDate: "2026-12-10",
-    });
+    expect(byTestId("training-day-title")?.textContent).toContain("10");
     expect(byTestId("training-day-empty")).not.toBeNull();
     expect(byTestId("training-day-summary")).toBeNull();
     await click(byTestId("training-day-today"));
     expect(byTestId("training-day-today")).toBeNull();
     expect(rows()).toHaveLength(2);
     await click(byTestId("training-day-prev"));
-    expect(mocks.notebookListCalendar).toHaveBeenCalledWith({
-      startDate: "2026-12-08",
-      endDate: "2026-12-08",
+    expect(byTestId("training-day-title")?.textContent).toContain("8");
+    expect(rows()).toHaveLength(0);
+  });
+
+  describe("changing the day or the period never blanks the page", () => {
+    /** From now on no read answers. */
+    const holdReads = () => {
+      const never = () => new Promise<never>(() => {});
+      mocks.notebookListCalendar.mockImplementation(never);
+      mocks.notebookListSessionNotes.mockImplementation(never);
+      mocks.notebookTrainingMinutesSummary.mockImplementation(never);
+    };
+    const title = () => byTestId("training-day-title")?.textContent;
+
+    test("a step to a day beside it, also into the next week, needs no read", async () => {
+      stored.tasks.push(
+        makeTask({ id: "sun", date: "2026-12-13", title: "Sunday task" }),
+        makeTask({ id: "mon", date: "2026-12-14", title: "Monday task" }),
+      );
+      stored.trained = [{ date: "2026-12-14", areaId: null, minutes: 31, additionalMinutes: 31 }];
+      mocks.notebookListSessionNotes.mockResolvedValue({
+        notes: [makeEntry({ date: "2026-12-14" }), makeEntry({ id: "n2", date: "2026-12-15" })],
+        total: 2,
+      });
+      await render();
+      holdReads();
+      for (let i = 0; i < 4; i += 1) await click(byTestId("training-day-next"));
+      expect(rows().map((row) => row.textContent)).toEqual([
+        expect.stringContaining("Sunday task"),
+      ]);
+      expect(mocks.notebookListCalendar).toHaveBeenCalledTimes(2);
+      await click(byTestId("training-day-next"));
+      // The next week shows at once, while the weeks around it are read behind it.
+      expect(mocks.notebookListCalendar).toHaveBeenLastCalledWith({
+        startDate: "2026-12-07",
+        endDate: "2026-12-27",
+      });
+      expect(byTestId("training-week-days")?.textContent).toContain("14");
+      expect(byTestId("training-week-days")?.closest("[inert]")).toBeNull();
+      expect(rows().map((row) => row.textContent)).toEqual([
+        expect.stringContaining("Monday task"),
+      ]);
+      expect(document.querySelectorAll('[data-testid="training-additional-row"]')).toHaveLength(1);
+      expect(byTestId("training-day-content")?.hasAttribute("inert")).toBe(false);
+      expect(document.querySelector('[data-testid$="-loading"]')).toBeNull();
+      expect(document.querySelector('[data-testid="training-week-summary"]')).not.toBeNull();
+    });
+
+    test("a day further away keeps the day before, inert and under its own date, until it is read", async () => {
+      const store = await render();
+      const before = title();
+      const calendar = deferred<CalendarRange>();
+      const sessions = deferred<{ notes: TrainingSessionNote[]; total: number }>();
+      stored.tasks.push(makeTask({ id: "far", date: FAR_DAY, title: "Far task" }));
+      mocks.notebookListCalendar.mockReturnValue(calendar.promise);
+      mocks.notebookListSessionNotes.mockReturnValue(sessions.promise);
+      await select(store, FAR_DAY);
+      expect(title()).toBe(before);
+      expect(rows()).toHaveLength(2);
+      expect(byTestId("training-day-content")?.hasAttribute("inert")).toBe(true);
+      expect(byTestId("training-day-loading")).toBeNull();
+
+      // The day changes once, when its sessions are known too.
+      await act(async () =>
+        calendar.resolve(rangeOf(AROUND_FAR_DAY.startDate, AROUND_FAR_DAY.endDate)),
+      );
+      expect(title()).toBe(before);
+      await act(async () => sessions.resolve({ notes: [], total: 0 }));
+      await flush();
+      expect(title()).not.toBe(before);
+      expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("Far task")]);
+      expect(byTestId("training-day-content")?.hasAttribute("inert")).toBe(false);
+    });
+
+    test("a slow read shows the new day with a loader, and a failed one its error", async () => {
+      const store = await render();
+      const before = title();
+      const calendar = deferred<CalendarRange>();
+      mocks.notebookListCalendar.mockReturnValue(calendar.promise);
+      vi.useFakeTimers();
+      try {
+        await select(store, FAR_DAY);
+        await act(async () => vi.advanceTimersByTime(HOLD_ANSWER_MS - 1));
+        expect(title()).toBe(before);
+        await act(async () => vi.advanceTimersByTime(1));
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(title()).not.toBe(before);
+      expect(rows()).toHaveLength(0);
+      expect(byTestId("training-day-loading")).not.toBeNull();
+      await act(async () => calendar.reject(new NotebookCommandError("storage")));
+      await flush();
+      expect(byTestId("training-day-error")).not.toBeNull();
+      expect(rows()).toHaveLength(0);
+    });
+
+    test("another month keeps the grid before it, inert, until it is read", async () => {
+      const store = createStore();
+      store.set(coachTrainingPeriodKindAtom, "month");
+      await render(store);
+      const next = deferred<CalendarRange>();
+      mocks.notebookListCalendar.mockReturnValue(next.promise);
+      const firstDay = () => byTestId("training-month-day")?.getAttribute("data-day");
+      const grid = () => byTestId("training-month-grid");
+      await click(byTestId("training-month-next"));
+      expect(firstDay()).toBe("2026-11-30");
+      expect(grid()?.closest("[inert]")).not.toBeNull();
+      expect(byTestId("training-month-loading")).toBeNull();
+      const outside = (day: string) =>
+        container.querySelector(`[data-day="${day}"]`)?.getAttribute("data-outside");
+      expect(outside("2026-12-15")).toBeNull();
+      expect(byTestId("training-month-summary")?.textContent).toContain("December");
+      expect(store.get(coachTrainingSnapshotAtom)).toMatchObject({
+        period: { startDate: "2027-01-01", endDate: "2027-01-31" },
+        loading: true,
+      });
+      await act(async () => next.resolve(rangeOf("2026-12-28", "2027-01-31")));
+      await flush();
+      expect(firstDay()).toBe("2026-12-28");
+      expect(grid()?.closest("[inert]")).toBeNull();
+    });
+
+    test("a week further away keeps the days and figures before it, inert, until it is read", async () => {
+      const store = await render(createStore(), makePlan({ areas: [area("study", "Study", 0)] }));
+      const calendar = deferred<CalendarRange>();
+      const minutes = deferred<unknown>();
+      mocks.notebookListCalendar.mockReturnValue(calendar.promise);
+      mocks.notebookTrainingMinutesSummary.mockReturnValue(minutes.promise);
+      const days = () => byTestId("training-week-days");
+      const figures = () => byTestId("training-week-summary");
+      const daysBefore = days()?.textContent;
+      const loadingSeen: unknown[] = [];
+      const stop = store.sub(coachTrainingSnapshotAtom, () => {
+        loadingSeen.push(store.get(coachTrainingSnapshotAtom)?.loading);
+      });
+      await act(async () => store.set(coachTrainingWeekOffsetAtom, -4));
+      stop();
+      expect(days()?.textContent).toBe(daysBefore);
+      expect(days()?.closest("[inert]")).not.toBeNull();
+      expect(figures()?.closest("[inert]")).not.toBeNull();
+      // The sentence is still about the running week, not about one that is over.
+      const sentence = () => byTestId("training-week-sentence")?.textContent;
+      expect(sentence()).toContain("Sentence.Open");
+      expect(byTestId("training-week-loading")).toBeNull();
+      expect(byTestId("training-week-days-loading")).toBeNull();
+      expect(loadingSeen).toEqual([true]);
+      expect(store.get(coachTrainingSnapshotAtom)).toMatchObject({
+        period: { startDate: "2026-11-09", endDate: "2026-11-15" },
+        loading: true,
+      });
+      await act(async () => {
+        calendar.resolve(rangeOf("2026-11-02", "2026-11-22"));
+        minutes.resolve({
+          byArea: [],
+          withoutAreaMinutes: 0,
+          totalMinutes: 0,
+          sessionCount: 0,
+          doneTaskCount: 0,
+        });
+      });
+      await flush();
+      expect(days()?.textContent).not.toBe(daysBefore);
+      expect(days()?.closest("[inert]")).toBeNull();
+      expect(figures()?.closest("[inert]")).toBeNull();
+      expect(sentence()).toContain("Sentence.Short");
+    });
+
+    test("a week that could not be read leaves its error behind when another one is selected", async () => {
+      const store = await render();
+      mocks.notebookTrainingMinutesSummary.mockRejectedValueOnce(
+        new NotebookCommandError("storage"),
+      );
+      await act(async () => store.set(coachTrainingWeekOffsetAtom, 4));
+      await flush();
+      expect(byTestId("training-week-error")).not.toBeNull();
+      const errors: unknown[] = [];
+      const stop = store.sub(coachTrainingSnapshotAtom, () => {
+        errors.push(store.get(coachTrainingSnapshotAtom)?.error);
+      });
+      await act(async () => store.set(coachTrainingWeekOffsetAtom, 5));
+      await flush();
+      stop();
+      expect(byTestId("training-week-error")).toBeNull();
+      expect(new Set(errors)).toEqual(new Set([null]));
+    });
+
+    test("a failed read of the sessions beside the plan says so, locks nothing on Try again, and never touches the day before", async () => {
+      stored.trained = [
+        { date: TODAY, areaId: null, minutes: 31, additionalMinutes: 31 },
+        { date: FAR_DAY, areaId: null, minutes: 31, additionalMinutes: 31 },
+      ];
+      const alert = () => byTestId("training-day-additional-error");
+      const sessionRows = () =>
+        document.querySelectorAll('[data-testid="training-additional-row"]').length;
+      mocks.notebookListSessionNotes.mockImplementation(async ({ startDate, endDate }) => {
+        // The week's own list reads one week, the day card three.
+        if (startDate !== "2026-12-07") throw new NotebookCommandError("storage");
+        const notes = [makeEntry({}), makeEntry({ id: "far", date: FAR_DAY })].filter(
+          ({ date }) => date >= startDate && date <= endDate,
+        );
+        return { notes, total: notes.length };
+      });
+      const store = await render();
+      expect(alert()).not.toBeNull();
+      const again = deferred<{ notes: TrainingSessionNote[]; total: number }>();
+      mocks.notebookListSessionNotes.mockReturnValueOnce(again.promise);
+      await click(alert()!.querySelector("button"));
+      expect(byTestId("training-day-content")?.hasAttribute("inert")).toBe(false);
+      await act(async () => again.resolve({ notes: [makeEntry({})], total: 1 }));
+      await flush();
+      expect(alert()).toBeNull();
+      expect(sessionRows()).toBe(1);
+
+      // The far day's sessions fail before its tasks are read: today's stay as they were.
+      const calendar = deferred<CalendarRange>();
+      mocks.notebookListCalendar.mockReturnValue(calendar.promise);
+      await select(store, FAR_DAY);
+      expect(alert()).toBeNull();
+      expect(sessionRows()).toBe(1);
+      await act(async () =>
+        calendar.resolve(rangeOf(AROUND_FAR_DAY.startDate, AROUND_FAR_DAY.endDate)),
+      );
+      await flush();
+      expect(alert()).not.toBeNull();
+    });
+
+    test("a cancelled read of the sessions ends its loader; a broken store is handed on", async () => {
+      stored.trained = [{ date: TODAY, areaId: null, minutes: 31, additionalMinutes: 31 }];
+      mocks.notebookListSessionNotes.mockRejectedValue(new NotebookCommandError("cancelled"));
+      await render();
+      expect(byTestId("training-day-additional")).not.toBeNull();
+      expect(byTestId("training-day-additional-loading")).toBeNull();
+      expect(onStoreFatal).not.toHaveBeenCalled();
+
+      mocks.notebookListSessionNotes.mockImplementation(async ({ startDate }) => {
+        // Only the day card's read of three weeks finds the store broken.
+        if (startDate === AROUND_TODAY.startDate) throw new NotebookCommandError("damaged");
+        return { notes: [], total: 0 };
+      });
+      await render(createStore(), null, 1);
+      expect(onStoreFatal).toHaveBeenCalledWith("damaged");
+    });
+
+    test("the day and the week read the same days for a plan whose week starts on Sunday", async () => {
+      await render(createStore(), makePlan({ firstWeekday: 7 }));
+      const asked = { startDate: "2026-11-29", endDate: "2026-12-19" };
+      expect(mocks.notebookListCalendar.mock.calls).toEqual([[asked], [asked]]);
+    });
+
+    test("the Library and the lessons are first read when today is shown", async () => {
+      const store = createStore();
+      store.set(coachTrainingSelectedDayAtom, "2026-12-10");
+      await render(store);
+      expect(mocks.notebookLessonTrainingItems).not.toHaveBeenCalled();
+      await click(byTestId("training-day-today"));
+      expect(mocks.notebookLessonTrainingItems).toHaveBeenCalledTimes(1);
+    });
+
+    test("a comment and a task stored after the day was left are there on coming back", async () => {
+      await render();
+      const comment = deferred<TrainingTask>();
+      mocks.notebookSetTaskComment.mockReturnValueOnce(comment.promise);
+      await click(rows()[0].querySelector('[data-testid="training-task-comment-open"]'));
+      await type(inputOf("training-task-comment-input"), "Missed a fork");
+      await blur(inputOf("training-task-comment-input"));
+      await click(byTestId("training-day-next"));
+      await act(async () => comment.resolve(makeTask({ id: "t1", comment: "Missed a fork" })));
+      await click(byTestId("training-day-prev"));
+      expect(rows()[0].textContent).toContain("Missed a fork");
+
+      const added = deferred<TrainingTask[]>();
+      mocks.notebookCreateTasks.mockReturnValueOnce(added.promise);
+      await type(inputOf("training-day-add-input"), "New drill");
+      await pressEnter(inputOf("training-day-add-input"));
+      await click(byTestId("training-day-next"));
+      expect(onChanged).not.toHaveBeenCalled();
+      // The title was typed for the day before.
+      expect(inputOf("training-day-add-input").value).toBe("");
+      await act(async () => added.resolve([]));
+      expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    test("a change stored while the days are being read is read again", async () => {
+      const store = await render();
+      const early = deferred<CalendarRange>();
+      const stale = rangeOf(AROUND_TODAY.startDate, AROUND_TODAY.endDate);
+      mocks.notebookListCalendar.mockReturnValueOnce(early.promise);
+      await render(store, null, 1);
+      stored.tasks[0] = makeTask({ id: "t1", comment: "Missed a fork" });
+      mocks.notebookSetTaskComment.mockResolvedValueOnce(stored.tasks[0]);
+      await click(rows()[0].querySelector('[data-testid="training-task-comment-open"]'));
+      await type(inputOf("training-task-comment-input"), "Missed a fork");
+      await blur(inputOf("training-task-comment-input"));
+      await flush();
+      await act(async () => early.resolve(stale));
+      await flush();
+      expect(rows()[0].textContent).toContain("Missed a fork");
     });
   });
 
@@ -1917,16 +2231,7 @@ describe("Training calendar view", () => {
   test("the month starts on the plan's first weekday", async () => {
     const store = createStore();
     store.set(coachTrainingPeriodKindAtom, "month");
-    await render(store, {
-      goal: "",
-      note: "",
-      firstWeekday: 7,
-      areas: [],
-      weeklyQuestions: [],
-      monthlyQuestions: [],
-      createdAt: 0,
-      updatedAt: 0,
-    });
+    await render(store, makePlan({ firstWeekday: 7 }));
     const cells = container.querySelectorAll('[data-testid="training-month-day"]');
     expect(cells[0].getAttribute("data-day")).toBe("2026-11-29");
     expect(mocks.notebookListCalendar).toHaveBeenCalledWith({

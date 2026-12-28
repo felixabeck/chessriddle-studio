@@ -1,19 +1,19 @@
 import { Badge, Group, Stack, Text } from "@mantine/core";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingSessionNote } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
-import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { readNotebookRows } from "@/utils/coach/notebook";
 import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import { entryActivityLabel } from "@/utils/coach/trainingActivity";
-import type { CalendarDate } from "@/utils/coach/week";
+import type { CalendarDate, CalendarDateRange } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import { CoachWrittenMark } from "./CoachWrittenMark";
-import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
+import type { NotebookStoreFatalState } from "./coachPageState";
 import { RangeState } from "./TrainingPeriodDays";
+import { useRangeRead } from "./useRangeRead";
 
 /** What a session was: its activity and game, or the first line of what the player wrote. */
 function sessionTitle(t: ReturnType<typeof useTranslation>["t"], note: TrainingSessionNote) {
@@ -27,61 +27,63 @@ function sessionTitle(t: ReturnType<typeof useTranslation>["t"], note: TrainingS
   );
 }
 
-/** The day's training beside the plan: every session that counts toward no task. */
-export function TrainingAdditionalSessions({
+/** Every session of `range` that counts toward no task, oldest first, as the days went. */
+async function readAdditionalSessions(range: CalendarDateRange, isCurrent: () => boolean) {
+  const read = await readNotebookRows(
+    (offset) =>
+      tauri.notebookListSessionNotes({ ...range, limit: TRAINING_LIST_PAGE_SIZE, offset }),
+    (page) => page.notes,
+    TRAINING_LIST_PAGE_SIZE,
+    0,
+    (page) => page.total,
+    isCurrent,
+  );
+  return read && read.rows.filter((note) => note.taskId === null).reverse();
+}
+
+/** The sessions of `day` beside the plan, read with the days `around` it. */
+export function useAdditionalSessions({
   day,
+  around,
   reloadKey,
-  onEdit,
-  onDelete,
   onStoreFatal,
 }: {
   day: CalendarDate;
+  around: CalendarDateRange;
   reloadKey: number;
-  onEdit: (note: TrainingSessionNote) => void;
-  onDelete: (note: TrainingSessionNote) => void;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
 }) {
+  const { data, loading, error, retry } = useRangeRead({
+    start: day,
+    end: day,
+    readStart: around.startDate,
+    readEnd: around.endDate,
+    reloadKey,
+    read: readAdditionalSessions,
+    onStoreFatal,
+  });
+  const sessions = useMemo(() => data && data.filter(({ date }) => date === day), [data, day]);
+  return { sessions, loading, error, retry };
+}
+
+/** The day's training beside the plan: every session that counts toward no task. */
+export function TrainingAdditionalSessions({
+  sessions,
+  loading,
+  error,
+  onRetry,
+  onEdit,
+  onDelete,
+}: {
+  /** `null` until they are read. */
+  sessions: readonly TrainingSessionNote[] | null;
+  loading: boolean;
+  error: NotebookError | null;
+  onRetry: () => void;
+  onEdit: (note: TrainingSessionNote) => void;
+  onDelete: (note: TrainingSessionNote) => void;
+}) {
   const { t } = useTranslation();
-  const [sessions, setSessions] = useState<TrainingSessionNote[] | null>(null);
-  const [error, setError] = useState<NotebookError | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
-
-  useEffect(() => {
-    let current = true;
-    void attempt;
-    readNotebookRows(
-      (offset) =>
-        tauri.notebookListSessionNotes({
-          startDate: day,
-          endDate: day,
-          limit: TRAINING_LIST_PAGE_SIZE,
-          offset,
-        }),
-      (page) => page.notes,
-      TRAINING_LIST_PAGE_SIZE,
-      0,
-      (page) => page.total,
-      () => current,
-    )
-      .then((read) => {
-        if (!read) return;
-        setError(null);
-        // Oldest first, as the day went.
-        setSessions(read.rows.filter((note) => note.taskId === null).reverse());
-      })
-      .catch((cause: unknown) => {
-        if (!current) return;
-        const code = notebookErrorCode(cause);
-        if (code === "cancelled") return;
-        if (isNotebookStoreFatalError(code)) onStoreFatal(code);
-        else setError(code);
-      });
-    return () => {
-      current = false;
-    };
-  }, [day, reloadKey, attempt, onStoreFatal]);
-
   return (
     <Stack gap={4} data-testid="training-day-additional">
       <Text size="xs" fw={600} c="dimmed" tt="uppercase">
@@ -89,8 +91,8 @@ export function TrainingAdditionalSessions({
       </Text>
       <RangeState
         error={error}
-        loading={sessions === null && error === null}
-        onRetry={retry}
+        loading={loading && sessions === null}
+        onRetry={onRetry}
         testId="training-day-additional"
       />
       {!error &&

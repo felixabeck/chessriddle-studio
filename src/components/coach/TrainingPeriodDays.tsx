@@ -39,6 +39,7 @@ import { dayNumber, formatMonth } from "./trainingFormat";
 import { TrainingMinutesRows } from "./TrainingMinutesRows";
 import { TrainingWeekChart } from "./TrainingWeekChart";
 import { useCalendarRange } from "./useCalendarRange";
+import { useHeldAnswer, withNeighbourWeeks } from "./useRangeRead";
 
 /** How many dates a month cell names before "+n". */
 const MONTH_CELL_EVENTS = 2;
@@ -133,16 +134,25 @@ export function TrainingWeekDays({
   reloadKey: number;
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
 }) {
+  const { startDate, endDate } = week;
+  const around = useMemo(() => withNeighbourWeeks({ startDate, endDate }), [startDate, endDate]);
   const { range, loading, error, retry } = useCalendarRange({
-    start: week.startDate,
-    end: week.endDate,
+    start: startDate,
+    end: endDate,
+    around,
     reloadKey,
     onStoreFatal,
   });
-  const maps = useDayMaps(range, week.startDate, week.endDate);
+  const read = useMemo(
+    () => (range ? { week: { startDate, endDate }, range } : null),
+    [range, startDate, endDate],
+  );
+  const { shown, held } = useHeldAnswer(read, loading);
+  const shownWeek = shown?.week ?? week;
+  const maps = useDayMaps(shown?.range ?? null, shownWeek.startDate, shownWeek.endDate);
   const weekDays = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addCalendarDays(week.startDate, i)),
-    [week.startDate],
+    () => Array.from({ length: 7 }, (_, i) => addCalendarDays(shownWeek.startDate, i)),
+    [shownWeek.startDate],
   );
 
   if (!maps) {
@@ -152,7 +162,7 @@ export function TrainingWeekDays({
   }
 
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" inert={held}>
       {error && (
         <RangeState error={error} loading={false} onRetry={retry} testId="training-week-days" />
       )}
@@ -208,10 +218,20 @@ export function TrainingMonthGrid({
     reloadKey,
     onStoreFatal,
   });
-  const maps = useDayMaps(range, first, last);
+  const read = useMemo(() => (range ? { month, weeks, range } : null), [month, weeks, range]);
+  const { shown, held } = useHeldAnswer(read, loading);
+  const shownMonth = shown?.month ?? month;
+  const shownWeeks = shown?.weeks ?? weeks;
+  const maps = useDayMaps(
+    shown?.range ?? null,
+    shownWeeks[0][0],
+    shownWeeks[shownWeeks.length - 1][6],
+  );
+  // The Coach's page context hears of the month asked for, not of the one held on screen.
+  const waiting = loading && range === null;
   useEffect(() => {
-    onStateChange?.({ loading: loading && !maps, error });
-  }, [error, loading, maps, onStateChange]);
+    onStateChange?.({ loading: waiting, error });
+  }, [error, waiting, onStateChange]);
 
   if (!maps) {
     return <RangeState error={error} loading={loading} onRetry={retry} testId="training-month" />;
@@ -222,14 +242,14 @@ export function TrainingMonthGrid({
   const share = (minutes: number) => ({ "--day-share": minutes / scale }) as CSSProperties;
 
   return (
-    <Stack gap="md">
+    <Stack gap="md" inert={held}>
       <Card withBorder radius="lg" padding="xs" className={classes.card}>
         <Stack gap="xs">
           {error && (
             <RangeState error={error} loading={false} onRetry={retry} testId="training-month" />
           )}
           <div className={classes.monthGrid} data-testid="training-month-grid">
-            {weeks[0].map((day) => (
+            {shownWeeks[0].map((day) => (
               <Text
                 key={`head-${day}`}
                 size="xs"
@@ -240,9 +260,9 @@ export function TrainingMonthGrid({
                 {formatWeekdayShort(day, i18n?.language)}
               </Text>
             ))}
-            {weeks.flat().map((day) => {
+            {shownWeeks.flat().map((day) => {
               const events = maps.events.get(day) ?? [];
-              const outside = day < month.startDate || day > month.endDate;
+              const outside = day < shownMonth.startDate || day > shownMonth.endDate;
               const training = maps.summaries.get(day) ?? dayTraining([], []);
               const minutes = dayMinutesText(t, training);
               // The month shows areas and minutes; what was additional is told in the hint.
@@ -326,7 +346,7 @@ export function TrainingMonthGrid({
           </Group>
         </Stack>
       </Card>
-      {areas && <MonthMinutes month={month} areas={areas} range={range} />}
+      {areas && <MonthMinutes month={shownMonth} areas={areas} range={shown?.range ?? null} />}
     </Stack>
   );
 }
