@@ -42044,7 +42044,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Library sync mixes up renames and content changes between two computers: a rename there causes a needless download or a false "Changed on two devices", and a rename here can get lost
 
-* **ID:** f-20261228-11 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-11 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Three reviewers' candidates; replayed with a port of the planner to Python, not in the running app.
 * **Where:** `src-tauri/src/library_sync/planner.rs:82-107` (`server_changed`, `base_from`), `:236`, `:261-286`; `src-tauri/src/library_sync/worker.rs:2618-2630` (`pull_into`); test `src-tauri/src/library_sync/planner.rs:997-1027`
@@ -42053,6 +42053,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** `server_changed`: when both hashes are known, compare only the hashes; use the version only if one is missing. In `pull_into` and `base_from` keep `local_name` and `local_kind` of the previous base if there is one, else the current values; the next run then sends the rename. Leave the base written after an upload as it is. Do both parts together: with (2) alone the late rename triggers the needless download of (1). The other computer's own file name stays unchanged, as today.
 * **Proof:** planner, base (2, "s1", "l1"), row (3, "s1", "Theirs"): local "l1" → no action (red: Pull); local "l2" → Put with `Replace(3)` and the name "Theirs" (red: Conflict). Worker, two devices: B renames while the website gets newer content → at the end new content and B's name (red: old name). Controls: row (3, "s2") still pulls or conflicts; a row re-created at version 1 with other bytes still pulls; `a_rename_on_one_device_is_not_reverted_by_the_other`. The test at `planner.rs:999-1012` says "version moved" but uses the same version on both sides; correct it to `row(3, "s1", "Theirs")`.
 * **Prior art:** 2b71ead85 introduced the base; d-20261124-23, d-20261223-05.
+* **Handled (2026-12-28, drain session 5262f5b5-8aef-4758-8481-064e6b862ed9):** dbdd4820e, together with f-20261228-18, because both change the same planner decision.
+  * `server_content_changed` (before: `server_changed`) compares the hashes and uses the version only when one is missing. `base_from` keeps the name and kind of the previous base, also in `pull_into`, so the next run sends a rename made here.
+  * **Proof:** planner tests for a rename elsewhere, with and without an edit here, and for the kept name and kind; worker tests `a_rename_elsewhere_downloads_nothing_and_never_asks_about_an_edit_here` and `a_rename_here_is_sent_after_the_newer_content_from_elsewhere_arrived`. All were red with the old behaviour put back. The test that said "version moved" now uses a moved version.
+  * The kept rename goes out with the next regular run (20 to 60 seconds), not at once. Decision d-20261228-12.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"d23a47ab44f15644da1b6b16deee06b0bcd8f8dfdf8469896c61e733235e7849","header_sha256":"ae2194d809d34f2ebca091752b0d9c3f8103f3187556a632e788c6cfdf6765e8","header_status":"handled","input_sha256":"e5db532bf510b58ad3d35309d7831c3aed1ab9bc3c1cff6dd52e1674aef5a549","kind":"mutation-receipt","operation":"760c9bca1175d3d72ab202b87dd4fa2ed39e8c9365509870800e0f09062d0764","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-11"],"target":"f-20261228-11","v":1} -->
 
 ### Turning Library sync off with "Keep" and on again after an edit creates a second website copy, forgets unticked files, and can delete another computer's copy
 
