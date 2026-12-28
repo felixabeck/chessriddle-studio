@@ -42449,7 +42449,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The Lichess sign-in log says "stored" before the token is stored, and two comments describe checks that do not exist
 
-* **ID:** f-20261228-38 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-38 · **Status:** handled · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; two agents found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/oauth.rs:591`, `:595`, `:388-413`; `src-tauri/src/main.rs:1355-1357`; `src-tauri/src/lichess.rs:738-739`
@@ -42458,6 +42458,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** log "stored" in `persist_stashed_lichess_token` after the store succeeded and remove it at `:595`; reword `:591`. Delete the last sentence of the `main.rs` comment. In `lichess.rs` say what is true: size and number of parameters are bounded, the query is encoded again, and the renderer supplies no host, path or fragment. The text at `oauth.rs:377` is pinned by a test at `src-tauri/src/chessriddle.rs:2080-2081` and stays.
 * **Proof:** the "stored" line stands only behind a successful store. Controls: `persist_stashed_token_returns_the_stored_account`, `persist_stashed_token_revokes_on_store_error_and_preserves_the_error`.
 * **Prior art:** d-20261124-22, f-20261124-17, f-20261101-30.
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** "stored" is logged in `persist_stashed_lichess_token` after the store succeeded; the hand-over message and the two comments in `main.rs` and `lichess.rs` say what is true. Commit 3e50e505c.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"6f701f39d5d22c8d145bc1fe6b9a6d1482ca2d7c4c6b49a66175d850aeda2a32","header_sha256":"2dedcb9d7995366807ad9456a85bab61699d606a0bd4589285d9b1d0c9dce8d8","header_status":"handled","input_sha256":"168fc70c00f16276475c30f65b24e71dfeb461cd831245e41a292c5c424018d2","kind":"mutation-receipt","operation":"af12e97f1b0e710cda53c57611df79b3aea9ef38cf65bbb6fdfec8ded466fed5","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-38"],"target":"f-20261228-38","v":1} -->
 
 ### The security review is not mandatory for most sign-in and token code, and its instructions say that no refresh tokens exist
 
