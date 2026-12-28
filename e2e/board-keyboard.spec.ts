@@ -249,7 +249,10 @@ for (const timezoneId of ["America/Los_Angeles", "Europe/Berlin"]) {
                         result: [{ handle: "calendar-account", username: "calendar-player" }],
                     },
                     get_authenticated_lichess_explorer: {
-                        result: JSON.stringify({ white: 0, draws: 0, black: 0, moves: [] }),
+                        result: {
+                            body: JSON.stringify({ white: 0, draws: 0, black: 0, moves: [] }),
+                            complete: true,
+                        },
                     },
                     get_progress: { result: null },
                 },

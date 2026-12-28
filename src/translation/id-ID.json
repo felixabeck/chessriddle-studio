@@ -337,6 +337,7 @@
     "Board.Database.NoTargets": "Tidak ada berkas atau basis data yang tersedia.",
     "Board.Database.Online": "Daring",
     "Board.Database.OpeningBooks": "Buku pembukaan",
+    "Board.Database.PlayerGamesUnfinished": "Lichess masih mengumpulkan partai pemain ini.",
     "Board.Database.Players.Add": "Tambah pemain",
     "Board.Database.Players.AddAsBlack": "Tambahkan {{name}} sebagai Hitam",
     "Board.Database.Players.AddAsWhite": "Tambahkan {{name}} sebagai Putih",

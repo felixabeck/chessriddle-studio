@@ -339,6 +339,7 @@
     "Board.Database.NoTargets": "Kullanılabilir dosya veya veritabanı yok.",
     "Board.Database.Online": "Çevrimiçi",
     "Board.Database.OpeningBooks": "Açılış kitapları",
+    "Board.Database.PlayerGamesUnfinished": "Lichess bu oyuncunun oyunlarını hâlâ topluyor.",
     "Board.Database.Players.Add": "Oyuncu ekle",
     "Board.Database.Players.AddAsBlack": "{{name}} siyahla ekle",
     "Board.Database.Players.AddAsWhite": "{{name}} beyazla ekle",

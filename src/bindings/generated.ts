@@ -2478,7 +2478,7 @@ async getAuthenticatedLichessAccount(handle: LichessAccountHandle) : Promise<Res
     else return { status: "error", error: e  as any };
 }
 },
-async getAuthenticatedLichessExplorer(handle: LichessAccountHandle, endpoint: LichessExplorerEndpoint, query: string) : Promise<Result<string, ErrorPayload>> {
+async getAuthenticatedLichessExplorer(handle: LichessAccountHandle, endpoint: LichessExplorerEndpoint, query: string) : Promise<Result<LichessAnswer, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_authenticated_lichess_explorer", { handle, endpoint, query }) };
 } catch (e) {
@@ -5575,6 +5575,11 @@ export type LichessAccountHandle = string
 export type LichessAccountMetadata = { handle: LichessAccountHandle; username: string }
 export type LichessAccountRemoval = { state: "not_found" } | { state: "removed"; revocation_pending: boolean; revocation_outcome: LichessRevocationOutcome | null; durability_uncertain: boolean }
 export type LichessAccountStoreResult = { account: LichessAccountMetadata; durability_uncertain: boolean }
+/**
+ * A Lichess answer's JSON object, and whether Lichess had finished it. Only the player explorer
+ * can be unfinished: it answers with the games collected so far.
+ */
+export type LichessAnswer = { body: string; complete: boolean }
 export type LichessExplorerEndpoint = "lichess" | "masters" | "player"
 export type LichessRevocationOutcome = "revoked" | "already_invalid" | "unreachable" | "rate_limited" | "rejected"
 export type LinkedGameIdentity = { locator: LinkedGameLocator; signature: GameSignature }

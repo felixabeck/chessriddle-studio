@@ -245,6 +245,8 @@ export type PositionData = {
   }[];
   recentGames?: PositionGames;
   topGames?: PositionGames;
+  /** Lichess was still collecting the player's games, so the counts cover only a part of them. */
+  unfinished?: boolean;
 };
 
 export async function getLichessAccount({
@@ -355,12 +357,12 @@ export async function getLichessGames(
   handle: string,
 ): Promise<PositionData> {
   const endpoint = options.player ? "player" : "lichess";
-  const result = await tauri.getAuthenticatedLichessExplorer(
+  const { body, complete } = await tauri.getAuthenticatedLichessExplorer(
     handle,
     endpoint,
     getLichessGamesQueryParams(fen, options),
   );
-  return parseNativeJson(result, positionDataSchema) as PositionData;
+  return { ...(parseNativeJson(body, positionDataSchema) as PositionData), unfinished: !complete };
 }
 
 export async function getMasterGames(
@@ -368,12 +370,12 @@ export async function getMasterGames(
   options: MasterGamesOptions,
   handle: string,
 ): Promise<PositionData> {
-  const result = await tauri.getAuthenticatedLichessExplorer(
+  const { body } = await tauri.getAuthenticatedLichessExplorer(
     handle,
     "masters",
     getMasterGamesQueryParams(fen, options),
   );
-  return parseNativeJson(result, positionDataSchema) as PositionData;
+  return parseNativeJson(body, positionDataSchema) as PositionData;
 }
 
 export async function downloadLichess(

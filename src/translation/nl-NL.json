@@ -339,6 +339,7 @@
     "Board.Database.NoTargets": "Er zijn geen bestanden of databases beschikbaar.",
     "Board.Database.Online": "Online",
     "Board.Database.OpeningBooks": "Openingsboeken",
+    "Board.Database.PlayerGamesUnfinished": "Lichess verzamelt de partijen van deze speler nog.",
     "Board.Database.Players.Add": "Speler toevoegen",
     "Board.Database.Players.AddAsBlack": "{{name}} toevoegen met zwart",
     "Board.Database.Players.AddAsWhite": "{{name}} toevoegen met wit",

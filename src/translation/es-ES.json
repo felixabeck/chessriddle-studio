@@ -341,6 +341,7 @@
     "Board.Database.NoTargets": "No hay archivos ni bases de datos disponibles.",
     "Board.Database.Online": "En línea",
     "Board.Database.OpeningBooks": "Libros de aperturas",
+    "Board.Database.PlayerGamesUnfinished": "Lichess todavía está reuniendo las partidas de este jugador.",
     "Board.Database.Players.Add": "Añadir un jugador",
     "Board.Database.Players.AddAsBlack": "Añadir a {{name}} con negras",
     "Board.Database.Players.AddAsWhite": "Añadir a {{name}} con blancas",

@@ -434,7 +434,7 @@ describe("DatabasePanel", () => {
   }
 
   async function mountExplorer(
-    data = mockExplorerData,
+    data: typeof mockExplorerData & Pick<PositionData, "unfinished"> = mockExplorerData,
     rejectedIds = ["g0"],
     diagnostic = "sample-fetch-diagnostic",
     loadGame = async () => `[White "W1"]\n[Black "B1"]\n\n1. d4 d5 *`,
@@ -522,6 +522,42 @@ describe("DatabasePanel", () => {
       expect(stats.textContent?.includes("e4") ?? false).toBe(moves.length > 0);
     },
   );
+
+  test.each([true, false])(
+    "a line above the counts says when Lichess is still collecting: %s",
+    async (unfinished) => {
+      await mountExplorer({ ...mockExplorerData, unfinished }, []);
+      const stats = regionPanel("stats");
+      const inOrder = Array.from(stats.querySelectorAll('[role="status"], table'), (node) =>
+        node.tagName === "TABLE" ? "table" : node.textContent,
+      );
+      expect(inOrder).toEqual(
+        unfinished ? ["Board.Database.PlayerGamesUnfinished", "table"] : ["table"],
+      );
+      expectTotal(200);
+    },
+  );
+
+  test("a failed second request for an unfinished answer is named above the kept counts", async () => {
+    await mountExplorer({ ...mockExplorerData, unfinished: true }, []);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    mocks.getLichessGames.mockResolvedValueOnce(mockExplorerData);
+    await act(async () => treeStore.getState().makeMove({ payload: "e4" }));
+    await vi.waitFor(() => expect(mocks.getLichessGames).toHaveBeenCalledTimes(2));
+    expect(regionPanel("stats").querySelector('[role="status"]')).toBeNull();
+    mocks.getLichessGames.mockRejectedValueOnce(new Error("private-diagnostic"));
+    await act(async () => treeStore.getState().goToStart());
+    await vi.waitFor(() =>
+      expect(regionPanel("stats").querySelector('[role="alert"]')?.textContent).toMatch(
+        /^Board\.Database\.LichessAll: /,
+      ),
+    );
+    expect(regionPanel("stats").textContent).not.toContain("private-diagnostic");
+    expect(regionPanel("stats").querySelector('[role="status"]')).not.toBeNull();
+    expectTotal(200);
+  });
 
   test("the statistics show while the listed games are still loading", async () => {
     mocks.getPublicLichessJson.mockReset();

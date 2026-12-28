@@ -343,6 +343,7 @@
     "Board.Database.NoTargets": "Немає доступних файлів або баз даних.",
     "Board.Database.Online": "Онлайн",
     "Board.Database.OpeningBooks": "Книги дебютів",
+    "Board.Database.PlayerGamesUnfinished": "Lichess ще збирає партії цього гравця.",
     "Board.Database.Players.Add": "Додати гравця",
     "Board.Database.Players.AddAsBlack": "Додати {{name}} за чорних",
     "Board.Database.Players.AddAsWhite": "Додати {{name}} за білих",

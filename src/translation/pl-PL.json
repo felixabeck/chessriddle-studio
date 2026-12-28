@@ -343,6 +343,7 @@
     "Board.Database.NoTargets": "Brak dostępnych plików lub baz danych.",
     "Board.Database.Online": "Online",
     "Board.Database.OpeningBooks": "Księgi debiutowe",
+    "Board.Database.PlayerGamesUnfinished": "Lichess wciąż zbiera partie tego gracza.",
     "Board.Database.Players.Add": "Dodaj zawodnika",
     "Board.Database.Players.AddAsBlack": "Dodaj {{name}} czarnymi",
     "Board.Database.Players.AddAsWhite": "Dodaj {{name}} białymi",

@@ -343,6 +343,7 @@
     "Board.Database.NoTargets": "Няма даступных файлаў або баз даных.",
     "Board.Database.Online": "Анлайн",
     "Board.Database.OpeningBooks": "Дэбютныя кнігі",
+    "Board.Database.PlayerGamesUnfinished": "Lichess яшчэ збірае партыі гэтага гульца.",
     "Board.Database.Players.Add": "Дадаць гульца",
     "Board.Database.Players.AddAsBlack": "Дадаць {{name}} за чорных",
     "Board.Database.Players.AddAsWhite": "Дадаць {{name}} за белых",

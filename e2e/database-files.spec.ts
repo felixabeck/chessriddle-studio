@@ -4700,7 +4700,7 @@ const lichessExplorerCommands: NonNullable<MockScenario["commands"]> = {
         result: [{ handle: "explorer-account", username: "explorer-player" }],
     },
     get_authenticated_lichess_explorer: {
-        result: JSON.stringify(lichessExplorerPosition),
+        result: { body: JSON.stringify(lichessExplorerPosition), complete: true },
     },
 };
 

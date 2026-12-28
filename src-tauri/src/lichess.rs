@@ -396,6 +396,14 @@ pub(crate) fn lichess_user_segment(username: &str) -> Result<&str, Error> {
     Ok(username)
 }
 
+/// A Lichess answer's JSON object, and whether Lichess had finished it. Only the player explorer
+/// can be unfinished: it answers with the games collected so far.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct LichessAnswer {
+    body: String,
+    complete: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AuthenticatedBodyMode {
     SingleObject,
@@ -421,29 +429,30 @@ fn player_snapshot_line(line: &[u8], latest: &mut Option<String>) -> Result<(), 
     Ok(())
 }
 
+/// The latest snapshot: complete when the stream ended, unfinished when the deadline came first.
 async fn player_explorer_snapshot(
     mut stream: impl futures_util::Stream<Item = Result<bytes::Bytes, Error>> + Unpin,
     deadline: tokio::time::Instant,
-) -> Result<String, Error> {
+) -> Result<LichessAnswer, Error> {
     use futures_util::StreamExt;
 
     let mut lines = NdjsonLines::new(MAX_JSON_BYTES, "Lichess response is too large");
     let mut latest = None;
-    loop {
+    let complete = loop {
         let item = tokio::select! {
             biased;
-            _ = tokio::time::sleep_until(deadline), if latest.is_some() => {
-                return latest.ok_or_else(|| {
-                    Error::InvalidInput("Lichess returned an invalid response".into())
-                });
-            }
+            _ = tokio::time::sleep_until(deadline), if latest.is_some() => break false,
             item = stream.next() => item,
         };
-        let Some(chunk) = item else { break };
+        let Some(chunk) = item else { break true };
         lines.push(&chunk?, |line| player_snapshot_line(line, &mut latest))?;
+    };
+    if complete {
+        lines.finish(|line| player_snapshot_line(line, &mut latest))?;
     }
-    lines.finish(|line| player_snapshot_line(line, &mut latest))?;
-    latest.ok_or_else(|| Error::InvalidInput("Lichess returned an invalid response".into()))
+    let body =
+        latest.ok_or_else(|| Error::InvalidInput("Lichess returned an invalid response".into()))?;
+    Ok(LichessAnswer { body, complete })
 }
 
 /// Keeps the status of a refused request, so the renderer can tell an unknown account, a rate
@@ -464,7 +473,7 @@ async fn authenticated_json(
     client: &reqwest::Client,
     url: Url,
     mode: AuthenticatedBodyMode,
-) -> Result<String, Error> {
+) -> Result<LichessAnswer, Error> {
     let token = state
         .credentials
         .lichess_token_async(handle.clone())
@@ -478,7 +487,7 @@ async fn authenticated_body(
     response: reqwest::Response,
     mode: AuthenticatedBodyMode,
     deadline: tokio::time::Instant,
-) -> Result<String, Error> {
+) -> Result<LichessAnswer, Error> {
     accepted_status(&response, true)?;
     if response
         .content_length()
@@ -498,7 +507,10 @@ async fn authenticated_body(
     if body.len() > MAX_JSON_BYTES {
         return Err(Error::ResourceLimit("Lichess response is too large".into()));
     }
-    json_object(&body)
+    Ok(LichessAnswer {
+        body: json_object(&body)?,
+        complete: true,
+    })
 }
 
 /// How a public request reads HTTP 404.
@@ -689,7 +701,8 @@ pub async fn get_authenticated_lichess_account(
         url,
         AuthenticatedBodyMode::SingleObject,
     )
-    .await?;
+    .await?
+    .body;
     let value: serde_json::Value = serde_json::from_str(&body)
         .map_err(|_| Error::InvalidInput("Lichess returned invalid JSON".into()))?;
     if value
@@ -733,7 +746,7 @@ pub async fn get_authenticated_lichess_explorer(
     endpoint: LichessExplorerEndpoint,
     query: String,
     state: tauri::State<'_, AppState>,
-) -> Result<String, Error> {
+) -> Result<LichessAnswer, Error> {
     // The query's size and number of parameters are bounded and it is encoded again; the renderer
     // supplies no host, path or fragment.
     let encoded = normalized_explorer_query(&query)?;
@@ -752,6 +765,20 @@ pub async fn get_authenticated_lichess_explorer(
 mod tests {
     use super::*;
     use futures_util::{stream, StreamExt};
+
+    fn finished(body: &str) -> LichessAnswer {
+        LichessAnswer {
+            body: body.into(),
+            complete: true,
+        }
+    }
+
+    fn unfinished(body: &str) -> LichessAnswer {
+        LichessAnswer {
+            body: body.into(),
+            complete: false,
+        }
+    }
 
     #[tokio::test]
     async fn a_request_for_an_account_without_a_token_asks_for_a_new_sign_in() {
@@ -800,7 +827,24 @@ mod tests {
             tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE,
         )
         .await?;
-        assert_eq!(snapshot, r#"{"white":2}"#);
+        assert_eq!(snapshot, finished(r#"{"white":2}"#));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_single_object_body_is_complete() -> Result<(), Box<dyn std::error::Error>> {
+        let response = reqwest::Response::from(
+            tauri::http::Response::builder()
+                .status(200)
+                .body("{\"white\":1}")?,
+        );
+        let answer = authenticated_body(
+            response,
+            AuthenticatedBodyMode::SingleObject,
+            tokio::time::Instant::now(),
+        )
+        .await?;
+        assert_eq!(answer, finished(r#"{"white":1}"#));
         Ok(())
     }
 
@@ -967,7 +1011,7 @@ mod tests {
             tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE,
         )
         .await?;
-        assert_eq!(snapshot, r#"{ "white": 2, "moves": [] }"#);
+        assert_eq!(snapshot, finished(r#"{ "white": 2, "moves": [] }"#));
         Ok(())
     }
 
@@ -983,7 +1027,7 @@ mod tests {
             tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE,
         )
         .await?;
-        assert_eq!(snapshot, r#"{"white":2}"#);
+        assert_eq!(snapshot, finished(r#"{"white":2}"#));
         Ok(())
     }
 
@@ -1063,8 +1107,24 @@ mod tests {
             .chain(stream::pending());
         let deadline = tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE;
         let snapshot = player_explorer_snapshot(stream, deadline).await?;
-        assert_eq!(snapshot, r#"{"white":1}"#);
+        assert_eq!(snapshot, unfinished(r#"{"white":1}"#));
         assert_eq!(tokio::time::Instant::now(), deadline);
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn player_stream_that_ends_before_the_deadline_is_complete() -> Result<(), Error> {
+        let deadline = tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE;
+        let stream = Box::pin(
+            stream::iter([Ok(bytes::Bytes::from_static(b"{\"white\":1}\n"))]).chain(stream::once(
+                async move {
+                    tokio::time::sleep_until(deadline - Duration::from_secs(1)).await;
+                    Ok(bytes::Bytes::from_static(b"{\"white\":2}\n"))
+                },
+            )),
+        );
+        let snapshot = player_explorer_snapshot(stream, deadline).await?;
+        assert_eq!(snapshot, finished(r#"{"white":2}"#));
         Ok(())
     }
 
@@ -1074,7 +1134,7 @@ mod tests {
             .chain(stream::pending());
         let deadline = tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE;
         let snapshot = player_explorer_snapshot(stream, deadline).await?;
-        assert_eq!(snapshot, r#"{"white":1}"#);
+        assert_eq!(snapshot, unfinished(r#"{"white":1}"#));
         assert_eq!(tokio::time::Instant::now(), deadline);
         Ok(())
     }
@@ -1101,7 +1161,7 @@ mod tests {
             .chain(stream::pending()),
         );
         let snapshot = player_explorer_snapshot(stream, deadline).await?;
-        assert_eq!(snapshot, r#"{"white":1}"#);
+        assert_eq!(snapshot, unfinished(r#"{"white":1}"#));
         assert!(tokio::time::Instant::now() > deadline);
         Ok(())
     }

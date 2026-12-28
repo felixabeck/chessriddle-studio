@@ -339,6 +339,7 @@
     "Board.Database.NoTargets": "Ingen filer eller databaser er tilgjengelige.",
     "Board.Database.Online": "Nett",
     "Board.Database.OpeningBooks": "Åpningsbøker",
+    "Board.Database.PlayerGamesUnfinished": "Lichess samler fortsatt inn partiene til denne spilleren.",
     "Board.Database.Players.Add": "Legg til en spiller",
     "Board.Database.Players.AddAsBlack": "Legg til {{name}} som svart",
     "Board.Database.Players.AddAsWhite": "Legg til {{name}} som hvit",

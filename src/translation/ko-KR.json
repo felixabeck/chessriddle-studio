@@ -337,6 +337,7 @@
     "Board.Database.NoTargets": "사용 가능한 파일 또는 데이터베이스가 없습니다.",
     "Board.Database.Online": "온라인",
     "Board.Database.OpeningBooks": "오프닝 북",
+    "Board.Database.PlayerGamesUnfinished": "Lichess가 아직 이 선수의 기보를 모으고 있습니다.",
     "Board.Database.Players.Add": "플레이어 추가",
     "Board.Database.Players.AddAsBlack": "{{name}}을(를) 흑으로 추가",
     "Board.Database.Players.AddAsWhite": "{{name}}을(를) 백으로 추가",

@@ -339,6 +339,7 @@
     "Board.Database.NoTargets": "कोई फ़ाइल या डेटाबेस उपलब्ध नहीं है।",
     "Board.Database.Online": "ऑनलाइन",
     "Board.Database.OpeningBooks": "ओपनिंग बुक",
+    "Board.Database.PlayerGamesUnfinished": "Lichess अभी इस खिलाड़ी की बाजियाँ इकट्ठा कर रहा है।",
     "Board.Database.Players.Add": "खिलाड़ी जोड़ें",
     "Board.Database.Players.AddAsBlack": "{{name}} को काले के रूप में जोड़ें",
     "Board.Database.Players.AddAsWhite": "{{name}} को सफ़ेद के रूप में जोड़ें",

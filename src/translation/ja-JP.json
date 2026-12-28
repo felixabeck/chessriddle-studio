@@ -337,6 +337,7 @@
     "Board.Database.NoTargets": "利用できるファイルまたはデータベースがありません。",
     "Board.Database.Online": "オンライン",
     "Board.Database.OpeningBooks": "定跡ブック",
+    "Board.Database.PlayerGamesUnfinished": "Lichess はこのプレイヤーの対局をまだ収集中です。",
     "Board.Database.Players.Add": "プレイヤーを追加",
     "Board.Database.Players.AddAsBlack": "{{name}} を黒番で追加",
     "Board.Database.Players.AddAsWhite": "{{name}} を白番で追加",

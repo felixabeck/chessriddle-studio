@@ -1,5 +1,5 @@
 import { useTabAtom } from "@/state/tabScope";
-import { Alert, SegmentedControl } from "@mantine/core";
+import { Alert, SegmentedControl, Text } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 import { useAtom, useAtomValue } from "jotai";
 import { type CSSProperties, type ReactNode, useRef } from "react";
@@ -270,6 +270,28 @@ export default function ExplorerBody({
                   .map((explorer) => (
                     <SearchIndexNotice key={explorer.progressId} progressId={explorer.progressId} />
                   ))}
+                {shownColumns.map(
+                  ({ column, name, kind, explorer }) =>
+                    kind === "online" &&
+                    explorer.refreshError !== undefined && (
+                      <SourceAlert key={column} name={name} error={explorer.refreshError} />
+                    ),
+                )}
+                {shownColumns.some(
+                  (column) => column.kind === "online" && column.explorer.unfinished,
+                ) && (
+                  <Text
+                    role="status"
+                    aria-live="polite"
+                    size="sm"
+                    c="dimmed"
+                    className="wrap-anywhere"
+                  >
+                    {t("Board.Database.PlayerGamesUnfinished", {
+                      defaultValue: "Lichess is still collecting this player's games.",
+                    })}
+                  </Text>
+                )}
                 {statsSources ? (
                   <>
                     {missingOnlineAuth && signInNotice}

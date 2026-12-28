@@ -352,3 +352,86 @@ test("a successful answer is reused on return; a failed answer is asked again", 
   await act(async () => {});
   expect(mocks.getLichessGames).toHaveBeenCalledTimes(failed + 2);
 });
+
+/** Lets SWR's request deduplication end, so that the next arrival may ask again. */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  });
+
+const answerWith = (san: string, extra: object = {}) => ({
+  ...position,
+  moves: [{ ...position.moves[0], san }],
+  ...extra,
+});
+
+test("an unfinished answer is asked again on return, once, and shown until the new one arrives", async () => {
+  mocks.getLichessGames.mockResolvedValueOnce(answerWith("partial", { unfinished: true }));
+  await render([{ key: "one" }]);
+  expect(resultOf()).toMatchObject({ unfinished: true, openings: [{ move: "partial" }] });
+  // Neither a render, focus nor reconnect at the position asks by itself.
+  await render([{ key: "one" }]);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("online"));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  });
+  expect(mocks.getLichessGames).toHaveBeenCalledTimes(1);
+
+  await render([{ key: "one", props: { fen: "next" } }]);
+  expect(mocks.getLichessGames).toHaveBeenCalledTimes(2);
+  expect(resultOf().unfinished).toBe(false);
+
+  const fresh = deferred<ReturnType<typeof answerWith>>();
+  mocks.getLichessGames.mockReturnValueOnce(fresh.promise);
+  await render([{ key: "one" }]);
+  await vi.waitFor(() => expect(mocks.getLichessGames).toHaveBeenCalledTimes(3));
+  expect(mocks.getLichessGames.mock.lastCall?.[0]).toBe("start");
+  expect(resultOf()).toMatchObject({
+    loading: false,
+    unfinished: true,
+    openings: [{ move: "partial" }],
+  });
+  await act(async () => fresh.resolve(answerWith("whole", { unfinished: false })));
+  expect(resultOf()).toMatchObject({ unfinished: false, openings: [{ move: "whole" }] });
+
+  // The finished answer is kept like any other.
+  await settle();
+  await render([{ key: "one", props: { fen: "next" } }]);
+  await render([{ key: "one" }]);
+  await settle();
+  expect(mocks.getLichessGames).toHaveBeenCalledTimes(3);
+});
+
+test("an unfinished answer stays when asking again fails, and the next return asks again", async () => {
+  mocks.getLichessGames.mockResolvedValueOnce(answerWith("partial", { unfinished: true }));
+  await render([{ key: "one" }]);
+  await settle();
+  await render([{ key: "one", props: { fen: "next" } }]);
+  mocks.getLichessGames.mockRejectedValueOnce(new Error("rate limited"));
+  await render([{ key: "one" }]);
+  await vi.waitFor(() => expect(mocks.getLichessGames).toHaveBeenCalledTimes(3));
+  await settle();
+  expect(mocks.getLichessGames).toHaveBeenCalledTimes(3);
+  expect(resultOf()).toMatchObject({
+    unfinished: true,
+    openings: [{ move: "partial" }],
+    refreshError: "Board.Database.ExplorerLoadError",
+  });
+  expect(resultOf().error).toBeUndefined();
+
+  await render([{ key: "one", props: { fen: "next" } }]);
+  await render([{ key: "one" }]);
+  await vi.waitFor(() => expect(mocks.getLichessGames).toHaveBeenCalledTimes(4));
+  await settle();
+  expect(resultOf().refreshError).toBeUndefined();
+});
+
+test("a changed list of the same request loads the new games, an equal one does not", async () => {
+  await renderGames(listed("a"));
+  await renderGames(listed("a"));
+  expect(mocks.convertToNormalized).toHaveBeenCalledTimes(1);
+  await renderGames(listed("b", "a"));
+  expect(mocks.convertToNormalized).toHaveBeenCalledTimes(2);
+  expect(mocks.convertToNormalized.mock.lastCall?.[0]).toEqual(listed("b", "a"));
+});

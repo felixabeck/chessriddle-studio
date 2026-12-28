@@ -337,6 +337,7 @@
     "Board.Database.NoTargets": "没有可用的文件或数据库。",
     "Board.Database.Online": "在线",
     "Board.Database.OpeningBooks": "开局库",
+    "Board.Database.PlayerGamesUnfinished": "Lichess 仍在收集该棋手的对局。",
     "Board.Database.Players.Add": "添加棋手",
     "Board.Database.Players.AddAsBlack": "以黑方添加 {{name}}",
     "Board.Database.Players.AddAsWhite": "以白方添加 {{name}}",

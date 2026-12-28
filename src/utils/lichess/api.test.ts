@@ -40,6 +40,7 @@ vi.mock("@/platform/tauri", async () => {
 import {
     convertToNormalized,
     getLichessGames,
+    getMasterGames,
     downloadLichess,
     getBestMoves,
     getLichessAccount,
@@ -408,6 +409,7 @@ describe("getLichessGames", () => {
     const move = { uci: "e2e4", san: "e4", white: 3, draws: 1, black: 2 };
     const answer = (moves: object[]) =>
         JSON.stringify({ white: 3, draws: 1, black: 2, moves, recentGames: [] });
+    const native = (moves: object[], complete = true) => ({ body: answer(moves), complete });
 
     test.each([
         {
@@ -418,7 +420,7 @@ describe("getLichessGames", () => {
         },
         { endpoint: "lichess", player: undefined, row: { ...move, averageRating: 2200 } },
     ])("accepts the move rows of the $endpoint endpoint", async ({ endpoint, player, row }) => {
-        mocks.getAuthenticatedLichessExplorer.mockReset().mockResolvedValue(answer([row]));
+        mocks.getAuthenticatedLichessExplorer.mockReset().mockResolvedValue(native([row]));
         const data = await getLichessGames(INITIAL_FEN, { color: "white", player }, "handle");
         expect(data.moves).toMatchObject([move]);
         expect(mocks.getAuthenticatedLichessExplorer).toHaveBeenCalledExactlyOnceWith(
@@ -428,9 +430,29 @@ describe("getLichessGames", () => {
         );
     });
 
+    test.each([true, false])("reports whether Lichess finished: %s", async (complete) => {
+        mocks.getAuthenticatedLichessExplorer
+            .mockReset()
+            .mockResolvedValue(native([move], complete));
+        const data = await getLichessGames(INITIAL_FEN, { color: "white", player: "p" }, "handle");
+        expect(data).toMatchObject({ white: 3, unfinished: !complete });
+    });
+
+    test("the masters answer is read whole and never unfinished", async () => {
+        mocks.getAuthenticatedLichessExplorer.mockReset().mockResolvedValue(native([move]));
+        const data = await getMasterGames(INITIAL_FEN, {}, "handle");
+        expect(data).toMatchObject({ white: 3, draws: 1, black: 2, moves: [move] });
+        expect(data.unfinished).toBeUndefined();
+        expect(mocks.getAuthenticatedLichessExplorer).toHaveBeenCalledExactlyOnceWith(
+            "handle",
+            "masters",
+            expect.any(String),
+        );
+    });
+
     test("rejects a move without its SAN", async () => {
         const { san: _san, ...row } = move;
-        mocks.getAuthenticatedLichessExplorer.mockReset().mockResolvedValue(answer([row]));
+        mocks.getAuthenticatedLichessExplorer.mockReset().mockResolvedValue(native([row]));
         await expect(getLichessGames(INITIAL_FEN, { color: "white" }, "handle")).rejects.toThrow(
             "Lichess returned an invalid response",
         );

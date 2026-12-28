@@ -339,6 +339,7 @@
     "Board.Database.NoTargets": "No files or databases are available.",
     "Board.Database.Online": "Online",
     "Board.Database.OpeningBooks": "Opening books",
+    "Board.Database.PlayerGamesUnfinished": "Lichess is still collecting this player's games.",
     "Board.Database.Players.Add": "Add a player",
     "Board.Database.Players.AddAsBlack": "Add {{name}} as Black",
     "Board.Database.Players.AddAsWhite": "Add {{name}} as White",
