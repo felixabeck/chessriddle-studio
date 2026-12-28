@@ -1,4 +1,4 @@
-//! Workspace scanning, revision-gated hashing, name normalisation and 5-pass identity matching (S-3).
+//! Workspace scanning, revision-gated hashing, name normalisation and identity matching (S-3).
 
 use crate::infra::path_authority::{FolderSwitchKind, Place};
 use crate::{
@@ -18,13 +18,14 @@ use crate::{
         DatabaseHandle, FileWorkspaceHandle, PathAvailability, PathOperation, SharedPathAuthority,
     },
     library_sync::{
+        planner::base_from,
         state::{
-            RememberedDeselection, StoredLocator, SyncBase, SyncEntry, SyncSource, SyncState,
-            MAX_STATE_ENTRIES,
+            new_studio_file_id, RememberedDeselection, StoredLocator, SyncBase, SyncEntry,
+            SyncSource, SyncState, MAX_STATE_ENTRIES,
         },
         wire::{
-            is_valid_studio_file_id, LibraryFileKind, StudioLibraryFile, LIBRARY_MAX_BYTES,
-            LIBRARY_MAX_GAMES,
+            is_valid_studio_file_id, LibraryFileKind, LibrarySource, StudioLibraryFile,
+            LIBRARY_MAX_BYTES, LIBRARY_MAX_GAMES,
         },
         LibrarySyncHandle, ABSENCE_DELETE_THRESHOLD,
     },
@@ -219,9 +220,11 @@ impl ScanResult {
     }
 }
 
-/// Controls whether `scan_workspace_blocking` exports eligible databases to PGN for hashing.
-pub(crate) enum DatabaseExportPolicy<'a> {
-    /// Off-mode snapshot / turn-on preview: cheap Info only, never export databases.
+/// Controls whether `scan_workspace_blocking` hashes PGN files and exports eligible databases to PGN
+/// for hashing.
+pub(crate) enum ScanReadPolicy<'a> {
+    /// Off-mode snapshot / turn-on preview: cheap Info only, never export databases. Nothing is
+    /// compared then, so PGN files are not hashed either.
     CheapInfoOnly,
     /// On-mode scan: export an eligible database only when it is selected or will default-select.
     SelectedOrDefault {
@@ -231,7 +234,11 @@ pub(crate) enum DatabaseExportPolicy<'a> {
     },
 }
 
-impl DatabaseExportPolicy<'_> {
+impl ScanReadPolicy<'_> {
+    fn hashes_files(&self) -> bool {
+        !matches!(self, Self::CheapInfoOnly)
+    }
+
     fn knows_databases(&self) -> bool {
         match self {
             Self::CheapInfoOnly => false,
@@ -400,7 +407,7 @@ fn hash_file_bounded(
 }
 
 /// Walks the Library folder under `workspace_mutation`, excludes account-linked collection
-/// histories, hashes files outside the lock only when their revision changed, and lists standalone
+/// histories, hashes files outside the lock only while sync is on and when their revision changed, and lists standalone
 /// game databases from the active Databases root except those holding downloaded online games.
 ///
 /// A PGN walk error still fails the whole scan (yielding `FolderUnavailable`). A database-root
@@ -413,7 +420,7 @@ pub(crate) fn scan_workspace_blocking(
     workspace: &FileWorkspaceHandle,
     database_repository: &DatabaseRepository,
     db_migration_ready: bool,
-    db_export_policy: DatabaseExportPolicy<'_>,
+    read_policy: ScanReadPolicy<'_>,
     hash_cache: &ScanHashCache,
     token: &CancellationToken,
 ) -> Result<ScanResult, Error> {
@@ -486,6 +493,8 @@ pub(crate) fn scan_workspace_blocking(
                             ),
                         );
                         (Some(revision), Some(cached_hash.clone()), false, false)
+                    } else if !read_policy.hashes_files() {
+                        (Some(revision), None, false, false)
                     } else {
                         match hash_file_bounded(&mut snapshot.file, token) {
                             Ok(Some(sha)) => {
@@ -528,7 +537,7 @@ pub(crate) fn scan_workspace_blocking(
         authority,
         database_repository,
         db_migration_ready,
-        &db_export_policy,
+        &read_policy,
         hash_cache,
         &mut updated_hash_cache,
         &mut candidates,
@@ -570,7 +579,7 @@ fn scan_databases_into(
     authority: &SharedPathAuthority,
     database_repository: &DatabaseRepository,
     db_migration_ready: bool,
-    db_export_policy: &DatabaseExportPolicy<'_>,
+    read_policy: &ScanReadPolicy<'_>,
     hash_cache: &ScanHashCache,
     updated_hash_cache: &mut ScanHashCache,
     candidates: &mut Vec<ScannedCandidate>,
@@ -599,7 +608,7 @@ fn scan_databases_into(
         Ok(Ok(Some(root))) => root,
         // Without a Databases folder nothing says that known databases were removed.
         Ok(Ok(None)) => {
-            let (reach, failure) = if db_export_policy.knows_databases() {
+            let (reach, failure) = if read_policy.knows_databases() {
                 (
                     DatabaseReach::Unavailable,
                     Some("no Databases folder is set".into()),
@@ -770,7 +779,7 @@ fn scan_databases_into(
                     updated_hash_cache.insert(cache_key, (rev, outcome.clone()));
                     match outcome {
                         CachedScanOutcome::Hash(sha) => {
-                            if db_export_policy.should_export(&handle, &locator) {
+                            if read_policy.should_export(&handle, &locator) {
                                 content_sha256 = Some(sha.clone());
                             }
                         }
@@ -779,7 +788,7 @@ fn scan_databases_into(
                         CachedScanOutcome::TooLarge => oversized = true,
                         CachedScanOutcome::InvalidPgn => invalid_pgn = true,
                     }
-                } else if db_export_policy.should_export(&handle, &locator) {
+                } else if read_policy.should_export(&handle, &locator) {
                     let export_outcome = export_resolved_database_bounded(
                         authority,
                         database_repository,
@@ -979,6 +988,42 @@ pub(crate) fn read_candidate_bytes_blocking(
     }
 }
 
+impl SyncEntry {
+    /// The entry of an item sync does not know yet.
+    fn found(candidate: &ScannedCandidate, selected: bool) -> Self {
+        Self {
+            source: candidate.source,
+            locator: candidate.locator.clone(),
+            handle: Some(candidate.handle.clone()),
+            selected,
+            last_content_sha256: candidate.content_sha256.clone(),
+            missed_scans: 0,
+            last_rejection: None,
+            base: None,
+            removed_by_deselect: false,
+            storage_key: candidate.storage_key.clone(),
+            name_linked: false,
+        }
+    }
+
+    /// Takes over where and how the scan found this item.
+    fn see(&mut self, candidate: &ScannedCandidate) {
+        self.handle = Some(candidate.handle.clone());
+        self.locator = candidate.locator.clone();
+        self.missed_scans = 0;
+        if let Some(sha) = candidate.content_sha256.as_ref() {
+            self.last_content_sha256 = Some(sha.clone());
+        }
+        if candidate.storage_key.is_some() {
+            self.storage_key = candidate.storage_key.clone();
+        }
+    }
+}
+
+fn same_content(candidate: &ScannedCandidate, entry: &SyncEntry) -> bool {
+    entry.last_content_sha256.is_some() && entry.last_content_sha256 == candidate.content_sha256
+}
+
 type SameItem<'r, T> = &'r dyn Fn(&ScannedCandidate, &T) -> bool;
 
 /// Gives each open candidate the first known item of its source that `rules` call the same and no
@@ -1024,9 +1069,6 @@ fn match_existing_entries(
     entries: &BTreeMap<String, SyncEntry>,
     other_databases_folder: bool,
 ) -> (Vec<Option<String>>, HashSet<String>) {
-    let same_content = |candidate: &ScannedCandidate, entry: &SyncEntry| {
-        entry.last_content_sha256.is_some() && entry.last_content_sha256 == candidate.content_sha256
-    };
     let may_be_the_same = |candidate: &ScannedCandidate, entry: &SyncEntry| {
         entry.source == SyncSource::File
             || !other_databases_folder
@@ -1108,10 +1150,10 @@ pub(crate) fn database_folder_change(
         .map(|row| &row.studio_file_id)
         .filter(|id| {
             !claimed_entries.contains(*id)
-                && state
-                    .entries
-                    .get(*id)
-                    .is_some_and(|entry| entry.source == SyncSource::Database && entry.selected)
+                && state.entries.get(*id).is_some_and(|entry| {
+                    // The row of an unanswered name link is not this device's copy.
+                    entry.source == SyncSource::Database && entry.selected && !entry.name_linked
+                })
         })
         .cloned()
         .collect();
@@ -1156,7 +1198,74 @@ fn match_remembered_deselections(
     .0
 }
 
-/// Five-pass identity matcher (S-3). Returns the matched `studio_file_id` for each candidate in
+/// For each candidate `may_link` allows, the one unclaimed website row with its name and source.
+/// Only a name that is unique on both sides says which file is meant.
+fn match_rows_by_name<'r>(
+    candidates: &[ScannedCandidate],
+    may_link: impl Fn(usize) -> bool,
+    state: &SyncState,
+    server_files: &'r [StudioLibraryFile],
+) -> Vec<Option<&'r StudioLibraryFile>> {
+    let mut local_names: HashMap<(SyncSource, &str), usize> = HashMap::new();
+    for candidate in candidates {
+        *local_names
+            .entry((candidate.source, candidate.normalized_name.as_str()))
+            .or_default() += 1;
+    }
+    let mut rows: HashMap<(SyncSource, &str), Vec<&StudioLibraryFile>> = HashMap::new();
+    for row in server_files {
+        let source = match row.source {
+            Some(LibrarySource::File) => SyncSource::File,
+            Some(LibrarySource::Database) => SyncSource::Database,
+            Some(LibrarySource::Other) | None => continue,
+        };
+        if is_valid_studio_file_id(&row.studio_file_id) && state.offers_row(&row.studio_file_id) {
+            rows.entry((source, row.name.as_str()))
+                .or_default()
+                .push(row);
+        }
+    }
+    candidates
+        .iter()
+        .enumerate()
+        .map(|(idx, candidate)| {
+            let name = (candidate.source, candidate.normalized_name.as_str());
+            match rows.get(&name).map(Vec::as_slice) {
+                Some([row]) if local_names[&name] == 1 && may_link(idx) => Some(*row),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Links an item to the website file `row`: with the state both agree on, or by name only. The
+/// entry it has so far moves to the id of the row; without one it stays unlinked when the state is
+/// full. Returns whether it is linked.
+fn link_to_row(
+    state: &mut SyncState,
+    matched_id: &mut Option<String>,
+    candidate: &ScannedCandidate,
+    row: &StudioLibraryFile,
+    base: Option<SyncBase>,
+) -> bool {
+    if matched_id.is_none() && state.entries.len() >= MAX_STATE_ENTRIES {
+        return false;
+    }
+    let mut entry = matched_id
+        .take()
+        .and_then(|own_id| state.entries.remove(&own_id))
+        .unwrap_or_else(|| SyncEntry::found(candidate, true));
+    entry.last_rejection = None;
+    match base {
+        Some(base) => entry.agree(base),
+        None => entry.name_linked = true,
+    }
+    state.entries.insert(row.studio_file_id.clone(), entry);
+    *matched_id = Some(row.studio_file_id.clone());
+    true
+}
+
+/// Identity matcher (S-3). Returns the matched `studio_file_id` for each candidate in
 /// `candidates` (same index order), mutating `state.entries` in place.
 ///
 /// Passes run in path order, each only over candidates and entries of the same source still
@@ -1165,13 +1274,18 @@ fn match_remembered_deselections(
 ///    renamed or moved outside Studio)
 /// 2. locator match (after restart)
 /// 3. last content hash match (rename or move outside Studio / while closed)
-/// 4. server file with same `content_sha256` whose id no entry holds (adoption)
-/// 5. new entry with a new UUID v4: gate-failing databases default to `selected: false` unless
+/// 4. ticked candidates only: what sync knew before it was turned off with "keep" (place in the
+///    same folder, then content), as long as the website still has the row
+/// 5. ticked candidates without a website file only: server file with same `content_sha256` whose id no entry holds
+///    (adoption)
+/// 6. ticked candidates without a website file only: the one server file with the same name, until the user says whether
+///    it is the same file ([`SyncEntry::name_linked`])
+/// 7. new entry with a new UUID v4: gate-failing databases default to `selected: false` unless
 ///    present in `initial_selected_*`; other candidates default to `selected: true` unless in
 ///    `initial_deselected_*` or known as deselected.
 ///
-/// A candidate known as deselected skips pass 4: a deselected entry with a website row removes that
-/// row, which may be another device's. Known are a remembered deselection that comes back, and any
+/// An unticked candidate skips passes 4 to 6: a deselected entry with a website row removes that
+/// row, which may be another device's. Known as deselected are a remembered deselection that comes back, and any
 /// new database in the scan in which a deselected one vanished: it may be that one, renamed while
 /// Studio was closed, when nothing else tells.
 ///
@@ -1191,6 +1305,25 @@ pub(crate) fn match_candidates_to_entries(
     initial_selected_handles: &HashSet<LibrarySyncHandle>,
     initial_selected_locators: &HashSet<Vec<OsString>>,
 ) -> Vec<Option<String>> {
+    let listed_ids: Option<HashSet<&str>> = server_files.map(|server_files| {
+        server_files
+            .iter()
+            .map(|row| row.studio_file_id.as_str())
+            .collect()
+    });
+    // The website file of an unanswered name link is gone: the question is, too.
+    if let Some(listed_ids) = &listed_ids {
+        let vanished: Vec<String> = state
+            .entries
+            .iter()
+            .filter(|(id, entry)| entry.name_linked && !listed_ids.contains(id.as_str()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in vanished {
+            state.release_name_link(&id);
+        }
+    }
+
     let databases_root = databases.root.as_deref();
     let other_folder = state.is_other_databases_root(databases_root);
     let (mut matched_ids, mut claimed_entries) =
@@ -1203,15 +1336,7 @@ pub(crate) fn match_candidates_to_entries(
     for (idx, candidate) in candidates.iter().enumerate() {
         if let Some(id) = matched_ids[idx].as_ref() {
             if let Some(entry) = state.entries.get_mut(id) {
-                entry.handle = Some(candidate.handle.clone());
-                entry.locator = candidate.locator.clone();
-                entry.missed_scans = 0;
-                if let Some(sha) = candidate.content_sha256.as_ref() {
-                    entry.last_content_sha256 = Some(sha.clone());
-                }
-                if candidate.storage_key.is_some() {
-                    entry.storage_key = candidate.storage_key.clone();
-                }
+                entry.see(candidate);
             }
         }
     }
@@ -1241,58 +1366,114 @@ pub(crate) fn match_candidates_to_entries(
         returning[idx].is_some()
             || (a_deselected_database_vanished && candidates[idx].source == SyncSource::Database)
     };
+    let is_ticked = |idx: usize| {
+        let candidate = &candidates[idx];
+        is_initially_selected(candidate)
+            || (!candidate.fails_cheap_gate()
+                && !is_initially_deselected(candidate)
+                && !known_as_deselected(idx))
+    };
     let mut settled = HashSet::new();
 
-    // Pass 4: adopt a server file with matching `content_sha256` whose id no entry holds
-    // and which the user did not ask to remove.
-    if let Some(server_files) = server_files {
-        for (idx, candidate) in candidates.iter().enumerate() {
-            if matched_ids[idx].is_some()
-                || known_as_deselected(idx)
-                || state.entries.len() >= MAX_STATE_ENTRIES
-            {
-                continue;
+    // Pass 4: a file synced before sync was turned off takes its website row and base over, so
+    // that an edit since then is an edit and not a new file.
+    if let (Some(listed_ids), Some(kept)) = (&listed_ids, state.kept.as_ref()) {
+        let same_account = state.account_id.as_ref() == Some(&kept.account_id);
+        let (found, _) = claim_in_passes(
+            candidates,
+            |idx| same_account && matched_ids[idx].is_none() && is_ticked(idx),
+            || {
+                kept.entries
+                    .iter()
+                    .filter(|(id, entry)| {
+                        entry.selected && listed_ids.contains(id.as_str()) && state.offers_row(id)
+                    })
+                    .map(|(id, entry)| (id, entry.source, entry))
+            },
+            &[
+                &|candidate, entry: &SyncEntry| {
+                    entry.locator == candidate.locator
+                        && kept.same_folder(entry.source, state.workspace.as_ref(), databases_root)
+                },
+                &same_content,
+            ],
+        );
+        let resumed: Vec<(usize, String, SyncEntry)> = found
+            .into_iter()
+            .enumerate()
+            .filter_map(|(idx, id)| Some((idx, id?.clone(), kept.entries.get(id?)?.clone())))
+            .collect();
+        for (idx, id, mut entry) in resumed {
+            if state.entries.len() >= MAX_STATE_ENTRIES {
+                break;
             }
-            let Some(sha) = candidate.content_sha256.as_deref() else {
-                continue;
-            };
-            if let Some(server_file) = server_files.iter().find(|sf| {
-                is_valid_studio_file_id(&sf.studio_file_id)
-                    && state.offers_row(&sf.studio_file_id)
-                    && sf.content_sha256.as_deref() == Some(sha)
-            }) {
-                let id = server_file.studio_file_id.clone();
-                let selected = !is_initially_deselected(candidate);
-                state.entries.insert(
-                    id.clone(),
-                    SyncEntry {
-                        source: candidate.source,
-                        locator: candidate.locator.clone(),
-                        handle: Some(candidate.handle.clone()),
-                        selected,
-                        last_content_sha256: Some(sha.to_owned()),
-                        missed_scans: 0,
-                        last_rejection: None,
-                        // Both sides hold these bytes now: the website half from its row, the
-                        // local half from the local item.
-                        base: Some(SyncBase {
-                            server_version: server_file.version,
-                            server_sha256: server_file.content_sha256.clone(),
-                            local_sha256: sha.to_owned(),
-                            local_name: candidate.normalized_name.clone(),
-                            local_kind: candidate.kind,
-                        }),
-                        removed_by_deselect: false,
-                        storage_key: candidate.storage_key.clone(),
-                    },
-                );
-                claimed_entries.insert(id.clone());
-                matched_ids[idx] = Some(id);
+            let candidate = &candidates[idx];
+            entry.see(candidate);
+            state.entries.insert(id.clone(), entry);
+            claimed_entries.insert(id.clone());
+            matched_ids[idx] = Some(id);
+        }
+    }
+
+    // Passes 5 and 6 are for ticked items without a website file: new ones, and ones whose entry
+    // never got that far, because they were unticked so far or their upload did not succeed. A
+    // file another device sent meanwhile is found this way, not uploaded a second time.
+    let mut wants_row: Vec<bool> = (0..candidates.len())
+        .map(|idx| {
+            listed_ids
+                .as_ref()
+                .is_some_and(|listed_ids| match matched_ids[idx].as_ref() {
+                    None => is_ticked(idx),
+                    Some(id) => state.entries.get(id).is_some_and(|entry| {
+                        entry.selected
+                            && entry.base.is_none()
+                            && !entry.removed_by_deselect
+                            && !listed_ids.contains(id.as_str())
+                    }),
+                })
+                && candidates[idx].content_sha256.is_some()
+        })
+        .collect();
+
+    // Pass 5: adopt a server file with matching `content_sha256` whose id no entry holds
+    // and which the user did not ask to remove.
+    for (idx, candidate) in candidates.iter().enumerate() {
+        let Some(sha) = candidate.content_sha256.as_ref().filter(|_| wants_row[idx]) else {
+            continue;
+        };
+        let row = server_files.unwrap_or_default().iter().find(|row| {
+            is_valid_studio_file_id(&row.studio_file_id)
+                && state.offers_row(&row.studio_file_id)
+                && row.content_sha256.as_ref() == Some(sha)
+        });
+        if let Some(row) = row {
+            // Both sides hold these bytes now: the website half from its row, the local half from
+            // the local item.
+            let base = base_from(row, sha, candidate);
+            if link_to_row(state, &mut matched_ids[idx], candidate, row, Some(base)) {
+                claimed_entries.insert(row.studio_file_id.clone());
+            }
+            wants_row[idx] = false;
+        }
+    }
+
+    // Pass 6: other content under the same name may be another version of the same file. The
+    // planner finds a conflict, and the user decides.
+    let same_name = match_rows_by_name(
+        candidates,
+        |idx| wants_row[idx],
+        state,
+        server_files.unwrap_or_default(),
+    );
+    for (idx, row) in same_name.into_iter().enumerate() {
+        if let Some(row) = row {
+            if link_to_row(state, &mut matched_ids[idx], &candidates[idx], row, None) {
+                claimed_entries.insert(row.studio_file_id.clone());
             }
         }
     }
 
-    // Pass 5: mint a new UUID v4 entry for each remaining candidate, skipping databases until
+    // Pass 7: mint a new UUID v4 entry for each remaining candidate, skipping databases until
     // cheap-info/export observes their real gate status.
     for (idx, candidate) in candidates.iter().enumerate() {
         if matched_ids[idx].is_some() {
@@ -1314,28 +1495,11 @@ pub(crate) fn match_candidates_to_entries(
         if state.entries.len() >= MAX_STATE_ENTRIES {
             continue;
         }
-        let id = uuid::Uuid::new_v4().hyphenated().to_string();
-        let selected = if candidate.fails_cheap_gate() {
-            is_initially_selected(candidate)
-        } else {
-            !is_initially_deselected(candidate) && !known_as_deselected(idx)
-        };
+        let id = new_studio_file_id();
         settled.extend(returning[idx]);
-        state.entries.insert(
-            id.clone(),
-            SyncEntry {
-                source: candidate.source,
-                locator: candidate.locator.clone(),
-                handle: Some(candidate.handle.clone()),
-                selected,
-                last_content_sha256: candidate.content_sha256.clone(),
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: candidate.storage_key.clone(),
-            },
-        );
+        state
+            .entries
+            .insert(id.clone(), SyncEntry::found(candidate, is_ticked(idx)));
         claimed_entries.insert(id.clone());
         matched_ids[idx] = Some(id);
     }
@@ -1345,6 +1509,15 @@ pub(crate) fn match_candidates_to_entries(
         .enumerate()
         .filter_map(|(idx, known)| (!settled.contains(&idx)).then_some(known))
         .collect();
+
+    // A complete scan has seen every item there is: hints it did not use are for nothing here.
+    if let Some(mut kept) = state.kept.take_if(|_| listed_ids.is_some()) {
+        kept.entries.retain(|_, entry| match entry.source {
+            SyncSource::File => !files_complete,
+            SyncSource::Database => !databases.complete(),
+        });
+        state.kept = (!kept.entries.is_empty()).then_some(kept);
+    }
 
     // Missed-scan accounting and pruning for unmatched entries, gated per source.
     for (id, entry) in &mut state.entries {
@@ -1363,11 +1536,7 @@ pub(crate) fn match_candidates_to_entries(
             entry.missed_scans = entry.missed_scans.saturating_add(1);
         }
     }
-    if let Some(server_files) = server_files {
-        let server_ids: HashSet<&str> = server_files
-            .iter()
-            .map(|sf| sf.studio_file_id.as_str())
-            .collect();
+    if let Some(listed_ids) = &listed_ids {
         let gone: Vec<String> = state
             .entries
             .iter()
@@ -1378,10 +1547,13 @@ pub(crate) fn match_candidates_to_entries(
                 };
                 // A deselected entry this device already removed from the website keeps no claim
                 // on a row another device re-created: once its local item is gone it is dropped.
+                // An unanswered name link has none either.
                 source_complete
                     && !claimed_entries.contains(*id)
                     && entry.missed_scans >= ABSENCE_DELETE_THRESHOLD
-                    && (!server_ids.contains(id.as_str()) || entry.removed_by_deselect)
+                    && (!listed_ids.contains(id.as_str())
+                        || entry.removed_by_deselect
+                        || entry.name_linked)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -1500,7 +1672,7 @@ mod tests {
             &workspace,
             &db_repo,
             true,
-            DatabaseExportPolicy::CheapInfoOnly,
+            ScanReadPolicy::CheapInfoOnly,
             &HashMap::new(),
             &CancellationToken::new(),
         )
@@ -1524,6 +1696,37 @@ mod tests {
     }
 
     #[test]
+    fn only_a_scan_while_sync_is_on_hashes_pgn_files() {
+        let (_temp, authority, workspace) = setup_workspace(&[("a.pgn", b"1. e4 e5 *\n")]);
+        let (entries, handles, locators) = (BTreeMap::new(), HashSet::new(), HashSet::new());
+        for (policy, hashed) in [
+            (ScanReadPolicy::CheapInfoOnly, false),
+            (
+                ScanReadPolicy::SelectedOrDefault {
+                    entries: &entries,
+                    pending_deselected_handles: &handles,
+                    pending_deselected_locators: &locators,
+                },
+                true,
+            ),
+        ] {
+            let result = scan_workspace_blocking(
+                &authority,
+                &Mutex::new(()),
+                &workspace,
+                &DatabaseRepository::default(),
+                true,
+                policy,
+                &HashMap::new(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert_eq!(result.candidates[0].content_sha256.is_some(), hashed);
+            assert!(!result.candidates[0].unreadable);
+        }
+    }
+
+    #[test]
     fn scan_marks_oversized_file_without_reading_it() {
         let oversized = vec![b' '; (LIBRARY_MAX_BYTES + 1) as usize];
         let (_temp, authority, workspace) =
@@ -1536,7 +1739,7 @@ mod tests {
             &workspace,
             &db_repo,
             true,
-            DatabaseExportPolicy::CheapInfoOnly,
+            ScanReadPolicy::CheapInfoOnly,
             &HashMap::new(),
             &CancellationToken::new(),
         )
@@ -1604,7 +1807,7 @@ mod tests {
             &workspace,
             &db_repo,
             true,
-            DatabaseExportPolicy::CheapInfoOnly,
+            ScanReadPolicy::CheapInfoOnly,
             &HashMap::new(),
             &CancellationToken::new(),
         )
@@ -1676,7 +1879,7 @@ mod tests {
             &workspace,
             &db_repo,
             true,
-            DatabaseExportPolicy::CheapInfoOnly,
+            ScanReadPolicy::CheapInfoOnly,
             &HashMap::new(),
             &token,
         )
@@ -1706,7 +1909,7 @@ mod tests {
             &workspace,
             &db_repo,
             true,
-            DatabaseExportPolicy::CheapInfoOnly,
+            ScanReadPolicy::CheapInfoOnly,
             &HashMap::new(),
             &token,
         )
@@ -1740,6 +1943,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         let candidates = vec![cand(
@@ -1786,6 +1990,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         let candidates = vec![
@@ -1838,6 +2043,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         let candidates = vec![cand("h-new", "renamed.pgn", Some("sha-1"))];
@@ -1864,7 +2070,7 @@ mod tests {
     }
 
     #[test]
-    fn pass_4_adopts_server_file_and_duplicate_content_gets_distinct_ids() {
+    fn content_pass_adopts_server_file_and_duplicate_content_gets_distinct_ids() {
         let mut state = SyncState::off();
         let server_id = "22222222-2222-4222-8222-222222222222";
         let server = vec![StudioLibraryFile {
@@ -1915,6 +2121,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         match_candidates_to_entries(
@@ -1952,6 +2159,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         state.entries.insert(
@@ -1967,6 +2175,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         let server = vec![StudioLibraryFile {
@@ -2011,6 +2220,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
 
@@ -2101,6 +2311,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         // Entry for Pass 3 (same content_sha256 as Database candidate).
@@ -2119,6 +2330,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
 
@@ -2259,7 +2471,7 @@ mod tests {
             &workspace,
             &db_repo,
             true,
-            DatabaseExportPolicy::CheapInfoOnly,
+            ScanReadPolicy::CheapInfoOnly,
             &HashMap::new(),
             &CancellationToken::new(),
         )
@@ -2302,7 +2514,7 @@ mod tests {
                 &workspace,
                 &db_repo,
                 true,
-                DatabaseExportPolicy::CheapInfoOnly,
+                ScanReadPolicy::CheapInfoOnly,
                 &HashMap::new(),
                 &CancellationToken::new(),
             )
@@ -2361,7 +2573,7 @@ mod tests {
             &workspace,
             &DatabaseRepository::default(),
             true,
-            DatabaseExportPolicy::CheapInfoOnly,
+            ScanReadPolicy::CheapInfoOnly,
             &HashMap::new(),
             &CancellationToken::new(),
         )
@@ -2428,6 +2640,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         let mut moved = cand("db-moved", "games.db3", None);
@@ -2510,6 +2723,7 @@ mod tests {
                 }),
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         state
@@ -2944,7 +3158,7 @@ mod tests {
                 &workspace,
                 &DatabaseRepository::default(),
                 true,
-                DatabaseExportPolicy::SelectedOrDefault {
+                ScanReadPolicy::SelectedOrDefault {
                     entries: &state.entries,
                     pending_deselected_handles: &none_h,
                     pending_deselected_locators: &none_l,
@@ -3009,7 +3223,7 @@ mod tests {
                 &fixture.workspace,
                 &fixture.state.database_repository,
                 true,
-                DatabaseExportPolicy::CheapInfoOnly,
+                ScanReadPolicy::CheapInfoOnly,
                 &HashMap::new(),
                 &CancellationToken::new(),
             )
@@ -3032,7 +3246,7 @@ mod tests {
     }
 
     #[test]
-    fn pass_5_skips_deferred_candidate_without_minting_entry() {
+    fn a_new_deferred_candidate_gets_no_entry() {
         let mut state = SyncState::off();
         let mut deferred_db = cand("db-1", "busy.db3", None);
         deferred_db.source = SyncSource::Database;
@@ -3183,7 +3397,7 @@ mod tests {
             &workspace,
             &db_repo,
             true,
-            DatabaseExportPolicy::SelectedOrDefault {
+            ScanReadPolicy::SelectedOrDefault {
                 entries: &BTreeMap::new(),
                 pending_deselected_handles: &empty_handles,
                 pending_deselected_locators: &empty_locators,
@@ -3240,7 +3454,7 @@ mod tests {
             &workspace,
             &db_repo,
             true,
-            DatabaseExportPolicy::SelectedOrDefault {
+            ScanReadPolicy::SelectedOrDefault {
                 entries: &state.entries,
                 pending_deselected_handles: &empty_handles,
                 pending_deselected_locators: &empty_locators,
@@ -3306,5 +3520,386 @@ mod tests {
             None,
             "different object must refuse post-export cache adoption"
         );
+    }
+
+    const ACCOUNT: &str = "acct-1";
+
+    fn folder(id: &str) -> FileWorkspaceHandle {
+        FileWorkspaceHandle::new(PathRef { id: id.to_owned() })
+    }
+
+    /// `club.pgn` was synced in folder `ws-1` when sync was turned off with "keep"; it is on
+    /// again in `now`.
+    fn turned_on_again(now: &str, selected_before: bool) -> SyncState {
+        let mut before = synced_file_state(selected_before);
+        before.account_id = Some(ACCOUNT.into());
+        before.workspace = Some(folder("ws-1"));
+        let mut state = SyncState::off();
+        state.account_id = Some(ACCOUNT.into());
+        state.workspace = Some(folder(now));
+        state.kept = before.into_kept();
+        state
+    }
+
+    fn match_with_unticked(
+        state: &mut SyncState,
+        candidates: &[ScannedCandidate],
+        rows: &[StudioLibraryFile],
+        files_complete: bool,
+        unticked: &[&str],
+    ) -> Vec<Option<String>> {
+        let none_h = HashSet::new();
+        let none_l = HashSet::new();
+        let unticked = unticked
+            .iter()
+            .map(|locator| vec![OsString::from(locator)])
+            .collect();
+        match_candidates_to_entries(
+            candidates,
+            state,
+            Some(rows),
+            files_complete,
+            &scan_of("root-a", DatabaseReach::Complete),
+            true,
+            true,
+            &none_h,
+            &unticked,
+            &none_h,
+            &none_l,
+        )
+    }
+
+    #[test]
+    fn a_kept_file_resumes_its_website_row_by_place_in_the_same_folder_or_by_content() {
+        for (now, locator, sha, resumed) in [
+            ("ws-1", "club.pgn", "edited", true),
+            ("ws-1", "renamed.pgn", "sha-1", true),
+            ("ws-2", "club.pgn", "sha-1", true),
+            ("ws-2", "club.pgn", "unrelated", false),
+            ("ws-1", "renamed.pgn", "edited", false),
+        ] {
+            let mut state = turned_on_again(now, true);
+            // The website has a newer version, so that the content pass finds nothing.
+            let mut row = website_row(DB_ID);
+            row.version = 2;
+            row.content_sha256 = Some("newer".into());
+            let file = cand("h", locator, Some(sha));
+            let matched = match_with_unticked(&mut state, &[file], &[row], true, &[]);
+            let id = matched[0].as_deref().unwrap();
+            assert_eq!(id == DB_ID, resumed, "{now} {locator} {sha}");
+            let base = state.entries[id].base.as_ref();
+            assert_eq!(base.map(|b| b.server_version), resumed.then_some(1));
+            assert!(state.entries[id].selected);
+            assert_eq!(state.kept, None);
+        }
+    }
+
+    #[test]
+    fn a_kept_row_is_not_resumed_for_an_unticked_file_another_account_or_a_missing_row() {
+        let edited = [cand("h", "club.pgn", Some("edited"))];
+        let row = [website_row(DB_ID)];
+
+        let mut state = turned_on_again("ws-1", true);
+        let matched = match_with_unticked(&mut state, &edited, &row, true, &["club.pgn"]);
+        let id = matched[0].as_deref().unwrap();
+        assert_ne!(id, DB_ID);
+        assert!(!state.entries[id].selected);
+
+        // Unticked before: its removal from the website may be on record.
+        let mut state = turned_on_again("ws-1", false);
+        let matched = match_with_unticked(&mut state, &edited, &row, true, &[]);
+        assert_ne!(matched[0].as_deref(), Some(DB_ID));
+
+        let mut state = turned_on_again("ws-1", true);
+        state.account_id = Some("acct-2".into());
+        let matched = match_with_unticked(&mut state, &edited, &row, true, &[]);
+        assert_ne!(matched[0].as_deref(), Some(DB_ID));
+
+        let mut state = turned_on_again("ws-1", true);
+        let matched = match_with_unticked(&mut state, &edited, &[], true, &[]);
+        assert_ne!(matched[0].as_deref(), Some(DB_ID));
+    }
+
+    #[test]
+    fn kept_hints_wait_for_a_complete_scan_and_never_become_missing_files() {
+        let row = [website_row(DB_ID)];
+        let mut state = turned_on_again("ws-1", true);
+        match_with_unticked(&mut state, &[], &row, false, &[]);
+        assert!(state.kept.is_some());
+        match_with_unticked(&mut state, &[], &row, true, &[]);
+        assert_eq!(state.kept, None);
+        assert!(state.entries.is_empty());
+    }
+
+    #[test]
+    fn an_unticked_file_is_never_linked_to_a_website_file_with_its_content() {
+        let file = [cand("h", "club.pgn", Some("sha-1"))];
+        let row = [website_row(DB_ID)];
+        for unticked in [true, false] {
+            let mut state = SyncState::off();
+            let list: &[&str] = if unticked { &["club.pgn"] } else { &[] };
+            let matched = match_with_unticked(&mut state, &file, &row, true, list);
+            assert_eq!(matched[0].as_deref() == Some(DB_ID), !unticked);
+            assert_eq!(state.entries.values().next().unwrap().selected, !unticked);
+        }
+    }
+
+    fn named_row(id: &str, source: Option<LibrarySource>) -> StudioLibraryFile {
+        StudioLibraryFile {
+            source,
+            content_sha256: Some("theirs".into()),
+            ..website_row(id)
+        }
+    }
+
+    #[test]
+    fn a_ticked_file_is_linked_by_name_only_where_the_name_says_which_file_is_meant() {
+        let file = || cand("h-1", "club.pgn", Some("mine"));
+        let mut copy = cand("h-2", "club.pgn", Some("mine-2"));
+        copy.locator = vec![OsString::from("sub"), OsString::from("club.pgn")];
+        let mut unread = file();
+        unread.content_sha256 = None;
+        unread.unreadable = true;
+        let row = || named_row(DB_ID, Some(LibrarySource::File));
+        let second = named_row(
+            "55555555-5555-4555-8555-555555555555",
+            Some(LibrarySource::File),
+        );
+        let database = database_cand("h-db", "club.db3", None);
+
+        let unticked: &[&str] = &["club.pgn"];
+        for (case, candidates, rows, unticked, linked) in [
+            ("one of each", vec![file()], vec![row()], &[][..], true),
+            // A database of that name is something else.
+            ("a database", vec![file(), database], vec![row()], &[], true),
+            ("two here", vec![file(), copy], vec![row()], &[], false),
+            ("two there", vec![file()], vec![row(), second], &[], false),
+            ("unticked", vec![file()], vec![row()], unticked, false),
+            ("unread", vec![unread], vec![row()], &[], false),
+            (
+                "unknown source",
+                vec![file()],
+                vec![named_row(DB_ID, None)],
+                &[],
+                false,
+            ),
+            (
+                "other source",
+                vec![file()],
+                vec![named_row(DB_ID, Some(LibrarySource::Database))],
+                &[],
+                false,
+            ),
+        ] {
+            let mut state = SyncState::off();
+            let matched = match_with_unticked(&mut state, &candidates, &rows, true, unticked);
+            let entry = &state.entries[matched[0].as_deref().unwrap()];
+            assert_eq!(matched[0].as_deref() == Some(DB_ID), linked, "{case}");
+            assert_eq!(entry.name_linked, linked, "{case}");
+            assert_eq!(entry.base, None, "{case}");
+        }
+
+        // The same bytes are the same file: nothing to ask.
+        let mut state = SyncState::off();
+        let same = cand("h", "club.pgn", Some("theirs"));
+        match_with_unticked(&mut state, &[same], &[row()], true, &[]);
+        assert!(!state.entries[DB_ID].name_linked);
+        assert!(state.entries[DB_ID].base.is_some());
+    }
+
+    #[test]
+    fn a_name_link_ends_with_its_website_file_and_with_its_local_file() {
+        let file = [cand("h", "club.pgn", Some("mine"))];
+        let row = [named_row(DB_ID, Some(LibrarySource::File))];
+        let mut linked = SyncState::off();
+        match_with_unticked(&mut linked, &file, &row, true, &[]);
+        assert!(linked.entries[DB_ID].name_linked);
+
+        let mut state = linked.clone();
+        let matched = match_with_unticked(&mut state, &file, &[], true, &[]);
+        let id = matched[0].as_deref().unwrap();
+        assert_ne!(id, DB_ID);
+        assert_eq!(state.entries.len(), 1);
+        assert!(state.entries[id].selected && !state.entries[id].name_linked);
+
+        let mut state = linked;
+        for _ in 0..ABSENCE_DELETE_THRESHOLD {
+            match_with_unticked(&mut state, &[], &row, true, &[]);
+        }
+        assert!(state.entries.is_empty());
+    }
+
+    #[test]
+    fn a_name_linked_database_is_no_copy_to_ask_about_in_another_folder() {
+        let mut state = synced_database_state(true);
+        assert!(matches!(
+            change_in(&state, "root-b", &[]),
+            DatabaseFolderChange::Ask(_)
+        ));
+        state.entries.get_mut(DB_ID).unwrap().name_linked = true;
+        assert_eq!(
+            change_in(&state, "root-b", &[]),
+            DatabaseFolderChange::Follow
+        );
+    }
+
+    #[test]
+    fn a_ticked_file_that_never_reached_the_website_joins_a_file_sent_meanwhile() {
+        let file = [cand("h", "club.pgn", Some("mine"))];
+        let same = StudioLibraryFile {
+            content_sha256: Some("mine".into()),
+            ..website_row(DB_ID)
+        };
+        let named = named_row(DB_ID, Some(LibrarySource::File));
+        for (row, by_name) in [(same, false), (named, true)] {
+            for ticked in [true, false] {
+                // Unticked at first, when the website was empty.
+                let mut state = SyncState::off();
+                let first = match_with_unticked(&mut state, &file, &[], true, &["club.pgn"]);
+                let own_id = first[0].clone().unwrap();
+                state.entries.get_mut(&own_id).unwrap().selected = ticked;
+                let rows = std::slice::from_ref(&row);
+                let matched = match_with_unticked(&mut state, &file, rows, true, &[]);
+                assert_eq!(state.entries.len(), 1);
+                let id = matched[0].as_deref().unwrap();
+                assert_eq!(id, if ticked { DB_ID } else { own_id.as_str() });
+                assert_eq!(state.entries[id].name_linked, ticked && by_name);
+                assert_eq!(state.entries[id].base.is_some(), ticked && !by_name);
+                assert_eq!(state.entries[id].selected, ticked);
+            }
+        }
+
+        // One that was on the website keeps its id: its copy was removed there.
+        let mut state = synced_file_state(true);
+        let row = named_row(
+            "55555555-5555-4555-8555-555555555555",
+            Some(LibrarySource::File),
+        );
+        let matched = match_with_unticked(&mut state, &file, &[row], true, &[]);
+        assert_eq!(matched[0].as_deref(), Some(DB_ID));
+    }
+
+    #[test]
+    fn a_website_file_waiting_for_removal_is_neither_resumed_nor_linked_by_name() {
+        let file = [cand("h", "club.pgn", Some("mine"))];
+        let row = [named_row(DB_ID, Some(LibrarySource::File))];
+        let mut state = turned_on_again("ws-1", true);
+        state.pending_removals.insert(DB_ID.into());
+        let matched = match_with_unticked(&mut state, &file, &row, true, &[]);
+        assert_ne!(matched[0].as_deref(), Some(DB_ID));
+
+        // Nor is one that another item here holds.
+        let mut state = synced_database_state(true);
+        let database = database_cand("h-db", "club.db3", Some("sha-1"));
+        let both = [database, file[0].clone()];
+        let matched = match_with_unticked(&mut state, &both, &row, true, &[]);
+        assert_eq!(matched[0].as_deref(), Some(DB_ID));
+        assert_ne!(matched[1].as_deref(), Some(DB_ID));
+    }
+
+    #[test]
+    fn a_kept_database_resumes_by_place_in_its_own_folder_and_waits_for_a_complete_database_scan() {
+        let kept_in = |root: &str| {
+            let mut before = synced_database_state(true);
+            before.account_id = Some(ACCOUNT.into());
+            before.databases_root = Some(root.into());
+            let mut state = SyncState::off();
+            state.account_id = Some(ACCOUNT.into());
+            state.kept = before.into_kept();
+            state
+        };
+        let none_h = HashSet::new();
+        let none_l = HashSet::new();
+        let run = |state: &mut SyncState, candidates: &[ScannedCandidate], reach| {
+            match_candidates_to_entries(
+                candidates,
+                state,
+                Some(&[website_row(DB_ID)]),
+                true,
+                &scan_of("root-a", reach),
+                true,
+                true,
+                &none_h,
+                &none_l,
+                &none_h,
+                &none_l,
+            )
+        };
+        let edited = [database_cand("h", "club.db3", Some("edited"))];
+        for (root, resumed) in [("root-a", true), ("root-b", false)] {
+            let mut state = kept_in(root);
+            let matched = run(&mut state, &edited, DatabaseReach::Complete);
+            assert_eq!(matched[0].as_deref() == Some(DB_ID), resumed, "{root}");
+        }
+        // In use at the first run: its entry is back already, so it is not a new one later.
+        let mut in_use = edited.clone();
+        in_use[0].content_sha256 = None;
+        in_use[0].deferred = true;
+        let mut state = kept_in("root-a");
+        let matched = run(&mut state, &in_use, DatabaseReach::Complete);
+        assert_eq!(matched[0].as_deref(), Some(DB_ID));
+
+        let mut state = kept_in("root-a");
+        run(&mut state, &[], DatabaseReach::Busy);
+        assert!(
+            state.kept.is_some(),
+            "the files are read, the databases not"
+        );
+        run(&mut state, &[], DatabaseReach::Complete);
+        assert_eq!(state.kept, None);
+    }
+
+    #[test]
+    fn linking_to_website_files_never_grows_the_state_past_its_limit() {
+        for by_name in [false, true] {
+            let mut state = SyncState::off();
+            let known = cand("known", "known.pgn", Some("known"));
+            for n in 1..MAX_STATE_ENTRIES {
+                let mut entry = SyncEntry::found(&known, true);
+                entry.handle = None;
+                entry.locator = vec![OsString::from(format!("{n}.pgn"))];
+                entry.last_content_sha256 = None;
+                let id = format!("11111111-1111-4111-8111-{n:012}");
+                state.entries.insert(id, entry);
+            }
+            let files = ["a", "b"].map(|name| cand(name, &format!("{name}.pgn"), Some(name)));
+            let rows = ["a", "b"].map(|name| StudioLibraryFile {
+                studio_file_id: format!("{}-0000-4000-8000-000000000000", name.repeat(8)),
+                name: name.into(),
+                content_sha256: Some(if by_name { "theirs" } else { name }.into()),
+                source: Some(LibrarySource::File),
+                ..website_row(DB_ID)
+            });
+            let matched = match_with_unticked(&mut state, &files, &rows, false, &[]);
+            assert_eq!(matched.iter().flatten().count(), 1);
+            assert_eq!(state.entries.len(), MAX_STATE_ENTRIES);
+
+            // Moving an entry to a website file needs no room.
+            let own_id = matched.into_iter().flatten().next().unwrap();
+            let entry = state.entries.get_mut(&own_id).unwrap();
+            entry.base = None;
+            entry.name_linked = false;
+            let mut row = rows[0].clone();
+            row.studio_file_id = DB_ID.into();
+            let matched = match_with_unticked(&mut state, &files[..1], &[row], false, &[]);
+            assert_eq!(matched[0].as_deref(), Some(DB_ID));
+            assert_eq!(state.entries.len(), MAX_STATE_ENTRIES);
+        }
+    }
+
+    #[test]
+    fn an_open_name_link_stays_when_another_website_file_has_the_same_content() {
+        let file = [cand("h", "club.pgn", Some("mine"))];
+        let linked = named_row(DB_ID, Some(LibrarySource::File));
+        let same_content = StudioLibraryFile {
+            name: "other".into(),
+            content_sha256: Some("mine".into()),
+            ..website_row("55555555-5555-4555-8555-555555555555")
+        };
+        let mut state = SyncState::off();
+        match_with_unticked(&mut state, &file, std::slice::from_ref(&linked), true, &[]);
+        let matched = match_with_unticked(&mut state, &file, &[linked, same_content], true, &[]);
+        assert_eq!(matched[0].as_deref(), Some(DB_ID));
+        assert!(state.entries[DB_ID].name_linked);
     }
 }

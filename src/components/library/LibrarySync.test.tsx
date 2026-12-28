@@ -419,6 +419,7 @@ describe("LibrarySyncDialog", () => {
       serverVersion: 7,
       localSha: "abc",
       lastAttempt: { kind: "websiteRefused", status: "invalidPgn" },
+      sameName: false,
     });
     await renderDialog(makeSnapshot({ status: "attention", count: 1 }, [conflicted]), {
       onResolveConflict,
@@ -440,6 +441,30 @@ describe("LibrarySyncDialog", () => {
       keepBoth?.click();
     });
     expect(onResolveConflict).toHaveBeenCalledWith(conflicted.handle, "keepBoth", 7, "abc");
+  });
+
+  it("says that a website file only has the same name and when to keep both", async () => {
+    const conflicted = makeFile("f-1", "Tournament", {
+      kind: "conflict",
+      serverVersion: 7,
+      localSha: "abc",
+      lastAttempt: null,
+      sameName: true,
+    });
+    await renderDialog(makeSnapshot({ status: "attention", count: 1 }, [conflicted]), {});
+    expect(document.body.textContent).toContain("Same name, different content");
+    expect(document.body.textContent).not.toContain("Changed on another device");
+    const choose = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Choose version",
+    );
+    await act(async () => {
+      choose?.click();
+    });
+    expect(document.body.textContent).toContain(
+      '"Tournament" on this device and the file with this name on ChessRiddle have different content.',
+    );
+    expect(document.body.textContent).toContain('If they are different files, choose "Keep both".');
+    expect(document.body.textContent).not.toContain("Changed on two devices");
   });
 
   it("renders sync-off explanation, limits, file checkboxes, oversized marker, and deselected turn-on", async () => {

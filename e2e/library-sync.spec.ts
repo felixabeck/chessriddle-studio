@@ -415,6 +415,50 @@ test("library-sync: dialog fits narrow 200% dark viewport without clipping or ov
     await assertNothingClipped(dialog, { mode: "reachable" });
 });
 
+test("library-sync: the choice for a website file that only has the same name", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    const sameName: LibrarySyncFile = {
+        handle: { id: { id: "sync-file-5" }, kind: "fileWorkspace" },
+        name: "Openings",
+        folderLabel: "",
+        selected: true,
+        status: {
+            kind: "conflict",
+            serverVersion: 2,
+            localSha: "b".repeat(64),
+            lastAttempt: null,
+            sameName: true,
+        },
+    };
+    await mockScenario({
+        commands: filesWorkspaceCommands(
+            [[filesWorkspaceFixture.pgnFile]],
+            librarySyncCommands({
+                snapshot: { result: snapshot(1, { status: "attention", count: 1 }, [sameName]) },
+            }),
+        ),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await page.getByRole("button", { name: /Sync with ChessRiddle/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Sync with ChessRiddle" });
+    await expect(dialog.getByText("Same name, different content", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Choose version", exact: true }).click();
+    const choice = page.getByRole("dialog", { name: "Same name, different content" });
+    await expect(choice.getByText(/If they are different files, choose "Keep both"/)).toBeVisible();
+    await assertAccessible();
+    await assertNoHorizontalOverflow();
+    await waitForFontsSettled(page);
+    await waitForTransitionsSettled(page);
+    await expect(choice).toHaveScreenshot("library-sync-same-name-choice.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
 test("library-sync: files from other devices and the choice for a file changed on two devices", async ({
     page,
     mockScenario,
@@ -430,6 +474,7 @@ test("library-sync: files from other devices and the choice for a file changed o
             serverVersion: 4,
             localSha: "a".repeat(64),
             lastAttempt: null,
+            sameName: false,
         },
     };
     const remoteFiles: LibrarySyncRemoteFile[] = [

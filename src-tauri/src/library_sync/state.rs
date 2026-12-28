@@ -26,6 +26,11 @@ const MAX_REMEMBERED_DESELECTIONS: usize = 512;
 /// What "Create file" writes. Every new file holds it, so it identifies none.
 const NEW_FILE_PGN: &[u8] = b"*";
 
+/// The id of an item the website does not know yet.
+pub(crate) fn new_studio_file_id() -> String {
+    uuid::Uuid::new_v4().hyphenated().to_string()
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum SyncMode {
@@ -146,6 +151,48 @@ pub(crate) struct SyncEntry {
     /// inherits. Absent for PGN files, in state an older Studio wrote, and until the next scan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_key: Option<String>,
+    /// Linked to a website row only because both have the same name, and the user has not said yet
+    /// whether they are the same file. The row is not this device's: it is never deleted for this
+    /// entry. Such an entry has no base.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub name_linked: bool,
+}
+
+impl SyncEntry {
+    /// Records that this item and its website row hold the same state now.
+    pub(crate) fn agree(&mut self, base: SyncBase) {
+        self.base = Some(base);
+        self.name_linked = false;
+    }
+}
+
+/// What sync knew when the user turned it off and kept the website copies. Only hints for the
+/// first complete scan of the files, and of the databases, after it is turned on again, and for
+/// the ticks shown until then: nothing is counted missing or deleted because of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct KeptSync {
+    pub account_id: String,
+    pub workspace: Option<FileWorkspaceHandle>,
+    pub databases_root: Option<String>,
+    pub entries: BTreeMap<String, SyncEntry>,
+}
+
+impl KeptSync {
+    /// Whether the places of the entries of `source` mean the same items in these folders.
+    pub(crate) fn same_folder(
+        &self,
+        source: SyncSource,
+        workspace: Option<&FileWorkspaceHandle>,
+        databases_root: Option<&str>,
+    ) -> bool {
+        match source {
+            SyncSource::File => workspace.is_some() && self.workspace.as_ref() == workspace,
+            SyncSource::Database => {
+                databases_root.is_some() && self.databases_root.as_deref() == databases_root
+            }
+        }
+    }
 }
 
 /// A deselected item whose entry was dropped because the item was gone. When it comes back, it
@@ -202,6 +249,9 @@ pub(crate) struct SyncState {
     /// Deselected items that are gone, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remembered_deselections: Vec<RememberedDeselection>,
+    /// Set by "Turn off, keep" until the first complete scans after sync is turned on again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<KeptSync>,
 }
 
 impl Default for SyncState {
@@ -248,6 +298,65 @@ impl SyncState {
         self.trim_remembered_deselections();
     }
 
+    /// Frees the website row of the unanswered name link `id`: the item goes on under an id of its
+    /// own, which is returned. `None` when `id` is no such link.
+    pub(crate) fn release_name_link(&mut self, id: &str) -> Option<String> {
+        if !self.entries.get(id)?.name_linked {
+            return None;
+        }
+        let mut entry = self.entries.remove(id)?;
+        entry.name_linked = false;
+        let own_id = new_studio_file_id();
+        self.entries.insert(own_id.clone(), entry);
+        Some(own_id)
+    }
+
+    /// The hints this state leaves behind when sync is turned off and the website copies stay.
+    pub(crate) fn into_kept(self) -> Option<KeptSync> {
+        let Some(account_id) = self.account_id else {
+            // Off already, or turned on without a run since: what was known before still holds.
+            return self.kept;
+        };
+        let mut kept = KeptSync {
+            account_id,
+            workspace: self.workspace,
+            databases_root: self.databases_root,
+            entries: self.entries,
+        };
+        kept.entries.retain(|_, entry| {
+            entry.handle = None;
+            !entry.name_linked
+        });
+        // Turned off before a complete scan used up the earlier hints: the rest still holds.
+        if let Some(earlier) = self
+            .kept
+            .filter(|earlier| earlier.account_id == kept.account_id)
+        {
+            if kept.databases_root.is_none() {
+                kept.databases_root = earlier.databases_root.clone();
+            }
+            for (id, entry) in &earlier.entries {
+                let place_known = kept
+                    .entries
+                    .values()
+                    .any(|known| known.source == entry.source && known.locator == entry.locator);
+                if !place_known
+                    && kept.entries.len() < MAX_STATE_ENTRIES
+                    && earlier.same_folder(
+                        entry.source,
+                        kept.workspace.as_ref(),
+                        kept.databases_root.as_deref(),
+                    )
+                {
+                    kept.entries
+                        .entry(id.clone())
+                        .or_insert_with(|| entry.clone());
+                }
+            }
+        }
+        (!kept.entries.is_empty()).then_some(kept)
+    }
+
     fn trim_remembered_deselections(&mut self) {
         let excess = self
             .remembered_deselections
@@ -268,6 +377,7 @@ impl SyncState {
             pending_deselected_locators: Vec::new(),
             pending_selected_locators: Vec::new(),
             remembered_deselections: Vec::new(),
+            kept: None,
         }
     }
 
@@ -306,6 +416,12 @@ impl SyncState {
                     .pending_removals
                     .retain(|id| is_valid_studio_file_id(id));
                 state.trim_remembered_deselections();
+                if let Some(kept) = &mut state.kept {
+                    kept.entries.retain(|id, _| is_valid_studio_file_id(id));
+                    if kept.entries.len() > MAX_STATE_ENTRIES {
+                        state.kept = None;
+                    }
+                }
                 if state.entries.len() != before {
                     log::warn!(
                         "dropped {} library sync state entries with non-UUID keys",
@@ -407,6 +523,7 @@ mod tests {
             base: None,
             removed_by_deselect: false,
             storage_key: None,
+            name_linked: false,
         }
     }
 
@@ -492,6 +609,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         state.entries.insert(
@@ -507,6 +625,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         state.save(&dir).unwrap();
@@ -541,6 +660,7 @@ mod tests {
             pending_deselected_locators: vec![StoredLocator(vec![OsString::from("skip.pgn")])],
             pending_selected_locators: vec![StoredLocator(vec![OsString::from("mega.db3")])],
             remembered_deselections: Vec::new(),
+            kept: None,
         };
         state.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
@@ -566,6 +686,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         state.entries.insert(
@@ -581,6 +702,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
 
@@ -667,6 +789,7 @@ mod tests {
             pending_deselected_locators: Vec::new(),
             pending_selected_locators: Vec::new(),
             remembered_deselections: Vec::new(),
+            kept: None,
         };
         original.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
@@ -681,6 +804,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         // Strip the additive `source` field to match a pre-database v1 persisted file.
@@ -734,6 +858,7 @@ mod tests {
                 base: None,
                 removed_by_deselect: false,
                 storage_key: None,
+                name_linked: false,
             },
         );
         state.save(&dir).unwrap();
@@ -758,5 +883,127 @@ mod tests {
         let result = SyncState::off().save(&dir);
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(result.is_err());
+    }
+
+    const ID_A: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const ID_B: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const ID_C: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+    fn synced_in(folder: &str, entries: &[(&str, SyncEntry)]) -> SyncState {
+        let mut state = SyncState::off();
+        state.mode = SyncMode::On;
+        state.account_id = Some("acct-1".into());
+        state.workspace = Some(FileWorkspaceHandle::new(PathRef {
+            id: folder.to_owned(),
+        }));
+        state.entries = entries
+            .iter()
+            .map(|(id, entry)| ((*id).to_owned(), entry.clone()))
+            .collect();
+        state
+    }
+
+    /// Turned off with "keep" and on again in `folder`, before the first run.
+    fn turned_on_again(state: SyncState, folder: &str) -> SyncState {
+        let kept = state.into_kept();
+        SyncState {
+            account_id: None,
+            kept,
+            ..synced_in(folder, &[])
+        }
+    }
+
+    #[test]
+    fn keeping_remembers_ticks_but_no_unanswered_name_link_and_survives_a_restart() {
+        let mut linked = deselected_file("linked.pgn", "sha-2");
+        linked.selected = true;
+        linked.name_linked = true;
+        let state = synced_in(
+            "ws-1",
+            &[(ID_A, deselected_file("a.pgn", "sha-1")), (ID_B, linked)],
+        );
+        let off = SyncState {
+            kept: state.into_kept(),
+            ..SyncState::off()
+        };
+        let kept = off.kept.as_ref().unwrap();
+        assert_eq!(kept.entries.keys().collect::<Vec<_>>(), [ID_A]);
+        let (_temp, dir) = test_dir();
+        off.save(&dir).unwrap();
+        assert_eq!(SyncState::load(&dir), off);
+
+        // An id that is no UUID never reaches a request.
+        let mut foreign = off.clone();
+        let entries = &mut foreign.kept.as_mut().unwrap().entries;
+        entries.insert("../evil".into(), deselected_file("evil.pgn", "sha-3"));
+        foreign.save(&dir).unwrap();
+        assert_eq!(SyncState::load(&dir), off);
+
+        // Too many hints are dropped without touching the rest of the state.
+        foreign.account_id = Some("acct-1".into());
+        let entries = &mut foreign.kept.as_mut().unwrap().entries;
+        for n in 0..MAX_STATE_ENTRIES {
+            let id = format!("11111111-1111-4111-8111-{n:012}");
+            entries.insert(id, deselected_file("many.pgn", "sha-4"));
+        }
+        foreign.save(&dir).unwrap();
+        foreign.kept = None;
+        assert_eq!(SyncState::load(&dir), foreign);
+    }
+
+    #[test]
+    fn an_unanswered_name_link_survives_a_restart() {
+        let mut linked = deselected_file("linked.pgn", "sha-2");
+        linked.name_linked = true;
+        let (_temp, dir) = test_dir();
+        synced_in("ws-1", &[(ID_A, linked)]).save(&dir).unwrap();
+        assert!(SyncState::load(&dir).entries[ID_A].name_linked);
+    }
+
+    #[test]
+    fn keeping_before_a_complete_scan_holds_on_to_the_unused_hints() {
+        let first = synced_in(
+            "ws-1",
+            &[
+                (ID_A, deselected_file("a.pgn", "sha-1")),
+                (ID_B, deselected_file("b.pgn", "sha-2")),
+            ],
+        );
+        let again = turned_on_again(first.clone(), "ws-1");
+        assert_eq!(again.clone().into_kept(), first.clone().into_kept());
+
+        // An incomplete run found only `b.pgn`, which is another item now.
+        let ran = |folder: &str| {
+            let mut ran = turned_on_again(first.clone(), folder);
+            ran.account_id = Some("acct-1".into());
+            ran.entries
+                .insert(ID_C.into(), deselected_file("b.pgn", "sha-3"));
+            ran
+        };
+        let ids = |state: SyncState| {
+            state
+                .into_kept()
+                .unwrap()
+                .entries
+                .into_keys()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(ran("ws-1")), [ID_A, ID_C]);
+        assert_eq!(ids(ran("ws-2")), [ID_C], "places of another folder");
+        // The folder of the databases was not reached: their places still hold.
+        let mut with_database = first.clone();
+        with_database.databases_root = Some("root-a".into());
+        with_database.entries.get_mut(ID_A).unwrap().source = SyncSource::Database;
+        let mut unreached = turned_on_again(with_database, "ws-2");
+        unreached.account_id = Some("acct-1".into());
+        let kept = unreached.clone().into_kept().unwrap();
+        assert_eq!(kept.databases_root.as_deref(), Some("root-a"));
+        assert_eq!(kept.entries.keys().collect::<Vec<_>>(), [ID_A]);
+        unreached.databases_root = Some("root-b".into());
+        assert_eq!(unreached.into_kept(), None);
+
+        let mut other_account = ran("ws-1");
+        other_account.account_id = Some("acct-2".into());
+        assert_eq!(ids(other_account), [ID_C]);
     }
 }

@@ -146,9 +146,11 @@ function fileStatusPresentation(status: LibrarySyncFileStatus, t: TFunction): Fi
       };
     case "conflict":
       return {
-        label: t("Library.Sync.File.Conflict", {
-          defaultValue: "Changed on another device",
-        }),
+        label: status.sameName
+          ? t("Library.Sync.File.SameName", { defaultValue: "Same name, different content" })
+          : t("Library.Sync.File.Conflict", {
+              defaultValue: "Changed on another device",
+            }),
         color: "warning",
       };
     case "downloading":
@@ -326,6 +328,8 @@ function ConflictModal({
   t: TFunction;
 }) {
   const lastAttempt = file.status.kind === "conflict" ? file.status.lastAttempt : null;
+  const sameName = file.status.kind === "conflict" && file.status.sameName;
+  const keepBothLabel = t("Library.Sync.Conflict.KeepBoth", { defaultValue: "Keep both" });
   const choices: { choice: LibrarySyncResolution; label: string; detail: string }[] = [
     {
       choice: "useWebsite",
@@ -344,7 +348,7 @@ function ConflictModal({
     },
     {
       choice: "keepBoth",
-      label: t("Library.Sync.Conflict.KeepBoth", { defaultValue: "Keep both" }),
+      label: keepBothLabel,
       detail: t("Library.Sync.Conflict.KeepBothDetail", {
         defaultValue: "The website version is saved as a copy next to your file. Both are synced.",
       }),
@@ -354,16 +358,27 @@ function ConflictModal({
     <AppModal
       opened
       onClose={onClose}
-      title={t("Library.Sync.Conflict.Title", { defaultValue: "Changed on two devices" })}
+      title={
+        sameName
+          ? t("Library.Sync.File.SameName", { defaultValue: "Same name, different content" })
+          : t("Library.Sync.Conflict.Title", { defaultValue: "Changed on two devices" })
+      }
       size={`${COMPACT_DIALOG_WIDTH_EM}em`}
     >
       <Stack gap="sm" miw={0}>
         <Text size="sm">
-          {t("Library.Sync.Conflict.Message", {
-            name: file.name,
-            defaultValue:
-              '"{{name}}" was changed on this device and on another device. Which version do you want to keep?',
-          })}
+          {sameName
+            ? t("Library.Sync.Conflict.SameNameMessage", {
+                name: file.name,
+                keepBoth: keepBothLabel,
+                defaultValue:
+                  '"{{name}}" on this device and the file with this name on ChessRiddle have different content. Which version do you want to keep? If they are different files, choose "{{keepBoth}}".',
+              })
+            : t("Library.Sync.Conflict.Message", {
+                name: file.name,
+                defaultValue:
+                  '"{{name}}" was changed on this device and on another device. Which version do you want to keep?',
+              })}
         </Text>
         {lastAttempt && (
           <Alert color="danger" px="sm" role="status">

@@ -5429,9 +5429,10 @@ export type LibrarySyncFile = { handle: LibrarySyncHandle; name: string; folderL
  */
 export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | { kind: "uploading" } | { kind: "notSelected" } | { kind: "tooLarge" } | { kind: "tooManyMoves" } | { kind: "tooManyGames" } | { kind: "invalidPgn"; gameNumber: number | null; problem: LibrarySyncGameProblem | null; header: LibrarySyncGameHeader | null } | { kind: "unsupportedVariant" } | { kind: "tooComplex" } | { kind: "commentTooLong" } | { kind: "empty" } | { kind: "libraryFull" } | { kind: "storageFull" } | { kind: "unreadable" } | { kind: "rejected" } | 
 /**
- * The file changed here and on another device since they last agreed; the user chooses.
+ * The file changed here and on another device since they last agreed, or a website file of
+ * the same name has other content; the user chooses.
  */
-{ kind: "conflict"; serverVersion: number; localSha: string; lastAttempt: LibrarySyncAttemptFailure | null } | 
+{ kind: "conflict"; serverVersion: number; localSha: string; lastAttempt: LibrarySyncAttemptFailure | null; sameName: boolean } | 
 /**
  * The newer website version is being downloaded into this file.
  */

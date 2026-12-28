@@ -2369,6 +2369,15 @@ finding ids and date.
 - **Ruled out:** Leaving the copies online without a word, because they count against the 100 files. Deleting them after a warning in the folder dialog, because no dialog appears when the old folder is missing.
 - **Date:** 2026-12-28.
 
+## 2026-12-28 — Library sync asks when a file here and a website file only share the name
+
+- **Question:** When a file here has the same name as a website file from another computer but different content, what should Studio do?
+- **Choice (Felix, 2026-12-28, accepting the recommendation):** Treat it as the same file and ask with the existing choice: website version, mine, or both.
+- **Felix's words (verbatim, 2026-12-28):** "I like all of your decisions for the five questions, all your recommendations."
+- **Decided by the implementing session (not Felix's words):** Studio asks only for a ticked file whose name occurs once here and once among the website files without a local file. Until the question is answered, nothing done here deletes the website file. "Keep both" saves the website version as a copy that stays linked to the website file and uploads the local file as a new one. The dialog says that only the name is the same and names "Keep both" for different files.
+- **Ruled out:** Uploading a second file with or without a note, because the two never sync with each other. One button for all questions at once: one question per file is accepted.
+- **Date:** 2026-12-28.
+
 ## 2026-12-28 — Library sync leaves an opponent's downloaded games on this computer
 
 - **Question:** Should the downloaded games of opponents go to the website with Library sync?

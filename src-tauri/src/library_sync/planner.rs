@@ -110,8 +110,9 @@ pub(crate) fn base_from(
 /// 1. Deletes first (deselected entries once; absent entries only after
 ///    [`ABSENCE_DELETE_THRESHOLD`] consecutive complete scans at least one scan interval apart).
 ///    Never deletes on an unavailable folder, never deletes absent entries on an incomplete scan
-///    for their source, never deletes an id not in `state`, and never deletes a row again that
-///    another device re-created after this device removed it on deselection.
+///    for their source, never deletes an id not in `state`, never deletes a row again that
+///    another device re-created after this device removed it on deselection, and never deletes the
+///    row of an unanswered name link.
 /// 2. Pulls in path order: the website changed and the local item did not.
 /// 3. Creates in path order (selected, readable, within caps, not deferred, and not
 ///    remembered as rejected).
@@ -154,7 +155,8 @@ pub(crate) fn plan_reconcile(
 
     // 1. Deletes first.
     for (id, entry) in &state.entries {
-        if !server_by_id.contains_key(id.as_str()) || entry.removed_by_deselect {
+        if !server_by_id.contains_key(id.as_str()) || entry.removed_by_deselect || entry.name_linked
+        {
             continue;
         }
         let source_complete = match entry.source {
@@ -208,7 +210,8 @@ pub(crate) fn plan_reconcile(
         };
         let same_bytes = server_file.content_sha256.as_deref() == Some(sha.as_str());
         let Some(base) = entry.base.as_ref() else {
-            // State written by an older Studio, or a row adopted/created without a recorded base.
+            // State written by an older Studio, a row adopted/created without a recorded base, or
+            // an unanswered name link.
             if same_bytes {
                 plan.decisions.push(SyncDecision::AdoptBase {
                     studio_file_id: id.clone(),
@@ -337,6 +340,7 @@ mod tests {
             base: None,
             removed_by_deselect: false,
             storage_key: None,
+            name_linked: false,
         }
     }
 
@@ -1124,5 +1128,54 @@ mod tests {
         );
         assert!(plan.actions.is_empty(), "{:?}", plan.actions);
         assert!(plan.decisions.is_empty(), "{:?}", plan.decisions);
+    }
+
+    #[test]
+    fn an_unanswered_name_link_is_a_conflict_and_never_deletes_the_website_file() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let plan_for = |selected: bool, missed_scans: u32, name_linked: bool, present: bool| {
+            let mut state = SyncState::off();
+            state.entries.insert(
+                id.into(),
+                SyncEntry {
+                    name_linked,
+                    ..make_entry("Alpha.pgn", selected, missed_scans)
+                },
+            );
+            let candidates = [make_cand("h", "Alpha.pgn", LibraryFileKind::Games, "mine")];
+            let candidates = if present { &candidates[..] } else { &[] };
+            let ids = vec![Some(id.to_owned()); candidates.len()];
+            plan_reconcile(
+                candidates,
+                &ids,
+                &state,
+                &[StudioLibraryFile {
+                    studio_file_id: id.into(),
+                    name: "Alpha".into(),
+                    kind: LibraryFileKind::Games,
+                    version: 3,
+                    content_sha256: Some("theirs".into()),
+                    source: None,
+                }],
+                true,
+                true,
+                true,
+                RejectedUploadPolicy::Retry,
+                true,
+            )
+        };
+        let asked = plan_for(true, 0, true, true);
+        assert_eq!(asked.actions, []);
+        assert!(matches!(
+            asked.decisions[..],
+            [SyncDecision::Conflict {
+                server_version: 3,
+                ..
+            }]
+        ));
+        for (selected, missed) in [(true, ABSENCE_DELETE_THRESHOLD), (false, 0)] {
+            assert_eq!(plan_for(selected, missed, true, false).actions, []);
+            assert_eq!(plan_for(selected, missed, false, false).actions.len(), 1);
+        }
     }
 }

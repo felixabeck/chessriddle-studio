@@ -74,7 +74,8 @@ pub(crate) enum LibrarySyncFileStatus {
     StorageFull,
     Unreadable,
     Rejected,
-    /// The file changed here and on another device since they last agreed; the user chooses.
+    /// The file changed here and on another device since they last agreed, or a website file of
+    /// the same name has other content; the user chooses.
     #[serde(rename_all = "camelCase")]
     Conflict {
         /// The website version the conflict is about; passed back with the user's choice.
@@ -83,6 +84,8 @@ pub(crate) enum LibrarySyncFileStatus {
         local_sha: String,
         /// Why the user's last choice for this conflict did not work, if it did not.
         last_attempt: Option<LibrarySyncAttemptFailure>,
+        /// The two were never synced with each other: they only have the same name.
+        same_name: bool,
     },
     /// The newer website version is being downloaded into this file.
     Downloading,
