@@ -24,7 +24,7 @@ const MAX_STATE_BYTES: u64 = 8 * 1024 * 1024;
 /// Dropped deselections kept; the oldest go first.
 const MAX_REMEMBERED_DESELECTIONS: usize = 512;
 /// What "Create file" writes. Every new file holds it, so it identifies none.
-const NEW_FILE_PGN: &[u8] = b"*";
+pub(crate) const NEW_FILE_PGN: &[u8] = b"*";
 
 /// The id of an item the website does not know yet.
 pub(crate) fn new_studio_file_id() -> String {
@@ -297,6 +297,14 @@ impl SyncState {
     /// waiting to be removed.
     pub(crate) fn offers_row(&self, id: &str) -> bool {
         !self.entries.contains_key(id) && !self.pending_removals.contains(id)
+    }
+
+    /// The entry `id`, also when sync was turned off with "keep" meanwhile and only the hints for
+    /// the next time still hold it.
+    pub(crate) fn known_entry_mut(&mut self, id: &str) -> Option<&mut SyncEntry> {
+        self.entries
+            .get_mut(id)
+            .or_else(|| self.kept.as_mut().and_then(|kept| kept.entries.get_mut(id)))
     }
 
     /// Drops the entry `id`. That the user did not want the item synced stays known.

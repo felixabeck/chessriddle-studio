@@ -18,10 +18,10 @@ use crate::{
         DatabaseHandle, FileWorkspaceHandle, PathAvailability, PathOperation, SharedPathAuthority,
     },
     library_sync::{
-        planner::base_from,
+        planner::{base_from, upload_arrived},
         state::{
             new_studio_file_id, RememberedDeselection, StoredLocator, SyncBase, SyncEntry,
-            SyncSource, SyncState, MAX_STATE_ENTRIES,
+            SyncSource, SyncState, MAX_STATE_ENTRIES, NEW_FILE_PGN,
         },
         wire::{
             is_valid_studio_file_id, LibraryFileKind, LibrarySource, StudioLibraryFile,
@@ -107,6 +107,8 @@ pub(crate) struct ScannedCandidate {
     pub empty: bool,
     pub invalid_pgn: bool,
     pub deferred: bool,
+    /// A PGN file without any game yet, as "Create file" writes it. Known once it was hashed.
+    pub without_games: bool,
     /// See [`SyncEntry::storage_key`].
     pub storage_key: Option<String>,
 }
@@ -151,6 +153,8 @@ impl ScannedCandidate {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CachedScanOutcome {
     Hash(String),
+    /// The hash of a PGN file without any game ([`ScannedCandidate::without_games`]).
+    HashWithoutGames(String),
     Empty,
     TooManyGames,
     TooLarge,
@@ -382,11 +386,18 @@ fn collect_walked_files(entries: &[WorkspaceEntry], ctx: &mut WalkContext<'_>) {
     }
 }
 
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+/// One byte more than a file without games can have besides white space.
+const MAX_VISIBLE_BYTES: usize = UTF8_BOM.len() + NEW_FILE_PGN.len() + 1;
+
+/// The hash of a PGN file and whether it holds anything but white space and what "Create file"
+/// writes, or `None` when it is over the size limit.
 fn hash_file_bounded(
     file: &mut impl Read,
     token: &CancellationToken,
-) -> Result<Option<String>, Error> {
+) -> Result<Option<CachedScanOutcome>, Error> {
     let mut hasher = Sha256::new();
+    let mut visible: Vec<u8> = Vec::new();
     let mut total: u64 = 0;
     let mut buf = [0u8; HASH_CHUNK_BYTES];
     loop {
@@ -402,8 +413,21 @@ fn hash_file_bounded(
             return Ok(None);
         }
         hasher.update(&buf[..n]);
+        let room = MAX_VISIBLE_BYTES - visible.len();
+        visible.extend(
+            buf[..n]
+                .iter()
+                .filter(|byte| !byte.is_ascii_whitespace())
+                .take(room),
+        );
     }
-    Ok(Some(format!("{:x}", hasher.finalize())))
+    let sha256 = format!("{:x}", hasher.finalize());
+    let text = visible.strip_prefix(UTF8_BOM).unwrap_or(&visible);
+    Ok(Some(if text.is_empty() || text == NEW_FILE_PGN {
+        CachedScanOutcome::HashWithoutGames(sha256)
+    } else {
+        CachedScanOutcome::Hash(sha256)
+    }))
 }
 
 /// Walks the Library folder under `workspace_mutation`, excludes account-linked collection
@@ -465,7 +489,7 @@ pub(crate) fn scan_workspace_blocking(
         let normalized_name = normalize_library_name(&raw_leaf);
         let cache_key = (SyncSource::File, item.locator.clone());
 
-        let (revision, content_sha256, oversized, unreadable) = if item.read_error {
+        let (revision, hashed, oversized, unreadable) = if item.read_error {
             (None, None, false, true)
         } else {
             let snapshot = authority
@@ -481,28 +505,20 @@ pub(crate) fn scan_workspace_blocking(
                     let revision = crate::pgn::revision_string(&snapshot);
                     if snapshot.revision.size > LIBRARY_MAX_BYTES {
                         (Some(revision), None, true, false)
-                    } else if let Some((_, CachedScanOutcome::Hash(cached_hash))) = hash_cache
+                    } else if let Some((_, cached)) = hash_cache
                         .get(&cache_key)
                         .filter(|(cached_rev, _)| cached_rev == &revision)
                     {
-                        updated_hash_cache.insert(
-                            cache_key,
-                            (
-                                revision.clone(),
-                                CachedScanOutcome::Hash(cached_hash.clone()),
-                            ),
-                        );
-                        (Some(revision), Some(cached_hash.clone()), false, false)
+                        updated_hash_cache.insert(cache_key, (revision.clone(), cached.clone()));
+                        (Some(revision), Some(cached.clone()), false, false)
                     } else if !read_policy.hashes_files() {
                         (Some(revision), None, false, false)
                     } else {
                         match hash_file_bounded(&mut snapshot.file, token) {
-                            Ok(Some(sha)) => {
-                                updated_hash_cache.insert(
-                                    cache_key,
-                                    (revision.clone(), CachedScanOutcome::Hash(sha.clone())),
-                                );
-                                (Some(revision), Some(sha), false, false)
+                            Ok(Some(hashed)) => {
+                                updated_hash_cache
+                                    .insert(cache_key, (revision.clone(), hashed.clone()));
+                                (Some(revision), Some(hashed), false, false)
                             }
                             Ok(None) => (Some(revision), None, true, false),
                             Err(Error::Cancellation) => return Err(Error::Cancellation),
@@ -513,6 +529,11 @@ pub(crate) fn scan_workspace_blocking(
             }
         };
 
+        let (content_sha256, without_games) = match hashed {
+            Some(CachedScanOutcome::Hash(sha256)) => (Some(sha256), false),
+            Some(CachedScanOutcome::HashWithoutGames(sha256)) => (Some(sha256), true),
+            _ => (None, false),
+        };
         candidates.push(ScannedCandidate {
             source: SyncSource::File,
             handle: LibrarySyncHandle::File(item.handle),
@@ -529,6 +550,7 @@ pub(crate) fn scan_workspace_blocking(
             empty: false,
             invalid_pgn: false,
             deferred: false,
+            without_games,
             storage_key: None,
         });
     }
@@ -744,6 +766,7 @@ fn scan_databases_into(
                 empty: false,
                 invalid_pgn: false,
                 deferred: false,
+                without_games: false,
                 storage_key,
             });
             continue;
@@ -778,7 +801,8 @@ fn scan_databases_into(
                 {
                     updated_hash_cache.insert(cache_key, (rev, outcome.clone()));
                     match outcome {
-                        CachedScanOutcome::Hash(sha) => {
+                        // Only a PGN file is cached as without games.
+                        CachedScanOutcome::Hash(sha) | CachedScanOutcome::HashWithoutGames(sha) => {
                             if read_policy.should_export(&handle, &locator) {
                                 content_sha256 = Some(sha.clone());
                             }
@@ -889,6 +913,7 @@ fn scan_databases_into(
             empty,
             invalid_pgn,
             deferred,
+            without_games: false,
             storage_key,
         });
     }
@@ -1313,15 +1338,23 @@ pub(crate) fn match_candidates_to_entries(
             .map(|row| row.studio_file_id.as_str())
             .collect()
     });
-    // The website file of an unanswered name link is gone: the question is, too.
-    if let Some(listed_ids) = &listed_ids {
-        let vanished: Vec<String> = state
+    // The website file of an unanswered name link is gone: the question is, too. So it is once the
+    // item was unticked while "Keep mine" was sent, and that upload did not arrive.
+    if let Some(server_files) = server_files {
+        let closed: Vec<String> = state
             .entries
             .iter()
-            .filter(|(id, entry)| entry.name_linked && !listed_ids.contains(id.as_str()))
+            .filter(|(id, entry)| {
+                let row = server_files.iter().find(|row| row.studio_file_id == **id);
+                let holds = row.is_some_and(|row| {
+                    let arrived = |sent| upload_arrived(sent, entry.base.as_ref(), row);
+                    entry.selected || entry.sent.as_ref().is_some_and(arrived)
+                });
+                entry.name_linked && !holds
+            })
             .map(|(id, _)| id.clone())
             .collect();
-        for id in vanished {
+        for id in closed {
             state.release_name_link(&id);
         }
     }
@@ -1604,6 +1637,7 @@ mod tests {
             empty: false,
             invalid_pgn: false,
             deferred: false,
+            without_games: false,
             storage_key: None,
         }
     }
@@ -1643,6 +1677,30 @@ mod tests {
             .unwrap();
         authority.install(pa).unwrap();
         (temp, authority, FileWorkspaceHandle::new(committed.id))
+    }
+
+    #[test]
+    fn only_a_file_of_white_space_and_one_result_mark_is_without_games() {
+        for (text, without_games) in [
+            (&b""[..], true),
+            (b"*", true),
+            (b"\xEF\xBB\xBF \r\n*\r\n", true),
+            (b"\xEF\xBB\xBF", true),
+            (b"* *", false),
+            (b"1-0", false),
+            (b"\xEF\xBB\xBF{note} *", false),
+            (b"[Event \"E\"]\n\n*\n", false),
+        ] {
+            let sha256 = format!("{:x}", Sha256::digest(text));
+            let expected = if without_games {
+                CachedScanOutcome::HashWithoutGames(sha256)
+            } else {
+                CachedScanOutcome::Hash(sha256)
+            };
+            let mut file = text;
+            let hashed = hash_file_bounded(&mut file, &CancellationToken::new()).unwrap();
+            assert_eq!(hashed, Some(expected), "{text:?}");
+        }
     }
 
     #[test]

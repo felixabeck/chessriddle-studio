@@ -87,6 +87,8 @@ pub(crate) enum LibrarySyncFileStatus {
         /// The two were never synced with each other: they only have the same name.
         same_name: bool,
     },
+    /// A new PGN file without any game: it is uploaded once it has one.
+    NoGamesYet,
     /// The newer website version is being downloaded into this file.
     Downloading,
     /// The newer website version could not be downloaded or is not usable.

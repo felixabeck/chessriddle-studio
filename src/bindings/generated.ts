@@ -5464,6 +5464,10 @@ export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | {
  */
 { kind: "conflict"; serverVersion: number; localSha: string; lastAttempt: LibrarySyncAttemptFailure | null; sameName: boolean } | 
 /**
+ * A new PGN file without any game: it is uploaded once it has one.
+ */
+{ kind: "noGamesYet" } | 
+/**
  * The newer website version is being downloaded into this file.
  */
 { kind: "downloading" } | 

@@ -127,6 +127,9 @@ fn candidate_file_status(
     if let Some(status) = override_status {
         return status.clone();
     }
+    if candidate.without_games && entry.is_none_or(|entry| entry.base.is_none()) {
+        return LibrarySyncFileStatus::NoGamesYet;
+    }
     if let Some(rej) = entry.and_then(|e| e.last_rejection.as_ref()) {
         if candidate.content_sha256.as_deref() == Some(rej.content_sha256.as_str()) {
             return rej.file_status();
@@ -873,6 +876,12 @@ struct SyncActor {
     unanswered_retried_uploads: HashSet<String>,
     paused_until_trigger: bool,
     unsupported_server: bool,
+    /// A command handled during the current run changed what the run was planned on. The run still
+    /// records the answer to the request it had sent, then ends without writing any status.
+    run_superseded: bool,
+    /// A request to the website runs. A list or a removal runs inside the account's queue, which
+    /// answers nothing else before it ended.
+    request_running: bool,
 
     revision: u32,
     last_emit_at: Option<Instant>,
@@ -921,6 +930,8 @@ impl SyncActor {
             unanswered_retried_uploads: HashSet::new(),
             paused_until_trigger: false,
             unsupported_server: false,
+            run_superseded: false,
+            request_running: false,
             revision: 1,
             last_emit_at: None,
             pending_emit_revision: None,
@@ -947,6 +958,7 @@ impl SyncActor {
 
             if self.run_requested && self.state.mode != SyncMode::Off {
                 self.run_requested = false;
+                self.run_superseded = false;
                 self.next_backoff_at = None;
                 let outcome = match self.state.mode {
                     SyncMode::On => self.execute_sync_run(&mut receiver).await,
@@ -1081,6 +1093,11 @@ impl SyncActor {
     }
 
     async fn refresh_account_connected(&mut self) {
+        if self.request_running {
+            // The question would wait for the request. The last answer holds: a sign-in or
+            // sign-out reports itself.
+            return;
+        }
         self.account_connected = match self.account.get() {
             Some(owner) if owner.is_available() => {
                 tokio::select! {
@@ -1255,7 +1272,7 @@ impl SyncActor {
         change: impl FnOnce(&mut SyncEntry),
     ) -> Result<(), RunOutcome> {
         let mut next_state = self.state.clone();
-        if let Some(entry) = next_state.entries.get_mut(id) {
+        if let Some(entry) = next_state.known_entry_mut(id) {
             change(entry);
         }
         self.record_state(next_state).await
@@ -1274,6 +1291,10 @@ impl SyncActor {
     /// state before its first request that changes the website, and an upload is noted before it
     /// is sent.
     fn enter_local_error(&mut self) -> RunOutcome {
+        if self.run_superseded {
+            // The status belongs to the command now. The next save writes this state too.
+            return RunOutcome::Interrupted;
+        }
         self.overall_state = LibrarySyncState::LocalError;
         self.publish(true);
         RunOutcome::ScheduleBackoff
@@ -1566,9 +1587,16 @@ impl SyncActor {
         }
         if let Some(mut id) = found_id {
             if !selected {
-                // Not this device's website file: unticking leaves it alone.
-                if let Some(own_id) = next_state.release_name_link(&id) {
-                    id = own_id;
+                // Not this device's website file: unticking leaves it alone. Unless "Keep mine" is
+                // replacing it right now: once that arrived, the file goes like any other.
+                let being_replaced = next_state
+                    .entries
+                    .get(&id)
+                    .is_some_and(|entry| entry.sent.is_some());
+                if !being_replaced {
+                    if let Some(own_id) = next_state.release_name_link(&id) {
+                        id = own_id;
+                    }
                 }
             }
             if let Some(entry) = next_state.entries.get_mut(&id) {
@@ -1842,21 +1870,42 @@ impl SyncActor {
         }
     }
 
-    async fn sleep_interruptible(
+    /// Carries out a command that arrives during a run, and notes when it changes what the run was
+    /// planned on (deselection, turn off, another folder, a new request).
+    async fn handle_message_during_run(&mut self, msg: WorkerMessage) {
+        let mode = self.state.mode;
+        self.handle_message(msg).await;
+        if self.state.mode != mode || self.paused_until_trigger || self.run_requested {
+            self.run_superseded = true;
+        }
+    }
+
+    /// Waits for `work` while carrying out commands at once, so that none waits for a slow
+    /// request. `Err` when the worker ends, and with `stop_when_superseded` also when a command
+    /// changed what the run was planned on.
+    async fn answer_commands_during<T>(
         &mut self,
-        duration: Duration,
+        work: impl Future<Output = T>,
+        stop_when_superseded: bool,
         receiver: &mut mpsc::Receiver<WorkerMessage>,
-    ) -> bool {
-        tokio::select! {
-            biased;
-            _ = self.cancel.cancelled() => true,
-            msg = receiver.recv() => {
-                if let Some(msg) = msg {
-                    self.handle_message(msg).await;
-                }
-                true
+    ) -> Result<T, RunOutcome> {
+        tokio::pin!(work);
+        let cancel = self.cancel.clone();
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Err(RunOutcome::Interrupted),
+                output = &mut work => return Ok(output),
+                msg = receiver.recv() => match msg {
+                    Some(msg) => {
+                        self.handle_message_during_run(msg).await;
+                        if stop_when_superseded && self.run_superseded {
+                            return Err(RunOutcome::Interrupted);
+                        }
+                    }
+                    None => return Err(RunOutcome::Interrupted),
+                },
             }
-            _ = tokio::time::sleep(duration) => false,
         }
     }
 
@@ -1866,7 +1915,9 @@ impl SyncActor {
             .map_or(server_duration, |cap| server_duration.min(cap))
     }
 
-    /// Shared retry loop for list, put and delete calls against the account worker.
+    /// Shared retry loop for every call against the account worker. Commands are carried out while
+    /// a request runs. An answer still comes back then, for the caller to record before it checks
+    /// `run_superseded`; a request that failed is not repeated.
     async fn run_with_retries<T, F, Fut>(
         &mut self,
         receiver: &mut mpsc::Receiver<WorkerMessage>,
@@ -1888,11 +1939,15 @@ impl SyncActor {
         }
 
         for attempt in 0..=MAX_TRANSIENT_RETRIES {
-            let outcome = tokio::select! {
-                biased;
-                _ = self.cancel.cancelled() => return Err(RunOutcome::Interrupted),
-                res = op(account.clone()) => res,
-            };
+            self.request_running = true;
+            let answered = self
+                .answer_commands_during(op(account.clone()), false, receiver)
+                .await;
+            self.request_running = false;
+            let outcome = answered?;
+            if self.run_superseded && outcome.is_err() {
+                return Err(RunOutcome::Interrupted);
+            }
             match outcome {
                 Ok(value) => {
                     // No token is handed out while its keyring write is still owed.
@@ -1907,9 +1962,8 @@ impl SyncActor {
                         return Err(RunOutcome::ScheduleBackoff);
                     }
                     let wait = self.effective_retry_after(retry_after);
-                    if self.sleep_interruptible(wait, receiver).await {
-                        return Err(RunOutcome::Interrupted);
-                    }
+                    self.answer_commands_during(tokio::time::sleep(wait), true, receiver)
+                        .await?;
                 }
                 Err(LibraryRequestError::Unsupported) => {
                     self.unsupported_server = true;
@@ -1926,12 +1980,9 @@ impl SyncActor {
                         self.publish(true);
                         return Err(RunOutcome::ScheduleBackoff);
                     }
-                    if self
-                        .sleep_interruptible(self.config.busy_retry_wait, receiver)
-                        .await
-                    {
-                        return Err(RunOutcome::Interrupted);
-                    }
+                    let wait = self.config.busy_retry_wait;
+                    self.answer_commands_during(tokio::time::sleep(wait), true, receiver)
+                        .await?;
                 }
                 Err(LibraryRequestError::Account(error)) => {
                     return Err(self.handle_account_error(error));
@@ -2035,7 +2086,7 @@ impl SyncActor {
             Ok(pair) => pair,
             Err(outcome) => return outcome,
         };
-        if self.state.mode != SyncMode::On {
+        if self.run_superseded {
             return RunOutcome::Interrupted;
         }
 
@@ -2218,7 +2269,6 @@ impl SyncActor {
             &list.files,
             scan.files_complete,
             scan.databases.complete(),
-            true,
             rejected_uploads,
             list.content_download,
         );
@@ -2410,17 +2460,21 @@ impl SyncActor {
                                 .retain(|row| row.studio_file_id != studio_file_id);
                             let mut next_state = self.state.clone();
                             next_state.pending_removals.remove(&studio_file_id);
-                            if let Some(entry) = next_state.entries.get_mut(&studio_file_id) {
+                            if let Some(entry) = next_state.known_entry_mut(&studio_file_id) {
                                 if entry.missed_scans >= ABSENCE_DELETE_THRESHOLD {
                                     next_state.drop_entry(&studio_file_id);
-                                } else if !entry.selected {
-                                    // Deleted once; a row another device re-creates stays.
-                                    entry.removed_by_deselect = true;
+                                } else {
+                                    // Deleted once; a row another device re-creates stays. An item
+                                    // ticked again during the request is uploaded like a new one.
+                                    entry.removed_by_deselect = !entry.selected;
                                     entry.forget_base();
                                 }
                             }
                             if let Err(outcome) = self.record_state(next_state).await {
                                 return outcome;
+                            }
+                            if self.run_superseded {
+                                return RunOutcome::Interrupted;
                             }
                             self.overall_state = LibrarySyncState::Syncing { done, total };
                             self.publish(true);
@@ -2649,9 +2703,8 @@ impl SyncActor {
             .retain(|id, _| state.entries.contains_key(id));
     }
 
-    /// Handles control messages that arrived during the run before its next request. A message
-    /// that changes what the run planned on (deselection, turn off, another folder, a new
-    /// request) ends the run, so no request goes out on a stale plan.
+    /// Carries out commands that arrived between two requests. One that changes what the run was
+    /// planned on ends it, so no request goes out on a stale plan.
     async fn drain_before_request(
         &mut self,
         receiver: &mut mpsc::Receiver<WorkerMessage>,
@@ -2660,12 +2713,8 @@ impl SyncActor {
             return Err(RunOutcome::Interrupted);
         }
         while let Ok(msg) = receiver.try_recv() {
-            self.handle_message(msg).await;
-            if self.cancel.is_cancelled()
-                || self.state.mode != SyncMode::On
-                || self.paused_until_trigger
-                || self.run_requested
-            {
+            self.handle_message_during_run(msg).await;
+            if self.cancel.is_cancelled() || self.run_superseded {
                 return Err(RunOutcome::Interrupted);
             }
         }
@@ -2674,6 +2723,10 @@ impl SyncActor {
 
     /// Asks for one immediate follow-up run after state moved under this run.
     fn request_follow_up(&mut self) {
+        if self.run_superseded {
+            // The command decides whether there is a next run.
+            return;
+        }
         if !std::mem::replace(&mut self.remote.follow_up_used, true) {
             self.remote.follow_up_queued = true;
             self.run_requested = true;
@@ -2804,11 +2857,17 @@ impl SyncActor {
         receiver: &mut mpsc::Receiver<WorkerMessage>,
     ) -> Result<LibraryContentResponse, RunOutcome> {
         let id = studio_file_id.to_owned();
-        self.run_with_retries(receiver, move |account| {
-            let id = id.clone();
-            async move { account.library_content(epoch, id).await }
-        })
-        .await
+        let content = self
+            .run_with_retries(receiver, move |account| {
+                let id = id.clone();
+                async move { account.library_content(epoch, id).await }
+            })
+            .await?;
+        if self.run_superseded {
+            // Nothing is written yet, and the user may no longer want it.
+            return Err(RunOutcome::Interrupted);
+        }
+        Ok(content)
     }
 
     /// Downloads `server_file` at `expected_version` and writes it into the local item of
@@ -3000,12 +3059,12 @@ impl SyncActor {
                     );
                 }
                 Err(outcome) => {
-                    self.remote.remote_status.insert(
-                        id.clone(),
-                        (row.version, LibrarySyncRemoteStatus::Available),
-                    );
-                    // The run stops here; the list must not keep showing "Downloading".
-                    self.publish(true);
+                    // The run stops here; the list must not keep showing "Downloading". A command
+                    // that ended this sync has cleared the note already.
+                    if let Some((_, status)) = self.remote.remote_status.get_mut(&id) {
+                        *status = LibrarySyncRemoteStatus::Available;
+                        self.publish(true);
+                    }
                     return Err(outcome);
                 }
             }
@@ -3442,7 +3501,7 @@ impl SyncActor {
             })
             .await;
 
-        match result {
+        let step = match result {
             Ok(LibraryPutResponse::Saved(saved)) => {
                 self.unanswered_retried_uploads
                     .remove(&target.studio_file_id);
@@ -3526,7 +3585,11 @@ impl SyncActor {
                 }
             }
             Err(outcome) => PutStepOutcome::AbortRun(outcome),
+        };
+        if self.run_superseded {
+            return PutStepOutcome::AbortRun(RunOutcome::Interrupted);
         }
+        step
     }
 
     /// Reads the header of the game an invalid-PGN rejection names, off the async workers; a
@@ -3560,7 +3623,7 @@ impl SyncActor {
             Ok(pair) => pair,
             Err(outcome) => return outcome,
         };
-        if self.state.mode != SyncMode::Removing {
+        if self.run_superseded {
             return RunOutcome::Interrupted;
         }
         if let Some(stored) = self.state.account_id.as_deref() {
@@ -3599,17 +3662,8 @@ impl SyncActor {
         self.publish(true);
 
         for id in to_delete {
-            if self.cancel.is_cancelled() {
-                return RunOutcome::Interrupted;
-            }
-            while let Ok(msg) = receiver.try_recv() {
-                self.handle_message(msg).await;
-                if self.cancel.is_cancelled()
-                    || self.state.mode != SyncMode::Removing
-                    || self.paused_until_trigger
-                {
-                    return RunOutcome::Interrupted;
-                }
+            if let Err(outcome) = self.drain_before_request(receiver).await {
+                return outcome;
             }
             if let Err(outcome) = self.delete_with_retries(epoch, id.clone(), receiver).await {
                 return outcome;
@@ -3619,6 +3673,9 @@ impl SyncActor {
             next_state.pending_removals.remove(&id);
             if let Err(outcome) = self.record_state(next_state).await {
                 return outcome;
+            }
+            if self.run_superseded {
+                return RunOutcome::Interrupted;
             }
             done = done.saturating_add(1);
             self.overall_state = LibrarySyncState::Removing { done, total };
@@ -3744,6 +3801,17 @@ mod tests {
         body: Vec<u8>,
     }
 
+    /// Holds one request: tells that it arrived, then waits until it may go on.
+    type RequestGate = Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>;
+
+    async fn pass(gate: &RequestGate) {
+        let held = gate.lock().unwrap().take();
+        if let Some((entered_tx, release_rx)) = held {
+            let _ = entered_tx.send(());
+            let _ = release_rx.await;
+        }
+    }
+
     struct MockServerState {
         account_id: Mutex<String>,
         files: Mutex<HashMap<String, StudioLibraryFile>>,
@@ -3780,7 +3848,10 @@ mod tests {
         on_delete_success: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         /// Runs once when the content route is next asked, before it answers.
         on_content_request: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-        block_next_put: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
+        block_next_put: RequestGate,
+        block_next_delete: RequestGate,
+        block_next_list: RequestGate,
+        block_next_content: RequestGate,
     }
 
     impl MockServerState {
@@ -3815,6 +3886,9 @@ mod tests {
                 on_delete_success: Mutex::new(None),
                 on_content_request: Mutex::new(None),
                 block_next_put: Mutex::new(None),
+                block_next_delete: Mutex::new(None),
+                block_next_list: Mutex::new(None),
+                block_next_content: Mutex::new(None),
             })
         }
     }
@@ -3854,6 +3928,7 @@ mod tests {
 
     async fn mock_list(State(s): State<Arc<MockServerState>>) -> Response {
         s.list_count.fetch_add(1, Ordering::SeqCst);
+        pass(&s.block_next_list).await;
         if s.force_always_401.load(Ordering::SeqCst) {
             return StatusCode::UNAUTHORIZED.into_response();
         }
@@ -3905,11 +3980,7 @@ mod tests {
                 .map(str::to_owned),
             body: body.to_vec(),
         });
-        let put_gate = s.block_next_put.lock().unwrap().take();
-        if let Some((entered_tx, release_rx)) = put_gate {
-            let _ = entered_tx.send(());
-            let _ = release_rx.await;
-        }
+        pass(&s.block_next_put).await;
         if s.force_always_401.load(Ordering::SeqCst)
             || s.fail_next_put_401.swap(false, Ordering::SeqCst)
         {
@@ -3934,7 +4005,7 @@ mod tests {
             )
                 .into_response();
             resp.headers_mut()
-                .insert("retry-after", "1".parse().unwrap());
+                .insert("retry-after", "30".parse().unwrap());
             return resp;
         }
         if s.fail_next_put_412_count
@@ -3976,7 +4047,7 @@ mod tests {
             )
                 .into_response();
             resp.headers_mut()
-                .insert("retry-after", "1".parse().unwrap());
+                .insert("retry-after", "30".parse().unwrap());
             return resp;
         }
         let kind_str = extract_multipart_part(&body, "kind")
@@ -4095,6 +4166,7 @@ mod tests {
     ) -> Response {
         s.delete_count.fetch_add(1, Ordering::SeqCst);
         s.deleted_ids.lock().unwrap().push(id.clone());
+        pass(&s.block_next_delete).await;
         if s.fail_all_500.load(Ordering::SeqCst) {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
@@ -4113,6 +4185,7 @@ mod tests {
         AxumPath(id): AxumPath<String>,
     ) -> Response {
         s.content_count.fetch_add(1, Ordering::SeqCst);
+        pass(&s.block_next_content).await;
         if let Some(hook) = s.on_content_request.lock().unwrap().take() {
             hook();
         }
@@ -4778,6 +4851,7 @@ mod tests {
             empty: false,
             invalid_pgn: false,
             deferred: false,
+            without_games: false,
             storage_key: None,
         };
         let header = LibrarySyncGameHeader {
@@ -4895,6 +4969,23 @@ mod tests {
                 status
             );
         }
+
+        // An earlier Studio uploaded new files without a game: that refusal is not shown.
+        let new_file = ScannedCandidate {
+            content_sha256: Some("sha-bad".into()),
+            without_games: true,
+            ..changed
+        };
+        assert_eq!(
+            candidate_file_status(
+                &new_file,
+                true,
+                Some(&entry),
+                None,
+                LibrarySyncFileStatus::Synced
+            ),
+            LibrarySyncFileStatus::NoGamesYet
+        );
     }
 
     /// f-20261209-10: a create the website refused because the account is full is not sent
@@ -5033,6 +5124,46 @@ mod tests {
             .unwrap();
         assert_eq!(status_of(&snap, "C_Full"), full);
         harness.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_new_file_waits_quietly_for_its_first_game() {
+        let server = MockServerState::new("acct-1");
+        *server.reject_invalid_pgn_name.lock().unwrap() = Some("Endgames".into());
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Endgames.pgn", b"*"), ("Alpha.pgn", ALPHA_PGN)]).await;
+        let waiting = turn_on_synced(&b).await;
+        assert_eq!(
+            status_named(&waiting, "Endgames"),
+            Some(LibrarySyncFileStatus::NoGamesYet)
+        );
+        assert!(waiting.files.iter().all(|file| file.selected));
+        let lists = server.list_count.load(Ordering::SeqCst);
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && server.list_count.load(Ordering::SeqCst) > lists
+        })
+        .await;
+        assert_eq!(puts_named(&server, "Endgames"), 0);
+
+        // The first game uploads it by itself, and what the website refuses then is shown.
+        edit_while_syncing(
+            &b.workspace_dir.join("Endgames.pgn"),
+            b"[Event \"E\"]\n\n1. e5 *\n",
+        )
+        .await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Attention { count: 1 }
+        })
+        .await;
+        assert_eq!(puts_named(&server, "Endgames"), 1);
+        *server.reject_invalid_pgn_name.lock().unwrap() = None;
+        edit_while_syncing(&b.workspace_dir.join("Endgames.pgn"), BETA_PGN).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            status_named(s, "Endgames") == Some(LibrarySyncFileStatus::Synced)
+        })
+        .await;
+        b.owner.shutdown().await;
     }
 
     /// f-20261209-10: a name the website refused is not sent again until the file is renamed.
@@ -6724,9 +6855,7 @@ mod tests {
     #[tokio::test]
     async fn deselecting_queued_file_while_first_put_is_in_flight_interrupts_stale_plan() {
         let server = MockServerState::new("acct-1");
-        let (entered_tx, entered_rx) = oneshot::channel();
-        let (release_tx, release_rx) = oneshot::channel();
-        *server.block_next_put.lock().unwrap() = Some((entered_tx, release_rx));
+        let (entered_rx, release_tx) = hold_next(&server.block_next_put);
         let origin = start_mock_server(Arc::clone(&server)).await;
 
         let harness = build_harness_with_config(
@@ -6754,23 +6883,20 @@ mod tests {
         // Wait until the first PUT (Alpha) is in flight on the server.
         entered_rx.await.expect("first PUT should enter server");
 
-        // Enqueue SetFileSelected(Beta, false) while Alpha's PUT is blocked, polling once so the
-        // message is already buffered in the actor's channel before Alpha's PUT finishes.
-        let mut deselect_fut = Box::pin(harness.owner.set_file_selected(
+        // The click is answered while Alpha's PUT is still blocked.
+        let unticked = during_request(harness.owner.set_file_selected(
             harness.workspace.clone(),
             beta_handle,
             false,
-        ));
-        tokio::select! {
-            biased;
-            res = &mut deselect_fut => {
-                panic!("set_file_selected unexpectedly completed while PUT was blocked: {res:?}");
-            }
-            _ = tokio::task::yield_now() => {}
-        }
+        ))
+        .await
+        .unwrap();
+        assert_eq!(
+            status_named(&unticked, "Beta"),
+            Some(LibrarySyncFileStatus::NotSelected)
+        );
 
         let _ = release_tx.send(());
-        deselect_fut.await.unwrap();
 
         // The interrupted run immediately triggers a fresh run (list_count >= 2) that plans from
         // the updated state and settles at Synced without ever uploading Beta.
@@ -6792,16 +6918,266 @@ mod tests {
         let beta = final_snap.files.iter().find(|f| f.name == "Beta").unwrap();
         assert!(!beta.selected);
         assert_eq!(beta.status, LibrarySyncFileStatus::NotSelected);
+        // The answer to the held upload was recorded, so nothing is asked or sent again for it.
+        let state = SyncState::load(&harness.state_dir);
+        let alpha = &state.entries[&puts[0].studio_file_id];
+        assert_eq!(alpha.base.as_ref().map(|base| base.server_version), Some(1));
+        assert_eq!(alpha.sent, None);
 
         harness.owner.shutdown().await;
+    }
+
+    /// A command sent while the server holds a request must be answered before the release.
+    async fn during_request<T>(command: impl Future<Output = T>) -> T {
+        tokio::time::timeout(HANG_GUARD, command)
+            .await
+            .expect("the command waited for the running request")
+    }
+
+    /// One synced-to-be device whose first PUT the server holds until the sender fires.
+    async fn device_with_held_put(
+        server: &Arc<MockServerState>,
+        files: &[(&str, &[u8])],
+    ) -> (TestHarness, oneshot::Sender<()>) {
+        let (entered_rx, release_tx) = hold_next(&server.block_next_put);
+        let origin = start_mock_server(Arc::clone(server)).await;
+        let harness =
+            build_harness_with_config(&origin, SyncState::off(), true, files, fast_config()).await;
+        harness
+            .owner
+            .turn_on(harness.workspace.clone(), vec![])
+            .await
+            .unwrap();
+        entered_rx.await.expect("first PUT should enter server");
+        (harness, release_tx)
+    }
+
+    #[tokio::test]
+    async fn turning_sync_off_during_an_upload_is_done_at_once_and_stays_off() {
+        for (lost_answer, refused) in [(false, false), (true, false), (false, true)] {
+            let server = MockServerState::new("acct-1");
+            server
+                .fail_next_put_with_lost_answer
+                .store(lost_answer, Ordering::SeqCst);
+            if refused {
+                *server.reject_invalid_pgn_name.lock().unwrap() = Some("Alpha".into());
+            }
+            let (harness, release) =
+                device_with_held_put(&server, &[("Alpha.pgn", ALPHA_PGN), ("Beta.pgn", BETA_PGN)])
+                    .await;
+
+            turn_off_while_held(&harness, release).await;
+            assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
+
+            let kept = SyncState::load(&harness.state_dir).kept.unwrap();
+            let id = server.recorded_puts.lock().unwrap()[0]
+                .studio_file_id
+                .clone();
+            let entry = &kept.entries[&id];
+            assert_eq!(entry.base.is_some(), !lost_answer && !refused);
+            assert_eq!(entry.sent.is_some(), lost_answer);
+            assert_eq!(entry.last_rejection.is_some(), refused);
+            harness.owner.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn removing_the_copies_during_an_upload_also_removes_the_held_one() {
+        let server = MockServerState::new("acct-1");
+        let (harness, release) =
+            device_with_held_put(&server, &[("Alpha.pgn", ALPHA_PGN), ("Beta.pgn", BETA_PGN)])
+                .await;
+        let removing = during_request(
+            harness
+                .owner
+                .turn_off(harness.workspace.clone(), LibrarySyncTurnOffMode::Remove),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(removing.state, LibrarySyncState::Removing { .. }));
+        release.send(()).unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Off
+        })
+        .await;
+        assert!(server.files.lock().unwrap().is_empty());
+        assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
+        harness.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_file_unticked_during_its_own_upload_is_removed_from_the_website() {
+        let server = MockServerState::new("acct-1");
+        let (harness, release) = device_with_held_put(&server, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        let shown = harness
+            .owner
+            .snapshot(harness.workspace.clone())
+            .await
+            .unwrap();
+        let unticked = during_request(harness.owner.set_file_selected(
+            harness.workspace.clone(),
+            shown.files[0].handle.clone(),
+            false,
+        ))
+        .await
+        .unwrap();
+        assert!(!unticked.files[0].selected);
+        release.send(()).unwrap();
+        wait_for_count(&server.delete_count, "the copy was never removed", |n| {
+            n == 1
+        })
+        .await;
+        let done = wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(done.files[0].status, LibrarySyncFileStatus::NotSelected);
+        assert!(server.files.lock().unwrap().is_empty());
+
+        // Ticked and unticked again: a tick during the removal brings the copy back.
+        let file = done.files[0].handle.clone();
+        let select = |selected| {
+            harness
+                .owner
+                .set_file_selected(harness.workspace.clone(), file.clone(), selected)
+        };
+        select(true).await.unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && s.files[0].status == LibrarySyncFileStatus::Synced
+        })
+        .await;
+        let (entered_rx, release_tx) = hold_next(&server.block_next_delete);
+        select(false).await.unwrap();
+        entered_rx.await.unwrap();
+        during_request(select(true)).await.unwrap();
+        release_tx.send(()).unwrap();
+        wait_for_count(&server.put_count, "the copy never came back", |n| n == 3).await;
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(server.files.lock().unwrap().len(), 1);
+        let state = SyncState::load(&harness.state_dir);
+        let entry = state.entries.values().next().unwrap();
+        assert!(entry.base.is_some() && !entry.removed_by_deselect);
+
+        // Unticked, and sync turned off during the removal: it is remembered as done.
+        let (entered, release) = hold_next(&server.block_next_delete);
+        select(false).await.unwrap();
+        entered.await.unwrap();
+        turn_off_while_held(&harness, release).await;
+        let kept = SyncState::load(&harness.state_dir).kept.unwrap();
+        let entry = kept.entries.values().next().unwrap();
+        assert!(entry.base.is_none() && entry.removed_by_deselect);
+        harness.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_file_unticked_while_its_upload_waits_for_a_retry_is_not_sent_again() {
+        let server = MockServerState::new("acct-1");
+        server.fail_next_put_503_count.store(1, Ordering::SeqCst);
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut cfg = fast_config();
+        cfg.retry_after_cap = Some(Duration::from_secs(10));
+        let files: &[(&str, &[u8])] = &[("Alpha.pgn", ALPHA_PGN)];
+        let harness = build_harness_with_config(&origin, SyncState::off(), true, files, cfg).await;
+        let shown = harness
+            .owner
+            .turn_on(harness.workspace.clone(), vec![])
+            .await
+            .unwrap();
+        wait_for_count(&server.put_count, "first PUT never arrived", |n| n == 1).await;
+        let file = shown.files[0].handle.clone();
+        harness
+            .owner
+            .set_file_selected(harness.workspace.clone(), file, false)
+            .await
+            .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
+        harness.owner.shutdown().await;
+    }
+
+    /// Makes the server hold the next request `gate` belongs to: the first receiver tells that it
+    /// arrived, the sender lets it go on.
+    fn hold_next(gate: &RequestGate) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        *gate.lock().unwrap() = Some((entered_tx, release_rx));
+        (entered_rx, release_tx)
+    }
+
+    /// Turns sync off while a request is held, lets the request go on, and checks that nothing is
+    /// published over "Off".
+    async fn turn_off_while_held(harness: &TestHarness, release: oneshot::Sender<()>) {
+        let off = during_request(
+            harness
+                .owner
+                .turn_off(harness.workspace.clone(), LibrarySyncTurnOffMode::Keep),
+        )
+        .await
+        .unwrap();
+        assert_eq!(off.state, LibrarySyncState::Off);
+        release.send(()).unwrap();
+        // Time for the answer to arrive.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let after = harness
+            .owner
+            .snapshot(harness.workspace.clone())
+            .await
+            .unwrap();
+        assert_eq!(after.state, LibrarySyncState::Off);
+        assert_eq!(after.revision, off.revision);
+    }
+
+    #[tokio::test]
+    async fn turning_sync_off_during_a_list_a_download_or_a_removal_ends_the_run() {
+        // The first list: nothing is uploaded after it.
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (entered, release) = hold_next(&server.block_next_list);
+        let a = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        a.owner.turn_on(a.workspace.clone(), vec![]).await.unwrap();
+        entered.await.unwrap();
+        turn_off_while_held(&a, release).await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), 0);
+
+        // The removal of the copies: the second one stays.
+        std::fs::write(a.workspace_dir.join("Beta.pgn"), BETA_PGN).unwrap();
+        turn_on_synced(&a).await;
+        let (entered, release) = hold_next(&server.block_next_delete);
+        a.owner
+            .turn_off(a.workspace.clone(), LibrarySyncTurnOffMode::Remove)
+            .await
+            .unwrap();
+        entered.await.unwrap();
+        turn_off_while_held(&a, release).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+        assert_eq!(server.files.lock().unwrap().len(), 1);
+        a.owner.shutdown().await;
+
+        // A download: no file is written.
+        let b = device(&origin, &[]).await;
+        let listed = turn_on_synced(&b).await;
+        let (entered, release) = hold_next(&server.block_next_content);
+        b.owner
+            .get_remote(b.workspace.clone(), vec![listed.remote_files[0].id.clone()])
+            .await
+            .unwrap();
+        entered.await.unwrap();
+        turn_off_while_held(&b, release).await;
+        assert_eq!(std::fs::read_dir(&b.workspace_dir).unwrap().count(), 0);
+        b.owner.shutdown().await;
     }
 
     #[tokio::test]
     async fn turn_on_second_folder_while_first_put_is_in_flight_drops_old_folder_actions() {
         let server = MockServerState::new("acct-1");
-        let (entered_tx, entered_rx) = oneshot::channel();
-        let (release_tx, release_rx) = oneshot::channel();
-        *server.block_next_put.lock().unwrap() = Some((entered_tx, release_rx));
+        let (entered_rx, release_tx) = hold_next(&server.block_next_put);
         let origin = start_mock_server(Arc::clone(&server)).await;
 
         let harness = build_harness_with_config(
@@ -6826,21 +7202,14 @@ mod tests {
 
         entered_rx.await.expect("first PUT should enter server");
 
-        let mut switch_fut = Box::pin(
+        during_request(
             harness
                 .owner
                 .turn_on(harness.other_workspace.clone(), vec![]),
-        );
-        tokio::select! {
-            biased;
-            res = &mut switch_fut => {
-                panic!("turn_on unexpectedly completed while PUT was blocked: {res:?}");
-            }
-            _ = tokio::task::yield_now() => {}
-        }
-
+        )
+        .await
+        .unwrap();
         let _ = release_tx.send(());
-        switch_fut.await.unwrap();
 
         let other_snap = wait_for_state(&harness.owner, &harness.other_workspace, |s| {
             s.state == LibrarySyncState::Synced
@@ -7494,9 +7863,7 @@ mod tests {
     #[tokio::test]
     async fn database_busy_inside_put_stays_pending_with_backoff_then_uploads() {
         let server = MockServerState::new("acct-1");
-        let (entered_tx, entered_rx) = oneshot::channel();
-        let (release_tx, release_rx) = oneshot::channel();
-        *server.block_next_put.lock().unwrap() = Some((entered_tx, release_rx));
+        let (entered_rx, release_tx) = hold_next(&server.block_next_put);
         let origin = start_mock_server(Arc::clone(&server)).await;
 
         let mut cfg = fast_config();
@@ -9343,9 +9710,7 @@ mod tests {
         let server = MockServerState::new("acct-1");
         let origin = start_mock_server(Arc::clone(&server)).await;
         let b = device_waiting_after_a_failure(&origin).await;
-        let (entered_tx, entered_rx) = oneshot::channel();
-        let (release_tx, release_rx) = oneshot::channel();
-        *server.block_next_put.lock().unwrap() = Some((entered_tx, release_rx));
+        let (entered_rx, release_tx) = hold_next(&server.block_next_put);
         b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
         entered_rx.await.unwrap();
         // An earlier attempt of this upload was stored, so this one answers 412.
@@ -11469,6 +11834,50 @@ mod tests {
             assert!(file_reads_as(&b.workspace_dir.join("Alpha.pgn"), content));
             let entry = SyncState::load(&b.state_dir).entries[THEIR_ID].clone();
             assert!(!entry.name_linked && entry.base.is_some());
+            b.owner.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn unticking_a_name_link_while_mine_is_sent_leaves_no_own_copy_on_the_website() {
+        for answer in ["saved", "saved, answer lost", "refused", "other version"] {
+            let server = MockServerState::new("acct-1");
+            let origin = start_mock_server(Arc::clone(&server)).await;
+            let b = second_computer(&server, &origin).await;
+            match answer {
+                "saved, answer lost" => server
+                    .fail_next_put_with_lost_answer
+                    .store(true, Ordering::SeqCst),
+                "refused" => {
+                    *server.reject_invalid_pgn_name.lock().unwrap() = Some("Alpha".into());
+                }
+                "other version" => server.fail_next_put_412_count.store(1, Ordering::SeqCst),
+                _ => {}
+            }
+            let (entered_rx, release_tx) = hold_next(&server.block_next_put);
+            let shown = resolve(&b, LibrarySyncResolution::KeepMine).await;
+            entered_rx.await.unwrap();
+            during_request(b.owner.set_file_selected(
+                b.workspace.clone(),
+                shown.files[0].handle.clone(),
+                false,
+            ))
+            .await
+            .unwrap();
+            release_tx.send(()).unwrap();
+            let done = wait_for_state(&b.owner, &b.workspace, |s| {
+                s.state == LibrarySyncState::Synced
+                    && s.files[0].status == LibrarySyncFileStatus::NotSelected
+            })
+            .await;
+            if !answer.starts_with("saved") {
+                // Still the other computer's file: it stays, and can be got here again.
+                assert_eq!(server.contents.lock().unwrap()[THEIR_ID], BETA_PGN);
+                assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+                assert_eq!(done.remote_files.len(), 1);
+            } else {
+                assert!(server.files.lock().unwrap().is_empty());
+            }
             b.owner.shutdown().await;
         }
     }

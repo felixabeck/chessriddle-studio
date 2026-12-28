@@ -614,6 +614,18 @@ describe("LibrarySyncDialog", () => {
     }
   });
 
+  it("shows a new file without games as having none, without a warning", async () => {
+    await renderDialog(
+      makeSnapshot({ status: "synced" }, [
+        makeFile("f-1", "Endgames", { kind: "noGamesYet" }, true),
+      ]),
+    );
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const badge = dialog.querySelector(".mantine-Badge-root")!;
+    expect(badge.textContent).toBe("No games");
+    expect(badge.getAttribute("style")).toContain("gray");
+  });
+
   it("names the top folder of own online games translated, other folders by their name on disk", async () => {
     i18nInstance.addResourceBundle("de-DE", "translation", deDE.translation);
     await i18nInstance.changeLanguage("de-DE");

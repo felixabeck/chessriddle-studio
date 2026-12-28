@@ -115,7 +115,11 @@ pub(crate) fn base_from(
 
 /// Whether the website row shows that `sent` arrived. When only the name or the kind was new, the
 /// same content does not tell: then the row must have the name and the kind that were sent.
-fn upload_arrived(sent: &SentUpload, base: Option<&SyncBase>, server: &StudioLibraryFile) -> bool {
+pub(crate) fn upload_arrived(
+    sent: &SentUpload,
+    base: Option<&SyncBase>,
+    server: &StudioLibraryFile,
+) -> bool {
     let new_content = base.is_none_or(|base| {
         let agreed = base.server_sha256.as_ref().unwrap_or(&base.local_sha256);
         *agreed != sent.content_sha256
@@ -151,10 +155,9 @@ pub(crate) fn settle_sent_uploads(state: &mut SyncState, server_files: &[StudioL
 /// Computes the ordered reconcile actions and the request-free decisions:
 /// 1. Deletes first (deselected entries once; absent entries only after
 ///    [`ABSENCE_DELETE_THRESHOLD`] consecutive complete scans at least one scan interval apart).
-///    Never deletes on an unavailable folder, never deletes absent entries on an incomplete scan
-///    for their source, never deletes an id not in `state`, never deletes a row again that
-///    another device re-created after this device removed it on deselection, and never deletes the
-///    row of an unanswered name link.
+///    Never deletes absent entries on an incomplete scan for their source, never deletes an id not
+///    in `state`, never deletes a row again that another device re-created after this device
+///    removed it on deselection, and never deletes the row of an unanswered name link.
 /// 2. Pulls in path order: the website changed and the local item did not.
 /// 3. Creates in path order (selected, readable, within caps, not deferred, and not
 ///    remembered as rejected).
@@ -171,14 +174,9 @@ pub(crate) fn plan_reconcile(
     server_files: &[StudioLibraryFile],
     files_complete: bool,
     databases_complete: bool,
-    folder_available: bool,
     rejected_uploads: RejectedUploadPolicy,
     content_download: bool,
 ) -> ReconcilePlan {
-    if !folder_available {
-        return ReconcilePlan::default();
-    }
-
     let server_by_id: HashMap<&str, &StudioLibraryFile> = server_files
         .iter()
         .map(|file| (file.studio_file_id.as_str(), file))
@@ -239,7 +237,11 @@ pub(crate) fn plan_reconcile(
             continue;
         };
         let Some(server_file) = server_by_id.get(id.as_str()) else {
-            if !remembered_rejection(entry, sha, &candidate.normalized_name, candidate.kind) {
+            // The website takes no file without a game: a new one waits for its first game.
+            let waits_for_a_game = candidate.without_games && entry.base.is_none();
+            if !waits_for_a_game
+                && !remembered_rejection(entry, sha, &candidate.normalized_name, candidate.kind)
+            {
                 creates.push(SyncAction::Put {
                     studio_file_id: id.clone(),
                     handle: candidate.handle.clone(),
@@ -366,6 +368,7 @@ mod tests {
             empty: false,
             invalid_pgn: false,
             deferred: false,
+            without_games: false,
             storage_key: None,
         }
     }
@@ -479,7 +482,6 @@ mod tests {
             &server,
             true,
             true,
-            true,
             RejectedUploadPolicy::Skip,
             true,
         )
@@ -552,7 +554,6 @@ mod tests {
             &[],
             true,
             true,
-            true,
             RejectedUploadPolicy::Skip,
             true,
         )
@@ -571,7 +572,6 @@ mod tests {
                 &ids,
                 &state,
                 &[],
-                true,
                 true,
                 true,
                 RejectedUploadPolicy::Skip,
@@ -612,7 +612,6 @@ mod tests {
                 &[],
                 true,
                 true,
-                true,
                 RejectedUploadPolicy::Retry,
                 true,
             )
@@ -646,7 +645,6 @@ mod tests {
             &[Some("id-new".into())],
             &state,
             server,
-            true,
             true,
             true,
             policy,
@@ -827,7 +825,6 @@ mod tests {
                 &server,
                 true,
                 true,
-                true,
                 RejectedUploadPolicy::Skip,
                 true,
             )
@@ -862,7 +859,6 @@ mod tests {
                 &[],
                 true,
                 true,
-                true,
                 RejectedUploadPolicy::Skip,
                 true,
             )
@@ -873,7 +869,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_folder_or_incomplete_scan_blocks_absence_delete() {
+    fn an_incomplete_scan_blocks_absence_delete() {
         let mut state = SyncState::off();
         state
             .entries
@@ -891,27 +887,33 @@ mod tests {
             &[],
             &state,
             &server,
-            true,
-            true,
             false,
-            RejectedUploadPolicy::Skip,
-            true,
-        )
-        .actions
-        .is_empty());
-        assert!(plan_reconcile(
-            &[],
-            &[],
-            &state,
-            &server,
-            false,
-            true,
             true,
             RejectedUploadPolicy::Skip,
             true,
         )
         .actions
         .is_empty());
+    }
+
+    #[test]
+    fn a_file_without_games_is_sent_only_once_it_was_synced_before() {
+        let mut candidate = make_cand("h", "Endgames.pgn", LibraryFileKind::Games, "sha-new");
+        candidate.without_games = true;
+        let ids = vec![Some("id".to_owned())];
+        let synced = base(1, "sha-old", "sha-old", "Endgames");
+        for policy in [RejectedUploadPolicy::Skip, RejectedUploadPolicy::Retry] {
+            for (entry, puts) in [
+                (make_entry("Endgames.pgn", true, 0), 0),
+                (based_entry("Endgames.pgn", synced.clone()), 1),
+            ] {
+                let mut state = SyncState::off();
+                state.entries.insert("id".into(), entry);
+                let candidates = [candidate.clone()];
+                let plan = plan_reconcile(&candidates, &ids, &state, &[], true, true, policy, true);
+                assert_eq!(plan.actions.len(), puts);
+            }
+        }
     }
 
     fn based_entry(name: &str, base: SyncBase) -> SyncEntry {
@@ -950,7 +952,6 @@ mod tests {
             &[Some("id-x".into())],
             &state,
             &[server],
-            true,
             true,
             true,
             RejectedUploadPolicy::Skip,
@@ -1208,7 +1209,6 @@ mod tests {
             &[row(3, "s2", "x")],
             true,
             true,
-            true,
             RejectedUploadPolicy::Skip,
             false,
         );
@@ -1232,7 +1232,6 @@ mod tests {
             &server,
             true,
             true,
-            true,
             RejectedUploadPolicy::Skip,
             true,
         );
@@ -1244,7 +1243,6 @@ mod tests {
             &[],
             &state,
             &server,
-            true,
             true,
             true,
             RejectedUploadPolicy::Skip,
@@ -1269,7 +1267,6 @@ mod tests {
             &[Some("id-x".into())],
             &state,
             &[row(2, "s2", "x")],
-            true,
             true,
             true,
             RejectedUploadPolicy::Skip,
@@ -1306,7 +1303,6 @@ mod tests {
                     content_sha256: Some("theirs".into()),
                     source: None,
                 }],
-                true,
                 true,
                 true,
                 RejectedUploadPolicy::Retry,

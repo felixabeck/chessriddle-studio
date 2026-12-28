@@ -121,6 +121,11 @@ function fileStatusPresentation(status: LibrarySyncFileStatus, t: TFunction): Fi
         label: t("Library.Sync.File.Empty", { defaultValue: "No games" }),
         color: "warning",
       };
+    case "noGamesYet":
+      return {
+        label: t("Library.Sync.File.Empty", { defaultValue: "No games" }),
+        color: "gray",
+      };
     case "libraryFull":
       return {
         label: t("Library.Sync.File.LibraryFull", { defaultValue: "Library is full" }),
