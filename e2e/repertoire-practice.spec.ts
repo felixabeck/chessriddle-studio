@@ -55,10 +55,10 @@ const tokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
-// 1. e4 e5 2. Nf3 with a comment on the move practice teaches.
+// 1. e4 e5 2. Nf3 with the player's and the Coach's comment on the move practice teaches.
 const commentedPgn =
     '[Event "?"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "Repertoire"]\n[Black "?"]\n[Result "*"]\n\n' +
-    "1. e4 e5 2. Nf3 {Attacks the pawn on e5.} *";
+    "1. e4 e5 2. Nf3 {Attacks the pawn on e5 and prepares to castle, so that the king is safe before the centre opens. [%crcoach Develop before you attack.]} *";
 
 const commentedTokens: Token[] = [
     { type: "Header", value: { tag: "White", value: "Repertoire" } },
@@ -66,7 +66,10 @@ const commentedTokens: Token[] = [
     { type: "San", value: "e4" },
     { type: "San", value: "e5" },
     { type: "San", value: "Nf3" },
-    { type: "Comment", value: "Attacks the pawn on e5." },
+    {
+        type: "Comment",
+        value: "Attacks the pawn on e5 and prepares to castle, so that the king is safe before the centre opens. [%crcoach Develop before you attack.]",
+    },
     { type: "Outcome", value: "*" },
 ];
 
@@ -290,6 +293,8 @@ test("repertoire-practice: a commented move waits with a prompt that names its k
     await page.locator("#topRight").getByRole("tab", { name: "Practice", exact: true }).click();
     await page.getByRole("button", { name: /Start Practice/ }).click();
     await expect(page.getByText("New move: 2. Nf3", { exact: false })).toBeVisible();
+    const comment = page.locator("[data-practice-comment]");
+    await expect(comment).toContainText("Develop before you attack.");
     await page.keyboard.press("Space");
 
     const prompt = page.locator("[data-practice-continue]");
@@ -303,12 +308,91 @@ test("repertoire-practice: a commented move waits with a prompt that names its k
         stylePath: scrollbarFreeScreenshot,
     });
 
+    // The comment itself stays in view above the prompt.
+    await expect(comment).toBeInViewport({ ratio: 1 });
+    // A word longer than a line breaks instead of being cut at the panel's edge.
+    await expect(comment.locator("[data-notation-coach-comment]")).toHaveCSS(
+        "overflow-wrap",
+        "anywhere",
+    );
+    await expect(comment).toHaveScreenshot("repertoire-practice-comment.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
     // Space goes on: the new move is asked.
     await page.keyboard.press("Space");
     await expect(prompt).toHaveCount(0);
     await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
+
+// Eight sentences just fill the panel: when the "New move" box above them goes away, Continue is in
+// view until scroll anchoring moves the panel. Twelve are taller than the panel.
+for (const [grading, sentences] of [
+    ["auto", 8],
+    ["manual", 12],
+] as const) {
+    test(`repertoire-practice: a comment fills a small panel, graded ${grading}`, async ({
+        page,
+        mockScenario,
+    }) => {
+        const text = "Attacks the pawn on e5 and prepares to castle. ".repeat(sentences).trim();
+        await page.setViewportSize({ width: 1280, height: 700 });
+        await mockScenario({
+            commands: buildCommands(
+                commentedPgn,
+                commentedTokens.map((token) =>
+                    token.type === "Comment" ? { type: "Comment", value: text } : token,
+                ),
+            ),
+        });
+        await page.addInitScript((value) => {
+            localStorage.setItem("practice-grading", JSON.stringify(value));
+        }, grading);
+        await openRepertoirePanel(page);
+        const area = page.locator("#topRight");
+        const tabs = area.getByRole("tablist");
+        const panel = page.locator("[data-practice-scroll]");
+        const comment = page.locator("[data-practice-comment]");
+        const goesOn = page.getByRole("button", { name: "Continue", exact: true });
+        await area.getByRole("tab", { name: "Practice", exact: true }).click();
+        await page.getByRole("button", { name: /Start Practice/ }).click();
+        await expect(page.getByText("New move: 2. Nf3", { exact: false })).toBeVisible();
+        await page.keyboard.press("Space");
+        // Continue joins the comment of the guided move and stays in reach below it, although the
+        // panel is too small for all of it.
+        await expect(goesOn).toBeInViewport({ ratio: 1 });
+        await expect(tabs).toBeInViewport({ ratio: 1 });
+        expect(
+            await panel.evaluate((node) => node.scrollHeight - node.clientHeight),
+        ).toBeGreaterThan(0);
+        await page.keyboard.press("Space");
+        await expect(
+            page.getByText("Make your move on the board...", { exact: true }),
+        ).toBeVisible();
+        // The panel is scrolled past the place of the comment when the answer comes. The waiting
+        // panel is too short for that on its own, so the test makes it longer.
+        await page.addStyleTag({
+            content:
+                '[data-practice-scroll]::after { content: ""; display: block; height: 600px; }',
+        });
+        await panel.evaluate((node) => node.scrollTo(0, 300));
+        expect(await panel.evaluate((node) => node.scrollTop)).toBe(300);
+        await playBoardMove(page, page.locator("cg-board").first(), "g1", "f3");
+        await expect(comment).toBeAttached();
+        if (grading === "auto") {
+            await expect(goesOn).toBeInViewport({ ratio: 1 });
+        } else {
+            await expect(page.getByText("How difficult was this?", { exact: true })).toBeAttached();
+            const box = (await comment.boundingBox())!;
+            const panelBox = (await panel.boundingBox())!;
+            expect(box.height).toBeGreaterThan(panelBox.height);
+            // The comment starts at the panel's top edge, REVEAL_MARGIN_PX (PracticePanel) below it.
+            expect(Math.abs(box.y - panelBox.y - 12)).toBeLessThanOrEqual(1);
+        }
+        await expect(tabs).toBeInViewport({ ratio: 1 });
+    });
+}
 
 test("repertoire-practice: one chapter trains from the Library, from Train openings and from a move", async ({
     page,

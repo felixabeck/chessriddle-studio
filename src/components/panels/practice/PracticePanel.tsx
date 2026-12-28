@@ -15,7 +15,7 @@ import { useToggle } from "@mantine/hooks";
 import { Undo2, Check, CirclePause, Info, Target, X } from "lucide-react";
 import { RepertoireIcon } from "@/components/common/iconCatalog";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { MoveTokens } from "@/components/common/MoveTokens";
@@ -58,6 +58,7 @@ import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
 import { getTabDestinationFile, getTabStoredFile, isTreeTab } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { filePauseState, isTrainingPaused } from "@/utils/trainingPause";
+import commentClasses from "./PracticeAnswerComment.module.css";
 import { ChapterColorNotice } from "./ChapterColorNotice";
 import { collectOpenTabTrees, currentTabTree, fileDeckSources } from "./fileDeckSources";
 import { LogsModal, PositionsModal } from "./PracticeModals";
@@ -107,11 +108,45 @@ function sameFocus(left: NotationFocus | null, right: NotationFocus): boolean {
   );
 }
 
-const CONTINUE_PROMPT_STYLE = { scrollMarginBlock: "var(--mantine-spacing-sm)" };
+/**
+ * No scroll anchoring: when the "New move" box above a comment goes away, WebKit would scroll the
+ * panel back after `revealInPanel` found Continue in view, and hide it again.
+ */
+const PRACTICE_SCROLL_STYLE: CSSProperties = {
+  height: "100%",
+  minHeight: 0,
+  overflowY: "auto",
+  overflowX: "hidden",
+  overflowAnchor: "none",
+};
 
-/** A small panel scrolls to the Continue prompt: below its edge, the pause looks like a hang. */
-function scrollIntoPanel(prompt: HTMLDivElement | null) {
-  prompt?.scrollIntoView?.({ block: "nearest" });
+/** Space kept between the panel's edge and what it scrolls to: the `sm` spacing at 100% text. */
+const REVEAL_MARGIN_PX = 12;
+
+/**
+ * Scrolls the panel as little as shows `element`, or its start when it is taller than the panel.
+ * Only the panel itself scrolls: for an element taller than the panel, `scrollIntoView` also moves
+ * the frame around it and hides the tab row.
+ */
+function revealInPanel(element: HTMLElement | null) {
+  const panel = element?.closest<HTMLElement>("[data-practice-scroll]");
+  if (!element || !panel) return;
+  const panelBox = panel.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  const topOffset = box.top - REVEAL_MARGIN_PX - panelBox.top;
+  const bottomOffset = box.bottom + REVEAL_MARGIN_PX - panelBox.bottom;
+  if (topOffset < 0) panel.scrollTop += topOffset;
+  else if (bottomOffset > 0) panel.scrollTop += Math.min(topOffset, bottomOffset);
+}
+
+/**
+ * Shows the comment with the rating below it, then Continue when it is there: below the panel's
+ * edge, the pause looks like a hang. Continue also reveals itself, because after a guided move it
+ * joins a comment that is already shown.
+ */
+function revealAnswer(answer: HTMLDivElement | null) {
+  revealInPanel(answer);
+  revealInPanel(answer?.querySelector<HTMLElement>("[data-practice-continue]") ?? null);
 }
 
 function PracticePanel() {
@@ -292,7 +327,11 @@ function PracticePanel() {
     fileLabel,
     repertoireDocument,
   });
-  const answerCommented = answerComment !== "" || answerCoachComment !== "";
+  const commentShown =
+    (answerComment !== "" || answerCoachComment !== "") &&
+    (practiceState.phase === "learning" ||
+      practiceState.phase === "correct" ||
+      practiceState.phase === "advancing");
 
   // A deck the Repertoire panel keeps mounted is not re-read when Practice is left: a write-blocked
   // deck found at mount is re-read here, as leaving and reopening Practice always did.
@@ -409,10 +448,7 @@ function PracticePanel() {
 
   return (
     <>
-      <div
-        style={{ height: "100%", minHeight: 0, overflowY: "auto", overflowX: "hidden" }}
-        data-practice-scroll
-      >
+      <div style={PRACTICE_SCROLL_STYLE} data-practice-scroll>
         <Stack p="sm" gap="md">
           <ChapterColorNotice store={store} file={getTabDestinationFile(currentTab)} />
           {pauseNote && (
@@ -799,42 +835,43 @@ function PracticePanel() {
                       </Stack>
                     </Paper>
                   )}
-                  {manualPrompt && (
-                    <QualityRatingPanel
-                      onRate={handleQualityRating}
-                      card={currentCard?.card}
-                      weight={currentCard?.weight}
-                      timeTaken={practiceState.timeTaken}
-                    />
+                  {(commentShown || manualPrompt) && (
+                    <Stack ref={revealAnswer}>
+                      {commentShown && (
+                        <Paper variant="inset" p="md" withBorder data-practice-comment>
+                          <div className={commentClasses.text}>
+                            <MoveComments
+                              comment={answerComment}
+                              coachComment={answerCoachComment}
+                            />
+                          </div>
+                        </Paper>
+                      )}
+                      {manualPrompt && (
+                        <QualityRatingPanel
+                          onRate={handleQualityRating}
+                          card={currentCard?.card}
+                          weight={currentCard?.weight}
+                          timeTaken={practiceState.timeTaken}
+                        />
+                      )}
+                      {commentShown && !manualPrompt && practiceState.phase !== "learning" && (
+                        <Group gap="sm" ref={revealInPanel} data-practice-continue>
+                          <Button
+                            variant="default"
+                            onClick={advancePresentation}
+                            aria-keyshortcuts="Space"
+                            rightSection={<Kbd aria-hidden>{formatKeymap("Space")}</Kbd>}
+                          >
+                            {t("Board.Practice.Continue")}
+                          </Button>
+                          <Text fz="xs" c="dimmed">
+                            {t("Board.Practice.ContinueHint")}
+                          </Text>
+                        </Group>
+                      )}
+                    </Stack>
                   )}
-                  {answerCommented &&
-                    (practiceState.phase === "learning" ||
-                      practiceState.phase === "correct" ||
-                      practiceState.phase === "advancing") && (
-                      <Paper p="sm" withBorder>
-                        <MoveComments comment={answerComment} coachComment={answerCoachComment} />
-                      </Paper>
-                    )}
-                  {answerCommented &&
-                    !manualPrompt &&
-                    (practiceState.phase === "correct" || practiceState.phase === "advancing") && (
-                      <Stack
-                        gap="xs"
-                        ref={scrollIntoPanel}
-                        style={CONTINUE_PROMPT_STYLE}
-                        data-practice-continue
-                      >
-                        <Text fz="sm">{t("Board.Practice.ContinueHint")}</Text>
-                        <Button
-                          fullWidth
-                          onClick={advancePresentation}
-                          aria-keyshortcuts="Space"
-                          rightSection={<Kbd aria-hidden>{formatKeymap("Space")}</Kbd>}
-                        >
-                          {t("Board.Practice.Continue")}
-                        </Button>
-                      </Stack>
-                    )}
 
                   <Divider />
 

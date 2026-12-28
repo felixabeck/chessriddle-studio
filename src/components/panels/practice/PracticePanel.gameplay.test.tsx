@@ -727,6 +727,15 @@ test.each(["auto", "manual"] as const)(
     expect(controller()?.canMove).toBe(false);
     await tick(1_000);
     expect(phase()).toBe("correct");
+    // The comment stands above what goes on, whichever way the answer is graded.
+    const comment = document.querySelector("[data-practice-comment]")!;
+    expect(comment.textContent).toBe("Keep this explanation");
+    const goesOn = [...document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes(
+        grading === "auto" ? "Board.Practice.Continue" : "Board.Practice.Good",
+      ),
+    )!;
+    expect(comment.compareDocumentPosition(goesOn)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await click(grading === "auto" ? "Board.Practice.Continue" : "Board.Practice.Good");
     expectCompletedTransposedPractice(1, 0, [3], cursor);
   },

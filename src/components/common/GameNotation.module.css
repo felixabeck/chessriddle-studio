@@ -49,12 +49,15 @@
   padding-top: var(--mantine-spacing-xs);
 }
 
-/* The --notation-scale default keeps main-line comments unchanged; only .sideLine sets it. */
+/* The --notation-scale default keeps main-line comments unchanged; only .sideLine sets it. The
+   Practice panel sets the comment colour, size and wrapping: there the comment is the main text. */
 .comment {
   margin-inline: 4px;
   overflow-wrap: var(--notation-comment-wrap, normal);
-  color: var(--mantine-color-dimmed);
-  font-size: calc(var(--mantine-font-size-sm) * var(--notation-scale, 1));
+  color: var(--notation-comment-color, var(--mantine-color-dimmed));
+  font-size: calc(
+    var(--notation-comment-size, var(--mantine-font-size-sm)) * var(--notation-scale, 1)
+  );
 }
 
 /* The Coach's comment: after the player's, italic in the quiet blue-grey Coach colour, with no
