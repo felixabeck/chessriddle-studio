@@ -5464,6 +5464,11 @@ export type LibrarySyncFileStatus = { kind: "synced" } | { kind: "pending" } | {
  */
 { kind: "conflict"; serverVersion: number; localSha: string; lastAttempt: LibrarySyncAttemptFailure | null; sameName: boolean } | 
 /**
+ * Another device removed the website copy. The item stays here and is not uploaded again
+ * until the user says so.
+ */
+{ kind: "removedElsewhere" } | 
+/**
  * A new PGN file without any game: it is uploaded once it has one.
  */
 { kind: "noGamesYet" } | 

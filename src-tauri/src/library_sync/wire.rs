@@ -86,6 +86,9 @@ pub(crate) struct StudioLibraryList {
     /// The website serves file content to Studio. Absent (false) on an older website.
     #[serde(default)]
     pub content_download: bool,
+    /// Files a Studio removed that no device uploaded again since. Absent on an older website.
+    #[serde(default)]
+    pub removed_studio_file_ids: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -533,6 +536,7 @@ mod tests {
                         source: None,
                     }],
                     content_download: false,
+                    removed_studio_file_ids: Vec::new(),
                 },
             ))
         );
@@ -733,6 +737,7 @@ mod tests {
                         },
                     ],
                     content_download: true,
+                    removed_studio_file_ids: vec!["44444444-4444-4444-8444-444444444444".into()],
                 },
             ))
         );

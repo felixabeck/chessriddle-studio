@@ -87,6 +87,9 @@ pub(crate) enum LibrarySyncFileStatus {
         /// The two were never synced with each other: they only have the same name.
         same_name: bool,
     },
+    /// Another device removed the website copy. The item stays here and is not uploaded again
+    /// until the user says so.
+    RemovedElsewhere,
     /// A new PGN file without any game: it is uploaded once it has one.
     NoGamesYet,
     /// The newer website version is being downloaded into this file.
@@ -242,6 +245,7 @@ impl LibrarySyncFileStatus {
                 | Self::Unreadable
                 | Self::Rejected
                 | Self::Conflict { .. }
+                | Self::RemovedElsewhere
                 | Self::DownloadFailed { .. }
                 | Self::UpdateFailed { .. }
         )

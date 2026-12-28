@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import type { TFunction } from "i18next";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TrashActionFor } from "./LibrarySyncDialog";
 import { LibrarySyncBadge, type LibrarySyncBadgeColor } from "./LibrarySyncBadge";
 import { libraryButtonProps } from "./presentation";
 import { useLibrarySync } from "./useLibrarySync";
@@ -128,7 +129,13 @@ function librarySyncBadge(state: LibrarySyncState, t: TFunction): BadgePresentat
   }
 }
 
-export function LibrarySyncControl({ workspace }: { workspace: FileWorkspaceHandle | null }) {
+export function LibrarySyncControl({
+  workspace,
+  trashActionFor,
+}: {
+  workspace: FileWorkspaceHandle | null;
+  trashActionFor: TrashActionFor;
+}) {
   const { t } = useTranslation();
   const sync = useLibrarySync(workspace);
   const [opened, setOpened] = useState(false);
@@ -175,6 +182,7 @@ export function LibrarySyncControl({ workspace }: { workspace: FileWorkspaceHand
             onGetRemote={sync.getRemote}
             onResolveConflict={sync.resolveConflict}
             onAnswerDatabaseFolder={sync.answerDatabaseFolder}
+            trashActionFor={trashActionFor}
           />
         </Suspense>
       )}

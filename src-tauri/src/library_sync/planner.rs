@@ -3,11 +3,11 @@
 use crate::library_sync::{
     scan::ScannedCandidate,
     state::{SentUpload, SyncBase, SyncEntry, SyncSource, SyncState},
-    wire::{LibraryFileKind, LibraryPrecondition, StudioLibraryFile},
+    wire::{LibraryFileKind, LibraryPrecondition, StudioLibraryFile, StudioLibraryList},
     LibrarySyncHandle, ABSENCE_DELETE_THRESHOLD,
 };
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SyncAction {
@@ -152,6 +152,33 @@ pub(crate) fn settle_sent_uploads(state: &mut SyncState, server_files: &[StudioL
     }
 }
 
+/// Notes which ticked items another device removed from the website, against a fresh website list:
+/// those are not uploaded again unless the user ticked them here since. An unticked one counts as
+/// removed from here.
+pub(crate) fn settle_removals(state: &mut SyncState, list: &StudioLibraryList) {
+    let listed: HashSet<&str> = list
+        .files
+        .iter()
+        .map(|row| row.studio_file_id.as_str())
+        .collect();
+    let removed_ids: HashSet<&str> = list
+        .removed_studio_file_ids
+        .iter()
+        .map(String::as_str)
+        .collect();
+    for (id, entry) in &mut state.entries {
+        if listed.contains(id.as_str()) {
+            entry.found_on_website();
+            continue;
+        }
+        let removed = removed_ids.contains(id.as_str());
+        entry.removed_elsewhere = removed && entry.selected && !entry.upload_again;
+        if removed && !entry.selected {
+            entry.mark_removed_by_deselect();
+        }
+    }
+}
+
 /// Computes the ordered reconcile actions and the request-free decisions:
 /// 1. Deletes first (deselected entries once; absent entries only after
 ///    [`ABSENCE_DELETE_THRESHOLD`] consecutive complete scans at least one scan interval apart).
@@ -163,6 +190,7 @@ pub(crate) fn settle_sent_uploads(state: &mut SyncState, server_files: &[StudioL
 ///    remembered as rejected).
 /// 4. Replaces in path order: the local item changed and the website did not.
 ///
+/// An item another device removed from the website ([`settle_removals`]) is not created again.
 /// Both sides changed → a conflict decision, no request. A local item without a hash (deferred,
 /// unreadable, over a cap) gets no decision. Under [`RejectedUploadPolicy::Retry`] the
 /// remembered-rejection exclusion is lifted for uploads.
@@ -237,6 +265,9 @@ pub(crate) fn plan_reconcile(
             continue;
         };
         let Some(server_file) = server_by_id.get(id.as_str()) else {
+            if entry.removed_elsewhere {
+                continue;
+            }
             // The website takes no file without a game: a new one waits for its first game.
             let waits_for_a_game = candidate.without_games && entry.base.is_none();
             if !waits_for_a_game
@@ -375,18 +406,8 @@ mod tests {
 
     fn make_entry(name: &str, selected: bool, missed_scans: u32) -> SyncEntry {
         SyncEntry {
-            source: SyncSource::File,
-            locator: vec![OsString::from(name)],
-            handle: None,
-            selected,
-            last_content_sha256: None,
             missed_scans,
-            last_rejection: None,
-            base: None,
-            removed_by_deselect: false,
-            storage_key: None,
-            name_linked: false,
-            sent: None,
+            ..SyncEntry::new(SyncSource::File, vec![OsString::from(name)], selected)
         }
     }
 
@@ -1322,5 +1343,77 @@ mod tests {
             assert_eq!(plan_for(selected, missed, true, false).actions, []);
             assert_eq!(plan_for(selected, missed, false, false).actions.len(), 1);
         }
+    }
+
+    /// A state with the one entry, settled against a list without its row.
+    fn settled_after_removal(entry: SyncEntry) -> SyncEntry {
+        let mut state = SyncState::off();
+        state.entries.insert("id".into(), entry);
+        let list = StudioLibraryList {
+            account_id: "acct".into(),
+            files: Vec::new(),
+            content_download: true,
+            removed_studio_file_ids: vec!["id".into()],
+        };
+        settle_removals(&mut state, &list);
+        state.entries.remove("id").unwrap()
+    }
+
+    #[test]
+    fn a_removal_elsewhere_holds_until_the_item_is_ticked_here() {
+        let mut entry = settled_after_removal(make_entry("a.pgn", true, 0));
+        assert!(entry.removed_elsewhere);
+
+        // Ticked: asked for once, and remembered over a restart until the website has the file.
+        entry.select(true);
+        assert!(!entry.removed_elsewhere);
+        let stored = serde_json::to_string(&entry).unwrap();
+        let mut entry = settled_after_removal(serde_json::from_str(&stored).unwrap());
+        assert!(entry.upload_again && !entry.removed_elsewhere);
+        entry.agree(SyncBase {
+            server_version: 1,
+            server_sha256: None,
+            local_sha256: "sha".into(),
+            local_name: "a".into(),
+            local_kind: LibraryFileKind::Games,
+        });
+        assert!(settled_after_removal(entry).removed_elsewhere);
+    }
+
+    #[test]
+    fn a_row_on_the_website_ends_an_earlier_tick() {
+        let mut entry = make_entry("a.pgn", true, 0);
+        entry.select(true);
+        let mut state = SyncState::off();
+        state.entries.insert("id".into(), entry);
+        let row = StudioLibraryFile {
+            studio_file_id: "id".into(),
+            name: "a".into(),
+            kind: LibraryFileKind::Games,
+            version: 1,
+            content_sha256: None,
+            source: None,
+        };
+        let list = StudioLibraryList {
+            account_id: "acct".into(),
+            files: vec![row],
+            content_download: true,
+            removed_studio_file_ids: Vec::new(),
+        };
+        settle_removals(&mut state, &list);
+        assert!(!state.entries["id"].upload_again);
+    }
+
+    #[test]
+    fn unticking_an_item_removed_elsewhere_counts_as_removed_before_and_after_the_next_list() {
+        let mut shown = settled_after_removal(make_entry("a.pgn", true, 0));
+        shown.select(false);
+        assert!(shown.removed_by_deselect);
+
+        // Unticked before this device heard of the removal.
+        let mut unaware = make_entry("a.pgn", true, 0);
+        unaware.select(false);
+        assert!(!unaware.removed_by_deselect);
+        assert!(settled_after_removal(unaware).removed_by_deselect);
     }
 }

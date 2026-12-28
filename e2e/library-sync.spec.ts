@@ -459,6 +459,100 @@ test("library-sync: the choice for a website file that only has the same name", 
     });
 });
 
+test("library-sync: a file removed on another computer is uploaded again or moved to the trash", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    const removed: LibrarySyncFile = {
+        handle: filesWorkspaceFixture.pgnFile.handle,
+        name: "Openings",
+        folderLabel: "",
+        selected: true,
+        status: { kind: "removedElsewhere" },
+    };
+    const removedDatabase: LibrarySyncFile = {
+        handle: { id: { id: "sync-db-1" }, kind: "database" },
+        name: "Club Games",
+        folderLabel: "",
+        selected: true,
+        status: { kind: "removedElsewhere" },
+    };
+    await mockScenario({
+        commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
+            trash_workspace_entry: { result: "11111111-1111-4111-8111-111111111111" },
+            ...librarySyncCommands({
+                snapshot: {
+                    result: snapshot(1, { status: "attention", count: 2 }, [
+                        removed,
+                        removedDatabase,
+                    ]),
+                },
+                setFileSelected: {
+                    result: snapshot(2, { status: "attention", count: 1 }, [
+                        removed,
+                        { ...removedDatabase, status: { kind: "pending" } },
+                    ]),
+                },
+                syncNow: {
+                    result: snapshot(3, { status: "synced" }, [
+                        { ...removedDatabase, status: { kind: "synced" } },
+                    ]),
+                },
+            }),
+        }),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await page.getByRole("button", { name: /Sync with ChessRiddle/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Sync with ChessRiddle" });
+    await expect(dialog.getByText("Removed on another computer", { exact: true })).toHaveCount(2);
+    // Databases have no trash.
+    const toTrash = dialog.getByRole("button", { name: "Move to trash", exact: true });
+    await expect(toTrash).toHaveCount(1);
+    await assertAccessible();
+    await assertNoHorizontalOverflow();
+    await waitForFontsSettled(page);
+    await waitForTransitionsSettled(page);
+    await expect(dialog).toHaveScreenshot("library-sync-removed-elsewhere.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    await dialog.getByRole("button", { name: "Upload again", exact: true }).last().click();
+    await expect(dialog.getByText("Waiting", { exact: true })).toBeVisible();
+
+    await toTrash.click();
+    const confirm = page.getByRole("dialog", { name: "Move to trash" });
+    await expect(confirm.getByText("Move Openings to trash?", { exact: true })).toBeVisible();
+    await assertAccessible();
+    await waitForTransitionsSettled(page);
+    await page.screenshot({ path: testInfo.outputPath("move-to-trash.png") });
+    await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(dialog.getByText("All selected files are synced.")).toBeVisible();
+
+    const invocations = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) =>
+                [
+                    "library_sync_set_file_selected",
+                    "trash_workspace_entry",
+                    "library_sync_now",
+                ].includes(command),
+            ),
+    );
+    expect(invocations).toMatchObject([
+        {
+            command: "library_sync_set_file_selected",
+            args: { file: removedDatabase.handle, selected: true },
+        },
+        { command: "trash_workspace_entry", args: { workspace: ws, entry: removed.handle } },
+        { command: "library_sync_now" },
+    ]);
+});
+
 test("library-sync: files from other devices and the choice for a file changed on two devices", async ({
     page,
     mockScenario,

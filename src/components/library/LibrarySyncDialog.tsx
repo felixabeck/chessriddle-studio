@@ -1,4 +1,5 @@
 import type {
+  FileWorkspaceHandle,
   LibrarySyncAttemptFailure,
   LibrarySyncDatabaseFolderAnswer,
   LibrarySyncError,
@@ -19,12 +20,13 @@ import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { Alert, Box, Button, Checkbox, Group, Progress, Radio, Stack, Text } from "@mantine/core";
 import type { TFunction } from "i18next";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { folderPathDisplayName } from "./fileLabels";
 import { LibrarySyncBadge, type LibrarySyncBadgeColor } from "./LibrarySyncBadge";
 import { libraryButtonProps, libraryDangerButtonProps } from "./presentation";
 import { COMPACT_DIALOG_WIDTH_EM } from "../files/LibraryDialogs";
+import { MoveToTrashConfirm } from "../files/MoveToTrashConfirm";
 
 export type LibrarySyncDialogProps = {
   opened: boolean;
@@ -44,7 +46,11 @@ export type LibrarySyncDialogProps = {
     serverVersion: number,
     localSha: string,
   ) => Promise<void>;
+  trashActionFor: TrashActionFor;
 };
+
+/** The Library's trash action for a file it lists, or `null` for one it does not. */
+export type TrashActionFor = (file: FileWorkspaceHandle) => (() => Promise<void>) | null;
 
 type FileStatusBadge = {
   label: string;
@@ -157,6 +163,13 @@ function fileStatusPresentation(status: LibrarySyncFileStatus, t: TFunction): Fi
           : t("Library.Sync.File.Conflict", {
               defaultValue: "Changed on another device",
             }),
+        color: "warning",
+      };
+    case "removedElsewhere":
+      return {
+        label: t("Library.Sync.File.RemovedElsewhere", {
+          defaultValue: "Removed on another computer",
+        }),
         color: "warning",
       };
     case "downloading":
@@ -604,7 +617,7 @@ function SyncFileList({
   busy,
   showBadge,
   t,
-  onResolve,
+  renderActions,
 }: {
   files: LibrarySyncFile[];
   isChecked: (file: LibrarySyncFile, key: string) => boolean;
@@ -612,7 +625,7 @@ function SyncFileList({
   busy: boolean;
   showBadge: (status: LibrarySyncFileStatus) => boolean;
   t: TFunction;
-  onResolve?: (file: LibrarySyncFile) => void;
+  renderActions?: (file: LibrarySyncFile) => ReactNode;
 }) {
   return (
     <Box mah="18rem" style={{ overflowY: "auto" }}>
@@ -639,16 +652,7 @@ function SyncFileList({
                   }}
                 />
                 {badge && <LibrarySyncBadge color={badge.color}>{badge.label}</LibrarySyncBadge>}
-                {onResolve && file.status.kind === "conflict" && (
-                  <Button
-                    size="compact-sm"
-                    variant="default"
-                    disabled={busy}
-                    onClick={() => onResolve(file)}
-                  >
-                    {t("Library.Sync.Conflict.Resolve", { defaultValue: "Choose version" })}
-                  </Button>
-                )}
+                {renderActions?.(file)}
               </Group>
               {detail && (
                 <Text size="xs" c="dimmed" ta="right" className="wrap-anywhere">
@@ -685,8 +689,13 @@ export function LibrarySyncDialog({
   onGetRemote,
   onResolveConflict,
   onAnswerDatabaseFolder,
+  trashActionFor,
 }: LibrarySyncDialogProps) {
   const [conflictKey, setConflictKey] = useState<string | null>(null);
+  const [trashTarget, setTrashTarget] = useState<{
+    name: string;
+    trash: () => Promise<void>;
+  } | null>(null);
   const databaseFolderPromptId = useId();
   const { t } = useTranslation();
   const compactDialog = useScaledMaxWidth(COMPACT_DIALOG_WIDTH_EM);
@@ -710,6 +719,7 @@ export function LibrarySyncDialog({
     setTurnOffConfirm(false);
     setTurnOffMode("keep");
     setConflictKey(null);
+    setTrashTarget(null);
   }, [workspaceKey, opened]);
 
   useEffect(() => {
@@ -717,6 +727,7 @@ export function LibrarySyncDialog({
       setTurnOffConfirm(false);
       setTurnOffMode("keep");
       setConflictKey(null);
+      setTrashTarget(null);
     }
     if (active) {
       setDeselectedKeys(new Set());
@@ -724,6 +735,38 @@ export function LibrarySyncDialog({
       setDeselectedKeys(initialDeselectedKeys(filesRef.current));
     }
   }, [active, status]);
+
+  const renderFileActions = (file: LibrarySyncFile) => {
+    const buttonProps = {
+      ...libraryButtonProps,
+      size: "compact-sm",
+      variant: "default",
+      miw: 0,
+      disabled: busy,
+    };
+    if (file.status.kind === "conflict") {
+      return (
+        <Button {...buttonProps} onClick={() => setConflictKey(capabilityKey(file.handle))}>
+          {t("Library.Sync.Conflict.Resolve", { defaultValue: "Choose version" })}
+        </Button>
+      );
+    }
+    if (file.status.kind !== "removedElsewhere") return null;
+    // Databases have no trash in Studio.
+    const trash = file.handle.kind === "fileWorkspace" ? trashActionFor(file.handle) : null;
+    return (
+      <Group gap="xs" wrap="wrap" miw={0} ml="auto">
+        <Button {...buttonProps} onClick={() => void onSetFileSelected(file.handle, true)}>
+          {t("Library.Sync.File.UploadAgain", { defaultValue: "Upload again" })}
+        </Button>
+        {trash && (
+          <Button {...buttonProps} onClick={() => setTrashTarget({ name: file.name, trash })}>
+            {t("Files.MoveToTrash", { defaultValue: "Move to trash" })}
+          </Button>
+        )}
+      </Group>
+    );
+  };
 
   const summary = stateSummary(snapshot.state, t);
   const turnOffChoiceSection = (
@@ -954,7 +997,7 @@ export function LibrarySyncDialog({
                 busy={busy}
                 showBadge={showAllBadges}
                 t={t}
-                onResolve={(file) => setConflictKey(capabilityKey(file.handle))}
+                renderActions={renderFileActions}
               />
             )}
 
@@ -983,6 +1026,18 @@ export function LibrarySyncDialog({
                   );
                 }}
                 t={t}
+              />
+            )}
+
+            {trashTarget && (
+              <MoveToTrashConfirm
+                name={trashTarget.name}
+                onClose={() => setTrashTarget(null)}
+                onConfirm={async () => {
+                  await trashTarget.trash();
+                  // The list follows at once instead of at the next scan.
+                  void onSyncNow();
+                }}
               />
             )}
 

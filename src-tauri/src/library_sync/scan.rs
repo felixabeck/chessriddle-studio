@@ -1017,18 +1017,10 @@ impl SyncEntry {
     /// The entry of an item sync does not know yet.
     fn found(candidate: &ScannedCandidate, selected: bool) -> Self {
         Self {
-            source: candidate.source,
-            locator: candidate.locator.clone(),
             handle: Some(candidate.handle.clone()),
-            selected,
             last_content_sha256: candidate.content_sha256.clone(),
-            missed_scans: 0,
-            last_rejection: None,
-            base: None,
-            removed_by_deselect: false,
             storage_key: candidate.storage_key.clone(),
-            name_linked: false,
-            sent: None,
+            ..Self::new(candidate.source, candidate.locator.clone(), selected)
         }
     }
 
@@ -1993,18 +1985,12 @@ mod tests {
         state.entries.insert(
             id.into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("repertoire.pgn")],
-                handle: None,
-                selected: true,
                 last_content_sha256: Some("old-sha".into()),
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(
+                    SyncSource::File,
+                    vec![OsString::from("repertoire.pgn")],
+                    true,
+                )
             },
         );
         let candidates = vec![cand(
@@ -2041,18 +2027,9 @@ mod tests {
         state.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("a.pgn")],
                 handle: Some(old_handle),
-                selected: false,
                 last_content_sha256: Some("sha-a".into()),
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("a.pgn")], false)
             },
         );
         let candidates = vec![
@@ -2095,18 +2072,9 @@ mod tests {
         state.entries.insert(
             id.into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("old.pgn")],
-                handle: None,
-                selected: false,
                 last_content_sha256: Some("sha-1".into()),
                 missed_scans: 1,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("old.pgn")], false)
             },
         );
         let candidates = vec![cand("h-new", "renamed.pgn", Some("sha-1"))];
@@ -2174,18 +2142,9 @@ mod tests {
         state.entries.insert(
             id.into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("missing.pgn")],
-                handle: None,
-                selected: false,
                 last_content_sha256: Some("sha".into()),
                 missed_scans: 1,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("missing.pgn")], false)
             },
         );
         match_candidates_to_entries(
@@ -2213,35 +2172,15 @@ mod tests {
         state.entries.insert(
             gone_id.into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("a.pgn")],
-                handle: None,
-                selected: true,
-                last_content_sha256: None,
                 missed_scans: 1,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("a.pgn")], true)
             },
         );
         state.entries.insert(
             server_id.into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("b.pgn")],
-                handle: None,
-                selected: true,
-                last_content_sha256: None,
                 missed_scans: 1,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("b.pgn")], true)
             },
         );
         let server = vec![StudioLibraryFile {
@@ -2276,18 +2215,8 @@ mod tests {
         state.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("old.pgn")],
-                handle: None,
-                selected: true,
                 last_content_sha256: Some("sha-alpha".into()),
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("old.pgn")], true)
             },
         );
 
@@ -2366,40 +2295,22 @@ mod tests {
         entries.insert(
             "11111111-1111-4111-8111-111111111111".to_owned(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("personal.db3")],
                 handle: Some(LibrarySyncHandle::File(FileWorkspaceHandle::new(PathRef {
                     id: "file-handle-1".to_owned(),
                 }))),
-                selected: true,
                 last_content_sha256: Some("sha-file-only".to_owned()),
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("personal.db3")], true)
             },
         );
         // Entry for Pass 3 (same content_sha256 as Database candidate).
         entries.insert(
             "22222222-2222-4222-8222-222222222222".to_owned(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("other.pgn")],
                 handle: Some(LibrarySyncHandle::File(FileWorkspaceHandle::new(PathRef {
                     id: "file-handle-2".to_owned(),
                 }))),
-                selected: true,
                 last_content_sha256: Some("sha-shared".to_owned()),
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("other.pgn")], true)
             },
         );
 
@@ -2697,20 +2608,14 @@ mod tests {
         let id = "33333333-3333-4333-8333-333333333333".to_owned();
         state.entries.insert(
             id.clone(),
+            // Deselected and never uploaded, no storage key: only the handle finds it.
             SyncEntry {
-                source: SyncSource::Database,
-                locator: vec![OsString::from("games.db3")],
                 handle: Some(handle.clone()),
-                // Deselected and never uploaded, no storage key: only the handle finds it.
-                selected: false,
-                last_content_sha256: None,
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(
+                    SyncSource::Database,
+                    vec![OsString::from("games.db3")],
+                    false,
+                )
             },
         );
         let mut moved = cand("db-moved", "games.db3", None);
@@ -2777,13 +2682,8 @@ mod tests {
         state.entries.insert(
             DB_ID.into(),
             SyncEntry {
-                source: SyncSource::Database,
-                locator: vec![OsString::from("club.db3")],
-                handle: None,
-                selected,
                 last_content_sha256: Some("sha-1".into()),
                 missed_scans: 1,
-                last_rejection: None,
                 base: Some(SyncBase {
                     server_version: 1,
                     server_sha256: Some("sha-1".into()),
@@ -2791,10 +2691,11 @@ mod tests {
                     local_name: "club".into(),
                     local_kind: LibraryFileKind::Games,
                 }),
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(
+                    SyncSource::Database,
+                    vec![OsString::from("club.db3")],
+                    selected,
+                )
             },
         );
         state

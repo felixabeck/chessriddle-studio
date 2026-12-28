@@ -32,7 +32,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibrarySyncControl } from "./LibrarySyncControl";
-import { LibrarySyncDialog } from "./LibrarySyncDialog";
+import { LibrarySyncDialog, type TrashActionFor } from "./LibrarySyncDialog";
 import type { UseLibrarySyncResult } from "./useLibrarySync";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -153,7 +153,7 @@ async function renderControl(ws: FileWorkspaceHandle | null = workspace) {
       <I18nextProvider i18n={i18nInstance}>
         <MantineProvider>
           <div data-sync-host>
-            <LibrarySyncControl workspace={ws} />
+            <LibrarySyncControl workspace={ws} trashActionFor={() => null} />
           </div>
         </MantineProvider>
       </I18nextProvider>,
@@ -349,6 +349,7 @@ describe("LibrarySyncDialog", () => {
       onGetRemote: UseLibrarySyncResult["getRemote"];
       onResolveConflict: UseLibrarySyncResult["resolveConflict"];
       onAnswerDatabaseFolder: UseLibrarySyncResult["answerDatabaseFolder"];
+      trashActionFor: TrashActionFor;
       onClose: () => void;
     }> = {},
   ) {
@@ -365,6 +366,7 @@ describe("LibrarySyncDialog", () => {
       onGetRemote: overrides.onGetRemote ?? vi.fn(async () => {}),
       onResolveConflict: overrides.onResolveConflict ?? vi.fn(async () => {}),
       onAnswerDatabaseFolder: overrides.onAnswerDatabaseFolder ?? vi.fn(async () => {}),
+      trashActionFor: overrides.trashActionFor ?? (() => null),
     };
     await act(async () => {
       root.render(
@@ -442,6 +444,90 @@ describe("LibrarySyncDialog", () => {
       keepBoth?.click();
     });
     expect(onResolveConflict).toHaveBeenCalledWith(conflicted.handle, "keepBoth", 7, "abc");
+  });
+
+  it("offers to upload a file removed on another computer again or to move it to the trash", async () => {
+    const file = makeFile("f-1", "Openings", { kind: "removedElsewhere" });
+    const database = makeDatabase("db-1", "Club Games", { kind: "removedElsewhere" });
+    const calls: string[] = [];
+    const trashed = Promise.withResolvers<void>();
+    const onSetFileSelected = vi.fn(async () => {});
+    const trashActionFor = vi.fn<TrashActionFor>(() => () => {
+      calls.push("trash");
+      return trashed.promise;
+    });
+    await renderDialog(makeSnapshot({ status: "attention", count: 2 }, [file, database]), {
+      onSetFileSelected,
+      onSyncNow: vi.fn(async () => {
+        calls.push("sync");
+      }),
+      trashActionFor,
+    });
+    const buttons = (label: string) =>
+      [...document.querySelectorAll("button")].filter((button) => button.textContent === label);
+    expect(buttons("Upload again")).toHaveLength(2);
+    // A database has no trash.
+    expect(buttons("Move to trash")).toHaveLength(1);
+
+    await clickElement(buttons("Upload again")[1]);
+    expect(onSetFileSelected).toHaveBeenCalledWith(database.handle, true);
+
+    await clickElement(buttons("Move to trash")[0]);
+    expect(trashActionFor).toHaveBeenLastCalledWith(file.handle);
+    expect(document.body.textContent).toContain("Move Openings to trash?");
+    expect(calls).toEqual([]);
+    await clickElement(buttons("Delete")[0]);
+    // Sync looks at the folder only once the file is in the trash.
+    expect(calls).toEqual(["trash"]);
+    await act(async () => trashed.resolve());
+    expect(calls).toEqual(["trash", "sync"]);
+    expect(document.body.textContent).not.toContain("Move Openings to trash?");
+  });
+
+  it("keeps the question open without a sync when the file could not go to the trash", async () => {
+    const onSyncNow = vi.fn(async () => {});
+    await renderDialog(
+      makeSnapshot({ status: "attention", count: 1 }, [
+        makeFile("f-1", "Openings", { kind: "removedElsewhere" }),
+      ]),
+      {
+        onSyncNow,
+        trashActionFor: () => async () => {
+          throw new Error("trash failed");
+        },
+      },
+    );
+    await clickElement(findButton("Move to trash"));
+    await clickElement(findButton("Delete"));
+    expect(document.body.textContent).toContain("Move Openings to trash?");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "could not be completed",
+    );
+    expect(onSyncNow).not.toHaveBeenCalled();
+  });
+
+  it("does not ask about the trash again after the synced files were removed meanwhile", async () => {
+    const attention = makeSnapshot({ status: "attention", count: 1 }, [
+      makeFile("f-1", "Openings", { kind: "removedElsewhere" }),
+    ]);
+    const overrides = { trashActionFor: () => async () => {} };
+    await renderDialog(attention, overrides);
+    await clickElement(findButton("Move to trash"));
+    expect(document.body.textContent).toContain("Move Openings to trash?");
+    await renderDialog(makeSnapshot({ status: "removing", done: 0, total: 1 }), overrides);
+    await renderDialog(attention, overrides);
+    expect(findButton("Upload again")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Move Openings to trash?");
+  });
+
+  it("offers no trash for a file the Library does not list", async () => {
+    await renderDialog(
+      makeSnapshot({ status: "attention", count: 1 }, [
+        makeFile("f-1", "Openings", { kind: "removedElsewhere" }),
+      ]),
+    );
+    expect(findButton("Upload again")).toBeTruthy();
+    expect(findButton("Move to trash")).toBeUndefined();
   });
 
   it("says that a website file only has the same name and when to keep both", async () => {
@@ -599,6 +685,7 @@ describe("LibrarySyncDialog", () => {
       [{ kind: "storageFull" }, "Storage is full"],
       [{ kind: "unreadable" }, "File could not be read"],
       [{ kind: "rejected" }, "Not accepted by the website"],
+      [{ kind: "removedElsewhere" }, "Removed on another computer"],
     ];
 
     const files = statuses.map(([status, _text], index) =>

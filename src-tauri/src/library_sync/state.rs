@@ -160,14 +160,70 @@ pub(crate) struct SyncEntry {
     /// website list, which shows whether the upload arrived.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<SentUpload>,
+    /// The user ticked this item here, so it goes to the website also when another device removed
+    /// it there. It lives until the website has the file or the item is unticked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub upload_again: bool,
+    /// Another device removed the website copy of this ticked item, which stays here until the
+    /// user decides. Every website list says it anew ([`crate::library_sync::planner::settle_removals`]).
+    #[serde(skip)]
+    pub removed_elsewhere: bool,
 }
 
 impl SyncEntry {
+    /// An entry that knows nothing yet but the item's place and whether it is ticked.
+    pub(crate) fn new(source: SyncSource, locator: Vec<OsString>, selected: bool) -> Self {
+        Self {
+            source,
+            locator,
+            handle: None,
+            selected,
+            last_content_sha256: None,
+            missed_scans: 0,
+            last_rejection: None,
+            base: None,
+            removed_by_deselect: false,
+            storage_key: None,
+            name_linked: false,
+            sent: None,
+            upload_again: false,
+            removed_elsewhere: false,
+        }
+    }
+
     /// Records the state this item and its website row last had in common.
     pub(crate) fn agree(&mut self, base: SyncBase) {
         self.base = Some(base);
         self.name_linked = false;
         self.sent = None;
+        self.found_on_website();
+    }
+
+    /// The website has the file, so an earlier removal there is settled.
+    pub(crate) fn found_on_website(&mut self) {
+        self.upload_again = false;
+        self.removed_elsewhere = false;
+    }
+
+    /// Records the user's tick, or that they took it away.
+    pub(crate) fn select(&mut self, selected: bool) {
+        if selected && self.removed_by_deselect {
+            // Synced again from here: the website row decides like a first sync.
+            self.removed_by_deselect = false;
+            self.forget_base();
+        } else if !selected && self.removed_elsewhere {
+            self.mark_removed_by_deselect();
+        }
+        self.selected = selected;
+        self.upload_again = selected;
+        self.removed_elsewhere = false;
+    }
+
+    /// The website copy of this unticked item is gone. A row another device creates again later is
+    /// that device's.
+    pub(crate) fn mark_removed_by_deselect(&mut self) {
+        self.removed_by_deselect = true;
+        self.forget_base();
     }
 
     /// Nothing is agreed on any more: the website row decides like a first sync.
@@ -545,18 +601,9 @@ mod tests {
 
     fn deselected_file(name: &str, sha256: &str) -> SyncEntry {
         SyncEntry {
-            source: SyncSource::File,
-            locator: vec![OsString::from(name)],
-            handle: None,
-            selected: false,
             last_content_sha256: Some(sha256.into()),
             missed_scans: 2,
-            last_rejection: None,
-            base: None,
-            removed_by_deselect: false,
-            storage_key: None,
-            name_linked: false,
-            sent: None,
+            ..SyncEntry::new(SyncSource::File, vec![OsString::from(name)], false)
         }
     }
 
@@ -631,37 +678,11 @@ mod tests {
         state.mode = SyncMode::On;
         state.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
-            SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("ok.pgn")],
-                handle: None,
-                selected: true,
-                last_content_sha256: None,
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
-            },
+            SyncEntry::new(SyncSource::File, vec![OsString::from("ok.pgn")], true),
         );
         state.entries.insert(
             "../evil".into(),
-            SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("bad.pgn")],
-                handle: None,
-                selected: true,
-                last_content_sha256: None,
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
-            },
+            SyncEntry::new(SyncSource::File, vec![OsString::from("bad.pgn")], true),
         );
         state.save(&dir).unwrap();
         let loaded = SyncState::load(&dir);
@@ -700,10 +721,7 @@ mod tests {
         state.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("Openings"), OsString::from("Sicilian.pgn")],
                 handle: Some(file_handle),
-                selected: false,
                 last_content_sha256: Some("deadbeef".into()),
                 missed_scans: 1,
                 last_rejection: Some(FileRejection {
@@ -718,28 +736,22 @@ mod tests {
                     }),
                     account_listing: Some("listing-fingerprint".into()),
                 }),
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(
+                    SyncSource::File,
+                    vec![OsString::from("Openings"), OsString::from("Sicilian.pgn")],
+                    false,
+                )
             },
         );
         state.entries.insert(
             "33333333-3333-4333-8333-333333333333".into(),
             SyncEntry {
-                source: SyncSource::Database,
-                locator: vec![OsString::from("personal.db3")],
-                handle: None,
-                selected: true,
                 last_content_sha256: Some("cafebabe".into()),
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(
+                    SyncSource::Database,
+                    vec![OsString::from("personal.db3")],
+                    true,
+                )
             },
         );
 
@@ -831,18 +843,12 @@ mod tests {
         original.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("Repertoire.pgn")],
-                handle: None,
-                selected: true,
                 last_content_sha256: Some("abc123".into()),
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(
+                    SyncSource::File,
+                    vec![OsString::from("Repertoire.pgn")],
+                    true,
+                )
             },
         );
         // Strip the additive `source` field to match a pre-database v1 persisted file.
@@ -885,20 +891,7 @@ mod tests {
         let weird = OsString::from_vec(vec![b'a', 0xff, b'.', b'p', b'g', b'n']);
         state.entries.insert(
             "22222222-2222-4222-8222-222222222222".into(),
-            SyncEntry {
-                source: SyncSource::File,
-                locator: vec![weird.clone()],
-                handle: None,
-                selected: true,
-                last_content_sha256: None,
-                missed_scans: 0,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
-            },
+            SyncEntry::new(SyncSource::File, vec![weird.clone()], true),
         );
         state.save(&dir).unwrap();
         let loaded = SyncState::load(&dir);

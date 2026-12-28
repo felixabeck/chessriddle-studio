@@ -23,6 +23,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useAtom, useAtomValue, useStore } from "jotai";
 import { expandedDatabaseFoldersAtom, fileWorkspaceDisplayNameAtom } from "@/state/atoms";
 import useSWR, { useSWRConfig } from "swr";
+import type { FileWorkspaceHandle } from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import {
   CollectionMigration,
@@ -37,6 +38,7 @@ import {
   FILE_TYPES,
   type FileMetadata,
   type FileType,
+  findEntry,
 } from "@/components/files/file";
 import { EmojiLabel } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
@@ -173,6 +175,10 @@ export default function LibraryPage() {
     if (collection.status === "ready" && collection.database)
       openDatabaseTab({ database: collection.database, navigate });
     return true;
+  };
+  const trashActionFor = (handle: FileWorkspaceHandle) => {
+    const entry = findEntry(files.data ?? [], fileWorkspaceKey(handle), "file");
+    return entry && (() => files.confirmTrash(entry));
   };
   const selectedMissing =
     selection?.kind === "missingCollection"
@@ -398,7 +404,7 @@ export default function LibraryPage() {
         {/* Sync is about the whole Library, not something to add, so it sits apart at the end. */}
         <Box ml="auto" miw={0}>
           <Suspense fallback={null}>
-            <LibrarySyncControl workspace={files.workspace} />
+            <LibrarySyncControl workspace={files.workspace} trashActionFor={trashActionFor} />
           </Suspense>
         </Box>
       </Group>

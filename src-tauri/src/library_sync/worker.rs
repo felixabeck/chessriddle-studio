@@ -13,8 +13,8 @@ use crate::{
     },
     library_sync::{
         planner::{
-            account_listing_fingerprint, base_from, plan_reconcile, settle_sent_uploads,
-            RejectedUploadPolicy, SyncAction, SyncDecision,
+            account_listing_fingerprint, base_from, plan_reconcile, settle_removals,
+            settle_sent_uploads, RejectedUploadPolicy, SyncAction, SyncDecision,
         },
         rejected_game::rejected_game_header,
         scan::{
@@ -123,6 +123,9 @@ fn candidate_file_status(
     }
     if !selected {
         return LibrarySyncFileStatus::NotSelected;
+    }
+    if entry.is_some_and(|entry| entry.removed_elsewhere) {
+        return LibrarySyncFileStatus::RemovedElsewhere;
     }
     if let Some(status) = override_status {
         return status.clone();
@@ -1600,12 +1603,7 @@ impl SyncActor {
                 }
             }
             if let Some(entry) = next_state.entries.get_mut(&id) {
-                entry.selected = selected;
-                if selected && entry.removed_by_deselect {
-                    // Synced again from here: the website row decides like a first sync.
-                    entry.removed_by_deselect = false;
-                    entry.forget_base();
-                }
+                entry.select(selected);
             }
             self.persist_state(next_state.clone()).await?;
             self.state = next_state;
@@ -2176,6 +2174,7 @@ impl SyncActor {
             &initial_selected_locators,
         );
         settle_sent_uploads(&mut working_state, &list.files);
+        settle_removals(&mut working_state, &list);
         // Drop pending turn-on overlays only once matched or once a complete scan proved the item
         // is gone.
         let mut next_pending_deselected = self.pending_deselected_handles.clone();
@@ -2466,8 +2465,11 @@ impl SyncActor {
                                 } else {
                                     // Deleted once; a row another device re-creates stays. An item
                                     // ticked again during the request is uploaded like a new one.
-                                    entry.removed_by_deselect = !entry.selected;
-                                    entry.forget_base();
+                                    if entry.selected {
+                                        entry.forget_base();
+                                    } else {
+                                        entry.mark_removed_by_deselect();
+                                    }
                                 }
                             }
                             if let Err(outcome) = self.record_state(next_state).await {
@@ -3176,13 +3178,8 @@ impl SyncActor {
         next_state.entries.insert(
             row.studio_file_id.clone(),
             SyncEntry {
-                source,
-                locator: vec![OsString::from(leaf)],
                 handle: Some(handle),
-                selected: true,
                 last_content_sha256: Some(sha.clone()),
-                missed_scans: 0,
-                last_rejection: None,
                 base: Some(SyncBase {
                     server_version: row.version,
                     server_sha256: row.content_sha256.clone(),
@@ -3190,10 +3187,7 @@ impl SyncActor {
                     local_name,
                     local_kind,
                 }),
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(source, vec![OsString::from(leaf)], true)
             },
         );
         if let Some(own_id) = own_id {
@@ -3828,6 +3822,10 @@ mod tests {
         /// Answers every PUT of the file with this name with 503 (busy) while set.
         busy_put_name: Mutex<Option<String>>,
         deleted_ids: Mutex<Vec<String>>,
+        /// Files a Studio removed and none uploaded again.
+        removed_ids: Mutex<BTreeSet<String>>,
+        /// Keeps and lists no removals, like a website before it remembered them.
+        forgets_removals: AtomicBool,
         list_count: AtomicU32,
         put_count: AtomicU32,
         delete_count: AtomicU32,
@@ -3867,6 +3865,8 @@ mod tests {
                 content_version_skew: AtomicU32::new(0),
                 busy_put_name: Mutex::new(None),
                 deleted_ids: Mutex::new(Vec::new()),
+                removed_ids: Mutex::new(BTreeSet::new()),
+                forgets_removals: AtomicBool::new(false),
                 list_count: AtomicU32::new(0),
                 put_count: AtomicU32::new(0),
                 delete_count: AtomicU32::new(0),
@@ -3956,6 +3956,7 @@ mod tests {
                 account_id,
                 files,
                 content_download: !s.list_without_download.load(Ordering::SeqCst),
+                removed_studio_file_ids: s.removed_ids.lock().unwrap().iter().cloned().collect(),
             }),
         )
             .into_response()
@@ -4141,6 +4142,7 @@ mod tests {
             .lock()
             .unwrap()
             .insert(id.clone(), file_bytes.clone());
+        s.removed_ids.lock().unwrap().remove(&id);
         files.insert(id, file.clone());
 
         if s.fail_next_put_with_lost_answer
@@ -4173,7 +4175,10 @@ mod tests {
         if s.fail_delete_404.load(Ordering::SeqCst) {
             return StatusCode::NOT_FOUND.into_response();
         }
-        s.files.lock().unwrap().remove(&id);
+        let existed = s.files.lock().unwrap().remove(&id).is_some();
+        if existed && !s.forgets_removals.load(Ordering::SeqCst) {
+            s.removed_ids.lock().unwrap().insert(id);
+        }
         if let Some(hook) = s.on_delete_success.lock().unwrap().take() {
             hook();
         }
@@ -4244,6 +4249,7 @@ mod tests {
         bytes: &[u8],
     ) -> u32 {
         let mut files = server.files.lock().unwrap();
+        server.removed_ids.lock().unwrap().remove(id);
         let version = files.get(id).map_or(1, |f| f.version + 1);
         files.insert(
             id.to_owned(),
@@ -4862,12 +4868,6 @@ mod tests {
             round: None,
         };
         let entry = SyncEntry {
-            source: SyncSource::File,
-            locator: vec![OsString::from("Bad.pgn")],
-            handle: None,
-            selected: true,
-            last_content_sha256: None,
-            missed_scans: 0,
             last_rejection: Some(FileRejection {
                 content_sha256: "sha-bad".into(),
                 code: LibraryRejectionCode::InvalidPgn,
@@ -4877,11 +4877,7 @@ mod tests {
                 request: None,
                 account_listing: None,
             }),
-            base: None,
-            removed_by_deselect: false,
-            storage_key: None,
-            name_linked: false,
-            sent: None,
+            ..SyncEntry::new(SyncSource::File, vec![OsString::from("Bad.pgn")], true)
         };
         assert_eq!(
             candidate_file_status(
@@ -5979,18 +5975,9 @@ mod tests {
         persisted.entries.insert(
             missing_id.into(),
             SyncEntry {
-                source: SyncSource::File,
-                locator: vec![OsString::from("Gone.pgn")],
-                handle: None,
-                selected: true,
                 last_content_sha256: Some("abc".into()),
                 missed_scans: ABSENCE_DELETE_THRESHOLD,
-                last_rejection: None,
-                base: None,
-                removed_by_deselect: false,
-                storage_key: None,
-                name_linked: false,
-                sent: None,
+                ..SyncEntry::new(SyncSource::File, vec![OsString::from("Gone.pgn")], true)
             },
         );
         persisted.save(&harness.state_dir).unwrap();
@@ -9739,6 +9726,8 @@ mod tests {
     #[tokio::test]
     async fn deselecting_on_one_device_removes_once_and_never_fights_the_other() {
         let server = MockServerState::new("acct-1");
+        // A website before it remembered removals: B cannot know of A's and creates the row again.
+        server.forgets_removals.store(true, Ordering::SeqCst);
         let origin = start_mock_server(Arc::clone(&server)).await;
         let a = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
         let a_snapshot = turn_on_synced(&a).await;
@@ -9807,6 +9796,130 @@ mod tests {
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         assert!(server.files.lock().unwrap().contains_key(&id));
         a.owner.shutdown().await;
+        b.owner.shutdown().await;
+    }
+
+    /// Two devices that sync the same `Alpha.pgn`, and the id of its website file.
+    async fn two_synced_devices(
+        server: &Arc<MockServerState>,
+        origin: &str,
+    ) -> (TestHarness, TestHarness, String) {
+        let a = device(origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&a).await;
+        let id = only_server_id(server);
+        // The same content is adopted, not uploaded a second time.
+        let b = device(origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        assert_eq!(only_server_id(server), id);
+        (a, b, id)
+    }
+
+    /// Waits until the only item shows that another device removed its website copy.
+    async fn wait_until_removed_elsewhere(harness: &TestHarness) -> LibrarySyncHandle {
+        let snapshot = wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Attention { count: 1 }
+        })
+        .await;
+        assert_eq!(
+            status_named(&snapshot, "Alpha"),
+            Some(LibrarySyncFileStatus::RemovedElsewhere)
+        );
+        assert!(snapshot.files[0].selected);
+        snapshot.files[0].handle.clone()
+    }
+
+    #[tokio::test]
+    async fn a_file_removed_on_one_device_stays_removed_until_the_other_uploads_it_again() {
+        #[derive(Clone, Copy, Debug)]
+        enum Removal {
+            TurnOff,
+            Untick,
+            Trash,
+        }
+        for removal in [Removal::TurnOff, Removal::Untick, Removal::Trash] {
+            let server = MockServerState::new("acct-1");
+            let origin = start_mock_server(Arc::clone(&server)).await;
+            let (a, b, id) = two_synced_devices(&server, &origin).await;
+
+            match removal {
+                Removal::TurnOff => {
+                    a.owner
+                        .turn_off(a.workspace.clone(), LibrarySyncTurnOffMode::Remove)
+                        .await
+                        .unwrap();
+                }
+                Removal::Untick => untick_only_item(&a, &server).await,
+                Removal::Trash => {
+                    std::fs::remove_file(a.workspace_dir.join("Alpha.pgn")).unwrap();
+                }
+            }
+            let handle = wait_until_removed_elsewhere(&b).await;
+            // From here on every list is B's.
+            a.owner.shutdown().await;
+            wait_for_lists(&b, &server, 3).await;
+            assert_eq!(server.put_count.load(Ordering::SeqCst), 1, "{removal:?}");
+            assert!(server.files.lock().unwrap().is_empty(), "{removal:?}");
+            assert!(file_reads_as(&b.workspace_dir.join("Alpha.pgn"), ALPHA_PGN));
+
+            b.owner
+                .set_file_selected(b.workspace.clone(), handle, true)
+                .await
+                .unwrap();
+            wait_for_state(&b.owner, &b.workspace, |s| {
+                s.state == LibrarySyncState::Synced
+                    && s.files[0].status == LibrarySyncFileStatus::Synced
+            })
+            .await;
+            assert_eq!(only_server_id(&server), id, "{removal:?}");
+            assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+            b.owner.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_deleted_on_the_website_itself_comes_back() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let a = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&a).await;
+        let id = only_server_id(&server);
+        server.files.lock().unwrap().remove(&id);
+        wait_for_count(&server.put_count, "the second upload", |puts| puts == 2).await;
+        assert_eq!(only_server_id(&server), id);
+        a.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn unticking_a_file_removed_elsewhere_sends_nothing_and_leaves_a_later_row_alone() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (a, b, id) = two_synced_devices(&server, &origin).await;
+        untick_only_item(&a, &server).await;
+        let handle = wait_until_removed_elsewhere(&b).await;
+        // From here on every list is B's.
+        a.owner.shutdown().await;
+
+        b.owner
+            .set_file_selected(b.workspace.clone(), handle, false)
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert!(SyncState::load(&b.state_dir).entries[&id].removed_by_deselect);
+        // Another device uploads the file again: B does not remove it.
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            Some(LibrarySource::File),
+            ALPHA_PGN,
+        );
+        wait_for_lists(&b, &server, 5).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+        assert_eq!(only_server_id(&server), id);
         b.owner.shutdown().await;
     }
 

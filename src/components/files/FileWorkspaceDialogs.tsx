@@ -6,6 +6,7 @@ import ConfirmModal from "../common/ConfirmModal";
 import { RepertoireColorControl } from "../tabs/RepertoireColorControl";
 import { FILE_TYPES, type FileType } from "./file";
 import { COMPACT_DIALOG_WIDTH_EM, MoveDialog, NameDialog } from "./LibraryDialogs";
+import { MoveToTrashConfirm } from "./MoveToTrashConfirm";
 import type { FileWorkspace } from "./useFileWorkspace";
 
 export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
@@ -74,15 +75,9 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
         onConfirm={files.confirmMove}
       />
       {deleteTarget && (
-        <ConfirmModal
-          title={t("Files.MoveToTrash", { defaultValue: "Move to trash" })}
-          description={t("Files.MoveToTrashConfirm", {
-            defaultValue: "Move {{name}} to trash?",
-            name: fileEntryDisplayName(deleteTarget, t),
-          })}
-          opened
+        <MoveToTrashConfirm
+          name={fileEntryDisplayName(deleteTarget, t)}
           onClose={() => files.setDeleteTarget(null)}
-          irreversible={false}
           onConfirm={() => files.confirmTrash(deleteTarget)}
         />
       )}

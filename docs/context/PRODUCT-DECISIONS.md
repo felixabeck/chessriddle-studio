@@ -2411,3 +2411,13 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** a lost connection shows from the third failed fetch in a row, every other failure at once. An account whose database must first be linked to a file gets a button that opens that question. A finished download, an answered link question and a new sign-in clear the line. It is kept in memory only, so a restart begins without it.
 - **Ruled out:** A notification when a sign-in has ended, because it interrupts. Silence as before, because games were missing without an explanation.
 - **Date:** 2026-12-28.
+
+## 2026-12-28 — A file removed from ChessRiddle on one computer stays removed, and the other computers keep theirs
+
+- **Question:** When you delete a synced file on one computer, or choose "Remove synced files from ChessRiddle", what should your other computers do?
+- **Choice (Felix, 2026-12-28, accepting the recommendation):** The removal holds on the website, and the other computers keep their file. There it shows "Removed on another computer" with "Upload again" and "Move to trash".
+- **Felix's words (verbatim, 2026-12-28):** "I like all of your decisions for the five questions, all your recommendations."
+- **Decided by the agents (not Felix's words):** unticking counts as a removal too, because it removes the website copy (2026-11-24). Ticking a file again uploads it again. Databases offer only "Upload again", because Studio has no trash for them. "Move to trash" asks first, like everywhere in the Library. The website remembers at most 200 removed files per account for at most 400 days. A file deleted on the website itself is not remembered and comes back at the next sync, as before.
+- **Ruled out:** Only saying that the file comes back, because the button then does not do what it says. Moving the file to the trash on every computer, because a wrongly detected removal would spread.
+- **Finding:** f-20261228-23.
+- **Date:** 2026-12-28.

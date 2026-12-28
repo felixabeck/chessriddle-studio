@@ -18,5 +18,8 @@
       "source": null
     }
   ],
-  "content_download": true
+  "content_download": true,
+  "removed_studio_file_ids": [
+    "44444444-4444-4444-8444-444444444444"
+  ]
 }

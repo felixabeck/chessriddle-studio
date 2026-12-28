@@ -2,7 +2,7 @@
 id: library-and-files
 title: ファイルとライブラリ
 summary: 作業フォルダーを設定し、PGN ファイルを作成・整理し、対局を開いて保存し、ごみ箱を管理します。
-source: 562e4aeca7da4565
+source: d38120f1a0951b9c
 ---
 
 [[page:library]]（{{label:SideBar.Library}}）には、作業フォルダーの PGN ファイル（対局、レパートリー、大会、パズル、その他のファイル）と対局データベースがまとまっています。
@@ -25,4 +25,4 @@ source: 562e4aeca7da4565
 
 ファイルを「{{label:Files.Trash}}」に移動しても、すぐに完全には削除されません。通知の「{{label:Common.Undo}}」をすぐにクリックするか、[[page:library]] の「{{label:Files.Trash}}」までスクロールして、ファイルの「{{label:Files.Restore}}」「{{label:Files.DeletePermanently}}」「{{label:Files.EmptyTrash}}」を選べます。
 
-ChessRiddle アカウントを接続しているときは、[[page:library]] の「{{label:Library.Sync.Action}}」をクリックすると、選んだ PGN ファイルと対局データベースを ChessRiddle の自分専用のライブラリに同期します（最大 100 ファイル、1 ファイルにつき 5 MB、40,000 手、5,000 局まで）。編集、名前の変更、選択の解除、削除は自動で反映されます。ダウンロードした対局履歴はローカルに残ります。同期をオフにするときは、ChessRiddle にある同期済みのファイルを残すか削除するかを選べます。別のコンピューターでファイルを使うには、そこで同じアカウントにサインインして同期をオンにします。ほかのデバイスのファイルは同期のダイアログに表示され、「{{label:Library.Sync.Remote.Get}}」でダウンロードします。その後は、あるデバイスでの変更がほかのデバイスにも届き、Studio は 1 分ごとに ChessRiddle を確認します。2 つのデバイスで同じファイルが変更されたときや、デバイスと ChessRiddle に同じ名前で内容の異なるファイルがあるときは、どの版を残すかを Studio が確認します: {{label:Library.Sync.Conflict.UseWebsite}}、{{label:Library.Sync.Conflict.KeepMine}}、{{label:Library.Sync.Conflict.KeepBoth}}。別のデータベースフォルダーを選び、同期済みのデータベースがそこにないときは、データベースの同期が一時停止し、ChessRiddle 上のコピーをどうするかを Studio が確認します: {{label:Library.Sync.DatabaseFolder.Keep}}、{{label:Library.Sync.DatabaseFolder.Remove}}。ウェブサイトでは閲覧のみできます。
+ChessRiddle アカウントを接続しているときは、[[page:library]] の「{{label:Library.Sync.Action}}」をクリックすると、選んだ PGN ファイルと対局データベースを ChessRiddle の自分専用のライブラリに同期します（最大 100 ファイル、1 ファイルにつき 5 MB、40,000 手、5,000 局まで）。編集、名前の変更、選択の解除、削除は ChessRiddle 上のファイルに自動で反映されます。ダウンロードした対局履歴はローカルに残ります。同期をオフにするときは、ChessRiddle にある同期済みのファイルを残すか削除するかを選べます。別のコンピューターでファイルを使うには、そこで同じアカウントにサインインして同期をオンにします。ほかのデバイスのファイルは同期のダイアログに表示され、「{{label:Library.Sync.Remote.Get}}」でダウンロードします。その後は、あるデバイスでの編集がほかのデバイスにも届き、Studio は 1 分ごとに ChessRiddle を確認します。新しい名前は ChessRiddle に表示されますが、ほかのコンピューターの名前は変わりません。1 台のコンピューターでファイルの選択を解除したり、削除したり、ChessRiddle から削除したりしても、ほかのコンピューターのファイルは残り、「{{label:Library.Sync.File.RemovedElsewhere}}」と表示されます。そこで「{{label:Library.Sync.File.UploadAgain}}」を選ぶと ChessRiddle に戻り、「{{label:Files.MoveToTrash}}」を選ぶと PGN ファイルがそのコンピューターからも削除されます。2 つのデバイスで同じファイルが変更されたときや、デバイスと ChessRiddle に同じ名前で内容の異なるファイルがあるときは、どの版を残すかを Studio が確認します: {{label:Library.Sync.Conflict.UseWebsite}}、{{label:Library.Sync.Conflict.KeepMine}}、{{label:Library.Sync.Conflict.KeepBoth}}。別のデータベースフォルダーを選び、同期済みのデータベースがそこにないときは、データベースの同期が一時停止し、ChessRiddle 上のコピーをどうするかを Studio が確認します: {{label:Library.Sync.DatabaseFolder.Keep}}、{{label:Library.Sync.DatabaseFolder.Remove}}。ウェブサイトでは閲覧のみできます。
