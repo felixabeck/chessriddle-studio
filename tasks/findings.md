@@ -41915,7 +41915,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### What should Studio offer when the Databases folder changed and synced databases did not come along?
 
-* **ID:** f-20261228-06 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261228-06 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/library_sync/worker.rs` (sync states), `src/components/library/LibrarySyncDialog.tsx`, `src/components/settings/FolderSwitchModal.tsx`
@@ -41931,6 +41931,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** a. It is the rule a changed Library folder already follows, and nothing is deleted unasked. The strongest case against it: one more question in a rare flow.
   * **Product impact:** with (a) the player is asked once, with (b) forgotten copies stay online, with (c) the copies disappear after a warning.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
+* **Decision made:** (a) database sync pauses and Studio asks once: keep the copies or remove them; then it goes on with the new folder — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice. Correction from the review: both answers apply only to the databases that did not come along.
 
 ### A file the user unticked for sync is uploaded after all once it was away for a moment or, for a database, renamed outside Studio
 
@@ -41958,7 +41959,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Library sync uploads downloaded opponents' games without asking, and again after every update although the user had unticked them
 
-* **ID:** f-20261228-09 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261228-09 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** security
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/opponentImport.ts:184-195`, `:217`, `:258`; `src/state/opponentLinks.ts:54`, `:353`, `:366`; `src-tauri/src/library_sync/scan.rs:1016-1048`; texts `src/components/library/LibrarySyncDialog.tsx:767-771`, `src/components/assistant/topics/library-and-files.md`
@@ -41974,6 +41975,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** a. It is what the dialog promises today, and nobody's list of another person's games is uploaded unasked. The strongest case against it: preparation done at home is then not on the tournament laptop until the opponent is downloaded there.
   * **Product impact:** with (a) opponents' games never leave the computer, with (b) only when ticked, with (c) always unless unticked.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
+* **Decision made:** (a) downloaded games of opponents stay on this computer — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice.
 
 ### "Replace ratings with FIDE" and "Fill missing ratings" write the Standard rating into rapid and blitz games that have no time control
 
@@ -42121,7 +42123,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Turning on Library sync on a second computer that already has older copies uploads them as second files instead of asking which version to keep
 
-* **ID:** f-20261228-22 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** felix-decision
+* **ID:** f-20261228-22 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Replayed with a port of the planner to Python, not in the running app.
 * **Where:** `src-tauri/src/library_sync/scan.rs:972-1050`; `src-tauri/src/library_sync/planner.rs:154-176`; `src/translation/en-US.json:3378`
@@ -42138,10 +42140,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** a. It is the same choice Studio already offers when a file changed on two devices. The strongest case against it: with many old copies there is one question per file on the first sync.
   * **Product impact:** with (a) a second computer joins the same files after a question, with (b) and (c) every differing file exists twice on the website.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
+* **Decision made:** (a) treat it as the same file and ask with the existing choice — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice. Correction from the review: for such a match Keep both leaves the website file alone and uploads the local file under a new id.
 
 ### A file removed from ChessRiddle on one computer is uploaded again by the user's other computer, and the Guide says the opposite
 
-* **ID:** f-20261228-23 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** felix-decision
+* **ID:** f-20261228-23 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/library_sync/planner.rs:196-207`; `src-tauri/src/library_sync/worker.rs` `execute_removing_run`, `:2150-2166`; `src/components/library/LibrarySyncDialog.tsx:229-300` and the turn-off choice; `src/translation/en-US.json:3441`; `src/components/assistant/topics/library-and-files.md:27` and its 18 translations
@@ -42158,6 +42161,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** b. It does what the button says, and no computer loses a local file without a click. The strongest case against it: it needs a change on the website for something only people with two computers notice.
   * **Product impact:** with (a) removed files come back and Studio says so, with (b) they stay away from the website, with (c) they disappear everywhere.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
+* **Decision made:** (b) the removal holds on the website, and the other computers keep their file — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice. Unticking counts as a removal too, because by the decision of 2026-11-24 it removes the website copy.
 
 ### A Lichess or ChessRiddle browser sign-in cannot be cancelled: the Lichess dialog locks the window for up to five minutes, and the ChessRiddle card can vanish for up to three
 
@@ -42270,7 +42274,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### When automatic fetching of new games keeps failing, nothing in Studio says so
 
-* **ID:** f-20261228-33 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261228-33 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/state/accountDownload.ts:128-176`, `:304-329`; `src/components/home/AccountCard.tsx:244-250`, `:389-395`
@@ -42286,6 +42290,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** a. It leaves the player undisturbed and answers "why are my games missing?" where they look. The strongest case against it: whoever never opens Accounts still learns nothing.
   * **Product impact:** with (a) the card explains missing games, with (b) a message also appears once, with (c) the games just stay away.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
+* **Decision made:** (a) one quiet line on the account card, no notification — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice.
 
 ### The Lichess explorer's Player filter can show unfinished counts as final and keeps them until Studio restarts
 
