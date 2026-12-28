@@ -42111,7 +42111,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Importing a large database while Library sync is on ticks it for sync and leaves a permanent "1 file not synced"
 
-* **ID:** f-20261228-21 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-21 · **Status:** open · **Area:** native-fs · **Root:** library-sync-downloaded-games · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. A small SQLite probe showed that a second reader sees no tables during the import; the rest is read from source.
 * **Where:** `src-tauri/src/library_sync/scan.rs:122-130`, `:1016-1050`; `src-tauri/src/library_sync/worker.rs:1903-1945`, `:2327-2334`, `:1035-1067` (`build_files_view`); `src-tauri/src/db/sync_export.rs:186-194`; `src/components/databases/newDatabase.ts:39-52`
@@ -42120,6 +42120,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** in pass 5 store no entry for an unreadable DATABASE that has none. Keep the user's stored choice for such a row as for `deferred`, or an untick made during the import is lost. Count attention only for rows with an entry, otherwise the badge stays; do not solve it by showing the row unticked, because the turn-on dialog would send it as deselected. Do not reuse `deferred`: one damaged `.db3` would keep sync at "0 of 0". An already synced database that becomes unreadable keeps its entry and its attention. PGN files stay as they are.
 * **Proof:** worker: an empty `.db3`, one run: no database entry, `Synced` (red: `Attention`). Fill it with 5,001 games: unselected, `Synced` (red). Controls: 10 games: selected and uploaded; unticked while empty, then 10 games: still unticked; a synced database whose file is damaged: still attention.
 * **Prior art:** d-20261128-01, a2aaa7921 (the same repair for busy databases). Same default tick as in the entries on downloaded histories and opponents, other cause; do this one first, because a mark in the `Info` table is invisible during the import.
+* **Approved design (2026-12-28):** plan reviewed by Antigravity in two rounds (plan, root cause, minimalism, persisted state, error handling), all approved. Build it as written; settle names and test details yourself. State version stays 1 and every new persisted field is optional.
+  * Do this entry first, then f-20261228-08, then f-20261228-09 (shared `Root`).
+  * Matcher pass 5 mints no entry for an unreadable database that has none. A stored untick for it is kept as for a deferred one. Attention counts only rows with an entry. Do not reuse `deferred`. PGN files and databases that already have an entry are unchanged.
+<!-- ledger-meta {"command":"set-header","effect_lines":3,"effect_sha256":"dbb9540a6d1b27011ef2f5be39ca9d60f24887eb542809189e3ad664368b71a3","header_sha256":"4cc9f95cb0ace5194fc1f3953c610b8ac0070c430915a61c451c3b507b368eee","header_status":"open","input_sha256":"5898cd26f0beffc03e91ed0fc69dd77b42dc798fdcc7e1335abc4090185c7ff3","kind":"mutation-receipt","operation":"f47c75dbe0a101f212ffc026a7cf7e20ff40c7f4820127bf4476c2d9cded4d60","options":{"headers":{"Entry":"lens","Root":"library-sync-downloaded-games"},"section":null},"request_id_sha256":null,"results":["f-20261228-21"],"target":"f-20261228-21","v":1} -->
 
 ### Turning on Library sync on a second computer that already has older copies uploads them as second files instead of asking which version to keep
 
