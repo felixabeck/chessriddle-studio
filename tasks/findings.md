@@ -42156,7 +42156,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Turning on Library sync on a second computer that already has older copies uploads them as second files instead of asking which version to keep
 
-* **ID:** f-20261228-22 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261228-22 · **Status:** open · **Area:** native-fs · **Root:** library-sync-rejoin · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Replayed with a port of the planner to Python, not in the running app.
 * **Where:** `src-tauri/src/library_sync/scan.rs:972-1050`; `src-tauri/src/library_sync/planner.rs:154-176`; `src/translation/en-US.json:3378`
@@ -42174,6 +42174,13 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Product impact:** with (a) a second computer joins the same files after a question, with (b) and (c) every differing file exists twice on the website.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
 * **Decision made:** (a) treat it as the same file and ask with the existing choice — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice. Correction from the review: for such a match Keep both leaves the website file alone and uploads the local file under a new id.
+* **Approved design (2026-12-28):** plan reviewed by Antigravity in two rounds (plan, root cause, minimalism, persisted state, error handling), all approved. Build it as written; settle names and test details yourself. State version stays 1 and every new persisted field is optional.
+  * Answers the open question. After the content pass, a ticked candidate without an entry, with a content hash, whose normalised name occurs once among this computer's candidates of its source and once among the unclaimed website rows with the same stored source, is linked without a base and marked `nameLinked` in the entry. A row without a stored source is never linked by name.
+  * The planner already turns this into a conflict. The conflict status says that it is a name match, and the dialog explains it.
+  * An unanswered link never causes a delete: not by absence, untick, "Remove synced files", the folder answer or Keep. Untick, absence or a vanished website row drops the link; the local file goes on under a fresh id and never shows "Removed on another computer".
+  * Website version and mine work as today and clear the mark. Keep both: the website version is saved here as a copy linked to the website row, the local file moves to a fresh id and is uploaded as a new file, both in one state write. The website row is never written. A refused or interrupted upload then shows on the local file, not on the copy.
+  * No "apply to all" button: one question per file is what Felix accepted.
+<!-- ledger-meta {"command":"set-header","effect_lines":6,"effect_sha256":"decf5884f410651eb0629f51c8e99eddafa5cf8a2c2b393770c8eba836c753b4","header_sha256":"a251c072f144176134612da19059539b1721759b029740e73fcba2908af9e471","header_status":"open","input_sha256":"d89f114c6600a0f81d8d50779660efd4b34773d03bcd9cf07b774aad2a03880d","kind":"mutation-receipt","operation":"0d336a1b2e3c82c75623ccad0acd293f5142d650680a8aa57b2b24e6673ffa9d","options":{"headers":{"Entry":"lens","Root":"library-sync-rejoin"},"section":null},"request_id_sha256":null,"results":["f-20261228-22"],"target":"f-20261228-22","v":1} -->
 
 ### A file removed from ChessRiddle on one computer is uploaded again by the user's other computer, and the Guide says the opposite
 
