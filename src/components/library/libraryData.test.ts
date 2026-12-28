@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { describe, expect, test } from "vitest";
 import type { CollectionDescriptor } from "@/bindings";
 import type { Entry, FileMetadata } from "@/components/files/file";
@@ -7,6 +8,7 @@ import {
     collectionFiles,
     joinLibraryCollections,
     labelledLibraryFiles,
+    libraryFiles,
     projectLibrary,
     repertoireFolders,
     standaloneDatabases,
@@ -212,6 +214,7 @@ describe("Library projection", () => {
     });
 });
 
+const t = ((key: string) => key) as TFunction;
 const folder = (id: string, children: Entry[]): Entry => ({
     type: "directory",
     name: id,
@@ -236,8 +239,7 @@ test("repertoire folders hold their own readable repertoire files, nested ones u
             files: [fileWorkspaceKey(file("caro").handle)],
         },
     ];
-    expect(repertoireFolders(entries)).toEqual(expected);
-    expect(projectLibrary({ entries }).repertoireFolders).toEqual(expected);
+    expect(repertoireFolders(entries, t)).toEqual(expected);
 });
 
 test("a file is labelled with its path only when another file has its name", () => {
@@ -250,11 +252,41 @@ test("a file is labelled with its path only when another file has its name", () 
         ]),
     ];
     expect(
-        labelledLibraryFiles(entries).map(({ file, label }) => [file.handle.id.id, label]),
+        labelledLibraryFiles(entries, t).map(({ file, label }) => [file.handle.id.id, label]),
     ).toEqual([
         ["root", "Sidelines"],
         ["white", "Openings / White / Sidelines"],
         ["london", "London"],
         ["black", "Openings / Black / Sidelines"],
+    ]);
+});
+
+test("paths show the top folder of own online games translated, a nested one by its name", () => {
+    const german = ((key: string) =>
+        key === "Library.Folders.OnlineGames" ? "Online-Partien" : key) as TFunction;
+    const entries: Entry[] = [
+        {
+            type: "directory",
+            name: "Online games",
+            topLevel: true,
+            handle: { kind: "fileWorkspace", id: { id: "top" } },
+            children: [folder("Archive", [file("old", "repertoire")])],
+            lastModified: 1,
+        },
+        folder("Club", [folder("Online games", [file("club", "repertoire")])]),
+    ];
+    expect(libraryFiles(entries, german).map(({ path }) => path)).toEqual([
+        "Online-Partien / Archive / old",
+        "Club / Online games / club",
+    ]);
+    const twice = [...entries, file("old", "repertoire")];
+    expect(labelledLibraryFiles(twice, german).map(({ label }) => label)).toEqual([
+        "Online-Partien / Archive / old",
+        "club",
+        "old",
+    ]);
+    expect(repertoireFolders(entries, german).map(({ path }) => path)).toEqual([
+        "Online-Partien / Archive",
+        "Club / Online games",
     ]);
 });

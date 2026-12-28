@@ -2,6 +2,7 @@ import { Button, Group, Stack, Text } from "@mantine/core";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { fileEntryDisplayName } from "@/components/library/fileLabels";
 import { libraryButtonProps } from "@/components/library/presentation";
 import { dueTotalLabel } from "@/components/library/useLibraryDueCounts";
 import { TrainingPauseText } from "@/components/library/TrainingPauseText";
@@ -197,12 +198,13 @@ function FolderPractice({
 /** The Library's detail pane for a folder: what it holds, due practice and Combine. */
 export function FolderOverview({ folder }: { folder: Directory }) {
   const { t } = useTranslation();
+  const name = fileEntryDisplayName(folder, t);
   const repertoires = readableRepertoireFilesIn(folder.children);
   return (
     <Stack align="center" gap="lg" py="xl" px="md" miw={0} data-folder-detail>
       <Stack align="center" gap={4} miw={0}>
         <Text fw={600} size="lg" ta="center" miw={0} className="wrap-anywhere">
-          {folder.name}
+          {name}
         </Text>
         <Text c="dimmed" size="sm" ta="center">
           {folderSummary(t, folder.children)}
@@ -219,11 +221,7 @@ export function FolderOverview({ folder }: { folder: Directory }) {
           )}
         />
       )}
-      <CombineRepertoireButton
-        entries={folder.children}
-        parent={folder.handle}
-        folderName={folder.name}
-      />
+      <CombineRepertoireButton entries={folder.children} parent={folder.handle} folderName={name} />
     </Stack>
   );
 }

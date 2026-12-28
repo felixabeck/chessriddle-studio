@@ -74,11 +74,11 @@ export default function AddLinesToRepertoireModal({
     if (!workspace || failure !== "silent") return [];
     const own = getTabDestinationFile(tab);
     const ownKey = own ? fileWorkspaceKey(own.handle) : null;
-    return labelledLibraryFiles(listing.data ?? []).filter(
+    return labelledLibraryFiles(listing.data ?? [], t).filter(
       ({ file }) =>
         isRepertoireFile(file) && !file.readError && fileWorkspaceKey(file.handle) !== ownKey,
     );
-  }, [workspace, failure, listing.data, tab]);
+  }, [workspace, failure, listing.data, tab, t]);
   const filesByKey = useMemo(
     () => new Map(files.map((target) => [fileWorkspaceKey(target.file.handle), target])),
     [files],

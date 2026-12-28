@@ -1,5 +1,6 @@
 import { useAtomValue } from "jotai";
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { failureUnlessCancelled } from "@/platform/errors";
@@ -9,7 +10,7 @@ import {
     lastOpenedAtom,
     recentFilesAtom,
 } from "@/state/atoms";
-import { projectLibrary } from "./libraryData";
+import { projectLibrary, repertoireFolders } from "./libraryData";
 import { useWorkspaceListing } from "./useWorkspaceListing";
 
 /**
@@ -28,6 +29,7 @@ export function libraryDiscoveryFailed(library: ReturnType<typeof useLibraryData
 
 /** No Library actions or database-view mount effects run in this read-only source. */
 export function useLibraryData() {
+    const { t } = useTranslation();
     const workspace = useAtomValue(fileWorkspaceAtom);
     const recents = useAtomValue(recentFilesAtom);
     const lastOpened = useAtomValue(lastOpenedAtom);
@@ -50,6 +52,7 @@ export function useLibraryData() {
             listingError: failureUnlessCancelled(listing.error),
             databaseError: failureUnlessCancelled(databases.error),
         }),
+        repertoireFolders: repertoireFolders(listing.data ?? [], t),
         collections: databases.data?.collections,
         unreadDatabases: databases.data?.unread ?? [],
         loading: listing.isLoading || databases.isLoading,

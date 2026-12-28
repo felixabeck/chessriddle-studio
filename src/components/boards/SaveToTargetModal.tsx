@@ -63,8 +63,8 @@ export default function SaveToTargetModal({
   const { pending, run, isMounted } = useSingleFlight();
   const fileTargets = useMemo(() => {
     if (!workspace || filesFailure !== "silent") return [];
-    return labelledLibraryFiles(filesListing.data ?? []).filter(({ file }) => !file.readError);
-  }, [workspace, filesFailure, filesListing.data]);
+    return labelledLibraryFiles(filesListing.data ?? [], t).filter(({ file }) => !file.readError);
+  }, [workspace, filesFailure, filesListing.data, t]);
   const fileKeys = useMemo(
     () => new Set(fileTargets.map(({ file }) => fileWorkspaceKey(file.handle))),
     [fileTargets],

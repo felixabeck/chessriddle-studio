@@ -53,15 +53,21 @@ export type Directory = {
     type: "directory";
     handle: FileWorkspaceHandle;
     children: Entry[];
+    /** The name on disk; `fileEntryDisplayName` gives the shown one. */
     name: string;
     lastModified: number;
+    /** Set on a folder directly in the Files root. */
+    topLevel?: true;
 };
 
 export type UnreadableEntry = {
     type: "unreadable";
+    /** The name on disk, shown as on `Directory`. */
     name: string;
     category: ErrorCategory;
     key: string;
+    /** Set on a folder directly in the Files root, as on `Directory`. */
+    topLevel?: true;
 };
 export type UsableEntry = FileMetadata | Directory;
 export type Entry = UsableEntry | UnreadableEntry;
@@ -155,6 +161,7 @@ export function workspaceListingToEntries(
     root: FileWorkspaceHandle,
 ): Entry[] {
     const entries = convertEntries(listing.entries, root);
+    for (const entry of entries) if (entry.type === "directory") entry.topLevel = true;
     const parents = new Map<string, Entry[]>([[capabilityKey(root), entries]]);
     const visit = (nodes: Entry[]) => {
         for (const entry of nodes) {
@@ -175,6 +182,7 @@ export function workspaceListingToEntries(
             name: unread.name,
             category: unread.category,
             key: `${capabilityKey(parent)}:unread:${index}`,
+            ...(unread.kind === "directory" && !unread.parent ? { topLevel: true } : {}),
         });
     }
     return entries;

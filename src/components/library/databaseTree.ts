@@ -1,8 +1,7 @@
 import type { DatabaseFolderDescriptor, DatabaseFolderHandle } from "@/bindings";
 import { DEFAULT_DATABASE_FOLDER_NAMES } from "@/components/databases/databaseLookup";
 import { capabilityKey } from "@/utils/pathCapabilities";
-
-type Translate = (key: string, options: { defaultValue: string }) => string;
+import { topFolderDisplayName, type Translate } from "./fileLabels";
 
 /**
  * The name the Library shows for a folder. The folders the app files downloads into keep a fixed
@@ -10,11 +9,9 @@ type Translate = (key: string, options: { defaultValue: string }) => string;
  */
 export function databaseFolderDisplayName(folder: DatabaseFolderDescriptor, t: Translate): string {
     if (folder.parent !== null) return folder.name;
-    if (folder.name === DEFAULT_DATABASE_FOLDER_NAMES.onlineGames)
-        return t("Library.Folders.OnlineGames", { defaultValue: "Online games" });
     if (folder.name === DEFAULT_DATABASE_FOLDER_NAMES.opponents)
         return t("Library.Folders.Opponents", { defaultValue: "Opponents" });
-    return folder.name;
+    return topFolderDisplayName(folder.name, t);
 }
 
 /** The destination key of the Databases root, in the Move dialog and as a drop target. */

@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { CollectionDescriptor, DatabaseHandle } from "@/bindings";
 import type { Directory, Entry, FileMetadata, UnreadableEntry } from "@/components/files/file";
 import type { LastOpened } from "@/state/lastOpened";
@@ -5,21 +6,25 @@ import type { RecentFile } from "@/state/recentFiles";
 import { databaseHandleKey, sameDatabaseHandle, type ManagedDatabaseInfo } from "@/utils/db";
 import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { childPath, withLabels } from "./fileLabels";
+import { childPath, fileEntryDisplayName, withLabels } from "./fileLabels";
 
-/** A Library file and its path from the root, which tells files of the same name apart. */
+/** A Library file and its shown path from the root, which tells files of the same name apart. */
 export type LibraryFile = { file: FileMetadata; path: string };
 
-export function libraryFiles(entries: readonly Entry[], parent = ""): LibraryFile[] {
+export function libraryFiles(entries: readonly Entry[], t: TFunction, parent = ""): LibraryFile[] {
     return entries.flatMap((entry) => {
         if (entry.type === "unreadable") return [];
-        const path = childPath(parent, entry.name);
-        return entry.type === "file" ? [{ file: entry, path }] : libraryFiles(entry.children, path);
+        return entry.type === "file"
+            ? [{ file: entry, path: childPath(parent, entry.name) }]
+            : libraryFiles(entry.children, t, childPath(parent, fileEntryDisplayName(entry, t)));
     });
 }
 
 export function collectionFiles(entries: readonly Entry[]): FileMetadata[] {
-    return libraryFiles(entries).map(({ file }) => file);
+    return entries.flatMap((entry) => {
+        if (entry.type === "unreadable") return [];
+        return entry.type === "file" ? [entry] : collectionFiles(entry.children);
+    });
 }
 
 /**
@@ -28,29 +33,31 @@ export function collectionFiles(entries: readonly Entry[]): FileMetadata[] {
  */
 export function labelledLibraryFiles(
     entries: readonly Entry[],
+    t: TFunction,
 ): { file: FileMetadata; label: string }[] {
     return withLabels(
-        libraryFiles(entries).map(({ file, path }) => ({ file, name: file.name, path })),
+        libraryFiles(entries, t).map(({ file, path }) => ({ file, name: file.name, path })),
     );
 }
 
-/** Every Library folder below `entries` with its path from the root. */
+/** Every Library folder below `entries` with its shown path from the root. */
 export function libraryFolders(
     entries: readonly Entry[],
+    t: TFunction,
     parent = "",
 ): { folder: Directory; path: string }[] {
     return entries.flatMap((entry) => {
         if (entry.type !== "directory") return [];
-        const path = childPath(parent, entry.name);
-        return [{ folder: entry, path }, ...libraryFolders(entry.children, path)];
+        const path = childPath(parent, fileEntryDisplayName(entry, t));
+        return [{ folder: entry, path }, ...libraryFolders(entry.children, t, path)];
     });
 }
 
 /** A Library folder that holds repertoire files directly: its path and those files' keys. */
 export type RepertoireFolder = { key: string; path: string; files: string[] };
 
-export function repertoireFolders(entries: readonly Entry[]): RepertoireFolder[] {
-    return libraryFolders(entries).flatMap(({ folder, path }) => {
+export function repertoireFolders(entries: readonly Entry[], t: TFunction): RepertoireFolder[] {
+    return libraryFolders(entries, t).flatMap(({ folder, path }) => {
         const files = folder.children.flatMap((child) =>
             child.type === "file" && child.metadata.type === "repertoire" && !child.readError
                 ? [fileWorkspaceKey(child.handle)]
@@ -261,7 +268,6 @@ export function projectLibrary(input: LibraryProjectionInput) {
     }
     return {
         rows: [...rows.values()].sort(compareLibraryRows),
-        repertoireFolders: repertoireFolders(entries),
         unread,
         failedFiles: join.files.filter((file) => file.readError),
         listingError: input.listingError,

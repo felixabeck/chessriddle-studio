@@ -176,12 +176,12 @@ function PracticePanel() {
   const libraryLabels = useMemo(
     () =>
       new Map(
-        labelledLibraryFiles(libraryEntries ?? []).map(({ file, label }) => [
+        labelledLibraryFiles(libraryEntries ?? [], t).map(({ file, label }) => [
           fileWorkspaceKey(file.handle),
           label,
         ]),
       ),
-    [libraryEntries],
+    [libraryEntries, t],
   );
   // The file's name, with its folder when another Library file has the same name; absent while the
   // Library is not listed.

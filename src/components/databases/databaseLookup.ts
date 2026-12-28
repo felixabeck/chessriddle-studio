@@ -4,6 +4,7 @@ import type {
     DatabaseUnreadKind,
     DefaultDatabaseFolder,
 } from "@/bindings";
+import { ONLINE_GAMES_FOLDER_NAME } from "@/components/library/fileLabels";
 import { capabilityKey } from "@/utils/pathCapabilities";
 
 /** An unread row of the Databases tree: a database that could not be read, or a folder. */
@@ -58,7 +59,7 @@ export function lookupDatabaseByFilename<T extends { filename: string }>(
 
 /** The on-disk names of the folders the app files its downloads into (see DefaultDatabaseFolder). */
 export const DEFAULT_DATABASE_FOLDER_NAMES: Record<DefaultDatabaseFolder, string> = {
-    onlineGames: "Online games",
+    onlineGames: ONLINE_GAMES_FOLDER_NAME,
     opponents: "Opponents",
 };
 

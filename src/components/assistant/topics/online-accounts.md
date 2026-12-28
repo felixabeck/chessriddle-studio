@@ -17,7 +17,7 @@ On each account card on [[page:accounts]]:
 - Click {{label:Home.Accounts.UpdateStats}} to refresh your ratings and stats.
 - Click the download button to download your games into a local database (subsequent downloads fetch only new games since the last download).
 - After the first download, Studio fetches your new games by itself: when it starts, when you come back to its window and every half hour while it is open.
-- On Linux and macOS, your downloaded games are kept as a PGN file, which the first download creates in the "Online games" folder of [[page:library]].
+- On Linux and macOS, your downloaded games are kept as a PGN file, which the first download creates in the {{label:Library.Folders.OnlineGames}} folder of [[page:library]].
 - Click {{label:Home.Accounts.RemoveAccount}} to remove the account.
 - Once games are downloaded, the right side of [[page:accounts]] displays your personal statistics ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}}, and {{label:Home.Personal.Openings}}).
 

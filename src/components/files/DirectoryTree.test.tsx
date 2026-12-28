@@ -9,9 +9,16 @@ import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import { registerDatabaseDropTargets } from "@/components/library/dropTargets";
 import { dragOnto } from "@/tests/pointer";
-import type { ErrorCategory } from "@/bindings";
+import type { ErrorCategory, WorkspaceEntry } from "@/bindings";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import german from "@/translation/de-DE.json";
 
-const mocks = vi.hoisted(() => ({ navigate: vi.fn(), notify: vi.fn(), openFile: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  notify: vi.fn(),
+  openFile: vi.fn(),
+  translate: vi.fn((key: string) => key),
+}));
 
 vi.mock("@mantine/core", () => ({
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -49,7 +56,7 @@ vi.mock("lucide-react", async (importOriginal) => ({
   Trash2: () => null,
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: mocks.translate }) }));
 vi.mock("@/components/common/IconAction", () => ({
   IconAction: ({
     label,
@@ -145,6 +152,80 @@ test("verified count failures lose their row handles while counted sidecar failu
       key: "prepared-parent:unread:1",
     },
   ]);
+});
+
+test("the top folder of own online games is shown and found by its German name, every other folder by its name on disk", async () => {
+  mocks.translate.mockImplementation((key: string) =>
+    key === "Library.Folders.OnlineGames" ? german.translation["Library.Folders.OnlineGames"] : key,
+  );
+  const nativeFolder = (id: string, name: string, children: WorkspaceEntry[] = []) => ({
+    handle: handle(id),
+    name,
+    kind: "directory" as const,
+    metadata: null,
+    gameCount: null,
+    lastModified: 0n,
+    readError: null,
+    children,
+  });
+  const files = workspaceListingToEntries(
+    {
+      entries: [
+        nativeFolder("own", "Online games", [nativeFolder("nested", "Online games")]),
+        nativeFolder("opponents", "Opponents"),
+      ],
+      unread: [
+        { name: "Online games", kind: "directory", category: "permission", parent: null },
+        { name: "Online games", kind: "file", category: "permission", parent: null },
+        {
+          name: "Online games",
+          kind: "directory",
+          category: "permission",
+          parent: handle("opponents"),
+        },
+      ],
+    },
+    handle("german-root"),
+  );
+  const store = createStore();
+  store.set(fileWorkspaceAtom, handle("german-root"));
+  store.set(expandedDirectoriesAtom, [
+    fileWorkspaceKey(handle("own")),
+    fileWorkspaceKey(handle("opponents")),
+  ]);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  const shown = async (search: string) => {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <DirectoryTree
+            files={files}
+            selectedFile={null}
+            setSelectedFile={vi.fn()}
+            onRequestDelete={vi.fn()}
+            search={search}
+            filter=""
+          />
+        </Provider>,
+      ),
+    );
+    return treeitems().map((row) => row.getAttribute("aria-label"));
+  };
+  expect(await shown("")).toEqual([
+    "Online-Partien",
+    "Online games",
+    "Opponents",
+    // An unreadable folder below the top.
+    "Online games",
+    // A top folder that could not be read, and a file of that name.
+    "Online-Partien",
+    "Online games",
+  ]);
+  expect(item("Online-Partien").textContent).toContain("Online-Partien");
+  expect(item("Online-Partien").textContent).not.toContain("Online games");
+  expect(await shown("partien")).toEqual(["Online-Partien", "Online-Partien"]);
 });
 
 test("unread siblings with colliding display names keep separate focus and no file actions", async () => {
@@ -296,6 +377,7 @@ async function key(element: HTMLElement, value: string, modifiers: KeyboardEvent
 
 afterEach(async () => {
   vi.clearAllMocks();
+  mocks.translate.mockImplementation((key: string) => key);
   await act(async () => root?.unmount());
   container?.remove();
 });

@@ -19,6 +19,7 @@ import { DatabaseIcon } from "@/components/common/iconCatalog";
 import { useAtom } from "jotai";
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { attachPointerDrag, type PointerDrag } from "@/components/common/pointerDrag";
@@ -38,6 +39,7 @@ import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { pressedKey } from "@/utils/hotkeys";
 import { FILE_TYPES, findEntry, type Directory, type Entry, type FileMetadata } from "./file";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
+import { fileEntryDisplayName } from "@/components/library/fileLabels";
 import classes from "./DirectoryTree.module.css";
 import TrainingPauseLabel from "@/components/library/TrainingPauseLabel";
 
@@ -103,25 +105,28 @@ function isPeer(entry: Entry | LibraryPeer): entry is LibraryPeer {
   return entry.type === "database" || entry.type === "databaseFolder";
 }
 
-export function filteredTree(files: Entry[], search: string, filter: string): Entry[] {
+export function filteredTree(
+  files: Entry[],
+  search: string,
+  filter: string,
+  t: TFunction,
+): Entry[] {
   const normalizedSearch = search.trim().toLowerCase();
+  const matchesSearch = (node: Entry) =>
+    !normalizedSearch || fileEntryDisplayName(node, t).toLowerCase().includes(normalizedSearch);
   const visit = (nodes: Entry[]): Entry[] =>
     nodes.reduce<Entry[]>((result, node) => {
       if (node.type === "unreadable") {
-        if (!filter && (!normalizedSearch || node.name.toLowerCase().includes(normalizedSearch)))
-          result.push(node);
+        if (!filter && matchesSearch(node)) result.push(node);
         return result;
       }
       if (node.type === "file") {
         const matchesType = !filter || node.metadata.type === filter;
-        const matchesSearch =
-          !normalizedSearch || node.name.toLowerCase().includes(normalizedSearch);
-        if (matchesType && matchesSearch) result.push(node);
+        if (matchesType && matchesSearch(node)) result.push(node);
         return result;
       }
       const children = visit(node.children);
-      const matchesSearch = !normalizedSearch || node.name.toLowerCase().includes(normalizedSearch);
-      if ((!filter && matchesSearch) || children.length) result.push({ ...node, children });
+      if ((!filter && matchesSearch(node)) || children.length) result.push({ ...node, children });
       return result;
     }, []);
   return visit(files);
@@ -189,7 +194,10 @@ export default function DirectoryTree({
   const navigate = useNavigate();
   const refs = useRef(new Map<string, HTMLDivElement>());
   const [focusedHandle, setFocusedHandle] = useState<string | null>(null);
-  const filtered = useMemo(() => filteredTree(files, search, filter), [files, filter, search]);
+  const filtered = useMemo(
+    () => filteredTree(files, search, filter, t),
+    [files, filter, search, t],
+  );
   const filtering = Boolean(search.trim() || filter);
   const visible = useMemo(() => {
     const result: VisibleEntry[] = [];
@@ -356,6 +364,7 @@ export default function DirectoryTree({
   const render = ({ entry: node, depth }: VisibleEntry): React.ReactNode => {
     const isDirectory = node.type === "directory" || node.type === "databaseFolder";
     const handleKey = entryKey(node);
+    const name = fileEntryDisplayName(node, t);
     const expansionKey = node.type === "directory" ? fileWorkspaceKey(node.handle) : "";
     const heldOpen = isHeldOpen(node, filtering);
     const open =
@@ -377,7 +386,7 @@ export default function DirectoryTree({
         // A drag finds a database row only if the drop target registry knows its key.
         data-database-drop={node.type === "database" ? node.key : undefined}
         data-database-folder={node.type === "databaseFolder" ? "" : undefined}
-        aria-label={node.name}
+        aria-label={name}
         aria-level={depth + 1}
         aria-selected={
           node.type === "database"
@@ -495,7 +504,7 @@ export default function DirectoryTree({
             <div className={classes.name}>
               {open ? <FolderOpen size={16} /> : <Folder size={16} />}
               <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
-                {node.name}
+                {name}
               </Text>
             </div>
             <div className={classes.metadata}>
@@ -561,7 +570,7 @@ export default function DirectoryTree({
         ) : node.type === "unreadable" ? (
           <Group gap="xs" py={4}>
             <Text size="sm" className="wrap-anywhere">
-              {node.name}
+              {name}
             </Text>
             <Text size="sm" c="danger" className="wrap-anywhere">
               {childUnreadableMessage(node.category, t)}
@@ -580,7 +589,7 @@ export default function DirectoryTree({
                 <FileText size={16} />
               )}
               <Text size="sm" miw={0} style={{ overflowWrap: "anywhere" }}>
-                {node.name}
+                {name}
               </Text>
               {node.type === "file" && node.metadata.type === "repertoire" && (
                 <TrainingPauseLabel handle={node.handle} />

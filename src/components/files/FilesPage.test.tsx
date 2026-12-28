@@ -128,13 +128,16 @@ vi.mock("swr", async () => {
 });
 vi.mock("react-i18next", async () => {
   const { default: catalogue } = await import("@/translation/en-US.json");
+  const { default: german } = await import("@/translation/de-DE.json");
   return {
     useTranslation: () => ({
       i18n: { language: mocks.language },
       t: (key: string, options?: { defaultValue?: string; name?: string }) =>
-        key === "Common.NameAlreadyUsed" || key.startsWith("Files.Refusal.")
-          ? catalogue.translation[key as keyof typeof catalogue.translation]
-          : options?.defaultValue?.replace("{{name}}", options.name || "") || key,
+        key === "Library.Folders.OnlineGames" && mocks.language === "de-DE"
+          ? german.translation[key]
+          : key === "Common.NameAlreadyUsed" || key.startsWith("Files.Refusal.")
+            ? catalogue.translation[key as keyof typeof catalogue.translation]
+            : options?.defaultValue?.replace("{{name}}", options.name || "") || key,
     }),
   };
 });
@@ -414,7 +417,7 @@ import { FileWorkspaceDetail } from "./FileWorkspaceDetail";
 import { FileWorkspaceDialogs } from "./FileWorkspaceDialogs";
 import { FileWorkspaceCreation, FileWorkspaceStatus } from "./FileWorkspaceStatus";
 import DirectoryTree from "./DirectoryTree";
-import type { Entry } from "./file";
+import { workspaceListingToEntries, type Entry } from "./file";
 import { Input, Select } from "@mantine/core";
 import { SWRConfig, unstable_serialize, useSWRConfig } from "swr";
 import { workspaceListingKey, type WorkspaceListingCache } from "@/utils/workspaceListing";
@@ -2248,6 +2251,102 @@ describe("move controller", () => {
     expect(container.querySelector("output")?.textContent).toBe("sample.pgn");
     expect(document.activeElement).toBe(drag);
     expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+});
+
+describe("the folder own online games are downloaded into, in German", () => {
+  const native = (id: string, name: string, children: unknown[] = []) => ({
+    ...nativeLeftover,
+    handle: { id: { id }, kind: "fileWorkspace" as const },
+    name,
+    children,
+  });
+  const topFolder = () => (mocks.data as Entry[]).find((item) => item.name === "Online games")!;
+  beforeEach(async () => {
+    mocks.language = "de-DE";
+    mocks.data = workspaceListingToEntries(
+      {
+        entries: [
+          native("own", "Online games", [native("own-nested", "Online games")]),
+          native("opponents", "Opponents"),
+          nativeFile,
+        ],
+        unread: [],
+      } as never,
+      workspace,
+    );
+    await rerender();
+  });
+  afterEach(() => {
+    mocks.language = "en-US";
+  });
+
+  test("the Move dialog names it translated, and a nested or another folder by its name on disk", async () => {
+    act(() => controller.listProps.onRequestMove(entry as Entry));
+    expect(destinationLabels()).toEqual([
+      "Online-Partien",
+      "Online-Partien / Online games",
+      "Opponents",
+    ]);
+    chooseDestination("Online-Partien");
+    await act(async () => dialogButton("Move").click());
+    expect(mocks.moveWorkspaceEntry).toHaveBeenCalledExactlyOnceWith(workspace, entry.handle, {
+      id: { id: "own" },
+      kind: "fileWorkspace",
+    });
+  });
+
+  test("the trash question and the trash notice name it translated", async () => {
+    act(() => controller.listProps.onRequestDelete(topFolder()));
+    expect(container.querySelector('[role="dialog"]')!.textContent).toContain(
+      "Move Online-Partien to trash?",
+    );
+    await act(async () => dialogButton("Common.Delete").click());
+    expect(container.textContent).toContain("Moved Online-Partien to trash.");
+  });
+
+  test("the notice of a trash write that may not last names it translated", async () => {
+    mocks.trashWorkspaceEntry.mockRejectedValueOnce(commandError("durability", "private"));
+    act(() => controller.listProps.onRequestDelete(topFolder()));
+    await act(async () => dialogButton("Common.Delete").click());
+    expect(container.textContent).toContain("Moved Online-Partien to trash.");
+  });
+
+  test("the trash names it translated, as an item and as the folder an item came from", async () => {
+    const row = (name: string, kind: string, originalFolder: string) => ({
+      item: `${originalFolder}:${name}`,
+      name,
+      kind,
+      originalFolder,
+      trashedSeconds: 1700000000,
+      category: null,
+    });
+    mocks.trashData.items = [
+      row("Online games", "directory", ""),
+      row("a.pgn", "file", "Online games/2025"),
+      row("Online games", "directory", "Club"),
+      row("Online games", "file", ""),
+    ];
+    await rerender();
+    const texts = [...container.querySelectorAll('[data-section="trash"] p')].map(
+      (text) => text.textContent,
+    );
+    expect(texts.filter((text) => /Online|Club/.test(text ?? ""))).toEqual([
+      "Online-Partien",
+      "Online-Partien/2025",
+      "Online games",
+      "Club",
+      "Online games",
+    ]);
+    click("Restore");
+    expect(container.querySelector('[role="dialog"]')!.textContent).toContain(
+      "Restore Online-Partien?",
+    );
+    click("Close dialog");
+    click("Delete permanently");
+    expect(container.querySelector('[role="dialog"]')!.textContent).toContain(
+      "Permanently delete Online-Partien?",
+    );
   });
 });
 

@@ -8,6 +8,7 @@ import type { DatabaseLibrary } from "./useDatabaseLibrary";
 const mocks = vi.hoisted(() => ({
   move: vi.fn(),
   create: vi.fn(),
+  rename: vi.fn(),
   remove: vi.fn(),
   notify: vi.fn(),
   revalidate: vi.fn(),
@@ -16,14 +17,15 @@ vi.mock("@/platform/tauri", () => ({
   tauri: {
     moveDatabaseEntry: mocks.move,
     createDatabaseFolder: mocks.create,
-    renameDatabaseFolder: vi.fn(),
+    renameDatabaseFolder: mocks.rename,
     deleteDatabaseFolder: mocks.remove,
   },
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key,
+    t: (key: string, options?: { defaultValue?: string }) =>
+      key === "Library.Folders.OnlineGames" ? "Online-Partien" : (options?.defaultValue ?? key),
   }),
 }));
 
@@ -79,9 +81,16 @@ test("a folder's destinations leave out its own place, itself and everything bel
   );
   expect(current.destinations.map((entry) => entry.label)).toEqual([
     "Databases",
-    "Online games",
+    "Online-Partien",
     "Opponents",
   ]);
+});
+
+test("renaming a download folder starts from its name on disk", async () => {
+  await act(async () => current.requestRename(folders[0]));
+  expect(current.name).toBe("Online games");
+  await act(async () => current.submitName());
+  expect(mocks.rename).toHaveBeenCalledExactlyOnceWith(folders[0].handle, "Online games");
 });
 
 test("the Move dialog moves the database into the chosen folder, or the root", async () => {

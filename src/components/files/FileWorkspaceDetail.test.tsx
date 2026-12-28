@@ -4,7 +4,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { notifications } from "@mantine/notifications";
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
-import { initializeI18n } from "@/i18n";
+import i18n, { initializeI18n } from "@/i18n";
+import german from "@/translation/de-DE.json";
 import { tabsAtom } from "@/state/atoms";
 import { chooseLibraryMenuItem, libraryMenuItems, openLibraryMenuItem } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -728,4 +729,29 @@ describe("the folder pane", () => {
     expect(trainButton("King pawn")!.disabled).toBe(false);
     expect(mocks.openFile).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the top folder of own online games has its German name in the details and as the combined name", async () => {
+  const files = [openGames, queenPawn];
+  const top: Directory = { ...folder("Online games", files), topLevel: true };
+  i18n.addResourceBundle("de-DE", "translation", german.translation);
+  await i18n.changeLanguage("de-DE");
+  try {
+    await render(top, [top]);
+    const detail = () => container.querySelector("[data-folder-detail]")!;
+    expect(detail().textContent).toContain("Online-Partien");
+    expect(detail().textContent).not.toContain("Online games");
+    const combine = [...detail().querySelectorAll("button")].find(
+      (button) => button.textContent === i18n.t("Repertoire.Combine.Action"),
+    )!;
+    await act(async () => combine.click());
+    expect(mocks.combine).toHaveBeenCalledWith(
+      expect.objectContaining({ folderName: "Online-Partien" }),
+    );
+    // Not at the top: the name on disk.
+    await render(folder("Online games", files), []);
+    expect(detail().textContent).toContain("Online games");
+  } finally {
+    await i18n.changeLanguage("en-US");
+  }
 });

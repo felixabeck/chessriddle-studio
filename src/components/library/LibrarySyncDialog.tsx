@@ -21,6 +21,7 @@ import { Alert, Box, Button, Checkbox, Group, Progress, Radio, Stack, Text } fro
 import type { TFunction } from "i18next";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { folderPathDisplayName } from "./fileLabels";
 import { LibrarySyncBadge, type LibrarySyncBadgeColor } from "./LibrarySyncBadge";
 import { libraryButtonProps, libraryDangerButtonProps } from "./presentation";
 import { COMPACT_DIALOG_WIDTH_EM } from "../files/LibraryDialogs";
@@ -624,7 +625,7 @@ function SyncFileList({
                   disabled={busy}
                   onChange={(event) => onToggle(file, key, event.currentTarget.checked)}
                   label={file.name}
-                  description={file.folderLabel || undefined}
+                  description={folderPathDisplayName(file.folderLabel, t) || undefined}
                   classNames={{ label: "wrap-anywhere" }}
                   styles={{
                     root: { flex: "1 1 12rem", minWidth: 0 },

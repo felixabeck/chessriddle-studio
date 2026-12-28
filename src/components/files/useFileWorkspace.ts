@@ -28,6 +28,7 @@ import type { Entry, FileMetadata, UsableEntry, FileType } from "./file";
 import { findEntry, parentFolderOf } from "./file";
 import { isRepertoireFile, repertoireSharedColor, type RepertoireColor } from "./repertoireColor";
 import { libraryFolders } from "@/components/library/libraryData";
+import { fileEntryDisplayName } from "@/components/library/fileLabels";
 import { moveDestinations } from "@/components/library/moveDestinations";
 import { useWorkspaceListing } from "@/components/library/useWorkspaceListing";
 import { filesMutationErrorMessage, runFilesMutationWithRefresh } from "./workspaceError";
@@ -381,7 +382,7 @@ export function useFileWorkspace(
                       workspace,
                       t("Files.CollectionRoot", { defaultValue: "Collection root" }),
                   ),
-                  libraryFolders(data ?? []).map(({ folder, path }) =>
+                  libraryFolders(data ?? [], t).map(({ folder, path }) =>
                       destination(folder.handle, path),
                   ),
                   {
@@ -389,7 +390,7 @@ export function useFileWorkspace(
                           parentFolderOf(data ?? [], fileWorkspaceKey(moveItem.handle), workspace),
                       ),
                       blocked: new Set(
-                          (moveItem.type === "directory" ? libraryFolders([moveItem]) : []).map(
+                          (moveItem.type === "directory" ? libraryFolders([moveItem], t) : []).map(
                               ({ folder }) => fileWorkspaceKey(folder.handle),
                           ),
                       ),
@@ -597,13 +598,14 @@ export function useFileWorkspace(
         await Promise.allSettled([olderTrashOwner?.supersede(), mutate(), mutateTrash()]);
     }
     async function confirmTrash(target: UsableEntry) {
+        const shownName = fileEntryDisplayName(target, t);
         await runTrashMutationWithRefresh(
             async () => {
                 try {
                     const item = await tauri.trashWorkspaceEntry(workspace!, target.handle);
                     if (environment.current.workspaceIdentity === workspaceIdentity) {
                         setUncertainTrashName(null);
-                        setTrashed({ item, name: target.name });
+                        setTrashed({ item, name: shownName });
                     }
                 } catch (cause) {
                     if (
@@ -611,7 +613,7 @@ export function useFileWorkspace(
                         environment.current.workspaceIdentity === workspaceIdentity
                     ) {
                         setTrashed(null);
-                        setUncertainTrashName(target.name);
+                        setUncertainTrashName(shownName);
                     }
                     throw cause;
                 }

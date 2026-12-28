@@ -614,6 +614,25 @@ describe("LibrarySyncDialog", () => {
     }
   });
 
+  it("names the top folder of own online games translated, other folders by their name on disk", async () => {
+    i18nInstance.addResourceBundle("de-DE", "translation", deDE.translation);
+    await i18nInstance.changeLanguage("de-DE");
+    try {
+      await renderDialog(
+        makeSnapshot({ status: "synced" }, [
+          makeFile("f-1", "Lichess", { kind: "synced" }, true, "Online games/2025"),
+          makeFile("f-2", "Verein", { kind: "synced" }, true, "Club/Online games"),
+        ]),
+      );
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(dialog.textContent).toContain("Online-Partien/2025");
+      expect(dialog.textContent).toContain("Club/Online games");
+      expect(dialog.textContent).not.toContain("Online games/2025");
+    } finally {
+      await i18nInstance.changeLanguage("en-US");
+    }
+  });
+
   it("names the rejected game and the reason under the file", async () => {
     const files = [
       makeFile("f-full", "Turnierpartien", {

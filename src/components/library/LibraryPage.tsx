@@ -162,7 +162,7 @@ export default function LibraryPage() {
   const normalizedSearch = search.trim().toLowerCase();
   useCollectionCurrencies(databases.collections);
   const { byFile, missing } = joinLibraryCollections(files.data ?? [], databases.collections);
-  const sourceFiles = libraryFiles(files.data ?? []);
+  const sourceFiles = libraryFiles(files.data ?? [], t);
   const linked =
     fileSelection?.type === "file" ? byFile.get(fileWorkspaceKey(fileSelection.handle)) : undefined;
   // Opening a file with a search index is its "Search games". While the index is not ready the file

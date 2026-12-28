@@ -1,3 +1,4 @@
+import { fileEntryDisplayName } from "@/components/library/fileLabels";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { Box, Select } from "@mantine/core";
 import { useTranslation } from "react-i18next";
@@ -77,7 +78,7 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
           title={t("Files.MoveToTrash", { defaultValue: "Move to trash" })}
           description={t("Files.MoveToTrashConfirm", {
             defaultValue: "Move {{name}} to trash?",
-            name: deleteTarget.name,
+            name: fileEntryDisplayName(deleteTarget, t),
           })}
           opened
           onClose={() => files.setDeleteTarget(null)}

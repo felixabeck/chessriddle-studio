@@ -686,7 +686,9 @@ describe("help topics", () => {
         expect(topic).toContain(
             "when it starts, when you come back to its window and every half hour while it is open",
         );
-        expect(topic).toContain('in the "Online games" folder of [[page:library]]');
+        expect(topic).toContain(
+            "in the {{label:Library.Folders.OnlineGames}} folder of [[page:library]]",
+        );
     });
 
     describe("localized topic translations", () => {

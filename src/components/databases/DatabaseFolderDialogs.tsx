@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { databaseFolderDisplayName } from "@/components/library/databaseTree";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import ConfirmModal from "../common/ConfirmModal";
 import { COMPACT_DIALOG_WIDTH_EM, MoveDialog, NameDialog } from "../files/LibraryDialogs";
@@ -46,7 +47,7 @@ export function DatabaseFolderDialogs({ folders }: { folders: DatabaseFolders })
           title={t("Library.Folders.Delete", { defaultValue: "Delete folder" })}
           description={t("Library.Folders.DeleteConfirm", {
             defaultValue: "Delete the empty folder {{name}}?",
-            name: deleteTarget.name,
+            name: databaseFolderDisplayName(deleteTarget, t),
           })}
           confirmLabel={t("Common.Delete")}
           opened

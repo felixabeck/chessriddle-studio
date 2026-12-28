@@ -4,11 +4,21 @@ import {
   LibrarySectionHeading,
   libraryClasses,
 } from "@/components/library/presentation";
+import { folderPathDisplayName, topFolderDisplayName } from "@/components/library/fileLabels";
 import { Box, Button, Group, Stack, Text } from "@mantine/core";
 import { FileText, Trash2 } from "lucide-react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import type { WorkspaceTrashItem } from "@/bindings";
 import { childUnreadableMessage } from "./DirectoryTree";
 import type { FileWorkspace } from "./useFileWorkspace";
+
+/** The shown name of an item in the trash: a folder from the top as the tree showed it. */
+function trashItemName(row: WorkspaceTrashItem, t: TFunction): string {
+  return row.kind === "directory" && !row.originalFolder
+    ? topFolderDisplayName(row.name, t)
+    : row.name;
+}
 
 export function FileTrashNotice({ files }: { files: FileWorkspace }) {
   const { t } = useTranslation();
@@ -114,12 +124,13 @@ export function FileTrashView({ files }: { files: FileWorkspace }) {
               </span>
               <Box miw={0} className={libraryClasses.trashRowMain}>
                 <Text size="sm" fw={500}>
-                  {row.name}
+                  {trashItemName(row, t)}
                 </Text>
                 <Group gap="sm" wrap="wrap" mt={2}>
                   <Text size="xs" c="dimmed">
-                    {row.originalFolder ||
-                      t("Files.CollectionRoot", { defaultValue: "Collection root" })}
+                    {row.originalFolder
+                      ? folderPathDisplayName(row.originalFolder, t)
+                      : t("Files.CollectionRoot", { defaultValue: "Collection root" })}
                   </Text>
                   <Text size="xs" c="dimmed">
                     {new Date(Number(row.trashedSeconds) * 1000).toLocaleString(i18n.language)}
@@ -137,7 +148,9 @@ export function FileTrashView({ files }: { files: FileWorkspace }) {
                   variant="default"
                   {...libraryButtonProps}
                   disabled={!!row.category}
-                  onClick={() => files.setRestoreTarget(row)}
+                  onClick={() =>
+                    files.setRestoreTarget({ item: row.item, name: trashItemName(row, t) })
+                  }
                 >
                   {t("Files.Restore", { defaultValue: "Restore" })}
                 </Button>
@@ -147,7 +160,9 @@ export function FileTrashView({ files }: { files: FileWorkspace }) {
                   {...libraryButtonProps}
                   color="danger"
                   disabled={!!row.category}
-                  onClick={() => files.setPurgeTarget(row)}
+                  onClick={() =>
+                    files.setPurgeTarget({ item: row.item, name: trashItemName(row, t) })
+                  }
                 >
                   {t("Files.DeletePermanently", { defaultValue: "Delete permanently" })}
                 </Button>

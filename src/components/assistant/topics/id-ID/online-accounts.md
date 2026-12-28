@@ -2,7 +2,7 @@
 id: online-accounts
 title: Akun daring dan persiapan menghadapi lawan
 summary: Tambahkan akun Lichess dan Chess.com, unduh partai Anda, dan tautkan akun daring ke pemain basis data untuk mempelajari pembukaan lawan.
-source: f8cc59c4a98cbd30
+source: c1c1f3821a5679bc
 ---
 
 Kelola akun Lichess dan Chess.com Anda di [[page:accounts]] ({{label:SideBar.Accounts}}).
@@ -18,7 +18,7 @@ Pada setiap kartu akun di [[page:accounts]]:
 - Klik {{label:Home.Accounts.UpdateStats}} untuk menyegarkan peringkat dan statistik Anda.
 - Klik tombol unduh untuk mengunduh partai Anda ke basis data lokal (unduhan berikutnya hanya mengambil partai baru sejak unduhan terakhir).
 - Setelah unduhan pertama, Studio mengambil partai baru Anda dengan sendirinya: saat dimulai, saat Anda kembali ke jendelanya, dan setiap setengah jam selama terbuka.
-- Di Linux dan macOS, partai yang diunduh disimpan dalam berkas PGN yang dibuat oleh unduhan pertama di folder "Online games" pada [[page:library]].
+- Di Linux dan macOS, partai yang diunduh disimpan dalam berkas PGN yang dibuat oleh unduhan pertama di folder {{label:Library.Folders.OnlineGames}} pada [[page:library]].
 - Klik {{label:Home.Accounts.RemoveAccount}} untuk menghapus akun.
 - Setelah partai diunduh, sisi kanan [[page:accounts]] menampilkan statistik pribadi Anda ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}}, dan {{label:Home.Personal.Openings}}).
 

@@ -107,7 +107,10 @@ export type IndexedRepertoireFile = {
     file: FileMetadata;
     /** The file's name, or its path when another Library file has the same name. */
     label: string;
-    /** The file's path from the Library's root. */
+    /**
+     * The file's path from the Library's root, by the folder names on disk in every language:
+     * stored links name a file by its label or path (`repertoireFilesNamed`).
+     */
     path: string;
     chapters: readonly IndexedRepertoireChapter[];
     partial: boolean;
@@ -257,7 +260,10 @@ function listedFiles(entries: readonly WorkspaceEntry[], parent = ""): ListedFil
     });
 }
 
-/** The listing's repertoire files, labelled among all its files as in the Library's pickers. */
+/**
+ * The listing's repertoire files, labelled among all its files as in the Library's pickers, but by
+ * the folder names on disk (see `IndexedRepertoireFile.path`).
+ */
 function repertoireFiles(entries: readonly WorkspaceEntry[]): (ListedFile & FileNames)[] {
     return withLabels(listedFiles(entries)).filter(
         ({ entry }) => entry.metadata?.type === "repertoire",

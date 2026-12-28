@@ -2,7 +2,7 @@
 id: online-accounts
 title: Konta online i przygotowanie pod przeciwnika
 summary: Dodawaj konta Lichess i Chess.com, pobieraj swoje partie oraz łącz konta online z graczami z bazy danych, aby badać debiuty przeciwnika.
-source: f8cc59c4a98cbd30
+source: c1c1f3821a5679bc
 ---
 
 Zarządzaj swoimi kontami Lichess i Chess.com w [[page:accounts]] ({{label:SideBar.Accounts}}).
@@ -18,7 +18,7 @@ Na każdej karcie konta w [[page:accounts]]:
 - Kliknij {{label:Home.Accounts.UpdateStats}}, aby odświeżyć swoje rankingi i statystyki.
 - Kliknij przycisk pobierania, aby pobrać swoje partie do lokalnej bazy danych (kolejne pobrania ściągają tylko nowe partie od ostatniego razu).
 - Po pierwszym pobraniu Studio samo pobiera nowe partie: przy uruchomieniu, gdy wracasz do jego okna, i co pół godziny, dopóki jest otwarte.
-- W systemach Linux i macOS pobrane partie są przechowywane w pliku PGN, który pierwsze pobranie tworzy w folderze „Online games” w [[page:library]].
+- W systemach Linux i macOS pobrane partie są przechowywane w pliku PGN, który pierwsze pobranie tworzy w folderze {{label:Library.Folders.OnlineGames}} w [[page:library]].
 - Kliknij {{label:Home.Accounts.RemoveAccount}}, aby usunąć konto.
 - Po pobraniu partii prawa strona [[page:accounts]] wyświetla Twoje statystyki osobiste ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} i {{label:Home.Personal.Openings}}).
 
