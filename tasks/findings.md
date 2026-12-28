@@ -42469,7 +42469,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### CI job rust red: a Library sync test writes a database without waiting for the worker that reads it
 
-* **ID:** f-20261228-40 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-40 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** f8ff9afd-aa22-4a7b-8242-3244b5d9051d
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, `pnpm ci:remote:check` before the f-20261228-08 push.
@@ -42484,3 +42484,6 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Repair owner:** 9a848540-2e73-43eb-a79d-a58bdc780322 on tuxedo-atlas, 2026-12-28T10:28:39Z
 * **Second cause (2026-12-28):** the busy timeout from cc6a0a7b1 made `rust` green, but `rust-windows-test` (job 161644810410) stayed red on `b8bd04684`: `a_synced_database_that_becomes_unreadable_needs_attention` renames a synced database while a pooled connection holds it, which Windows refuses (os error 32). It is the only test in the file that does this without `change_while_syncing`.
 <!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"e3093ba372c896231a586e0b821e5fadc5e57a0cc36ac5190c872691d03d78c8","input_sha256":"151f286eb064a66687ca64e9f2089d0311eecad266115e356caefbe5341cc7b2","kind":"mutation-receipt","operation":"43aae9e12cbf499bf92dce3ccab9b7b3b366eb587a1a3382e9ea9f8ceb9ebf03","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-40"],"target":"f-20261228-40","v":1} -->
+
+* **Handled (2026-12-28, drain session 9a848540-2e73-43eb-a79d-a58bdc780322):** two causes. The missing busy timeout was fixed in cc6a0a7b1, and `rust` is green since run 52270141157. The rename that Windows refuses was fixed in 5fb80fad0; both review lenses found no other test in the file that does this. The Library sync tests pass on Linux; Windows is confirmed only by the CI run of this push.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"bd8381a255cf40bfda49b3c8efda751b6f0c0c21de9141ba73aacc7713cf2936","header_sha256":"7abc6c7af3824f0f15aacc6797d494653236047cabaed98af3a79c0b5bc77fe2","header_status":"handled","input_sha256":"c2531ac8783a7292d220e10ae919dccc59ecb06ca05205e6d9078ecd8cb47055","kind":"mutation-receipt","operation":"35beac68db00de4923455473b03f820e4d6abf0b15746cbcd6622e92f7dcb2e7","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-40"],"target":"f-20261228-40","v":1} -->
