@@ -139,7 +139,7 @@ fn cancel_destroyed_window_operations(state: &StudioState, label: &str) {
         &state.engine_supervisor,
         label,
     );
-    coach::cancel_window_sign_ins(state, label);
+    state.sign_ins.cancel_window(label);
     coach::clear_window_dropped_photos(state, label);
     coach::material_file::clear_window_chosen_files(state, label);
     state.speech.end_window_sessions(label);
@@ -184,7 +184,7 @@ async fn release_previous_document_operations(
         log::info!("reloaded webview {label} aborted {aborted} live game session(s)");
     }
     // A sign-in the replaced document started has nobody left to answer to.
-    coach::cancel_window_sign_ins(&state, label);
+    state.sign_ins.cancel_window(label);
     coach::clear_window_dropped_photos(&state, label);
     coach::material_file::clear_window_chosen_files(&state, label);
     state.speech.end_window_sessions(label);
@@ -821,6 +821,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .commands(tauri_specta::collect_commands!(
             chessriddle::chessriddle_account,
             chessriddle::connect_chessriddle,
+            chessriddle::waiting_chessriddle_sign_in,
+            crate::infra::sign_in_attempts::cancel_sign_in,
             chessriddle::disconnect_chessriddle,
             chessriddle::chessriddle_training_available,
             chessriddle::chessriddle_training_next,
@@ -874,7 +876,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_sign_in_chatgpt,
             coach::coach_begin_grok_sign_in,
             coach::coach_finish_grok_sign_in,
-            coach::coach_cancel_sign_in,
             coach::coach_open_usage,
             coach::scoresheet_pick_photos,
             coach::scoresheet_paste_photo,
@@ -1780,8 +1781,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 &state.operations,
                                 async {
                                     // A sign-in that still waits for its browser ends here,
-                                    // with its listener, before the process does.
-                                    coach::shutdown_sign_ins(&state).await;
+                                    // with its listener, before the process does. One that
+                                    // is revoking a token must not use up the others' budget.
+                                    let sign_ins = state.sign_ins.shutdown();
+                                    if tokio::time::timeout(SHUTDOWN_BUDGET / 4, sign_ins)
+                                        .await
+                                        .is_err()
+                                    {
+                                        log::warn!("a sign-in was still ending at shutdown");
+                                    }
                                     state.review_cache.shutdown().await;
                                     state.notebook.shutdown().await;
                                     state.material_files.shutdown().await;
@@ -1885,7 +1893,7 @@ mod native_window_operation_wiring_tests {
         // document both end the ones it started. Pending dropped-photo grants are window-owned
         // and cleared on the same two lifecycle boundaries.
         assert!(
-            destroy.contains("coach::cancel_window_sign_ins(state, label);"),
+            destroy.contains("state.sign_ins.cancel_window(label);"),
             "{destroy}"
         );
         assert!(
@@ -1902,7 +1910,7 @@ mod native_window_operation_wiring_tests {
             "{destroy}"
         );
         assert!(
-            command.contains("coach::cancel_window_sign_ins(&state, label);"),
+            command.contains("state.sign_ins.cancel_window(label);"),
             "{command}"
         );
         assert!(
@@ -2890,7 +2898,7 @@ mod blocking_offload_scans {
         // Sign-ins that still wait for their browser end inside the shutdown budget, before the
         // engine attachments.
         let sign_ins = cleanup
-            .find("coach::shutdown_sign_ins(&state).await;")
+            .find("state.sign_ins.shutdown()")
             .unwrap_or_else(|| panic!("sign-ins are not ended at exit: {cleanup}"));
         let attachments = cleanup.find("shutdown_engine_attachments").unwrap();
         assert!(sign_ins < attachments, "{cleanup}");
@@ -5153,6 +5161,14 @@ mod blocking_offload_scans {
                 "runs ChessRiddle OAuth flow and stores token in native credential store only",
             ),
             (
+                "waiting_chessriddle_sign_in",
+                "reads the running ChessRiddle sign-in attempt from memory only",
+            ),
+            (
+                "cancel_sign_in",
+                "cancels an in-flight sign-in attempt in memory only",
+            ),
+            (
                 "disconnect_chessriddle",
                 "clears ChessRiddle token from native credential store only",
             ),
@@ -5188,10 +5204,6 @@ mod blocking_offload_scans {
             (
                 "coach_finish_grok_sign_in",
                 "finishes Grok OAuth flow in native credential store only",
-            ),
-            (
-                "coach_cancel_sign_in",
-                "cancels in-flight Coach sign-in attempt in memory only",
             ),
             (
                 "coach_open_usage",

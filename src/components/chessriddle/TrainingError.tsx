@@ -28,6 +28,8 @@ export function trainingErrorMessage(error: AccountError, t: TFunction): string 
     alreadyConnected: t("Training.Error.Server"),
     goldRequired: t("TrainingRun.Gold"),
     notFound: t("TrainingRun.NotFound"),
+    // Only a sign-in ends like this, and it shows no error.
+    cancelled: t("Training.Error.Server"),
   };
   return messages[error];
 }

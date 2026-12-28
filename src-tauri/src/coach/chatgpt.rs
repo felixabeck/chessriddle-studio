@@ -466,7 +466,7 @@ impl ChatGpt {
         let granted_ref = &mut granted;
         let attempts = self.attempts.clone();
         let known = known_client.as_deref();
-        let outcome = oauth_pkce::authenticate_cancellable(
+        let outcome = oauth_pkce::authenticate(
             provider,
             self.attempts.clone(),
             self.sign_in_timeout,

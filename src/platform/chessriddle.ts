@@ -27,6 +27,7 @@ const accountErrors: Record<AccountError, true> = {
     alreadyConnected: true,
     goldRequired: true,
     notFound: true,
+    cancelled: true,
 };
 
 /** Only the native closed error vocabulary crosses this account boundary. */

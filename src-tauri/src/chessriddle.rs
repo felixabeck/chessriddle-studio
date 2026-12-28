@@ -11,10 +11,10 @@ use crate::{
         TrainingVerdict,
     },
     credentials::{ChessRiddleAccountHandle, ChessRiddleAccountMetadata, ChessRiddleCredentials},
-    error::Error,
     infra::{
         blocking::BLOCKING_GATEWAY,
         path_authority::AppDataDir,
+        sign_in_attempts::{AttemptError, SignInAttempts, SignInKind, WaitingSignIn},
         sign_in_link::{sign_in_opener, BrowserOpener},
         token_session::{
             Bearer, BearerError, IssuedTokens, RefreshError, TokenAuthority, TokenSession,
@@ -25,7 +25,7 @@ use crate::{
         LibraryListOutcome, LibraryPrecondition, LibraryPutOutcome, LibraryRequestError,
         LIBRARY_LIST_MAX_RESPONSE_BYTES,
     },
-    oauth_pkce::{self, AttemptRegistry, OAuthProvider},
+    oauth_pkce::{self, AttemptRegistry, CodeGrant, OAuthProvider},
 };
 use oauth2::TokenResponse;
 use serde::{Deserialize, Serialize};
@@ -211,6 +211,18 @@ pub(crate) enum AccountError {
     GoldRequired,
     /// The account has no such run, training plan or attempt (any more).
     NotFound,
+    /// The sign-in was ended by the user, by a newer one, or with its window.
+    Cancelled,
+}
+
+impl From<AttemptError<AccountError>> for AccountError {
+    fn from(error: AttemptError<AccountError>) -> Self {
+        match error {
+            AttemptError::InvalidId => Self::InvalidRequest,
+            AttemptError::Cancelled => Self::Cancelled,
+            AttemptError::Failed(error) => error,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -540,7 +552,7 @@ enum Action {
     Run(RunRequest),
     Status,
     IsConnected,
-    Connect(BrowserOpener),
+    Connect(BrowserOpener, CancellationToken),
     Disconnect,
     LibraryList,
     LibraryPut {
@@ -813,17 +825,15 @@ impl AccountOwner {
     pub(crate) async fn connect_for_test(&self) -> (Result<AccountStatus, AccountError>, bool) {
         let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let seen = opened.clone();
+        let browser = answering_browser();
         let opener: BrowserOpener = Arc::new(move |url| {
             seen.store(true, std::sync::atomic::Ordering::SeqCst);
-            let url = url::Url::parse(url).map_err(|error| error.to_string())?;
-            let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-            let answer = reqwest::Client::new()
-                .get(&query["redirect_uri"])
-                .query(&[("state", query["state"].as_str()), ("code", "code")]);
-            tokio::spawn(answer.send());
-            Ok(())
+            browser(url)
         });
-        let answer = match self.request(Action::Connect(opener)).await {
+        let answer = match self
+            .request(Action::Connect(opener, CancellationToken::new()))
+            .await
+        {
             Ok(Reply::Status(status)) => Ok(status),
             Ok(_) => Err(AccountError::Server),
             Err(error) => Err(error),
@@ -854,6 +864,20 @@ impl AccountOwner {
             .map_err(|_| AccountError::Busy)?;
         receiver.await.map_err(|_| AccountError::Unavailable)?
     }
+}
+
+/// A browser whose user approves the sign-in at once.
+#[cfg(test)]
+fn answering_browser() -> BrowserOpener {
+    Arc::new(|url| {
+        let url = url::Url::parse(url).map_err(|error| error.to_string())?;
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        let answer = reqwest::Client::new()
+            .get(&query["redirect_uri"])
+            .query(&[("state", query["state"].as_str()), ("code", "code")]);
+        tokio::spawn(answer.send());
+        Ok(())
+    })
 }
 
 impl Worker {
@@ -1572,7 +1596,14 @@ impl Worker {
         }
     }
 
-    async fn connect(&mut self, opener: BrowserOpener) -> Result<AccountStatus, AccountError> {
+    /// Signs in through the browser. `cancellation` ends the wait for the browser only: once the
+    /// website's code has arrived, the exchange is finished, because dropping it could leave a
+    /// session on the website that nobody holds.
+    async fn connect(
+        &mut self,
+        opener: BrowserOpener,
+        cancellation: &CancellationToken,
+    ) -> Result<AccountStatus, AccountError> {
         if let Some(session) = self.session.as_ref() {
             if session.account.is_some() {
                 return Err(AccountError::AlreadyConnected);
@@ -1594,17 +1625,16 @@ impl Worker {
         };
         let attempts = self.attempts.clone();
         let http = self.http.clone();
-        let mut received = None;
-        let received_ref = &mut received;
-        // Closed causes live outside the helper's sanitized lifecycle error. No token or
-        // provider diagnostic is recorded here, including when the deadline drops the exchange.
+        let mut granted = None;
+        let granted_ref = &mut granted;
+        // The browser's closed cause lives outside the helper's sanitized lifecycle error.
         let cause = std::sync::Mutex::new(AccountError::Authentication);
         let browser_cause = &cause;
-        let exchange_cause = &cause;
         oauth_pkce::authenticate(
             provider,
             attempts.clone(),
             AUTHENTICATION_TIMEOUT,
+            cancellation,
             move || oauth_pkce::start_listener_and_server(attempts),
             move |url| {
                 endpoints.open_link(url, opener.as_ref()).map_err(|error| {
@@ -1614,46 +1644,33 @@ impl Worker {
                     "ChessRiddle browser refused".into()
                 })
             },
-            |client, code, verifier| async move {
-                let token = oauth_pkce::exchange_code(&http, &client, code, verifier)
-                    .await
-                    .map_err(|failure| {
-                        if let Ok(mut cause) = exchange_cause.lock() {
-                            *cause = match failure.cause {
-                                oauth_pkce::ExchangeCause::Network => AccountError::Network,
-                                oauth_pkce::ExchangeCause::RateLimited => AccountError::RateLimited,
-                                oauth_pkce::ExchangeCause::Server => AccountError::Server,
-                                oauth_pkce::ExchangeCause::Authentication => {
-                                    AccountError::Authentication
-                                }
-                            };
-                        }
-                        Error::OAuthFailure("ChessRiddle authentication failed".into())
-                    })?;
-                if let Ok(mut cause) = exchange_cause.lock() {
-                    *cause = AccountError::Server;
-                }
-                let refresh = token.refresh_token().ok_or_else(|| {
-                    Error::OAuthFailure("ChessRiddle authentication failed".into())
-                })?;
-                let tokens = Tokens {
-                    access_token: token.access_token().secret().clone(),
-                    refresh_token: refresh.secret().clone(),
-                    expires_in: token.expires_in().map_or(0, |duration| duration.as_secs()),
-                    token_type: "Bearer".into(),
-                };
-                if !tokens.valid() {
-                    return Err(Error::OAuthFailure(
-                        "ChessRiddle authentication failed".into(),
-                    ));
-                }
-                *received_ref = Some(tokens);
+            |client, grant: CodeGrant, verifier| async move {
+                *granted_ref = Some((client, grant.code, verifier));
                 Ok(())
             },
         )
         .await
         .map_err(|_| cause.into_inner().unwrap_or(AccountError::Authentication))?;
-        let tokens = received.ok_or(AccountError::Authentication)?;
+        let (client, code, verifier) = granted.ok_or(AccountError::Authentication)?;
+        // No token or provider diagnostic is recorded here.
+        let token = oauth_pkce::exchange_code(&http, &client, code, verifier)
+            .await
+            .map_err(|failure| match failure.cause {
+                oauth_pkce::ExchangeCause::Network => AccountError::Network,
+                oauth_pkce::ExchangeCause::RateLimited => AccountError::RateLimited,
+                oauth_pkce::ExchangeCause::Server => AccountError::Server,
+                oauth_pkce::ExchangeCause::Authentication => AccountError::Authentication,
+            })?;
+        let refresh = token.refresh_token().ok_or(AccountError::Server)?;
+        let tokens = Tokens {
+            access_token: token.access_token().secret().clone(),
+            refresh_token: refresh.secret().clone(),
+            expires_in: token.expires_in().map_or(0, |duration| duration.as_secs()),
+            token_type: "Bearer".into(),
+        };
+        if !tokens.valid() {
+            return Err(AccountError::Server);
+        }
         self.session = Some(Session {
             account: None,
             tokens: TokenSession::signed_in(tokens.issued()),
@@ -1761,7 +1778,9 @@ impl Worker {
                     .as_ref()
                     .is_some_and(|session| session.account.is_some()),
             )),
-            Action::Connect(opener) => self.connect(opener).await.map(Reply::Status),
+            Action::Connect(opener, cancellation) => {
+                self.connect(opener, &cancellation).await.map(Reply::Status)
+            }
             Action::Disconnect => self.disconnect().await.map(Reply::Disconnect),
             Action::LibraryList => Ok(Reply::LibraryList(self.library_list().await)),
             Action::LibraryPut {
@@ -2133,11 +2152,55 @@ pub(crate) async fn connect_chessriddle(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::StudioState>,
 ) -> Result<AccountStatus, AccountError> {
-    let opener = sign_in_opener(app, window.label().to_owned(), attempt);
-    match owner(&state)?.request(Action::Connect(opener)).await? {
-        Reply::Status(status) => Ok(status),
-        _ => Err(AccountError::Server),
-    }
+    let opener = sign_in_opener(app, window.label().to_owned(), attempt.clone());
+    connect_account(
+        owner(&state)?,
+        &state.sign_ins,
+        &attempt,
+        window.label(),
+        opener,
+    )
+    .await
+}
+
+/// Connects the account as the one ChessRiddle sign-in attempt. The account's queue waits with it;
+/// its cancel and [`waiting_chessriddle_sign_in`] go past the queue.
+async fn connect_account(
+    owner: &AccountOwner,
+    sign_ins: &Arc<SignInAttempts>,
+    attempt: &str,
+    window: &str,
+    opener: BrowserOpener,
+) -> Result<AccountStatus, AccountError> {
+    let (links, id) = (sign_ins.clone(), attempt.to_owned());
+    let opener: BrowserOpener = Arc::new(move |url| {
+        links.set_link(&id, url);
+        opener(url)
+    });
+    let status = sign_ins
+        .run(
+            SignInKind::ChessRiddle,
+            attempt,
+            window,
+            |cancellation| async move {
+                match owner.request(Action::Connect(opener, cancellation)).await? {
+                    Reply::Status(status) => Ok(status),
+                    _ => Err(AccountError::Server),
+                }
+            },
+        )
+        .await?;
+    Ok(status)
+}
+
+/// The sign-in that runs now, for a card that was opened meanwhile. A status read would wait in
+/// the queue until the sign-in is over.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn waiting_chessriddle_sign_in(
+    state: tauri::State<'_, crate::StudioState>,
+) -> Result<Option<WaitingSignIn>, AccountError> {
+    Ok(state.sign_ins.waiting(SignInKind::ChessRiddle))
 }
 
 #[tauri::command]
@@ -2163,6 +2226,7 @@ mod tests {
     use super::*;
     use crate::chessriddle_training::{TrainingMode, TrainingPuzzleType, TrainingSettingField};
     use crate::credentials::{CredentialStore, MemoryCredentialStore};
+    use crate::error::Error;
     use crate::infra::test_server::{self, TestServer};
 
     #[test]
@@ -2249,6 +2313,8 @@ mod tests {
     }
 
     struct ServerState {
+        /// Cancels this attempt while its code is being exchanged.
+        cancel_at_token: Mutex<Option<(Arc<SignInAttempts>, String)>>,
         token_status: AtomicU16,
         profile_status: AtomicU16,
         profile_rating: Mutex<Option<f64>>,
@@ -2586,6 +2652,10 @@ mod tests {
             );
         }
         state.forms.lock().unwrap().push(form);
+        if let Some((sign_ins, attempt)) = state.cancel_at_token.lock().unwrap().take() {
+            sign_ins.cancel(&attempt);
+            assert!(sign_ins.waiting(SignInKind::ChessRiddle).is_some());
+        }
         let generation = state.refreshes.fetch_add(1, Ordering::SeqCst) + 1;
         if state.token_network_failure.load(Ordering::SeqCst) {
             return broken_response();
@@ -2778,6 +2848,7 @@ mod tests {
     impl Fixture {
         fn new(credentials: Arc<ChessRiddleCredentials>) -> Self {
             let state = Arc::new(ServerState {
+                cancel_at_token: Mutex::new(None),
                 token_status: AtomicU16::new(200),
                 profile_status: AtomicU16::new(200),
                 profile_rating: Mutex::new(Some(1550.0)),
@@ -4486,15 +4557,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_connect_whose_browser_never_answers_is_shown_and_cancelled_past_the_queue() {
+        let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        let fixture = Fixture::new(credentials);
+        let owner = Arc::new(fixture.owner());
+        let sign_ins = Arc::new(SignInAttempts::default());
+        let (opened, mut browser) = mpsc::unbounded_channel::<String>();
+        let opener: BrowserOpener =
+            Arc::new(move |url| opened.send(url.into()).map_err(|_| "closed".into()));
+        let connecting = tokio::spawn({
+            let (owner, sign_ins) = (owner.clone(), sign_ins.clone());
+            async move { connect_account(&owner, &sign_ins, "one", "main", opener).await }
+        });
+        let url = soon("the browser", browser.recv()).await;
+        assert_eq!(
+            sign_ins.waiting(SignInKind::ChessRiddle),
+            Some(WaitingSignIn {
+                attempt: "one".into(),
+                url
+            })
+        );
+        let status = tokio::spawn({
+            let owner = owner.clone();
+            async move { owner.status_for_test().await }
+        });
+        sign_ins.cancel("another");
+        sign_ins.cancel("one");
+        assert_eq!(
+            soon("the cancelled connect", connecting).await.unwrap(),
+            Err(AccountError::Cancelled)
+        );
+        assert_eq!(
+            soon("the status behind it", status).await.unwrap(),
+            Ok(AccountStatus::Disconnected)
+        );
+        assert_eq!(sign_ins.waiting(SignInKind::ChessRiddle), None);
+        assert!(fixture.state.forms.lock().unwrap().is_empty());
+        assert_eq!(
+            connect_account(&owner, &sign_ins, "", "main", Arc::new(|_| Ok(()))).await,
+            Err(AccountError::InvalidRequest)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancel_during_the_code_exchange_leaves_no_session_nobody_holds() {
+        let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        let fixture = Fixture::new(credentials.clone());
+        let owner = fixture.owner();
+        let sign_ins = Arc::new(SignInAttempts::default());
+        *fixture.state.cancel_at_token.lock().unwrap() = Some((sign_ins.clone(), "one".into()));
+        let status = soon(
+            "the connect",
+            connect_account(&owner, &sign_ins, "one", "main", answering_browser()),
+        )
+        .await;
+        assert!(fixture.state.cancel_at_token.lock().unwrap().is_none());
+        // The website issued a session, so Studio holds it: it can be used and disconnected.
+        let account = connected(Reply::Status(status.unwrap()));
+        assert_eq!(credentials.list().await.unwrap()[0].handle, account.handle);
+    }
+
+    #[tokio::test]
     async fn connect_browser_failure_keeps_its_typed_cause() {
         let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
         let fixture = Fixture::new(credentials);
         assert!(matches!(
             fixture
                 .owner()
-                .request(Action::Connect(Arc::new(|_| Err(
-                    "private diagnostic".into()
-                ))))
+                .request(Action::Connect(
+                    Arc::new(|_| Err("private diagnostic".into())),
+                    CancellationToken::new()
+                ))
                 .await,
             Err(AccountError::Browser)
         ));
@@ -4540,7 +4673,10 @@ mod tests {
                     .unwrap();
             };
             let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-                tokio::join!(owner.request(Action::Connect(opener)), callback)
+                tokio::join!(
+                    owner.request(Action::Connect(opener, CancellationToken::new())),
+                    callback
+                )
             })
             .await
             .unwrap();
@@ -4857,7 +4993,7 @@ mod tests {
         let (opened, mut browser) = mpsc::unbounded_channel::<String>();
         let opener: BrowserOpener =
             Arc::new(move |url| opened.send(url.into()).map_err(|_| "closed".into()));
-        let flow = owner.request(Action::Connect(opener));
+        let flow = owner.request(Action::Connect(opener, CancellationToken::new()));
         let callback = async {
             let opened = browser.recv().await.unwrap();
             assert!(fixture.endpoints.allowed_link(&opened));
@@ -4910,7 +5046,10 @@ mod tests {
         );
         assert!(matches!(
             owner
-                .request(Action::Connect(Arc::new(|_| panic!("release opener"))))
+                .request(Action::Connect(
+                    Arc::new(|_| panic!("release opener")),
+                    CancellationToken::new()
+                ))
                 .await,
             Err(AccountError::Unavailable)
         ));

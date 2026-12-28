@@ -9,7 +9,6 @@ pub(crate) mod address;
 pub(crate) mod answer;
 pub(crate) mod answer_games;
 pub(crate) mod assistant;
-pub(crate) mod attempts;
 pub(crate) mod backend;
 pub(crate) mod book_moves;
 pub(crate) mod brackets;
@@ -132,7 +131,6 @@ use self::{
     accounts::{Accounts, ConnectionBearer, HeldSignIn, SignInProvider},
     address::Address,
     assistant::AssistantTurnParts,
-    attempts::{SignInAttempts, SignInKind},
     backend::{Message, ModelBackend},
     chat_completions::ChatCompletions,
     chatgpt::ChatGpt,
@@ -156,6 +154,7 @@ use crate::{
     infra::{
         blocking::BLOCKING_GATEWAY,
         path_authority::AppDataDir,
+        sign_in_attempts::{SignInAttempts, SignInKind},
         sign_in_link::{sign_in_opener, BrowserOpener},
     },
 };
@@ -225,7 +224,6 @@ pub(crate) struct Coach {
     grok: Arc<Grok>,
     /// The tokens of the signed-in connections.
     accounts: Accounts,
-    sign_ins: Arc<SignInAttempts>,
     /// The Grok sign-in whose result has not been fetched yet.
     grok_sign_in: Arc<PendingSignIn>,
     /// Per-window-label pending grants for dropped scoresheet photos.
@@ -524,7 +522,6 @@ impl Coach {
             tracking_sheet_imports: NoteImportPool::default(),
             chatgpt,
             grok,
-            sign_ins: Arc::default(),
             grok_sign_in: Arc::default(),
             dropped_photos: DroppedPhotoSlots::default(),
             chatgpt_cache_key_refused: Arc::default(),
@@ -690,11 +687,12 @@ impl Coach {
     /// Runs a ChatGPT sign-in as the one attempt of its kind and hands its tokens to their owner.
     async fn sign_in_chatgpt(
         &self,
+        sign_ins: &Arc<SignInAttempts>,
         attempt: &str,
         window: &str,
         opener: BrowserOpener,
     ) -> Result<ConnectionSaved, CoachError> {
-        self.sign_ins
+        sign_ins
             .run(
                 SignInKind::ChatGpt,
                 attempt,
@@ -715,6 +713,7 @@ impl Coach {
                 },
             )
             .await
+            .map_err(CoachError::from)
     }
 
     async fn models(&self, handle: CoachConnectionHandle) -> Result<ModelList, CoachError> {
@@ -843,7 +842,7 @@ fn browser_opener(app: tauri::AppHandle) -> BrowserOpener {
 }
 
 /// Signs in with ChatGPT in the system browser and returns the connection once the user is back.
-/// `attempt` is the caller's own id for this sign-in, the one `coach_cancel_sign_in` takes.
+/// `attempt` is the caller's own id for this sign-in, the one `cancel_sign_in` takes.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_sign_in_chatgpt(
@@ -862,12 +861,14 @@ async fn start_chatgpt_sign_in(
     window: &str,
     opener: BrowserOpener,
 ) -> Result<ConnectionSaved, CoachError> {
-    coach(state)?.sign_in_chatgpt(attempt, window, opener).await
+    coach(state)?
+        .sign_in_chatgpt(&state.sign_ins, attempt, window, opener)
+        .await
 }
 
 /// Starts a sign-in with Grok and returns the code the user enters at the provider. The page for
 /// it is opened in the system browser. `attempt` is the caller's own id for this sign-in: the one
-/// `coach_finish_grok_sign_in` waits with and `coach_cancel_sign_in` takes.
+/// `coach_finish_grok_sign_in` waits with and `cancel_sign_in` takes.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_begin_grok_sign_in(
@@ -890,7 +891,7 @@ async fn begin_grok_sign_in(
         grok: coach.grok.clone(),
         connections: coach.connections.clone(),
         accounts: coach.accounts.clone(),
-        attempts: coach.sign_ins.clone(),
+        attempts: state.sign_ins.clone(),
         pending: coach.grok_sign_in.clone(),
     };
     sign_in.begin(attempt, window.to_owned(), opener).await
@@ -905,17 +906,6 @@ pub(crate) async fn coach_finish_grok_sign_in(
     state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ConnectionSaved, CoachError> {
     coach(&state)?.grok_sign_in.finish(&attempt).await
-}
-
-/// Ends the sign-in with this id, if it still runs. Its own command then ends as `cancelled`.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn coach_cancel_sign_in(
-    attempt: String,
-    state: tauri::State<'_, crate::StudioState>,
-) -> Result<(), CoachError> {
-    coach(&state)?.sign_ins.cancel(&attempt);
-    Ok(())
 }
 
 /// Opens the page where the user manages what their ChatGPT plan is used for.
@@ -1191,20 +1181,6 @@ pub(crate) async fn scoresheet_read_photos(
 
 fn open_usage(state: &crate::StudioState, opener: &BrowserOpener) -> Result<(), CoachError> {
     coach(state)?.chatgpt.open_usage(opener)
-}
-
-/// Ends the sign-ins a window started: it was destroyed, or its document was replaced.
-pub(crate) fn cancel_window_sign_ins(state: &crate::StudioState, window: &str) {
-    if let Some(coach) = state.coach.get() {
-        coach.sign_ins.cancel_window(window);
-    }
-}
-
-/// Ends every sign-in and waits until each is over. Called at exit, inside its budget.
-pub(crate) async fn shutdown_sign_ins(state: &crate::StudioState) {
-    if let Some(coach) = state.coach.get() {
-        coach.sign_ins.shutdown().await;
-    }
 }
 
 #[tauri::command]
@@ -1775,12 +1751,6 @@ mod tests {
                 CoachError::Unavailable
             );
             assert_eq!(
-                coach_cancel_sign_in("attempt".into(), app.state())
-                    .await
-                    .unwrap_err(),
-                CoachError::Unavailable
-            );
-            assert_eq!(
                 open_usage(&state, &no_browser).unwrap_err(),
                 CoachError::Unavailable
             );
@@ -1806,9 +1776,6 @@ mod tests {
                 .unwrap_err(),
                 CoachError::Unavailable
             );
-            // The lifecycle hooks have nothing to end and do not mind.
-            cancel_window_sign_ins(&state, "main");
-            shutdown_sign_ins(&state).await;
         }
     }
 
@@ -2143,7 +2110,7 @@ mod tests {
         .unwrap();
         let handle = saved.connection.handle.clone();
         let coach = the_coach(&state);
-        assert!(coach.sign_ins.is_idle());
+        assert!(state.sign_ins.is_idle());
         assert_eq!(
             coach.connections.list().await.unwrap(),
             std::slice::from_ref(&saved.connection)
@@ -2242,9 +2209,7 @@ mod tests {
             .await
             .expect("the sign-in page is opened");
         assert_eq!(page, Some(provider.server.url("/activate")));
-        coach_cancel_sign_in("grok-1".into(), app.state())
-            .await
-            .unwrap();
+        app.state::<crate::StudioState>().sign_ins.cancel("grok-1");
         assert_eq!(
             coach_finish_grok_sign_in("grok-1".into(), app.state())
                 .await
@@ -2485,6 +2450,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_way_a_sign_in_can_be_ended_closes_its_listener_and_leaves_no_connection() {
+        use crate::infra::sign_in_attempts::cancel_sign_in;
         let provider = crate::coach::chatgpt::tests::Provider::start();
         let (state, _store, _directory) = signed_in_coach(&provider);
         let app = tauri::test::mock_app();
@@ -2492,21 +2458,17 @@ mod tests {
 
         // The user's cancel, by the attempt's id; another id ends nothing.
         let (running, redirect) = waiting_sign_in(&state, "by-id", "main").await;
-        coach_cancel_sign_in("another".into(), app.state())
-            .await
-            .unwrap();
-        assert!(!the_coach(&state).sign_ins.is_idle());
-        coach_cancel_sign_in("by-id".into(), app.state())
-            .await
-            .unwrap();
+        cancel_sign_in("another".into(), app.state()).unwrap();
+        assert!(!state.sign_ins.is_idle());
+        cancel_sign_in("by-id".into(), app.state()).unwrap();
         assert_eq!(ended(running).await, Some(CoachError::Cancelled));
         assert!(listener_is_closed(&redirect).await);
 
         // The end of its window, or of that window's document; another window ends nothing.
         let (running, redirect) = waiting_sign_in(&state, "by-window", "main").await;
-        cancel_window_sign_ins(&state, "report");
-        assert!(!the_coach(&state).sign_ins.is_idle());
-        cancel_window_sign_ins(&state, "main");
+        state.sign_ins.cancel_window("report");
+        assert!(!state.sign_ins.is_idle());
+        state.sign_ins.cancel_window("main");
         assert_eq!(ended(running).await, Some(CoachError::Cancelled));
         assert!(listener_is_closed(&redirect).await);
 
@@ -2517,10 +2479,10 @@ mod tests {
         assert!(listener_is_closed(&first_redirect).await);
 
         // The application's exit ends what still runs and returns when it is over.
-        tokio::time::timeout(Duration::from_secs(5), shutdown_sign_ins(&state))
+        tokio::time::timeout(Duration::from_secs(5), state.sign_ins.shutdown())
             .await
             .expect("shutdown does not wait for a browser");
-        assert!(the_coach(&state).sign_ins.is_idle());
+        assert!(state.sign_ins.is_idle());
         assert_eq!(ended(second).await, Some(CoachError::Cancelled));
         assert!(listener_is_closed(&second_redirect).await);
 

@@ -1,9 +1,9 @@
 import { Alert, Button, Card, Group, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AccountError, AccountStatus, DisconnectOutcome } from "@/bindings";
+import type { AccountError, AccountStatus, DisconnectOutcome, WaitingSignIn } from "@/bindings";
 import { SignInLinkFallback } from "@/components/common/SignInLinkFallback";
-import { useSignInLink } from "@/hooks/useSignInLink";
+import { cancelSignIn, useSignInLink } from "@/hooks/useSignInLink";
 import { ChessRiddleCommandError } from "@/platform/chessriddle";
 import { tauri } from "@/platform/tauri";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
@@ -20,10 +20,11 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
     null,
   );
   const [unavailable, setUnavailable] = useState(false);
-  // The id this card gives the connect that waits for the browser; the native side sends the
-  // sign-in link back under it.
-  const [signInAttempt, setSignInAttempt] = useState<string | null>(null);
-  const signInLink = useSignInLink(signInAttempt);
+  // The sign-in that waits for the browser: this card's own, whose link the native side sends back
+  // under its id, or one that was running when the card was opened.
+  const [signIn, setSignIn] = useState<WaitingSignIn | null>(null);
+  const receivedLink = useSignInLink(signIn?.attempt ?? null);
+  const signInLink = receivedLink ?? signIn?.url ?? null;
   const owner = useRef<symbol | null>(null);
   const running = useRef(false);
   const onConnectedRef = useRef(onConnected);
@@ -38,6 +39,8 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
       const current = () => owner.current === identity;
       const started = trainingSummary.readMark();
       let connected = false;
+      // Whether a sign-in that already ran was waited for, which counts as this card's connect.
+      let joined = false;
       const accept = (next: AccountStatus) => {
         if (!current()) return;
         setStatus(next);
@@ -74,13 +77,14 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
           accept(next);
         } else if (action === "connect") {
           const attempt = crypto.randomUUID();
-          setSignInAttempt(attempt);
+          setSignIn({ attempt, url: null });
           try {
             const next = await tauri.connectChessriddle(attempt);
             accept(next);
             clearRemovalIfConnected(next);
           } catch (cause) {
             if (!current()) return;
+            const cancelled = new ChessRiddleCommandError(cause).code === "cancelled";
             // The native owner may have linked before a profile fetch failed. Reconcile once,
             // after connect settles, so a retry never assumes that no credential exists.
             try {
@@ -97,9 +101,20 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
             } catch (refreshCause) {
               report(refreshCause);
             }
-            report(cause);
+            // A sign-in the user cancelled needs no message.
+            if (!cancelled) report(cause);
           }
         } else {
+          if (!userTriggered) {
+            // The status read below waits behind a sign-in that already runs, so this shows it.
+            const waiting = await tauri.waitingChessriddleSignIn();
+            if (!current()) return;
+            if (waiting) {
+              joined = true;
+              setSignIn(waiting);
+              setPending("connect");
+            }
+          }
           const next = await tauri.chessriddleAccount();
           accept(next);
         }
@@ -107,10 +122,11 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
         report(cause);
       } finally {
         if (current()) {
-          setSignInAttempt(null);
+          setSignIn(null);
           running.current = false;
           setPending(null);
-          if (userTriggered && action !== "disconnect" && connected) onConnectedRef.current?.();
+          if ((userTriggered || joined) && action !== "disconnect" && connected)
+            onConnectedRef.current?.();
         }
       }
     },
@@ -151,9 +167,10 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
     alreadyConnected: t("Home.ChessRiddle.Error.AlreadyConnected"),
     goldRequired: t("Home.ChessRiddle.Error.Server"),
     notFound: t("Home.ChessRiddle.Error.Server"),
+    cancelled: t("Home.ChessRiddle.Error.Server"),
   };
 
-  if (unavailable || (!status && !error)) return null;
+  if (unavailable || (!status && !error && !signIn)) return null;
   const hasAccount = status?.status === "connected" || status?.status === "statusUnreadable";
   const visibleError = error ?? (status?.status === "statusUnreadable" ? status.error : null);
 
@@ -220,6 +237,17 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
           </Alert>
         )}
         <Group gap="xs">
+          {pending === "connect" && signIn && (
+            <Button
+              className="wrap-button"
+              miw={0}
+              maw="100%"
+              variant="default"
+              onClick={() => cancelSignIn(signIn.attempt)}
+            >
+              {t("Common.Cancel")}
+            </Button>
+          )}
           {status && (
             <Button
               className="wrap-button"

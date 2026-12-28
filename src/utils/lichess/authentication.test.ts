@@ -50,7 +50,7 @@ describe("authenticateLichess", () => {
     });
 
     test("returns failure without upserting when native authentication fails", async () => {
-        for (const reason of ["other", "account_mismatch"]) {
+        for (const reason of ["other", "account_mismatch", "cancelled"]) {
             mocks.getAuthenticationStatus.mockResolvedValue({ state: "failed", reason });
             await expect(authenticateLichess("alias", "Player")).resolves.toEqual({
                 ok: false,

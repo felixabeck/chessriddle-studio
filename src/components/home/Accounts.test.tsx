@@ -6,6 +6,7 @@ import "./Accounts";
 const mocks = vi.hoisted(() => ({
   accountCards: vi.fn(),
   authenticate: vi.fn(),
+  cancelSignIn: vi.fn(),
   authenticateLichess: vi.fn(),
   getAuthenticationStatus: vi.fn(),
   migrateLegacyLichessToken: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/bindings/generated", () => ({
   commands: {
     authenticate: mocks.authenticate,
+    cancelSignIn: mocks.cancelSignIn,
     getAuthenticationStatus: mocks.getAuthenticationStatus,
     migrateLegacyLichessToken: mocks.migrateLegacyLichessToken,
   },
@@ -236,6 +238,7 @@ beforeEach(async () => {
   });
   mocks.getLichessAccount.mockResolvedValue({ username: "player" });
   mocks.getChessComAccount.mockResolvedValue({});
+  mocks.cancelSignIn.mockResolvedValue({ status: "ok", data: null });
   mocks.authenticateLichess.mockResolvedValue({ ok: false, reason: "other" });
   mocks.migrateLegacyLichessToken.mockResolvedValue({ status: "ok", data: { handle: "handle" } });
   vi.resetModules();
@@ -456,6 +459,56 @@ describe("account authentication", () => {
 
     await act(async () => finish?.({ ok: false, reason: "other" }));
     expect(shown()).toBeUndefined();
+  });
+
+  const pressEscape = () =>
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+
+  test.each([
+    { by: "Cancel", leave: (cancel: () => Element | undefined) => click(cancel()!) },
+    { by: "Escape", leave: pressEscape },
+  ])("$by ends a waiting browser login by its id without an error", async ({ leave }) => {
+    let finish!: (result: { ok: false; reason: "cancelled" }) => void;
+    mocks.authenticateLichess.mockImplementation(
+      (_alias: string, _username: string, onAttempt: (attempt: string) => void) => {
+        onAttempt("attempt-1");
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    );
+    const cancel = () =>
+      [...document.querySelectorAll("button")].find((node) => node.textContent === "Common.Cancel");
+    const dialog = () => document.querySelector("[role='dialog']");
+    openModal();
+    expect(cancel()).toBeUndefined();
+    chooseBrowserLogin();
+    await submit();
+    leave(cancel);
+    expect(mocks.cancelSignIn).toHaveBeenCalledExactlyOnceWith("attempt-1");
+    expect(dialog()).toBeNull();
+
+    // The form is free again only once the native side has ended the sign-in.
+    click(container.querySelector("button")!);
+    await submit();
+    expect(mocks.authenticateLichess).toHaveBeenCalledOnce();
+    await act(async () => finish({ ok: false, reason: "cancelled" }));
+    expect(cancel()).toBeUndefined();
+    expect(mocks.notificationsShow).not.toHaveBeenCalled();
+    await submit();
+    expect(mocks.authenticateLichess).toHaveBeenCalledTimes(2);
+  });
+
+  test("a lookup that waits for no browser has nothing to cancel", async () => {
+    mocks.getChessComAccount.mockReturnValue(new Promise(() => {}));
+    openModal();
+    chooseChessCom();
+    await submit();
+    expect(container.querySelector('[role="status"]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain("Common.Cancel");
+    pressEscape();
+    expect(document.querySelector("[role='dialog']")).not.toBeNull();
+    expect(mocks.cancelSignIn).not.toHaveBeenCalled();
   });
 
   test("adding one username on Lichess and Chess.com without a player name keeps two players", async () => {

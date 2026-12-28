@@ -2263,6 +2263,8 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         retire_engine_completion: { result: null },
         list_lichess_accounts: { result: [] },
         chessriddle_account: { error: "unavailable" },
+        waiting_chessriddle_sign_in: { result: null },
+        cancel_sign_in: { result: null },
         chessriddle_training_available: { result: false },
         chessriddle_training_settings: { error: "updateRequired" },
         chessriddle_training_motifs: { result: [] },

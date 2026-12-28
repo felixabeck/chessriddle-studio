@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CoachError, ConnectionSaved, GrokCode } from "@/bindings";
-import { useSignInLink } from "@/hooks/useSignInLink";
+import { cancelSignIn, useSignInLink } from "@/hooks/useSignInLink";
 import { coachErrorCode } from "@/platform/coach";
-import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
 
 export type SignInState<Shown> =
@@ -20,12 +19,6 @@ export type SignInState<Shown> =
  */
 type SignInRun<Shown> = (attempt: string, show: (shown: Shown) => void) => Promise<ConnectionSaved>;
 
-function cancelAttempt(attempt: string) {
-    tauri.coachCancelSignIn(attempt).catch((cause: unknown) => {
-        void warn(`Coach sign-in could not be cancelled: ${String(cause)}`);
-    });
-}
-
 /**
  * One sign-in at a time, owned by the component that shows it. The attempt has an id of its own:
  * only the answer of the attempt that is still current is used, the user's cancel names it, and
@@ -41,7 +34,7 @@ function useSignIn<Shown>(run: SignInRun<Shown>, onSignedIn: (saved: ConnectionS
         () => () => {
             const attempt = current.current;
             current.current = null;
-            if (attempt) cancelAttempt(attempt);
+            if (attempt) cancelSignIn(attempt);
         },
         [],
     );
@@ -70,7 +63,7 @@ function useSignIn<Shown>(run: SignInRun<Shown>, onSignedIn: (saved: ConnectionS
     }, [run]);
 
     const cancel = useCallback(() => {
-        if (current.current) cancelAttempt(current.current);
+        if (current.current) cancelSignIn(current.current);
     }, []);
 
     return { state, start, cancel };

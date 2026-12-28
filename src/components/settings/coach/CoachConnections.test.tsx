@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   coachSignInChatgpt: vi.fn(),
   coachBeginGrokSignIn: vi.fn(),
   coachFinishGrokSignIn: vi.fn(),
-  coachCancelSignIn: vi.fn(),
+  cancelSignIn: vi.fn(),
   coachOpenUsage: vi.fn(),
 }));
 const links = vi.hoisted(() => ({
@@ -119,7 +119,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   links.listeners.clear();
   localStorage.clear();
-  mocks.coachCancelSignIn.mockResolvedValue(null);
+  mocks.cancelSignIn.mockResolvedValue(null);
   mocks.coachOpenUsage.mockResolvedValue(null);
   mocks.coachConnections.mockResolvedValue([ollama, hosted, broken]);
   host = document.createElement("div");
@@ -514,7 +514,7 @@ test("a sign-in can be cancelled by its id, and only a real failure leaves a mes
     node.textContent?.includes("Settings.Coach.SignIn.Waiting"),
   )!;
   await click(button(waiting, "Common.Cancel"));
-  expect(mocks.coachCancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
+  expect(mocks.cancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
   // The native side ends the attempt; its command answers "cancelled".
   await act(async () => running.reject(new CoachCommandError("cancelled")));
   expect(host.textContent).not.toContain("Settings.Coach.SignIn.Waiting");
@@ -549,7 +549,7 @@ test("leaving the page cancels a sign-in that still waits and ignores its late a
   await click(button(host, "Settings.Coach.SignIn.ChatGpt"));
   const attempt = mocks.coachSignInChatgpt.mock.calls[0][0] as string;
   await act(async () => root.unmount());
-  expect(mocks.coachCancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
+  expect(mocks.cancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
   await act(async () => running.resolve({ connection: chatGpt, durabilityUncertain: false }));
   expect(mocks.coachConnections).toHaveBeenCalledTimes(1);
   root = createRoot(host);
@@ -602,7 +602,7 @@ test("a Grok sign-in shows the code, waits for the approval and lists the connec
   expect(button(host, "Settings.Coach.SignIn.ChatGpt")).toBeDefined();
   // The plan notice belongs to ChatGPT alone.
   expect(host.ownerDocument.body.textContent).not.toContain("Coach.Plan.Notice.Title");
-  expect(mocks.coachCancelSignIn).not.toHaveBeenCalled();
+  expect(mocks.cancelSignIn).not.toHaveBeenCalled();
 });
 
 test("cancelling the Grok code dialog ends the sign-in without a message", async () => {
@@ -614,7 +614,7 @@ test("cancelling the Grok code dialog ends the sign-in without a message", async
   await click(button(host, "Settings.Coach.SignIn.Grok"));
   const attempt = mocks.coachBeginGrokSignIn.mock.calls[0][0] as string;
   await click(button(dialog()!, "Common.Cancel"));
-  expect(mocks.coachCancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
+  expect(mocks.cancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
   // The native side answers the cancel; only then is the dialog gone.
   await act(async () => finished.reject(new CoachCommandError("cancelled")));
   expect(dialog()).toBeNull();
@@ -647,7 +647,7 @@ test("leaving the settings while a Grok code is shown cancels its sign-in", asyn
   await click(button(host, "Settings.Coach.SignIn.Grok"));
   const attempt = mocks.coachBeginGrokSignIn.mock.calls[0][0] as string;
   await act(async () => root.render(<div />));
-  expect(mocks.coachCancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
+  expect(mocks.cancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
 });
 
 test("an unconfirmed Grok sign-out names Grok and offers no ChatGPT page", async () => {

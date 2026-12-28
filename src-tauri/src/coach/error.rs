@@ -4,6 +4,8 @@
 use serde::Serialize;
 use specta::Type;
 
+use crate::infra::sign_in_attempts::AttemptError;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum CoachError {
@@ -106,4 +108,14 @@ pub(crate) enum CoachError {
     /// The practice session a feedback turn names is not stored, has no attempts or cannot be
     /// read, so the turn did not start (f-20261212-03).
     PracticeSessionUnreadable,
+}
+
+impl From<AttemptError<CoachError>> for CoachError {
+    fn from(error: AttemptError<CoachError>) -> Self {
+        match error {
+            AttemptError::InvalidId => Self::InvalidInput,
+            AttemptError::Cancelled => Self::Cancelled,
+            AttemptError::Failed(error) => error,
+        }
+    }
 }

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import type { SignInLink } from "@/bindings";
 import { warn } from "@/platform/native";
-import { tauriSubscriptions } from "@/platform/tauri";
+import { tauri, tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
 
 /** Links kept for attempts this window may still be starting; older ones are dropped first. */
@@ -35,4 +35,14 @@ export function useSignInLink(attempt: string | null): string | null {
     );
     if (attempt === null) return null;
     return received.find((link) => link.attempt === attempt)?.url ?? null;
+}
+
+/**
+ * Ends the sign-in `attempt` that waits for the browser, whichever account it is for. The command
+ * that started it settles by itself, as cancelled, so nothing is waited for here.
+ */
+export function cancelSignIn(attempt: string): void {
+    tauri.cancelSignIn(attempt).catch((cause: unknown) => {
+        void warn(`The sign-in could not be cancelled: ${String(cause)}`);
+    });
 }

@@ -401,6 +401,7 @@ Felix, 2026-12-21: "many people prefer to hear the answer instead of reading it"
 By-hand features without a Coach tool, each with its reason. A new feature adds its tool or a line here (`.claude/rules/coach-access.md`).
 
 - Opponent preparation: parked by Felix (2026-12-20).
+- Signing in to Lichess or ChessRiddle, cancelling a waiting sign-in, and removing accounts: the player approves a sign-in in the browser.
 - Importing, downloading or converting databases, PGN files, ChessBase or SCID files, puzzle databases and book PDFs: these read the player's files or the network on a chosen path; the player starts them.
 - Engines: adding, removing and configuring engines, and changing an engine's program: they run programs on this computer and may download.
 - The online position services (the Lichess explorer, Lichess Cloud, the tablebase and ChessDB): they send the position out of Studio, which is on the closed list.

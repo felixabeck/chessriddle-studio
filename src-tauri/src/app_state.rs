@@ -32,6 +32,8 @@ pub struct AppState {
 
     pub engine_supervisor: Arc<EngineSupervisor>,
     pub auth: Arc<AuthLifecycle>,
+    /// Every sign-in that waits for a person in a browser, of all accounts and of the Coach.
+    pub sign_ins: Arc<infra::sign_in_attempts::SignInAttempts>,
     pub credentials: Arc<crate::credentials::CredentialManager>,
     pub game_manager: Arc<GameManager>,
     pub progress_state: progress::ProgressStore,
@@ -79,6 +81,7 @@ impl AppState {
             startup_owners_reconciled: Arc::default(),
             engine_supervisor,
             auth: Arc::new(AuthLifecycle::default()),
+            sign_ins: Arc::default(),
             credentials,
             game_manager: Arc::new(GameManager::default()),
             progress_state: Default::default(),

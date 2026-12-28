@@ -11,9 +11,11 @@ import { connectedAccount, ratedVerdict } from "@/tests/trainingFixtures";
 import { ChessRiddleAccountCard } from "./ChessRiddleAccountCard";
 
 const mocks = vi.hoisted(() => ({
+  cancelSignIn: vi.fn(),
   chessriddleAccount: vi.fn(),
   connectChessriddle: vi.fn(),
   disconnectChessriddle: vi.fn(),
+  waitingChessriddleSignIn: vi.fn(),
 }));
 const links = vi.hoisted(() => ({
   listeners: new Set<(event: { payload: SignInLink }) => void>(),
@@ -42,6 +44,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   links.listeners.clear();
   mocks.chessriddleAccount.mockResolvedValue({ status: "disconnected" });
+  mocks.cancelSignIn.mockResolvedValue(null);
+  mocks.waitingChessriddleSignIn.mockResolvedValue(null);
   mocks.connectChessriddle.mockResolvedValue(connected);
   mocks.disconnectChessriddle.mockResolvedValue({
     status: "removed",
@@ -381,7 +385,8 @@ test("a 180-second connect disables actions, never polls and settles after unmou
   vi.useFakeTimers();
   await click("Connect");
   expect(host.textContent).toContain("Home.ChessRiddle.Connecting");
-  expect([...host.querySelectorAll("button")].every((node) => node.disabled)).toBe(true);
+  const enabled = [...host.querySelectorAll("button")].filter((node) => !node.disabled);
+  expect(enabled.map((node) => node.textContent)).toEqual(["Common.Cancel"]);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(180_000);
   });
@@ -390,6 +395,45 @@ test("a 180-second connect disables actions, never polls and settles after unmou
   await act(async () => finish(connected));
   expect(host.textContent).toBe("");
   expect(mocks.chessriddleAccount).toHaveBeenCalledOnce();
+});
+
+test("Cancel ends the waiting connect by its id and shows no error", async () => {
+  const onConnected = vi.fn();
+  let fail!: (cause: unknown) => void;
+  mocks.connectChessriddle.mockImplementation(
+    () => new Promise((_resolve, reject) => (fail = reject)),
+  );
+  await render(onConnected);
+  await click("Connect");
+  await act(async () => button("Common.Cancel").click());
+  const [attempt] = mocks.connectChessriddle.mock.calls[0] as [string];
+  expect(mocks.cancelSignIn).toHaveBeenCalledExactlyOnceWith(attempt);
+  await act(async () => fail("cancelled"));
+  expect(host.textContent).toContain("Home.ChessRiddle.Disconnected");
+  expect(host.textContent).not.toContain("Home.ChessRiddle.Error");
+  expect(host.textContent).not.toContain("Common.Cancel");
+  expect(button("Home.ChessRiddle.Connect").disabled).toBe(false);
+  expect(onConnected).not.toHaveBeenCalled();
+});
+
+test.each([
+  { end: "succeeds", next: connected, shown: "ConnectedAs", calls: 1 },
+  { end: "is cancelled", next: { status: "disconnected" }, shown: "Disconnected", calls: 0 },
+])("a card opened during a sign-in shows it until it $end", async ({ next, shown, calls }) => {
+  const onConnected = vi.fn();
+  let settle!: (status: unknown) => void;
+  const url = "https://chessriddle.com/auth/connect?state=s";
+  mocks.waitingChessriddleSignIn.mockResolvedValue({ attempt: "running", url });
+  mocks.chessriddleAccount.mockReturnValue(new Promise((resolve) => (settle = resolve)));
+  await render(onConnected);
+  expect(host.textContent).toContain("Home.ChessRiddle.Connecting");
+  expect(host.textContent).toContain(url);
+  await act(async () => button("Common.Cancel").click());
+  expect(mocks.cancelSignIn).toHaveBeenCalledExactlyOnceWith("running");
+  await act(async () => settle(next));
+  expect(host.textContent).toContain(`Home.ChessRiddle.${shown}`);
+  expect(host.textContent).not.toContain("Common.Cancel");
+  expect(onConnected).toHaveBeenCalledTimes(calls);
 });
 
 test("a connect rejection after unmount does not start another native read", async () => {

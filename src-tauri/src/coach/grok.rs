@@ -24,13 +24,13 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     accounts::{Accounts, SignInProvider},
-    attempts::{self, SignInAttempts, SignInKind},
     chatgpt::{display_email, error_code, id_token_claims},
     connections::{ConnectionSaved, Connections, GrokSecret},
     error::CoachError,
     http::{browser_link, send_bounded, timed_out},
 };
 use crate::infra::{
+    sign_in_attempts::{self, SignInAttempts, SignInKind},
     sign_in_link::BrowserOpener,
     token_session::{IssuedTokens, RefreshError},
 };
@@ -500,7 +500,7 @@ impl SignIn {
         window: String,
         opener: BrowserOpener,
     ) -> Result<GrokCode, CoachError> {
-        if !attempts::valid_id(&attempt) {
+        if !sign_in_attempts::valid_id(&attempt) {
             return Err(CoachError::InvalidInput);
         }
         let (started, code) = oneshot::channel::<Result<GrokCode, CoachError>>();
@@ -549,7 +549,8 @@ impl SignIn {
                         Ok(saved)
                     },
                 )
-                .await;
+                .await
+                .map_err(CoachError::from);
             // Nobody may be waiting: the result of a sign-in that was replaced is dropped.
             let _ = finished.send(outcome);
         });

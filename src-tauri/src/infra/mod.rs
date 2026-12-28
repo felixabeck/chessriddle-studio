@@ -20,6 +20,7 @@ pub(crate) mod platform_support;
 #[cfg(test)]
 mod reload_completion_tests;
 pub mod runtime;
+pub mod sign_in_attempts;
 pub mod sign_in_link;
 pub mod staging_folders;
 pub mod system_open;

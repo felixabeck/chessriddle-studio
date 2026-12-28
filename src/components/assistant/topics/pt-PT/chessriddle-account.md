@@ -2,14 +2,14 @@
 id: chessriddle-account
 title: Conta ChessRiddle
 summary: Ligue, atualize ou desligue a sua conta ChessRiddle para o treino tático em linha.
-source: c029b17efcb05306
+source: dd6d5decb1912e5d
 ---
 
 A sua conta ChessRiddle liga o Studio ao treino tático em linha de {{label:Puzzle.Source.ChessRiddle}}.
 
 Faça a gestão da ligação no cartão {{label:Home.ChessRiddle.Title}} em [[page:accounts]] ({{label:SideBar.Accounts}}), ou diretamente a partir do painel de problemas ao abrir {{label:Home.Card.Puzzle.Title}} em [[page:new-tab]].
 
-- Clique em {{label:Home.ChessRiddle.Connect}} para iniciar sessão através do navegador. As credenciais da sessão são guardadas no porta-chaves do sistema.
+- Clique em {{label:Home.ChessRiddle.Connect}} para iniciar sessão através do navegador. As credenciais da sessão são guardadas no porta-chaves do sistema. Enquanto o Studio espera pelo navegador, {{label:Common.Cancel}} termina o início de sessão.
 - Depois de ligada, o cartão apresenta o seu nome de utilizador e o plano (Free ou Gold).
 - Clique em {{label:Home.ChessRiddle.Refresh}} para verificar o estado atual da conta e o plano.
 - Se a sessão expirar, clique em {{label:Home.ChessRiddle.Reconnect}} para iniciar sessão novamente.

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
     chessriddleAccount: vi.fn(),
     connectChessriddle: vi.fn(),
+    waitingChessriddleSignIn: vi.fn(),
     disconnectChessriddle: vi.fn(),
     chessriddleTrainingAvailable: vi.fn(),
     chessriddleTrainingNext: vi.fn(),
@@ -44,7 +45,6 @@ const mocks = vi.hoisted(() => ({
     coachSignInChatgpt: vi.fn(),
     coachBeginGrokSignIn: vi.fn(),
     coachFinishGrokSignIn: vi.fn(),
-    coachCancelSignIn: vi.fn(),
     coachOpenUsage: vi.fn(),
     scoresheetPickPhotos: vi.fn(),
     scoresheetPastePhoto: vi.fn(),
@@ -228,59 +228,58 @@ const mocks = vi.hoisted(() => ({
     unlisteners: new Map<string, () => void>(),
 }));
 
-test.each(["chessriddleAccount", "connectChessriddle", "disconnectChessriddle"] as const)(
-    "%s unwraps native replies and keeps account errors closed",
-    async (command) => {
-        const { tauri } = await import("./tauri");
-        const { ChessRiddleCommandError } = await import("./chessriddle");
-        // Connect names its sign-in attempt; the other two take nothing.
-        const call = () =>
-            command === "connectChessriddle"
-                ? tauri.connectChessriddle("attempt-1")
-                : tauri[command]();
-        const data =
-            command === "disconnectChessriddle"
-                ? { status: "notFound" }
-                : { status: "disconnected" };
-        mocks[command].mockResolvedValue({ status: "ok", data });
-        await expect(call()).resolves.toEqual(data);
-        expect(mocks[command].mock.lastCall).toEqual(
-            command === "connectChessriddle" ? ["attempt-1"] : [],
-        );
-        for (const code of [
-            "unavailable",
-            "busy",
-            "storage",
-            "network",
-            "rateLimited",
-            "server",
-            "invalidGrant",
-            "authentication",
-            "invalidLink",
-            "browser",
-            "alreadyConnected",
-            "notConnected",
-            "noMatch",
-            "dailyLimit",
-            "updateRequired",
-            "invalidRequest",
-            "submissionInProgress",
-            "engineTimeout",
-            "engineBusy",
-            "engineUnavailable",
-        ]) {
-            mocks[command].mockResolvedValue({ status: "error", error: code });
-            await expect(call()).rejects.toMatchObject({
-                name: "ChessRiddleCommandError",
-                code,
-            });
-        }
-        mocks[command].mockRejectedValue("network");
-        await expect(call()).rejects.toMatchObject({ code: "network" });
-        mocks[command].mockRejectedValue(new Error("private server diagnostic"));
-        await expect(call()).rejects.toEqual(new ChessRiddleCommandError("server"));
-    },
-);
+test.each([
+    "chessriddleAccount",
+    "connectChessriddle",
+    "waitingChessriddleSignIn",
+    "disconnectChessriddle",
+] as const)("%s unwraps native replies and keeps account errors closed", async (command) => {
+    const { tauri } = await import("./tauri");
+    const { ChessRiddleCommandError } = await import("./chessriddle");
+    // Connect names its sign-in attempt; the others take nothing.
+    const call = () =>
+        command === "connectChessriddle" ? tauri.connectChessriddle("attempt-1") : tauri[command]();
+    const data =
+        command === "disconnectChessriddle" ? { status: "notFound" } : { status: "disconnected" };
+    mocks[command].mockResolvedValue({ status: "ok", data });
+    await expect(call()).resolves.toEqual(data);
+    expect(mocks[command].mock.lastCall).toEqual(
+        command === "connectChessriddle" ? ["attempt-1"] : [],
+    );
+    for (const code of [
+        "unavailable",
+        "busy",
+        "storage",
+        "network",
+        "rateLimited",
+        "server",
+        "invalidGrant",
+        "authentication",
+        "invalidLink",
+        "browser",
+        "alreadyConnected",
+        "cancelled",
+        "notConnected",
+        "noMatch",
+        "dailyLimit",
+        "updateRequired",
+        "invalidRequest",
+        "submissionInProgress",
+        "engineTimeout",
+        "engineBusy",
+        "engineUnavailable",
+    ]) {
+        mocks[command].mockResolvedValue({ status: "error", error: code });
+        await expect(call()).rejects.toMatchObject({
+            name: "ChessRiddleCommandError",
+            code,
+        });
+    }
+    mocks[command].mockRejectedValue("network");
+    await expect(call()).rejects.toMatchObject({ code: "network" });
+    mocks[command].mockRejectedValue(new Error("private server diagnostic"));
+    await expect(call()).rejects.toEqual(new ChessRiddleCommandError("server"));
+});
 
 test.each([
     "chessriddleTrainingAvailable",
@@ -463,7 +462,6 @@ test.each([
     "coachSignInChatgpt",
     "coachBeginGrokSignIn",
     "coachFinishGrokSignIn",
-    "coachCancelSignIn",
     "coachOpenUsage",
     "scoresheetPickPhotos",
     "scoresheetPastePhoto",
@@ -521,8 +519,6 @@ test.each([
                 return tauri.coachBeginGrokSignIn("attempt");
             case "coachFinishGrokSignIn":
                 return tauri.coachFinishGrokSignIn("attempt");
-            case "coachCancelSignIn":
-                return tauri.coachCancelSignIn("attempt");
             case "coachOpenUsage":
                 return tauri.coachOpenUsage();
             case "scoresheetPickPhotos":
@@ -1410,6 +1406,7 @@ vi.mock("@/bindings/generated", () => ({
     commands: {
         chessriddleAccount: mocks.chessriddleAccount,
         connectChessriddle: mocks.connectChessriddle,
+        waitingChessriddleSignIn: mocks.waitingChessriddleSignIn,
         disconnectChessriddle: mocks.disconnectChessriddle,
         chessriddleTrainingAvailable: mocks.chessriddleTrainingAvailable,
         chessriddleTrainingNext: mocks.chessriddleTrainingNext,
@@ -1451,7 +1448,6 @@ vi.mock("@/bindings/generated", () => ({
         coachSignInChatgpt: mocks.coachSignInChatgpt,
         coachBeginGrokSignIn: mocks.coachBeginGrokSignIn,
         coachFinishGrokSignIn: mocks.coachFinishGrokSignIn,
-        coachCancelSignIn: mocks.coachCancelSignIn,
         coachOpenUsage: mocks.coachOpenUsage,
         scoresheetPickPhotos: mocks.scoresheetPickPhotos,
         scoresheetPastePhoto: mocks.scoresheetPastePhoto,

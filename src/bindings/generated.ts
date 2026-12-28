@@ -21,6 +21,29 @@ async connectChessriddle(attempt: string) : Promise<Result<AccountStatus, Accoun
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The sign-in that runs now, for a card that was opened meanwhile. A status read would wait in
+ * the queue until the sign-in is over.
+ */
+async waitingChessriddleSignIn() : Promise<Result<WaitingSignIn | null, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("waiting_chessriddle_sign_in") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Ends the sign-in with this id, if it still runs. Its own command then ends as cancelled.
+ */
+async cancelSignIn(attempt: string) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cancel_sign_in", { attempt }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async disconnectChessriddle() : Promise<Result<DisconnectOutcome, AccountError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("disconnect_chessriddle") };
@@ -472,7 +495,7 @@ async personalToolAnswer(turn: string, call: string, outcome: PersonalToolOutcom
 },
 /**
  * Signs in with ChatGPT in the system browser and returns the connection once the user is back.
- * `attempt` is the caller's own id for this sign-in, the one `coach_cancel_sign_in` takes.
+ * `attempt` is the caller's own id for this sign-in, the one `cancel_sign_in` takes.
  */
 async coachSignInChatgpt(attempt: string) : Promise<Result<ConnectionSaved, CoachError>> {
     try {
@@ -485,7 +508,7 @@ async coachSignInChatgpt(attempt: string) : Promise<Result<ConnectionSaved, Coac
 /**
  * Starts a sign-in with Grok and returns the code the user enters at the provider. The page for
  * it is opened in the system browser. `attempt` is the caller's own id for this sign-in: the one
- * `coach_finish_grok_sign_in` waits with and `coach_cancel_sign_in` takes.
+ * `coach_finish_grok_sign_in` waits with and `cancel_sign_in` takes.
  */
 async coachBeginGrokSignIn(attempt: string) : Promise<Result<GrokCode, CoachError>> {
     try {
@@ -502,17 +525,6 @@ async coachBeginGrokSignIn(attempt: string) : Promise<Result<GrokCode, CoachErro
 async coachFinishGrokSignIn(attempt: string) : Promise<Result<ConnectionSaved, CoachError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("coach_finish_grok_sign_in", { attempt }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Ends the sign-in with this id, if it still runs. Its own command then ends as `cancelled`.
- */
-async coachCancelSignIn(attempt: string) : Promise<Result<null, CoachError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_cancel_sign_in", { attempt }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3809,7 +3821,11 @@ export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRe
 /**
  * The account has no such run, training plan or attempt (any more).
  */
-"notFound"
+"notFound" | 
+/**
+ * The sign-in was ended by the user, by a newer one, or with its window.
+ */
+"cancelled"
 export type AccountIdentity = { provider: string; account: string }
 export type AccountImportRequest = { provider: string; account: string; accountHandle: LichessAccountHandle | null; destination: PathRef; pendingBatch: FileWorkspaceHandle | null; sinceMs: bigint | null; target: AccountImportTarget }
 export type AccountImportResult = { collectionNotice: boolean }
@@ -3976,9 +3992,9 @@ export type AssistantTurnUpdate = { type: "text"; delta: string } |
 { type: "readingTopics"; topics: string[] } | { type: "completed"; segments: AssistantSegment[]; feedbackDraft: AssistantFeedbackDraft | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
  * Why a sign-in failed, as far as the user can do something about it. `AccountMismatch`: the
- * account approved in the browser is not the one that was typed.
+ * account approved in the browser is not the one that was typed. `Cancelled` needs no message.
  */
-export type AuthenticationFailure = "account_mismatch" | "other"
+export type AuthenticationFailure = "account_mismatch" | "cancelled" | "other"
 export type AuthenticationJob = string
 export type AuthenticationStatus = { state: "pending" } | { state: "succeeded"; account: LichessAccountMetadata; durability_uncertain?: boolean } | { state: "failed"; reason: AuthenticationFailure }
 /**
@@ -8218,6 +8234,14 @@ export type VoiceInputStart = { sessionId: string; helper: SpeechArtefact;
  * The helper version the verified catalog names; the helper must report exactly this.
  */
 helperVersion: string; recognizer: SpeechArtefact }
+/**
+ * An attempt that runs now, for a view that was opened after it had started.
+ */
+export type WaitingSignIn = { attempt: string; 
+/**
+ * The link for the browser; `None` until the sign-in has made it.
+ */
+url: string | null }
 /**
  * The website's pages Studio opens in the browser.
  */

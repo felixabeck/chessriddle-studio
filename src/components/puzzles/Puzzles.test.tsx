@@ -107,6 +107,7 @@ const mocks = vi.hoisted(() => ({
   chessriddleMistakeCount: vi.fn(),
   chessriddleOpenPage: vi.fn(),
   chessriddleAccount: vi.fn(),
+  waitingChessriddleSignIn: vi.fn(),
   connectChessriddle: vi.fn(),
   getPuzzleWorkspace: vi.fn(),
   listPuzzleDatabases: vi.fn(),
@@ -188,6 +189,7 @@ vi.mock("@/platform/tauri", async () => {
       chessriddleMistakeCount: mocks.chessriddleMistakeCount,
       chessriddleOpenPage: mocks.chessriddleOpenPage,
       chessriddleAccount: mocks.chessriddleAccount,
+      waitingChessriddleSignIn: mocks.waitingChessriddleSignIn,
       connectChessriddle: mocks.connectChessriddle,
       getPuzzleWorkspace: mocks.getPuzzleWorkspace,
       listPuzzleDatabases: mocks.listPuzzleDatabases,
@@ -4612,6 +4614,7 @@ let portals: HTMLDivElement;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.waitingChessriddleSignIn.mockResolvedValue(null);
   mocks.language = "en-US";
   trainingSettings.reset();
   trainingSummary.reset();

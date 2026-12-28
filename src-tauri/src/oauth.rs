@@ -6,12 +6,14 @@ use std::{sync::Arc, time::Duration};
 use crate::{
     credentials::{LichessAccountHandle, LichessAccountMetadata, LichessAccountStoreResult},
     error::Error,
-    oauth_pkce::{self, AttemptRegistry, ListenerHandle, OAuthProvider, OAUTH_FAILURE},
+    infra::sign_in_attempts::{AttemptError, Entry, SignInKind},
+    oauth_pkce::{self, AttemptRegistry, CodeGrant, ListenerHandle, OAuthProvider, OAUTH_FAILURE},
     AppState,
 };
 use dashmap::DashMap;
 use serde::Serialize;
 use specta::Type;
+use tokio_util::sync::CancellationToken;
 
 const JOB_TTL: Duration = Duration::from_secs(15 * 60);
 const LICHESS_ACCOUNT_URL: &str = "https://lichess.org/api/account";
@@ -76,11 +78,12 @@ pub enum AuthenticationStatus {
 }
 
 /// Why a sign-in failed, as far as the user can do something about it. `AccountMismatch`: the
-/// account approved in the browser is not the one that was typed.
+/// account approved in the browser is not the one that was typed. `Cancelled` needs no message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthenticationFailure {
     AccountMismatch,
+    Cancelled,
     Other,
 }
 
@@ -129,6 +132,7 @@ pub(crate) trait OAuthServices: Send + Sync + 'static {
     ) -> Result<ListenerHandle, Error>;
 }
 
+#[derive(Clone)]
 pub struct ProdOAuthServices {
     http_client: Arc<reqwest::Client>,
     token_url: String,
@@ -343,57 +347,103 @@ pub async fn authenticate(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
 ) -> Result<AuthenticationJob, Error> {
+    let label = window.label().to_owned();
+    // Listed before this returns, so the user's cancel finds it however early it comes.
+    let entry = state
+        .sign_ins
+        .enter(SignInKind::Lichess, &attempt, &label)
+        .ok_or_else(|| Error::InvalidInput("sign-in attempt id is not usable".into()))?;
     let lifecycle = state.auth.clone();
     let credentials = state.credentials.clone();
     let http_client = state.json_http_client.clone();
-    let job = lifecycle.create_job();
-    let job_id = job.id.clone();
     // The waiting window gets the link before the system browser is asked, so a browser that
     // never opens still leaves the user a link to open by hand (`infra::sign_in_link`).
-    let open_browser =
-        crate::infra::sign_in_link::sign_in_opener(app.clone(), window.label().to_owned(), attempt);
-    let stashed_token = Arc::new(std::sync::Mutex::new(None));
-    let token_for_delivery = stashed_token.clone();
-    let username_for_store = username.clone();
-    let credentials_for_store = credentials.clone();
-    tauri::async_runtime::spawn(async move {
-        let result = authenticate_internal(
-            username.clone(),
-            lifecycle.clone(),
-            move |url| open_browser(url),
-            move |access_token| {
-                *token_for_delivery
-                    .lock()
-                    .map_err(|_| "OAuth token stash was unavailable".to_string())? =
-                    Some(access_token);
-                Ok(())
-            },
-            auth_internal_config(app.config()),
-            ProdOAuthServices::new(http_client.clone()),
-        )
-        .await;
-        let status = match result {
-            Ok(()) => match persist_stashed_lichess_token(
-                username_for_store,
-                credentials_for_store,
-                stashed_token,
-                &ProdOAuthServices::new(http_client),
+    let open_browser = crate::infra::sign_in_link::sign_in_opener(app.clone(), label, attempt);
+    Ok(start_job(
+        state.auth.clone(),
+        entry,
+        |cancellation| async move {
+            sign_in_lichess(
+                username,
+                lifecycle,
+                credentials,
+                move |url| open_browser(url),
+                auth_internal_config(app.config()),
+                cancellation,
+                ProdOAuthServices::new(http_client),
             )
             .await
-            {
-                Ok(status) => status,
-                Err(source) => {
-                    // `Debug`, not `Display`: the display text of a credential failure leaves
-                    // its cause out.
-                    error!("OAuth native credential persistence failed: {source:?}");
-                    failed_status(&source)
-                }
-            },
-            Err(source) => failed_status(&source),
-        };
-        lifecycle.complete_job(&job_id, status);
+        },
+    ))
+}
+
+/// Runs `work` as the entered attempt in a task of its own; the job carries its result.
+fn start_job<F, Fut>(lifecycle: Arc<AuthLifecycle>, entry: Entry, work: F) -> AuthenticationJob
+where
+    F: FnOnce(CancellationToken) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<AuthenticationStatus, Error>> + Send,
+{
+    let job = lifecycle.create_job();
+    let job_id = job.id.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = entry.run(work).await;
+        lifecycle.complete_job(&job_id, ended_status(result));
     });
-    Ok(job)
+    job
+}
+
+/// One sign-in from the browser to the stored account. `cancellation` ends it until the approved
+/// token is handed over for storing; a token that was issued before that is revoked.
+async fn sign_in_lichess<O, S>(
+    username: String,
+    lifecycle: Arc<AuthLifecycle>,
+    credentials: Arc<crate::credentials::CredentialManager>,
+    open_browser: O,
+    config: AuthInternalConfig<'_>,
+    cancellation: CancellationToken,
+    services: S,
+) -> Result<AuthenticationStatus, Error>
+where
+    O: FnOnce(&str) -> Result<(), String>,
+    S: OAuthServices + Clone,
+{
+    let stashed_token = Arc::new(std::sync::Mutex::new(None));
+    let token_for_delivery = stashed_token.clone();
+    authenticate_internal(
+        username.clone(),
+        lifecycle,
+        open_browser,
+        move |access_token| {
+            *token_for_delivery
+                .lock()
+                .map_err(|_| "OAuth token stash was unavailable".to_string())? = Some(access_token);
+            Ok(())
+        },
+        config,
+        cancellation,
+        services.clone(),
+    )
+    .await?;
+    persist_stashed_lichess_token(username, credentials, stashed_token, &services)
+        .await
+        .inspect_err(|source| {
+            // `Debug`, not `Display`: the display text of a credential failure leaves its cause
+            // out.
+            error!("OAuth native credential persistence failed: {source:?}");
+        })
+}
+
+fn ended_status(result: Result<AuthenticationStatus, AttemptError<Error>>) -> AuthenticationStatus {
+    match result {
+        Ok(status) => status,
+        Err(AttemptError::Cancelled) => AuthenticationStatus::Failed {
+            reason: AuthenticationFailure::Cancelled,
+        },
+        Err(AttemptError::InvalidId) => AuthenticationStatus::Failed {
+            reason: AuthenticationFailure::Other,
+        },
+        Err(AttemptError::Failed(source)) => failed_status(&source),
+    }
 }
 
 fn failed_status(source: &Error) -> AuthenticationStatus {
@@ -586,6 +636,7 @@ pub(crate) async fn authenticate_internal<O, E, S>(
     open_browser: O,
     emit_token: E,
     config: AuthInternalConfig<'_>,
+    cancellation: CancellationToken,
     services: S,
 ) -> Result<(), Error>
 where
@@ -610,13 +661,14 @@ where
         provider,
         lifecycle.attempts.clone(),
         config.timeout_duration,
+        &cancellation,
         || services.start_listener_and_server(lifecycle.clone()),
         open_browser,
-        move |client, code, verifier| async move {
+        move |client, grant: CodeGrant, verifier| async move {
             complete_authentication(
                 username_for_attempt,
                 &client,
-                code,
+                grant.code,
                 verifier,
                 emit_token,
                 services_for_attempt,
@@ -679,7 +731,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infra::test_server::FaultyStore;
+    use crate::infra::{sign_in_attempts::SignInAttempts, test_server::FaultyStore};
     use crate::oauth_pkce::{
         callback_page, oauth_response_from_reqwest, CallbackQuery, CallbackResult, CallbackSignal,
         MAX_OAUTH_RESPONSE_BYTES,
@@ -929,6 +981,7 @@ mod tests {
             |_| Ok(()),
             emit,
             config,
+            CancellationToken::new(),
             services,
         ))
     }
@@ -959,6 +1012,7 @@ mod tests {
             |_| Err("opener failed".into()),
             |_| Ok(()),
             config(),
+            CancellationToken::new(),
             services.clone(),
         )
         .await;
@@ -998,6 +1052,7 @@ mod tests {
             move |url| opener(url),
             |_| Ok(()),
             config(),
+            CancellationToken::new(),
             services,
         ));
         // Bounded, so an opener that never announces or opens fails the test instead of hanging it.
@@ -1053,6 +1108,7 @@ mod tests {
             },
             |_| Ok(()),
             config(),
+            CancellationToken::new(),
             services,
         )
         .await;
@@ -1078,6 +1134,7 @@ mod tests {
             |_| Ok(()),
             |_| Ok(()),
             config(),
+            CancellationToken::new(),
             services,
         )
         .await;
@@ -2211,6 +2268,102 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_cancelled_sign_in_leaves_its_job_cancelled_and_stores_nothing() {
+        for verifying in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let store = Arc::new(crate::infra::test_server::FaultyStore::default());
+            let credentials = started_credentials(store, directory.path());
+            let lifecycle = Arc::new(AuthLifecycle::default());
+            let mut services = MockServices::new();
+            services.verify_delay = verifying.then_some(Duration::from_secs(60));
+            let sign_ins = Arc::new(SignInAttempts::default());
+            let entry = sign_ins.enter(SignInKind::Lichess, "one", "main").unwrap();
+            let config = AuthInternalConfig {
+                timeout_duration: Duration::from_secs(300),
+                ..config()
+            };
+            let job = start_job(lifecycle.clone(), entry, {
+                let (lifecycle, credentials, services) =
+                    (lifecycle.clone(), credentials.clone(), services.clone());
+                |cancellation| async move {
+                    let user = "user".into();
+                    let open = |_: &str| Ok(());
+                    sign_in_lichess(
+                        user,
+                        lifecycle,
+                        credentials,
+                        open,
+                        config,
+                        cancellation,
+                        services,
+                    )
+                    .await
+                }
+            });
+            let started = async {
+                while lifecycle.attempts.is_idle().await {
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(5), started)
+                .await
+                .expect("the sign-in waits for the browser");
+            if verifying {
+                assert_eq!(
+                    send_valid(lifecycle.clone()).await,
+                    CallbackResult::AcceptedCode
+                );
+                while !services.exchange_started.load(Ordering::Relaxed) {
+                    tokio::task::yield_now().await;
+                }
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(lifecycle.job(&job.id), Some(AuthenticationStatus::Pending));
+            sign_ins.cancel("one");
+            tokio::time::timeout(Duration::from_secs(5), sign_ins.shutdown())
+                .await
+                .expect("the cancelled sign-in ends");
+            let ended = async {
+                while lifecycle.job(&job.id) == Some(AuthenticationStatus::Pending) {
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(5), ended)
+                .await
+                .expect("the job leaves pending");
+            assert_eq!(
+                lifecycle.job(&job.id),
+                Some(AuthenticationStatus::Failed {
+                    reason: AuthenticationFailure::Cancelled
+                })
+            );
+            assert!(lifecycle.attempts.is_idle().await);
+            assert!(services.listener_stopped.load(Ordering::Relaxed));
+            assert!(credentials.list().unwrap().is_empty());
+            // A token that had been issued is given back.
+            let revoked = if verifying { vec!["token"] } else { vec![] };
+            assert_eq!(*services.revoked_tokens.lock().await, revoked);
+        }
+    }
+
+    #[test]
+    fn each_end_of_a_sign_in_has_its_own_job_status() {
+        for (error, reason) in [
+            (AttemptError::Cancelled, AuthenticationFailure::Cancelled),
+            (AttemptError::InvalidId, AuthenticationFailure::Other),
+            (
+                AttemptError::Failed(Error::OAuthAccountMismatch),
+                AuthenticationFailure::AccountMismatch,
+            ),
+        ] {
+            assert_eq!(
+                ended_status(Err(error)),
+                AuthenticationStatus::Failed { reason }
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn provider_denial_with_matching_state_is_terminal_and_cleans_up() {
         let lifecycle = Arc::new(AuthLifecycle::default());
         let services = MockServices::new();
@@ -2359,6 +2512,7 @@ mod tests {
             move |url| url_sender.send(url.to_owned()).map_err(|_| "closed".into()),
             |_| Ok(()),
             config(),
+            CancellationToken::new(),
             services.clone(),
         ));
         let url = url.await.unwrap();
@@ -2514,6 +2668,7 @@ mod tests {
             |_| Ok(()),
             |_| Ok(()),
             config(),
+            CancellationToken::new(),
             services,
         )
         .await;

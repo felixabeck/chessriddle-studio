@@ -379,38 +379,11 @@ pub async fn exchange_code(
         })
 }
 
-/// Owns the callback transaction and listener through completion, error and timeout.
-/// The code callback finishes inside the same deadline before listener cleanup.
+/// Owns the callback transaction and listener through completion, error, timeout and cancellation.
+/// The code callback is given everything the callback carried and finishes inside the same deadline
+/// before listener cleanup. Cancellation ends the attempt like its timeout does: the listener is
+/// closed and the transaction cleared before this returns.
 pub async fn authenticate<O, L, C, F>(
-    provider: OAuthProvider<'_>,
-    lifecycle: Arc<AttemptRegistry>,
-    timeout_duration: Duration,
-    start_listener: L,
-    open_browser: O,
-    on_code: C,
-) -> Result<(), Error>
-where
-    O: FnOnce(&str) -> Result<(), String>,
-    L: FnOnce() -> Result<ListenerHandle, Error>,
-    C: FnOnce(BasicClient, AuthorizationCode, PkceCodeVerifier) -> F,
-    F: Future<Output = Result<(), Error>>,
-{
-    authenticate_cancellable(
-        provider,
-        lifecycle,
-        timeout_duration,
-        &CancellationToken::new(),
-        start_listener,
-        open_browser,
-        |client, grant: CodeGrant, verifier| on_code(client, grant.code, verifier),
-    )
-    .await
-}
-
-/// [`authenticate`] for an attempt that can also be ended from outside, and whose code handler
-/// is given everything the callback carried. Cancellation ends the attempt like its timeout
-/// does: the listener is closed and the transaction cleared before this returns.
-pub async fn authenticate_cancellable<O, L, C, F>(
     provider: OAuthProvider<'_>,
     lifecycle: Arc<AttemptRegistry>,
     timeout_duration: Duration,
@@ -674,14 +647,15 @@ mod tests {
             provider,
             registry,
             Duration::from_secs(5),
+            &CancellationToken::new(),
             move || start_listener_and_server(listener_registry),
             move |url| {
                 opened.send(url::Url::parse(url).unwrap()).unwrap();
                 Ok(())
             },
-            move |client, code, verifier| async move {
+            move |client, grant: CodeGrant, verifier| async move {
                 let http = reqwest::Client::builder().no_proxy().build().unwrap();
-                let token = exchange_code(&http, &client, code, verifier)
+                let token = exchange_code(&http, &client, grant.code, verifier)
                     .await
                     .map_err(|_| Error::OAuthFailure(OAUTH_FAILURE.into()))?;
                 assert_eq!(token.access_token().secret(), name);
@@ -789,7 +763,7 @@ mod tests {
                 let mut granted = None;
                 let granted_ref = &mut granted;
                 let listener_registry = registry.clone();
-                let result = authenticate_cancellable(
+                let result = authenticate(
                     OAuthProvider {
                         authorization_url: "https://provider.invalid/authorize",
                         token_url: "https://provider.invalid/token",

@@ -82,7 +82,7 @@ test("Settings → AI offers the ChatGPT sign-in link to copy while the browser 
             ...commands,
             coach_connections: { result: [] },
             coach_sign_in_chatgpt: { error: "cancelled", hold: true },
-            coach_cancel_sign_in: { result: null },
+            cancel_sign_in: { result: null },
         },
     });
     await page.goto("/settings");

@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { SignInLinkFallback } from "@/components/common/SignInLinkFallback";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
-import { useSignInLink } from "@/hooks/useSignInLink";
+import { cancelSignIn, useSignInLink } from "@/hooks/useSignInLink";
 import { accountCompletionKey } from "@/state/accountCompletions";
 import { clearAccountFetchProblem } from "@/state/accountFetchProblems";
 import { sessionsAtom } from "@/state/atoms";
@@ -137,7 +137,8 @@ function Accounts() {
           const result = await authenticateLichess(alias, username, onAttempt);
           if (!result.ok) {
             if (result.reason === "account_mismatch") showAccountMismatch(username);
-            else showAuthenticationFailed();
+            // A sign-in the user cancelled needs no message.
+            else if (result.reason !== "cancelled") showAuthenticationFailed();
             return false;
           }
           if (result.durabilityUncertain) showLinkDurabilityUncertain();
@@ -224,6 +225,14 @@ function AccountModal({
     setWithLogin(false);
   }
 
+  // Closing the dialog while it waits for the browser gives the sign-in up. The form stays locked
+  // until the native side has ended it; a sign-in that succeeded meanwhile is still taken.
+  function close() {
+    if (signInAttempt) cancelSignIn(signInAttempt);
+    else if (isPending) return;
+    setOpen(false);
+  }
+
   async function addAccount() {
     const name = username.trim();
     if (submitLock.current || name === "") return;
@@ -248,11 +257,7 @@ function AccountModal({
   }
 
   return (
-    <AppModal
-      opened={open}
-      onClose={() => !isPending && setOpen(false)}
-      title={t("Home.Accounts.Add")}
-    >
+    <AppModal opened={open} onClose={close} title={t("Home.Accounts.Add")}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -326,6 +331,11 @@ function AccountModal({
             </Group>
           )}
           {isPending && signInLink && <SignInLinkFallback link={signInLink} />}
+          {signInAttempt && (
+            <Button variant="default" className="wrap-button" onClick={close}>
+              {t("Common.Cancel")}
+            </Button>
+          )}
         </Stack>
       </form>
     </AppModal>
