@@ -41841,7 +41841,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The weekly backend mutation check names 32 changes to search, PGN and game code that no test notices
 
-* **ID:** f-20261228-02 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-02 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** ea9a9004-e2db-4655-a30f-b08739815039
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, the re-check of f-20261226-12: the first complete backend run, 52182514330 on `0fc46bd6a`.
@@ -41850,6 +41850,13 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** a later change that drops a player or date from the position statistics' filter, or miscounts the last day of a month in a date search, passes every test in `db::search::tests`. The three jobs stay red, so a new survivor is not seen.
 * **Defect:** missing tests, or survivors that change nothing (the two reachability checks may only save time); the runner only runs each package's own test module, so a test elsewhere may already cover some.
 * **Proof:** each mutation applied by hand makes a test of its package's module fail, or its equivalence is recorded; `backend (database-search)`, `backend (pgn-parser)` and `backend (game-rules)` end green.
+
+**Handled (2026-12-28, drain session 3307a880-e38b-4005-b841-db078e224c6d):** all 32 survivors of run 52182514330 are resolved.
+  * **Dates (24):** `date_filter_tests` already covered 21, but the package filter `db::search::tests` skipped that sibling module. The filter is now `db::search::`. The other three (`year + 10`, `year / 400`, `year + 400`) showed a real gap: February 2000 was only checked to fit within 29 days. A case that refuses 28 closes it.
+  * **Filter fields (4), reachability (2), cleanup slot (1):** new direct tests, `position_stats_filter_keeps_every_field_as_a_game_query`, `exact_reachability_follows_the_direction_in_which_home_pawns_disappear` and `running_game_holds_its_cleanup_slot_until_it_is_aborted`.
+  * **PGN scanner (1):** `<=` only added a read into an empty slice, so no result could change. The hand-written byte-order-mark loop is now `take(3).read_to_end`, and the mutant no longer exists.
+  * **Proof:** every `matches_date` mutant (31) and the other seven were run one by one against the package's tests from a scratch build: all 38 failed a test, the unmutated run passed. Not yet observed: the three weekly jobs themselves, which run next on Sunday (`pnpm ci:remote:check` prints them).
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"77b05f49a79dbd7c03ffe8b859d6003b4577dac46b2ec6e72be59053441fecda","header_sha256":"df683329f24c8aead0becf29c250df6ae23441c37bd29e7d80dfb60b1296b272","header_status":"handled","input_sha256":"7588ba3fab42ce4e86423eaf60033004a4a073d9cb2fb90c4ea5e71503529cd3","kind":"mutation-receipt","operation":"2520c92cc9b18e8fd73c2f32c2bc76da359724a2ab25c73022200f11fad91b2a","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-02"],"target":"f-20261228-02","v":1} -->
 
 ### The daily mutation check of the workspace storage is stopped after two hours in three of five runs
 
