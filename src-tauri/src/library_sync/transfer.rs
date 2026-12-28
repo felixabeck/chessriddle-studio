@@ -33,7 +33,7 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 /// Leaf of the app-owned folder holding scratch files of downloads in progress.
-const SCRATCH_DIR: &str = "downloads";
+pub(super) const SCRATCH_DIR: &str = "downloads";
 /// Collision suffixes tried for a new item's name before giving up.
 const MAX_NAME_ATTEMPTS: u32 = 50;
 /// UTF-8 bytes of a website name kept for a new local item: with " (50)", the extension and a

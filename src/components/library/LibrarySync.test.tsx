@@ -260,6 +260,7 @@ describe("LibrarySyncControl", () => {
     [{ status: "databaseFolderUnavailable" }, "Database folder unavailable"],
     [{ status: "databaseFolderChanged", count: 2 }, "Database folder changed"],
     [{ status: "localError" }, "Local error"],
+    [{ status: "keyringError" }, "Keyring error"],
   ])("shows button state badge %s -> %s", async (state, expectedBadge) => {
     hookMock.useLibrarySync.mockReturnValue(makeHookResult({ snapshot: makeSnapshot(state) }));
     await renderControl(workspace);
@@ -692,6 +693,10 @@ describe("LibrarySyncDialog", () => {
       "Synced databases that are not in the new database folder: 2. Database sync is paused until you choose.",
     ],
     [{ status: "localError" }, "Could not read or save local sync state."],
+    [
+      { status: "keyringError" },
+      'This computer\'s keyring could not be read or written, so sync cannot use your ChessRiddle sign-in. Unlock the keyring, then choose "Sync now".',
+    ],
     [
       { status: "otherFolder" },
       "Sync is on for another Library folder. Turn off sync there before turning it on for this folder.",

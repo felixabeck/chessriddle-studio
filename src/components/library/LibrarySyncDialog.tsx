@@ -523,6 +523,14 @@ function stateSummary(
         }),
         tone: "danger",
       };
+    case "keyringError":
+      return {
+        message: t("Library.Sync.Status.KeyringError", {
+          defaultValue:
+            'This computer\'s keyring could not be read or written, so sync cannot use your ChessRiddle sign-in. Unlock the keyring, then choose "Sync now".',
+        }),
+        tone: "danger",
+      };
   }
 }
 

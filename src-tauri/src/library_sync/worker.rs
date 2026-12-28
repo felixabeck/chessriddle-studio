@@ -60,6 +60,9 @@ const DEFAULT_EVENT_MIN_INTERVAL: Duration = Duration::from_millis(250);
 /// How often an idle sync asks the website whether another device changed a file.
 const DEFAULT_REMOTE_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_TRANSIENT_RETRIES: u32 = 5;
+/// How many runs in a row that failed on the keyring are tried again by themselves. Each may open
+/// the keyring's prompt, so a dismissed one must not come back without end.
+const MAX_KEYRING_RETRIES: u32 = 3;
 
 type EventEmitter = Arc<dyn Fn(LibrarySyncChanged) + Send + Sync>;
 
@@ -849,6 +852,8 @@ struct SyncActor {
     /// The Databases folder problem logged last: scans repeat it, the log names it once.
     logged_database_failure: Option<String>,
     backoff_step: u32,
+    /// Runs that failed on the keyring since the account last answered or a pause was lifted.
+    keyring_failures: u32,
     next_backoff_at: Option<Instant>,
     next_scan_at: Option<Instant>,
     run_requested: bool,
@@ -900,6 +905,7 @@ impl SyncActor {
             last_complete_db_scan_at: None,
             logged_database_failure: None,
             backoff_step: 0,
+            keyring_failures: 0,
             next_backoff_at: None,
             next_scan_at: None,
             run_requested: initial_mode != SyncMode::Off,
@@ -949,9 +955,7 @@ impl SyncActor {
                 }
                 match outcome {
                     RunOutcome::Done => {
-                        self.backoff_step = 0;
-                        self.next_backoff_at = None;
-                        self.paused_until_trigger = false;
+                        self.lift_pause();
                         self.remote.next_remote_check_at =
                             Some(Instant::now() + self.config.remote_check_interval);
                         if self.state.mode == SyncMode::On {
@@ -1058,6 +1062,14 @@ impl SyncActor {
             .min(self.config.backoff_max);
         self.backoff_step = self.backoff_step.saturating_add(1);
         delay
+    }
+
+    /// Ends a stop or a backoff and forgets the failures that led to it.
+    fn lift_pause(&mut self) {
+        self.paused_until_trigger = false;
+        self.backoff_step = 0;
+        self.keyring_failures = 0;
+        self.next_backoff_at = None;
     }
 
     async fn refresh_account_connected(&mut self) {
@@ -1228,8 +1240,8 @@ impl SyncActor {
             })
     }
 
-    /// Changes the entry `id` once the changed state is saved.
-    async fn save_entry(
+    /// Records what happened to the entry `id`, see [`Self::record_state`].
+    async fn record_entry(
         &mut self,
         id: &str,
         change: impl FnOnce(&mut SyncEntry),
@@ -1238,17 +1250,25 @@ impl SyncActor {
         if let Some(entry) = next_state.entries.get_mut(id) {
             change(entry);
         }
-        if self.persist_state(next_state.clone()).await.is_err() {
-            return Err(self.enter_local_error());
-        }
-        self.state = next_state;
-        Ok(())
+        self.record_state(next_state).await
     }
 
+    /// Takes over a state that says what already happened on this device or on the website. It
+    /// holds also when it cannot be saved: the next run decides by it and saves it first. By the
+    /// older state it would create the same item again, or take its own write for a change.
+    async fn record_state(&mut self, next_state: SyncState) -> Result<(), RunOutcome> {
+        let saved = self.persist_state(next_state.clone()).await;
+        self.state = next_state;
+        saved.map_err(|_| self.enter_local_error())
+    }
+
+    /// The sync state could not be saved. The next try repeats no upload: every run saves the
+    /// state before its first request that changes the website, and an upload is noted before it
+    /// is sent.
     fn enter_local_error(&mut self) -> RunOutcome {
         self.overall_state = LibrarySyncState::LocalError;
         self.publish(true);
-        RunOutcome::StopUntilTrigger
+        RunOutcome::ScheduleBackoff
     }
 
     async fn scan_workspace(
@@ -1348,10 +1368,8 @@ impl SyncActor {
             }
             WorkerMessage::AccountConnected => {
                 self.account_connected = true;
-                self.paused_until_trigger = false;
+                self.lift_pause();
                 self.unsupported_server = false;
-                self.backoff_step = 0;
-                self.next_backoff_at = None;
                 if self.state.mode != SyncMode::Off {
                     self.run_requested = true;
                 }
@@ -1431,9 +1449,7 @@ impl SyncActor {
         self.pending_selected_handles = pending_selected_handles;
         self.account_matches = true;
         self.unsupported_server = false;
-        self.paused_until_trigger = false;
-        self.backoff_step = 0;
-        self.next_backoff_at = None;
+        self.lift_pause();
         self.last_fingerprints = Some(scan.fingerprints());
         self.last_complete_file_scan_at = None;
         self.last_complete_db_scan_at = None;
@@ -1471,9 +1487,8 @@ impl SyncActor {
                 self.last_complete_file_scan_at = None;
                 self.last_complete_db_scan_at = None;
                 self.run_requested = false;
-                self.next_backoff_at = None;
+                self.lift_pause();
                 self.next_scan_at = None;
-                self.paused_until_trigger = false;
                 self.refresh_account_connected().await;
 
                 // Return the same off-state snapshot with candidate files as `snapshot`.
@@ -1507,9 +1522,7 @@ impl SyncActor {
                 self.persist_state(next_state.clone()).await?;
                 self.clear_remote();
                 self.state = next_state;
-                self.paused_until_trigger = false;
-                self.backoff_step = 0;
-                self.next_backoff_at = None;
+                self.lift_pause();
                 self.next_scan_at = None;
                 let total = removal_total(&self.state);
                 self.overall_state = LibrarySyncState::Removing { done: 0, total };
@@ -1619,9 +1632,7 @@ impl SyncActor {
             return Err(LibrarySyncError::InvalidWorkspace);
         }
 
-        self.paused_until_trigger = false;
-        self.backoff_step = 0;
-        self.next_backoff_at = None;
+        self.lift_pause();
         self.run_requested = true;
         self.publish(true);
         Ok(self.current_snapshot_for(workspace))
@@ -1720,9 +1731,7 @@ impl SyncActor {
     /// A run the user asked for (a Get, a conflict or folder answer) starts now, also after a pause or
     /// during a backoff, as "Sync now" does.
     fn request_user_run(&mut self) {
-        self.paused_until_trigger = false;
-        self.backoff_step = 0;
-        self.next_backoff_at = None;
+        self.lift_pause();
         self.run_requested = true;
     }
 
@@ -1734,10 +1743,8 @@ impl SyncActor {
             return Err(LibrarySyncError::NotActive);
         }
         self.refresh_account_connected().await;
-        self.paused_until_trigger = false;
+        self.lift_pause();
         self.unsupported_server = false;
-        self.backoff_step = 0;
-        self.next_backoff_at = None;
         self.run_requested = true;
         self.retry_rejected_uploads = true;
         self.publish(true);
@@ -1879,7 +1886,11 @@ impl SyncActor {
                 res = op(account.clone()) => res,
             };
             match outcome {
-                Ok(value) => return Ok(value),
+                Ok(value) => {
+                    // No token is handed out while its keyring write is still owed.
+                    self.keyring_failures = 0;
+                    return Ok(value);
+                }
                 Err(LibraryRequestError::Busy { retry_after })
                 | Err(LibraryRequestError::RateLimited { retry_after }) => {
                     if attempt == MAX_TRANSIENT_RETRIES {
@@ -1964,9 +1975,14 @@ impl SyncActor {
                 RunOutcome::StopUntilTrigger
             }
             AccountError::Storage => {
-                self.overall_state = LibrarySyncState::LocalError;
+                self.overall_state = LibrarySyncState::KeyringError;
                 self.publish(true);
-                RunOutcome::StopUntilTrigger
+                self.keyring_failures = self.keyring_failures.saturating_add(1);
+                if self.keyring_failures > MAX_KEYRING_RETRIES {
+                    RunOutcome::StopUntilTrigger
+                } else {
+                    RunOutcome::ScheduleBackoff
+                }
             }
             AccountError::Unavailable => {
                 self.overall_state = LibrarySyncState::Unavailable;
@@ -2395,10 +2411,9 @@ impl SyncActor {
                                     entry.forget_base();
                                 }
                             }
-                            if self.persist_state(next_state.clone()).await.is_err() {
-                                return self.enter_local_error();
+                            if let Err(outcome) = self.record_state(next_state).await {
+                                return outcome;
                             }
-                            self.state = next_state;
                             self.overall_state = LibrarySyncState::Syncing { done, total };
                             self.publish(true);
                         }
@@ -2865,7 +2880,7 @@ impl SyncActor {
             Ok(TransferOutcome::Done(local_sha)) => {
                 // Before the state is saved: the item is written also when that save fails.
                 self.record_write(&candidate.handle);
-                self.save_entry(&id, |entry| {
+                self.record_entry(&id, |entry| {
                     let base = base_from(server_file, &local_sha, candidate, entry.base.as_ref());
                     entry.agree(base);
                     entry.last_content_sha256 = Some(local_sha);
@@ -3086,7 +3101,7 @@ impl SyncActor {
         };
         self.record_write(&handle);
         if !linked {
-            // A "Keep both" copy is an ordinary new item: the next scan mints and uploads it.
+            // This "Keep both" copy is an ordinary new item: the next scan mints and uploads it.
             return Ok(CreateStep::Created);
         }
         let mut next_state = self.state.clone();
@@ -3114,10 +3129,6 @@ impl SyncActor {
                 sent: None,
             },
         );
-        if self.persist_state(next_state.clone()).await.is_err() {
-            return Err(self.enter_local_error());
-        }
-        self.state = next_state;
         if let Some(own_id) = own_id {
             for id in self.last_matched_ids.iter_mut().flatten() {
                 if *id == row.studio_file_id {
@@ -3127,6 +3138,7 @@ impl SyncActor {
             self.file_statuses
                 .insert(own_id, LibrarySyncFileStatus::Pending);
         }
+        self.record_state(next_state).await?;
         Ok(CreateStep::Created)
     }
 
@@ -3389,12 +3401,15 @@ impl SyncActor {
             local_name: target.local_name.clone(),
             local_kind: target.local_kind,
         };
-        if let Err(outcome) = self
-            .save_entry(&target.studio_file_id, |entry| entry.sent = Some(sent))
-            .await
-        {
-            return PutStepOutcome::AbortRun(outcome);
+        // Nothing is sent yet, so without the save the note does not count either.
+        let mut noted = self.state.clone();
+        if let Some(entry) = noted.entries.get_mut(&target.studio_file_id) {
+            entry.sent = Some(sent);
         }
+        if self.persist_state(noted.clone()).await.is_err() {
+            return PutStepOutcome::AbortRun(self.enter_local_error());
+        }
+        self.state = noted;
 
         let current_epoch = epoch;
         let id = target.studio_file_id.clone();
@@ -3440,7 +3455,7 @@ impl SyncActor {
                     list.files.push(saved);
                 }
                 if let Err(outcome) = self
-                    .save_entry(&target.studio_file_id, |entry| {
+                    .record_entry(&target.studio_file_id, |entry| {
                         entry.last_rejection = None;
                         entry.agree(base);
                     })
@@ -3489,7 +3504,7 @@ impl SyncActor {
                 // Every rejection is remembered under its key, so automatic runs do not send the
                 // same upload again (f-20261209-10); "Sync now" retries it once.
                 if let Err(outcome) = self
-                    .save_entry(&target.studio_file_id, |entry| {
+                    .record_entry(&target.studio_file_id, |entry| {
                         entry.last_rejection = Some(rejection);
                         entry.sent = None;
                     })
@@ -3594,10 +3609,9 @@ impl SyncActor {
             let mut next_state = self.state.clone();
             next_state.entries.remove(&id);
             next_state.pending_removals.remove(&id);
-            if self.persist_state(next_state.clone()).await.is_err() {
-                return self.enter_local_error();
+            if let Err(outcome) = self.record_state(next_state).await {
+                return outcome;
             }
-            self.state = next_state;
             done = done.saturating_add(1);
             self.overall_state = LibrarySyncState::Removing { done, total };
             self.publish(true);
@@ -3690,8 +3704,11 @@ mod tests {
     use super::*;
     use crate::library_sync::state::STATE_FILE_NAME;
     use crate::{
-        credentials::{ChessRiddleCredentials, MemoryCredentialStore},
-        infra::path_authority::{PathAuthority, PathClass, PathOperation, PathRef},
+        credentials::{ChessRiddleCredentials, CredentialStore, MemoryCredentialStore},
+        infra::{
+            path_authority::{PathAuthority, PathClass, PathOperation, PathRef},
+            test_server::FaultyStore,
+        },
         library_sync::{
             wire::{
                 LibraryFileKind, StudioLibraryFile, StudioLibraryList,
@@ -4286,10 +4303,32 @@ mod tests {
             config,
             database_repository,
             true,
+            Arc::new(MemoryCredentialStore::default()),
         )
         .await
     }
 
+    /// A connected device whose keyring is `store`.
+    async fn device_with_keyring(
+        origin: &str,
+        files: &[(&str, &[u8])],
+        store: Arc<FaultyStore>,
+        config: WorkerConfig,
+    ) -> TestHarness {
+        build_harness_inner(
+            origin,
+            SyncState::off(),
+            true,
+            files,
+            config,
+            Arc::new(DatabaseRepository::default()),
+            true,
+            store,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn build_harness_inner(
         origin: &str,
         initial_state: SyncState,
@@ -4298,6 +4337,7 @@ mod tests {
         config: WorkerConfig,
         database_repository: Arc<DatabaseRepository>,
         version_history: bool,
+        credential_store: Arc<dyn CredentialStore>,
     ) -> TestHarness {
         let temp = tempfile::tempdir().unwrap();
         let app_data = AppDataDir::for_test(temp.path());
@@ -4322,9 +4362,7 @@ mod tests {
 
         let folder_switch = FolderSwitchCoordinator::default();
 
-        let creds = Arc::new(ChessRiddleCredentials::with_store(Arc::new(
-            MemoryCredentialStore::default(),
-        )));
+        let creds = Arc::new(ChessRiddleCredentials::with_store(credential_store));
         creds.initialize(&app_data).unwrap();
         if connected {
             creds
@@ -6060,12 +6098,15 @@ mod tests {
 
         let mut cfg = fast_config();
         cfg.scan_interval = Duration::from_secs(300);
+        // The retry after a failed save waits, so each step sees what that save left behind.
+        cfg.backoff_base = Duration::from_secs(300);
+        cfg.backoff_max = Duration::from_secs(300);
         let harness = build_harness_with_config(
             &origin,
             SyncState::off(),
             true,
             &[("Alpha.pgn", ALPHA_PGN)],
-            cfg,
+            cfg.clone(),
         )
         .await;
 
@@ -6087,7 +6128,7 @@ mod tests {
 
         // 1. Rejection-clear site: edit file so it retries, allow upload, and make state_dir
         // unwritable inside `mock_put` (after the pre-PUT state write succeeded) so the
-        // rejection-clear `persist_state` fails and enters LocalError without clearing it.
+        // rejection-clear `persist_state` fails and enters LocalError with the old file on disk.
         std::fs::write(
             harness.workspace_dir.join("Alpha.pgn"),
             b"[Event \"Fixed\"]\n\n1. e4 c5 *\n",
@@ -6119,7 +6160,7 @@ mod tests {
         let entry = unsaved.entries.values().next().unwrap();
         assert!(entry.last_rejection.is_some() && entry.sent.is_some());
         // The website stored the upload, but neither its answer nor the cleared rejection could be
-        // saved. The next run recognises the upload in the website list and sends nothing.
+        // saved. The next run still knows both, saves them and sends nothing.
         harness
             .owner
             .sync_now(harness.workspace.clone())
@@ -6196,7 +6237,7 @@ mod tests {
             harness.folder_switch.clone(),
             Arc::clone(&harness.account),
             Arc::new(|_| {}),
-            fast_config(),
+            cfg,
         );
         wait_for_state(&owner, &harness.workspace, |s| {
             s.state == LibrarySyncState::LocalError
@@ -6215,8 +6256,8 @@ mod tests {
             .entries
             .contains_key(&entry_id));
 
-        // Re-insert the server file and run sync_now: because in-memory state still holds
-        // `entry_id`, the worker repeats the DELETE and then prunes and persists the removal.
+        // The row was deleted, also when that could not be saved: one that another device creates
+        // again stays, and the next run saves the removal.
         server.files.lock().unwrap().insert(
             entry_id.clone(),
             StudioLibraryFile {
@@ -6235,7 +6276,7 @@ mod tests {
         .await;
         assert_eq!(
             server.delete_count.load(Ordering::SeqCst),
-            deletes_before + 2
+            deletes_before + 1
         );
         assert!(!SyncState::load(&harness.state_dir)
             .entries
@@ -8432,11 +8473,89 @@ mod tests {
         }
     }
 
+    /// The sync state cannot be saved from the next download on. The download itself is written
+    /// through the scratch folder, which stays usable.
+    #[cfg(unix)]
+    fn refuse_saves_after_next_download(server: &MockServerState, harness: &TestHarness) {
+        use std::os::unix::fs::PermissionsExt;
+
+        harness
+            .state_dir
+            .ensure_child(std::ffi::OsStr::new(transfer::SCRATCH_DIR))
+            .unwrap();
+        let state_dir = harness.state_dir.path().to_path_buf();
+        *server.on_content_request.lock().unwrap() = Some(Box::new(move || {
+            std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        }));
+    }
+
+    #[cfg(unix)]
+    async fn accept_saves_after_a_failed_one(harness: &TestHarness) {
+        use std::os::unix::fs::PermissionsExt;
+
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::LocalError
+        })
+        .await;
+        std::fs::set_permissions(
+            harness.state_dir.path(),
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_database_download_whose_state_cannot_be_saved_is_neither_repeated_nor_asked_about() {
+        const REMOTE_ID: &str = "55555555-5555-4555-8555-555555555555";
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[]).await;
+        activate_test_db_root(&b);
+        let write = |bytes: &[u8]| {
+            mock_remote_write(
+                &server,
+                REMOTE_ID,
+                "Club",
+                LibraryFileKind::Games,
+                Some(LibrarySource::Database),
+                bytes,
+            )
+        };
+        write(ALPHA_PGN);
+        turn_on_synced(&b).await;
+
+        // The database's own PGN export differs from the website's bytes, so only the recorded
+        // state links the two.
+        refuse_saves_after_next_download(&server, &b);
+        b.owner
+            .get_remote(b.workspace.clone(), vec![REMOTE_ID.into()])
+            .await
+            .unwrap();
+        accept_saves_after_a_failed_one(&b).await;
+        let got = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && !s.files.is_empty()
+        })
+        .await;
+        assert_eq!(got.files.len(), 1, "files: {:?}", got.files);
+
+        refuse_saves_after_next_download(&server, &b);
+        write(BETA_PGN);
+        accept_saves_after_a_failed_one(&b).await;
+        let updated = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(updated.files.len(), 1, "files: {:?}", updated.files);
+        assert_eq!(updated.files[0].status, LibrarySyncFileStatus::Synced);
+        assert_eq!(server.content_count.load(Ordering::SeqCst), 2);
+        assert_eq!(server.put_count.load(Ordering::SeqCst), 0);
+        b.owner.shutdown().await;
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn a_download_names_its_file_also_when_the_sync_state_cannot_be_saved() {
-        use std::os::unix::fs::PermissionsExt;
-
         let server = MockServerState::new("acct-1");
         let origin = start_mock_server(Arc::clone(&server)).await;
         let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
@@ -8444,12 +8563,7 @@ mod tests {
         let id = only_server_id(&server);
         b.changes.lock().unwrap().clear();
 
-        // Blocked once the download has started, so the save after it is the one that fails.
-        let state_dir = b.state_dir.path().to_path_buf();
-        let blocked_dir = state_dir.clone();
-        *server.on_content_request.lock().unwrap() = Some(Box::new(move || {
-            std::fs::set_permissions(&blocked_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
-        }));
+        refuse_saves_after_next_download(&server, &b);
         mock_remote_write(
             &server,
             &id,
@@ -8458,17 +8572,217 @@ mod tests {
             None,
             BETA_PGN,
         );
-        wait_for_state(&b.owner, &b.workspace, |s| {
-            s.state == LibrarySyncState::LocalError
-        })
-        .await;
-        std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        accept_saves_after_a_failed_one(&b).await;
 
         assert_eq!(
             std::fs::read(b.workspace_dir.join("Alpha.pgn")).unwrap(),
             BETA_PGN
         );
         assert_eq!(wait_for_written_file(&b).await, handle);
+        b.owner.shutdown().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn turn_off_remove_deletes_a_row_once_also_when_that_cannot_be_saved() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+        let state_dir = b.state_dir.path().to_path_buf();
+        let (website, row) = (Arc::clone(&server), id.clone());
+        // The save after the deletion fails, and another device creates the row again before one
+        // succeeds: it is not this device's.
+        *server.on_delete_success.lock().unwrap() = Some(Box::new(move || {
+            std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+            let kind = LibraryFileKind::Games;
+            mock_remote_write(&website, &row, "Alpha", kind, None, BETA_PGN);
+        }));
+        b.owner
+            .turn_off(b.workspace.clone(), LibrarySyncTurnOffMode::Remove)
+            .await
+            .unwrap();
+        accept_saves_after_a_failed_one(&b).await;
+        wait_for_state(&b.owner, &b.workspace, |s| s.state == LibrarySyncState::Off).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+        assert_eq!(only_server_id(&server), id);
+        b.owner.shutdown().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_state_save_is_retried_without_a_command_and_repeats_no_upload() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        let state_dir = b.state_dir.path().to_path_buf();
+        let blocked_dir = state_dir.clone();
+        *server.on_put_success.lock().unwrap() = Some(Box::new(move || {
+            std::fs::set_permissions(&blocked_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        }));
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::LocalError
+        })
+        .await;
+
+        // While the folder stays read-only, runs go on and send nothing.
+        let lists = server.list_count.load(Ordering::SeqCst);
+        wait_for_count(&server.list_count, "no automatic run", |n| n >= lists + 3).await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
+
+        std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_keyring_that_fails_once_at_the_renewal_delays_the_upload_only() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let store = Arc::new(FaultyStore::default());
+        let b = device_with_keyring(
+            &origin,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            Arc::clone(&store),
+            multi_device_config(),
+        )
+        .await;
+        store.refuse_next_write.store(true, Ordering::SeqCst);
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(store.refused_writes.load(Ordering::SeqCst), 1);
+        assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn only_keyring_failures_in_a_row_count_toward_its_limit() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let store = Arc::new(FaultyStore::default());
+        let b = device_with_keyring(
+            &origin,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            Arc::clone(&store),
+            multi_device_config(),
+        )
+        .await;
+        // No run ends as done, so only the answered list request starts the count again.
+        *server.busy_put_name.lock().unwrap() = Some("Alpha".into());
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        for failure in 1..=MAX_KEYRING_RETRIES as usize + 2 {
+            let lists = server.list_count.load(Ordering::SeqCst);
+            wait_for_count(&server.list_count, "sync stopped", |n| n > lists).await;
+            // The next upload attempt is answered with 401, and its renewal cannot be stored.
+            store.refuse_next_write.store(true, Ordering::SeqCst);
+            server.fail_next_put_401.store(true, Ordering::SeqCst);
+            let deadline = Instant::now() + HANG_GUARD;
+            while store.refused_writes.load(Ordering::SeqCst) < failure {
+                assert!(Instant::now() < deadline, "no renewal {failure}");
+                tokio::time::sleep(POLL_INTERVAL).await;
+            }
+        }
+        *server.busy_put_name.lock().unwrap() = None;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn runs_started_by_an_edit_during_the_pause_count_toward_the_keyring_limit() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let store = Arc::new(FaultyStore::default());
+        // The pause itself never ends here: only an edit starts the next run.
+        let mut config = multi_device_config();
+        config.backoff_base = HELD_OPEN;
+        config.backoff_max = HELD_OPEN;
+        let b = device_with_keyring(
+            &origin,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            Arc::clone(&store),
+            config,
+        )
+        .await;
+        store.refuse_writes.store(true, Ordering::SeqCst);
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        let attempts = MAX_KEYRING_RETRIES as usize + 1;
+        for attempt in 1..=attempts {
+            let deadline = Instant::now() + HANG_GUARD;
+            while store.refused_writes.load(Ordering::SeqCst) < attempt {
+                assert!(Instant::now() < deadline, "no attempt {attempt}");
+                tokio::time::sleep(POLL_INTERVAL).await;
+            }
+            let pgn = format!("[Event \"Edit {attempt}\"]\n\n1. e4 e5 *\n");
+            edit_while_syncing(&b.workspace_dir.join("Alpha.pgn"), pgn.as_bytes()).await;
+        }
+        // Several scans after the last edit.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(store.refused_writes.load(Ordering::SeqCst), attempts);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_keyring_that_keeps_failing_is_asked_a_limited_number_of_times() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let store = Arc::new(FaultyStore::default());
+        let b = device_with_keyring(
+            &origin,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            Arc::clone(&store),
+            multi_device_config(),
+        )
+        .await;
+        store.refuse_writes.store(true, Ordering::SeqCst);
+        let attempts = MAX_KEYRING_RETRIES as usize + 1;
+
+        // A command starts a new count.
+        for round in 1..=2 {
+            if round == 1 {
+                b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+            } else {
+                b.owner.sync_now(b.workspace.clone()).await.unwrap();
+            }
+            let deadline = Instant::now() + HANG_GUARD;
+            while store.refused_writes.load(Ordering::SeqCst) < round * attempts {
+                assert!(Instant::now() < deadline, "the keyring was not asked again");
+                tokio::time::sleep(POLL_INTERVAL).await;
+            }
+            // Longer than the longest backoff and several scans, with a changed file.
+            let changed = if round == 1 { BETA_PGN } else { ALPHA_PGN };
+            edit_while_syncing(&b.workspace_dir.join("Alpha.pgn"), changed).await;
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            assert_eq!(
+                store.refused_writes.load(Ordering::SeqCst),
+                round * attempts
+            );
+            let snapshot = b.owner.snapshot(b.workspace.clone()).await.unwrap();
+            assert_eq!(snapshot.state, LibrarySyncState::KeyringError);
+        }
+        assert_eq!(server.list_count.load(Ordering::SeqCst), 0);
+
+        store.refuse_writes.store(false, Ordering::SeqCst);
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
         b.owner.shutdown().await;
     }
 
@@ -10369,6 +10683,7 @@ mod tests {
             multi_device_config(),
             Arc::new(DatabaseRepository::default()),
             false,
+            Arc::new(MemoryCredentialStore::default()),
         )
         .await;
         activate_test_db_root(&b);
@@ -11163,6 +11478,35 @@ mod tests {
             assert_eq!(server.files.lock().unwrap()[THEIR_ID].name, "Alpha");
             b.owner.shutdown().await;
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn keep_both_for_a_name_link_links_the_copy_also_when_that_cannot_be_saved() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = second_computer(&server, &origin).await;
+        refuse_saves_after_next_download(&server, &b);
+        resolve(&b, LibrarySyncResolution::KeepBoth).await;
+        accept_saves_after_a_failed_one(&b).await;
+
+        let done = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && s.files.len() >= 2
+        })
+        .await;
+        assert_eq!(done.files.len(), 2, "files: {:?}", done.files);
+        let copy = b.workspace_dir.join("Alpha (ChessRiddle).pgn");
+        assert!(file_reads_as(&copy, BETA_PGN));
+        assert!(file_reads_as(&b.workspace_dir.join("Alpha.pgn"), MINE_PGN));
+        // The website's file is untouched, and mine is there as a new one.
+        assert_eq!(server.files.lock().unwrap().len(), 2);
+        assert_eq!(server.files.lock().unwrap()[THEIR_ID].version, 1);
+        assert_eq!(server.contents.lock().unwrap()[THEIR_ID], BETA_PGN);
+        let puts = server.recorded_puts.lock().unwrap().clone();
+        assert!(puts
+            .iter()
+            .all(|put| put.studio_file_id != THEIR_ID && put.if_none_match.is_some()));
+        b.owner.shutdown().await;
     }
 
     #[tokio::test]

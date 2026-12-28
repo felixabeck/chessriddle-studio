@@ -288,7 +288,10 @@ pub(crate) enum LibrarySyncState {
     DatabaseFolderChanged {
         count: u32,
     },
+    /// The sync state could not be saved on this device.
     LocalError,
+    /// The keyring did not give or store the account's sign-in.
+    KeyringError,
 }
 
 /// Full Library sync snapshot for one workspace.

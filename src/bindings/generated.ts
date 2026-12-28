@@ -5505,7 +5505,15 @@ export type LibrarySyncState = { status: "off" } | { status: "otherFolder" } | {
  * Another Databases folder was chosen and `count` synced databases are not in it. PGN files
  * sync, databases wait until the user answers.
  */
-{ status: "databaseFolderChanged"; count: number } | { status: "localError" }
+{ status: "databaseFolderChanged"; count: number } | 
+/**
+ * The sync state could not be saved on this device.
+ */
+{ status: "localError" } | 
+/**
+ * The keyring did not give or store the account's sign-in.
+ */
+{ status: "keyringError" }
 /**
  * Why getting a website version onto this device did not work.
  */

@@ -120,6 +120,11 @@ function librarySyncBadge(state: LibrarySyncState, t: TFunction): BadgePresentat
         label: t("Library.Sync.Badge.LocalError", { defaultValue: "Local error" }),
         color: "danger",
       };
+    case "keyringError":
+      return {
+        label: t("Library.Sync.Badge.KeyringError", { defaultValue: "Keyring error" }),
+        color: "danger",
+      };
   }
 }
 

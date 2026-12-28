@@ -578,6 +578,11 @@ for (const { state, badge, message } of [
         badge: "Database folder changed",
         message: "Synced databases that are not in the new database folder: 2.",
     },
+    {
+        state: { status: "keyringError" },
+        badge: "Keyring error",
+        message: "This computer's keyring could not be read or written",
+    },
 ] satisfies { state: LibrarySyncState; badge: string; message: string }[]) {
     test(`library-sync: ${state.status} is named on the button and explained in the dialog`, async ({
         page,

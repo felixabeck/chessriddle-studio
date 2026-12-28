@@ -18,14 +18,16 @@ pub struct FaultyStore {
     inner: MemoryCredentialStore,
     pub silent: AtomicBool,
     pub refuse_writes: AtomicBool,
-    /// How many writes `refuse_writes` refused.
+    pub refuse_next_write: AtomicBool,
+    /// How many writes were refused.
     pub refused_writes: AtomicUsize,
     pub refuse_deletes: AtomicBool,
 }
 
 impl CredentialStore for FaultyStore {
     fn set(&self, key: &str, secret: &str) -> Result<(), Error> {
-        if self.refuse_writes.load(Ordering::SeqCst) {
+        let refused_next = self.refuse_next_write.swap(false, Ordering::SeqCst);
+        if refused_next || self.refuse_writes.load(Ordering::SeqCst) {
             self.refused_writes.fetch_add(1, Ordering::SeqCst);
             return Err(Error::CredentialRecoveryRequired);
         }
