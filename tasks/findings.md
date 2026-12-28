@@ -42532,7 +42532,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The security review is not mandatory for most sign-in and token code, and its instructions say that no refresh tokens exist
 
-* **ID:** f-20261228-39 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-39 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `.claude/skills/push/SKILL.md:296-319`, `:326-334`, `:527`; `.claude/agents/review-tauri-security.md:3`, `:36-52`, `:66-68`, `:77`
@@ -42541,6 +42541,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** add the seven files to the mandatory list, the table row and the lens description, and the same files plus `credentials.rs` to the Sensitive-Path list. Not all of `coach/**`: most Coach commits have nothing to do with sign-in. Replace the refresh paragraph with the rule from the header of `token_session.rs`: a rotated token is stored before the access token is handed out, with the named exception `may_use_unsaved`. Name functions instead of line numbers. Add no new gate for this (rule 6d).
 * **Proof:** reading: the three lists agree, and every named file and function exists.
 * **Prior art:** f-20261010-05 (rejected: a stale path only), f-20261215-04, 56ad57ab1.
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** the seven files are in the mandatory list, the table row and the lens description of `review-tauri-security`, and with `credentials.rs` in the Sensitive-Path list. The paragraph that denied refresh tokens is replaced by the rule of `token_session.rs` with its exception `may_use_unsaved`. The lens text names functions instead of line numbers. No new gate. Commit b1d0c44b9.
+* **Proof:** a one-off script: the three lists name the same 14 paths, every named file and function exists, no line reference is left. The lens then ran over the change of `lichess.rs` for f-20261228-34 and approved it.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"8ec91ba4687fd0c38eefaf121220b7e59777fa0fd1ab137fcb1af249da51ab87","header_sha256":"1e92d7950e57944b3af8bc702900527b7ae31cf167067f78a15616e5fa41819e","header_status":"handled","input_sha256":"89525783ffe66136ddc82e2dd183d074beb72fa205c32d04eabed6b0742c6c9d","kind":"mutation-receipt","operation":"4cf7dd85f3ade4555fd4162b4c9f54e3bb3150225ae0b07af206fa4d2e7c765a","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-39"],"target":"f-20261228-39","v":1} -->
 
 ---
 
