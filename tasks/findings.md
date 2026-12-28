@@ -42386,7 +42386,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A Studio window hidden five seconds after the start fetches no new games for half an hour, and the Guide still says games are fetched only at the start
 
-* **ID:** f-20261228-30 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-30 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Reproduced in a small probe with the real hook, not in the running app.
 * **Where:** `src/hooks/useAccountStartSync.ts:32-37`, `:55-59`; `src/components/assistant/topics/online-accounts.md:18-19` and its 18 translations
@@ -42395,6 +42395,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** a flag set when the first timer fires; the return handler checks it instead of `lastStart`. Guide: "After the first download, Studio fetches your new games by itself: when it starts, when you come back to its window and every half hour while it is open.", and that on Linux and macOS the games go into the Library's "Online games" folder. Update every translation and its `source:` value.
 * **Proof:** `src/hooks/useAccountStartSync.test.tsx`: hidden at 5 s, then visible: one fetch (red). Controls: a return before 5 s starts nothing early; two returns within five minutes start no second one.
 * **Prior art:** d-20261219-06, d-20261227-05.
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** a flag records that the start delay is over, and the return handler checks it, so a window hidden at five seconds fetches as soon as the player comes back. The Guide names the start, the return and the half hour, and the "Online games" folder on Linux and macOS, in 19 languages; its text raised the bundle's total ceiling (d-20261228-18). The hidden-start test was red before the fix. Seen in a browser in English, German and Japanese. Commit fc2bc2f5b.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"6a9868613f52a8be49d5f77e9a7722a496001a2c9da7f31a8755318df5a645f4","header_sha256":"d8f6ee4dd5a9d4b282c4b1c2cbe08eab7b9422ae03cefd24b2a3415d181eb496","header_status":"handled","input_sha256":"edd162ab1315022a1419ade0041df94f8cefa9320c89b6b3b32db28cfb6fb3ad","kind":"mutation-receipt","operation":"ee6912f412be12ac959b36de72133fe5ac3b6565bf969be5f0bbacf81ddb2c98","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-30"],"target":"f-20261228-30","v":1} -->
 
 ### Leaving the Accounts page during a download makes the next automatic fetch bring nothing, or shows a failed download twice
 
