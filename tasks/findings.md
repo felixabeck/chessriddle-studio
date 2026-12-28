@@ -42296,7 +42296,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Retrying a Lichess sign-in after a keyring failure can leave two accounts of the same name, one with a revoked token
 
-* **ID:** f-20261228-27 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-27 · **Status:** handled · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/credentials.rs` `store_lichess_token` (`:840-890`), `checked_keyring_write` (`:938-1021`), `reconcile` (`:1191-1250`); `src-tauri/src/oauth.rs` `persist_stashed_lichess_token` (`:388-414`); `src/utils/session.ts` `initializePersistedSessions` (`:343-370`)
@@ -42305,6 +42305,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** for Lichess look for a record of the same name, `Active` first, then `PendingAdd`, and continue a `PendingAdd` under its own handle. For pairs that already exist: when that name signs in again keep the record written and tombstone the others; when it is removed, remove all of that name. Do not choose at start (it cannot tell which token is dead), and do not copy "reconcile first" from the ChessRiddle door: one unrelated failing read would make the sign-in fail. The Coach stays exempt. Keep the revocation of f-20261101-30.
 * **Proof:** `RecordingStore::configured(true, false)`: store "a" (error), `set_write_then_error(false)`, store "a" again, new manager over the same directory: one account with the second token (red: two). Controls: `write_then_error_keyring_add_recovers_after_restart_without_leaking_a_token`, `reauthentication_reuses_the_existing_opaque_handle`, and two Coach connections with one label stay two.
 * **Prior art:** f-20261101-30 (its "worst case is a re-login" does not hold after a retry), f-20260912-01, f-20261004-02.
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** a sign-in continues an unconfirmed record under its own handle, Active first; other records of that name are removed after a successful sign-in and with a logout, their tokens revoked. Two Coach connections with one label stay two. Commit 3e50e505c.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"7767ddfc8726fe8dd0ada6021b9cd227eba69be071073cdd185077334288c279","header_sha256":"42cf788d48f17bd686feff1bcdbab71e566168ebdee49c5079a55d666d991e07","header_status":"handled","input_sha256":"f65a9b5c0a00dffa1939c1dc1f94cd24f60e55b044fe02b4a6b23129a098b28b","kind":"mutation-receipt","operation":"c3291aefee7fcfea772993e35e50077d0b7bee3958d4c717f3fd7dd7788ae312","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-27"],"target":"f-20261228-27","v":1} -->
 
 ### Studio leaves an old Lichess token valid when an account signs in again, and when a failed logout is finished at the next start
 
