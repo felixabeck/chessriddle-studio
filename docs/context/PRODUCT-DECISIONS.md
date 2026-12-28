@@ -536,6 +536,7 @@ finding ids and date.
 - **Technical record:** `d-20261124-23` and `d-20261125-05` in `tasks/decisions.md`; the website's half is
   `p-20261124-01`, `d-20261124-14` and `d-20261125-01` in the ChessRiddle repository.
 - **Date:** 2026-11-24.
+- **Superseded in part (2026-12-07):** sync also brings files and newer versions from the website to this computer, see "Library sync on several devices (feedback sheet row 50)". "One-way" and "Ruled out: two-way sync" no longer hold; the website still only reads.
 
 ## 2026-11-25 — Minimum games in the Preparation tab and an entry for online-only opponents
 
@@ -769,6 +770,7 @@ finding ids and date.
 - **Felix's reason:** Users should tick databases in the same "Sync with ChessRiddle" dialog as repertoires, click sync, and be done, with huge databases staying local under the existing "too many games" status.
 - **Technical record:** `d-20261128-01` to `d-20261128-04` in `tasks/decisions.md`; plan `tasks/plans/2026-11-27-library-sync-databases.md`.
 - **Date:** 2026-11-27.
+- **Superseded in part (2026-12-07):** "Ruled out: two-way sync" no longer holds, see "Library sync on several devices (feedback sheet row 50)".
 
 ## 2026-11-28 — Coach platform step 1 — own games, stored reviews and insights
 
@@ -1506,7 +1508,7 @@ finding ids and date.
 - **Question:** The friend's row 48: "In der Datenbanküberischt im Tab "Ereignisse werden Partien mit dem gleichen Turnier nicht gruppiert, wenn sie nicht im selben Jahr gespielt wurden. Passt natürlich nicht bei Vereinsmeisterschaft, die von Oktober bis Mai geht." Editions had been split by calendar year since 2026-11-08, a limit Felix saw before that build.
 - **Choice:** Games of one tournament name belong to one edition as long as no pause between them is longer than about four months (120 days, set after measuring Felix's own games and Mega); a longer pause starts the next edition. A season from October to May is one edition, two seasons are two, a name used twice in one year is two. The edition's year is its first year.
 - **Felix's words (verbatim, 2026-12-06):** "Do everything as you recommend. Full auto on a separate worktree." The recommendation was to group by date gaps (about 90 days, recomputed from all of a tournament's games after every change) and to measure on Mega first; the measurement moved the gap to 120 days.
-- **Not done:** a "2025/26" label for editions crossing New Year (the Events tab already shows each edition's dates); row 50 (syncing databases to a second device) is a separate question.
+- **Not done:** a "2025/26" label for editions crossing New Year (the Events tab already shows each edition's dates); row 50 (syncing databases to a second device) is a separate question (done 2026-12-07).
 - **Date:** 2026-12-06.
 
 ## 2026-12-06 — Repertoire lists: "Lines from here" (sheet row 37) and "Several replies" (sheet row 47)
@@ -1550,6 +1552,20 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-07):** "I would say, at first you can pick the color. You can say white or black, but this doesn't mean attacker or defender. It just means which side you want to play. Then you choose attacker or defender in a separate selection. Attacker means that you get an endgame that is winning, and defender means you get an endgame that is drawn but where you are let's say a pawn down and then you have to defend and hold the draw" … "And yes, you are right, of course it cannot be fully random and actually the pawn is not the important thing. The whole piece placement has to be so that it fulfills the conditions that we set above." On the proposal: "That sounds very good." His answers: "Own tab from New Tab (Recommended)", all four groups, "Download on first use (Recommended)", "Result secured (Recommended)". And: "there should be an immediate feedback when I either throw away the win or when I finally throw away the draw, there should be immediately be a feedback for the user with the ability to, or the option to take the last move back and make another move instead."
 - **Decided by the planning session (told to Felix, not his words):** three difficulty levels (Easy, Medium, Hard) plus "Any", graded from the positions' only-move moments and length, which is how "knapp" became levels; the choices on a thrown move are take back, show a correct move, or a new position; session results count solved at the first try, solved with take-backs and not solved; an "Analyse" action after a solved exercise; the family and technique names of plan `tasks/plans/2026-12-07-endgame-trainer.md`; the bishop-and-knight mate and queen against rook are attacker-only.
 - **Decided by the implementing session (not Felix's words):** a position left with "New position" after the user moved counts as not solved, one left before any move is not counted; "Show a correct move" draws the move as a green arrow and the position then counts as not solved; Take back exists on a thrown move and after a failed check, not during normal play; the technique selector appears only where a role has more than one technique; the level selector names three levels Easy/Medium/Hard (two levels: Easy/Hard); a defender position in which the only drawing move draws at once (for example promoting next to the king) is not offered, so the plan's two queen-against-pawn reference positions were replaced by pool members (`8/4Q3/5K2/8/8/8/3p4/2k5 w`, `8/8/8/6K1/1Q6/4k3/2p5/8 b`). For the rook family (Phase 2): the download card appears as soon as the family is chosen (the catalogue already says its tables are missing) and takes the place of New position; after the download the tab asks for a position at once. The rook techniques were tightened toward their textbook pictures after inspecting the pool samples: the Lucena needs the attacking rook to cut the defending king off; the Philidor needs the defending rook on its third rank; the Vančura needs the defending rook on the pawn's rank and the defending king on the far side; the short side needs a c- to f-pawn and the defending rook on the long side, at least three files away.
+- **Date:** 2026-12-07.
+
+## 2026-12-07 — Library sync on several devices (feedback sheet row 50)
+
+- **Question:** Library sync only sent files to the website. How do the same files and game databases reach a second computer, and what happens when both computers change one?
+- **Choice (the agents' wording, under Felix's delegation quoted below):**
+  - Website files this computer does not have are listed in the sync dialog, and the player gets the ones they choose ("Get from ChessRiddle").
+  - A newer website version replaces a local file that did not change since the last sync. Studio saves the current content as a version first.
+  - A file changed on both sides is never overwritten unasked: the player chooses the website version, their own, or both.
+  - The website stays read-only. It stores and hands out what the computers send.
+- **Ruled out:** Editing synced files on the website. Merging two versions of one file by itself.
+- **Felix's words (verbatim, 2026-12-07):** "Ask the user." and "Do everything as you recommend. Full auto on a separate worktree."
+- **Supersedes:** the one-way direction in the entries of 2026-11-24 and 2026-11-27 on Library sync.
+- **Technical record:** `d-20261207-05` in `tasks/decisions.md`; the run is recorded in `tasks/build-ledger.md` (2026-12-07); commit `2b71ead85`.
 - **Date:** 2026-12-07.
 
 ## 2026-12-08 — Endgames: changed choices and Studio's reply pause

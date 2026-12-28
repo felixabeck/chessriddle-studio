@@ -407,7 +407,8 @@ By-hand features without a Coach tool, each with its reason. A new feature adds 
 - The online position services (the Lichess explorer, Lichess Cloud, the tablebase and ChessDB): they send the position out of Studio, which is on the closed list.
 - Adding a ChessBase opening book to the opening explorer: the player picks the file. Taking one off the list is the player's too, because the list is what the Coach may read (`opening_books`).
 - The Library's folders, moving and renaming files, and the trash: a file's place is the player's; deleting is on the closed list.
-- Library sync with ChessRiddle, including the question what becomes of the website copies after another database folder was chosen: it sends files out of Studio and deletes copies, both on the closed list.
+- Library sync with ChessRiddle (turning it on or off, choosing the files, "Sync now", "Get from ChessRiddle", choosing a version after a conflict, and the question what becomes of the website copies after another database folder was chosen): it sends files out of Studio and deletes copies, both on the closed list.
+- Online accounts: adding and removing them, naming the player they belong to, and updating their games and statistics. The player says which accounts are theirs, and an update downloads from the network.
 - Pausing the training of a whole repertoire file or chapter: the `[Training "paused"]` tag is written by the Library's file command, which no Coach tool calls yet. The Coach pauses a single line (`write_game_comments`, `training`).
 - Layouts, tab arrangement, print and the browser extension's settings.
 - The Coach voice's downloads (the speech program, the voices and speech recognition): they put programs and models on this computer; the player installs and removes them in Settings or under an answer. Choosing the voice of a language belongs here too: another voice is another download.
