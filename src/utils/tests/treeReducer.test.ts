@@ -21,6 +21,8 @@ import {
     getNodeAtPath,
     getResolvedPathLength,
     isOneMoveSideLine,
+    isPausedLine,
+    isVisibleContinuation,
     annotatedLineToTree,
     lineToTree,
     longestBoardStatePath,
@@ -30,9 +32,11 @@ import {
     pathAcrossTrees,
     POSITION_NAME_INPUT_MAX_UNITS,
     practiceCardNodes,
+    repertoireNodeSet,
     rootHalfMoves,
     treeIterator,
     treeIteratorMainLine,
+    treeIteratorPlayedLine,
     type TreeNode,
     withScoresheetReviewMarks,
 } from "@/utils/treeReducer";
@@ -93,6 +97,60 @@ test("tree iterators preserve depth-first sibling positions and the exact main l
     ]);
     expect(countMainPly(root)).toBe(2);
     expect(countMainPly(second)).toBe(0);
+});
+
+test("the played line ends at the first marked move, and a mark on the root does not end it", () => {
+    const root = defaultTree().root;
+    const played = child("played", 1);
+    const last = child("last", 2);
+    const analysis = child("analysis", 3);
+    root.children.push(played);
+    played.children.push(last);
+    last.children.push(analysis);
+    root.gameEnd = {};
+    last.gameEnd = {};
+    analysis.gameEnd = {};
+
+    expect([...treeIteratorPlayedLine(root)].map(({ node }) => node.fen)).toEqual([
+        root.fen,
+        "played",
+        "last",
+    ]);
+});
+
+test("with the report's lines hidden, only one that is not the first continuation is left out", () => {
+    const reportLine = { reportLine: true } as const;
+    expect(isVisibleContinuation(reportLine, 0, false)).toBe(true);
+    expect(isVisibleContinuation(reportLine, 1, false)).toBe(false);
+    expect(isVisibleContinuation(reportLine, 1, true)).toBe(true);
+    expect(isVisibleContinuation({}, 1, false)).toBe(true);
+});
+
+test("a line is paused from its paused move on, and a path that leaves the tree is not", () => {
+    const root = defaultTree().root;
+    const paused = child("paused", 1);
+    paused.trainingPaused = true;
+    paused.children.push(child("below", 2));
+    root.children.push(child("trained", 1), paused);
+
+    expect(isPausedLine(root, [])).toBe(false);
+    expect(isPausedLine(root, [0])).toBe(false);
+    expect(isPausedLine(root, [1])).toBe(true);
+    expect(isPausedLine(root, [1, 0])).toBe(true);
+    expect(isPausedLine(root, [0, 3, 0])).toBe(false);
+});
+
+test("the repertoire's nodes are collected once per tree and color", () => {
+    const root = defaultTree().root;
+    const mistake = child("mistake", 1);
+    mistake.nags = [2];
+    root.children.push(child("move", 1), mistake);
+    const nodes = repertoireNodeSet(root, "white");
+
+    expect([...nodes]).toEqual([root, root.children[0]]);
+    expect([...repertoireNodeSet(root, "black")]).toEqual([root, ...root.children]);
+    expect(repertoireNodeSet(root, "white")).toBe(nodes);
+    expect(repertoireNodeSet({ ...root }, "white")).not.toBe(nodes);
 });
 
 test("defaultTree normalizes the root while preserving complete deterministic defaults", () => {
