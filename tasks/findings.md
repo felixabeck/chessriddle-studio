@@ -41816,3 +41816,45 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Verified:** 4,717 library and 2,133 application tests, clippy on Linux and Windows GNU, `cargo check` for macOS, coverage ratchet, contract gate, `pnpm verify:app` on a release build.
 * **Rejected:** workspace members or path dependencies (about 300,000 lines move for the same memory); several test binaries of one crate (production code compiled once per binary).
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"834abadbd3e04e40cf2942639bd58883a4b87334a07c7bc991acdeb3d1b1f0f0","header_sha256":"3ee9528fc683197d7dc0c92ea531413986d556c0d0a77b433d31ff42a4c017bc","header_status":"handled","input_sha256":"847f03001ceb8ed7dbea4dd3e5bf75e54dbb33f77509d11eb4e1103614a4dc67","kind":"mutation-receipt","operation":"e5496d8d8d6e1526f247f250b2fcaa978e8049ba65f320f484e44e8ab8fe629f","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-07"],"target":"f-20261227-07","v":1} -->
+
+---
+
+## 2026-12-28 — filed through the inbox spool
+
+### The daily frontend mutation check for the move tree is red: four rules of the tree have no test
+
+* **ID:** f-20261228-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** ea9a9004-e2db-4655-a30f-b08739815039
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-28, `pnpm ci:remote:check` before the f-20261227-07 push. Same kind as f-20261223-02.
+* **CI run:** 52182514330
+* **Repair owner:** ea9a9004-e2db-4655-a30f-b08739815039 on tuxedo-atlas, 2026-12-28T02:35:22Z
+* **First red:** newest result is Mutation run 52182514330 (job 161363220779) on `0fc46bd6a`, dispatched 2026-12-27.
+* **Where:** `src/utils/treeReducer.ts`: `isVisibleContinuation` (:247), `treeIteratorPlayedLine` (:295), `isPausedLine` (:640, two mutants), `repertoireNodeSet` (:654).
+* **Failure scenario:** `frontend-mutation (tree-path)` 99.27 under the threshold of 100: four survivors and one mutant without coverage. The job is red and `ci:remote:check` refuses every push.
+* **Defect:** no test observes that the first continuation shows even when it is a report's line, that an end mark on the root does not end the played line, that a path leaving the tree is not paused, or that the repertoire's node set is computed once per tree.
+* **Proof:** each surviving mutation applied by hand makes a test fail; `frontend-mutation (tree-path)` is green in the next run.
+
+### The weekly backend mutation check names 32 changes to search, PGN and game code that no test notices
+
+* **ID:** f-20261228-02 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** ea9a9004-e2db-4655-a30f-b08739815039
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-28, the re-check of f-20261226-12: the first complete backend run, 52182514330 on `0fc46bd6a`.
+* **CI run:** 52182514330
+* **Where:** `src-tauri/src/db/search.rs`: `matches_date` (:753-:770, 24 survivors: range bounds, the end of an open date, month lengths, leap years), `GameQuery::from(PositionStatsFilter)` (:142-:145, the fields player1, player2, start_date, include_unknown_results), `PositionQuery::is_reachable_by` (:332) and `can_reach` (:339) replaced by `true`. `src-tauri/src/pgn.rs:1529` (`<` to `<=` in `scan_games_cancelled`). `src-tauri/src/game.rs:1998` (field `slot` of `SessionCleanup` in `start_game`).
+* **Failure scenario:** a later change that drops a player or date from the position statistics' filter, or miscounts the last day of a month in a date search, passes every test in `db::search::tests`. The three jobs stay red, so a new survivor is not seen.
+* **Defect:** missing tests, or survivors that change nothing (the two reachability checks may only save time); the runner only runs each package's own test module, so a test elsewhere may already cover some.
+* **Proof:** each mutation applied by hand makes a test of its package's module fail, or its equivalence is recorded; `backend (database-search)`, `backend (pgn-parser)` and `backend (game-rules)` end green.
+
+### The daily mutation check of the workspace storage is stopped after two hours in three of five runs
+
+* **ID:** f-20261228-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** ea9a9004-e2db-4655-a30f-b08739815039
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-28, reading run 52182514330 before the f-20261227-07 push.
+* **CI run:** 52182514330
+* **Where:** `.github/workflows/mutation.yml:135` (`timeout-minutes: 120` of the frontend jobs), package `workspace-storage` in `scripts/frontend-mutation-packages.mjs`.
+* **Failure scenario:** `frontend-mutation (workspace-storage)` ended "The job has exceeded the maximum execution time of 2h0m0s" in runs 51550566187, 52084699008 and 52182514330. The two runs that finished took 107 and 113 minutes. A cancelled job counts as no result, so a survivor can stay unseen for days, and the package publishes no baseline. `tree-path` took 103 minutes in the same run and is next.
+* **Defect:** the package has grown to the job limit.
+* **Proof:** `frontend-mutation (workspace-storage)` ends with a result and clear room under its limit in the next run.
