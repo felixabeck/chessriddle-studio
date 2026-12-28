@@ -87,6 +87,13 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
               const next = await tauri.chessriddleAccount();
               accept(next);
               clearRemovalIfConnected(next);
+              // This read stored the sign-in that the keyring had just refused; the profile may
+              // still be unreadable, which has its own message.
+              if (
+                (next.status === "connected" || next.status === "statusUnreadable") &&
+                new ChessRiddleCommandError(cause).code === "storage"
+              )
+                return;
             } catch (refreshCause) {
               report(refreshCause);
             }

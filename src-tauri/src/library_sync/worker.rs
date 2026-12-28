@@ -481,6 +481,20 @@ impl LibrarySyncOwner {
             config,
             cancel: cancel.clone(),
         };
+        if let Some(account) = account.get() {
+            // Weak: the account must not keep this worker running.
+            let worker = sender.downgrade();
+            account.on_sign_in_stored(move || {
+                let Some(worker) = worker.upgrade() else {
+                    return;
+                };
+                if let Err(error) = worker.try_send(WorkerMessage::AccountConnected) {
+                    log::warn!(
+                        "library sync worker could not accept connect notification: {error}"
+                    );
+                }
+            });
+        }
         let join = tauri::async_runtime::spawn(async move {
             let mut actor = SyncActor::new(deps, initial_state);
             actor.run_loop(receiver).await;
@@ -496,12 +510,6 @@ impl LibrarySyncOwner {
             folder_switch,
             migration_wait_timeout,
             account,
-        }
-    }
-
-    pub(crate) fn notify_account_connected(&self) {
-        if let Err(error) = self.sender.try_send(WorkerMessage::AccountConnected) {
-            log::warn!("library sync worker could not accept connect notification: {error}");
         }
     }
 
@@ -5481,7 +5489,11 @@ mod tests {
         // Connect notification resumes a SignInNeeded worker.
         server.force_always_401.store(false, Ordering::SeqCst);
         server.list_oversized.store(true, Ordering::SeqCst);
-        harness.owner.notify_account_connected();
+        harness
+            .owner
+            .sender
+            .try_send(WorkerMessage::AccountConnected)
+            .unwrap();
         wait_for_state(&harness.owner, &harness.workspace, |s| {
             s.state == LibrarySyncState::ServerError
         })
@@ -8665,6 +8677,41 @@ mod tests {
         .await;
         assert_eq!(store.refused_writes.load(Ordering::SeqCst), 1);
         assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_new_sign_in_stored_by_a_status_read_resumes_sync_without_a_command() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let store = Arc::new(FaultyStore::default());
+        let b = device_with_keyring(
+            &origin,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            Arc::clone(&store),
+            multi_device_config(),
+        )
+        .await;
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        let account = b.owner.account.get().unwrap();
+        account.disconnect_for_test().await.unwrap();
+        b.owner.notify_account_disconnected();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::SignInNeeded
+        })
+        .await;
+
+        store.refuse_next_write.store(true, Ordering::SeqCst);
+        assert!(account.connect_for_test().await.0.is_err());
+        account.status_for_test().await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
         b.owner.shutdown().await;
     }
 

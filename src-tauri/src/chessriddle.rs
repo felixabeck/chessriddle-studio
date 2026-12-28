@@ -30,7 +30,10 @@ use crate::{
 use oauth2::TokenResponse;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 use tokio::{
     sync::{mpsc, oneshot},
     task::{JoinError, JoinSet},
@@ -301,6 +304,7 @@ struct Keeper<'a> {
     endpoints: &'a Endpoints,
     account: &'a mut Option<ChessRiddleAccountMetadata>,
     durability_uncertain: &'a mut bool,
+    on_stored: &'a OnceLock<OnStored>,
 }
 
 #[async_trait::async_trait]
@@ -330,6 +334,9 @@ impl TokenAuthority for Keeper<'_> {
                     .map_err(storage_failure("storing the session"))?;
                 *self.account = Some(account);
                 *self.durability_uncertain = uncertain;
+                if let Some(stored) = self.on_stored.get() {
+                    stored();
+                }
             }
         }
         Ok(())
@@ -599,10 +606,14 @@ enum Step {
     Transfer(Transfer),
 }
 
+/// Called when a new sign-in was stored, whichever request stored it.
+type OnStored = Box<dyn Fn() + Send + Sync>;
+
 #[derive(Clone)]
 pub(crate) struct AccountOwner {
     sender: mpsc::Sender<Request>,
     available: bool,
+    on_stored: Arc<OnceLock<OnStored>>,
 }
 
 struct Worker {
@@ -610,6 +621,8 @@ struct Worker {
     endpoints: Endpoints,
     http: reqwest::Client,
     submit_http: Result<reqwest::Client, AccountError>,
+    /// Shared with the [`AccountOwner`]s.
+    on_stored: Arc<OnceLock<OnStored>>,
     attempts: Arc<AttemptRegistry>,
     session: Option<Session>,
     loaded: bool,
@@ -644,8 +657,20 @@ impl AccountOwner {
         // The worker owns every accepted request through its terminal state even if IPC is dropped.
         // Dropping the final sender drains the bounded queue, then drops all native tokens.
         let worker = Worker::new(credentials, endpoints, http, submit_http);
+        let on_stored = worker.on_stored.clone();
         tauri::async_runtime::spawn(worker.serve(receiver));
-        Self { sender, available }
+        Self {
+            sender,
+            available,
+            on_stored,
+        }
+    }
+
+    /// Has `stored` called whenever a new sign-in was stored. There is one listener, Library sync.
+    pub(crate) fn on_sign_in_stored(&self, stored: impl Fn() + Send + Sync + 'static) {
+        if self.on_stored.set(Box::new(stored)).is_err() {
+            log::error!("chessriddle: a second listener for stored sign-ins was refused");
+        }
     }
 
     pub(crate) fn is_available(&self) -> bool {
@@ -769,6 +794,37 @@ impl AccountOwner {
         Self::spawn(credentials, endpoints, http.clone(), Ok(http))
     }
 
+    /// Connects with a browser that approves at once. Also returns whether it was opened.
+    #[cfg(test)]
+    pub(crate) async fn connect_for_test(&self) -> (Result<AccountStatus, AccountError>, bool) {
+        let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = opened.clone();
+        let opener: BrowserOpener = Arc::new(move |url| {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            let url = url::Url::parse(url).map_err(|error| error.to_string())?;
+            let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+            let answer = reqwest::Client::new()
+                .get(&query["redirect_uri"])
+                .query(&[("state", query["state"].as_str()), ("code", "code")]);
+            tokio::spawn(answer.send());
+            Ok(())
+        });
+        let answer = match self.request(Action::Connect(opener)).await {
+            Ok(Reply::Status(status)) => Ok(status),
+            Ok(_) => Err(AccountError::Server),
+            Err(error) => Err(error),
+        };
+        (answer, opened.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn status_for_test(&self) -> Result<AccountStatus, AccountError> {
+        match self.request(Action::Status).await? {
+            Reply::Status(status) => Ok(status),
+            _ => Err(AccountError::Server),
+        }
+    }
+
     #[cfg(test)]
     pub(crate) async fn disconnect_for_test(&self) -> Result<DisconnectOutcome, AccountError> {
         match self.request(Action::Disconnect).await? {
@@ -798,6 +854,7 @@ impl Worker {
             endpoints,
             http,
             submit_http,
+            on_stored: Arc::default(),
             attempts: Arc::new(AttemptRegistry::default()),
             session: None,
             loaded: false,
@@ -938,6 +995,7 @@ impl Worker {
         credentials: &'a Arc<ChessRiddleCredentials>,
         http: &'a reqwest::Client,
         endpoints: &'a Endpoints,
+        on_stored: &'a OnceLock<OnStored>,
         session: &'a mut Session,
     ) -> (&'a mut TokenSession, Keeper<'a>) {
         let Session {
@@ -953,6 +1011,7 @@ impl Worker {
                 endpoints,
                 account,
                 durability_uncertain,
+                on_stored,
             },
         )
     }
@@ -962,8 +1021,13 @@ impl Worker {
         let Some(session) = self.session.as_mut() else {
             return Ok(());
         };
-        let (tokens, mut keeper) =
-            Self::keeper(&self.credentials, &self.http, &self.endpoints, session);
+        let (tokens, mut keeper) = Self::keeper(
+            &self.credentials,
+            &self.http,
+            &self.endpoints,
+            &self.on_stored,
+            session,
+        );
         tokens.persist(&mut keeper).await
     }
 
@@ -977,8 +1041,13 @@ impl Worker {
                 AccountError::NotConnected
             });
         };
-        let (tokens, mut keeper) =
-            Self::keeper(&self.credentials, &self.http, &self.endpoints, session);
+        let (tokens, mut keeper) = Self::keeper(
+            &self.credentials,
+            &self.http,
+            &self.endpoints,
+            &self.on_stored,
+            session,
+        );
         match tokens.bearer(&mut keeper).await {
             Ok(bearer) => Ok(bearer),
             Err(BearerError::Ended) => {
@@ -1489,8 +1558,14 @@ impl Worker {
     }
 
     async fn connect(&mut self, opener: BrowserOpener) -> Result<AccountStatus, AccountError> {
-        if self.session.is_some() {
-            return Err(AccountError::AlreadyConnected);
+        if let Some(session) = self.session.as_ref() {
+            if session.account.is_some() {
+                return Err(AccountError::AlreadyConnected);
+            }
+            // The keyring refused the last sign-in, which is still held here: store it now
+            // instead of sending the user through the browser again.
+            self.persist().await?;
+            return self.status().await;
         }
         let authorization_url = format!("{}/auth/connect", self.endpoints.web_origin);
         let endpoints = self.endpoints.clone();
@@ -1611,24 +1686,34 @@ impl Worker {
         })
     }
 
+    /// Ends the session on the server, `true` when it is known to have ended. The local deletion is
+    /// already complete: tokens are used only for this, and a rotated refresh token is never
+    /// stored or used again.
     async fn revoke_session(&self, session: Session) -> bool {
         let left = session.tokens.into_revocable();
-        let access = match left.access {
-            Some(access) => access,
-            None => match request_refresh(&self.http, &self.endpoints, &left.refresh).await {
-                Ok(tokens) => tokens.access_token,
-                Err(AccountError::InvalidGrant) => return true,
-                Err(_) => return false,
-            },
-        };
-        // Local deletion is already complete. This credential is used only for this revoke,
-        // then dropped, and its rotated refresh token is never persisted or retried.
+        if let Some(access) = left.access {
+            match self.send_revoke(access).await {
+                // Expired or ended early on the server: the refresh token tells which.
+                Some(401) => {}
+                status => return status == Some(204),
+            }
+        }
+        match request_refresh(&self.http, &self.endpoints, &left.refresh).await {
+            Ok(tokens) => self.send_revoke(tokens.access_token).await == Some(204),
+            Err(AccountError::InvalidGrant) => true,
+            Err(_) => false,
+        }
+    }
+
+    /// The status the server answered with, `None` when it did not answer.
+    async fn send_revoke(&self, access: String) -> Option<u16> {
         self.http
             .post(self.endpoints.api("/desktop-auth/revoke"))
             .bearer_auth(access)
             .send()
             .await
-            .is_ok_and(|response| response.status().as_u16() == 204)
+            .ok()
+            .map(|response| response.status().as_u16())
     }
 
     async fn execute(&mut self, action: Action) -> Result<Step, AccountError> {
@@ -1655,7 +1740,12 @@ impl Worker {
             Action::Classify(request) => self.classify(request).await,
             Action::SubmitCoordinates(request) => self.submit_coordinates(request).await,
             Action::Status => self.status().await.map(Reply::Status),
-            Action::IsConnected => Ok(Reply::Connected(self.session.is_some())),
+            // As the Accounts page shows it: a sign-in the keyring refused is not connected yet.
+            Action::IsConnected => Ok(Reply::Connected(
+                self.session
+                    .as_ref()
+                    .is_some_and(|session| session.account.is_some()),
+            )),
             Action::Connect(opener) => self.connect(opener).await.map(Reply::Status),
             Action::Disconnect => self.disconnect().await.map(Reply::Disconnect),
             Action::LibraryList => Ok(Reply::LibraryList(self.library_list().await)),
@@ -2030,17 +2120,7 @@ pub(crate) async fn connect_chessriddle(
 ) -> Result<AccountStatus, AccountError> {
     let opener = sign_in_opener(app, window.label().to_owned(), attempt);
     match owner(&state)?.request(Action::Connect(opener)).await? {
-        Reply::Status(status) => {
-            if matches!(
-                status,
-                AccountStatus::Connected { .. } | AccountStatus::StatusUnreadable { .. }
-            ) {
-                if let Some(sync) = state.library_sync.get() {
-                    sync.notify_account_connected();
-                }
-            }
-            Ok(status)
-        }
+        Reply::Status(status) => Ok(status),
         _ => Err(AccountError::Server),
     }
 }
@@ -2159,6 +2239,8 @@ mod tests {
         profile_rating: Mutex<Option<f64>>,
         profile_unauthorized_once: AtomicBool,
         revoke_status: AtomicU16,
+        /// The access token a revoke is refused with 401 for.
+        revoke_refuses: Mutex<Option<String>>,
         refresh_after_removal: AtomicBool,
         token_network_failure: AtomicBool,
         revoke_network_failure: AtomicBool,
@@ -2552,12 +2634,12 @@ mod tests {
             "revoke must follow local removal"
         );
         state.revokes.fetch_add(1, Ordering::SeqCst);
-        assert!(headers
-            .get("Authorization")
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .starts_with("Bearer access-"));
+        let bearer = headers.get("Authorization").unwrap().to_str().unwrap();
+        let access = bearer.strip_prefix("Bearer ").unwrap();
+        assert!(access.starts_with("access-"));
+        if state.revoke_refuses.lock().unwrap().as_deref() == Some(access) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
         if state.revoke_network_failure.load(Ordering::SeqCst) {
             return broken_response();
         }
@@ -2682,6 +2764,7 @@ mod tests {
                 profile_rating: Mutex::new(Some(1550.0)),
                 profile_unauthorized_once: AtomicBool::new(false),
                 revoke_status: AtomicU16::new(204),
+                revoke_refuses: Mutex::default(),
                 refresh_after_removal: AtomicBool::new(false),
                 token_network_failure: AtomicBool::new(false),
                 revoke_network_failure: AtomicBool::new(false),
@@ -3661,7 +3744,11 @@ mod tests {
 
         for available in [false, true] {
             let (sender, receiver) = mpsc::channel(OWNER_QUEUE_CAPACITY);
-            let owner = AccountOwner { sender, available };
+            let owner = AccountOwner {
+                sender,
+                available,
+                on_stored: Arc::default(),
+            };
             for _ in 0..OWNER_QUEUE_CAPACITY {
                 let (reply, _) = oneshot::channel();
                 assert!(owner
@@ -4561,6 +4648,73 @@ mod tests {
                 assert_eq!(fixture.state.revokes.load(Ordering::SeqCst), 1);
                 assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 1);
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_the_keyring_refused_is_stored_by_the_next_connect_or_status() {
+        for by_connect in [true, false] {
+            let store = Arc::new(TestStore::default());
+            let (_temp, credentials) = credentials(store.clone(), false).await;
+            let fixture = Fixture::new(credentials.clone());
+            let owner = fixture.owner();
+            let told = Arc::new(AtomicUsize::new(0));
+            let count = told.clone();
+            owner.on_sign_in_stored(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            });
+            store.fail_next.store(true, Ordering::SeqCst);
+            let (first, opened) = owner.connect_for_test().await;
+            assert!(matches!(first, Err(AccountError::Storage)) && opened);
+            assert_eq!(owner.is_connected().await, Ok(false));
+            assert_eq!(told.load(Ordering::SeqCst), 0);
+
+            let status = if by_connect {
+                let (retry, opened) = owner.connect_for_test().await;
+                assert!(!opened);
+                retry
+            } else {
+                owner.status_for_test().await
+            };
+            let account = connected(Reply::Status(status.unwrap()));
+            assert_eq!(credentials.list().await.unwrap()[0].handle, account.handle);
+            assert_eq!(owner.is_connected().await, Ok(true));
+
+            // A stored account is connected, and reading it again is no new sign-in.
+            let (again, _) = owner.connect_for_test().await;
+            assert!(matches!(again, Err(AccountError::AlreadyConnected)));
+            owner.status_for_test().await.unwrap();
+            assert_eq!(told.load(Ordering::SeqCst), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_revoke_asks_the_refresh_token_whether_the_session_ended() {
+        for (token_status, revoke_status, pending, revokes) in [
+            (400, 204, false, 1),
+            (503, 204, true, 1),
+            (200, 204, false, 2),
+            (200, 401, true, 2),
+        ] {
+            let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+            credentials
+                .store("user".into(), "initial-refresh".into())
+                .await
+                .unwrap();
+            let fixture = Fixture::new(credentials);
+            let owner = fixture.owner();
+            owner.status_for_test().await.unwrap();
+            let state = &fixture.state;
+            *state.revoke_refuses.lock().unwrap() = Some("access-1".into());
+            state.revoke_status.store(revoke_status, Ordering::SeqCst);
+            state.token_status.store(token_status, Ordering::SeqCst);
+            assert!(matches!(
+                owner.disconnect_for_test().await.unwrap(),
+                DisconnectOutcome::Removed { revocation_pending, .. }
+                    if revocation_pending == pending
+            ));
+            assert_eq!(state.revokes.load(Ordering::SeqCst), revokes);
+            assert_eq!(state.refreshes.load(Ordering::SeqCst), 2);
         }
     }
 

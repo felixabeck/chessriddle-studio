@@ -341,6 +341,25 @@ test("an interrupted profile fetch after connect reconciles the native account o
   expect(onConnected).not.toHaveBeenCalled();
 });
 
+test.each([
+  { name: "stored since", next: connected, error: null },
+  {
+    name: "stored since, profile unreadable",
+    next: { status: "statusUnreadable", error: "network" },
+    error: "Network",
+  },
+  { name: "still refused", next: { status: "disconnected" }, error: "Storage" },
+])("a sign-in the keyring refused, $name, shows only the error that is left", async (entry) => {
+  await render();
+  mocks.connectChessriddle.mockRejectedValue(new ChessRiddleCommandError("storage"));
+  mocks.chessriddleAccount.mockResolvedValue(entry.next);
+  await click("Connect");
+  const errors = ["Storage", "Network"].filter((code) =>
+    host.textContent?.includes(`Home.ChessRiddle.Error.${code}`),
+  );
+  expect(errors).toEqual(entry.error ? [entry.error] : []);
+});
+
 test("connected durability warning asks for recovery after restart", async () => {
   mocks.chessriddleAccount.mockResolvedValue({
     ...connected,
