@@ -41920,7 +41920,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### What should Studio offer when the Databases folder changed and synced databases did not come along?
 
-* **ID:** f-20261228-06 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-06 · **Status:** open · **Area:** native-fs · **Root:** library-sync-databases-folder · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/library_sync/worker.rs` (sync states), `src/components/library/LibrarySyncDialog.tsx`, `src/components/settings/FolderSwitchModal.tsx`
@@ -41937,6 +41937,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Product impact:** with (a) the player is asked once, with (b) forgotten copies stay online, with (c) the copies disappear after a warning.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
 * **Decision made:** (a) database sync pauses and Studio asks once: keep the copies or remove them; then it goes on with the new folder — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice. Correction from the review: both answers apply only to the databases that did not come along.
+* **Approved design (2026-12-28):** plan reviewed by Antigravity in two rounds (plan, root cause, minimalism, persisted state, error handling), all approved. Build it as written; settle names and test details yourself. State version stays 1 and every new persisted field is optional.
+  * Command `library_sync_answer_database_folder(workspace, keep | remove)`. Outside the paused state it changes nothing and returns the current snapshot. Not active: `NotActive`. A failed state write: `LocalStorage`, and nothing changes in memory. Both answers adopt the new root.
+  * Keep drops the missing entries; their rows then appear under "On ChessRiddle, not on this device".
+  * Remove moves only their ids to a persisted `pendingRemovals` list (validated UUIDs, at most the entry limit), so the answer survives a restart and an offline spell. Each run deletes the listed ids until they are gone or no longer listed; those rows are not offered for download meanwhile. "Turn off, Remove" deletes the pending ones too; "Turn off, Keep" forgets them.
+  * The command also joins the error mapping in `src/platform/tauri.ts` (`CLOSED_ERROR_COMMANDS`), the registration and source scan in `src-tauri/src/main.rs`, and the generated bindings. Texts in all catalogues and the Guide topic `library-and-files.md` in every language; a dated entry in `docs/context/PRODUCT-DECISIONS.md` and a line in `docs/coach.md`.
+<!-- ledger-meta {"command":"set-header","effect_lines":5,"effect_sha256":"1a7c82d7c0370d649ffbcf9e5d061831b6530856196da904fe02ffcd8a264d7d","header_sha256":"2cfc7907961c002819b52977522bb6225a52866a42d205ce7c9103dae0d6b72f","header_status":"open","input_sha256":"9a73387e01f6eee791349107f646074f7948c174c6a95655f7faaf527a1b61b7","kind":"mutation-receipt","operation":"b70df8b39601ccbf9bab84831bd98726a7cdfe42254abb211be3bbd5bca8a0b7","options":{"headers":{"Entry":"lens","Root":"library-sync-databases-folder"},"section":null},"request_id_sha256":null,"results":["f-20261228-06"],"target":"f-20261228-06","v":1} -->
 
 ### A file the user unticked for sync is uploaded after all once it was away for a moment or, for a database, renamed outside Studio
 
