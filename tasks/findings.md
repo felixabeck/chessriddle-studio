@@ -42323,7 +42323,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After an ended ChessRiddle sign-in the entered puzzle solution is still lost, because the same account comes back under a new handle; unsaved coordinates rounds can go to another account
 
-* **ID:** f-20261228-26 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-26 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/state/chessRiddleTraining.ts:1089`, `:1172-1188`, `:1195-1211`; `src/state/coordinatesTraining.ts:239-270`, `:520-533`; `src/state/chessRiddleTrainingSummary.ts:69-95`; `src-tauri/src/chessriddle.rs:220-234`, `:325-346`, `:365-379`, `:977-984`, `:1157-1195`; `src-tauri/src/credentials.rs:848-884`
@@ -42333,6 +42333,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** store test: same id, new handle: `resume` and `retry` send the identical request (red). Coordinates: failed save as A, connect B, `retry` sends nothing (red). Controls: another id, and an unknown id in `resume`, load a puzzle; A with a new handle and the same id sends each round under its own `attemptId`. Native: `invalid_grant`, then connect: new handle, same id.
 * **Prior art:** d-20261124-23 (already rejects the local handle as account identity), d-20261217-13.
 * **Follow-up of:** f-20261225-40
+* **Closed:** 2026-12-28, commit 773138d3c. `AccountProfile` carries `user_id`, the `id` of `/users/me` (optional). `resume` and `retry` in `src/state/chessRiddleTraining.ts` compare it instead of the handle. Every unsaved coordinates round keeps the id of its account; `retry` asks which account is connected, sends that account's rounds (and rounds without an id, as before) under their own `attemptId`, and keeps the others with a message of its own (`Coordinates.OwnerNotConnected`, 20 languages). When the account cannot be read, or none is connected, rounds of a known account wait too; before, Retry without an account dropped them.
+* **Proof:** the new store tests fail with the two store files reverted and pass with the change; both guards were also measured red on their own. Native: `the_same_account_keeps_its_id_under_the_new_handle_of_a_new_sign_in`. The message was seen in a screenshot from the e2e container. The website's schema always sends `id`.
+* **Limit:** a round finished while the account could not be read has no id and is still sent to whichever account is connected, as the fix direction asked.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"0cd2bfc2dc07e046b276039299ab2a32e9e8393404576ddaf56ecf7e22ec88f3","header_sha256":"75cfca3d3e6b4a48ad3ee5356f331310fc882e672f18163fdf0610733623b3e1","header_status":"handled","input_sha256":"ed4b37dda0b9aae06258ac008f313ab856d1001b21687f3cd49ac255c63a0c33","kind":"mutation-receipt","operation":"7ef7888dd468349159b8a5f7e10771c9e4b38da33e3314e3c9e9258b4822d17f","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-26"],"target":"f-20261228-26","v":1} -->
 
 ### Retrying a Lichess sign-in after a keyring failure can leave two accounts of the same name, one with a revoked token
 
