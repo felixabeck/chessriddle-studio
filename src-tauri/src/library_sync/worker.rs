@@ -7991,7 +7991,7 @@ mod tests {
         seed_test_db(&path, Some("Club"), Some("2"), 2);
         sync_until_database_is(&harness, LibrarySyncFileStatus::Synced).await;
         let moved = path.with_extension("old");
-        std::fs::rename(&path, &moved).unwrap();
+        change_while_syncing(&harness, || std::fs::rename(&path, &moved)).await;
         std::fs::write(&path, b"damaged").unwrap();
         harness
             .owner
