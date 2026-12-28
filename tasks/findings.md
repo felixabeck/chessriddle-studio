@@ -41796,7 +41796,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The main crate's test compile has about 0.6 GiB of memory left in the laptop's gate scope and grows with the crate
 
-* **ID:** f-20261227-07 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261227-07 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** build · **Blocked:** none
 * **Filed from:** aac5254b-92d7-4f2b-a66a-c4ba21446603
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-27, drain session aac5254b, while working f-20261225-50. Measured on tuxedo-atlas.
@@ -41807,3 +41807,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Open question:** which modules become crates of their own (for example the database, PGN and engine code, or the Coach) so that the largest `rustc` halves, and how coverage areas, the release-surface checker (R5 refuses path dependencies) and the Specta registry follow.
 * **Prior art:** f-20261225-50 (debug info and the charge per job), f-20261023-04 (d-20261029-05).
 * **Proof:** a cold `cargo test --bins --no-run` in a scope with `memory.max` 11596410880 finishes with no swap used and `oom_kill 0`.
+* **Done 2026-12-28 (`923081839`, `refactor(backend): split the backend into a library and an application crate`):** the package has two crates now, the library `src-tauri/src/lib.rs` and the application `src-tauri/src/main.rs`; files stay in place. The open question is answered in the decision that governs this finding.
+* **Proof:** cold `cargo test --lib --bins --no-run` in a scope with `memory.max` 11596410880 and one job: exit 0, `memory.swap.peak` 0, `oom_kill 0`. Largest `rustc`: 8237088768 bytes (library tests), then 6588809216 (application tests) and 3897622528 (library); before 15560200192. `--lib` is new in that command because the library's tests are a target of their own.
+* **Followers:** Specta registry unchanged in `main.rs`, `src/bindings/generated.ts` identical. Coverage exports both test executables and counts a library function once (`mergeLibraryBuilds`); every baseline count and floor is unchanged and passes. R5 knows both crate roots and refuses any other use of the `test-support` feature. `RUST_COMPILER_JOB_BYTES` 19 → 10 GiB.
+* **Verified:** 4,717 library and 2,133 application tests, clippy on Linux and Windows GNU, `cargo check` for macOS, coverage ratchet, contract gate, `pnpm verify:app` on a release build.
+* **Rejected:** workspace members or path dependencies (about 300,000 lines move for the same memory); several test binaries of one crate (production code compiled once per binary).
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"834abadbd3e04e40cf2942639bd58883a4b87334a07c7bc991acdeb3d1b1f0f0","header_sha256":"3ee9528fc683197d7dc0c92ea531413986d556c0d0a77b433d31ff42a4c017bc","header_status":"handled","input_sha256":"847f03001ceb8ed7dbea4dd3e5bf75e54dbb33f77509d11eb4e1103614a4dc67","kind":"mutation-receipt","operation":"e5496d8d8d6e1526f247f250b2fcaa978e8049ba65f320f484e44e8ab8fe629f","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-07"],"target":"f-20261227-07","v":1} -->
