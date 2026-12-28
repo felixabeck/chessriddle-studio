@@ -42086,7 +42086,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After a database was linked to a PGN file, Library sync stays at "0 of 0" and no longer removes deleted databases from the website
 
-* **ID:** f-20261228-16 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-16 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/library_sync/scan.rs:564-580`; `src-tauri/src/db/linked_collections.rs:2117-2139`, `:2185-2211`; `src-tauri/src/db/mod.rs:371-389`; `src-tauri/src/db/linked_collections/migration.rs:664`; effect in `src-tauri/src/library_sync/worker.rs:2119-2130`, `:2334-2349`
@@ -42095,6 +42095,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** ask the collection service whether a listed database is retired and leave it out without making the scan incomplete. Use the rule of the two guards, handle AND disk identity, in one function that the guards use too: with the handle alone a retired file renamed outside Studio brings the fault back. Do not match the error text and do not skip on every `Conflict`. Do not delete the retired file. For the changelog: website copies of linked databases disappear after two complete scans, as for removed items.
 * **Proof:** scan test with a retired database beside a plain one: `databases_complete` is true and only the plain one is a candidate (red); the same after renaming the retired file on disk (red). Worker: two synced databases, link one: `Synced`, and deleting the other removes its row (red). Controls: an unreadable subfolder still makes the scan incomplete; a running folder move sends no delete (test at `worker.rs:7263`).
 * **Prior art:** f854236bf (database sync, did not account for linking of b470c0c84), d-20261020-11, d-20261128-01 to -04. The entry on the unreachable Databases folder has the same symptom from another cause; this one first.
+* **Closed:** 2026-12-28, commit `eca051fdb`. `Registry::retires_database` (handle or disk identity) is the one rule the three guards and the sync scan use; the scan leaves such a database out and stays complete. Scan test with a really linked database, also after a rename on disk (red before), and a worker test: `Synced` after the retirement, deleting the other database removes its row. Changelog: website copies of linked databases disappear after two complete scans.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"7b3726f3f3119521f2bdcbc75fbb10fad4ec78d13453840cc121c18efcdea184","header_sha256":"b990a5a3c0dda102295352c8da20bd3255c05542d5b765ffdbaaf3bbd668c70c","header_status":"handled","input_sha256":"a39a9f4e3f1518eb1963d7c0dd121d3a312706ef45e90ad01813beff11aa14e2","kind":"mutation-receipt","operation":"c0c5d8c7aac59c59f25df8958cd66eceacff6bf410a9008ead1447f445422d25","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-16"],"target":"f-20261228-16","v":1} -->
 
 ### While the Databases folder is not reachable, sync shows "0 of 0" without a reason and fetches changes from other devices only every 15 minutes
 
