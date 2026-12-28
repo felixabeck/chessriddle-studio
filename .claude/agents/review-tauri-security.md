@@ -1,6 +1,6 @@
 ---
 name: review-tauri-security
-description: Adversarial review lens for native security boundaries — OAuth token acquisition, credential storage and refresh, renderer-session sanitization, path containment and recursive deletion, signed download manifest verification, and bearer-token or raw-diagnostic egress. Invoked when the diff touches src-tauri/src/oauth.rs, src-tauri/src/credentials.rs, src/utils/session.ts, src-tauri/src/fs.rs, src-tauri/src/fs/**, src-tauri/src/infra/** or docs/signed-download-manifests.md.
+description: Adversarial review lens for native security boundaries — OAuth token acquisition, credential storage and refresh, renderer-session sanitization, path containment and recursive deletion, signed download manifest verification, and bearer-token or raw-diagnostic egress. Invoked when the diff touches src-tauri/src/oauth.rs, src-tauri/src/credentials.rs, src-tauri/src/chessriddle.rs, src-tauri/src/oauth_pkce.rs, src-tauri/src/lichess.rs, src-tauri/src/coach/accounts.rs, src-tauri/src/coach/chatgpt.rs, src-tauri/src/coach/connections.rs, src-tauri/src/coach/grok.rs, src/utils/session.ts, src-tauri/src/fs.rs, src-tauri/src/fs/**, src-tauri/src/infra/** or docs/signed-download-manifests.md.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: sonnet
@@ -35,60 +35,67 @@ swap, and a computed digest can still be ignored before installation.
 
 These are real trust transitions in this repository, not a generic security checklist:
 
-* `oauth.rs` turns an OAuth response secret into an access-token string at
-  `src-tauri/src/oauth.rs:312-321`, sends it to identity verification at
-  `src-tauri/src/oauth.rs:324-356`, and hands it to credential persistence at
-  `src-tauri/src/oauth.rs:663-670`. The migration command also accepts a legacy token but is
-  documented as never returning it at `src-tauri/src/oauth.rs:525-553`.
-* `credentials.rs` promises that only public metadata and journal state reach disk at
-  `src-tauri/src/credentials.rs:1-5`, while the OS credential manager is the secret store at
-  `src-tauri/src/credentials.rs:99-117`. Re-authentication deliberately replaces the secret
-  behind the same opaque handle at `src-tauri/src/credentials.rs:297-321`, and removal has a
-  journaled delete path at `src-tauri/src/credentials.rs:353-381`.
-* `session.ts` strips a legacy `accessToken` before the session schema accepts data at
-  `src/utils/session.ts:25-51` and `src/utils/session.ts:109-133`, then performs the one-way
-  native migration at `src/utils/session.ts:141-159`. The public session list is still written to
-  Web Storage at `src/utils/session.ts:75-77` and `src/utils/session.ts:203-204`, so a token
-  regression there would be a renderer-readable persistence leak.
+* `oauth.rs` signs in to Lichess: `exchange_code` turns the OAuth response into an access-token
+  string, `verify_identity` sends it to Lichess, and `persist_stashed_lichess_token` hands it to
+  credential persistence. `migrate_legacy_lichess_token` also accepts a legacy token but never
+  returns it. The callback listener and the PKCE flow that Lichess, ChessRiddle and ChatGPT
+  sign-in share are in `oauth_pkce.rs`; ChatGPT exchanges its code in `coach/chatgpt.rs`, the
+  other two through `oauth_pkce::exchange_code`.
+* The head of `credentials.rs` promises that only public metadata and journal state reach disk,
+  while the OS credential manager is the secret store behind `CredentialStore`. Re-authentication
+  deliberately replaces the secret behind the same opaque handle in `store_lichess_token`, and
+  removal has a journaled delete path in `remove`.
+* `session.ts` strips a legacy `accessToken` before the session schema accepts data in
+  `sanitizeLegacySessions`, then performs the one-way native migration in
+  `initializePersistedSessions`. The public session list is still written to Web Storage by
+  `persistSessions`, so a token regression there would be a renderer-readable persistence leak.
 * Path authority rejects symlink identities and records filesystem identity at
   `identity` in `src-tauri/src/infra/path_authority/mod.rs`; Unix resolution walks each component with
   no-follow opens and rechecks identity at `resolve_unix` in
   `src-tauri/src/infra/path_authority/resolved.rs`.
   The mutation layer's recursive removal is descriptor-relative, refuses links and special files,
-  and bounds descent at `src-tauri/src/infra/fs.rs:448-566`.
+  and bounds descent: `remove_tree_at` in `src-tauri/src/infra/fs.rs`.
 * Signed artifact verification is a security boundary: `fs.rs` requires integrity metadata for
   engine, database and puzzle operations and verifies a Minisign payload in
   `validate_artifact_integrity_with`; the downloaded bytes are hashed and compared before commit
   in `download_payload_network`. The exact URL/hash payload and rejection of unsigned legacy
   entries are part of the "Signed payload" and "Authentication scope" sections of
   `docs/signed-download-manifests.md`.
-
-There is no separate refresh-token type or refresh endpoint in these named files today. Do not
-invent a current refresh flow or report its absence as a defect; review any diff that introduces
-one for the same native-only storage and lifetime guarantees as the existing access token.
+* Refresh tokens rotate. `TokenSession` in `src-tauri/src/infra/token_session.rs` keeps the one
+  order for every signed-in account that has one: a rotated refresh token is stored before the
+  access token that came with it is handed out, and a rotation that could not be stored is stored
+  before anything else happens. The one exception is `TokenAuthority::may_use_unsaved`, which the
+  Coach's accounts (`src-tauri/src/coach/accounts.rs`) allow while the keyring cannot be reached;
+  its owner then goes on storing the rotation. The providers' refresh and revocation requests are
+  `request_refresh` and `revoke_session` in `src-tauri/src/chessriddle.rs`, and `refresh` and
+  `revoke` in `src-tauri/src/coach/chatgpt.rs` and `src-tauri/src/coach/grok.rs`; the Coach's
+  stored secrets are in `src-tauri/src/coach/connections.rs`. Lichess issues no refresh token:
+  `src-tauri/src/lichess.rs` sends the stored access token as it is.
 
 ## What to hunt
 
-1. **Bearer tokens stay native.** Trace every access token, legacy token, and any newly introduced
-   refresh token from acquisition through verification, migration, download and revocation. A
+1. **Bearer tokens stay native.** Trace every access token, legacy token and refresh token from
+   acquisition through verification, refresh, migration, download and revocation. A
    token must not enter a renderer-facing result, event/progress payload, serialized account
    metadata, session storage, URL/query, log message, panic, or error payload. Check both the
    native command and its renderer caller: the handle-only account shape at
-   `src-tauri/src/credentials.rs:47-51` and the handle-only authenticated download at
-   `download_lichess_games` in `src-tauri/src/fs.rs` are the intended boundary. A token accepted for migration is
-   not a token allowed to come back out.
+   `LichessAccountMetadata` in `src-tauri/src/credentials.rs` and the handle-only authenticated
+   download at `download_lichess_games` in `src-tauri/src/fs.rs` are the intended boundary. A token
+   accepted for migration is not a token allowed to come back out.
 2. **Credential storage and lifetime.** For changes to keyring or session persistence, prove that
    secrets use the OS credential store, that the on-disk registry contains only metadata/journal
    state, and that the service namespace cannot cross release and development identities. Check
    add, re-authentication, removal, startup reconciliation, failure after a write, and process or
-   session ownership. Report plaintext or unencrypted token storage, an orphaned secret, a secret
-   that survives the account/session that owns it, or a retry path that resurrects it. Do not treat
-   public usernames or account cards as credentials merely because they are in `localStorage`.
+   session ownership. For a rotating refresh token, check the order `TokenSession` keeps and that a
+   failed refresh removes the stored token only when the provider ended the session
+   (`RefreshError::Terminal`). Report plaintext or unencrypted token storage, an orphaned secret, a
+   secret that survives the account/session that owns it, or a retry path that resurrects it. Do
+   not treat public usernames or account cards as credentials merely because they are in `localStorage`.
 3. **Legacy-session sanitization and hostile storage.** When the renderer session shape changes,
    read the writer and reader together. Confirm malformed, absent and old records are rejected or
-   reduced to public metadata without logging their contents; the synchronous scrub at
-   `src/utils/session.ts:64-132` must happen before an asynchronous native migration can fail.
-   Check every success, quota/error and retry path for a second write of the original token, and
+   reduced to public metadata without logging their contents; the synchronous scrub in
+   `sanitizeLegacySessions` (`src/utils/session.ts`) must happen before an asynchronous native
+   migration can fail. Check every success, quota/error and retry path for a second write of the original token, and
    check that native metadata cannot be mistaken for a bearer token on hydration.
 4. **Containment is component- and identity-safe.** For every changed path operation, trace the
    root, every relative component, the missing-target case and the final open/mutation. Reject
@@ -106,8 +113,8 @@ one for the same native-only storage and lifetime guarantees as the existing acc
    mutation boundary. For archives, validate each entry before joining it under the private
    staging directory and install only the completed tree; the current archive path and atomic
    install boundaries are in `src-tauri/src/fs/archive.rs`, `src-tauri/src/fs/install.rs` and
-   `src-tauri/src/infra/fs.rs:570-713`. Include symlink, TOCTOU, target-substitution and partial
-   deletion cases, not only `..` strings.
+   `install_staging_dir_at` in `src-tauri/src/infra/fs.rs`. Include symlink, TOCTOU,
+   target-substitution and partial deletion cases, not only `..` strings.
 6. **Manifest signatures and digests are enforced, not ceremonial.** For every production
    `/engines`, `/databases` or `/puzzle_databases` path, require the complete schema, exactly
    64 hexadecimal SHA-256 characters, the compiled release key, and a cryptographic signature

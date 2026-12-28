@@ -295,6 +295,14 @@ fixes); everything else is `--role normal`. The globs do not replace named-lens 
 src-tauri/capabilities/**
 src-tauri/tauri.conf.json
 src-tauri/src/oauth.rs
+src-tauri/src/credentials.rs
+src-tauri/src/chessriddle.rs
+src-tauri/src/oauth_pkce.rs
+src-tauri/src/lichess.rs
+src-tauri/src/coach/accounts.rs
+src-tauri/src/coach/chatgpt.rs
+src-tauri/src/coach/connections.rs
+src-tauri/src/coach/grok.rs
 src-tauri/src/fs.rs
 src-tauri/src/fs/**
 src-tauri/src/pgn.rs
@@ -326,6 +334,13 @@ paths:
 ```text
 src-tauri/src/oauth.rs
 src-tauri/src/credentials.rs
+src-tauri/src/chessriddle.rs
+src-tauri/src/oauth_pkce.rs
+src-tauri/src/lichess.rs
+src-tauri/src/coach/accounts.rs
+src-tauri/src/coach/chatgpt.rs
+src-tauri/src/coach/connections.rs
+src-tauri/src/coach/grok.rs
 src/utils/session.ts
 src-tauri/src/fs.rs
 src-tauri/src/fs/**
@@ -524,7 +539,7 @@ lenses live in `~/.claude/agents/`, ChessRiddle Studio-specific ones in `.claude
 | `review-ipc-contract` | bare-string events vs. the Specta registry, correlation ids on broadcasts, stale generated bindings, listener lifetimes, capability scope | `src-tauri/src/main.rs`, any `#[tauri::command]`, any emit/listen call, `src/bindings/**`, `src/platform/**`, `src-tauri/capabilities/**`, `src-tauri/tauri.conf.json` |
 | `review-persisted-state` | `sessionStorage`/`localStorage` size and quota, write/read symmetry, keys shared across tabs, hydration of corrupt or absent data | `src/state/**`, `src/hooks/**`, `src/utils/tabs.ts`, `src/components/tabs/**`, any direct web-storage access |
 | `review-pgn-index` | game-boundary detection, the cached byte-offset index, reader position, `CastlingMode` symmetry across encode/decode, whole-file materialisation | `src-tauri/src/pgn.rs`, `src-tauri/src/pgn/**`, `src-tauri/src/lexer.rs`, `src-tauri/src/db/**`, `src-tauri/src/opening.rs`, `src-tauri/src/puzzle.rs`, `src/components/tabs/ImportModal.tsx`, `src/utils/db.ts` |
-| `review-tauri-security` | OAuth token acquisition, credential storage and refresh, renderer-session sanitization, path containment and recursive deletion, signed download manifest verification, bearer-token and raw-diagnostic egress | `src-tauri/src/oauth.rs`, `src-tauri/src/credentials.rs`, `src/utils/session.ts`, `src-tauri/src/fs.rs`, `src-tauri/src/fs/**`, `src-tauri/src/infra/**`, `docs/signed-download-manifests.md` |
+| `review-tauri-security` | OAuth token acquisition, credential storage and refresh, renderer-session sanitization, path containment and recursive deletion, signed download manifest verification, bearer-token and raw-diagnostic egress | `src-tauri/src/oauth.rs`, `src-tauri/src/credentials.rs`, `src-tauri/src/chessriddle.rs`, `src-tauri/src/oauth_pkce.rs`, `src-tauri/src/lichess.rs`, `src-tauri/src/coach/accounts.rs`, `src-tauri/src/coach/chatgpt.rs`, `src-tauri/src/coach/connections.rs`, `src-tauri/src/coach/grok.rs`, `src/utils/session.ts`, `src-tauri/src/fs.rs`, `src-tauri/src/fs/**`, `src-tauri/src/infra/**`, `docs/signed-download-manifests.md` |
 | `review-platform-semantics` | OS behavior of filesystem, handle, process and FFI code; platform-gated test parity across Linux, macOS and Windows | `src-tauri/src/**` with `cfg` on `target_os`, `windows` or `unix`, or filesystem/process/handle/FFI code; tests with platform-specific fixtures or cfg-gated helpers |
 
 Which lenses review a staged diff is decided by `~/.claude/references/push-review-policy.md`; this table
