@@ -42308,7 +42308,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Studio leaves an old Lichess token valid when an account signs in again, and when a failed logout is finished at the next start
 
-* **ID:** f-20261228-28 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-28 · **Status:** handled · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** security
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/credentials.rs` `store_lichess_token` (`:861-873`), `remove` (`:1140-1157`), `reconcile` (`:1231-1239`); `src-tauri/src/oauth.rs` `persist_stashed_lichess_token`, `migrate_legacy_token_internal`, `remove_lichess_account_internal`
@@ -42317,6 +42317,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** read the old token before overwriting, and revoke it, best effort, once the new one is stored; a failed read or revocation must not fail the sign-in. Skip it when both tokens are EQUAL: the legacy migration can store the same token again. Return the old token on an internal type, never in `LichessAccountStoreResult`, which goes to the renderer. For a pending deletion read the secret first and hand it to one best-effort revocation after the start; when `get` worked and `delete` failed, revoke at once. Do not simply set `removal_survives_keyring_failure` for Lichess.
 * **Proof:** `persist_stashed_lichess_token` twice for one name with a recording service: one revocation, of the first token (none today). A store whose `delete` fails, then a new start: the token is revoked. Controls: a first sign-in revokes nothing; migrating the token already stored revokes nothing.
 * **Prior art:** f-20261101-30, f-20261101-26, f-20261004-02, d-20260831-20.
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** the credential store collects each Lichess token it stops keeping and its callers revoke it: after a new sign-in or migration (never an equal token), at once when a logout's delete fails, and once after the next start for a logout the keyring refused. The token never enters `LichessAccountStoreResult`. Each part was reverted alone and turned its test red. Rejected: `removal_survives_keyring_failure` for Lichess, and storing unrevoked tokens on disk. Commit 3e50e505c.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f4c5cdd6e1119d0adb61c4eba7316cd48bd7dc3dd93fd43536ee6ba702345fc9","header_sha256":"e3b8fdef9f817abddfe6696fd80d161f52aaef3bf877744fe61acbc180e14f67","header_status":"handled","input_sha256":"45dc9daf01992cdb161a184479ddd3b959a5d636640292589b484f4175322c47","kind":"mutation-receipt","operation":"e92f3ac9191e2929a313fec82684e6b6410317c4d31b6dde46c1454fb88d9492","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-28"],"target":"f-20261228-28","v":1} -->
 
 ### A Lichess sign-in with another account than the typed one says only "Authentication failed"
 
