@@ -3108,6 +3108,7 @@
     "Guide.Title": "Guide",
     "Guide.Topics": "Topics",
     "Home.Accounts.Account": "Account",
+    "Home.Accounts.AccountMismatch": "The browser approved a different account than “{{username}}”. Check the username and your Lichess login in the browser.",
     "Home.Accounts.Add": "Add Account",
     "Home.Accounts.AllAccounts": "All accounts",
     "Home.Accounts.AllWebsites": "All websites",

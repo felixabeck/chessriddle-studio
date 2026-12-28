@@ -1,6 +1,6 @@
 import { tauri } from "@/platform/tauri";
 import { getDefaultStore } from "jotai";
-import type { AuthenticationStatus } from "@/bindings";
+import type { AuthenticationFailure, AuthenticationStatus } from "@/bindings";
 import { sessionsAtom } from "@/state/atoms";
 import { getLichessAccount } from "@/utils/lichess/api";
 import { upsertLichessSession } from "@/utils/session";
@@ -12,7 +12,7 @@ const POLL_INTERVAL_MS = 500;
 // jobs before native returns the job correlation id. Different aliases may share one account.
 export type LichessAuthenticationResult =
     | { ok: true; durabilityUncertain: boolean }
-    | { ok: false };
+    | { ok: false; reason: AuthenticationFailure };
 
 // Each job carries the sign-in attempt id the native side tags its browser link with. A caller that
 // joins a running job gets the same id; the link itself is sent once, to the listeners registered
@@ -52,7 +52,12 @@ export async function authenticateLichess(
     const completion = (async (): Promise<LichessAuthenticationResult> => {
         const started = await tauri.authenticate(username, attempt);
         const completed = await poll(started);
-        if (completed.state !== "succeeded") return { ok: false };
+        if (completed.state !== "succeeded") {
+            return {
+                ok: false,
+                reason: completed.state === "failed" ? completed.reason : "other",
+            };
+        }
         const metadata = completed.account;
         const account = (await getLichessAccount({ handle: metadata.handle }).catch(
             () => null,

@@ -3240,6 +3240,7 @@
     "Guide.Title": "Guide",
     "Guide.Topics": "Sujets",
     "Home.Accounts.Account": "Compte",
+    "Home.Accounts.AccountMismatch": "Un autre compte que « {{username}} » a été approuvé. Vérifiez le nom d’utilisateur et la connexion à Lichess dans le navigateur.",
     "Home.Accounts.Add": "Ajouter un compte",
     "Home.Accounts.AllAccounts": "Tous les comptes",
     "Home.Accounts.AllWebsites": "Tous les sites web",

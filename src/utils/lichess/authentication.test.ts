@@ -27,7 +27,7 @@ beforeEach(() => {
 
 describe("authenticateLichess", () => {
     test("tags the native sign-in with the attempt it reports, and a joining call gets the same one", async () => {
-        let settle!: (status: { state: "failed" }) => void;
+        let settle!: (status: { state: "failed"; reason: "other" }) => void;
         mocks.getAuthenticationStatus.mockReturnValue(
             new Promise((resolve) => {
                 settle = resolve;
@@ -37,9 +37,9 @@ describe("authenticateLichess", () => {
         const second = vi.fn();
         const running = authenticateLichess("alias", "Player", first);
         const joined = authenticateLichess("alias", " player ", second);
-        settle({ state: "failed" });
-        await expect(running).resolves.toEqual({ ok: false });
-        await expect(joined).resolves.toEqual({ ok: false });
+        settle({ state: "failed", reason: "other" });
+        await expect(running).resolves.toEqual({ ok: false, reason: "other" });
+        await expect(joined).resolves.toEqual({ ok: false, reason: "other" });
 
         expect(mocks.authenticate).toHaveBeenCalledTimes(1);
         const [, attempt] = mocks.authenticate.mock.calls[0] as [string, string];
@@ -49,9 +49,14 @@ describe("authenticateLichess", () => {
     });
 
     test("returns failure without upserting when native authentication fails", async () => {
-        mocks.getAuthenticationStatus.mockResolvedValue({ state: "failed" });
-        await expect(authenticateLichess("alias", "Player")).resolves.toEqual({ ok: false });
-        expect(getDefaultStore().get(sessionsAtom)).toEqual([]);
+        for (const reason of ["other", "account_mismatch"]) {
+            mocks.getAuthenticationStatus.mockResolvedValue({ state: "failed", reason });
+            await expect(authenticateLichess("alias", "Player")).resolves.toEqual({
+                ok: false,
+                reason,
+            });
+            expect(getDefaultStore().get(sessionsAtom)).toEqual([]);
+        }
     });
 
     test("upserts a successful native account", async () => {

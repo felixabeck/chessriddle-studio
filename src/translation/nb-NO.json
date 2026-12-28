@@ -3108,6 +3108,7 @@
     "Guide.Title": "Veiledning",
     "Guide.Topics": "Emner",
     "Home.Accounts.Account": "Konto",
+    "Home.Accounts.AccountMismatch": "En annen konto enn «{{username}}» ble godkjent. Kontroller brukernavnet og Lichess-innloggingen i nettleseren.",
     "Home.Accounts.Add": "Legg til konto",
     "Home.Accounts.AllAccounts": "Alle kontoer",
     "Home.Accounts.AllWebsites": "Alle nettsteder",

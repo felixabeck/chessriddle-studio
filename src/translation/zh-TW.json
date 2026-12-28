@@ -2976,6 +2976,7 @@
     "Guide.Title": "指南",
     "Guide.Topics": "主題",
     "Home.Accounts.Account": "帳號",
+    "Home.Accounts.AccountMismatch": "瀏覽器中授權的不是帳號「{{username}}」。請檢查使用者名稱和瀏覽器中的 Lichess 登入。",
     "Home.Accounts.Add": "添加账户",
     "Home.Accounts.AllAccounts": "所有帳戶",
     "Home.Accounts.AllWebsites": "所有網站",

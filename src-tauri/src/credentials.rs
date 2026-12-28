@@ -101,6 +101,15 @@ impl CredentialProvider {
             Self::Lichess => false,
         }
     }
+
+    /// Whether the journal collects the tokens it gives up for `take_given_up_tokens`. The other
+    /// providers' owners know what they replace or remove and withdraw it themselves.
+    fn collects_given_up_tokens(self) -> bool {
+        match self {
+            Self::Lichess => true,
+            Self::ChessRiddle | Self::Coach => false,
+        }
+    }
 }
 
 /// This handle has no conversion into a Lichess handle at the provider boundary.
@@ -409,6 +418,16 @@ impl AccountRecord {
             }
         }
     }
+
+    /// Whether this is an account named `username` that no deletion was recorded for.
+    fn holds_name(&self, username: &str) -> bool {
+        match self {
+            Self::Active(account) | Self::PendingAdd(account) => {
+                account.username.eq_ignore_ascii_case(username.trim())
+            }
+            Self::PendingDelete(_) => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -681,6 +700,9 @@ pub struct CredentialManager {
     /// process, so a sign-in can neither write an unrecorded keyring secret nor overwrite the
     /// registry file, whose journal and tombstones the next successful start reconciles.
     unavailable: AtomicBool,
+    /// Tokens this store no longer keeps and nobody has revoked yet, held in memory only. Every
+    /// caller of an operation that can add one empties it (`take_given_up_tokens`).
+    given_up_tokens: Mutex<Vec<String>>,
 }
 
 // Keep the credential manager's locks fail-closed after an unwind.
@@ -715,7 +737,44 @@ impl CredentialManager {
             registry: Mutex::new(RegistryFile::default()),
             registry_dir: Mutex::new(None),
             unavailable: AtomicBool::new(false),
+            given_up_tokens: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The tokens given up since the last call, for the caller to revoke at the provider: one
+    /// replaced by a new sign-in, one of a removal that failed or was finished at the start, and
+    /// one of a second record of the same account.
+    pub(crate) fn take_given_up_tokens(&self) -> Vec<String> {
+        credential_lock(&self.given_up_tokens)
+            .map(|mut tokens| std::mem::take(&mut *tokens))
+            .unwrap_or_default()
+    }
+
+    fn give_up(&self, token: Option<String>) {
+        let Some(token) = token.filter(|_| self.provider.collects_given_up_tokens()) else {
+            return;
+        };
+        match credential_lock(&self.given_up_tokens) {
+            Ok(mut tokens) => tokens.push(token),
+            Err(error) => log::warn!("a token that was given up cannot be revoked: {error:?}"),
+        }
+    }
+
+    /// The stored secret of an account about to lose it. A failed read is only logged: the
+    /// operation goes on, and that token is not revoked.
+    fn secret_to_give_up(&self, handle: &LichessAccountHandle) -> Option<String> {
+        if !self.provider.collects_given_up_tokens() {
+            return None;
+        }
+        self.store
+            .get(&self.provider.key(handle))
+            .unwrap_or_else(|error| {
+                log::warn!(
+                    "the old token of account {} could not be read and is not revoked: {error:?}",
+                    handle.0
+                );
+                None
+            })
     }
 
     /// Opens the registry and reconciles it with the OS keyring. On failure the store stays
@@ -845,30 +904,34 @@ impl CredentialManager {
         let mut registry = self.available_registry()?;
         // Re-authentication must retain the public opaque handle.  Otherwise a successful
         // refresh would orphan the old keyring entry and every persisted renderer session.
+        // An add the keyring did not confirm is continued under its own handle: a second record of
+        // the name would come back as a second account once the next start finds both secrets.
         let existing = if self.provider.reauthenticates_by_name() {
-            registry.accounts.values().find_map(|record| match record {
-                AccountRecord::Active(metadata)
-                    if metadata.username.eq_ignore_ascii_case(username.trim()) =>
-                {
-                    Some(metadata.clone())
-                }
-                AccountRecord::Active(_)
-                | AccountRecord::PendingAdd(_)
-                | AccountRecord::PendingDelete(_) => None,
-            })
+            let of_name = || {
+                registry
+                    .accounts
+                    .values()
+                    .filter(|record| record.holds_name(&username))
+            };
+            of_name()
+                .find(|record| matches!(record, AccountRecord::Active(_)))
+                .map(|record| (record, CredentialWriteKind::Reauthentication))
+                .or_else(|| {
+                    of_name()
+                        .next()
+                        .map(|record| (record, CredentialWriteKind::Add))
+                })
+                .map(|(record, kind)| (record.metadata().clone(), kind))
         } else {
             None
         };
-        if let Some(existing) = existing {
-            self.checked_keyring_write(
-                &mut registry,
-                &existing,
-                &token,
-                CredentialWriteKind::Reauthentication,
-            )?;
+        if let Some((account, kind)) = existing {
+            let durability_uncertain =
+                self.checked_keyring_write(&mut registry, &account, &token, kind)?;
+            self.remove_other_records(&mut registry, &account);
             return Ok(LichessAccountStoreResult {
-                account: existing,
-                durability_uncertain: false,
+                account,
+                durability_uncertain,
             });
         }
         if self
@@ -955,6 +1018,13 @@ impl CredentialManager {
             return Err(credential_directory_replaced());
         }
 
+        // Only a handle that is already recorded can have a secret this write replaces.
+        let replaced = if registry.accounts.contains_key(&metadata.handle.0) {
+            self.secret_to_give_up(&metadata.handle)
+                .filter(|old| old != token)
+        } else {
+            None
+        };
         let mut durability_uncertain = false;
         if matches!(kind, CredentialWriteKind::Add) {
             registry.accounts.insert(
@@ -968,6 +1038,10 @@ impl CredentialManager {
         }
 
         let set_result = self.store.set(&self.provider.key(&metadata.handle), token);
+        // After a failed write the old secret may still be the stored one.
+        if set_result.is_ok() {
+            self.give_up(replaced);
+        }
         let mut active_result = Ok(());
         if set_result.is_ok() && matches!(kind, CredentialWriteKind::Add) {
             registry.accounts.insert(
@@ -1122,12 +1196,54 @@ impl CredentialManager {
         let Some(record) = registry.accounts.get(&handle.0).cloned() else {
             return Ok(None);
         };
+        let removed = self.remove_record(&mut registry, record.clone());
+        // Another record of the same account would bring it back at the next start.
+        if self.provider.reauthenticates_by_name()
+            && !matches!(record, AccountRecord::PendingDelete(_))
+        {
+            self.remove_other_records(&mut registry, record.metadata());
+        }
+        removed.map(Some)
+    }
+
+    /// Removes every other record with the name of `account`. Best effort: when a secret cannot be
+    /// deleted, the tombstone finishes that at the next start; when the tombstone cannot be
+    /// written, the record is back at the next start and goes with the next sign-in or removal.
+    fn remove_other_records(&self, registry: &mut RegistryFile, account: &LichessAccountMetadata) {
+        let others: Vec<AccountRecord> = registry
+            .accounts
+            .values()
+            .filter(|record| {
+                record.holds_name(&account.username) && record.metadata().handle != account.handle
+            })
+            .cloned()
+            .collect();
+        for record in others {
+            let handle = record.metadata().handle.0.clone();
+            match self.remove_record(registry, record) {
+                Ok(removed) => self.give_up(removed.token),
+                Err(error) => log::warn!(
+                    "the second record {handle} of an account could not be removed yet: {error:?}"
+                ),
+            }
+        }
+    }
+
+    /// Records the deletion of one account, then deletes its secret and its record. When a step
+    /// after the read fails, the token is returned if the removal still counts
+    /// (`removal_survives_keyring_failure`), and given up otherwise.
+    fn remove_record(
+        &self,
+        registry: &mut RegistryFile,
+        record: AccountRecord,
+    ) -> Result<RemovedLichessCredential, Error> {
         let metadata = record.metadata().clone();
+        let handle = metadata.handle.clone();
         registry.accounts.insert(
             handle.0.clone(),
             AccountRecord::PendingDelete(metadata.clone()),
         );
-        let commit = match self.persist_locked(&registry) {
+        let commit = match self.persist_locked(registry) {
             Ok(commit) => commit,
             Err(error) => {
                 if self.provider.removal_survives_keyring_failure() {
@@ -1148,15 +1264,16 @@ impl CredentialManager {
         };
         if let Err(error) = self.store.delete(&self.provider.key(&metadata.handle)) {
             if self.provider.removal_survives_keyring_failure() {
-                return Ok(Some(RemovedLichessCredential {
+                return Ok(RemovedLichessCredential {
                     token,
                     durability_uncertain,
-                }));
+                });
             }
+            self.give_up(token);
             return Err(error);
         }
         registry.accounts.remove(&handle.0);
-        match self.persist_locked(&registry) {
+        match self.persist_locked(registry) {
             Ok(RegistryCommit::Durable) => {}
             Ok(RegistryCommit::CommittedDurabilityUncertain) => {
                 durability_uncertain = true;
@@ -1166,18 +1283,19 @@ impl CredentialManager {
                     .accounts
                     .insert(handle.0.clone(), AccountRecord::PendingDelete(metadata));
                 if self.provider.removal_survives_keyring_failure() {
-                    return Ok(Some(RemovedLichessCredential {
+                    return Ok(RemovedLichessCredential {
                         token,
                         durability_uncertain: true,
-                    }));
+                    });
                 }
+                self.give_up(token);
                 return Err(error);
             }
         }
-        Ok(Some(RemovedLichessCredential {
+        Ok(RemovedLichessCredential {
             token,
             durability_uncertain,
-        }))
+        })
     }
 
     pub async fn remove_async(
@@ -1229,6 +1347,7 @@ impl CredentialManager {
                     );
                 }
                 AccountRecord::PendingDelete(_) => {
+                    self.give_up(self.secret_to_give_up(&metadata.handle));
                     self.store.delete(&self.provider.key(&metadata.handle))?;
                     registry.accounts.remove(&handle);
                     log_uncertain_commit(
@@ -1649,6 +1768,12 @@ pub(crate) mod tests {
             Err(Error::CredentialRecoveryRequired)
         ));
         assert_eq!(credentials.list().await.unwrap().len(), bound);
+
+        // Removing one leaves the other of the same label.
+        credentials.remove(first.handle).await.unwrap().unwrap();
+        let left = credentials.list().await.unwrap();
+        assert_eq!(left.len(), bound - 1);
+        assert!(left.iter().any(|account| account.username == "home"));
     }
 
     #[tokio::test]
@@ -2198,6 +2323,187 @@ pub(crate) mod tests {
             .initialize(&AppDataDir::for_test(temp.path()))
             .unwrap();
         assert_eq!(after_restart.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_retried_sign_in_continues_the_add_the_keyring_did_not_confirm() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Arc::new(RecordingStore::configured(true, false));
+        let manager = CredentialManager::new(store.clone());
+        manager
+            .initialize(&AppDataDir::for_test(temp.path()))
+            .unwrap();
+        assert!(manager
+            .store_lichess_token("a".into(), "first".into())
+            .is_err());
+        store.set_write_then_error(false);
+        let account = manager
+            .store_lichess_token("A".into(), "second".into())
+            .unwrap()
+            .account;
+        assert_eq!(manager.take_given_up_tokens(), vec!["first"]);
+
+        let after_restart = CredentialManager::new(store);
+        after_restart
+            .initialize(&AppDataDir::for_test(temp.path()))
+            .unwrap();
+        assert_eq!(after_restart.list().unwrap(), vec![account.clone()]);
+        assert_eq!(
+            after_restart.token(&account.handle).unwrap().as_deref(),
+            Some("second")
+        );
+    }
+
+    #[test]
+    fn a_refused_reauthentication_does_not_give_up_the_stored_token() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Arc::new(crate::infra::test_server::FaultyStore::default());
+        let manager = CredentialManager::new(store.clone());
+        manager
+            .initialize(&AppDataDir::for_test(temp.path()))
+            .unwrap();
+        let account = manager
+            .store_lichess_token("a".into(), "working".into())
+            .unwrap()
+            .account;
+        store.refuse_writes.store(true, Ordering::Relaxed);
+        assert!(manager
+            .store_lichess_token("a".into(), "new".into())
+            .is_err());
+        assert!(manager.take_given_up_tokens().is_empty());
+        assert_eq!(
+            manager.token(&account.handle).unwrap().as_deref(),
+            Some("working")
+        );
+    }
+
+    #[test]
+    fn signing_in_again_prefers_the_active_record_over_an_unconfirmed_one() {
+        let manager = CredentialManager::new(Arc::new(MemoryCredentialStore::default()));
+        let [unconfirmed, active] = [
+            "00000000-0000-4000-8000-000000000000",
+            "ffffffff-ffff-4fff-bfff-ffffffffffff",
+        ]
+        .map(|handle| LichessAccountMetadata {
+            handle: LichessAccountHandle(handle.into()),
+            username: "user".into(),
+        });
+        manager.registry.lock().unwrap().accounts = BTreeMap::from([
+            (
+                unconfirmed.handle.0.clone(),
+                AccountRecord::PendingAdd(unconfirmed),
+            ),
+            (
+                active.handle.0.clone(),
+                AccountRecord::Active(active.clone()),
+            ),
+        ]);
+        let stored = manager
+            .store_lichess_token("user".into(), "new".into())
+            .unwrap();
+        assert_eq!(stored.account, active);
+        assert_eq!(manager.registry.lock().unwrap().accounts.len(), 1);
+    }
+
+    /// Two records of one account, as a retried sign-in left them before it continued the first.
+    fn start_with_a_pair(
+        root: &AppDataDir,
+        store: &Arc<RecordingStore>,
+    ) -> (CredentialManager, [LichessAccountMetadata; 2]) {
+        let directory =
+            ensure_app_owned_default_dir(root, AppOwnedDefaultRoot::Credentials).unwrap();
+        let pair = ["user", "User"].map(|username| LichessAccountMetadata {
+            handle: LichessAccountHandle::new(),
+            username: username.into(),
+        });
+        let registry = RegistryFile {
+            version: REGISTRY_VERSION,
+            accounts: pair
+                .iter()
+                .map(|account| {
+                    store
+                        .set(&account.handle.key(), &format!("old-{}", account.username))
+                        .unwrap();
+                    (
+                        account.handle.0.clone(),
+                        AccountRecord::Active(account.clone()),
+                    )
+                })
+                .collect(),
+        };
+        fs::write(
+            directory.path().join(REGISTRY_FILE),
+            serde_json::to_vec(&registry).unwrap(),
+        )
+        .unwrap();
+        let manager = CredentialManager::new(store.clone());
+        manager.initialize(root).unwrap();
+        assert_eq!(manager.list().unwrap().len(), 2);
+        (manager, pair)
+    }
+
+    #[test]
+    fn signing_in_again_leaves_one_record_of_an_account_stored_twice() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = AppDataDir::for_test(temp.path());
+        let store = Arc::new(RecordingStore::default());
+        let (manager, _) = start_with_a_pair(&root, &store);
+
+        let kept = manager
+            .store_lichess_token("user".into(), "new".into())
+            .unwrap()
+            .account;
+        assert_eq!(manager.list().unwrap(), vec![kept.clone()]);
+        assert_eq!(manager.token(&kept.handle).unwrap().as_deref(), Some("new"));
+        let mut given_up = manager.take_given_up_tokens();
+        given_up.sort();
+        assert_eq!(given_up, vec!["old-User", "old-user"]);
+    }
+
+    #[test]
+    fn removing_an_account_stored_twice_removes_both_records_even_when_deletes_fail() {
+        for fail_delete in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = AppDataDir::for_test(temp.path());
+            let store = Arc::new(RecordingStore::configured(false, fail_delete));
+            let (manager, [first, _]) = start_with_a_pair(&root, &store);
+
+            let removed = manager.remove(&first.handle);
+            let mut tokens = manager.take_given_up_tokens();
+            if fail_delete {
+                assert!(removed.is_err());
+            } else {
+                tokens.extend(removed.unwrap().unwrap().token);
+            }
+            tokens.sort();
+            assert_eq!(tokens, vec!["old-User", "old-user"]);
+            assert!(manager.list().unwrap().is_empty());
+
+            store
+                .fail_delete
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+            let after_restart = CredentialManager::new(store);
+            after_restart.initialize(&root).unwrap();
+            assert!(after_restart.list().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn removing_one_account_leaves_accounts_of_other_names() {
+        let temp = tempfile::tempdir().unwrap();
+        let manager = CredentialManager::new(Arc::new(MemoryCredentialStore::default()));
+        manager
+            .initialize(&AppDataDir::for_test(temp.path()))
+            .unwrap();
+        let [removed, other] = ["one", "two"].map(|name| {
+            manager
+                .store_lichess_token(name.into(), format!("token-{name}"))
+                .unwrap()
+                .account
+        });
+        manager.remove(&removed.handle).unwrap().unwrap();
+        assert_eq!(manager.list().unwrap(), vec![other]);
+        assert!(manager.take_given_up_tokens().is_empty());
     }
 
     #[tokio::test]
@@ -3492,6 +3798,7 @@ pub(crate) mod tests {
             }),
             registry_dir: Mutex::new(None),
             unavailable: AtomicBool::new(false),
+            given_up_tokens: Mutex::new(Vec::new()),
         };
         let absent = LichessAccountHandle("56d05779-a8d4-426b-97a6-a237a4b4d31d".into());
 

@@ -3108,6 +3108,7 @@
     "Guide.Title": "Gids",
     "Guide.Topics": "Onderwerpen",
     "Home.Accounts.Account": "Account",
+    "Home.Accounts.AccountMismatch": "Er is een ander account dan ‘{{username}}’ goedgekeurd. Controleer de gebruikersnaam en je Lichess-login in de browser.",
     "Home.Accounts.Add": "Account toevoegen",
     "Home.Accounts.AllAccounts": "Alle accounts",
     "Home.Accounts.AllWebsites": "Alle websites",

@@ -2976,6 +2976,7 @@
     "Guide.Title": "ガイド",
     "Guide.Topics": "トピック",
     "Home.Accounts.Account": "アカウント",
+    "Home.Accounts.AccountMismatch": "「{{username}}」とは別のアカウントが承認されました。ユーザー名とブラウザのLichessログインを確認してください。",
     "Home.Accounts.Add": "アカウントを追加",
     "Home.Accounts.AllAccounts": "すべてのアカウント",
     "Home.Accounts.AllWebsites": "すべてのサイト",

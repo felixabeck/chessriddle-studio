@@ -614,6 +614,10 @@ pub enum Error {
     #[error("OAuth failure: {0}")]
     OAuthFailure(String),
 
+    /// The account approved in the browser is not the one the sign-in was started for.
+    #[error("OAuth account mismatch")]
+    OAuthAccountMismatch,
+
     #[error("Credential operation failed")]
     CredentialFailure(String),
 
@@ -962,7 +966,7 @@ impl Error {
             | Self::Conflict(_)
             | Self::StaleProgressLease => ErrorCategory::Conflict,
             Self::ResourceLimit(_) => ErrorCategory::ResourceLimit,
-            Self::OAuthFailure(_) => ErrorCategory::Authentication,
+            Self::OAuthFailure(_) | Self::OAuthAccountMismatch => ErrorCategory::Authentication,
             Self::CredentialFailure(_) | Self::CredentialRecoveryRequired => {
                 ErrorCategory::Credential
             }

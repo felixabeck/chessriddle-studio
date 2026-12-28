@@ -64,6 +64,16 @@ function Accounts() {
     });
   }, [t]);
 
+  const showAccountMismatch = useCallback(
+    (username: string) => {
+      notifications.show({
+        message: t("Home.Accounts.AccountMismatch", { username }),
+        color: "danger",
+      });
+    },
+    [t],
+  );
+
   const showLinkDurabilityUncertain = useCallback(() => {
     notifications.show({
       message: t("Home.Accounts.LinkDurabilityUncertain", {
@@ -94,7 +104,7 @@ function Accounts() {
       try {
         const account = await getLichessAccount({ username });
         if (!account) return false;
-        addLichessSession(alias, { username, account });
+        addLichessSession(alias, { username: account.username, account });
         return true;
       } catch (cause) {
         notifyUnlessCancelled(t("Common.Error"), cause);
@@ -115,7 +125,8 @@ function Accounts() {
         try {
           const result = await authenticateLichess(alias, username, onAttempt);
           if (!result.ok) {
-            showAuthenticationFailed();
+            if (result.reason === "account_mismatch") showAccountMismatch(username);
+            else showAuthenticationFailed();
             return false;
           }
           if (result.durabilityUncertain) showLinkDurabilityUncertain();
@@ -128,7 +139,7 @@ function Accounts() {
       }
       return addLichessNoLogin(alias, username);
     },
-    [addLichessNoLogin, showAuthenticationFailed, showLinkDurabilityUncertain],
+    [addLichessNoLogin, showAccountMismatch, showAuthenticationFailed, showLinkDurabilityUncertain],
   );
 
   return (
@@ -203,7 +214,8 @@ function AccountModal({
   }
 
   async function addAccount() {
-    if (submitLock.current) return;
+    const name = username.trim();
+    if (submitLock.current || name === "") return;
     submitLock.current = true;
     setIsPending(true);
     try {
@@ -211,8 +223,8 @@ function AccountModal({
       // converter otherwise reports a negative branch count here (d-20261023-13).
       const add =
         website === "lichess"
-          ? () => addLichess(alias, username, withLogin, setSignInAttempt)
-          : () => addChessCom(alias, username);
+          ? () => addLichess(alias, name, withLogin, setSignInAttempt)
+          : () => addChessCom(alias, name);
       const success = await add();
       if (success) closeAndClear();
     } catch {

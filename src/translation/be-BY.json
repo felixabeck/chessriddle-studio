@@ -3372,6 +3372,7 @@
     "Guide.Title": "Даведнік",
     "Guide.Topics": "Тэмы",
     "Home.Accounts.Account": "Уліковы запіс",
+    "Home.Accounts.AccountMismatch": "Пацверджаны іншы ўліковы запіс, а не «{{username}}». Праверце імя карыстальніка і ўваход у Lichess у браўзеры.",
     "Home.Accounts.Add": "Дадаць уліковы запіс",
     "Home.Accounts.AllAccounts": "Усе акаўнты",
     "Home.Accounts.AllWebsites": "Усе сайты",

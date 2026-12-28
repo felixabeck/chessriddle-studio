@@ -3372,6 +3372,7 @@
     "Guide.Title": "Przewodnik",
     "Guide.Topics": "Tematy",
     "Home.Accounts.Account": "Konto",
+    "Home.Accounts.AccountMismatch": "Zatwierdzono inne konto niż „{{username}}”. Sprawdź nazwę użytkownika i logowanie do Lichess w przeglądarce.",
     "Home.Accounts.Add": "Dodaj konto",
     "Home.Accounts.AllAccounts": "Wszystkie konta",
     "Home.Accounts.AllWebsites": "Wszystkie strony internetowe",

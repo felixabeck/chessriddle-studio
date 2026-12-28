@@ -735,8 +735,8 @@ pub async fn get_authenticated_lichess_explorer(
     query: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<String, Error> {
-    // Parsing first rejects malformed percent escapes; URL then serializes the query without
-    // accepting a renderer-provided host/path/fragment.
+    // The query's size and number of parameters are bounded and it is encoded again; the renderer
+    // supplies no host, path or fragment.
     let encoded = normalized_explorer_query(&query)?;
     let url = exact_url(EXPLORER_URL, endpoint.path(), Some(&encoded))?;
     authenticated_json(

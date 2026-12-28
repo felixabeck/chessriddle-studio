@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// A keyring whose reads can be made to fail, as when the secret service does not answer, and
-/// that can be made to refuse writes.
+/// that can be made to refuse writes and deletes.
 #[derive(Default)]
 pub struct FaultyStore {
     inner: MemoryCredentialStore,
@@ -20,6 +20,7 @@ pub struct FaultyStore {
     pub refuse_writes: AtomicBool,
     /// How many writes `refuse_writes` refused.
     pub refused_writes: AtomicUsize,
+    pub refuse_deletes: AtomicBool,
 }
 
 impl CredentialStore for FaultyStore {
@@ -37,6 +38,9 @@ impl CredentialStore for FaultyStore {
         self.inner.get(key)
     }
     fn delete(&self, key: &str) -> Result<(), Error> {
+        if self.refuse_deletes.load(Ordering::SeqCst) {
+            return Err(Error::CredentialRecoveryRequired);
+        }
         self.inner.delete(key)
     }
 }

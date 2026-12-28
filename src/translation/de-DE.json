@@ -3108,6 +3108,7 @@
     "Guide.Title": "Handbuch",
     "Guide.Topics": "Themen",
     "Home.Accounts.Account": "Konto",
+    "Home.Accounts.AccountMismatch": "Im Browser wurde ein anderes Konto als „{{username}}“ bestätigt. Prüfe den Benutzernamen und deine Lichess-Anmeldung im Browser.",
     "Home.Accounts.Add": "Hinzufügen",
     "Home.Accounts.AllAccounts": "Alle Konten",
     "Home.Accounts.AllWebsites": "Alle Webseiten",

@@ -3372,6 +3372,7 @@
     "Guide.Title": "Руководство",
     "Guide.Topics": "Темы",
     "Home.Accounts.Account": "Учётная запись",
+    "Home.Accounts.AccountMismatch": "Подтверждён другой аккаунт, а не «{{username}}». Проверьте имя пользователя и вход в Lichess в браузере.",
     "Home.Accounts.Add": "Добавить учётную запись",
     "Home.Accounts.AllAccounts": "Все аккаунты",
     "Home.Accounts.AllWebsites": "Все сайты",

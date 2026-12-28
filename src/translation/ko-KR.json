@@ -2976,6 +2976,7 @@
     "Guide.Title": "가이드",
     "Guide.Topics": "주제",
     "Home.Accounts.Account": "계정",
+    "Home.Accounts.AccountMismatch": "“{{username}}”이(가) 아닌 다른 계정이 승인되었습니다. 사용자 이름과 브라우저의 Lichess 로그인을 확인하세요.",
     "Home.Accounts.Add": "계정 추가",
     "Home.Accounts.AllAccounts": "모든 계정",
     "Home.Accounts.AllWebsites": "모든 웹사이트",

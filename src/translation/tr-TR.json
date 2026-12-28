@@ -3108,6 +3108,7 @@
     "Guide.Title": "Kılavuz",
     "Guide.Topics": "Konular",
     "Home.Accounts.Account": "Hesap",
+    "Home.Accounts.AccountMismatch": "“{{username}}” yerine başka bir hesap onaylandı. Kullanıcı adını ve tarayıcıdaki Lichess oturumunu kontrol edin.",
     "Home.Accounts.Add": "Hesap ekle",
     "Home.Accounts.AllAccounts": "Tüm hesaplar",
     "Home.Accounts.AllWebsites": "Tüm web siteleri",

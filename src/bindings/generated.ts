@@ -3960,8 +3960,13 @@ export type AssistantTurnUpdate = { type: "text"; delta: string } |
  * The Assistant is reading these help topics (topic ids).
  */
 { type: "readingTopics"; topics: string[] } | { type: "completed"; segments: AssistantSegment[]; feedbackDraft: AssistantFeedbackDraft | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+/**
+ * Why a sign-in failed, as far as the user can do something about it. `AccountMismatch`: the
+ * account approved in the browser is not the one that was typed.
+ */
+export type AuthenticationFailure = "account_mismatch" | "other"
 export type AuthenticationJob = string
-export type AuthenticationStatus = { state: "pending" } | { state: "succeeded"; account: LichessAccountMetadata; durability_uncertain?: boolean } | { state: "failed" }
+export type AuthenticationStatus = { state: "pending" } | { state: "succeeded"; account: LichessAccountMetadata; durability_uncertain?: boolean } | { state: "failed"; reason: AuthenticationFailure }
 /**
  * What Studio logs by itself.
  */

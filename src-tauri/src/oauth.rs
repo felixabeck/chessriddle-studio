@@ -70,7 +70,18 @@ pub enum AuthenticationStatus {
         #[serde(default)]
         durability_uncertain: bool,
     },
-    Failed,
+    Failed {
+        reason: AuthenticationFailure,
+    },
+}
+
+/// Why a sign-in failed, as far as the user can do something about it. `AccountMismatch`: the
+/// account approved in the browser is not the one that was typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationFailure {
+    AccountMismatch,
+    Other,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -375,14 +386,23 @@ pub async fn authenticate(
                     // `Debug`, not `Display`: the display text of a credential failure leaves
                     // its cause out.
                     error!("OAuth native credential persistence failed: {source:?}");
-                    AuthenticationStatus::Failed
+                    failed_status(&source)
                 }
             },
-            Err(_) => AuthenticationStatus::Failed,
+            Err(source) => failed_status(&source),
         };
         lifecycle.complete_job(&job_id, status);
     });
     Ok(job)
+}
+
+fn failed_status(source: &Error) -> AuthenticationStatus {
+    AuthenticationStatus::Failed {
+        reason: match source {
+            Error::OAuthAccountMismatch => AuthenticationFailure::AccountMismatch,
+            _ => AuthenticationFailure::Other,
+        },
+    }
 }
 
 async fn persist_stashed_lichess_token<S: OAuthServices>(
@@ -396,11 +416,15 @@ async fn persist_stashed_lichess_token<S: OAuthServices>(
         .map_err(|_| Error::Conflict("OAuth token stash was unavailable".into()))?
         .take()
         .ok_or_else(|| Error::OAuthFailure(OAUTH_FAILURE.into()))?;
-    let result = match credentials
-        .store_lichess_token_async(username, token.clone())
-        .await
-    {
-        Ok(result) => result,
+    let stored = credentials
+        .store_lichess_token_async(username.trim().to_owned(), token.clone())
+        .await;
+    revoke_given_up_tokens(&credentials, services).await;
+    let result = match stored {
+        Ok(result) => {
+            info!("OAuth identity credential stored");
+            result
+        }
         Err(source) => {
             revoke_failed_authentication_token(services, &token).await;
             return Err(source);
@@ -415,6 +439,30 @@ async fn persist_stashed_lichess_token<S: OAuthServices>(
 async fn revoke_failed_authentication_token<S: OAuthServices>(services: &S, token: &str) {
     let outcome = services.revoke_token(token).await;
     warn!("OAuth failed authentication token revocation outcome: {outcome:?}");
+}
+
+/// Revokes every token the credential store no longer keeps. Best effort: the operation that gave
+/// the token up has its own result, and a failed revocation is only logged.
+async fn revoke_given_up_tokens<S: OAuthServices>(
+    credentials: &crate::credentials::CredentialManager,
+    services: &S,
+) {
+    let tokens = credentials.take_given_up_tokens();
+    futures_util::future::join_all(tokens.iter().map(|token| async move {
+        let outcome = services.revoke_token(token).await;
+        info!("replaced or removed Lichess token revocation outcome: {outcome:?}");
+    }))
+    .await;
+}
+
+/// Revokes the tokens of logouts the last run could not finish. Runs once, after the credential
+/// store was initialized.
+pub async fn revoke_tokens_given_up_at_start(state: &AppState) {
+    revoke_given_up_tokens(
+        &state.credentials,
+        &ProdOAuthServices::new(state.json_http_client.clone()),
+    )
+    .await;
 }
 
 #[tauri::command]
@@ -452,7 +500,9 @@ async fn remove_lichess_account_internal<S: OAuthServices>(
     credentials: Arc<crate::credentials::CredentialManager>,
     services: &S,
 ) -> Result<LichessAccountRemoval, Error> {
-    let Some(removal) = credentials.remove_async(handle).await? else {
+    let removal = credentials.remove_async(handle).await;
+    revoke_given_up_tokens(&credentials, services).await;
+    let Some(removal) = removal? else {
         return Ok(LichessAccountRemoval::NotFound);
     };
     // Local removal is already committed. A provider outage, or an unconfirmed parent
@@ -513,9 +563,11 @@ async fn migrate_legacy_token_internal<S: OAuthServices>(
     if !verified_username.eq_ignore_ascii_case(username.trim()) {
         return Err(Error::OAuthFailure(OAUTH_FAILURE.into()));
     }
-    credentials
+    let stored = credentials
         .store_lichess_token_async(verified_username, token)
-        .await
+        .await;
+    revoke_given_up_tokens(&credentials, services).await;
+    stored
 }
 
 pub(crate) async fn authenticate_internal<O, E, S>(
@@ -531,6 +583,8 @@ where
     E: FnOnce(String) -> Result<(), String>,
     S: OAuthServices,
 {
+    // The hint sent to Lichess and the comparison with the approved account use the same name.
+    let username = username.trim().to_owned();
     let provider = OAuthProvider {
         authorization_url: "https://lichess.org/oauth",
         token_url: config.token_url_override,
@@ -588,17 +642,16 @@ where
             match services.verify_identity(&access_token).await {
                 Ok(verified_username) if verified_username.eq_ignore_ascii_case(&username) => {
                     if let Err(source) = emit_token(access_token) {
-                        error!("OAuth native credential persistence failed: {source}");
+                        error!("OAuth token could not be handed over for storing: {source}");
                         Err(Error::OAuthFailure(OAUTH_FAILURE.into()))
                     } else {
                         issued_token.take();
-                        info!("OAuth identity credential stored");
                         Ok(())
                     }
                 }
                 Ok(_) => {
                     warn!("OAuth verified identity did not match requested account");
-                    Err(Error::OAuthFailure(OAUTH_FAILURE.into()))
+                    Err(Error::OAuthAccountMismatch)
                 }
                 Err(source) => {
                     error!("OAuth identity verification failed: {source}");
@@ -616,6 +669,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::infra::test_server::FaultyStore;
     use crate::oauth_pkce::{
         callback_page, oauth_response_from_reqwest, CallbackQuery, CallbackResult, CallbackSignal,
         MAX_OAUTH_RESPONSE_BYTES,
@@ -1053,8 +1107,9 @@ mod tests {
             lifecycle.job(&first.id),
             Some(AuthenticationStatus::Pending)
         );
-        lifecycle.complete_job(&first.id, AuthenticationStatus::Failed);
-        assert_eq!(lifecycle.job(&first.id), Some(AuthenticationStatus::Failed));
+        let failed = failed_status(&Error::OAuthAccountMismatch);
+        lifecycle.complete_job(&first.id, failed.clone());
+        assert_eq!(lifecycle.job(&first.id), Some(failed));
         assert_eq!(
             lifecycle.job(&second.id),
             Some(AuthenticationStatus::Pending)
@@ -1818,6 +1873,133 @@ mod tests {
         assert_eq!(services.revoke_calls.load(Ordering::Relaxed), 0);
     }
 
+    fn started_credentials(
+        store: Arc<FaultyStore>,
+        app_data: &std::path::Path,
+    ) -> Arc<crate::credentials::CredentialManager> {
+        let credentials = Arc::new(crate::credentials::CredentialManager::new(store));
+        credentials
+            .initialize(&crate::infra::path_authority::AppDataDir::for_test(
+                app_data,
+            ))
+            .unwrap();
+        credentials
+    }
+
+    async fn sign_in(
+        credentials: &Arc<crate::credentials::CredentialManager>,
+        token: &str,
+        services: &MockServices,
+    ) -> LichessAccountMetadata {
+        let stash = Arc::new(std::sync::Mutex::new(Some(token.to_owned())));
+        match persist_stashed_lichess_token("user".into(), credentials.clone(), stash, services)
+            .await
+            .unwrap()
+        {
+            AuthenticationStatus::Succeeded { account, .. } => account,
+            status => panic!("the sign-in must succeed, got {status:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn signing_in_again_revokes_only_the_replaced_token() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Arc::new(FaultyStore::default());
+        let credentials = started_credentials(store.clone(), temp.path());
+        let mut services = MockServices::new();
+
+        let first = sign_in(&credentials, "first", &services).await;
+        assert!(services.revoked_tokens.lock().await.is_empty());
+
+        // A revocation that does not reach the provider leaves the sign-in successful.
+        services.revoke_outcome = LichessRevocationOutcome::Unreachable;
+        let second = sign_in(&credentials, "second", &services).await;
+        assert_eq!(second, first);
+        assert_eq!(*services.revoked_tokens.lock().await, vec!["first"]);
+        assert_eq!(
+            credentials.token(&second.handle).unwrap().as_deref(),
+            Some("second")
+        );
+
+        // The replaced token cannot be read: the sign-in still succeeds, and nothing is revoked.
+        store.silent.store(true, Ordering::Relaxed);
+        sign_in(&credentials, "third", &services).await;
+        store.silent.store(false, Ordering::Relaxed);
+        assert_eq!(
+            credentials.token(&second.handle).unwrap().as_deref(),
+            Some("third")
+        );
+        assert_eq!(*services.revoked_tokens.lock().await, vec!["first"]);
+    }
+
+    #[tokio::test]
+    async fn migrating_a_token_revokes_the_one_it_replaces_but_never_itself() {
+        let temp = tempfile::tempdir().unwrap();
+        let credentials = started_credentials(Arc::default(), temp.path());
+        let services = MockServices::new();
+        for (token, revoked) in [
+            ("stored", vec![]),
+            ("stored", vec![]),
+            ("new", vec!["stored"]),
+        ] {
+            migrate_legacy_token_internal(
+                "user".into(),
+                token.into(),
+                credentials.clone(),
+                &services,
+            )
+            .await
+            .unwrap();
+            assert_eq!(*services.revoked_tokens.lock().await, revoked);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_logout_whose_delete_fails_revokes_the_token_at_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Arc::new(FaultyStore::default());
+        let credentials = started_credentials(store.clone(), temp.path());
+        let services = MockServices::new();
+        let account = sign_in(&credentials, "token", &services).await;
+
+        store.refuse_deletes.store(true, Ordering::Relaxed);
+        assert!(
+            remove_lichess_account_internal(account.handle, credentials, &services)
+                .await
+                .is_err()
+        );
+        assert_eq!(*services.revoked_tokens.lock().await, vec!["token"]);
+    }
+
+    #[tokio::test]
+    async fn a_logout_the_keyring_refused_revokes_the_token_after_the_next_start() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Arc::new(FaultyStore::default());
+        let credentials = started_credentials(store.clone(), temp.path());
+        let services = MockServices::new();
+        let account = sign_in(&credentials, "token", &services).await;
+
+        store.silent.store(true, Ordering::Relaxed);
+        assert!(
+            remove_lichess_account_internal(account.handle, credentials.clone(), &services)
+                .await
+                .is_err()
+        );
+        assert!(services.revoked_tokens.lock().await.is_empty());
+        drop(credentials);
+
+        store.silent.store(false, Ordering::Relaxed);
+        let restarted = started_credentials(store.clone(), temp.path());
+        assert!(restarted.list().unwrap().is_empty());
+        revoke_given_up_tokens(&restarted, &services).await;
+        assert_eq!(*services.revoked_tokens.lock().await, vec!["token"]);
+
+        // The finished logout left nothing to revoke at the start after that.
+        let later = started_credentials(store, temp.path());
+        revoke_given_up_tokens(&later, &services).await;
+        assert_eq!(*services.revoked_tokens.lock().await, vec!["token"]);
+    }
+
     #[tokio::test]
     async fn removing_an_unknown_account_does_not_revoke_a_provider_token() {
         let temp = tempfile::tempdir().unwrap();
@@ -2157,7 +2339,61 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn identity_mismatch_revokes_token_and_returns_generic_error() {
+    async fn a_typed_name_with_spaces_signs_in_the_same_account() {
+        let lifecycle = Arc::new(AuthLifecycle::default());
+        let services = MockServices::new();
+        let (url_sender, url) = oneshot::channel();
+        let task = tokio::spawn(authenticate_internal(
+            " user ".into(),
+            lifecycle.clone(),
+            move |url| url_sender.send(url.to_owned()).map_err(|_| "closed".into()),
+            |_| Ok(()),
+            config(),
+            services.clone(),
+        ));
+        let url = url.await.unwrap();
+        assert_eq!(send_valid(lifecycle).await, CallbackResult::AcceptedCode);
+        task.await.expect("task join").unwrap();
+        assert!(
+            url.contains("username=user&") || url.ends_with("username=user"),
+            "{url}"
+        );
+        assert_eq!(services.revoke_calls.load(Ordering::Relaxed), 0);
+
+        let temp = tempfile::tempdir().unwrap();
+        let credentials = started_credentials(Arc::default(), temp.path());
+        let stash = Arc::new(std::sync::Mutex::new(Some("token".into())));
+        persist_stashed_lichess_token(" user ".into(), credentials.clone(), stash, &services)
+            .await
+            .unwrap();
+        assert_eq!(credentials.list().unwrap()[0].username, "user");
+    }
+
+    #[test]
+    fn only_an_account_mismatch_is_named_as_the_reason_of_a_failure() {
+        for (source, reason) in [
+            (
+                Error::OAuthAccountMismatch,
+                AuthenticationFailure::AccountMismatch,
+            ),
+            (
+                Error::OAuthFailure(OAUTH_FAILURE.into()),
+                AuthenticationFailure::Other,
+            ),
+            (
+                Error::CredentialRecoveryRequired,
+                AuthenticationFailure::Other,
+            ),
+        ] {
+            assert_eq!(
+                failed_status(&source),
+                AuthenticationStatus::Failed { reason }
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn identity_mismatch_revokes_the_token_and_names_the_mismatch() {
         let lifecycle = Arc::new(AuthLifecycle::default());
         let mut services = MockServices::new();
         services.verified_username = "different-user".into();
@@ -2167,9 +2403,10 @@ mod tests {
             send_valid(lifecycle.clone()).await,
             CallbackResult::AcceptedCode
         );
-        assert!(
-            matches!(task.await.expect("task join"), Err(Error::OAuthFailure(message)) if message == OAUTH_FAILURE)
-        );
+        assert!(matches!(
+            task.await.expect("task join"),
+            Err(Error::OAuthAccountMismatch)
+        ));
         assert_eq!(services.revoke_calls.load(Ordering::Relaxed), 1);
         assert_eq!(*services.revoked_tokens.lock().await, vec!["token"]);
     }

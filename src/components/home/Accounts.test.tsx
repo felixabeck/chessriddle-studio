@@ -48,7 +48,12 @@ vi.mock("@/utils/lichess/authentication", () => ({
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { username?: string }) =>
+      values?.username ? `${key}(${values.username})` : key,
+  }),
+}));
 vi.mock("lucide-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("lucide-react")>()),
   Plus: () => null,
@@ -231,7 +236,7 @@ beforeEach(async () => {
   });
   mocks.getLichessAccount.mockResolvedValue({ username: "player" });
   mocks.getChessComAccount.mockResolvedValue({});
-  mocks.authenticateLichess.mockResolvedValue({ ok: false });
+  mocks.authenticateLichess.mockResolvedValue({ ok: false, reason: "other" });
   mocks.migrateLegacyLichessToken.mockResolvedValue({ status: "ok", data: { handle: "handle" } });
   vi.resetModules();
   Accounts = (await import("./Accounts")).default;
@@ -334,6 +339,54 @@ describe("account authentication", () => {
     expect(mocks.notificationsShow).toHaveBeenCalledTimes(1);
   });
 
+  test("names the typed account when another one was approved, and stays generic otherwise", async () => {
+    for (const [reason, message] of [
+      ["account_mismatch", "Home.Accounts.AccountMismatch(player)"],
+      ["other", "Home.Accounts.AuthenticationFailed"],
+    ]) {
+      mocks.notificationsShow.mockClear();
+      mocks.authenticateLichess.mockResolvedValue({ ok: false, reason });
+      if (reason === "account_mismatch") {
+        openModal();
+        chooseBrowserLogin();
+      }
+      await submit();
+      expect(mocks.notificationsShow).toHaveBeenCalledExactlyOnceWith({
+        message,
+        color: "danger",
+      });
+      expect(document.querySelector("[role='dialog']")).not.toBeNull();
+    }
+  });
+
+  test("sends a typed name without the spaces around it, and nothing for an empty one", async () => {
+    const { sessionsAtom } = await import("@/state/atoms");
+    const { getDefaultStore } = await import("jotai");
+    mocks.getLichessAccount.mockResolvedValue({ id: "alice", username: "Alice" });
+
+    openModal();
+    fillUsername("   ");
+    await submit();
+    expect(mocks.getLichessAccount).not.toHaveBeenCalled();
+
+    fillUsername("alice ");
+    chooseBrowserLogin();
+    await submit();
+    expect(mocks.authenticateLichess.mock.calls[0]?.[1]).toBe("alice");
+
+    chooseBrowserLogin();
+    await submit();
+    expect(mocks.getLichessAccount).toHaveBeenCalledExactlyOnceWith({ username: "alice" });
+    expect(getDefaultStore().get(sessionsAtom)[0]?.lichess?.username).toBe("Alice");
+
+    openModal();
+    fillUsername(" bob ");
+    chooseChessCom();
+    await submit();
+    expect(mocks.getChessComAccount).toHaveBeenCalledExactlyOnceWith("bob");
+    expect(getDefaultStore().get(sessionsAtom)[1]?.chessCom?.username).toBe("bob");
+  });
+
   test("reports one generic notification when authenticate throws", async () => {
     mocks.authenticateLichess.mockRejectedValue(new Error("token=private-token"));
 
@@ -346,7 +399,7 @@ describe("account authentication", () => {
   });
 
   test("locks duplicate submits while authentication is pending", async () => {
-    let resolveAuthentication: ((result: { ok: false }) => void) | undefined;
+    let resolveAuthentication: ((result: { ok: false; reason: "other" }) => void) | undefined;
     mocks.authenticateLichess.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -369,13 +422,13 @@ describe("account authentication", () => {
     expect(status?.querySelector('[data-testid="loader"]')).not.toBeNull();
     expect(status?.textContent).toBe("Common.Loading");
 
-    await act(async () => resolveAuthentication?.({ ok: false }));
+    await act(async () => resolveAuthentication?.({ ok: false, reason: "other" }));
     expect(container.querySelector('[role="status"]')).toBeNull();
     await act(async () => root.unmount());
   });
 
   test("a waiting browser login shows its own sign-in link until it settles", async () => {
-    let finish: ((result: { ok: false }) => void) | undefined;
+    let finish: ((result: { ok: false; reason: "other" }) => void) | undefined;
     mocks.authenticateLichess.mockImplementation(
       (_alias: string, _username: string, onAttempt: (attempt: string) => void) => {
         onAttempt("attempt-1");
@@ -401,7 +454,7 @@ describe("account authentication", () => {
     await act(async () => send("attempt-1", url));
     expect(shown()).toBe(url);
 
-    await act(async () => finish?.({ ok: false }));
+    await act(async () => finish?.({ ok: false, reason: "other" }));
     expect(shown()).toBeUndefined();
   });
 

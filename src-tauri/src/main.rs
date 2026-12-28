@@ -1353,9 +1353,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Credential initialization reaches the filesystem through the same descriptor doors
             // as unix: `ensure_app_owned_default_dir`, the `open_regular_relative` walk, and
             // `atomic_replace_leaf_identified` are all ungated, so Windows materialises
-            // `credentials/` and commits the registry instead of failing at the root. The Lichess
-            // `authenticate` / `migrate_legacy_lichess_token` doors remain refused
-            // (`oauth.rs:445`, `:575`) and are a different finding.
+            // `credentials/` and commits the registry instead of failing at the root.
             let app_data = crate::infra::path_authority::AppDataDir::for_app(app.handle())
                 .map_err(|error| {
                     log::error!("application data directory could not be acquired: {error}");
@@ -1413,6 +1411,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "Lichess credential storage could not be initialized, Lichess sign-in is unavailable: {error:?}"
                 );
             }
+            // A removal the last run could not finish gave up its token just now.
+            let lichess_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let state = lichess_app.state::<StudioState>();
+                crate::oauth::revoke_tokens_given_up_at_start(&state).await;
+            });
             let authority_registry = app.path().app_config_dir()?.join("path-authority.json");
             match crate::chessriddle::initialize(app.handle()) {
                 Ok(chessriddle) => app

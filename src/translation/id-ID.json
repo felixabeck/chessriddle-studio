@@ -2976,6 +2976,7 @@
     "Guide.Title": "Panduan",
     "Guide.Topics": "Topik",
     "Home.Accounts.Account": "Akun",
+    "Home.Accounts.AccountMismatch": "Akun yang disetujui bukan “{{username}}”. Periksa nama pengguna dan login Lichess di browser.",
     "Home.Accounts.Add": "Tambah akun",
     "Home.Accounts.AllAccounts": "Semua akun",
     "Home.Accounts.AllWebsites": "Semua situs web",

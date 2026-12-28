@@ -3108,6 +3108,7 @@
     "Guide.Title": "गाइड",
     "Guide.Topics": "विषय",
     "Home.Accounts.Account": "खाता",
+    "Home.Accounts.AccountMismatch": "“{{username}}” के बजाय किसी दूसरे खाते को स्वीकृति मिली। उपयोगकर्ता नाम और ब्राउज़र में Lichess लॉगिन जाँचें।",
     "Home.Accounts.Add": "खाता जोड़ें",
     "Home.Accounts.AllAccounts": "सभी खाते",
     "Home.Accounts.AllWebsites": "सभी वेबसाइटें",
