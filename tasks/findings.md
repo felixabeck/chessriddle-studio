@@ -42208,7 +42208,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Turning on Library sync on a second computer that already has older copies uploads them as second files instead of asking which version to keep
 
-* **ID:** f-20261228-22 · **Status:** open · **Area:** native-fs · **Root:** library-sync-rejoin · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-22 · **Status:** handled · **Area:** native-fs · **Root:** library-sync-rejoin · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Replayed with a port of the planner to Python, not in the running app.
 * **Where:** `src-tauri/src/library_sync/scan.rs:972-1050`; `src-tauri/src/library_sync/planner.rs:154-176`; `src/translation/en-US.json:3378`
@@ -42232,7 +42232,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * An unanswered link never causes a delete: not by absence, untick, "Remove synced files", the folder answer or Keep. Untick, absence or a vanished website row drops the link; the local file goes on under a fresh id and never shows "Removed on another computer".
   * Website version and mine work as today and clear the mark. Keep both: the website version is saved here as a copy linked to the website row, the local file moves to a fresh id and is uploaded as a new file, both in one state write. The website row is never written. A refused or interrupted upload then shows on the local file, not on the copy.
   * No "apply to all" button: one question per file is what Felix accepted.
-<!-- ledger-meta {"command":"set-header","effect_lines":6,"effect_sha256":"decf5884f410651eb0629f51c8e99eddafa5cf8a2c2b393770c8eba836c753b4","header_sha256":"a251c072f144176134612da19059539b1721759b029740e73fcba2908af9e471","header_status":"open","input_sha256":"d89f114c6600a0f81d8d50779660efd4b34773d03bcd9cf07b774aad2a03880d","kind":"mutation-receipt","operation":"0d336a1b2e3c82c75623ccad0acd293f5142d650680a8aa57b2b24e6673ffa9d","options":{"headers":{"Entry":"lens","Root":"library-sync-rejoin"},"section":null},"request_id_sha256":null,"results":["f-20261228-22"],"target":"f-20261228-22","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":6,"effect_sha256":"decf5884f410651eb0629f51c8e99eddafa5cf8a2c2b393770c8eba836c753b4","header_sha256":"684e861fffb76f79fe727140a3004dfbb6e55e4ebc4f478b42bdab0135a3a59f","header_status":"handled","input_sha256":"d89f114c6600a0f81d8d50779660efd4b34773d03bcd9cf07b774aad2a03880d","kind":"mutation-receipt","operation":"0d336a1b2e3c82c75623ccad0acd293f5142d650680a8aa57b2b24e6673ffa9d","options":{"headers":{"Entry":"lens","Root":"library-sync-rejoin"},"section":null},"request_id_sha256":null,"results":["f-20261228-22"],"target":"f-20261228-22","v":1} -->
+
+* **Done (2026-12-28, 3ac637a95):** built as approved, option (a). `SyncEntry.name_linked` marks a link made only by a name that is unique on both sides; the planner reports a conflict, never a delete, and the status carries `sameName` for its own text in the dialog and the Guide (20 languages). "Keep both" links the saved copy to the website row and gives the local file an id of its own, in one state write.
+* **Beyond the design:** every ticked file whose entry never reached the website is matched by content and name again in each run, because an unticked file ticked later was otherwise uploaded as a second file (d-20261228-10). A database of the same name in another Databases folder is now asked about too.
+* **Proof run:** matcher, planner and worker tests for linking and its controls, all four ways to end an unanswered link, the three answers and a refused upload; new e2e snapshot `library-sync-same-name-choice`. Not run in the real app.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"11d629e014c29bb8fe2d19348a0f064720b50527bb39fe05089a49890687ed88","header_sha256":"684e861fffb76f79fe727140a3004dfbb6e55e4ebc4f478b42bdab0135a3a59f","header_status":"handled","input_sha256":"11128a9abdfb84b36406d0fe9b26a6a8584ae418abc474a2cdebf6e46d655c83","kind":"mutation-receipt","operation":"93f9b0a50a69a9366fadb270993d4dd31c40a7bc405da632a628ed03e6964925","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-22"],"target":"f-20261228-22","v":1} -->
 
 ### A file removed from ChessRiddle on one computer is uploaded again by the user's other computer, and the Guide says the opposite
 
