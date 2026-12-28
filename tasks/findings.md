@@ -42514,7 +42514,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The product record still rules out two-way Library sync, which Studio has had since 2026-12-07, and the Coach's gap list names neither sync nor online accounts
 
-* **ID:** f-20261228-37 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-37 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; three agents found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `docs/context/PRODUCT-DECISIONS.md:503`, `:509`, `:533`, `:768`, `:1509`; `docs/coach.md:399-416`; `src/components/library/useLibrarySync.ts:39-42`; `src-tauri/src/library_sync/worker.rs:1676`, `:1970-1980`; `src-tauri/src/library_sync/planner.rs:131`, `:135-137`, `:827-871`
@@ -42523,6 +42523,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** add an entry dated 2026-12-07, "Library sync on several devices (feedback sheet row 50)": files that exist only on the website can be fetched; a newer website version replaces an unchanged local file after a safety version; a file changed on both sides asks; the website stays read-only. Quote only Felix's words on record, "Ask the user." and "Do everything as you recommend. Full auto …" (`tasks/build-ledger.md:480`), and mark the rest as agent wording. Under the entries of 2026-11-24 and 2026-11-27 add one dated "Superseded in part" line each; change no existing word, heading or quote. At `:1509` add "(done 2026-12-07)". `docs/coach.md`: one line for sync (turning it on or off, choosing files, "Get from ChessRiddle", answering a conflict) and one for online accounts (adding, removing, naming the player, updating the statistics). Correct the two comments, and drop `folder_available` with the first half of `unavailable_folder_or_incomplete_scan_blocks_absence_delete`. Worth doing before the sync repairs, whose agents read the record first.
 * **Proof:** reading for the texts. For the parameter: `cargo check` and the existing planner and worker tests, among them `off_state_unavailable_folder_reports_folder_unavailable`.
 * **Prior art:** PRODUCT-DECISIONS 2026-11-24 and 2026-11-27; d-20261124-23, d-20261207-05, d-20261220-20 (`.claude/rules/coach-access.md`).
+* **Handled 2026-12-28:** commits 17a1b8921 (records) and b69356f14 (planner parameter and its half test, comment of the retry loop). The comment in `useLibrarySync.ts` was corrected before by another commit. `docs/coach.md` already had a sync line; it now names every action, and online accounts have their own line.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c48a163ad7c5898d5e52620a9d8e5ae3ee78e9c282c338ebdaa5dbdbbf0ed674","header_sha256":"8dd83da21134889983a7f76360ed8f4dd7a66b4773d7a4aef6ea39e0ee57164a","header_status":"handled","input_sha256":"6328c004ee2d299d2c9838dbf05f53f5e13d5022cf653476d893fc29cd925f37","kind":"mutation-receipt","operation":"5a19c7bfe05e9dfcf18d36f6202d66cbe801c8e2dd7dfc063d793b4b7115000f","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-37"],"target":"f-20261228-37","v":1} -->
 
 ### The Lichess sign-in log says "stored" before the token is stored, and two comments describe checks that do not exist
 
