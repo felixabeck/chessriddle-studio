@@ -42290,7 +42290,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Leaving the Accounts page during a download makes the next automatic fetch bring nothing, or shows a failed download twice
 
-* **ID:** f-20261228-31 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-31 · **Status:** open · **Area:** frontend-state · **Root:** account-download-report · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Reproduced in a small probe with the real `accountCompletions.ts` and a stubbed native side, not in the running app.
 * **Where:** `src/state/accountDownload.ts:205-237`; `src/state/accountCompletions.ts` (`apply`, `run`); `src/components/home/AccountCard.tsx:271-286`; `src-tauri/src/infra/operations/accounts.rs` (`admit_account_completion`)
@@ -42299,6 +42299,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** let `downloadInAccountTurn` register its own fallback surface for every download: the card passes its `mutate`, and `quiet` becomes a separate option. `apply` prefers a mounted card, so that a card that comes back still shows the index notice. The fallback respects `importFailed`. A page reload can still leave a result: `run` waits for the observer's first snapshot before it sends the import, and a failed snapshot must not stop the import. Callers: `AccountCard.tsx`, `syncDownloadedAccounts`, `src/components/tabs/ownGameLinks.ts:209`.
 * **Proof:** (1) card unmounted during the download, then a background run with a slow list read: a second native download happens (red). (2) Failed download with the card unmounted, then mounted: exactly one notification (red). (3) A result kept from before a reload: the background run still downloads (red). Controls: card mounted throughout; `ownGameLinks` unchanged.
 * **Prior art:** f-20261112-84 (notes that the completion "stays unacknowledged natively"), d-20261219-06.
+* **Approved design (2026-12-28):** plan reviewed by Antigravity in two rounds (plan, root cause, minimalism, persisted state, error handling), all approved. Build it as written; settle names and test details yourself. State version stays 1 and every new persisted field is optional.
+  * Do this entry first, then f-20261228-33 (shared `Root`).
+  * Every account download registers its own fallback surface; a mounted card goes first. The fallback logs a failed list read after a failed import instead of throwing, as the card does, so the result is still acknowledged. A run waits for the observer's first snapshot before it sends the import; a failed snapshot does not stop it. Third caller to check: `src/components/tabs/ownGameLinks.ts`.
+<!-- ledger-meta {"command":"set-header","effect_lines":3,"effect_sha256":"6bf11ac3a33a185a89ea519988bdcb3b2ad465a0cc821faa0aaded986e95f13d","header_sha256":"4932cac4bd38617c0b72e50134ae0b5a7d4f1089332e7c7cc8f706bc501a8ab9","header_status":"open","input_sha256":"dde092b15859b169f9ef9ac62227bbd4d12a2f09f92f7678cb95867f3d42a130","kind":"mutation-receipt","operation":"10b7a8567ef9867a202e72adeb40e2e86c1d959c633c98792249660222df4093","options":{"headers":{"Entry":"lens","Root":"account-download-report"},"section":null},"request_id_sha256":null,"results":["f-20261228-31"],"target":"f-20261228-31","v":1} -->
 
 ### After a long account download fails part-way, the Accounts page still shows the old game count although games were stored
 
