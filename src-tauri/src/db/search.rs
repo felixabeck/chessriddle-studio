@@ -4701,6 +4701,7 @@ mod date_filter_tests {
         ("2023.02.??", "2023.02.01", "2023.02.28", true),
         ("1900.02.??", "1900.02.01", "1900.02.28", true),
         ("2000.02.??", "2000.02.01", "2000.02.29", true),
+        ("2000.02.??", "2000.02.01", "2000.02.28", false),
         ("0000.02.??", "0000.02.01", "0000.02.29", true),
         ("9999.12.??", "9999.12.01", "9999.12.31", true),
         ("2024.??.??", "2024.01.01", "2024.12.30", false),
@@ -4808,6 +4809,50 @@ mod position_query_tests {
         assert!(query.is_reachable_by(0));
         assert!(query.can_reach(0));
         assert!(!query.matches(&chess));
+    }
+
+    #[test]
+    fn exact_reachability_follows_the_direction_in_which_home_pawns_disappear() {
+        let start = Chess::default();
+        let all_home = get_pawn_home(start.board());
+        let before_e4 = PositionQuery::exact_from_fen(
+            &Fen::from_position(start, EnPassantMode::Legal).to_string(),
+        )
+        .unwrap();
+        let after_e4 = PositionQuery::exact_from_fen(
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        )
+        .unwrap();
+        let PositionQuery::Exact(ExactData {
+            pawn_home: e2_empty,
+            ..
+        }) = after_e4
+        else {
+            panic!("exact constructor must produce an exact query");
+        };
+        assert_ne!(all_home, e2_empty);
+
+        // `is_reachable_by`: a game standing at these home pawns can still reach the query.
+        assert!(after_e4.is_reachable_by(all_home));
+        assert!(!before_e4.is_reachable_by(e2_empty));
+
+        // `can_reach`: a game that ends with these home pawns can have passed the query.
+        assert!(before_e4.can_reach(e2_empty));
+        assert!(!after_e4.can_reach(all_home));
+    }
+
+    #[test]
+    fn position_stats_filter_keeps_every_field_as_a_game_query() {
+        let query = GameQuery::from(PositionStatsFilter {
+            player1: Some(7),
+            player2: Some(11),
+            start_date: Some("2024.01.01".into()),
+            include_unknown_results: Some(true),
+        });
+        assert_eq!(query.player1, Some(7));
+        assert_eq!(query.player2, Some(11));
+        assert_eq!(query.start_date.as_deref(), Some("2024.01.01"));
+        assert_eq!(query.include_unknown_results, Some(true));
     }
 }
 

@@ -1526,17 +1526,9 @@ fn scan_games_cancelled<R: Read + Seek>(
 ) -> io::Result<Vec<GameRange>> {
     let mut reader = BufReader::new(reader);
     reader.seek(SeekFrom::Start(0))?;
-    let mut bom = [0; 3];
-    let mut initial = 0;
-    while initial < bom.len() {
-        match reader.read(&mut bom[initial..]) {
-            Ok(0) => break,
-            Ok(bytes) => initial += bytes,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    let start = if initial == bom.len() && bom == [0xEF, 0xBB, 0xBF] {
+    let mut leading = Vec::with_capacity(3);
+    reader.by_ref().take(3).read_to_end(&mut leading)?;
+    let start = if leading == [0xEF, 0xBB, 0xBF] {
         3
     } else {
         reader.seek(SeekFrom::Start(0))?;

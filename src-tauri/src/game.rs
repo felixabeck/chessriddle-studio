@@ -8780,6 +8780,42 @@ done
     }
 
     #[tokio::test]
+    async fn running_game_holds_its_cleanup_slot_until_it_is_aborted() {
+        let manager = Arc::new(GameManager {
+            cleanup_observation_slots: Arc::new(Semaphore::new(1)),
+            ..GameManager::new()
+        });
+        let app = tauri::test::mock_app();
+        let directory = tempfile::tempdir().unwrap();
+        let authority = crate::infra::path_authority::SharedPathAuthority::installed(
+            PathAuthority::open(directory.path().join("registry.json"), Vec::new()).unwrap(),
+        );
+        let start = |game_id: &str| {
+            manager.start_game(
+                game_id.into(),
+                human_config(),
+                "main".into(),
+                app.handle().clone(),
+                authority.clone(),
+                Arc::new(EngineSupervisor::default()),
+            )
+        };
+
+        let first = start("slot-first").await.unwrap();
+        assert_eq!(manager.cleanup_observation_slots.available_permits(), 0);
+        assert!(
+            matches!(start("slot-second").await, Err(Error::ResourceLimit(_))),
+            "a running game must keep the only slot"
+        );
+
+        manager
+            .abort_game("slot-first", first.session)
+            .await
+            .unwrap();
+        assert_eq!(manager.cleanup_observation_slots.available_permits(), 1);
+    }
+
+    #[tokio::test]
     async fn retained_cleanup_shutdown_visits_failed_session_once() {
         let manager = Arc::new(GameManager::new());
         let (live, _) = test_live_session("retained-failed-shutdown", 1);

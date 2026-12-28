@@ -57,7 +57,8 @@ export const backendMutationPackages = Object.freeze([
     files: ["src/db/search.rs"],
     functions:
       "PositionQuery::matches|PositionQuery::is_reachable_by|PositionQuery::can_reach|is_end_reachable|is_contained|matches_date|parse_wanted_result",
-    test: "db::search::tests",
+    // The file has several test modules, for example `date_filter_tests` beside `tests`.
+    test: "db::search::",
   },
   {
     id: "engine-protocol",
