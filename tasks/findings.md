@@ -42589,7 +42589,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### On Linux and macOS the Library shows the "Online games" folder of the account files in English in every language
 
-* **ID:** f-20261228-42 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-42 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 62788bd8-60d7-40e4-8ca3-7cbb41674853
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, root-cause and code-quality lenses on the fix of f-20261228-30. Read in the code, not seen in the running app.
@@ -42599,3 +42599,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** one shared display name for a top-level folder of either tree, used wherever the Files side shows a folder. Then `online-accounts.md` names the folder with `{{label:Library.Folders.OnlineGames}}` instead of the literal name, in all 19 languages, and the assertion on it in `topics.test.ts` changes along.
 * **Proof:** a Files tree test in German: the top-level folder "Online games" is shown as "Online-Partien" (red). Controls: a nested folder of that name and every other folder keep the name on disk; rename and move still use the name on disk.
 * **Prior art:** f-20261228-30, decision of 2026-11-30 "Folders for game databases in the Library".
+* **Handled (2026-12-28):** `topFolderDisplayName` in `src/components/library/fileLabels.ts` names the "Online games" folder at the top of either tree. `workspaceListingToEntries` marks the folders directly in the Files root (`topLevel`), readable or not, and every Files surface shows them through `fileEntryDisplayName`: tree, search, details, the name Combine suggests, Move and trash dialogs, trash, file pickers, Train openings folders, sync dialog. The question before a database folder is deleted had the same defect and is fixed too. `online-accounts.md` uses `{{label:Library.Folders.OnlineGames}}` in all 19 languages. Commit "fix(library): show the folder of downloaded online games in the player's language".
+* **Kept on purpose:** "Opponents" is translated in the Databases tree only, since no download creates it under Files. `IndexedRepertoireFile.label` and `path` keep the names on disk, because stored links name a file by them and must survive a language change.
+* **Proof:** German tests of tree, search, details, dialogs, trash, sync and path labels; 11 tests red without the translation. Controls for nested folders, other folders, files of that name, and rename from the name on disk. Seen in German in the Playwright container with a temporary spec, which was not kept.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"365b1ad0749b910cfd411f11d4c61196274e3fabda37337811cfba2a501281ef","header_sha256":"fbba9a091d55fee36eddcb5313f607fea3684c3d10668529b975ac77e6c22a66","header_status":"handled","input_sha256":"b3177dab24cebeb8bd0447a6091b64da2b99499b6cc61ba2a580898a8b4b3a92","kind":"mutation-receipt","operation":"02c0d2c3a8fd3b73f99c3e331fb844fbf5bf13217a0f0b774656577f56de5546","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-42"],"target":"f-20261228-42","v":1} -->
