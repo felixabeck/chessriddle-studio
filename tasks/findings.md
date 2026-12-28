@@ -42383,7 +42383,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After a long account download fails part-way, the Accounts page still shows the old game count although games were stored
 
-* **ID:** f-20261228-32 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-32 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/infra/operations/accounts.rs:645-655`, `:476-486`; `src/state/accountCompletions.ts:130`
@@ -42392,6 +42392,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** add a flag to `AccountCompletion` (for example `stored`), set after each successful append or conversion, before the early `collection_notice` return, and never reset by the loop. Refresh when `publication || stored`; keep the durability warning tied to `publication`. Regenerate the bindings. Do not refresh on every failure.
 * **Proof:** `src-tauri/src/infra/reload_completion_tests.rs`: part 1 returns a floor, part 2 `NetworkTimeout`: Failed, rows stored, flag set (red). A failed completion with the flag and `publication: null` reads the list once (red). Control: the 401/404/429 test stays without a read.
 * **Prior art:** f-20261222-69 (made this path easier to reach), f-20261101-29, f-20261112-80.
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** same commit as f-20261228-31. `AccountCompletion.stored` is set after each successful append or conversion and never reset; the interface reads the database list when `publication` or `stored` is set. The durability warning stays tied to `publication`.
+* **Proof:** `unlinked_failure_of_a_later_part_still_says_that_games_were_stored` (with a failure of the first part as control), the linked multi-part test, and "a failed import with stored games reads the list" in `src/state/accountDownload.test.ts`.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"89ac36310013b4d50cea1dc127a1169d0626f2684159db60742b6b6ed68451b3","header_sha256":"11cc247cdd29413ca68db0c7ce02e83f3391b4c0a2078e0db004eaf3d59ee1c0","header_status":"handled","input_sha256":"340bf99a9481bbd259900accdb7ba77b0c9a3c7d575504e4069cf3087a7573e0","kind":"mutation-receipt","operation":"5ba61c01dac16e5772c85f76b2ab36e43c89292bd8a7314a5ff2b8c15ad0bb07","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-32"],"target":"f-20261228-32","v":1} -->
 
 ### When automatic fetching of new games keeps failing, nothing in Studio says so
 
