@@ -23897,3 +23897,14 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** Pass no event classes to `ratingForGame`; the added page field can stay unread.
 * **Decided by:** Claude Code (Opus 5.6), drain next-finding f-20261228-10, 2026-12-28 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"8c53d6f4d3ec22ca2082b164adc57bc2be52c8fbfc08ba70e6452d69a2f009d3","input_sha256":"a1f9faaa87f200b6bcdd0fd6fbf3d8c5f7f2e436122dee692fe5ae3a72ffb4ec","kind":"mutation-receipt","operation":"4a2ac3d937eeaeb1420acf6c53f4e556a17f305d4b6bd2e937a9c3614014cacd","options":{"section":null},"request_id_sha256":null,"results":["d-20261228-08"],"target":"decisions-ledger","v":1} -->
+
+### d-20261228-09 — How does a Lichess token that Studio stops keeping reach its revocation, and which record does a repeated sign-in use?
+
+* **Question:** f-20261228-28 and f-20261228-27: tokens were lost unrevoked in the credential store (overwrite, failed logout, logout finished at the start), and a retried sign-in could leave two records of one account. Who revokes, and which record is kept?
+* **Governs:** f-20261228-28, f-20261228-27, src-tauri/src/credentials.rs, src-tauri/src/oauth.rs
+* **Chosen:** `CredentialManager` collects each given-up Lichess token in `given_up_tokens`, in memory only; every caller of an operation that can add one takes them and revokes once, best effort, and one background task does so after the start. For a name, the Active record is reused, else the unconfirmed one under its own handle; other records of that name are removed after a successful sign-in and with a logout. Coach connections are exempt, their name is only a label.
+* **Rejected:** Returning the old token on each result type (six paths, four of them errors or the start, would each need their own carrier, and one result type goes to the renderer). `removal_survives_keyring_failure` for Lichess (named as wrong by the finding). Choosing between two records at the start (it cannot tell which token is dead). Persisting unrevoked tokens for a retry (a bearer token on disk).
+* **Reason:** One mechanism covers every path that drops a token. Known limit: a token whose read or single revocation fails stays valid at Lichess until the player ends it there.
+* **Reversal path:** Let `collects_given_up_tokens` return false; no stored format changed.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261228-28, 2026-12-28 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"16516073f1ba1ba2c1118abae51fb5bc6b4eaba9ba8bf2844c1b8ef7c073d26c","input_sha256":"93d1f223d4d778817b5650c2a8e052e44aa03f7ffb4ad0bcedc41ae54567b221","kind":"mutation-receipt","operation":"faf56b7cd5e9c89094354e984b127b73b3f57c14efeeb30c23e294d36dcee876","options":{"section":null},"request_id_sha256":null,"results":["d-20261228-09"],"target":"decisions-ledger","v":1} -->
