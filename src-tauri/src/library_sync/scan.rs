@@ -1003,6 +1003,7 @@ impl SyncEntry {
             removed_by_deselect: false,
             storage_key: candidate.storage_key.clone(),
             name_linked: false,
+            sent: None,
         }
     }
 
@@ -1256,6 +1257,7 @@ fn link_to_row(
         .and_then(|own_id| state.entries.remove(&own_id))
         .unwrap_or_else(|| SyncEntry::found(candidate, true));
     entry.last_rejection = None;
+    entry.sent = None;
     match base {
         Some(base) => entry.agree(base),
         None => entry.name_linked = true,
@@ -1449,7 +1451,7 @@ pub(crate) fn match_candidates_to_entries(
         if let Some(row) = row {
             // Both sides hold these bytes now: the website half from its row, the local half from
             // the local item.
-            let base = base_from(row, sha, candidate);
+            let base = base_from(row, sha, candidate, None);
             if link_to_row(state, &mut matched_ids[idx], candidate, row, Some(base)) {
                 claimed_entries.insert(row.studio_file_id.clone());
             }
@@ -1944,6 +1946,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         let candidates = vec![cand(
@@ -1991,6 +1994,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         let candidates = vec![
@@ -2044,6 +2048,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         let candidates = vec![cand("h-new", "renamed.pgn", Some("sha-1"))];
@@ -2122,6 +2127,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         match_candidates_to_entries(
@@ -2160,6 +2166,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         state.entries.insert(
@@ -2176,6 +2183,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         let server = vec![StudioLibraryFile {
@@ -2221,6 +2229,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
 
@@ -2312,6 +2321,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         // Entry for Pass 3 (same content_sha256 as Database candidate).
@@ -2331,6 +2341,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
 
@@ -2641,6 +2652,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         let mut moved = cand("db-moved", "games.db3", None);
@@ -2724,6 +2736,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         state

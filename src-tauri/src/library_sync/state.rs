@@ -156,14 +156,37 @@ pub(crate) struct SyncEntry {
     /// entry. Such an entry has no base.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub name_linked: bool,
+    /// The upload whose answer this device has not seen. It lives until the answer or the next
+    /// website list, which shows whether the upload arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<SentUpload>,
 }
 
 impl SyncEntry {
-    /// Records that this item and its website row hold the same state now.
+    /// Records the state this item and its website row last had in common.
     pub(crate) fn agree(&mut self, base: SyncBase) {
         self.base = Some(base);
         self.name_linked = false;
+        self.sent = None;
     }
+
+    /// Nothing is agreed on any more: the website row decides like a first sync.
+    pub(crate) fn forget_base(&mut self) {
+        self.base = None;
+        self.sent = None;
+    }
+}
+
+/// An upload as it was sent: what the website stores when it arrives, and the name and kind the
+/// local item had then. The two differ when another device renamed the website file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SentUpload {
+    pub content_sha256: String,
+    pub name: String,
+    pub kind: LibraryFileKind,
+    pub local_name: String,
+    pub local_kind: LibraryFileKind,
 }
 
 /// What sync knew when the user turned it off and kept the website copies. Only hints for the
@@ -208,8 +231,9 @@ pub(crate) struct RememberedDeselection {
     pub storage_key: Option<String>,
 }
 
-/// The state both sides agreed on at the last successful upload or applied download. The server
-/// half comes from a server response, the local half from the local item as Studio scanned it.
+/// The state both sides last had in common: after an upload or a download, or when both hold the
+/// same content. The server half comes from a server response, the local half from the local item.
+/// A rename that was not sent yet does not change the name and kind of an existing base.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SyncBase {
@@ -524,6 +548,7 @@ mod tests {
             removed_by_deselect: false,
             storage_key: None,
             name_linked: false,
+            sent: None,
         }
     }
 
@@ -610,6 +635,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         state.entries.insert(
@@ -626,6 +652,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         state.save(&dir).unwrap();
@@ -687,6 +714,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         state.entries.insert(
@@ -703,6 +731,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
 
@@ -805,6 +834,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         // Strip the additive `source` field to match a pre-database v1 persisted file.
@@ -859,6 +889,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         state.save(&dir).unwrap();

@@ -2,7 +2,7 @@
 
 use crate::library_sync::{
     scan::ScannedCandidate,
-    state::{SyncBase, SyncEntry, SyncSource, SyncState},
+    state::{SentUpload, SyncBase, SyncEntry, SyncSource, SyncState},
     wire::{LibraryFileKind, LibraryPrecondition, StudioLibraryFile},
     LibrarySyncHandle, ABSENCE_DELETE_THRESHOLD,
 };
@@ -80,29 +80,71 @@ pub(crate) fn account_listing_fingerprint(files: &[StudioLibraryFile]) -> String
     format!("{:x}", hasher.finalize())
 }
 
-/// The server row changed since the base: a new version, or (both known) other bytes. The hash
-/// catches a row deleted and re-created at version 1.
-pub(crate) fn server_changed(base: &SyncBase, server: &StudioLibraryFile) -> bool {
-    server.version != base.server_version
-        || matches!(
-            (base.server_sha256.as_deref(), server.content_sha256.as_deref()),
-            (Some(agreed), Some(current)) if agreed != current
-        )
+/// The content of the server row changed since the base. Every upload raises the version, also one
+/// that changes only the name or the kind, so it counts only when a hash is missing.
+pub(crate) fn server_content_changed(base: &SyncBase, server: &StudioLibraryFile) -> bool {
+    match (
+        base.server_sha256.as_deref(),
+        server.content_sha256.as_deref(),
+    ) {
+        (Some(agreed), Some(current)) => agreed != current,
+        _ => server.version != base.server_version,
+    }
 }
 
-/// The base an upload or a download records: the server half from the server row, the local half
-/// from the local item as scanned.
+/// The base recorded when both sides hold the same content without an upload from here. The name
+/// and the kind of `previous` stay the agreed ones: a rename made here since was not sent yet.
 pub(crate) fn base_from(
     server: &StudioLibraryFile,
     local_sha256: &str,
     candidate: &ScannedCandidate,
+    previous: Option<&SyncBase>,
 ) -> SyncBase {
+    let (local_name, local_kind) = previous.map_or_else(
+        || (candidate.normalized_name.clone(), candidate.kind),
+        |base| (base.local_name.clone(), base.local_kind),
+    );
     SyncBase {
         server_version: server.version,
         server_sha256: server.content_sha256.clone(),
         local_sha256: local_sha256.to_owned(),
-        local_name: candidate.normalized_name.clone(),
-        local_kind: candidate.kind,
+        local_name,
+        local_kind,
+    }
+}
+
+/// Whether the website row shows that `sent` arrived. When only the name or the kind was new, the
+/// same content does not tell: then the row must have the name and the kind that were sent.
+fn upload_arrived(sent: &SentUpload, base: Option<&SyncBase>, server: &StudioLibraryFile) -> bool {
+    let new_content = base.is_none_or(|base| {
+        let agreed = base.server_sha256.as_ref().unwrap_or(&base.local_sha256);
+        *agreed != sent.content_sha256
+    });
+    server.content_sha256.as_ref() == Some(&sent.content_sha256)
+        && (new_content || (server.name == sent.name && server.kind == sent.kind))
+}
+
+/// Settles the uploads whose answer was lost, against a fresh website list: one that arrived
+/// becomes the base, so that this device's own upload is not taken for another device's change.
+/// Any other is forgotten, because the same content appearing later is another device's.
+pub(crate) fn settle_sent_uploads(state: &mut SyncState, server_files: &[StudioLibraryFile]) {
+    for (id, entry) in &mut state.entries {
+        let Some(sent) = entry.sent.take() else {
+            continue;
+        };
+        let row = server_files.iter().find(|row| {
+            row.studio_file_id == *id && upload_arrived(&sent, entry.base.as_ref(), row)
+        });
+        if let Some(row) = row {
+            entry.last_rejection = None;
+            entry.agree(SyncBase {
+                server_version: row.version,
+                server_sha256: row.content_sha256.clone(),
+                local_sha256: sent.content_sha256,
+                local_name: sent.local_name,
+                local_kind: sent.local_kind,
+            });
+        }
     }
 }
 
@@ -236,7 +278,7 @@ pub(crate) fn plan_reconcile(
         let bytes_changed = *sha != base.local_sha256;
         let name_changed = candidate.normalized_name != base.local_name;
         let kind_changed = candidate.kind != base.local_kind;
-        if !server_changed(base, server_file) {
+        if !server_content_changed(base, server_file) {
             // A name or kind changed on another device stays unless it changed here.
             let name = if name_changed {
                 &candidate.normalized_name
@@ -275,7 +317,7 @@ pub(crate) fn plan_reconcile(
         } else if same_bytes {
             plan.decisions.push(SyncDecision::AdoptBase {
                 studio_file_id: id.clone(),
-                base: base_from(server_file, sha, candidate),
+                base: base_from(server_file, sha, candidate, Some(base)),
             });
         } else {
             plan.decisions.push(SyncDecision::Conflict {
@@ -341,6 +383,7 @@ mod tests {
             removed_by_deselect: false,
             storage_key: None,
             name_linked: false,
+            sent: None,
         }
     }
 
@@ -1004,18 +1047,28 @@ mod tests {
 
     #[test]
     fn a_rename_elsewhere_is_kept_and_a_rename_here_is_sent() {
-        // Website renamed by another device (version moved, bytes the same as agreed): no
-        // request, and an upload of local bytes would keep the website's name.
+        // Website renamed by another device: the version moved, the bytes are the agreed ones.
         let agreed = base(2, "s1", "l1", "x");
         let plan = plan_one(
             based_entry("x.pgn", agreed.clone()),
-            "l2",
-            row(2, "s1", "Theirs"),
+            "l1",
+            row(3, "s1", "Theirs"),
         );
-        let [SyncAction::Put { name, .. }] = &plan.actions[..] else {
+        assert_eq!(plan, ReconcilePlan::default());
+        // An upload of local bytes keeps the website's name.
+        let plan = plan_one(
+            based_entry("x.pgn", agreed.clone()),
+            "l2",
+            row(3, "s1", "Theirs"),
+        );
+        let [SyncAction::Put {
+            name, precondition, ..
+        }] = &plan.actions[..]
+        else {
             panic!("{plan:?}");
         };
         assert_eq!(name, "Theirs");
+        assert_eq!(*precondition, LibraryPrecondition::Replace(3));
         let mut renamed_here = agreed;
         renamed_here.local_name = "old".into();
         let plan = plan_one(
@@ -1027,6 +1080,102 @@ mod tests {
             panic!("{plan:?}");
         };
         assert_eq!(name, "x");
+    }
+
+    #[test]
+    fn without_a_hash_the_version_tells_a_website_change() {
+        let agreed = base(2, "s1", "l1", "x");
+        let without_hash = |version| StudioLibraryFile {
+            content_sha256: None,
+            ..row(version, "", "x")
+        };
+        assert!(!server_content_changed(&agreed, &without_hash(2)));
+        assert!(server_content_changed(&agreed, &without_hash(3)));
+    }
+
+    #[test]
+    fn a_base_without_an_upload_keeps_the_agreed_name_and_kind() {
+        let mut agreed = base(2, "s1", "l1", "old");
+        agreed.local_kind = LibraryFileKind::Repertoire;
+        let plan = plan_one(based_entry("x.pgn", agreed), "same", row(3, "same", "old"));
+        let [SyncDecision::AdoptBase { base, .. }] = &plan.decisions[..] else {
+            panic!("{plan:?}");
+        };
+        assert_eq!(base.server_version, 3);
+        assert_eq!(base.local_sha256, "same");
+        assert_eq!(base.local_name, "old");
+        assert_eq!(base.local_kind, LibraryFileKind::Repertoire);
+        let candidate = make_cand("h", "x.pgn", LibraryFileKind::Games, "same");
+        let first = base_from(&row(3, "same", "old"), "same", &candidate, None);
+        assert_eq!(first.local_name, "x");
+        assert_eq!(first.local_kind, LibraryFileKind::Games);
+    }
+
+    #[test]
+    fn a_lost_answer_is_settled_by_the_next_website_list() {
+        let agreed = base(2, "s1", "s1", "old");
+        let settle = |base: Option<SyncBase>, sha: &str, server: StudioLibraryFile| {
+            let mut state = SyncState::off();
+            let mut entry = make_entry("x.pgn", true, 0);
+            entry.base = base;
+            entry.sent = Some(SentUpload {
+                content_sha256: sha.into(),
+                name: "sent".into(),
+                kind: LibraryFileKind::Games,
+                local_name: "here".into(),
+                local_kind: LibraryFileKind::Repertoire,
+            });
+            state.entries.insert("id-x".into(), entry);
+            settle_sent_uploads(&mut state, &[server]);
+            let entry = state.entries.remove("id-x").unwrap();
+            assert_eq!(entry.sent, None);
+            entry.base
+        };
+        let arrived = |version, sha: &str| {
+            Some(SyncBase {
+                local_kind: LibraryFileKind::Repertoire,
+                ..base(version, sha, sha, "here")
+            })
+        };
+        // New content arrived, also when another device renamed the file since.
+        for name in ["sent", "Theirs"] {
+            assert_eq!(settle(None, "s2", row(1, "s2", name)), arrived(1, "s2"));
+            assert_eq!(
+                settle(Some(agreed.clone()), "s2", row(3, "s2", name)),
+                arrived(3, "s2")
+            );
+        }
+        // It did not arrive, or another device replaced it.
+        for sha in ["s1", "s3"] {
+            assert_eq!(
+                settle(Some(agreed.clone()), "s2", row(3, sha, "sent")),
+                Some(agreed.clone())
+            );
+        }
+        // Only a new name or kind was sent: the row tells whether it arrived.
+        assert_eq!(
+            settle(Some(agreed.clone()), "s1", row(3, "s1", "sent")),
+            arrived(3, "s1")
+        );
+        let other_kind = StudioLibraryFile {
+            kind: LibraryFileKind::Repertoire,
+            ..row(3, "s1", "sent")
+        };
+        // Also for a base from a website that sent no hashes yet, and for a database, whose local
+        // export differs from the downloaded bytes.
+        let without_hash = SyncBase {
+            server_sha256: None,
+            ..agreed.clone()
+        };
+        let database = base(2, "s1", "l1", "old");
+        for agreed in [agreed, without_hash, database] {
+            for server in [row(3, "s1", "Theirs"), other_kind.clone()] {
+                assert_eq!(
+                    settle(Some(agreed.clone()), "s1", server),
+                    Some(agreed.clone())
+                );
+            }
+        }
     }
 
     #[test]

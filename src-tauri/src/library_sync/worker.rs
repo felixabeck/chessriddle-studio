@@ -13,8 +13,8 @@ use crate::{
     },
     library_sync::{
         planner::{
-            account_listing_fingerprint, plan_reconcile, RejectedUploadPolicy, SyncAction,
-            SyncDecision,
+            account_listing_fingerprint, base_from, plan_reconcile, settle_sent_uploads,
+            RejectedUploadPolicy, SyncAction, SyncDecision,
         },
         rejected_game::rejected_game_header,
         scan::{
@@ -24,8 +24,8 @@ use crate::{
             ScanReadPolicy, ScanResult, ScannedCandidate,
         },
         state::{
-            FileRejection, KeptSync, RejectedRequest, StoredLocator, SyncBase, SyncEntry, SyncMode,
-            SyncSource, SyncState,
+            FileRejection, KeptSync, RejectedRequest, SentUpload, StoredLocator, SyncBase,
+            SyncEntry, SyncMode, SyncSource, SyncState,
         },
         transfer::{self, TransferContext, TransferOutcome},
         wire::{
@@ -1228,6 +1228,23 @@ impl SyncActor {
             })
     }
 
+    /// Changes the entry `id` once the changed state is saved.
+    async fn save_entry(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut SyncEntry),
+    ) -> Result<(), RunOutcome> {
+        let mut next_state = self.state.clone();
+        if let Some(entry) = next_state.entries.get_mut(id) {
+            change(entry);
+        }
+        if self.persist_state(next_state.clone()).await.is_err() {
+            return Err(self.enter_local_error());
+        }
+        self.state = next_state;
+        Ok(())
+    }
+
     fn enter_local_error(&mut self) -> RunOutcome {
         self.overall_state = LibrarySyncState::LocalError;
         self.publish(true);
@@ -1538,7 +1555,7 @@ impl SyncActor {
                 if selected && entry.removed_by_deselect {
                     // Synced again from here: the website row decides like a first sync.
                     entry.removed_by_deselect = false;
-                    entry.base = None;
+                    entry.forget_base();
                 }
             }
             self.persist_state(next_state.clone()).await?;
@@ -2083,6 +2100,7 @@ impl SyncActor {
             &self.pending_selected_handles,
             &initial_selected_locators,
         );
+        settle_sent_uploads(&mut working_state, &list.files);
         // Drop pending turn-on overlays only once matched or once a complete scan proved the item
         // is gone.
         let mut next_pending_deselected = self.pending_deselected_handles.clone();
@@ -2374,7 +2392,7 @@ impl SyncActor {
                                 } else if !entry.selected {
                                     // Deleted once; a row another device re-creates stays.
                                     entry.removed_by_deselect = true;
-                                    entry.base = None;
+                                    entry.forget_base();
                                 }
                             }
                             if self.persist_state(next_state.clone()).await.is_err() {
@@ -2847,23 +2865,13 @@ impl SyncActor {
             Ok(TransferOutcome::Done(local_sha)) => {
                 // Before the state is saved: the item is written also when that save fails.
                 self.record_write(&candidate.handle);
-                let base = SyncBase {
-                    server_version: server_file.version,
-                    server_sha256: server_file.content_sha256.clone(),
-                    local_sha256: local_sha.clone(),
-                    local_name: candidate.normalized_name.clone(),
-                    local_kind: candidate.kind,
-                };
-                let mut next_state = self.state.clone();
-                if let Some(entry) = next_state.entries.get_mut(&id) {
+                self.save_entry(&id, |entry| {
+                    let base = base_from(server_file, &local_sha, candidate, entry.base.as_ref());
                     entry.agree(base);
                     entry.last_content_sha256 = Some(local_sha);
                     entry.last_rejection = None;
-                }
-                if self.persist_state(next_state.clone()).await.is_err() {
-                    return Err(self.enter_local_error());
-                }
-                self.state = next_state;
+                })
+                .await?;
                 self.remote.conflicts.remove(&id);
                 self.remote.failed_pulls.remove(&id);
                 Ok(PullStep::Done)
@@ -3103,6 +3111,7 @@ impl SyncActor {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         if self.persist_state(next_state.clone()).await.is_err() {
@@ -3372,6 +3381,21 @@ impl SyncActor {
             }
         };
 
+        // Before the request: when its answer is lost, the next run recognises the row by it.
+        let sent = SentUpload {
+            content_sha256: actual_sha.clone(),
+            name: target.name.clone(),
+            kind: target.kind,
+            local_name: target.local_name.clone(),
+            local_kind: target.local_kind,
+        };
+        if let Err(outcome) = self
+            .save_entry(&target.studio_file_id, |entry| entry.sent = Some(sent))
+            .await
+        {
+            return PutStepOutcome::AbortRun(outcome);
+        }
+
         let current_epoch = epoch;
         let id = target.studio_file_id.clone();
         let name = target.name.clone();
@@ -3415,22 +3439,23 @@ impl SyncActor {
                 } else {
                     list.files.push(saved);
                 }
-                let mut next_state = self.state.clone();
-                if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
-                    entry.last_rejection = None;
-                    entry.agree(base);
+                if let Err(outcome) = self
+                    .save_entry(&target.studio_file_id, |entry| {
+                        entry.last_rejection = None;
+                        entry.agree(base);
+                    })
+                    .await
+                {
+                    return PutStepOutcome::AbortRun(outcome);
                 }
-                if self.persist_state(next_state.clone()).await.is_err() {
-                    return PutStepOutcome::AbortRun(self.enter_local_error());
-                }
-                self.state = next_state;
                 self.remote.conflicts.remove(&target.studio_file_id);
                 PutStepOutcome::Done
             }
             Ok(LibraryPutResponse::PreconditionFailed { .. }) => {
                 // Another device wrote (or removed) the row since this run listed it: the
                 // follow-up run lists again and decides through the three-way table, so a
-                // newer website version becomes a pull or a conflict, never an overwrite.
+                // newer website version becomes a pull or a conflict, never an overwrite. `sent`
+                // stays: the newer version may be this upload, stored before a retry.
                 self.request_follow_up();
                 PutStepOutcome::Pending
             }
@@ -3463,14 +3488,15 @@ impl SyncActor {
                 let status = rejection.file_status();
                 // Every rejection is remembered under its key, so automatic runs do not send the
                 // same upload again (f-20261209-10); "Sync now" retries it once.
-                let mut next_state = self.state.clone();
-                if let Some(entry) = next_state.entries.get_mut(&target.studio_file_id) {
-                    entry.last_rejection = Some(rejection);
+                if let Err(outcome) = self
+                    .save_entry(&target.studio_file_id, |entry| {
+                        entry.last_rejection = Some(rejection);
+                        entry.sent = None;
+                    })
+                    .await
+                {
+                    return PutStepOutcome::AbortRun(outcome);
                 }
-                if self.persist_state(next_state.clone()).await.is_err() {
-                    return PutStepOutcome::AbortRun(self.enter_local_error());
-                }
-                self.state = next_state;
                 PutStepOutcome::FileStatus {
                     status,
                     capacity: code.is_account_capacity(),
@@ -4735,6 +4761,7 @@ mod tests {
             removed_by_deselect: false,
             storage_key: None,
             name_linked: false,
+            sent: None,
         };
         assert_eq!(
             candidate_file_status(
@@ -5782,6 +5809,7 @@ mod tests {
                 removed_by_deselect: false,
                 storage_key: None,
                 name_linked: false,
+                sent: None,
             },
         );
         persisted.save(&harness.state_dir).unwrap();
@@ -6051,9 +6079,15 @@ mod tests {
         })
         .await;
 
+        // The refusal was an answer: no upload is open.
+        let refused = SyncState::load(&harness.state_dir);
+        let entry = refused.entries.values().next().unwrap();
+        assert!(entry.last_rejection.is_some());
+        assert_eq!(entry.sent, None);
+
         // 1. Rejection-clear site: edit file so it retries, allow upload, and make state_dir
         // unwritable inside `mock_put` (after the pre-PUT state write succeeded) so the
-        // rejection-clear `persist_state` fails and enters LocalError keeping state unchanged.
+        // rejection-clear `persist_state` fails and enters LocalError without clearing it.
         std::fs::write(
             harness.workspace_dir.join("Alpha.pgn"),
             b"[Event \"Fixed\"]\n\n1. e4 c5 *\n",
@@ -6081,8 +6115,11 @@ mod tests {
             std::fs::Permissions::from_mode(0o700),
         )
         .unwrap();
-        // First sync_now with no new disk edit performs 0 PUTs and persists in-memory state:
-        // `last_rejection` must still be present on disk, proving in-memory state was unchanged.
+        let unsaved = SyncState::load(&harness.state_dir);
+        let entry = unsaved.entries.values().next().unwrap();
+        assert!(entry.last_rejection.is_some() && entry.sent.is_some());
+        // The website stored the upload, but neither its answer nor the cleared rejection could be
+        // saved. The next run recognises the upload in the website list and sends nothing.
         harness
             .owner
             .sync_now(harness.workspace.clone())
@@ -6092,15 +6129,13 @@ mod tests {
             s.state == LibrarySyncState::Synced
         })
         .await;
-        assert!(SyncState::load(&harness.state_dir)
-            .entries
-            .values()
-            .next()
-            .unwrap()
-            .last_rejection
-            .is_some());
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts_before + 1);
+        let settled = SyncState::load(&harness.state_dir);
+        let entry = settled.entries.values().next().unwrap();
+        assert_eq!(entry.last_rejection, None);
+        assert!(entry.base.is_some());
 
-        // Editing the file again repeats the PUT + rejection-clear step and persists `None`.
+        // Editing the file again uploads it and saves the answer.
         std::fs::write(
             harness.workspace_dir.join("Alpha.pgn"),
             b"[Event \"Fixed 2\"]\n\n1. d4 d5 *\n",
@@ -8752,6 +8787,226 @@ mod tests {
         assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
         assert!(a.workspace_dir.join("Alpha.pgn").exists());
         a.owner.shutdown().await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_rename_elsewhere_downloads_nothing_and_never_asks_about_an_edit_here() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+
+        mock_remote_write(
+            &server,
+            &id,
+            "Theirs",
+            LibraryFileKind::Games,
+            None,
+            ALPHA_PGN,
+        );
+        // A run that listed before the rename is over.
+        wait_for_lists(&b, &server, 2).await;
+        edit_while_syncing(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            assert_eq!(conflict_of(s), None);
+            server.files.lock().unwrap()[&id].version == 3
+        })
+        .await;
+        assert_eq!(server.files.lock().unwrap()[&id].name, "Theirs");
+        assert_eq!(server.contents.lock().unwrap()[&id], BETA_PGN);
+        assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_rename_here_is_sent_after_the_newer_content_from_elsewhere_arrived() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+
+        // Offline, B renames its file while another device sends newer content.
+        server.fail_all_500.store(true, Ordering::SeqCst);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::ServerError
+        })
+        .await;
+        change_while_syncing(&b, || {
+            std::fs::rename(
+                b.workspace_dir.join("Alpha.pgn"),
+                b.workspace_dir.join("Renamed.pgn"),
+            )
+        })
+        .await;
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            BETA_PGN,
+        );
+        server.fail_all_500.store(false, Ordering::SeqCst);
+
+        wait_for_state(&b.owner, &b.workspace, |_| {
+            server.files.lock().unwrap()[&id].name == "Renamed"
+        })
+        .await;
+        assert_eq!(server.contents.lock().unwrap()[&id], BETA_PGN);
+        assert!(file_reads_as(
+            &b.workspace_dir.join("Renamed.pgn"),
+            BETA_PGN
+        ));
+        b.owner.shutdown().await;
+    }
+
+    /// A device whose retry waits until "Sync now", so that a test can edit in between.
+    async fn device_waiting_after_a_failure(origin: &str) -> TestHarness {
+        build_harness_with_config(
+            origin,
+            SyncState::off(),
+            true,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            WorkerConfig {
+                scan_interval: HELD_OPEN,
+                backoff_base: HELD_OPEN,
+                backoff_max: HELD_OPEN,
+                ..fast_config()
+            },
+        )
+        .await
+    }
+
+    /// Uploads the file of `b`, stored by the website, whose answer is lost.
+    async fn upload_with_lost_answer(b: &TestHarness, server: &MockServerState) {
+        server
+            .fail_next_put_with_lost_answer
+            .store(true, Ordering::SeqCst);
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::ServerError
+        })
+        .await;
+    }
+
+    async fn sync_now_until(b: &TestHarness, state: LibrarySyncState) -> LibrarySyncSnapshot {
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| s.state == state).await
+    }
+
+    fn last_if_match(server: &MockServerState) -> Option<String> {
+        let puts = server.recorded_puts.lock().unwrap();
+        puts.last().and_then(|put| put.if_match.clone())
+    }
+
+    #[tokio::test]
+    async fn an_edit_after_a_lost_answer_replaces_the_own_upload() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device_waiting_after_a_failure(&origin).await;
+        let file = b.workspace_dir.join("Alpha.pgn");
+
+        // The first upload of a file.
+        server
+            .fail_next_put_with_lost_answer
+            .store(true, Ordering::SeqCst);
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::ServerError
+        })
+        .await;
+        let id = only_server_id(&server);
+        assert!(SyncState::load(&b.state_dir).entries[&id].sent.is_some());
+        edit_while_syncing(&file, BETA_PGN).await;
+        sync_now_until(&b, LibrarySyncState::Synced).await;
+        assert_eq!(last_if_match(&server).as_deref(), Some("\"1\""));
+        assert_eq!(server.contents.lock().unwrap()[&id], BETA_PGN);
+        assert_eq!(SyncState::load(&b.state_dir).entries[&id].sent, None);
+
+        // An upload of a file synced before.
+        edit_while_syncing(&file, b"1. c4 c5 *\n").await;
+        upload_with_lost_answer(&b, &server).await;
+        edit_while_syncing(&file, b"1. c4 e5 *\n").await;
+        sync_now_until(&b, LibrarySyncState::Synced).await;
+        assert_eq!(last_if_match(&server).as_deref(), Some("\"3\""));
+        assert_eq!(server.contents.lock().unwrap()[&id], b"1. c4 e5 *\n");
+        assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn content_put_back_after_a_lost_answer_stays_and_is_uploaded() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device_waiting_after_a_failure(&origin).await;
+        let file = b.workspace_dir.join("Alpha.pgn");
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+
+        edit_while_syncing(&file, BETA_PGN).await;
+        upload_with_lost_answer(&b, &server).await;
+        assert_eq!(server.contents.lock().unwrap()[&id], BETA_PGN);
+        edit_while_syncing(&file, ALPHA_PGN).await;
+        sync_now_until(&b, LibrarySyncState::Synced).await;
+        assert!(file_reads_as(&file, ALPHA_PGN));
+        assert_eq!(server.contents.lock().unwrap()[&id], ALPHA_PGN);
+        assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn another_devices_change_after_a_lost_answer_is_still_a_conflict() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device_waiting_after_a_failure(&origin).await;
+        let file = b.workspace_dir.join("Alpha.pgn");
+        turn_on_synced(&b).await;
+        let id = only_server_id(&server);
+
+        edit_while_syncing(&file, BETA_PGN).await;
+        upload_with_lost_answer(&b, &server).await;
+        let theirs = b"1. c4 c5 *\n";
+        mock_remote_write(&server, &id, "Alpha", LibraryFileKind::Games, None, theirs);
+        edit_while_syncing(&file, b"1. c4 e5 *\n").await;
+        let snapshot = sync_now_until(&b, LibrarySyncState::Attention { count: 1 }).await;
+        assert!(conflict_of(&snapshot).is_some());
+        assert_eq!(server.contents.lock().unwrap()[&id], theirs);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_refused_retry_still_recognises_the_upload_that_arrived_before_it() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device_waiting_after_a_failure(&origin).await;
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        *server.block_next_put.lock().unwrap() = Some((entered_tx, release_rx));
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        entered_rx.await.unwrap();
+        // An earlier attempt of this upload was stored, so this one answers 412.
+        let id = server.recorded_puts.lock().unwrap()[0]
+            .studio_file_id
+            .clone();
+        mock_remote_write(
+            &server,
+            &id,
+            "Alpha",
+            LibraryFileKind::Games,
+            None,
+            ALPHA_PGN,
+        );
+        edit_while_syncing(&b.workspace_dir.join("Alpha.pgn"), BETA_PGN).await;
+        release_tx.send(()).unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            assert_eq!(conflict_of(s), None);
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(server.contents.lock().unwrap()[&id], BETA_PGN);
         b.owner.shutdown().await;
     }
 
