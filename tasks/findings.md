@@ -42395,7 +42395,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### When automatic fetching of new games keeps failing, nothing in Studio says so
 
-* **ID:** f-20261228-33 · **Status:** open · **Area:** frontend-state · **Root:** account-download-report · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-33 · **Status:** handled · **Area:** frontend-state · **Root:** account-download-report · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/state/accountDownload.ts:128-176`, `:304-329`; `src/components/home/AccountCard.tsx:244-250`, `:389-395`
@@ -42416,7 +42416,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * An in-memory atom per account, written by the automatic fetch. A connection failure shows from the third in a row, every other failure at once. `migration-required` shows with a button that opens the link question and asks for the current Library folder when pressed. `skipped` and a cancelled fetch change nothing; `migration-required` and `skipped` are logged.
   * The reasons are fixed translated sentences by error category (no connection, sign-in ended, account not found, the site asks to wait, everything else), never native text.
   * Any finished download, automatic or by hand, clears the line; so do an answered link question, a new sign-in and the removal of the account.
-<!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"fe87528d1d42e19b9df65befd9afe7cc5140818c3e37a9e2a5ed9c762d27e9a9","header_sha256":"d931b8f1268dafcccd077b978480b9a903baa5db1dde3ea380dea1906f3c13b4","header_status":"open","input_sha256":"108669df53403f36774da3b46046234a3ed8962f126a2f3ea1d009aa2d53d9f4","kind":"mutation-receipt","operation":"428748b8380117994f7f8dc60197ffd95ad74fd38951d71becd9d7f1cf426170","options":{"headers":{"Entry":"lens","Root":"account-download-report"},"section":null},"request_id_sha256":null,"results":["f-20261228-33"],"target":"f-20261228-33","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"fe87528d1d42e19b9df65befd9afe7cc5140818c3e37a9e2a5ed9c762d27e9a9","header_sha256":"d3361cdef18f0ad5c5a4a2ff7b0f8bb1bfa3bd7399ced7d1afe4049623f6b00f","header_status":"handled","input_sha256":"108669df53403f36774da3b46046234a3ed8962f126a2f3ea1d009aa2d53d9f4","kind":"mutation-receipt","operation":"428748b8380117994f7f8dc60197ffd95ad74fd38951d71becd9d7f1cf426170","options":{"headers":{"Entry":"lens","Root":"account-download-report"},"section":null},"request_id_sha256":null,"results":["f-20261228-33"],"target":"f-20261228-33","v":1} -->
+
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** same commit as f-20261228-31, option (a) as approved. `src/state/accountFetchProblems.ts` keeps the result of the automatic fetch per account in memory, `AccountFetchNotice.tsx` shows the line, and `migration-required` and `skipped` are logged. A failure of a fetch that began before a new sign-in is not noted. The reading of the sites' refusals is shared with the opponent download (`src/state/accountFailure.ts`), so a refused token (403) also counts as an ended sign-in.
+* **Differs from the design in one point:** removing an account does not clear its entry. The line lives on the card, which is gone, and adding the account again clears it.
+* **Proof:** `src/state/accountDownload.test.ts`, "the problem of the automatic fetch"; `AccountCard.picker.test.tsx`; the page rendered in the Playwright container (English 1280 px, German 390 px, with the opened dialog). The Guide does not mention the line.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"1f593e0e0c6f3e9f569af51f18fd6032b7758dea4015eb9ba85a3f7d95000a95","header_sha256":"d3361cdef18f0ad5c5a4a2ff7b0f8bb1bfa3bd7399ced7d1afe4049623f6b00f","header_status":"handled","input_sha256":"fddac9f9c939cd31758290709bc76a2e2ef0ef598d135b32c53aa40199c5a9dd","kind":"mutation-receipt","operation":"ea9a7276dd3d8e659ffbd8c72efa8a71aff1854f9554696af423eae411a8f3e3","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-33"],"target":"f-20261228-33","v":1} -->
 
 ### The Lichess explorer's Player filter can show unfinished counts as final and keeps them until Studio restarts
 
