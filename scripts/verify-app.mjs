@@ -11557,20 +11557,33 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
           }
         }
         await writeCoachFlowScreenshot("calendar-after-restart", "coach calendar");
+        const shownWeek = () =>
+          session.execute(
+            "return document.querySelector('[data-testid=\"training-week-range\"]')?.innerText ?? ''",
+          );
         const weekArrow = async (direction) => {
+          const before = await shownWeek();
           const arrow = await reachableStableCoordinates(
             session,
             `week ${direction}`,
             `document.querySelector('[data-testid="training-week-${direction}"]')`,
           );
           await clickAt(session, arrow.x, arrow.y);
+          await waitFor(
+            `the ${direction} week selected`,
+            async () => (await shownWeek()) !== before,
+          );
         };
         const settledWeek = (label) =>
           waitFor(label, () =>
             session.execute(`
+              // The week before stays on screen, inert, until the selected one is read.
+              const read = (id) => {
+                const element = document.querySelector('[data-testid="' + id + '"]');
+                return !!element && !element.closest("[inert]");
+              };
               return !document.querySelector('[data-testid="training-week-loading"]') &&
-                !!document.querySelector('[data-testid="training-week-total"]') &&
-                !!document.querySelector('[data-testid="training-week-days"]')
+                read("training-week-total") && read("training-week-days");
             `),
           );
         // Two weeks back: the week of the ticked task with minutes counts them in its total.
@@ -11604,6 +11617,61 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
         }
         await weekArrow("prev");
         await settledWeek("this week again");
+      },
+    );
+
+    await assertion(
+      "CN26 stepping through nine days, into the next week, never blanks or holds the day card",
+      async () => {
+        if (!verifiedTrainingWeekAfterRestart) {
+          throw new Error("CN14 post-restart This week check did not finish");
+        }
+        if (!calendarFilled) throw new Error("CN24 calendar was not filled");
+        const title = () =>
+          session.execute(
+            "return document.querySelector('[data-testid=\"training-day-title\"]')?.innerText ?? ''",
+          );
+        // An observer sees every change of the card, also one between two painted frames. The days
+        // are read ahead, so a step may neither drop the content, show a loader nor hold a day.
+        await session.execute(`
+          const card = document.querySelector('[data-testid="training-day-card"]');
+          const probe = { changes: 0, blank: 0, loaders: 0, held: 0 };
+          const observer = new MutationObserver(() => {
+            probe.changes += 1;
+            const field = card.querySelector('[data-testid="training-day-add-input"]');
+            if (!field) probe.blank += 1;
+            if (card.querySelector('[data-testid$="-loading"]')) probe.loaders += 1;
+            if (field?.closest("[inert]")) probe.held += 1;
+          });
+          observer.observe(card, {
+            attributes: true, attributeFilter: ["inert"],
+            characterData: true, childList: true, subtree: true,
+          });
+          window.__dayCardProbe = { observer, probe };
+        `);
+        let probe;
+        const steps = 9;
+        try {
+          for (let step = 0; step < steps; step += 1) {
+            const before = await title();
+            const next = await reachableStableCoordinates(
+              session,
+              "next day",
+              "document.querySelector('[data-testid=\"training-day-next\"]')",
+            );
+            await clickAt(session, next.x, next.y);
+            await waitFor("the next day on the card", async () => (await title()) !== before);
+          }
+        } finally {
+          probe = await session.execute(`
+            window.__dayCardProbe.observer.disconnect();
+            return window.__dayCardProbe.probe;
+          `);
+        }
+        if (probe.changes < steps || probe.blank > 0 || probe.loaders > 0 || probe.held > 0) {
+          throw new Error(`the day card did not step at once: ${JSON.stringify(probe)}`);
+        }
+        console.log(`  .. ${probe.changes} changes of the card, none blank or held`);
       },
     );
 
