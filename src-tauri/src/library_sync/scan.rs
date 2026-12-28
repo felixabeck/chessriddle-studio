@@ -18,7 +18,10 @@ use crate::{
         DatabaseHandle, FileWorkspaceHandle, PathAvailability, PathOperation, SharedPathAuthority,
     },
     library_sync::{
-        state::{SyncBase, SyncEntry, SyncSource, SyncState, MAX_STATE_ENTRIES},
+        state::{
+            RememberedDeselection, StoredLocator, SyncBase, SyncEntry, SyncSource, SyncState,
+            MAX_STATE_ENTRIES,
+        },
         wire::{
             is_valid_studio_file_id, LibraryFileKind, StudioLibraryFile, LIBRARY_MAX_BYTES,
             LIBRARY_MAX_GAMES,
@@ -31,6 +34,7 @@ use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
     ffi::OsString,
+    hash::Hash,
     io::Read,
     sync::Mutex,
 };
@@ -102,6 +106,8 @@ pub(crate) struct ScannedCandidate {
     pub empty: bool,
     pub invalid_pgn: bool,
     pub deferred: bool,
+    /// See [`SyncEntry::storage_key`].
+    pub storage_key: Option<String>,
 }
 
 impl ScannedCandidate {
@@ -514,6 +520,7 @@ pub(crate) fn scan_workspace_blocking(
             empty: false,
             invalid_pgn: false,
             deferred: false,
+            storage_key: None,
         });
     }
 
@@ -696,6 +703,18 @@ fn scan_databases_into(
         let mut locator = database_folder_chain(&folders, descriptor.parent.as_ref());
         locator.push(target.leaf().to_os_string());
         let handle = LibrarySyncHandle::Database(descriptor.handle.clone());
+        let storage_key = authority
+            .with_mut(|auth| auth.practice_storage_key(descriptor.handle.path_ref()))
+            .map_err(Error::from)
+            .and_then(|key| key)
+            .inspect_err(|error| {
+                log::warn!(
+                    "library sync could not read the storage key of {}: {}",
+                    descriptor.filename,
+                    error.diagnostic()
+                );
+            })
+            .ok();
 
         if descriptor.availability != PathAvailability::Available {
             let display_name = descriptor.filename;
@@ -716,6 +735,7 @@ fn scan_databases_into(
                 empty: false,
                 invalid_pgn: false,
                 deferred: false,
+                storage_key,
             });
             continue;
         }
@@ -860,6 +880,7 @@ fn scan_databases_into(
             empty,
             invalid_pgn,
             deferred,
+            storage_key,
         });
     }
 
@@ -958,76 +979,81 @@ pub(crate) fn read_candidate_bytes_blocking(
     }
 }
 
-/// Pure read-only identity passes 1 to 3 (handle, locator, content hash) over existing state
-/// entries of the same `source`. Returns per-candidate matched entry ids and the set of claimed
-/// entry ids.
+type SameItem<'r, T> = &'r dyn Fn(&ScannedCandidate, &T) -> bool;
+
+/// Gives each open candidate the first known item of its source that `rules` call the same and no
+/// other candidate has. Every rule goes over all candidates before the next, weaker one. Returns
+/// the item per candidate and all items given away.
+fn claim_in_passes<'k, K: Copy + Eq + Hash, T: 'k, I: Iterator<Item = (K, SyncSource, &'k T)>>(
+    candidates: &[ScannedCandidate],
+    is_open: impl Fn(usize) -> bool,
+    known: impl Fn() -> I,
+    rules: &[SameItem<'_, T>],
+) -> (Vec<Option<K>>, HashSet<K>) {
+    let mut found = vec![None; candidates.len()];
+    let mut claimed = HashSet::new();
+    for is_same in rules {
+        for (idx, candidate) in candidates.iter().enumerate() {
+            if found[idx].is_some() || !is_open(idx) {
+                continue;
+            }
+            found[idx] = known()
+                .find(|(key, source, item)| {
+                    !claimed.contains(key)
+                        && *source == candidate.source
+                        && is_same(candidate, item)
+                })
+                .map(|(key, _, _)| key);
+            claimed.extend(found[idx]);
+        }
+    }
+    (found, claimed)
+}
+
+/// Pure read-only identity passes 1 to 3 (handle or storage key, locator, content hash) over
+/// existing state entries of the same `source`. Returns per-candidate matched entry ids and the
+/// set of claimed entry ids.
 ///
 /// With `other_databases_folder` the scan read another Databases folder than the one the entries
-/// come from. There an equal relative path does not make a database the same one without equal
-/// content, so that an unrelated database never replaces the website copy. A deselected one is the
-/// exception: its content is never read, and a database that may be it must not be uploaded unasked.
+/// come from. There an equal relative path or storage key does not make a database the same one
+/// without equal content, so that an unrelated database never replaces the website copy. A
+/// deselected one is the exception: its content is never read, and a database that may be it must
+/// not be uploaded unasked.
 fn match_existing_entries(
     candidates: &[ScannedCandidate],
     entries: &BTreeMap<String, SyncEntry>,
     other_databases_folder: bool,
 ) -> (Vec<Option<String>>, HashSet<String>) {
-    let mut matched_ids: Vec<Option<String>> = vec![None; candidates.len()];
-    let mut claimed_entries: HashSet<String> = HashSet::new();
-
-    // Pass 1: handle match (same source).
-    for (idx, candidate) in candidates.iter().enumerate() {
-        if let Some((id, _)) = entries.iter().find(|(id, entry)| {
-            !claimed_entries.contains(*id)
-                && entry.source == candidate.source
-                && entry.handle.as_ref() == Some(&candidate.handle)
-        }) {
-            let id = id.clone();
-            claimed_entries.insert(id.clone());
-            matched_ids[idx] = Some(id);
-        }
-    }
-
-    // Pass 2: locator match (same source).
-    for (idx, candidate) in candidates.iter().enumerate() {
-        if matched_ids[idx].is_some() {
-            continue;
-        }
-        if let Some((id, _)) = entries.iter().find(|(id, entry)| {
-            !claimed_entries.contains(*id)
-                && entry.source == candidate.source
-                && entry.locator == candidate.locator
-                && (entry.source == SyncSource::File
-                    || !other_databases_folder
-                    || !entry.selected
-                    || (candidate.content_sha256.is_some()
-                        && candidate.content_sha256 == entry.last_content_sha256))
-        }) {
-            let id = id.clone();
-            claimed_entries.insert(id.clone());
-            matched_ids[idx] = Some(id);
-        }
-    }
-
-    // Pass 3: content hash match against unmatched entries of the same source.
-    for (idx, candidate) in candidates.iter().enumerate() {
-        if matched_ids[idx].is_some() {
-            continue;
-        }
-        let Some(sha) = candidate.content_sha256.as_deref() else {
-            continue;
-        };
-        if let Some((id, _)) = entries.iter().find(|(id, entry)| {
-            !claimed_entries.contains(*id)
-                && entry.source == candidate.source
-                && entry.last_content_sha256.as_deref() == Some(sha)
-        }) {
-            let id = id.clone();
-            claimed_entries.insert(id.clone());
-            matched_ids[idx] = Some(id);
-        }
-    }
-
-    (matched_ids, claimed_entries)
+    let same_content = |candidate: &ScannedCandidate, entry: &SyncEntry| {
+        entry.last_content_sha256.is_some() && entry.last_content_sha256 == candidate.content_sha256
+    };
+    let may_be_the_same = |candidate: &ScannedCandidate, entry: &SyncEntry| {
+        entry.source == SyncSource::File
+            || !other_databases_folder
+            || !entry.selected
+            || same_content(candidate, entry)
+    };
+    let (matched_ids, claimed_entries) = claim_in_passes(
+        candidates,
+        |_| true,
+        || entries.iter().map(|(id, entry)| (id, entry.source, entry)),
+        &[
+            &|candidate, entry: &SyncEntry| entry.handle.as_ref() == Some(&candidate.handle),
+            &|candidate, entry: &SyncEntry| {
+                entry.storage_key.is_some()
+                    && entry.storage_key == candidate.storage_key
+                    && may_be_the_same(candidate, entry)
+            },
+            &|candidate, entry: &SyncEntry| {
+                entry.locator == candidate.locator && may_be_the_same(candidate, entry)
+            },
+            &same_content,
+        ],
+    );
+    (
+        matched_ids.into_iter().map(|id| id.cloned()).collect(),
+        claimed_entries.into_iter().cloned().collect(),
+    )
 }
 
 /// Pure predicate reporting whether any entry in `state.entries` belonging to a completely scanned
@@ -1102,18 +1128,52 @@ pub(crate) fn database_folder_change(
     }
 }
 
+/// For each candidate without an entry, the index of the remembered deselection it is.
+fn match_remembered_deselections(
+    candidates: &[ScannedCandidate],
+    matched_ids: &[Option<String>],
+    remembered: &[RememberedDeselection],
+) -> Vec<Option<usize>> {
+    claim_in_passes(
+        candidates,
+        |idx| matched_ids[idx].is_none(),
+        || {
+            remembered
+                .iter()
+                .enumerate()
+                .map(|(idx, known)| (idx, known.source, known))
+        },
+        &[
+            &|candidate, known: &RememberedDeselection| {
+                known.storage_key.is_some() && known.storage_key == candidate.storage_key
+            },
+            &|candidate, known: &RememberedDeselection| known.locator.0 == candidate.locator,
+            &|candidate, known: &RememberedDeselection| {
+                known.content_sha256.is_some() && known.content_sha256 == candidate.content_sha256
+            },
+        ],
+    )
+    .0
+}
+
 /// Five-pass identity matcher (S-3). Returns the matched `studio_file_id` for each candidate in
 /// `candidates` (same index order), mutating `state.entries` in place.
 ///
 /// Passes run in path order, each only over candidates and entries of the same source still
 /// unmatched:
-/// 1. handle match (in-session rename or move inside Studio)
+/// 1. handle match (in-session rename or move inside Studio), then storage key match (a database
+///    renamed or moved outside Studio)
 /// 2. locator match (after restart)
 /// 3. last content hash match (rename or move outside Studio / while closed)
 /// 4. server file with same `content_sha256` whose id no entry holds (adoption)
 /// 5. new entry with a new UUID v4: gate-failing databases default to `selected: false` unless
 ///    present in `initial_selected_*`; other candidates default to `selected: true` unless in
-///    `initial_deselected_*`.
+///    `initial_deselected_*` or known as deselected.
+///
+/// A candidate known as deselected skips pass 4: a deselected entry with a website row removes that
+/// row, which may be another device's. Known are a remembered deselection that comes back, and any
+/// new database in the scan in which a deselected one vanished: it may be that one, renamed while
+/// Studio was closed, when nothing else tells.
 ///
 /// The scanned Databases folder becomes the one the entries belong to, so the caller first asks
 /// [`database_folder_change`] whether they may move there.
@@ -1132,11 +1192,9 @@ pub(crate) fn match_candidates_to_entries(
     initial_selected_locators: &HashSet<Vec<OsString>>,
 ) -> Vec<Option<String>> {
     let databases_root = databases.root.as_deref();
-    let (mut matched_ids, mut claimed_entries) = match_existing_entries(
-        candidates,
-        &state.entries,
-        state.is_other_databases_root(databases_root),
-    );
+    let other_folder = state.is_other_databases_root(databases_root);
+    let (mut matched_ids, mut claimed_entries) =
+        match_existing_entries(candidates, &state.entries, other_folder);
     if let Some(root) = databases_root {
         state.databases_root = Some(root.to_owned());
     }
@@ -1151,6 +1209,9 @@ pub(crate) fn match_candidates_to_entries(
                 if let Some(sha) = candidate.content_sha256.as_ref() {
                     entry.last_content_sha256 = Some(sha.clone());
                 }
+                if candidate.storage_key.is_some() {
+                    entry.storage_key = candidate.storage_key.clone();
+                }
             }
         }
     }
@@ -1164,11 +1225,32 @@ pub(crate) fn match_candidates_to_entries(
             || initial_selected_locators.contains(&candidate.locator)
     };
 
+    let remembered = std::mem::take(&mut state.remembered_deselections);
+    let returning = match_remembered_deselections(candidates, &matched_ids, &remembered);
+    // Only a complete scan proves an absence: while a part of the folder cannot be read, every new
+    // database would look like a rename.
+    let a_deselected_database_vanished = !other_folder
+        && databases.complete()
+        && state.entries.iter().any(|(id, entry)| {
+            entry.source == SyncSource::Database
+                && !entry.selected
+                && entry.missed_scans == 0
+                && !claimed_entries.contains(id)
+        });
+    let known_as_deselected = |idx: usize| {
+        returning[idx].is_some()
+            || (a_deselected_database_vanished && candidates[idx].source == SyncSource::Database)
+    };
+    let mut settled = HashSet::new();
+
     // Pass 4: adopt a server file with matching `content_sha256` whose id no entry holds
     // and which the user did not ask to remove.
     if let Some(server_files) = server_files {
         for (idx, candidate) in candidates.iter().enumerate() {
-            if matched_ids[idx].is_some() || state.entries.len() >= MAX_STATE_ENTRIES {
+            if matched_ids[idx].is_some()
+                || known_as_deselected(idx)
+                || state.entries.len() >= MAX_STATE_ENTRIES
+            {
                 continue;
             }
             let Some(sha) = candidate.content_sha256.as_deref() else {
@@ -1201,6 +1283,7 @@ pub(crate) fn match_candidates_to_entries(
                             local_kind: candidate.kind,
                         }),
                         removed_by_deselect: false,
+                        storage_key: candidate.storage_key.clone(),
                     },
                 );
                 claimed_entries.insert(id.clone());
@@ -1212,18 +1295,32 @@ pub(crate) fn match_candidates_to_entries(
     // Pass 5: mint a new UUID v4 entry for each remaining candidate, skipping databases until
     // cheap-info/export observes their real gate status.
     for (idx, candidate) in candidates.iter().enumerate() {
-        if matched_ids[idx].is_some()
-            || candidate.awaits_first_read()
-            || state.entries.len() >= MAX_STATE_ENTRIES
-        {
+        if matched_ids[idx].is_some() {
+            continue;
+        }
+        if candidate.awaits_first_read() {
+            // Without an entry yet, the deselection waits like one made at turn-on.
+            if known_as_deselected(idx)
+                && !is_initially_deselected(candidate)
+                && !is_initially_selected(candidate)
+            {
+                state
+                    .pending_deselected_locators
+                    .push(StoredLocator(candidate.locator.clone()));
+                settled.extend(returning[idx]);
+            }
+            continue;
+        }
+        if state.entries.len() >= MAX_STATE_ENTRIES {
             continue;
         }
         let id = uuid::Uuid::new_v4().hyphenated().to_string();
         let selected = if candidate.fails_cheap_gate() {
             is_initially_selected(candidate)
         } else {
-            !is_initially_deselected(candidate)
+            !is_initially_deselected(candidate) && !known_as_deselected(idx)
         };
+        settled.extend(returning[idx]);
         state.entries.insert(
             id.clone(),
             SyncEntry {
@@ -1236,11 +1333,18 @@ pub(crate) fn match_candidates_to_entries(
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: candidate.storage_key.clone(),
             },
         );
         claimed_entries.insert(id.clone());
         matched_ids[idx] = Some(id);
     }
+
+    state.remembered_deselections = remembered
+        .into_iter()
+        .enumerate()
+        .filter_map(|(idx, known)| (!settled.contains(&idx)).then_some(known))
+        .collect();
 
     // Missed-scan accounting and pruning for unmatched entries, gated per source.
     for (id, entry) in &mut state.entries {
@@ -1249,7 +1353,11 @@ pub(crate) fn match_candidates_to_entries(
         }
         let (source_complete, can_inc) = match entry.source {
             SyncSource::File => (files_complete, can_increment_file_missed),
-            SyncSource::Database => (databases.complete(), can_increment_db_missed),
+            // Left behind in another folder: known at once, not one interval later.
+            SyncSource::Database => (
+                databases.complete(),
+                can_increment_db_missed || other_folder,
+            ),
         };
         if source_complete && can_inc {
             entry.missed_scans = entry.missed_scans.saturating_add(1);
@@ -1260,18 +1368,26 @@ pub(crate) fn match_candidates_to_entries(
             .iter()
             .map(|sf| sf.studio_file_id.as_str())
             .collect();
-        state.entries.retain(|id, entry| {
-            let source_complete = match entry.source {
-                SyncSource::File => files_complete,
-                SyncSource::Database => databases.complete(),
-            };
-            // A deselected entry this device already removed from the website keeps no claim on
-            // a row another device re-created: once its local item is gone it is dropped.
-            !source_complete
-                || claimed_entries.contains(id)
-                || entry.missed_scans < ABSENCE_DELETE_THRESHOLD
-                || (server_ids.contains(id.as_str()) && !entry.removed_by_deselect)
-        });
+        let gone: Vec<String> = state
+            .entries
+            .iter()
+            .filter(|(id, entry)| {
+                let source_complete = match entry.source {
+                    SyncSource::File => files_complete,
+                    SyncSource::Database => databases.complete(),
+                };
+                // A deselected entry this device already removed from the website keeps no claim
+                // on a row another device re-created: once its local item is gone it is dropped.
+                source_complete
+                    && !claimed_entries.contains(*id)
+                    && entry.missed_scans >= ABSENCE_DELETE_THRESHOLD
+                    && (!server_ids.contains(id.as_str()) || entry.removed_by_deselect)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in gone {
+            state.drop_entry(&id);
+        }
     }
 
     matched_ids
@@ -1314,6 +1430,7 @@ mod tests {
             empty: false,
             invalid_pgn: false,
             deferred: false,
+            storage_key: None,
         }
     }
 
@@ -1622,6 +1739,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         let candidates = vec![cand(
@@ -1667,6 +1785,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         let candidates = vec![
@@ -1718,6 +1837,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         let candidates = vec![cand("h-new", "renamed.pgn", Some("sha-1"))];
@@ -1794,6 +1914,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         match_candidates_to_entries(
@@ -1830,6 +1951,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         state.entries.insert(
@@ -1844,6 +1966,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         let server = vec![StudioLibraryFile {
@@ -1887,6 +2010,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
 
@@ -1976,6 +2100,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         // Entry for Pass 3 (same content_sha256 as Database candidate).
@@ -1993,6 +2118,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
 
@@ -2294,13 +2420,14 @@ mod tests {
                 source: SyncSource::Database,
                 locator: vec![OsString::from("games.db3")],
                 handle: Some(handle.clone()),
-                // Deselected and never uploaded: only the handle can find it again.
+                // Deselected and never uploaded, no storage key: only the handle finds it.
                 selected: false,
                 last_content_sha256: None,
                 missed_scans: 0,
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         let mut moved = cand("db-moved", "games.db3", None);
@@ -2382,6 +2509,7 @@ mod tests {
                     local_kind: LibraryFileKind::Games,
                 }),
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         state
@@ -2541,6 +2669,239 @@ mod tests {
         // From here on an absence counts.
         match_in_root(&mut state, "root-b", &[], &[]);
         assert_eq!(state.entries[DB_ID].missed_scans, 1);
+    }
+
+    /// `state` after its only item was gone for two complete scans.
+    fn after_absence(mut state: SyncState) -> SyncState {
+        for _ in 0..ABSENCE_DELETE_THRESHOLD {
+            match_in_root(&mut state, "root-a", &[], &[]);
+        }
+        assert!(state.entries.is_empty(), "{:?}", state.entries);
+        state
+    }
+
+    /// `synced_database_state` as a PGN file `club.pgn`.
+    fn synced_file_state(selected: bool) -> SyncState {
+        let mut state = synced_database_state(selected);
+        let entry = state.entries.get_mut(DB_ID).unwrap();
+        entry.source = SyncSource::File;
+        entry.locator = vec![OsString::from("club.pgn")];
+        state
+    }
+
+    #[test]
+    fn a_deselected_file_that_comes_back_starts_deselected_and_links_to_no_website_row() {
+        for (locator, sha) in [
+            ("club.pgn", "sha-edited"),
+            ("club.pgn", "sha-1"),
+            ("other/name.pgn", "sha-1"),
+        ] {
+            let mut state = after_absence(synced_file_state(false));
+            let back = cand("h-new", locator, Some(sha));
+            // Another device still has the same content on the website.
+            let mut row = website_row(DB_ID);
+            row.content_sha256 = Some(sha.into());
+            let matched = match_in_root(&mut state, "root-a", &[back], &[row]);
+            let id = matched[0].as_deref().unwrap();
+            assert_ne!(
+                id, DB_ID,
+                "{locator} {sha}: would delete the other device's copy"
+            );
+            assert!(!state.entries[id].selected, "{locator} {sha}");
+            assert!(state.remembered_deselections.is_empty());
+        }
+    }
+
+    #[test]
+    fn only_the_deselected_file_itself_comes_back_deselected() {
+        let mut state = after_absence(synced_file_state(false));
+        let new = cand("h-new", "new.pgn", Some("sha-new"));
+        let matched = match_in_root(&mut state, "root-a", std::slice::from_ref(&new), &[]);
+        assert!(state.entries[matched[0].as_deref().unwrap()].selected);
+        assert_eq!(state.remembered_deselections.len(), 1);
+
+        // One remembered file stands for one file: its place decides before its content.
+        let copy = cand("h-copy", "copy.pgn", Some("sha-1"));
+        let back = cand("h-back", "club.pgn", Some("sha-2"));
+        let matched = match_in_root(&mut state, "root-a", &[new, copy, back], &[]);
+        let selected = |idx: usize| state.entries[matched[idx].as_deref().unwrap()].selected;
+        assert_eq!([selected(0), selected(1), selected(2)], [true, true, false]);
+
+        let mut state = after_absence(synced_file_state(true));
+        let back = cand("h-back", "club.pgn", Some("sha-1"));
+        let matched = match_in_root(&mut state, "root-a", &[back], &[]);
+        assert!(state.entries[matched[0].as_deref().unwrap()].selected);
+    }
+
+    #[test]
+    fn a_renamed_database_keeps_its_entry_by_its_storage_key() {
+        for selected in [true, false] {
+            let mut state = synced_database_state(selected);
+            state.entries.get_mut(DB_ID).unwrap().storage_key = Some("key-1".into());
+            // Another database took the old name, and the renamed one was edited.
+            let successor = database_cand("h-2", "club.db3", Some("sha-new"));
+            let mut renamed = database_cand("h-3", "renamed.db3", Some("sha-2"));
+            renamed.storage_key = Some("key-1".into());
+            let matched = match_in_root(&mut state, "root-a", &[successor, renamed.clone()], &[]);
+            assert_eq!(matched[1].as_deref(), Some(DB_ID));
+            assert_ne!(matched[0].as_deref(), Some(DB_ID));
+            assert_eq!(state.entries[DB_ID].selected, selected);
+
+            // In another Databases folder the key alone does not make it the synced one.
+            let mut state = synced_database_state(selected);
+            state.entries.get_mut(DB_ID).unwrap().storage_key = Some("key-1".into());
+            let matched = match_in_root(&mut state, "root-b", &[renamed], &[]);
+            assert_eq!(matched[0].as_deref() == Some(DB_ID), !selected);
+        }
+    }
+
+    #[test]
+    fn a_deselected_database_comes_back_deselected_by_its_storage_key() {
+        let mut state = synced_database_state(false);
+        let mut known = database_cand("h-1", "club.db3", None);
+        known.storage_key = Some("key-1".into());
+        match_in_root(&mut state, "root-a", &[known], &[]);
+        assert_eq!(state.entries[DB_ID].storage_key.as_deref(), Some("key-1"));
+
+        let mut state = after_absence(state);
+        let mut back = database_cand("h-2", "renamed.db3", Some("sha-2"));
+        back.storage_key = Some("key-1".into());
+        let matched = match_in_root(&mut state, "root-a", &[back], &[]);
+        assert!(!state.entries[matched[0].as_deref().unwrap()].selected);
+    }
+
+    #[test]
+    fn a_new_database_starts_deselected_only_while_a_deselected_one_vanishes() {
+        let new = || database_cand("h-new", "new.db3", Some("sha-9"));
+        // Whether `new.db3` is ticked after a scan of `root` that no longer finds `club.db3`.
+        let ticked = |mut state: SyncState, root: &str, reach: DatabaseReach| {
+            let mut row = website_row(DB_ID);
+            row.studio_file_id = "55555555-5555-4555-8555-555555555555".into();
+            row.content_sha256 = Some("sha-9".into());
+            let none_h = HashSet::new();
+            let none_l = HashSet::new();
+            let matched = match_candidates_to_entries(
+                &[new()],
+                &mut state,
+                Some(std::slice::from_ref(&row)),
+                true,
+                &scan_of(root, reach),
+                true,
+                true,
+                &none_h,
+                &none_l,
+                &none_h,
+                &none_l,
+            );
+            let id = matched[0].clone().unwrap();
+            let selected = state.entries[&id].selected;
+            assert_eq!(id == row.studio_file_id, selected, "linked only if ticked");
+            selected
+        };
+        let vanishing = |selected: bool| {
+            let mut state = synced_database_state(selected);
+            state.entries.get_mut(DB_ID).unwrap().missed_scans = 0;
+            state
+        };
+        use DatabaseReach::{Busy, Complete, Unavailable};
+        assert!(!ticked(vanishing(false), "root-a", Complete));
+        assert!(ticked(vanishing(false), "root-a", Busy));
+        assert!(ticked(vanishing(false), "root-a", Unavailable));
+        assert!(ticked(vanishing(false), "root-b", Complete));
+        assert!(ticked(vanishing(true), "root-a", Complete));
+        // Missed before this scan already: the new one did not replace it.
+        assert!(ticked(synced_database_state(false), "root-a", Complete));
+
+        // Nor while the deselected one is still there.
+        let mut state = vanishing(false);
+        let there = database_cand("h-1", "club.db3", None);
+        let matched = match_in_root(&mut state, "root-a", &[there, new()], &[]);
+        assert!(state.entries[matched[1].as_deref().unwrap()].selected);
+
+        // Left behind in another folder, also right after the last counted scan: the next new
+        // database there did not replace it.
+        let mut state = vanishing(false);
+        let none_h = HashSet::new();
+        let none_l = HashSet::new();
+        match_candidates_to_entries(
+            &[],
+            &mut state,
+            Some(&[]),
+            true,
+            &scan_of("root-b", Complete),
+            false,
+            false,
+            &none_h,
+            &none_l,
+            &none_h,
+            &none_l,
+        );
+        assert!(ticked(state, "root-b", Complete));
+
+        // A PGN file is never taken for a vanished database.
+        let mut state = vanishing(false);
+        let file = cand("h-file", "new.pgn", Some("sha-9"));
+        let matched = match_in_root(&mut state, "root-a", &[file], &[]);
+        assert!(state.entries[matched[0].as_deref().unwrap()].selected);
+    }
+
+    /// Matches one database, with the waiting choices in `state` as the worker passes them.
+    fn match_waiting(state: &mut SyncState, candidate: &ScannedCandidate) -> Vec<Option<String>> {
+        let none_h = HashSet::new();
+        let waiting = |stored: &[StoredLocator]| stored.iter().map(|l| l.0.clone()).collect();
+        let deselected = waiting(&state.pending_deselected_locators);
+        let selected = waiting(&state.pending_selected_locators);
+        match_candidates_to_entries(
+            std::slice::from_ref(candidate),
+            state,
+            Some(&[]),
+            true,
+            &scan_of("root-a", DatabaseReach::Complete),
+            true,
+            true,
+            &none_h,
+            &deselected,
+            &none_h,
+            &selected,
+        )
+    }
+
+    #[test]
+    fn a_deselected_database_that_cannot_be_read_yet_waits_deselected() {
+        let mut state = after_absence(synced_database_state(false));
+        let mut busy = database_cand("h-new", "club.db3", None);
+        busy.deferred = true;
+        for _ in 0..2 {
+            let matched = match_waiting(&mut state, &busy);
+            assert_eq!(matched, [None]);
+            assert_eq!(
+                state.pending_deselected_locators,
+                [StoredLocator(busy.locator.clone())]
+            );
+            // From here on the ordinary waiting choice counts, which the user can take back.
+            assert!(state.remembered_deselections.is_empty());
+        }
+        let read = database_cand("h-new", "club.db3", None);
+        let matched = match_waiting(&mut state, &read);
+        assert!(!state.entries[matched[0].as_deref().unwrap()].selected);
+    }
+
+    #[test]
+    fn a_remembered_deselection_is_never_found_by_missing_content_or_by_another_source() {
+        let mut state = SyncState::off();
+        state.remembered_deselections.push(RememberedDeselection {
+            source: SyncSource::Database,
+            locator: StoredLocator(vec![OsString::from("club.db3")]),
+            content_sha256: None,
+            storage_key: None,
+        });
+        let unhashed = database_cand("h-1", "new.db3", None);
+        let other_source = cand("h-2", "club.db3", Some("sha-1"));
+        let matched = match_in_root(&mut state, "root-a", &[unhashed, other_source], &[]);
+        for id in matched {
+            assert!(state.entries[&id.unwrap()].selected);
+        }
+        assert_eq!(state.remembered_deselections.len(), 1);
     }
 
     #[test]

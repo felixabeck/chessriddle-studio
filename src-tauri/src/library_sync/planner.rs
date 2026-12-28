@@ -321,6 +321,7 @@ mod tests {
             empty: false,
             invalid_pgn: false,
             deferred: false,
+            storage_key: None,
         }
     }
 
@@ -335,6 +336,7 @@ mod tests {
             last_rejection: None,
             base: None,
             removed_by_deselect: false,
+            storage_key: None,
         }
     }
 

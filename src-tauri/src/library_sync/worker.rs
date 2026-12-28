@@ -1375,6 +1375,7 @@ impl SyncActor {
             entries: Default::default(),
             pending_deselected_locators,
             pending_selected_locators,
+            remembered_deselections: Vec::new(),
         };
         self.persist_state(next_state.clone()).await?;
 
@@ -1636,7 +1637,7 @@ impl SyncActor {
         };
         let mut next_state = self.state.clone();
         for id in pause.missing {
-            next_state.entries.remove(&id);
+            next_state.drop_entry(&id);
             if answer == LibrarySyncDatabaseFolderAnswer::Remove {
                 next_state.pending_removals.insert(id);
             }
@@ -2322,7 +2323,7 @@ impl SyncActor {
                             next_state.pending_removals.remove(&studio_file_id);
                             if let Some(entry) = next_state.entries.get_mut(&studio_file_id) {
                                 if entry.missed_scans >= ABSENCE_DELETE_THRESHOLD {
-                                    next_state.entries.remove(&studio_file_id);
+                                    next_state.drop_entry(&studio_file_id);
                                 } else if !entry.selected {
                                     // Deleted once; a row another device re-creates stays.
                                     entry.removed_by_deselect = true;
@@ -3044,6 +3045,7 @@ impl SyncActor {
                     local_kind,
                 }),
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         if self.persist_state(next_state.clone()).await.is_err() {
@@ -4626,6 +4628,7 @@ mod tests {
             empty: false,
             invalid_pgn: false,
             deferred: false,
+            storage_key: None,
         };
         let header = LibrarySyncGameHeader {
             white: Some("Müller".into()),
@@ -4652,6 +4655,7 @@ mod tests {
             }),
             base: None,
             removed_by_deselect: false,
+            storage_key: None,
         };
         assert_eq!(
             candidate_file_status(
@@ -5682,6 +5686,7 @@ mod tests {
             entries: Default::default(),
             pending_deselected_locators: Vec::new(),
             pending_selected_locators: Vec::new(),
+            remembered_deselections: Vec::new(),
         };
         persisted.entries.insert(
             missing_id.into(),
@@ -5695,6 +5700,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         persisted.save(&harness.state_dir).unwrap();
@@ -8709,6 +8715,27 @@ mod tests {
         .await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         assert!(server.files.lock().unwrap().contains_key(&id));
+        // Back on A with the same content, it is still deselected and leaves B's row alone, which
+        // stays listed as a file to get.
+        wait_for_state(&a.owner, &a.workspace, |_| {
+            SyncState::load(&a.state_dir).entries.is_empty()
+        })
+        .await;
+        std::fs::write(a.workspace_dir.join("Alpha.pgn"), ALPHA_PGN).unwrap();
+        let back = wait_for_state(&a.owner, &a.workspace, |s| {
+            s.files.len() == 1 && !SyncState::load(&a.state_dir).entries.is_empty()
+        })
+        .await;
+        assert!(!back.files[0].selected);
+        let lists = server.list_count.load(Ordering::SeqCst);
+        let settled = wait_for_state(&a.owner, &a.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && server.list_count.load(Ordering::SeqCst) >= lists + 4
+        })
+        .await;
+        assert_eq!(settled.remote_files.len(), 1);
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+        assert!(server.files.lock().unwrap().contains_key(&id));
         // Turning sync off on A with "remove" leaves the row B keeps.
         a.owner
             .turn_off(a.workspace.clone(), LibrarySyncTurnOffMode::Remove)
@@ -8719,6 +8746,174 @@ mod tests {
         assert!(server.files.lock().unwrap().contains_key(&id));
         a.owner.shutdown().await;
         b.owner.shutdown().await;
+    }
+
+    /// Unticks the only listed item and waits until its website copy is gone.
+    async fn untick_only_item(harness: &TestHarness, server: &MockServerState) {
+        let snapshot = harness
+            .owner
+            .snapshot(harness.workspace.clone())
+            .await
+            .unwrap();
+        assert_eq!(snapshot.files.len(), 1);
+        harness
+            .owner
+            .set_file_selected(
+                harness.workspace.clone(),
+                snapshot.files[0].handle.clone(),
+                false,
+            )
+            .await
+            .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced && server.files.lock().unwrap().is_empty()
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_unticked_file_that_was_away_is_not_uploaded_when_it_comes_back() {
+        for unticked in [true, false] {
+            let server = MockServerState::new("acct-1");
+            let origin = start_mock_server(Arc::clone(&server)).await;
+            let a = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+            turn_on_synced(&a).await;
+            if unticked {
+                untick_only_item(&a, &server).await;
+            }
+            let path = a.workspace_dir.join("Alpha.pgn");
+            std::fs::remove_file(&path).unwrap();
+            wait_for_state(&a.owner, &a.workspace, |_| {
+                SyncState::load(&a.state_dir).entries.is_empty()
+            })
+            .await;
+            let puts = server.put_count.load(Ordering::SeqCst);
+            std::fs::write(&path, ALPHA_PGN).unwrap();
+            let back = wait_for_state(&a.owner, &a.workspace, |s| {
+                s.state == LibrarySyncState::Synced
+                    && s.files.len() == 1
+                    && !SyncState::load(&a.state_dir).entries.is_empty()
+            })
+            .await;
+            assert_eq!(back.files[0].selected, !unticked);
+            assert_eq!(
+                server.put_count.load(Ordering::SeqCst) - puts,
+                u32::from(!unticked)
+            );
+            a.owner.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unticked_database_renamed_on_disk_is_not_uploaded() {
+        for uploaded_before in [true, false] {
+            let server = MockServerState::new("acct-1");
+            let origin = start_mock_server(Arc::clone(&server)).await;
+            let a = device(&origin, &[]).await;
+            activate_test_db_root(&a);
+            let folder = a.db_dir.join("Private");
+            std::fs::create_dir(&folder).unwrap();
+            let path = folder.join("club.db3");
+            seed_test_db(&path, Some("Club"), Some("2"), 2);
+            if uploaded_before {
+                turn_on_synced(&a).await;
+                untick_only_item(&a, &server).await;
+                // Edited since, so its content does not identify it.
+                let edit = rusqlite::Connection::open(&path).unwrap();
+                edit.busy_timeout(Duration::from_secs(10)).unwrap();
+                edit.execute_batch(
+                    "UPDATE Games SET Date = '2026.02.02';
+                     INSERT OR REPLACE INTO Info (Name, Value) VALUES ('DataRevision', '42');",
+                )
+                .unwrap();
+            } else {
+                let listed = a.owner.snapshot(a.workspace.clone()).await.unwrap();
+                a.owner
+                    .turn_on(a.workspace.clone(), vec![listed.files[0].handle.clone()])
+                    .await
+                    .unwrap();
+                wait_for_state(&a.owner, &a.workspace, |s| {
+                    s.state == LibrarySyncState::Synced
+                })
+                .await;
+            }
+            let puts = server.put_count.load(Ordering::SeqCst);
+            let ids = || -> Vec<String> {
+                let state = SyncState::load(&a.state_dir);
+                state.entries.into_keys().collect()
+            };
+            let known = ids();
+            assert_eq!(known.len(), 1);
+
+            for (from, to) in [
+                (path.clone(), folder.join("other.db3")),
+                (folder.clone(), a.db_dir.join("Renamed")),
+            ] {
+                change_while_syncing(&a, || std::fs::rename(&from, &to)).await;
+                let locator: Vec<OsString> = to
+                    .strip_prefix(&a.db_dir)
+                    .unwrap()
+                    .iter()
+                    .map(OsString::from)
+                    .collect();
+                wait_for_state(&a.owner, &a.workspace, |s| {
+                    s.state == LibrarySyncState::Synced
+                        && database_entries(&a)
+                            .iter()
+                            .any(|entry| entry.locator.starts_with(&locator))
+                })
+                .await;
+                assert_eq!(ids(), known, "the same entry follows the file");
+                assert!(!database_entries(&a)[0].selected);
+            }
+            assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
+            a.owner.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unticked_file_trashed_before_its_removal_reached_the_website_stays_unticked() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut a = device(&origin, &[("Alpha.pgn", ALPHA_PGN)]).await;
+        turn_on_synced(&a).await;
+        let id = only_server_id(&server);
+        a.owner.shutdown().await;
+        let path = a.workspace_dir.join("Alpha.pgn");
+        std::fs::remove_file(&path).unwrap();
+        let mut state = SyncState::load(&a.state_dir);
+        let entry = state.entries.get_mut(&id).unwrap();
+        entry.selected = false;
+        entry.missed_scans = ABSENCE_DELETE_THRESHOLD;
+        a.owner = LibrarySyncOwner::start(
+            Arc::clone(&a.state_dir),
+            state,
+            a.authority.clone(),
+            Arc::new(Mutex::new(())),
+            Arc::clone(&a.database_repository),
+            a.pgn_repository.clone(),
+            Arc::new(crate::SearchCache::default()),
+            test_database_root(),
+            a.folder_switch.clone(),
+            Arc::clone(&a.account),
+            Arc::new(|_| {}),
+            multi_device_config(),
+        );
+        wait_for_state(&a.owner, &a.workspace, |_| {
+            SyncState::load(&a.state_dir).entries.is_empty()
+        })
+        .await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+
+        let puts = server.put_count.load(Ordering::SeqCst);
+        std::fs::write(&path, ALPHA_PGN).unwrap();
+        let back = wait_for_state(&a.owner, &a.workspace, |s| {
+            s.state == LibrarySyncState::Synced && s.files.len() == 1
+        })
+        .await;
+        assert!(!back.files[0].selected);
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
+        a.owner.shutdown().await;
     }
 
     #[tokio::test]
@@ -9453,15 +9648,7 @@ mod tests {
         let server = MockServerState::new("acct-1");
         let origin = start_mock_server(Arc::clone(&server)).await;
         let (b, id) = device_with_synced_database(&server, &origin).await;
-        let synced = b.owner.snapshot(b.workspace.clone()).await.unwrap();
-        b.owner
-            .set_file_selected(b.workspace.clone(), synced.files[0].handle.clone(), false)
-            .await
-            .unwrap();
-        wait_for_state(&b.owner, &b.workspace, |s| {
-            s.state == LibrarySyncState::Synced && server.files.lock().unwrap().is_empty()
-        })
-        .await;
+        untick_only_item(&b, &server).await;
         activate_db_root_at(&b, &second_db_dir(&b));
         wait_for_state(&b.owner, &b.workspace, |s| {
             s.state == LibrarySyncState::Synced

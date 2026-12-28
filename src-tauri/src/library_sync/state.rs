@@ -4,6 +4,7 @@ use crate::{
     error::Error,
     infra::path_authority::{AuthorizedDir, FileWorkspaceHandle},
     library_sync::{
+        transfer::sha256_hex,
         wire::{is_valid_studio_file_id, LibraryFileKind, LibraryRejectionCode, RejectionScope},
         LibrarySyncFileStatus, LibrarySyncGameHeader, LibrarySyncGameProblem, LibrarySyncHandle,
     },
@@ -20,6 +21,10 @@ pub(crate) const STATE_FILE_NAME: &str = "library-sync-state.json";
 pub(crate) const STATE_VERSION: u32 = 1;
 pub(crate) const MAX_STATE_ENTRIES: usize = 4096;
 const MAX_STATE_BYTES: u64 = 8 * 1024 * 1024;
+/// Dropped deselections kept; the oldest go first.
+const MAX_REMEMBERED_DESELECTIONS: usize = 512;
+/// What "Create file" writes. Every new file holds it, so it identifies none.
+const NEW_FILE_PGN: &[u8] = b"*";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,6 +142,23 @@ pub(crate) struct SyncEntry {
     /// device may still sync it; this device then leaves the website row alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed_by_deselect: bool,
+    /// The registry's storage key of a database, which a file renamed or moved outside Studio
+    /// inherits. Absent for PGN files, in state an older Studio wrote, and until the next scan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_key: Option<String>,
+}
+
+/// A deselected item whose entry was dropped because the item was gone. When it comes back, it
+/// starts deselected instead of being uploaded as a new one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RememberedDeselection {
+    pub source: SyncSource,
+    pub locator: StoredLocator,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_key: Option<String>,
 }
 
 /// The state both sides agreed on at the last successful upload or applied download. The server
@@ -169,13 +191,17 @@ pub(crate) struct SyncState {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub pending_removals: BTreeSet<String>,
     pub entries: BTreeMap<String, SyncEntry>,
-    /// Initial deselections recorded at turn-on before the first server list runs.
+    /// Deselected items that have no entry yet: chosen before the first server list, or a
+    /// deselected database that came back and cannot be read yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_deselected_locators: Vec<StoredLocator>,
     /// Gate-failing database candidates explicitly selected at turn-on or via `set_file_selected`
     /// before the first complete scan mints entries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_selected_locators: Vec<StoredLocator>,
+    /// Deselected items that are gone, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remembered_deselections: Vec<RememberedDeselection>,
 }
 
 impl Default for SyncState {
@@ -199,6 +225,37 @@ impl SyncState {
         !self.entries.contains_key(id) && !self.pending_removals.contains(id)
     }
 
+    /// Drops the entry `id`. That the user did not want the item synced stays known.
+    pub(crate) fn drop_entry(&mut self, id: &str) {
+        let Some(entry) = self.entries.remove(id) else {
+            return;
+        };
+        if entry.selected {
+            return;
+        }
+        let locator = StoredLocator(entry.locator);
+        self.remembered_deselections
+            .retain(|known| known.source != entry.source || known.locator != locator);
+        let new_file_sha256 = sha256_hex(NEW_FILE_PGN);
+        self.remembered_deselections.push(RememberedDeselection {
+            source: entry.source,
+            locator,
+            content_sha256: entry
+                .last_content_sha256
+                .filter(|sha256| *sha256 != new_file_sha256),
+            storage_key: entry.storage_key,
+        });
+        self.trim_remembered_deselections();
+    }
+
+    fn trim_remembered_deselections(&mut self) {
+        let excess = self
+            .remembered_deselections
+            .len()
+            .saturating_sub(MAX_REMEMBERED_DESELECTIONS);
+        self.remembered_deselections.drain(..excess);
+    }
+
     pub(crate) fn off() -> Self {
         Self {
             version: STATE_VERSION,
@@ -210,6 +267,7 @@ impl SyncState {
             entries: BTreeMap::new(),
             pending_deselected_locators: Vec::new(),
             pending_selected_locators: Vec::new(),
+            remembered_deselections: Vec::new(),
         }
     }
 
@@ -247,6 +305,7 @@ impl SyncState {
                 state
                     .pending_removals
                     .retain(|id| is_valid_studio_file_id(id));
+                state.trim_remembered_deselections();
                 if state.entries.len() != before {
                     log::warn!(
                         "dropped {} library sync state entries with non-UUID keys",
@@ -336,6 +395,85 @@ mod tests {
         assert_eq!(SyncState::load(&dir), SyncState::off());
     }
 
+    fn deselected_file(name: &str, sha256: &str) -> SyncEntry {
+        SyncEntry {
+            source: SyncSource::File,
+            locator: vec![OsString::from(name)],
+            handle: None,
+            selected: false,
+            last_content_sha256: Some(sha256.into()),
+            missed_scans: 2,
+            last_rejection: None,
+            base: None,
+            removed_by_deselect: false,
+            storage_key: None,
+        }
+    }
+
+    #[test]
+    fn dropping_an_entry_remembers_only_a_deselection_and_never_by_an_empty_file() {
+        let mut state = SyncState::off();
+        let ticked = SyncEntry {
+            selected: true,
+            ..deselected_file("ticked.pgn", "sha-1")
+        };
+        let new_file = sha256_hex(b"*");
+        for (id, entry) in [
+            ("a", ticked),
+            ("b", deselected_file("b.pgn", "sha-old")),
+            ("c", deselected_file("b.pgn", "sha-b")),
+            ("d", deselected_file("d.pgn", &new_file)),
+        ] {
+            state.entries.insert(id.into(), entry);
+            state.drop_entry(id);
+        }
+        assert!(state.entries.is_empty());
+        let known: Vec<_> = state
+            .remembered_deselections
+            .iter()
+            .map(|known| (known.locator.0[0].to_str(), known.content_sha256.as_deref()))
+            .collect();
+        assert_eq!(
+            known,
+            [(Some("b.pgn"), Some("sha-b")), (Some("d.pgn"), None)]
+        );
+    }
+
+    #[test]
+    fn remembered_deselections_survive_a_restart_and_stay_bounded() {
+        let (_temp, dir) = test_dir();
+        let mut state = SyncState::off();
+        for index in 0..=MAX_REMEMBERED_DESELECTIONS {
+            state
+                .entries
+                .insert("x".into(), deselected_file(&format!("{index}.pgn"), "sha"));
+            state.drop_entry("x");
+        }
+        assert_eq!(
+            state.remembered_deselections.len(),
+            MAX_REMEMBERED_DESELECTIONS
+        );
+        assert_eq!(
+            state.remembered_deselections[0].locator.0,
+            [OsString::from("1.pgn")],
+            "the oldest goes first"
+        );
+        state.save(&dir).unwrap();
+        assert_eq!(SyncState::load(&dir), state);
+
+        // A longer list on disk is cut, and sync stays as it is.
+        let extra = state.remembered_deselections[0].clone();
+        state.remembered_deselections.insert(0, extra);
+        state.mode = SyncMode::On;
+        state.save(&dir).unwrap();
+        let loaded = SyncState::load(&dir);
+        assert_eq!(loaded.mode, SyncMode::On);
+        assert_eq!(
+            loaded.remembered_deselections.len(),
+            MAX_REMEMBERED_DESELECTIONS
+        );
+    }
+
     #[test]
     fn load_drops_non_uuid_entry_keys() {
         let (_temp, dir) = test_dir();
@@ -353,6 +491,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         state.entries.insert(
@@ -367,6 +506,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         state.save(&dir).unwrap();
@@ -400,6 +540,7 @@ mod tests {
             entries: BTreeMap::new(),
             pending_deselected_locators: vec![StoredLocator(vec![OsString::from("skip.pgn")])],
             pending_selected_locators: vec![StoredLocator(vec![OsString::from("mega.db3")])],
+            remembered_deselections: Vec::new(),
         };
         state.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
@@ -424,6 +565,7 @@ mod tests {
                 }),
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         state.entries.insert(
@@ -438,6 +580,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
 
@@ -523,6 +666,7 @@ mod tests {
             entries: BTreeMap::new(),
             pending_deselected_locators: Vec::new(),
             pending_selected_locators: Vec::new(),
+            remembered_deselections: Vec::new(),
         };
         original.entries.insert(
             "11111111-1111-4111-8111-111111111111".into(),
@@ -536,6 +680,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         // Strip the additive `source` field to match a pre-database v1 persisted file.
@@ -588,6 +733,7 @@ mod tests {
                 last_rejection: None,
                 base: None,
                 removed_by_deselect: false,
+                storage_key: None,
             },
         );
         state.save(&dir).unwrap();
