@@ -3119,6 +3119,8 @@
     "Home.Accounts.Empty.Description": "Oyunları indirmek ve istatistikleri görüntülemek için hesap ekleyin.",
     "Home.Accounts.Empty.Title": "Henüz hesap yok",
     "Home.Accounts.EnterUsername": "Kullanıcı adını girin",
+    "Home.Accounts.FetchFailed": "Yeni oyunlar alınamadı.",
+    "Home.Accounts.FetchNeedsLink": "Önce bu hesabın oyunlarını kütüphanedeki bir PGN dosyasına bağlayın.",
     "Home.Accounts.GamesProgress": "{{total}} oyundan {{downloaded}} tanesi indirildi",
     "Home.Accounts.HistoryUnavailable": "Hesap geçmişi kullanılamıyor. Oyunları indirmeden önce veritabanı listesini yeniden yükleyin veya kütüphanedeki mevcut geçmişleri inceleyin.",
     "Home.Accounts.LastUpdate": "son güncelleme: {{date}}",

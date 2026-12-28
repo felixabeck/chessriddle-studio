@@ -2987,6 +2987,8 @@
     "Home.Accounts.Empty.Description": "关联 Lichess 或 Chess.com 账户，以分析对局并跟踪进度！",
     "Home.Accounts.Empty.Title": "未连接任何账户",
     "Home.Accounts.EnterUsername": "请输入用户名",
+    "Home.Accounts.FetchFailed": "無法取得新對局。",
+    "Home.Accounts.FetchNeedsLink": "請先將此帳戶的對局關聯到資料庫中的 PGN 檔案。",
     "Home.Accounts.GamesProgress": "已下載 {{total}} 局中的 {{downloaded}} 局",
     "Home.Accounts.HistoryUnavailable": "帳戶歷史紀錄無法使用。下載棋局前，請重新載入資料庫清單，或在資料庫中檢查現有歷史紀錄。",
     "Home.Accounts.LastUpdate": "上次更新：{{date}}",

@@ -3,6 +3,7 @@ import { notifications } from "@mantine/notifications";
 import type { TFunction } from "i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { opponentProviderName } from "@/state/opponentLinks";
+import { accountFailureMessage } from "@/state/accountFailure";
 import type { OpponentImportResult } from "./opponentImport";
 
 /** The link's database cannot be told apart from a copy, or may sit in a folder that was not read. */
@@ -91,33 +92,20 @@ function announce(t: TFunction, result: OpponentImportResult, onOpen?: () => voi
     color: "danger",
     title: t("Common.Error"),
     message:
-      result.reason === "notFound"
-        ? t("Databases.Opponent.Failure.NotFound", {
-            defaultValue: "{{site}} has no account named {{username}}.",
+      result.reason === "tooMany"
+        ? t("Databases.Opponent.Failure.TooMany", {
+            defaultValue:
+              "{{username}} has too many games on {{site}} for one download. Choose a shorter period or fewer time controls.",
             site,
             username,
           })
-        : result.reason === "rateLimited"
-          ? t("Databases.Opponent.Failure.RateLimited", {
-              defaultValue: "{{site}} is limiting requests. Try again in a minute.",
+        : result.reason === "other"
+          ? t("Databases.Opponent.Failure.Other", {
+              defaultValue: "The games of {{username}} on {{site}} could not be downloaded.",
               site,
+              username,
             })
-          : result.reason === "signIn"
-            ? t("Databases.Opponent.Failure.SignIn", {
-                defaultValue: "Lichess rejected your sign-in. Sign in again on the Accounts page.",
-              })
-            : result.reason === "tooMany"
-              ? t("Databases.Opponent.Failure.TooMany", {
-                  defaultValue:
-                    "{{username}} has too many games on {{site}} for one download. Choose a shorter period or fewer time controls.",
-                  site,
-                  username,
-                })
-              : t("Databases.Opponent.Failure.Other", {
-                  defaultValue: "The games of {{username}} on {{site}} could not be downloaded.",
-                  site,
-                  username,
-                }),
+          : accountFailureMessage(t, result.reason, { site, username }),
   });
 }
 

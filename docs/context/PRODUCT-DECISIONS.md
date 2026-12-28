@@ -1939,7 +1939,7 @@ finding ids and date.
   - Studio fetches new games of those accounts when it starts. The first download of an account stays the user's own click, because it can bring thousands of games.
 - **Felix's words (verbatim, 2026-12-19):** "in the future I want to play a game in Leaches and then directly open it via the browser extension to directly open it in studio and then analyze it directly in studio. Is it possible to then save it into the file of my online games so that I don't have to update it or how do you recommend doing this without duplicating games and to make it not too complicated." On the recommendation: "Do everything as you recommend."
 - **Ruled out:** Asking on each click where the game should be saved. Downloading all casual Lichess games with the account.
-- **Decided by the implementing session (not Felix's words):** a click waits at most 30 seconds for the stored game; then the game opens unsaved with a notice. The fetch at start shows nothing when it fails, and has no setting.
+- **Decided by the implementing session (not Felix's words):** a click waits at most 30 seconds for the stored game; then the game opens unsaved with a notice. The fetch at start shows nothing when it fails, and has no setting. (Since 2026-12-28 the account card shows a line; see "The account card says when new games could not be fetched".)
 - **Date:** 2026-12-19.
 
 ## 2026-12-19 — The tabs beside the board stay on one line
@@ -2385,4 +2385,13 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-28):** "I like all of your decisions for the five questions, all your recommendations."
 - **Decided by the implementing session (not Felix's words):** the download marks its database, so the rule also holds after the file is moved or renamed, and for the player's own history where it is a plain database (Windows, or not linked to a file). Copies already on the website are removed by the next scans. A merge, a copy of selected games and "Restore as copy" make a database of the user's own, which syncs like any other.
 - **Ruled out:** Listing them unticked, and syncing them with a changed text: both need new sentences, and the dialog already promises that downloaded histories stay local.
+- **Date:** 2026-12-28.
+
+## 2026-12-28 — The account card says when new games could not be fetched
+
+- **Question:** Should Studio say when it can no longer fetch your new games by itself?
+- **Choice (Felix, 2026-12-28, accepting the recommendation):** One quiet line on the account card, "New games could not be fetched", with the reason. It goes after the next success. No notification.
+- **Felix's words (verbatim, 2026-12-28):** "I like all of your decisions for the five questions, all your recommendations."
+- **Decided by the implementing session (not Felix's words):** a lost connection shows from the third failed fetch in a row, every other failure at once. An account whose database must first be linked to a file gets a button that opens that question. A finished download, an answered link question and a new sign-in clear the line. It is kept in memory only, so a restart begins without it.
+- **Ruled out:** A notification when a sign-in has ended, because it interrupts. Silence as before, because games were missing without an explanation.
 - **Date:** 2026-12-28.

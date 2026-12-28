@@ -406,6 +406,7 @@ function accountCompletionFixture(overrides: Partial<AccountCompletion> = {}): A
     importing: false,
     outcome: { state: "running" },
     publication: null,
+    stored: false,
     committedDatabase: null,
     deletionPending: false,
     ...overrides,

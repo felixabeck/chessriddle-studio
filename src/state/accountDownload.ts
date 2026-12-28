@@ -20,6 +20,11 @@ import {
     runAccountImport,
 } from "./accountCompletions";
 import {
+    accountFetchProblem,
+    clearAccountFetchProblem,
+    watchAccountFetch,
+} from "./accountFetchProblems";
+import {
     accountCompletionsAtom,
     accountDownloadsInFlightAtom,
     accountDownloadsStartedEmptyAtom,
@@ -125,13 +130,16 @@ export type AccountDownloadResult =
     /** The account has a plain database that the user must first link to a file. */
     | { status: "migration-required"; workspace: FileWorkspaceHandle };
 
-/** A download Studio starts by itself: it applies its own completion and shows no failure. */
-type BackgroundRun = { mutate: ScopedMutator };
+type DownloadOptions = {
+    mutate: ScopedMutator;
+    /** For a download Studio starts by itself: it asks nothing and shows no failure. */
+    quiet?: boolean;
+};
 
 async function importAccount(
     store: Store,
     { provider, username, title, handle, database }: DownloadableAccount,
-    background: BackgroundRun | undefined,
+    quiet: boolean,
 ): Promise<AccountDownloadResult> {
     let preparation: Awaited<ReturnType<typeof tauri.prepareAccountCollection>> = null;
     if (await tauri.linkedCollectionsSupported()) {
@@ -157,7 +165,7 @@ async function importAccount(
           };
     // Only a download the user asked for may open the folder picker.
     const destination =
-        preparation?.destination ?? (await ensureDownloadDestination(store, !background));
+        preparation?.destination ?? (await ensureDownloadDestination(store, !quiet));
     if (!destination) return { status: "skipped" };
     await runAccountImport(
         store,
@@ -170,7 +178,7 @@ async function importAccount(
             sinceMs: since ? BigInt(Number(since)) : null,
             target,
         },
-        { quiet: background !== undefined },
+        { quiet },
     );
     return { status: "finished" };
 }
@@ -205,33 +213,34 @@ function clearInFlight(store: Store, key: string) {
 export async function downloadInAccountTurn(
     store: Store,
     account: DownloadableAccount,
-    background?: BackgroundRun,
+    options: DownloadOptions,
 ): Promise<AccountDownloadResult> {
     const key = accountKey(account);
     // A mark set before belongs to the download that waits for its turn, and stays.
     const marks = !store.get(accountDownloadsInFlightAtom).has(key);
     if (marks) markInFlight(store, key, account.database);
     // A finished import stays with the native side until a surface of the account takes it, and
-    // until then it answers every later download. With no account card open this is that surface.
-    const unobserve = background
-        ? observeAccountCompletions(store, key, {
-              refresh: async () => void (await publishDatabaseList(background.mutate)),
-              collectionNotice: (visible) => {
-                  if (visible) warnSafely(`The index of account ${key} is not updated yet`);
-              },
-          })
-        : undefined;
+    // until then it answers every later download. The account's card can close at any moment, so
+    // every download brings a surface of its own for when no card is there.
+    const unobserve = observeAccountCompletions(store, key, {
+        fallback: true,
+        refresh: () => publishDatabaseList(options.mutate),
+        collectionNotice: (visible) => {
+            if (visible) warnSafely(`The index of account ${key} is not updated yet`);
+        },
+    });
     try {
-        const result = await importAccount(store, account, background);
-        // Its own failures stay its own: the download is finished either way.
+        const result = await importAccount(store, account, options.quiet ?? false);
         if (result.status === "finished") {
+            clearAccountFetchProblem(store, key);
+            // The log's own failures stay its own: the download is finished either way.
             void import("./playedGamesLog")
                 .then(({ logPlayedGames }) => logPlayedGames(store))
                 .catch(() => undefined); // The run has logged it.
         }
         return result;
     } finally {
-        unobserve?.();
+        unobserve();
         if (marks) clearInFlight(store, key);
     }
 }
@@ -243,7 +252,7 @@ export async function downloadInAccountTurn(
 export async function downloadAccountGames(
     store: Store,
     account: DownloadableAccount,
-    background?: BackgroundRun,
+    options: DownloadOptions,
 ): Promise<AccountDownloadResult> {
     const key = accountKey(account);
     if (
@@ -254,7 +263,7 @@ export async function downloadAccountGames(
     }
     markInFlight(store, key, account.database);
     try {
-        return await runForAccount(key, () => downloadInAccountTurn(store, account, background));
+        return await runForAccount(key, () => downloadInAccountTurn(store, account, options));
     } finally {
         clearInFlight(store, key);
     }
@@ -302,8 +311,8 @@ export function downloadedAccount(
 }
 
 /**
- * Fetches the new games of every account downloaded before, one account after another. Nothing is
- * shown when an account fails; the next one still runs.
+ * Fetches the new games of every account downloaded before, one account after another. A failure
+ * raises no notification, only the line on the account's card; the next account still runs.
  */
 export async function syncDownloadedAccounts(
     store: Store,
@@ -318,12 +327,21 @@ export async function syncDownloadedAccounts(
         if (signal.aborted) return;
         const downloaded = downloadedAccount(listing, account);
         if (!downloaded) continue;
+        const key = accountKey(account);
+        const noteProblem = watchAccountFetch(store, key);
         try {
-            await downloadAccountGames(store, downloaded, { mutate });
+            const { status } = await downloadAccountGames(store, downloaded, {
+                mutate,
+                quiet: true,
+            });
+            if (status !== "finished") {
+                warnSafely(`Fetching new games of ${key} did not run: ${status}`);
+            }
+            if (status === "migration-required") noteProblem("linkNeeded");
         } catch (error) {
-            warnSafely(
-                `Fetching new games of ${accountKey(account)} failed: ${safeFailureContext(error).message}`,
-            );
+            warnSafely(`Fetching new games of ${key} failed: ${safeFailureContext(error).message}`);
+            const problem = accountFetchProblem(error);
+            if (problem) noteProblem(problem);
         }
     }
 }

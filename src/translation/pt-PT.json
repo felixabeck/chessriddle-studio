@@ -3251,6 +3251,8 @@
     "Home.Accounts.Empty.Description": "Ligue a sua conta Lichess ou Chess.com para analisar as suas partidas e acompanhar o seu progresso.",
     "Home.Accounts.Empty.Title": "Não há contas ligadas",
     "Home.Accounts.EnterUsername": "Introduza o seu nome de utilizador",
+    "Home.Accounts.FetchFailed": "Não foi possível obter as novas partidas.",
+    "Home.Accounts.FetchNeedsLink": "Associe primeiro as partidas desta conta a um ficheiro PGN da biblioteca.",
     "Home.Accounts.GamesProgress": "{{downloaded}} de {{total}} partidas transferidas",
     "Home.Accounts.HistoryUnavailable": "O histórico da conta não está disponível. Volte a carregar a lista de bases de dados ou reveja os históricos existentes na biblioteca antes de descarregar partidas.",
     "Home.Accounts.LastUpdate": "última atualização: {{date}}",

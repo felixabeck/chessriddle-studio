@@ -33,6 +33,7 @@ import {
     withoutOpponentLink,
 } from "@/state/opponentLinks";
 import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
+import { type AccountFailure, accountFailure } from "@/state/accountFailure";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { deleteDatabaseAndInvalidate } from "./databaseMutation";
 import { OpponentDatabaseUnavailableError } from "./opponentImportNotice";
@@ -44,7 +45,7 @@ type Store = ReturnType<typeof createStore>;
 /** What the flow needs from the place that starts it; both outlive the starting component. */
 export type OpponentFlowDeps = { store: Store; mutateCache: ScopedMutator };
 
-export type OpponentAccountFailure = "notFound" | "rateLimited" | "signIn" | "tooMany" | "other";
+export type OpponentAccountFailure = AccountFailure | "tooMany";
 
 type OpponentRunOutcome =
     | { kind: "imported"; games: number; merged: boolean }
@@ -76,14 +77,7 @@ export function importOpponentGames(
 /** Which message an account's export failure gets. */
 export function opponentAccountFailure(error: ErrorPayload): OpponentAccountFailure {
     if (error.category === "resource-limit") return "tooMany";
-    const rejection = error.remoteHttpRejection;
-    if (rejection?.status === 404) return "notFound";
-    if (rejection?.status === 429) return "rateLimited";
-    // Any other status answered a request with a token too, so the flag alone proves nothing.
-    if (rejection?.authorizationSent && (rejection.status === 401 || rejection.status === 403)) {
-        return "signIn";
-    }
-    return !rejection && error.category === "authentication" ? "signIn" : "other";
+    return accountFailure(error);
 }
 
 const running = new Map<string, Promise<OpponentImportResult>>();

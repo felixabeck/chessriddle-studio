@@ -254,6 +254,7 @@ async fn chesscom_linked_second_chunk_pending_retry_preserves_prefix_and_continu
     .await
     .unwrap();
     assert!(matches!(failed.outcome, CompletionOutcome::Failed(_)));
+    assert!(failed.stored);
     let source = std::fs::read_to_string(fixture.path("history")).unwrap();
     assert_eq!(source.matches("[Event ").count(), 2);
     assert!(source.contains("chunk 1"));
@@ -578,6 +579,47 @@ async fn chesscom_unlinked_second_chunk_cleanup_retry_recovers_then_downloads_re
     assert_eq!(downloads.load(Ordering::SeqCst), 1);
     assert_eq!(reload_completion_account_rows(&path), 3);
     assert_eq!(unlinked_cursor(&path), Some(2_000_100_000_000));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unlinked_failure_of_a_later_part_still_says_that_games_were_stored() {
+    use tauri::Manager as _;
+    for parts_before_failure in [1, 0] {
+        let (_directory, app, path, request, publication) = reload_completion_account_fixture();
+        let state = app.state::<crate::AppState>().inner().clone();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let completed = accounts::import_account_games_with_download(
+            request,
+            app,
+            "main".into(),
+            state,
+            move |_, _, _, _, _, _| {
+                let index = calls.fetch_add(1, Ordering::SeqCst);
+                let publication = publication.clone();
+                async move {
+                    if index == parts_before_failure {
+                        return Err(Error::NetworkTimeout("later part".into()));
+                    }
+                    Ok(super::operations::RuntimeDownload {
+                        publication,
+                        receipt_error: None,
+                        coverage_holds: None,
+                        coverage_floor_ms: Some(2_000_000_000_000),
+                        games_written: 1,
+                    })
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(completed.outcome, CompletionOutcome::Failed(_)));
+        assert!(completed.publication.is_none());
+        assert_eq!(completed.stored, parts_before_failure == 1);
+        assert_eq!(
+            reload_completion_account_rows(&path) > 0,
+            parts_before_failure == 1
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

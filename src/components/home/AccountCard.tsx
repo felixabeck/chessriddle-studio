@@ -40,10 +40,12 @@ import {
 } from "@/state/atoms";
 import { accountCompletionKey, observeAccountCompletions } from "@/state/accountCompletions";
 import { downloadAccountGames } from "@/state/accountDownload";
+import { accountFetchStatesAtom, clearAccountFetchProblem } from "@/state/accountFetchProblems";
 import type { ManagedDatabaseInfo } from "@/utils/db";
 import type { AccountDatabaseIssue } from "./accountDatabase";
+import { ensureFileWorkspace } from "@/utils/files";
 import { capitalize } from "@/utils/format";
-import { logFailureSafely, safeFailureContext } from "@/platform/errors";
+import { AccountFetchNotice } from "./AccountFetchNotice";
 import { SiteLogo } from "./SiteLogo";
 
 interface AccountCardProps {
@@ -194,20 +196,12 @@ export function AccountCard({
   const downloadedGames = database?.type === "success" ? database.game_count : 0;
   const effectiveTotal = Math.max(total, downloadedGames);
 
-  async function refreshDatabases(importFailed: boolean): Promise<void> {
-    try {
-      // Supersede older listings, publish an owned fresh read, then let SWR revalidate mounted
-      // consumers after mutation settles, including a remount that retired the refresh read.
-      await refreshDatabaseList(databaseOwner!, mutate);
-    } catch (refreshCause) {
-      if (!importFailed) throw refreshCause;
-      const primaryFailure = safeFailureContext(refreshCause);
-      await logFailureSafely(
-        `Account import database refresh failed for ${accountKey}: ${primaryFailure.message}`,
-        { operation: "account import database refresh", primaryFailure },
-        `Account import refresh logging failed for ${accountKey}`,
-      );
-    }
+  const fetchProblem = useAtomValue(accountFetchStatesAtom).get(accountKey)?.problem;
+
+  async function refreshDatabases(): Promise<void> {
+    // Supersede older listings, publish an owned fresh read, then let SWR revalidate mounted
+    // consumers after mutation settles, including a remount that retired the refresh read.
+    await refreshDatabaseList(databaseOwner!, mutate);
   }
 
   const refreshRef = useRef(refreshDatabases);
@@ -215,7 +209,7 @@ export function AccountCard({
   useEffect(
     () =>
       observeAccountCompletions(store, accountKey, {
-        refresh: (failed) => refreshRef.current(failed),
+        refresh: () => refreshRef.current(),
         collectionNotice: setCollectionNotice,
       }),
     [store, accountKey],
@@ -271,13 +265,17 @@ export function AccountCard({
               onClick={async () => {
                 if (associationIssue || associationPending) return;
                 try {
-                  const result = await downloadAccountGames(store, {
-                    provider: type,
-                    username: accountUsername,
-                    title,
-                    handle: accountHandle,
-                    database,
-                  });
+                  const result = await downloadAccountGames(
+                    store,
+                    {
+                      provider: type,
+                      username: accountUsername,
+                      title,
+                      handle: accountHandle,
+                      database,
+                    },
+                    { mutate },
+                  );
                   if (result.status === "migration-required")
                     setMigrationWorkspace(result.workspace);
                 } catch (cause) {
@@ -324,9 +322,7 @@ export function AccountCard({
               miw={0}
               maw="100%"
               disabled={associationPending}
-              onClick={() =>
-                void runUnlessCancelled(t("Common.Error"), () => refreshDatabases(false))
-              }
+              onClick={() => void runUnlessCancelled(t("Common.Error"), refreshDatabases)}
             >
               {t("Common.Retry")}
             </Button>
@@ -342,8 +338,9 @@ export function AccountCard({
             workspace={migrationWorkspace}
             files={[]}
             account={{ provider: type, account: accountUsername }}
+            onAnswered={() => clearAccountFetchProblem(store, accountKey)}
             onComplete={async () => {
-              await refreshDatabases(false);
+              await refreshDatabases();
             }}
           />
         )}
@@ -394,6 +391,14 @@ export function AccountCard({
               })}
             </Text>
           </Group>
+          {fetchProblem && (
+            <AccountFetchNotice
+              problem={fetchProblem}
+              type={type}
+              username={accountUsername}
+              onLink={async () => setMigrationWorkspace(await ensureFileWorkspace())}
+            />
+          )}
         </Stack>
       </Card.Section>
     </Card>

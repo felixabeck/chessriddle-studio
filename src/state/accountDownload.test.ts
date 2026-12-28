@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     pendingAccountCompletions: vi.fn(),
     acknowledgeAccountCompletion: vi.fn(),
     warnSafely: vi.fn(),
+    logFailureSafely: vi.fn(),
     show: vi.fn(),
     completionChanged: vi.fn(),
     logPlayedGames: vi.fn(),
@@ -38,12 +39,16 @@ vi.mock("@/platform/tauri", async (importOriginal) => ({
 vi.mock("@/platform/errors", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/platform/errors")>()),
     warnSafely: mocks.warnSafely,
+    logFailureSafely: mocks.logFailureSafely,
 }));
 vi.mock("./playedGamesLog", () => ({ logPlayedGames: mocks.logPlayedGames }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.show } }));
 vi.mock("@/hooks/useDatabaseList", () => ({ publishDatabaseList: mocks.publishDatabaseList }));
 vi.mock("@/utils/files", () => ({ ensureFileWorkspace: async () => ({ id: { id: "library" } }) }));
 
+import { TauriCommandError } from "@/platform/tauri";
+import { observeAccountCompletions } from "./accountCompletions";
+import { accountFetchStatesAtom, clearAccountFetchProblem } from "./accountFetchProblems";
 import { accountDownloadsInFlightAtom, downloadDestinationAtom, sessionsAtom } from "./atoms";
 import {
     downloadAccountGames,
@@ -109,6 +114,39 @@ beforeEach(() => {
 
 const importedAccounts = () =>
     mocks.importAccountGames.mock.calls.map(([request]) => request.account);
+
+const problemOf = (key: string) => store.get(accountFetchStatesAtom).get(key)?.problem;
+
+const ann = { provider: "lichess", username: "Ann", title: "Ann", database: null } as const;
+
+/** What the native side answers and keeps for a failed import. */
+const failedImport = (request: unknown, result: object, overrides: object = {}) => ({
+    id: "failed",
+    request,
+    progressId: "p",
+    attempt: 1,
+    outcome: { state: "failed", result: { tag: "backend-error", ...result } },
+    publication: null,
+    stored: false,
+    committedDatabase: null,
+    deletionPending: false,
+    importing: false,
+    ...overrides,
+});
+
+const failNextImport = (result: object, overrides: object = {}) =>
+    mocks.importAccountGames.mockImplementationOnce(async (request) => {
+        const completion = failedImport(request, result, overrides);
+        retained = [...retained, completion];
+        return completion;
+    });
+
+const offline = { category: "network", message: "offline" };
+const refused = (status: number, authorizationSent = true) => ({
+    category: "network",
+    message: `HTTP ${status}`,
+    remoteHttpRejection: { status, authorizationSent },
+});
 
 describe("syncDownloadedAccounts", () => {
     test("fetches since the last download for each account and takes every result", async () => {
@@ -199,7 +237,15 @@ describe("syncDownloadedAccounts", () => {
             expect(mocks.importAccountGames).toHaveBeenCalledTimes(imports);
             expect(mocks.issueDownloadDestination).not.toHaveBeenCalled();
             expect(store.get(downloadDestinationAtom)).toEqual(saved);
-            expect(mocks.warnSafely).not.toHaveBeenCalled();
+            expect(mocks.warnSafely.mock.calls.map(([message]) => message)).toEqual(
+                imports > 0
+                    ? []
+                    : [
+                          "Fetching new games of lichess_ann did not run: skipped",
+                          "Fetching new games of chesscom_ben did not run: skipped",
+                      ],
+            );
+            expect(problemOf("lichess_ann") ?? null).toBeNull();
         },
     );
 
@@ -229,7 +275,9 @@ test("a background download without a saved folder says that it was skipped", as
         title: "Ann",
         database: plain as never,
     } as const;
-    expect(await downloadInAccountTurn(store, account, { mutate })).toEqual({ status: "skipped" });
+    expect(await downloadInAccountTurn(store, account, { mutate, quiet: true })).toEqual({
+        status: "skipped",
+    });
     expect(mocks.logPlayedGames).not.toHaveBeenCalled();
 });
 
@@ -259,7 +307,7 @@ test("a second download of an account is skipped while the first runs", async ()
         new Promise((resolve) => (finish = () => resolve(true))),
     );
     const first = downloadAccountGames(store, account, { mutate });
-    expect(await downloadAccountGames(store, account)).toEqual({ status: "skipped" });
+    expect(await downloadAccountGames(store, account, { mutate })).toEqual({ status: "skipped" });
     finish();
     expect(await first).toEqual({ status: "finished" });
 });
@@ -278,4 +326,200 @@ test("work of one account runs in turn, also after a failure, and accounts do no
     await expect(first).rejects.toThrow("no");
     await second;
     expect(order).toEqual(["b", "a2"]);
+});
+
+describe("the result of a download whose card is gone", () => {
+    const card = () => ({ refresh: vi.fn(async () => undefined), collectionNotice: vi.fn() });
+
+    test("is taken by the download itself, so the next automatic fetch asks the site again", async () => {
+        const closeCard = observeAccountCompletions(store, "lichess_ann", card());
+        const importing = Promise.withResolvers<void>();
+        const answer = mocks.importAccountGames.getMockImplementation()!;
+        mocks.importAccountGames.mockImplementationOnce(async (request) => {
+            await importing.promise;
+            return answer(request);
+        });
+        const download = downloadAccountGames(store, ann, { mutate });
+        await vi.waitFor(() => expect(mocks.importAccountGames).toHaveBeenCalledOnce());
+        closeCard();
+        importing.resolve();
+        await download;
+
+        expect(retained).toEqual([]);
+        expect(mocks.publishDatabaseList).toHaveBeenCalledExactlyOnceWith(mutate);
+    });
+
+    test("goes to a card that came back meanwhile", async () => {
+        const closeCard = observeAccountCompletions(store, "lichess_ann", card());
+        const importing = Promise.withResolvers<void>();
+        const answer = mocks.importAccountGames.getMockImplementation()!;
+        mocks.importAccountGames.mockImplementationOnce(async (request) => {
+            await importing.promise;
+            return answer(request);
+        });
+        const download = downloadAccountGames(store, ann, { mutate });
+        await vi.waitFor(() => expect(mocks.importAccountGames).toHaveBeenCalledOnce());
+        closeCard();
+        const returned = card();
+        const closeReturned = observeAccountCompletions(store, "lichess_ann", returned);
+        importing.resolve();
+        await download;
+        closeReturned();
+
+        expect(returned.refresh).toHaveBeenCalledOnce();
+        expect(returned.collectionNotice).toHaveBeenCalledExactlyOnceWith(false);
+        expect(mocks.publishDatabaseList).not.toHaveBeenCalled();
+    });
+
+    test("shows a failure once and not again when the card comes back", async () => {
+        failNextImport({ category: "database", message: "import failed" });
+        await expect(downloadAccountGames(store, ann, { mutate })).rejects.toThrow("import failed");
+        const close = observeAccountCompletions(store, "lichess_ann", card());
+        await vi.waitFor(() => expect(mocks.pendingAccountCompletions).toHaveBeenCalled());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        close();
+
+        expect(mocks.show).toHaveBeenCalledOnce();
+        expect(retained).toEqual([]);
+    });
+
+    test("is taken although the list cannot be read after a failed import", async () => {
+        failNextImport({ category: "database", message: "import failed" }, { stored: true });
+        mocks.publishDatabaseList.mockRejectedValueOnce(new Error("listing broke"));
+        await expect(downloadAccountGames(store, ann, { mutate })).rejects.toThrow("import failed");
+
+        expect(retained).toEqual([]);
+        expect(mocks.show).toHaveBeenCalledOnce();
+        expect(mocks.logFailureSafely).toHaveBeenCalledWith(
+            "Account import database refresh failed for lichess_ann: listing broke",
+            expect.anything(),
+            expect.any(String),
+        );
+    });
+
+    test.each([
+        ["with stored games reads the list", true, 1],
+        ["without any reads nothing", false, 0],
+    ])("a failed import %s", async (_name, stored, reads) => {
+        failNextImport(offline, { stored });
+        await expect(downloadAccountGames(store, ann, { mutate })).rejects.toThrow("offline");
+        expect(mocks.publishDatabaseList).toHaveBeenCalledTimes(reads);
+    });
+});
+
+describe("a result kept from before a reload", () => {
+    /** The native side answers with the kept result until it is acknowledged. */
+    const keepOldResult = () => {
+        const old = failedImport({ provider: "lichess", account: "Ann" }, offline, { id: "old" });
+        retained = [old];
+        const answer = mocks.importAccountGames.getMockImplementation()!;
+        mocks.importAccountGames.mockImplementation(async (request) =>
+            retained.includes(old) ? old : answer(request),
+        );
+    };
+
+    test("does not stand in for the next download", async () => {
+        keepOldResult();
+        // The snapshot answers late, so the import would overtake it if nothing waited.
+        mocks.pendingAccountCompletions.mockImplementation(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            return retained;
+        });
+        expect(await downloadAccountGames(store, ann, { mutate, quiet: true })).toEqual({
+            status: "finished",
+        });
+        expect(retained).toEqual([]);
+    });
+
+    test("a snapshot that cannot be read does not stop the download", async () => {
+        mocks.pendingAccountCompletions.mockRejectedValueOnce(new Error("no snapshot"));
+        expect(await downloadAccountGames(store, ann, { mutate, quiet: true })).toEqual({
+            status: "finished",
+        });
+        expect(mocks.importAccountGames).toHaveBeenCalledOnce();
+    });
+});
+
+describe("the problem of the automatic fetch", () => {
+    const sync = () => syncDownloadedAccounts(store, mutate, new AbortController().signal);
+
+    beforeEach(() => {
+        store.set(sessionsAtom, [
+            { lichess: { username: "Ann", account: {} as never, handle: "h" }, updatedAt: 1 },
+        ]);
+    });
+
+    test.each([
+        ["an ended sign-in", refused(401), "signIn"],
+        ["a sign-in the keyring lost", { category: "authentication", message: "x" }, "signIn"],
+        ["an anonymous refusal", refused(401, false), "other"],
+        ["a token without the right", refused(403), "signIn"],
+        ["an unknown account", refused(404), "notFound"],
+        ["too many requests", refused(429), "rateLimited"],
+        ["a failing site", refused(503), "other"],
+        ["a local failure", { category: "database", message: "x" }, "other"],
+    ])("%s shows at once, without a notification", async (_name, result, problem) => {
+        failNextImport(result);
+        await sync();
+        expect(problemOf("lichess_ann")).toBe(problem);
+        expect(mocks.show).not.toHaveBeenCalled();
+    });
+
+    test("a lost connection shows from the third time in a row, until games arrive", async () => {
+        for (const problem of [null, null, "noConnection"]) {
+            failNextImport(offline);
+            await sync();
+            expect(problemOf("lichess_ann")).toBe(problem);
+        }
+        await sync();
+        expect(problemOf("lichess_ann")).toBeNull();
+        failNextImport(offline);
+        await sync();
+        expect(problemOf("lichess_ann")).toBeNull();
+    });
+
+    test("a lost connection leaves an earlier problem in place", async () => {
+        failNextImport(refused(401));
+        await sync();
+        failNextImport(offline);
+        await sync();
+        expect(problemOf("lichess_ann")).toBe("signIn");
+    });
+
+    test("a cancelled fetch changes nothing", async () => {
+        failNextImport(refused(401));
+        await sync();
+        failNextImport({ category: "cancellation", message: "Cancellation" });
+        await sync();
+        expect(problemOf("lichess_ann")).toBe("signIn");
+    });
+
+    test("an open link question shows and is logged; a download by hand clears it", async () => {
+        mocks.prepareAccountCollection.mockResolvedValueOnce({
+            migrationRequired: true,
+            collection: null,
+        });
+        await sync();
+        expect(problemOf("lichess_ann")).toBe("linkNeeded");
+        expect(mocks.warnSafely).toHaveBeenCalledWith(
+            "Fetching new games of lichess_ann did not run: migration-required",
+        );
+        await downloadAccountGames(store, ann, { mutate });
+        expect(problemOf("lichess_ann")).toBeNull();
+    });
+
+    test("a fetch that began before a new sign-in says nothing about it", async () => {
+        mocks.importAccountGames.mockImplementationOnce(async () => {
+            clearAccountFetchProblem(store, "lichess_ann");
+            throw new TauriCommandError({ tag: "backend-error", ...refused(401) } as never);
+        });
+        await sync();
+        expect(problemOf("lichess_ann")).toBeNull();
+    });
+
+    test("a failed download by hand leaves the line to the automatic fetch", async () => {
+        failNextImport(refused(401));
+        await expect(downloadAccountGames(store, ann, { mutate })).rejects.toThrow("HTTP 401");
+        expect(problemOf("lichess_ann")).toBeUndefined();
+    });
 });

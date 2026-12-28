@@ -100,6 +100,9 @@ pub struct AccountCompletion {
     pub attempt: u32,
     pub outcome: CompletionOutcome<AccountImportResult>,
     pub publication: Option<ArtifactPublication>,
+    /// Games of this workflow reached the account's file or database, also when a later part of a
+    /// long history failed after `publication` was cleared for it.
+    pub stored: bool,
     pub committed_database: Option<DatabaseHandle>,
     pub deletion_pending: bool,
     pub importing: bool,
@@ -170,6 +173,7 @@ impl OperationRegistry {
                 attempt: 0,
                 outcome: CompletionOutcome::Running,
                 publication: None,
+                stored: false,
                 committed_database: None,
                 deletion_pending: false,
                 importing: false,
@@ -505,6 +509,7 @@ pub(crate) async fn start_account_completion<R, D, F>(
                                         cancellation.clone(),
                                     )
                                     .await?;
+                                snapshot.stored = true;
                                 if !outcome.index_ready || !outcome.durability_confirmed {
                                     return Ok(AccountImportResult {
                                         collection_notice: true,
@@ -583,6 +588,7 @@ pub(crate) async fn start_account_completion<R, D, F>(
                                     );
                                 }
                                 converted?;
+                                snapshot.stored = true;
                                 snapshot.committed_database = Some(committed);
                                 snapshot.deletion_pending = true;
                             }

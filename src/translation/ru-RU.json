@@ -3383,6 +3383,8 @@
     "Home.Accounts.Empty.Description": "Подключите учётную запись Lichess или Chess.com, чтобы анализировать свои партии и отслеживать прогресс.",
     "Home.Accounts.Empty.Title": "Нет подключённых учётных записей",
     "Home.Accounts.EnterUsername": "Введите имя пользователя",
+    "Home.Accounts.FetchFailed": "Не удалось получить новые партии.",
+    "Home.Accounts.FetchNeedsLink": "Сначала свяжите партии этой учётной записи с PGN-файлом в библиотеке.",
     "Home.Accounts.GamesProgress": "Загружено {{downloaded}} из {{total}} партий",
     "Home.Accounts.HistoryUnavailable": "История учётной записи недоступна. Повторно загрузите список баз данных или проверьте существующие истории в библиотеке перед скачиванием партий.",
     "Home.Accounts.LastUpdate": "последнее обновление: {{date}}",

@@ -479,6 +479,8 @@ type CollectionMigrationProps = {
   opened: boolean;
   onClose: () => void;
   onComplete: (collection: CollectionDescriptor) => void | Promise<void>;
+  /** The question is settled, also when the user declined the link. */
+  onAnswered?: () => void;
 };
 
 export function CollectionMigration(props: CollectionMigrationProps) {
@@ -493,6 +495,7 @@ function CollectionMigrationForm({
   opened,
   onClose,
   onComplete,
+  onAnswered,
 }: CollectionMigrationProps) {
   const { t } = useTranslation();
   const replaceExplorerDatabase = useSetAtom(replaceExplorerDatabaseAtom);
@@ -528,6 +531,7 @@ function CollectionMigrationForm({
         account ?? null,
         name,
       );
+      onAnswered?.();
       if (collection) {
         if (collection.database) {
           replaceExplorerDatabase({ from: database.file, to: collection.database });

@@ -3119,6 +3119,8 @@
     "Home.Accounts.Empty.Description": "Connect your Lichess or Chess.com account to analyze your games and track your progress.",
     "Home.Accounts.Empty.Title": "No accounts connected",
     "Home.Accounts.EnterUsername": "Enter your username",
+    "Home.Accounts.FetchFailed": "New games could not be fetched.",
+    "Home.Accounts.FetchNeedsLink": "First link this account’s games to a PGN file in the Library.",
     "Home.Accounts.GamesProgress": "{{downloaded}} of {{total}} games downloaded",
     "Home.Accounts.HistoryUnavailable": "Account history is unavailable. Retry the database listing or review existing histories in the Library before downloading games.",
     "Home.Accounts.LastUpdate": "last update: {{date}}",

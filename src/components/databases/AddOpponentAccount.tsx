@@ -7,6 +7,7 @@ import {
   opponentProviderName,
   sameOpponentAccount,
 } from "@/state/opponentLinks";
+import { accountFailureMessage } from "@/state/accountFailure";
 import AppModal from "../common/AppModal";
 import GenericCard from "../common/GenericCard";
 import { SiteLogo } from "../home/SiteLogo";
@@ -81,25 +82,16 @@ function AddOpponentAccount({
   const failure =
     lookup === null || lookup.kind === "found"
       ? null
-      : lookup.kind === "notFound"
-        ? t("Databases.Opponent.Failure.NotFound", {
-            defaultValue: "{{site}} has no account named {{username}}.",
-            site,
-            username: username.trim(),
-          })
+      : lookup.kind === "notFound" || lookup.kind === "rateLimited"
+        ? accountFailureMessage(t, lookup.kind, { site, username: username.trim() })
         : lookup.kind === "closed"
           ? t("Databases.Opponent.Failure.Closed", {
               defaultValue:
                 "This Lichess account is closed. Its games can no longer be downloaded.",
             })
-          : lookup.kind === "rateLimited"
-            ? t("Databases.Opponent.Failure.RateLimited", {
-                defaultValue: "{{site}} is limiting requests. Try again in a minute.",
-                site,
-              })
-            : t("Databases.Opponent.Failure.Lookup", {
-                defaultValue: "The account could not be looked up. Try again.",
-              });
+          : t("Databases.Opponent.Failure.Lookup", {
+              defaultValue: "The account could not be looked up. Try again.",
+            });
 
   return (
     <AppModal

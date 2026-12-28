@@ -3383,6 +3383,8 @@
     "Home.Accounts.Empty.Description": "Падключыце ўліковы запіс Lichess або Chess.com, каб аналізаваць гульні і адсочваць свой прагрэс.",
     "Home.Accounts.Empty.Title": "Няма падключаных уліковых запісаў",
     "Home.Accounts.EnterUsername": "Увядзіце імя карыстальніка",
+    "Home.Accounts.FetchFailed": "Не ўдалося атрымаць новыя партыі.",
+    "Home.Accounts.FetchNeedsLink": "Спачатку звяжыце партыі гэтага акаўнта з PGN-файлам у бібліятэцы.",
     "Home.Accounts.GamesProgress": "Спампавана {{downloaded}} з {{total}} партый",
     "Home.Accounts.HistoryUnavailable": "Гісторыя ўліковага запісу недаступная. Паўтарыце загрузку спіса баз даных або праверце наяўныя гісторыі ў бібліятэцы перад спампоўваннем партый.",
     "Home.Accounts.LastUpdate": "апошняе абнаўленне: {{date}}",

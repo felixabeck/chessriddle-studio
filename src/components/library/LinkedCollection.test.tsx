@@ -393,6 +393,7 @@ test("unavailable linked collection requires explicit source selection and keeps
 test("migration exports an entire database without a PGN, retains its request on refusal and supports explicit decline", async () => {
   const complete = vi.fn();
   const close = vi.fn();
+  const answered = vi.fn();
   const database = {
     type: "success" as const,
     file: collection.retiredDatabase!,
@@ -421,10 +422,12 @@ test("migration exports an entire database without a PGN, retains its request on
       opened
       onClose={close}
       onComplete={complete}
+      onAnswered={answered}
     />,
   );
   await act(async () => button("Collections.Migrate").click());
   expect(close).not.toHaveBeenCalled();
+  expect(answered).not.toHaveBeenCalled();
   await act(async () => button("Collections.Migrate").click());
   const [first, second] = mocks.migrateLinkedCollection.mock.calls;
   expect(first[0]).toBe(second[0]);
@@ -451,6 +454,7 @@ test("migration exports an entire database without a PGN, retains its request on
   mocks.migrateLinkedCollection.mockResolvedValueOnce(null);
   await act(async () => button("Collections.Decline").click());
   expect(mocks.migrateLinkedCollection.mock.calls.at(-1)![4]).toBe("decline");
+  expect(answered).toHaveBeenCalledTimes(2);
 });
 
 test("pair migration explicitly selects the PGN version and passes its native capability", async () => {

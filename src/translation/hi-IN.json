@@ -3119,6 +3119,8 @@
     "Home.Accounts.Empty.Description": "अपनी बाजियों का विश्लेषण करने और अपनी प्रगति देखने के लिए अपना Lichess या Chess.com खाता जोड़ें।",
     "Home.Accounts.Empty.Title": "कोई खाता नहीं जुड़ा है",
     "Home.Accounts.EnterUsername": "अपना उपयोगकर्ता नाम लिखें",
+    "Home.Accounts.FetchFailed": "नई बाजियाँ नहीं लाई जा सकीं।",
+    "Home.Accounts.FetchNeedsLink": "पहले इस खाते की बाजियों को लाइब्रेरी की किसी PGN फ़ाइल से जोड़ें।",
     "Home.Accounts.GamesProgress": "{{total}} में से {{downloaded}} बाजियाँ डाउनलोड हुईं",
     "Home.Accounts.HistoryUnavailable": "खाते का इतिहास उपलब्ध नहीं है। बाजियाँ डाउनलोड करने से पहले डेटाबेस की सूची फिर से लोड करें या लाइब्रेरी में मौजूदा इतिहास देखें।",
     "Home.Accounts.LastUpdate": "पिछला अपडेट: {{date}}",

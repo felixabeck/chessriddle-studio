@@ -1,6 +1,8 @@
 import { tauri } from "@/platform/tauri";
 import { getDefaultStore } from "jotai";
 import type { AuthenticationFailure, AuthenticationStatus } from "@/bindings";
+import { accountCompletionKey } from "@/state/accountCompletions";
+import { clearAccountFetchProblem } from "@/state/accountFetchProblems";
 import { sessionsAtom } from "@/state/atoms";
 import { getLichessAccount } from "@/utils/lichess/api";
 import { upsertLichessSession } from "@/utils/session";
@@ -72,6 +74,10 @@ export async function authenticateLichess(
                 username: metadata.username,
                 account,
             }),
+        );
+        clearAccountFetchProblem(
+            store,
+            accountCompletionKey({ provider: "lichess", account: metadata.username }),
         );
         return {
             ok: true,

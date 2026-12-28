@@ -1,5 +1,6 @@
 import { getDefaultStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { accountFetchStatesAtom } from "@/state/accountFetchProblems";
 import { sessionsAtom } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
@@ -65,6 +66,10 @@ describe("authenticateLichess", () => {
             account: { handle: "native-handle", username: "Player" },
             durability_uncertain: false,
         });
+        getDefaultStore().set(
+            accountFetchStatesAtom,
+            new Map([["lichess_player", { problem: "signIn", connectionFailures: 0 }]]),
+        );
         await expect(authenticateLichess("alias", "Player")).resolves.toEqual({
             ok: true,
             durabilityUncertain: false,
@@ -73,6 +78,10 @@ describe("authenticateLichess", () => {
             alias: "alias",
             lichess: { handle: "native-handle", username: "Player" },
         });
+        // The new sign-in answers what the account card said about the old one.
+        expect(getDefaultStore().get(accountFetchStatesAtom).get("lichess_player")?.problem).toBe(
+            null,
+        );
     });
 
     test("an empty player name stores the account without an alias", async () => {

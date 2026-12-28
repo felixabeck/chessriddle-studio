@@ -3383,6 +3383,8 @@
     "Home.Accounts.Empty.Description": "Połącz konto Lichess lub Chess.com, aby analizować swoje partie i śledzić postępy.",
     "Home.Accounts.Empty.Title": "Brak połączonych kont",
     "Home.Accounts.EnterUsername": "Wpisz nazwę użytkownika",
+    "Home.Accounts.FetchFailed": "Nie udało się pobrać nowych partii.",
+    "Home.Accounts.FetchNeedsLink": "Najpierw połącz partie tego konta z plikiem PGN w bibliotece.",
     "Home.Accounts.GamesProgress": "Pobrano {{downloaded}} z {{total}} partii",
     "Home.Accounts.HistoryUnavailable": "Historia konta jest niedostępna. Ponownie wczytaj listę baz danych lub sprawdź istniejące historie w bibliotece przed pobraniem partii.",
     "Home.Accounts.LastUpdate": "ostatnia aktualizacja: {{date}}",

@@ -206,7 +206,10 @@ async function findOrAddGame(
         }
         for (const ms of CHESS_COM_RETRY_WAITS_MS) {
             await wait(ms, signal);
-            const { status } = await downloadInAccountTurn(store, current, { mutate });
+            const { status } = await downloadInAccountTurn(store, current, {
+                mutate,
+                quiet: true,
+            });
             if (status !== "finished") throw new Error(`the account download was ${status}`);
             const stored = await find();
             if (stored) return stored;

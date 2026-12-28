@@ -2987,6 +2987,8 @@
     "Home.Accounts.Empty.Description": "Hubungkan akun Lichess atau Chess.com Anda untuk menganalisis partai Anda dan mengikuti kemajuan Anda.",
     "Home.Accounts.Empty.Title": "Belum ada akun terhubung",
     "Home.Accounts.EnterUsername": "Masukkan nama pengguna Anda",
+    "Home.Accounts.FetchFailed": "Partai baru tidak dapat diambil.",
+    "Home.Accounts.FetchNeedsLink": "Tautkan dahulu partai akun ini ke berkas PGN di Pustaka.",
     "Home.Accounts.GamesProgress": "{{downloaded}} dari {{total}} partai diunduh",
     "Home.Accounts.HistoryUnavailable": "Riwayat akun tidak tersedia. Muat ulang daftar basis data atau periksa riwayat yang ada di Pustaka sebelum mengunduh partai.",
     "Home.Accounts.LastUpdate": "pembaruan terakhir: {{date}}",

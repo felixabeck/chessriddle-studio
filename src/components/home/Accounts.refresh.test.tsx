@@ -88,6 +88,7 @@ function accountCompletion(request: AccountImportRequest, running = false): Acco
     publication: running
       ? null
       : { handle: { id: { id: "pgn" }, kind: "fileWorkspace" }, durability: "Durable" },
+    stored: false,
     committedDatabase: null,
     deletionPending: false,
   };

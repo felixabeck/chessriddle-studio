@@ -3251,6 +3251,8 @@
     "Home.Accounts.Empty.Description": "Connectez votre compte Lichess ou Chess.com pour analyser vos parties et suivre vos progrès.",
     "Home.Accounts.Empty.Title": "Aucun compte connecté",
     "Home.Accounts.EnterUsername": "Saisissez votre nom d'utilisateur",
+    "Home.Accounts.FetchFailed": "Les nouvelles parties n’ont pas pu être récupérées.",
+    "Home.Accounts.FetchNeedsLink": "Liez d’abord les parties de ce compte à un fichier PGN de la bibliothèque.",
     "Home.Accounts.GamesProgress": "{{downloaded}} sur {{total}} parties téléchargées",
     "Home.Accounts.HistoryUnavailable": "L’historique du compte est indisponible. Rechargez la liste des bases de données ou vérifiez les historiques existants dans la bibliothèque avant de télécharger des parties.",
     "Home.Accounts.LastUpdate": "dernière mise à jour : {{date}}",

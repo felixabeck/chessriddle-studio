@@ -3119,6 +3119,8 @@
     "Home.Accounts.Empty.Description": "Verbind je Lichess- of Chess.com-account om je partijen te analyseren en je voortgang te volgen.",
     "Home.Accounts.Empty.Title": "Geen accounts verbonden",
     "Home.Accounts.EnterUsername": "Voer je gebruikersnaam in",
+    "Home.Accounts.FetchFailed": "Nieuwe partijen konden niet worden opgehaald.",
+    "Home.Accounts.FetchNeedsLink": "Koppel de partijen van dit account eerst aan een PGN-bestand in de Bibliotheek.",
     "Home.Accounts.GamesProgress": "{{downloaded}} van {{total}} partijen gedownload",
     "Home.Accounts.HistoryUnavailable": "De accountgeschiedenis is niet beschikbaar. Laad de databaselijst opnieuw of bekijk de bestaande geschiedenissen in de Bibliotheek voordat je partijen downloadt.",
     "Home.Accounts.LastUpdate": "laatst bijgewerkt: {{date}}",

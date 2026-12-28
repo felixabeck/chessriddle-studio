@@ -462,7 +462,16 @@ describe("account authentication", () => {
     const { sessionsAtom } = await import("@/state/atoms");
     const { getDefaultStore } = await import("jotai");
     const { playerGroups } = await import("@/utils/session");
+    const { accountFetchStatesAtom } = await import("@/state/accountFetchProblems");
     const store = getDefaultStore();
+    const failed = { problem: "other", connectionFailures: 0 } as const;
+    store.set(
+      accountFetchStatesAtom,
+      new Map([
+        ["lichess_alex", failed],
+        ["chesscom_alex", failed],
+      ]),
+    );
     mocks.getLichessAccount.mockResolvedValue({ id: "alex", username: "alex" });
 
     openModal();
@@ -479,6 +488,11 @@ describe("account authentication", () => {
     expect(playerGroups(sessions).map(({ key, sites }) => [key, sites])).toEqual([
       ["lichess:alex", ["lichess"]],
       ["chesscom:alex", ["chesscom"]],
+    ]);
+    // An account added again starts without the old one's line about missing games.
+    expect([...store.get(accountFetchStatesAtom).values()].map(({ problem }) => problem)).toEqual([
+      null,
+      null,
     ]);
   });
 

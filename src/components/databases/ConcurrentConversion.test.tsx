@@ -491,6 +491,7 @@ beforeEach(() => {
       importing: true,
       outcome: { state: "running" },
       publication: null,
+      stored: false,
       committedDatabase: null,
       deletionPending: false,
     };

@@ -2987,6 +2987,8 @@
     "Home.Accounts.Empty.Description": "Lichess または Chess.com のアカウントを接続すると、対局を分析し、上達の様子を確認できます。",
     "Home.Accounts.Empty.Title": "接続されたアカウントがありません",
     "Home.Accounts.EnterUsername": "ユーザー名を入力",
+    "Home.Accounts.FetchFailed": "新しい対局を取得できませんでした。",
+    "Home.Accounts.FetchNeedsLink": "先に、このアカウントの対局をライブラリの PGN ファイルに関連付けてください。",
     "Home.Accounts.GamesProgress": "{{total}} 局中 {{downloaded}} 局をダウンロード済み",
     "Home.Accounts.HistoryUnavailable": "アカウントの対局履歴を利用できません。対局をダウンロードする前に、データベースの一覧を読み込み直すか、ライブラリで既存の履歴を確認してください。",
     "Home.Accounts.LastUpdate": "最終更新：{{date}}",

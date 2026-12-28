@@ -10,7 +10,7 @@ import {
   TextInput,
 } from "@mantine/core";
 import { Plus } from "lucide-react";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useStore } from "jotai";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,6 +18,8 @@ import { SignInLinkFallback } from "@/components/common/SignInLinkFallback";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { useDatabaseList } from "@/hooks/useDatabaseList";
 import { useSignInLink } from "@/hooks/useSignInLink";
+import { accountCompletionKey } from "@/state/accountCompletions";
+import { clearAccountFetchProblem } from "@/state/accountFetchProblems";
 import { sessionsAtom } from "@/state/atoms";
 import { getChessComAccount } from "@/utils/chess.com/api";
 import { getLichessAccount } from "@/utils/lichess/api";
@@ -37,6 +39,7 @@ import { SiteLogo } from "./SiteLogo";
 
 function Accounts() {
   const { t } = useTranslation();
+  const store = useStore();
   const [sessions, setSessions] = useAtom(sessionsAtom);
   const { data, error, isValidating } = useDatabaseList();
   // Import association needs the complete shared listing. Account management remains usable
@@ -46,15 +49,23 @@ function Accounts() {
   const addChessComSession = useCallback(
     (alias: string, session: ChessComSession) => {
       setSessions((sessions) => upsertChessComSession(sessions, alias, session));
+      clearAccountFetchProblem(
+        store,
+        accountCompletionKey({ provider: "chesscom", account: session.username }),
+      );
     },
-    [setSessions],
+    [setSessions, store],
   );
 
   const addLichessSession = useCallback(
     (alias: string, session: LichessSession) => {
       setSessions((sessions) => upsertLichessSession(sessions, alias, session));
+      clearAccountFetchProblem(
+        store,
+        accountCompletionKey({ provider: "lichess", account: session.username }),
+      );
     },
-    [setSessions],
+    [setSessions, store],
   );
 
   const showAuthenticationFailed = useCallback(() => {

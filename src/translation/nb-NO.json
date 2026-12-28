@@ -3119,6 +3119,8 @@
     "Home.Accounts.Empty.Description": "Koble til Lichess- eller Chess.com-kontoen din for å analysere partiene dine og følge framdriften.",
     "Home.Accounts.Empty.Title": "Ingen kontoer tilkoblet",
     "Home.Accounts.EnterUsername": "Skriv inn brukernavnet ditt",
+    "Home.Accounts.FetchFailed": "Nye partier kunne ikke hentes.",
+    "Home.Accounts.FetchNeedsLink": "Knytt først partiene til denne kontoen til en PGN-fil i biblioteket.",
     "Home.Accounts.GamesProgress": "{{downloaded}} av {{total}} partier lastet ned",
     "Home.Accounts.HistoryUnavailable": "Kontohistorikken er utilgjengelig. Last inn databaselisten på nytt eller se gjennom eksisterende historikk i biblioteket før du laster ned partier.",
     "Home.Accounts.LastUpdate": "sist oppdatert: {{date}}",

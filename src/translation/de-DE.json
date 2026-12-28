@@ -3119,6 +3119,8 @@
     "Home.Accounts.Empty.Description": "Verbinde dein Lichess- oder Chess.com-Konto, um deine Partien zu analysieren und deinen Fortschritt zu verfolgen.",
     "Home.Accounts.Empty.Title": "Keine Konten verbunden",
     "Home.Accounts.EnterUsername": "Benutzernamen eingeben",
+    "Home.Accounts.FetchFailed": "Neue Partien konnten nicht geladen werden.",
+    "Home.Accounts.FetchNeedsLink": "Verknüpfe die Partien dieses Kontos zuerst mit einer PGN-Datei in der Bibliothek.",
     "Home.Accounts.GamesProgress": "{{downloaded}} von {{total}} Partien heruntergeladen",
     "Home.Accounts.HistoryUnavailable": "Der Kontoverlauf ist nicht verfügbar. Lade die Datenbankliste erneut oder prüfe vorhandene Verläufe in der Bibliothek, bevor du Partien herunterlädst.",
     "Home.Accounts.LastUpdate": "letzte Aktualisierung: {{date}}",

@@ -3795,7 +3795,12 @@ voiceInput: "voice-input"
 /** user-defined types **/
 
 export type AccountCollectionPreparation = { collection: CollectionDescriptor | null; migrationRequired: boolean; destination: PathRef; pendingBatch: FileWorkspaceHandle | null }
-export type AccountCompletion = { id: string; request: AccountImportRequest; progressId: string; attempt: number; outcome: CompletionOutcome<AccountImportResult>; publication: ArtifactPublication | null; committedDatabase: DatabaseHandle | null; deletionPending: boolean; importing: boolean }
+export type AccountCompletion = { id: string; request: AccountImportRequest; progressId: string; attempt: number; outcome: CompletionOutcome<AccountImportResult>; publication: ArtifactPublication | null; 
+/**
+ * Games of this workflow reached the account's file or database, also when a later part of a
+ * long history failed after `publication` was cleared for it.
+ */
+stored: boolean; committedDatabase: DatabaseHandle | null; deletionPending: boolean; importing: boolean }
 export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRequired" | "invalidRequest" | "submissionInProgress" | "engineTimeout" | "engineBusy" | "engineUnavailable" | "unavailable" | "busy" | "storage" | "network" | "rateLimited" | "server" | "invalidGrant" | "authentication" | "invalidLink" | "browser" | "alreadyConnected" | 
 /**
  * The account's plan does not include this.

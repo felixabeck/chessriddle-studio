@@ -12,7 +12,9 @@ import {
   downloadDestinationAtom,
 } from "@/state/atoms";
 import { runAccountImport } from "@/state/accountCompletions";
+import { accountFetchStatesAtom, type AccountFetchProblem } from "@/state/accountFetchProblems";
 import { isErrorReported } from "@/platform/errors";
+import { TauriCommandError } from "@/platform/tauri";
 import { AccountCard } from "./AccountCard";
 import english from "@/translation/en-US.json";
 
@@ -61,12 +63,15 @@ vi.mock("@/i18n", async (original) => ({
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key,
+    t: (key: string, options?: Record<string, string>) =>
+      (options?.defaultValue ?? key).replace(/{{(\w+)}}/g, (_all, name) => options?.[name] ?? ""),
     i18n: { language: "en-US" },
   }),
 }));
 vi.mock("@/components/library/LinkedCollection", () => ({
-  CollectionMigration: () => <div data-migration />,
+  CollectionMigration: ({ onAnswered }: { onAnswered?: () => void }) => (
+    <button type="button" data-migration onClick={onAnswered} />
+  ),
 }));
 vi.mock("@/components/common/IconAction", () => ({
   IconAction: ({
@@ -104,7 +109,11 @@ vi.mock("@mantine/core", async () => {
     Text: Wrapper,
     Tooltip: Wrapper,
     Progress: () => null,
-    Button: Wrapper,
+    Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => (
+      <button type="button" onClick={onClick}>
+        {children}
+      </button>
+    ),
   };
 });
 vi.mock("lucide-react", async (importOriginal) => ({
@@ -152,6 +161,7 @@ function completion(
           ? { state, result: { collectionNotice: false } }
           : { state },
     publication: state === "running" ? null : { handle: workspace, durability: "Durable" },
+    stored: false,
     committedDatabase: null,
     deletionPending: false,
     ...overrides,
@@ -914,9 +924,9 @@ test("finishing the first of two concurrent headless imports keeps the observer 
     accountHandle: "lichess-account",
     target: { kind: "unlinked", database: secondDatabase, title: "Felix Lichess" },
   };
-  mocks.importAccountGames
-    .mockReturnValueOnce(firstResponse.promise)
-    .mockReturnValueOnce(secondResponse.promise);
+  mocks.importAccountGames.mockImplementation((accepted: AccountImportRequest) =>
+    accepted.provider === "lichess" ? secondResponse.promise : firstResponse.promise,
+  );
 
   await renderCards();
   const firstCaller = runAccountImport(store, request);
@@ -1132,4 +1142,77 @@ test("readSnapshot keeps a terminal deletionPending completion after a reply-fir
 
   await emitChanged();
   expect(store.get(accountCompletionsAtom).get("chesscom_felix")).toEqual(terminal);
+});
+
+const showProblem = (problem: AccountFetchProblem | null) =>
+  act(async () =>
+    store.set(
+      accountFetchStatesAtom,
+      new Map([["chesscom_felix", { problem, connectionFailures: 0 }]]),
+    ),
+  );
+
+test.each([
+  ["noConnection", "Common.RemoteRequest.NoAnswer"],
+  ["signIn", "Lichess rejected your sign-in. Sign in again on the Accounts page."],
+  ["notFound", "Chess.com has no account named Felix."],
+  ["rateLimited", "Chess.com is limiting requests. Try again in a minute."],
+  ["linkNeeded", "Home.Accounts.FetchNeedsLink"],
+  ["other", ""],
+] as const)("the card says that new games are missing: %s", async (problem, reason) => {
+  await renderCards();
+  expect(host.textContent).not.toContain("Home.Accounts.FetchFailed");
+  await showProblem(problem);
+  expect(host.textContent).toContain(`Home.Accounts.FetchFailed${reason && ` ${reason}`}`);
+  expect(host.textContent!.includes("Collections.Migrate")).toBe(problem === "linkNeeded");
+  expect(mocks.notify).not.toHaveBeenCalled();
+  await showProblem(null);
+  expect(host.textContent).not.toContain("Home.Accounts.FetchFailed");
+});
+
+test("the line's button asks for the Library folder, opens the link question, and its answer clears the line", async () => {
+  await renderCards([
+    {
+      database: {
+        type: "success",
+        file: database,
+        filename: "Felix_chesscom.db3",
+        title: "Felix",
+        description: "",
+        player_count: 2,
+        event_count: 1,
+        game_count: 10,
+        storage_size: "1024",
+        indexed: false,
+      },
+    },
+  ]);
+  await showProblem("linkNeeded");
+  expect(mocks.ensureFileWorkspace).not.toHaveBeenCalled();
+  const link = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Collections.Migrate",
+  )!;
+  await act(async () => link.click());
+  expect(mocks.ensureFileWorkspace).toHaveBeenCalledOnce();
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-migration]")!.click());
+  expect(host.textContent).not.toContain("Home.Accounts.FetchFailed");
+});
+
+test("a Library folder that cannot be reached is explained in the interface language", async () => {
+  await renderCards();
+  await showProblem("linkNeeded");
+  mocks.ensureFileWorkspace.mockRejectedValueOnce(
+    new TauriCommandError({
+      tag: "backend-error",
+      category: "permission",
+      message: "native words",
+      rootFailure: "permission",
+    }),
+  );
+  const link = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Collections.Migrate",
+  )!;
+  await act(async () => link.click());
+  expect(mocks.notify).toHaveBeenCalledOnce();
+  expect(mocks.notify.mock.calls[0][0].message).toMatch(/^Files\./);
 });

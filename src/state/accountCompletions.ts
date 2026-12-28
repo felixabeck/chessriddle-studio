@@ -3,6 +3,7 @@ import type { AccountCompletion, AccountImportRequest } from "@/bindings";
 import { tauri, tauriSubscriptions, TauriCommandError } from "@/platform/tauri";
 import {
     isErrorReported,
+    logFailureSafely,
     markErrorReported,
     safeFailureContext,
     warnSafely,
@@ -16,8 +17,10 @@ export const accountCompletionKey = (request: Pick<AccountImportRequest, "provid
     `${request.provider}_${request.account.toLowerCase()}`;
 
 type Surface = {
-    refresh: (importFailed: boolean) => Promise<void>;
+    refresh: () => Promise<unknown>;
     collectionNotice: (visible: boolean) => void;
+    /** Takes a result only while no other surface of the account is there, such as its card. */
+    fallback?: boolean;
 };
 type Store = ReturnType<typeof createStore>;
 type AccountObserver = {
@@ -26,7 +29,8 @@ type AccountObserver = {
 };
 
 function createAccountObserver(store: Store): AccountObserver {
-    const surfaces = new Map<string, Set<Surface>>();
+    /** Each surface with the first snapshot read for it, which settles once that was applied. */
+    const surfaces = new Map<string, Map<Surface, Promise<void>>>();
     const applications = new Map<string, { attempt: number; result: Promise<void> }>();
     const settled = new Map<string, number>();
     let live = 0;
@@ -50,6 +54,11 @@ function createAccountObserver(store: Store): AccountObserver {
         }
         markErrorReported(error);
         return error;
+    }
+
+    function surfaceOf(key: string): Surface | undefined {
+        const views = [...(surfaces.get(key)?.keys() ?? [])];
+        return views.find((view) => !view.fallback) ?? views[0];
     }
 
     function isSettledRunning(entry: AccountCompletion): boolean {
@@ -95,7 +104,7 @@ function createAccountObserver(store: Store): AccountObserver {
         const previous = applications.get(completion.id);
         if (previous?.attempt === completion.attempt) return previous.result;
         const key = accountCompletionKey(completion.request);
-        const surface = surfaces.get(key)?.values().next().value;
+        const surface = surfaceOf(key);
         if (!surface) return Promise.resolve();
         const failure =
             completion.outcome.state === "failed"
@@ -127,9 +136,16 @@ function createAccountObserver(store: Store): AccountObserver {
                     surface.collectionNotice(completion.outcome.result.collectionNotice);
                 }
                 try {
-                    if (completion.publication) await surface.refresh(!!failure);
+                    if (completion.publication || completion.stored) await surface.refresh();
                 } catch (error) {
-                    throw report(error, key);
+                    if (!failure) throw report(error, key);
+                    // The import's own failure stays the one shown, and is still acknowledged.
+                    const primaryFailure = safeFailureContext(error);
+                    await logFailureSafely(
+                        `Account import database refresh failed for ${key}: ${primaryFailure.message}`,
+                        { operation: "account import database refresh", primaryFailure },
+                        `Account import refresh logging failed for ${key}`,
+                    );
                 }
                 if (!active) return;
                 await tauri.acknowledgeAccountCompletion(completion.id);
@@ -255,9 +271,8 @@ function createAccountObserver(store: Store): AccountObserver {
     const self: AccountObserver = {
         observe(key: string, surface: Surface) {
             let views = surfaces.get(key);
-            if (!views) surfaces.set(key, (views = new Set()));
-            views.add(surface);
-            void initialize().then(refresh).catch(notifyListenerError);
+            if (!views) surfaces.set(key, (views = new Map()));
+            views.set(surface, initialize().then(refresh).catch(notifyListenerError));
             return () => {
                 views.delete(surface);
                 if (!views.size) surfaces.delete(key);
@@ -270,6 +285,10 @@ function createAccountObserver(store: Store): AccountObserver {
             if (quiet) quietRuns.add(key);
             if (!initialization) void initialize().then(refresh).catch(notifyListenerError);
             try {
+                // A result kept from before, as after a reload, would answer the import instead of
+                // a new download. The first snapshot of a surface takes it; a failed one has been
+                // reported and stops nothing.
+                await Promise.all(surfaces.get(key)?.values() ?? []);
                 const completion = await tauri.importAccountGames(request);
                 if (completion.outcome.state !== "running") {
                     settle(completion);

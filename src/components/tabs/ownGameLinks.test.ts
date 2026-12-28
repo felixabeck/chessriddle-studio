@@ -349,6 +349,8 @@ describe("a Chess.com game", () => {
 
         expect(await opening).toEqual({ status: "handled" });
         expect(mocks.downloadInAccountTurn).toHaveBeenCalledTimes(2);
+        // Nobody asked for a download, so it opens no folder picker and shows no failure.
+        expect(mocks.downloadInAccountTurn.mock.calls[0][2]).toMatchObject({ quiet: true });
         expect(mocks.writeFileGame).not.toHaveBeenCalled();
     });
 
