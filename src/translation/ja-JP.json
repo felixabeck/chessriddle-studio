@@ -1995,6 +1995,7 @@
     "Coordinates.Name": "名前を答える",
     "Coordinates.NameHelp": "印の付いたマスの名前を選んでください。",
     "Coordinates.NewRecord": "自己新記録です！",
+    "Coordinates.OwnerNotConnected": "これらのラウンドは、現在接続されていない ChessRiddle アカウントでプレイされました。保存するには、そのアカウントを接続してください。",
     "Coordinates.RecordHelp": "30 秒のラウンドは chessriddle.com の記録になります。",
     "Coordinates.Right": "正解",
     "Coordinates.Score": "スコア",

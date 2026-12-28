@@ -1995,6 +1995,7 @@
     "Coordinates.Name": "Sebut nama",
     "Coordinates.NameHelp": "Sebuah petak ditandai. Pilih namanya.",
     "Coordinates.NewRecord": "Rekor pribadi baru!",
+    "Coordinates.OwnerNotConnected": "Babak ini dimainkan dengan akun ChessRiddle yang sekarang tidak terhubung. Hubungkan akun itu untuk menyimpannya.",
     "Coordinates.RecordHelp": "Babak 30 detik dihitung untuk rekor Anda di chessriddle.com.",
     "Coordinates.Right": "Benar",
     "Coordinates.Score": "Skor",

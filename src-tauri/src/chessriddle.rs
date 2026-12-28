@@ -222,7 +222,11 @@ pub(crate) enum Plan {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 pub(crate) struct AccountProfile {
+    /// Names the stored sign-in: the same player gets a new one after the session has ended.
     pub handle: ChessRiddleAccountHandle,
+    /// The website's id of the account, which stays the same over sign-ins; `None` when the
+    /// website sent none.
+    pub user_id: Option<String>,
     pub username: Option<String>,
     pub plan: Plan,
     pub tactic_rating: Option<f64>,
@@ -370,6 +374,8 @@ async fn request_refresh(
 
 #[derive(Deserialize)]
 struct UserResponse {
+    #[serde(default)]
+    id: Option<serde_json::Value>,
     username: Option<String>,
     permissions: Permissions,
     tactic_rating: Option<serde_json::Value>,
@@ -383,6 +389,14 @@ struct UserResponse {
     best_find_square_score: Option<serde_json::Value>,
     #[serde(default)]
     best_name_square_score: Option<serde_json::Value>,
+}
+
+/// The account's id; a missing or unusable one leaves the rest of the profile valid.
+fn user_id(value: Option<&serde_json::Value>) -> Option<String> {
+    value
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
 }
 
 fn finite_rating(value: Option<&serde_json::Value>) -> Option<f64> {
@@ -1255,6 +1269,7 @@ impl Worker {
         Ok(AccountStatus::Connected {
             account: AccountProfile {
                 handle: account.handle.clone(),
+                user_id: user_id(profile.id.as_ref()),
                 username: profile.username,
                 plan: profile.permissions.tier,
                 tactic_rating,
@@ -2586,6 +2601,8 @@ mod tests {
         (StatusCode::from_u16(status).unwrap(), Json(body)).into_response()
     }
 
+    const USER_ID: &str = "22222222-2222-4222-8222-222222222222";
+
     async fn profile(
         State(state): State<Arc<ServerState>>,
         headers: HeaderMap,
@@ -2598,7 +2615,9 @@ mod tests {
             .unwrap()
             .starts_with("Bearer access-"));
         state.profiles.fetch_add(1, Ordering::SeqCst);
-        let mut body = serde_json::json!({"username":"Player", "permissions":{"tier":"gold"}});
+        let mut body = serde_json::json!({
+            "id": USER_ID, "username": "Player", "permissions": {"tier": "gold"}
+        });
         if let Some(rating) = *state.profile_rating.lock().unwrap() {
             body["tactic_rating"] = serde_json::json!(rating);
             body["positional_rating"] = serde_json::json!(rating - 100.0);
@@ -2891,6 +2910,53 @@ mod tests {
                 assert_eq!(profile.username.as_deref(), Some("Player"));
             }
         }
+    }
+
+    #[test]
+    fn a_missing_or_unusable_id_leaves_the_profile_valid() {
+        for (id, expected) in [
+            (None, None),
+            (Some(serde_json::json!(USER_ID)), Some(USER_ID)),
+            (Some(serde_json::Value::Null), None),
+            (Some(serde_json::json!("")), None),
+            (Some(serde_json::json!(7)), None),
+        ] {
+            let mut wire =
+                serde_json::json!({"username": "Player", "permissions": {"tier": "gold"}});
+            if let Some(id) = id {
+                wire["id"] = id;
+            }
+            let profile: UserResponse = serde_json::from_value(wire).unwrap();
+            assert_eq!(user_id(profile.id.as_ref()).as_deref(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_account_keeps_its_id_under_the_new_handle_of_a_new_sign_in() {
+        let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        credentials
+            .store("user".into(), "initial-refresh".into())
+            .await
+            .unwrap();
+        let fixture = Fixture::new(credentials);
+        let owner = fixture.owner();
+        let before = connected(owner.request(Action::Status).await.unwrap());
+        assert_eq!(before.user_id.as_deref(), Some(USER_ID));
+
+        // The website ended the session: the refresh is answered with `invalid_grant`.
+        fixture.state.profile_status.store(401, Ordering::SeqCst);
+        fixture.state.token_status.store(400, Ordering::SeqCst);
+        assert_eq!(
+            owner.status_for_test().await,
+            Ok(AccountStatus::ReconnectNeeded)
+        );
+        fixture.state.profile_status.store(200, Ordering::SeqCst);
+        fixture.state.token_status.store(200, Ordering::SeqCst);
+
+        let (status, _) = owner.connect_for_test().await;
+        let after = connected(Reply::Status(status.unwrap()));
+        assert_ne!(after.handle, before.handle);
+        assert_eq!(after.user_id, before.user_id);
     }
 
     #[tokio::test]

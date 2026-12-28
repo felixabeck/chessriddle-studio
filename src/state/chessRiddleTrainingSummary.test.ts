@@ -22,7 +22,12 @@ const ratings = (
 test("summary counts finished attempts and rated deltas across consumers and resets with account identity", async () => {
     const api = vi.fn().mockResolvedValue({
         status: "connected",
-        account: { handle: "one", tactic_rating: 1500, positional_rating: null },
+        account: {
+            handle: "one",
+            user_id: "user-one",
+            tactic_rating: 1500,
+            positional_rating: null,
+        },
         durability_uncertain: false,
     });
     const store = createTrainingSummaryStore(api);
@@ -48,6 +53,7 @@ test("summary counts finished attempts and rated deltas across consumers and res
     );
     expect(store.get()).toEqual({
         handle: "one",
+        userId: "user-one",
         attempts: 2,
         correct: 1,
         // The unrated verdict carries no rating and leaves the rated one's.
@@ -60,6 +66,7 @@ test("summary counts finished attempts and rated deltas across consumers and res
     store.accept(connectedAccount("two", { tactic_rating: 1700 }));
     expect(store.get()).toEqual({
         handle: "two",
+        userId: "user-two",
         attempts: 0,
         correct: 0,
         ratings: ratings(rated(1700)),
@@ -69,6 +76,7 @@ test("summary counts finished attempts and rated deltas across consumers and res
     store.accept({ status: "disconnected" });
     expect(store.get()).toEqual({
         handle: null,
+        userId: null,
         attempts: 0,
         correct: 0,
         ratings: ratings(rated(null)),
@@ -95,7 +103,12 @@ test("a positional verdict changes only the positional rating, which the profile
     const store = createTrainingSummaryStore(
         vi.fn().mockResolvedValue({
             status: "connected",
-            account: { handle: "one", tactic_rating: 1500, positional_rating: 1320 },
+            account: {
+                handle: "one",
+                user_id: "user-one",
+                tactic_rating: 1500,
+                positional_rating: 1320,
+            },
             durability_uncertain: false,
         }),
     );
@@ -113,7 +126,12 @@ test("the three visualization types share one rating, which the profile seeds", 
     const store = createTrainingSummaryStore(
         vi.fn().mockResolvedValue({
             status: "connected",
-            account: { handle: "one", tactic_rating: 1500, visualization_rating: 1210 },
+            account: {
+                handle: "one",
+                user_id: "user-one",
+                tactic_rating: 1500,
+                visualization_rating: 1210,
+            },
             durability_uncertain: false,
         }),
     );
@@ -129,7 +147,12 @@ test("evaluation puzzles have a rating of their own, which the profile seeds", a
     const store = createTrainingSummaryStore(
         vi.fn().mockResolvedValue({
             status: "connected",
-            account: { handle: "one", tactic_rating: 1500, evaluation_rating: 1430 },
+            account: {
+                handle: "one",
+                user_id: "user-one",
+                tactic_rating: 1500,
+                evaluation_rating: 1430,
+            },
             durability_uncertain: false,
         }),
     );
@@ -201,6 +224,7 @@ test("the first known handle after a failed profile read keeps finished attempts
     await store.load();
     expect(store.get()).toEqual({
         handle: "one",
+        userId: "user-one",
         attempts: 1,
         correct: 1,
         // The profile was read after the verdict, so its rating is the newer one.
@@ -211,6 +235,7 @@ test("the first known handle after a failed profile read keeps finished attempts
     store.accept(connectedAccount("two", { tactic_rating: 1700 }));
     expect(store.get()).toEqual({
         handle: "two",
+        userId: "user-two",
         attempts: 0,
         correct: 0,
         ratings: ratings(rated(1700)),

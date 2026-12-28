@@ -2075,6 +2075,7 @@
     "Coordinates.Name": "Navngi",
     "Coordinates.NameHelp": "Et felt er markert. Velg navnet på det.",
     "Coordinates.NewRecord": "Ny personlig rekord!",
+    "Coordinates.OwnerNotConnected": "Disse rundene ble spilt med en ChessRiddle-konto som ikke er tilkoblet nå. Koble den til for å lagre dem.",
     "Coordinates.RecordHelp": "Runder på 30 sekunder teller for rekorden din på chessriddle.com.",
     "Coordinates.Right": "Riktig",
     "Coordinates.Score": "Poeng",

@@ -105,7 +105,7 @@ beforeEach(() => {
   mocks.chessriddleOpenPage.mockResolvedValue(null);
   mocks.chessriddleAccount.mockResolvedValue({
     status: "connected",
-    account: { handle: "player", tactic_rating: 1500 },
+    account: { handle: "player", user_id: "user-player", tactic_rating: 1500 },
     durability_uncertain: false,
   });
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);

@@ -112,6 +112,16 @@ export type CoordinatesResult = {
     attemptId: string | null;
 };
 
+/** A finished round the account did not take. */
+export type UnsavedRound = {
+    submission: CoordinatesSubmission;
+    /** The website's id of the account it was played with; null when that was not known. */
+    userId: string | null;
+};
+
+/** Why rounds are unsaved: the account's own refusal, or their account is not the connected one. */
+export type CoordinatesSaveError = AccountError | "ownerNotConnected";
+
 export type CoordinatesSession = {
     round: CoordinatesRound | null;
     result: CoordinatesResult | null;
@@ -121,8 +131,8 @@ export type CoordinatesSession = {
     disconnected: boolean;
     saving: boolean;
     /** Finished rounds the account did not take. They are kept until Retry or the tab closes. */
-    unsaved: readonly CoordinatesSubmission[];
-    saveError: AccountError | null;
+    unsaved: readonly UnsavedRound[];
+    saveError: CoordinatesSaveError | null;
 };
 
 type CoordinatesApi = Pick<typeof tauri, "chessriddleAccount" | "chessriddleCoordinatesSubmit">;
@@ -141,6 +151,8 @@ type Entry = {
     flash: ReturnType<typeof setTimeout> | null;
     /** The account read whose answer is still wanted; a newer read replaces it. */
     refresh: symbol | null;
+    /** The website's id of the account that read found; null while it is not known. */
+    userId: string | null;
     /** The records saved since that read began, which its answer may not know yet. */
     fresh: Partial<Record<CoordinatesMode, number>>;
     saves: number;
@@ -205,6 +217,7 @@ export function createCoordinatesSessions(
                 reveal: null,
                 flash: null,
                 refresh: null,
+                userId: null,
                 fresh: {},
                 saves: 0,
                 record: null,
@@ -236,7 +249,8 @@ export function createCoordinatesSessions(
         entry.flash = null;
     };
 
-    const save = async (entry: Entry, submission: CoordinatesSubmission) => {
+    const save = async (entry: Entry, finished: UnsavedRound) => {
+        const { submission } = finished;
         entry.saves += 1;
         publish(entry, { saving: true });
         let patch: Partial<CoordinatesSession> = {};
@@ -264,10 +278,25 @@ export function createCoordinatesSessions(
             else if (code === "invalidRequest")
                 warnSafely(`Coordinates round ${submission.attemptId} was refused by the account`);
             else if (code !== "unavailable")
-                patch = { unsaved: [...entry.state.unsaved, submission], saveError: code };
+                patch = { unsaved: [...entry.state.unsaved, finished], saveError: code };
         }
         entry.saves -= 1;
         publish(entry, { ...patch, saving: entry.saves > 0 });
+    };
+
+    /** The connected account's id, and why the rounds of any other account cannot be sent now. */
+    const connectedUser = async (): Promise<{
+        userId: string | null;
+        reason: CoordinatesSaveError;
+    }> => {
+        try {
+            const status = await api.chessriddleAccount();
+            if (status.status === "statusUnreadable") return { userId: null, reason: status.error };
+            const userId = status.status === "connected" ? status.account.user_id : null;
+            return { userId, reason: "ownerNotConnected" };
+        } catch (cause) {
+            return { userId: null, reason: new ChessRiddleCommandError(cause).code };
+        }
     };
 
     const endRecord = (entry: Entry) => {
@@ -328,7 +357,10 @@ export function createCoordinatesSessions(
             round: { ...config, score, mistakes, missed: [...missed] },
         });
         if (attemptId !== null)
-            void save(entry, { mode: config.mode, score, attemptId, finishedAt });
+            void save(entry, {
+                submission: { mode: config.mode, score, attemptId, finishedAt },
+                userId: entry.userId,
+            });
     };
 
     /**
@@ -409,6 +441,7 @@ export function createCoordinatesSessions(
             const entry = ensure(tabId);
             const read = Symbol("coordinates account");
             entry.refresh = read;
+            entry.userId = null;
             entry.fresh = {};
             let status: AccountStatus;
             try {
@@ -428,6 +461,7 @@ export function createCoordinatesSessions(
                 return;
             }
             const { account } = status;
+            entry.userId = account.user_id;
             const newest = (mode: CoordinatesMode, stored: number | null) =>
                 Math.max(stored ?? 0, entry.fresh[mode] ?? 0) || null;
             publish(entry, {
@@ -516,19 +550,31 @@ export function createCoordinatesSessions(
             const entry = entries.get(tabId);
             if (entry) leave(entry);
         },
-        /** Sends the rounds again that the account did not take, each under its own id. */
+        /**
+         * Sends the rounds again that the account did not take, each under its own id. A round goes
+         * only to the account it was played with; the others wait until that one is connected.
+         */
         async retry(tabId: string) {
             const entry = entries.get(tabId);
             if (!entry || entry.state.unsaved.length === 0) return;
-            const waiting = [...entry.state.unsaved];
+            const rounds = entry.state.unsaved;
             publish(entry, { unsaved: [], saveError: null });
+            const { userId, reason } = await connectedUser();
+            if (entries.get(tabId) !== entry) return;
+            const mayBeSent = (round: UnsavedRound) =>
+                round.userId === null || round.userId === userId;
+            const waiting = rounds.filter(mayBeSent);
+            const held = rounds.filter((round) => !mayBeSent(round));
             // The first failure ends the attempt: the rest would meet the same one.
             while (waiting.length > 0 && entry.state.unsaved.length === 0) {
                 await save(entry, waiting.shift()!);
                 if (entries.get(tabId) !== entry) return;
             }
-            if (waiting.length > 0)
-                publish(entry, { unsaved: [...entry.state.unsaved, ...waiting] });
+            if (waiting.length > 0 || held.length > 0)
+                publish(entry, {
+                    unsaved: [...held, ...entry.state.unsaved, ...waiting],
+                    saveError: entry.state.saveError ?? reason,
+                });
         },
         /** Forgets the last result, so that a training session's next round starts fresh. */
         clearResult(tabId: string) {

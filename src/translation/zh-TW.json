@@ -1995,6 +1995,7 @@
     "Coordinates.Name": "說名稱",
     "Coordinates.NameHelp": "一個格子已標出，請選擇它的名稱。",
     "Coordinates.NewRecord": "新的個人紀錄！",
+    "Coordinates.OwnerNotConnected": "這些回合是用目前未連結的 ChessRiddle 帳戶進行的。連結該帳戶即可儲存。",
     "Coordinates.RecordHelp": "30 秒的回合會計入你在 chessriddle.com 的紀錄。",
     "Coordinates.Right": "正確",
     "Coordinates.Score": "得分",

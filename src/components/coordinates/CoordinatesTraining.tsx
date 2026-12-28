@@ -199,7 +199,11 @@ export default function CoordinatesTraining({ id, run }: { id: string; run?: Run
                 <Alert color="warning" role="alert" data-coordinates-unsaved>
                   <Stack gap="xs" align="flex-start">
                     <Text size="sm">{t("Coordinates.Unsaved", { rounds: unsaved.length })}</Text>
-                    <Text size="sm">{trainingErrorMessage(saveError, t)}</Text>
+                    <Text size="sm">
+                      {saveError === "ownerNotConnected"
+                        ? t("Coordinates.OwnerNotConnected")
+                        : trainingErrorMessage(saveError, t)}
+                    </Text>
                     <Button size="xs" loading={saving} onClick={() => void sessions.retry(id)}>
                       {t("Common.Retry")}
                     </Button>

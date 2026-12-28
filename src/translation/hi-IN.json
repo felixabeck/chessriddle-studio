@@ -2075,6 +2075,7 @@
     "Coordinates.Name": "नाम बताएँ",
     "Coordinates.NameHelp": "एक खाना चिह्नित है। उसका नाम चुनें।",
     "Coordinates.NewRecord": "नया व्यक्तिगत रिकॉर्ड!",
+    "Coordinates.OwnerNotConnected": "ये दौर ऐसे ChessRiddle खाते से खेले गए थे जो अभी जुड़ा नहीं है। इन्हें सहेजने के लिए उसे जोड़ें।",
     "Coordinates.RecordHelp": "30 सेकंड के दौर chessriddle.com पर आपके रिकॉर्ड में गिने जाते हैं।",
     "Coordinates.Right": "सही",
     "Coordinates.Score": "स्कोर",

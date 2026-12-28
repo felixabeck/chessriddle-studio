@@ -18,6 +18,7 @@ function scenario(best: number | null): MockScenario {
                     status: "connected",
                     account: {
                         handle: "account",
+                        user_id: "user-account",
                         username: "Alex",
                         plan: "free",
                         tactic_rating: 1500,

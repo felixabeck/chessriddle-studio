@@ -209,11 +209,40 @@ test("without an account the panel offers to connect one; with one it shows the 
   expect($("[data-coordinates-best]")).toBeNull();
   mocks.chessriddleAccount.mockResolvedValue({
     status: "connected",
-    account: { handle: "one", best_find_square_score: 21, best_name_square_score: null },
+    account: {
+      handle: "one",
+      user_id: "user-one",
+      best_find_square_score: 21,
+      best_name_square_score: null,
+    },
   });
   await act(async () => coordinatesSessions.refresh(TAB));
   expect($('a[href="/accounts"]')).toBeNull();
   expect($("[data-coordinates-best]")!.textContent).toContain('"score":21');
+});
+
+test("rounds of an account that is no longer connected say so and are not sent", async () => {
+  vi.useFakeTimers();
+  try {
+    const connected = (userId: string) => ({
+      status: "connected",
+      account: { handle: userId, user_id: userId },
+    });
+    mocks.chessriddleAccount.mockResolvedValue(connected("user-one"));
+    mocks.chessriddleCoordinatesSubmit.mockRejectedValueOnce("network");
+    await render();
+    await click($("[data-coordinates-start]")!);
+    await press(round().target);
+    await act(async () => vi.advanceTimersByTimeAsync(31_000));
+    const unsaved = () => $("[data-coordinates-unsaved]")!;
+    expect(unsaved().textContent).toContain("Training.Error.Network");
+    mocks.chessriddleAccount.mockResolvedValue(connected("user-two"));
+    await click(unsaved().querySelector("button")!);
+    expect(unsaved().textContent).toContain("Coordinates.OwnerNotConnected");
+    expect(mocks.chessriddleCoordinatesSubmit).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("Find from Black's side reads the click from Black's side", async () => {

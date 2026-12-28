@@ -341,7 +341,7 @@ const trainingPuzzle: TrainingPuzzle = {
 };
 const connectedAccount = {
   status: "connected",
-  account: { handle: "account", username: "Alex", plan: "gold" },
+  account: { handle: "account", user_id: "user-account", username: "Alex", plan: "gold" },
   durability_uncertain: false,
 };
 

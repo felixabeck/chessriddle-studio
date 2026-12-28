@@ -439,7 +439,7 @@ type Entry = {
     classifyRequest: symbol | null;
     listeners: Set<() => void>;
     unsubscribeTree?: () => void;
-    /** The account the latest submission was made for; null when it was not known. */
+    /** The website's id of the account the latest submission was made for; null when not known. */
     submittedBy: string | null;
     /**
      * The Coach's copy of the latest submission; `frozenSubmission` in the state is the server
@@ -1086,7 +1086,7 @@ export function createChessRiddleTrainingSessions(
             revealed: entry.state.revealed,
             game: puzzle.game,
         };
-        entry.submittedBy = summary.get().handle;
+        entry.submittedBy = summary.get().userId;
         await send(tabId, entry, request);
     };
     const hidesEntrance = (entry: Entry) =>
@@ -1178,10 +1178,10 @@ export function createChessRiddleTrainingSessions(
             (entry.state.failedOperation !== "availability" && !retryable.has(entry.state.error))
         )
             return;
-        const { handle } = summary.get();
+        const { userId } = summary.get();
         // Only a known other account rules the submission out: a new sign-in goes through `resume`,
         // and a profile that could not be read must not cost the player the answer.
-        const sameAccount = !handle || !entry.submittedBy || handle === entry.submittedBy;
+        const sameAccount = !userId || !entry.submittedBy || userId === entry.submittedBy;
         if (entry.state.failedOperation === "submit" && entry.state.frozenSubmission)
             await (sameAccount ? send(tabId, entry, entry.state.frozenSubmission) : next(tabId));
         else if (entry.state.failedOperation === "next") await next(tabId);
@@ -1199,12 +1199,12 @@ export function createChessRiddleTrainingSessions(
         await Promise.all([settings.load(true), summary.load()]);
         if (!current(tabId, entry, identity)) return;
         const { failedOperation, frozenSubmission } = entry.state;
-        const { handle } = summary.get();
+        const { userId } = summary.get();
         if (
             failedOperation === "submit" &&
             frozenSubmission &&
-            handle !== null &&
-            handle === entry.submittedBy
+            userId !== null &&
+            userId === entry.submittedBy
         )
             await send(tabId, entry, frozenSubmission);
         else await next(tabId);

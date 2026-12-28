@@ -26,11 +26,17 @@ const find: CoordinatesRoundConfig = {
 const name: CoordinatesRoundConfig = { ...find, mode: "nameSquare" };
 const unlimited: CoordinatesRoundConfig = { ...find, seconds: null };
 
-const account = (findBest: number | null, nameBest: number | null, handle = "one") =>
+const account = (
+    findBest: number | null,
+    nameBest: number | null,
+    handle = "one",
+    userId: string | null = `user-${handle}`,
+) =>
     ({
         status: "connected",
         account: {
             handle,
+            user_id: userId,
             username: "Alex",
             plan: "free",
             tactic_rating: null,
@@ -436,12 +442,105 @@ describe("the account", () => {
         await sessions.retry(TAB);
         expect(api.chessriddleCoordinatesSubmit).toHaveBeenCalledTimes(3);
         expect(sessions.get(TAB)!.unsaved).toHaveLength(2);
-        // Only the closed tab stops the second round now: the first one is taken.
-        api.chessriddleCoordinatesSubmit.mockResolvedValue({ newRecord: false });
-        const retrying = sessions.retry(TAB);
-        sessions.remove(TAB);
-        await retrying;
+        // Only the tab, closed while the first round is on its way, stops the second one now.
+        api.chessriddleCoordinatesSubmit.mockImplementation(async () => {
+            sessions.remove(TAB);
+            return { newRecord: false };
+        });
+        await sessions.retry(TAB);
         expect(api.chessriddleCoordinatesSubmit).toHaveBeenCalledTimes(4);
+    });
+
+    describe("Retry with the rounds of a known account", () => {
+        /** Two rounds of account "one" that it did not take. */
+        async function unsavedRounds() {
+            const context = setup();
+            const { api, sessions } = context;
+            await sessions.refresh(TAB);
+            api.chessriddleCoordinatesSubmit
+                .mockRejectedValueOnce("invalidGrant")
+                .mockRejectedValueOnce("network");
+            await playRound(context);
+            await playRound(context);
+            expect(sessions.get(TAB)!.unsaved).toHaveLength(2);
+            const sent = () =>
+                api.chessriddleCoordinatesSubmit.mock.calls.map(([request]) => request);
+            return { ...context, sent, first: sent() };
+        }
+
+        test("sends each under its own id once that account is back under a new handle", async () => {
+            const { api, sessions, sent, first } = await unsavedRounds();
+            api.chessriddleAccount.mockResolvedValue(account(20, null, "new", "user-one"));
+            await sessions.retry(TAB);
+            expect(sent().slice(2)).toEqual(first);
+            expect(sessions.get(TAB)).toMatchObject({ unsaved: [], saveError: null });
+        });
+
+        test.each([
+            ["another account", account(null, null, "two"), "ownerNotConnected"],
+            ["an account without an id", account(null, null, "one", null), "ownerNotConnected"],
+            ["no account", { status: "disconnected" }, "ownerNotConnected"],
+            ["a session that has ended", { status: "reconnectNeeded" }, "ownerNotConnected"],
+            ["an unreadable one", { status: "statusUnreadable", error: "server" }, "server"],
+        ] satisfies [string, AccountStatus, string][])(
+            "sends nothing to %s and keeps them",
+            async (_, status, saveError) => {
+                const { api, sessions, sent } = await unsavedRounds();
+                api.chessriddleAccount.mockResolvedValue(status);
+                await sessions.retry(TAB);
+                expect(sent()).toHaveLength(2);
+                expect(sessions.get(TAB)!.unsaved).toHaveLength(2);
+                expect(sessions.get(TAB)!.saveError).toBe(saveError);
+            },
+        );
+
+        test("sends nothing when the account cannot be asked for", async () => {
+            const { api, sessions, sent } = await unsavedRounds();
+            api.chessriddleAccount.mockRejectedValue("busy");
+            await sessions.retry(TAB);
+            expect(sent()).toHaveLength(2);
+            expect(sessions.get(TAB)!.saveError).toBe("busy");
+        });
+
+        test("sends nothing when the tab closes while the account is read", async () => {
+            const { api, sessions, sent } = await unsavedRounds();
+            api.chessriddleAccount.mockImplementation(async () => {
+                sessions.remove(TAB);
+                return account(20, null);
+            });
+            await sessions.retry(TAB);
+            expect(sent()).toHaveLength(2);
+        });
+
+        test("sends the connected account's own rounds and keeps the others", async () => {
+            const context = await unsavedRounds();
+            const { api, sessions, sent, first } = context;
+            api.chessriddleAccount.mockResolvedValue(account(null, null, "two"));
+            await sessions.refresh(TAB);
+            api.chessriddleCoordinatesSubmit.mockRejectedValueOnce("network");
+            await playRound(context);
+            await sessions.retry(TAB);
+            expect(sent()).toHaveLength(4);
+            expect(sent()[3]).toEqual(sent()[2]);
+            expect(sessions.get(TAB)!.unsaved.map(({ submission }) => submission)).toEqual(first);
+            expect(sessions.get(TAB)!.saveError).toBe("ownerNotConnected");
+        });
+
+        test("a round played while the account could not be read is sent as before", async () => {
+            const context = setup();
+            const { api, sessions } = context;
+            await sessions.refresh(TAB);
+            api.chessriddleAccount.mockResolvedValue({
+                status: "statusUnreadable",
+                error: "network",
+            });
+            await sessions.refresh(TAB);
+            api.chessriddleCoordinatesSubmit.mockRejectedValueOnce("network");
+            await playRound(context);
+            await sessions.retry(TAB);
+            expect(api.chessriddleCoordinatesSubmit).toHaveBeenCalledTimes(2);
+            expect(sessions.get(TAB)!.unsaved).toEqual([]);
+        });
     });
 
     test("a record set while the account is read stays; another account's does not", async () => {

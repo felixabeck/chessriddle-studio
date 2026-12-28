@@ -2075,6 +2075,7 @@
     "Coordinates.Name": "Adlandır",
     "Coordinates.NameHelp": "Bir kare işaretlendi. Adını seçin.",
     "Coordinates.NewRecord": "Yeni kişisel rekor!",
+    "Coordinates.OwnerNotConnected": "Bu turlar, şu anda bağlı olmayan bir ChessRiddle hesabıyla oynandı. Kaydetmek için o hesabı bağla.",
     "Coordinates.RecordHelp": "30 saniyelik turlar chessriddle.com'daki rekorunuza sayılır.",
     "Coordinates.Right": "Doğru",
     "Coordinates.Score": "Puan",

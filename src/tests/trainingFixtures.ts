@@ -18,11 +18,13 @@ export function connectedAccount(
             number
         >
     > = {},
+    userId: string | null = `user-${handle}`,
 ): Extract<AccountStatus, { status: "connected" }> {
     return {
         status: "connected",
         account: {
             handle,
+            user_id: userId,
             username: "Player",
             plan: "gold",
             tactic_rating: null,

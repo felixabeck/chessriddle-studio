@@ -85,7 +85,13 @@ const summary = (patch: Partial<TrainingRun> = {}) => ({
 
 const connected = {
     status: "connected",
-    account: { handle: "account", username: "Alex", plan: "gold", tactic_rating: 1500 },
+    account: {
+        handle: "account",
+        user_id: "user-account",
+        username: "Alex",
+        plan: "gold",
+        tactic_rating: 1500,
+    },
     durability_uncertain: false,
 };
 

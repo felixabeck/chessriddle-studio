@@ -2235,6 +2235,7 @@
     "Coordinates.Name": "Назвать",
     "Coordinates.NameHelp": "Одно поле отмечено. Выберите его название.",
     "Coordinates.NewRecord": "Новый личный рекорд!",
+    "Coordinates.OwnerNotConnected": "Эти раунды сыграны с аккаунтом ChessRiddle, который сейчас не подключён. Подключите его, чтобы сохранить их.",
     "Coordinates.RecordHelp": "Раунды по 30 секунд идут в зачёт вашего рекорда на chessriddle.com.",
     "Coordinates.Right": "Верно",
     "Coordinates.Score": "Очки",

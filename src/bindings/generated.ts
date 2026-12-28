@@ -3814,7 +3814,16 @@ export type AccountIdentity = { provider: string; account: string }
 export type AccountImportRequest = { provider: string; account: string; accountHandle: LichessAccountHandle | null; destination: PathRef; pendingBatch: FileWorkspaceHandle | null; sinceMs: bigint | null; target: AccountImportTarget }
 export type AccountImportResult = { collectionNotice: boolean }
 export type AccountImportTarget = { kind: "linked"; collection: string } | { kind: "unlinked"; database: DatabaseHandle; title: string }
-export type AccountProfile = { handle: ChessRiddleAccountHandle; username: string | null; plan: Plan; tactic_rating: number | null; positional_rating: number | null; 
+export type AccountProfile = { 
+/**
+ * Names the stored sign-in: the same player gets a new one after the session has ended.
+ */
+handle: ChessRiddleAccountHandle; 
+/**
+ * The website's id of the account, which stays the same over sign-ins; `None` when the
+ * website sent none.
+ */
+user_id: string | null; username: string | null; plan: Plan; tactic_rating: number | null; positional_rating: number | null; 
 /**
  * The one rating of pre-moves, pieceless and opening blunder puzzles.
  */

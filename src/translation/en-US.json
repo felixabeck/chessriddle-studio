@@ -2075,6 +2075,7 @@
     "Coordinates.Name": "Name",
     "Coordinates.NameHelp": "A square is marked. Choose its name.",
     "Coordinates.NewRecord": "New personal record!",
+    "Coordinates.OwnerNotConnected": "These rounds were played with a ChessRiddle account that is not connected now. Connect it to save them.",
     "Coordinates.RecordHelp": "Rounds of 30 seconds count for your record on chessriddle.com.",
     "Coordinates.Right": "Correct",
     "Coordinates.Score": "Score",

@@ -2155,6 +2155,7 @@
     "Coordinates.Name": "Nommer",
     "Coordinates.NameHelp": "Une case est marquée. Choisissez son nom.",
     "Coordinates.NewRecord": "Nouveau record personnel !",
+    "Coordinates.OwnerNotConnected": "Ces manches ont été jouées avec un compte ChessRiddle qui n’est pas connecté actuellement. Connectez-le pour les enregistrer.",
     "Coordinates.RecordHelp": "Les manches de 30 secondes comptent pour votre record sur chessriddle.com.",
     "Coordinates.Right": "Correct",
     "Coordinates.Score": "Score",

@@ -2155,6 +2155,7 @@
     "Coordinates.Name": "Nombrar",
     "Coordinates.NameHelp": "Hay una casilla marcada. Elige su nombre.",
     "Coordinates.NewRecord": "¡Nuevo récord personal!",
+    "Coordinates.OwnerNotConnected": "Estas rondas se jugaron con una cuenta de ChessRiddle que ahora no está conectada. Conéctala para guardarlas.",
     "Coordinates.RecordHelp": "Las rondas de 30 segundos cuentan para tu récord en chessriddle.com.",
     "Coordinates.Right": "Correcto",
     "Coordinates.Score": "Puntos",

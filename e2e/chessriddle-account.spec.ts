@@ -6,7 +6,7 @@ import german from "../src/translation/de-DE.json" with { type: "json" };
 
 const connected: AccountStatus = {
     status: "connected",
-    account: { handle: "native-account", username: "Alex", plan: "gold" },
+    account: { handle: "native-account", user_id: "user-one", username: "Alex", plan: "gold" },
     durability_uncertain: false,
 };
 

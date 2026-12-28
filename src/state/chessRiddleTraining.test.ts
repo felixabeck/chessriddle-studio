@@ -112,7 +112,12 @@ function fixture(
     });
     const readAccount = vi.fn().mockResolvedValue({
         status: "connected",
-        account: { handle: "account", tactic_rating: 1500, positional_rating: null },
+        account: {
+            handle: "account",
+            user_id: "user-account",
+            tactic_rating: 1500,
+            positional_rating: null,
+        },
         durability_uncertain: false,
     });
     const summary = createTrainingSummaryStore(readAccount);
@@ -562,7 +567,26 @@ test.each(["notConnected", "authentication", "invalidGrant"])(
     },
 );
 
-test.each(["another", "unknown"])(
+test.each(["resume", "retry"] as const)(
+    "%s sends the same submission once the same account is back under a new handle",
+    async (action) => {
+        const { api, sessions, summary } = fixture();
+        await sessions.next("tab");
+        fill(sessions);
+        api.chessriddleTrainingSubmit.mockRejectedValueOnce(
+            action === "resume" ? "invalidGrant" : "network",
+        );
+        await sessions.submit("tab");
+        summary.accept(connectedAccount("new-handle", {}, "user-account"));
+        await sessions[action]("tab");
+        const [first, second] = api.chessriddleTrainingSubmit.mock.calls;
+        expect(second[0]).toBe(first[0]);
+        expect(api.chessriddleTrainingNext).toHaveBeenCalledOnce();
+        expect(sessions.get("tab")?.phase).toBe("verdict");
+    },
+);
+
+test.each(["another", "unknown", "unnamed"])(
     "a refused submission is never sent for %s account; the next puzzle is loaded",
     async (account) => {
         const { api, sessions, summary, readAccount } = fixture();
@@ -571,6 +595,8 @@ test.each(["another", "unknown"])(
         api.chessriddleTrainingSubmit.mockRejectedValueOnce("authentication");
         await sessions.submit("tab");
         if (account === "another") summary.accept(connectedAccount("other"));
+        // The website sent no id, so the player cannot be told from another one.
+        else if (account === "unnamed") summary.accept(connectedAccount("account", {}, null));
         else readAccount.mockRejectedValueOnce("network");
         await sessions.resume("tab");
         expect(api.chessriddleTrainingSubmit).toHaveBeenCalledOnce();
@@ -578,6 +604,19 @@ test.each(["another", "unknown"])(
         expect(sessions.get("tab")).toMatchObject({ phase: "solving", frozenSubmission: null });
     },
 );
+
+test("two sign-ins without an id are not taken for the same account", async () => {
+    const { api, sessions, summary } = fixture();
+    summary.accept(connectedAccount("account", {}, null));
+    await sessions.next("tab");
+    fill(sessions);
+    api.chessriddleTrainingSubmit.mockRejectedValueOnce("invalidGrant");
+    await sessions.submit("tab");
+    summary.accept(connectedAccount("account", {}, null));
+    await sessions.resume("tab");
+    expect(api.chessriddleTrainingSubmit).toHaveBeenCalledOnce();
+    expect(sessions.get("tab")).toMatchObject({ phase: "solving", frozenSubmission: null });
+});
 
 test("Retry never sends a failed submission for another account", async () => {
     const { api, sessions, summary } = fixture();
@@ -602,7 +641,7 @@ test.each(["when it was sent", "now"])(
         await sessions.submit("tab");
         if (unknown === "now") summary.reset();
         else await summary.load();
-        expect(summary.get().handle).toBe(unknown === "now" ? null : "account");
+        expect(summary.get().userId).toBe(unknown === "now" ? null : "user-account");
         await sessions.retry("tab");
         expect(api.chessriddleTrainingSubmit).toHaveBeenCalledTimes(2);
         expect(sessions.get("tab")?.phase).toBe("verdict");

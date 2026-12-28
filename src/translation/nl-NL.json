@@ -2075,6 +2075,7 @@
     "Coordinates.Name": "Benoemen",
     "Coordinates.NameHelp": "Er is een veld gemarkeerd. Kies de naam ervan.",
     "Coordinates.NewRecord": "Nieuw persoonlijk record!",
+    "Coordinates.OwnerNotConnected": "Deze rondes zijn gespeeld met een ChessRiddle-account dat nu niet verbonden is. Verbind het om ze op te slaan.",
     "Coordinates.RecordHelp": "Rondes van 30 seconden tellen mee voor je record op chessriddle.com.",
     "Coordinates.Right": "Goed",
     "Coordinates.Score": "Score",

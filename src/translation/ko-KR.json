@@ -1995,6 +1995,7 @@
     "Coordinates.Name": "이름 맞히기",
     "Coordinates.NameHelp": "칸 하나가 표시됩니다. 이름을 고르세요.",
     "Coordinates.NewRecord": "개인 최고 기록 경신!",
+    "Coordinates.OwnerNotConnected": "이 라운드는 현재 연결되어 있지 않은 ChessRiddle 계정으로 플레이했습니다. 저장하려면 그 계정을 연결하세요.",
     "Coordinates.RecordHelp": "30초 라운드는 chessriddle.com의 기록에 반영됩니다.",
     "Coordinates.Right": "정답",
     "Coordinates.Score": "점수",

@@ -20,7 +20,10 @@ export type RatingSummary = {
     rating: number | null;
 };
 type Summary = {
+    /** The stored sign-in; the same account gets a new one after its session has ended. */
     handle: string | null;
+    /** The website's id of the account; null while it is not known. */
+    userId: string | null;
     attempts: number;
     correct: number;
     ratings: Record<TrainingRating, RatingSummary>;
@@ -37,6 +40,7 @@ const noRevisions = (): Record<TrainingRating, number> => ({
 export function createTrainingSummaryStore(account: typeof tauri.chessriddleAccount) {
     const empty = (): Summary => ({
         handle: null,
+        userId: null,
         attempts: 0,
         correct: 0,
         ratings: {
@@ -83,6 +87,7 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
             state = {
                 ...state,
                 handle: status.account.handle,
+                userId: status.account.user_id,
                 ratings: {
                     tactic: read("tactic", status.account.tactic_rating),
                     positional: read("positional", status.account.positional_rating),
