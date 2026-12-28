@@ -42326,7 +42326,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A Lichess sign-in with another account than the typed one says only "Authentication failed"
 
-* **ID:** f-20261228-29 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-29 · **Status:** handled · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/oauth.rs:328-386`, `:597-600`; `src/utils/lichess/authentication.ts:55`; `src/components/home/Accounts.tsx:114-128`
@@ -42335,6 +42335,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** a typed reason on `AuthenticationStatus::Failed`, passed through `LichessAuthenticationResult`, and one translated sentence that names the typed username and asks to check it and the account in the browser. Keep the revocation; do not pass on the other account's name or native text. After the entry on the space around a name, or a trailing space would be reported as a different account.
 * **Proof:** Rust: a mismatch ends the job with the new reason and still revokes (red). Vitest: the dialog shows the new sentence (red). Control: a failed identity check and a timeout keep the generic text.
 * **Prior art:** f-20261221-06, f-20261101-30; `Accounts.test.tsx` "hides native authentication errors" pins the native text only.
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** `AuthenticationStatus::Failed` carries `account_mismatch` or `other`; the form names the typed username and asks to check it and the Lichess login in the browser, in 20 languages. The token is still revoked and the other account's name is not passed on. Seen in the browser container in English and German. Commit 3e50e505c.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"26a01e972f0b3851ae32cc788ebfcfb26093caf254fd021d2124c2c50061ce14","header_sha256":"98fb60f978eb38c157ba69a8f3ba6b8404f9c89351b613c28c1e439229bb3360","header_status":"handled","input_sha256":"eb4cf5ea7a15f357f636f1de89fb771388ad1eaf96778e4a89aeb4702dbd747e","kind":"mutation-receipt","operation":"7d255bdb1aaf75f14c29cd4903ea86b6e916bd52f9b79ab6ff87ec77047c6dd9","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-29"],"target":"f-20261228-29","v":1} -->
 
 ### A Studio window hidden five seconds after the start fetches no new games for half an hour, and the Guide still says games are fetched only at the start
 
