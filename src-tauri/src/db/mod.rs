@@ -388,6 +388,24 @@ pub fn resolve_database(
     Ok(target)
 }
 
+/// Whether `handle` is the old copy of a database that was linked to a PGN file. The file stays
+/// in the Databases folder, but [`resolve_database`] refuses it for good.
+pub fn is_retired_database(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    handle: &DatabaseHandle,
+) -> Result<bool, Error> {
+    let Some(collections) = authority.collections()? else {
+        return Ok(false);
+    };
+    if collections.is_retired_database(handle, None)? {
+        return Ok(true);
+    }
+    let target = authority.with_paths(&[Place::Stored(handle.path_ref())], |authority| {
+        authority.database_file_target(handle, PathOperation::DatabaseRead)
+    })??;
+    collections.is_retired_database(handle, Some(target.identity()))
+}
+
 fn update_info_count(
     db: &mut SqliteConnection,
     name: &str,

@@ -126,6 +126,7 @@ function makeHookResult(overrides: Partial<UseLibrarySyncResult> = {}): UseLibra
     syncNow: vi.fn(async () => {}),
     getRemote: vi.fn(async () => {}),
     resolveConflict: vi.fn(async () => {}),
+    answerDatabaseFolder: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -256,6 +257,8 @@ describe("LibrarySyncControl", () => {
     [{ status: "signInNeeded" }, "Sign in again"],
     [{ status: "unavailable" }, "Not available yet"],
     [{ status: "folderUnavailable" }, "Folder unavailable"],
+    [{ status: "databaseFolderUnavailable" }, "Database folder unavailable"],
+    [{ status: "databaseFolderChanged", count: 2 }, "Database folder changed"],
     [{ status: "localError" }, "Local error"],
   ])("shows button state badge %s -> %s", async (state, expectedBadge) => {
     hookMock.useLibrarySync.mockReturnValue(makeHookResult({ snapshot: makeSnapshot(state) }));
@@ -344,6 +347,7 @@ describe("LibrarySyncDialog", () => {
       onSyncNow: UseLibrarySyncResult["syncNow"];
       onGetRemote: UseLibrarySyncResult["getRemote"];
       onResolveConflict: UseLibrarySyncResult["resolveConflict"];
+      onAnswerDatabaseFolder: UseLibrarySyncResult["answerDatabaseFolder"];
       onClose: () => void;
     }> = {},
   ) {
@@ -359,6 +363,7 @@ describe("LibrarySyncDialog", () => {
       onSyncNow: overrides.onSyncNow ?? vi.fn(async () => {}),
       onGetRemote: overrides.onGetRemote ?? vi.fn(async () => {}),
       onResolveConflict: overrides.onResolveConflict ?? vi.fn(async () => {}),
+      onAnswerDatabaseFolder: overrides.onAnswerDatabaseFolder ?? vi.fn(async () => {}),
     };
     await act(async () => {
       root.render(
@@ -653,6 +658,14 @@ describe("LibrarySyncDialog", () => {
       { status: "folderUnavailable" },
       "This Library folder is currently unavailable. No files were removed from ChessRiddle.",
     ],
+    [
+      { status: "databaseFolderUnavailable" },
+      "The database folder is currently unavailable, so its databases are not synced. Nothing was removed from ChessRiddle.",
+    ],
+    [
+      { status: "databaseFolderChanged", count: 2 },
+      "Synced databases that are not in the new database folder: 2. Database sync is paused until you choose.",
+    ],
     [{ status: "localError" }, "Could not read or save local sync state."],
     [
       { status: "otherFolder" },
@@ -679,6 +692,26 @@ describe("LibrarySyncDialog", () => {
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain(expectedText);
   });
+
+  it.each(["keep", "remove"] as const)(
+    "sends the %s answer for databases missing from the new folder, and only then asks",
+    async (answer) => {
+      const onAnswerDatabaseFolder = vi.fn(async () => {});
+      await renderDialog(makeSnapshot({ status: "databaseFolderChanged", count: 2 }), {
+        onAnswerDatabaseFolder,
+      });
+      const label = answer === "keep" ? "Keep copies" : "Remove copies";
+      const button = () =>
+        [...document.querySelectorAll('[role="dialog"] button')].find(
+          (candidate) => candidate.textContent === label,
+        ) as HTMLButtonElement | undefined;
+      await act(async () => button()!.click());
+      expect(onAnswerDatabaseFolder).toHaveBeenCalledExactlyOnceWith(answer);
+
+      await renderDialog(makeSnapshot({ status: "databaseFolderUnavailable" }));
+      expect(button()).toBeUndefined();
+    },
+  );
 
   it("handles file selection toggle, Sync now, busy disabling, and Turn off keep/remove confirmation", async () => {
     const f1 = makeFile("f-1", "Repertoire", { kind: "synced" }, true);

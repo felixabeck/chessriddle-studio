@@ -1426,9 +1426,7 @@ impl DatabaseRepository {
     /// Retires this repository's idle entries, as its building test thread does when it exits;
     /// for a fixture that builds many repositories in one test.
     #[cfg(any(test, feature = "test-support"))]
-    // Its caller, the linked-collections fixture, exists only on Unix.
-    #[cfg_attr(not(unix), allow(dead_code))]
-    pub(crate) fn retire_idle_entries_for_test(&self) {
+    pub fn retire_idle_entries_for_test(&self) {
         retire_idle_entries(&self.state);
     }
 

@@ -101,6 +101,20 @@ function librarySyncBadge(state: LibrarySyncState, t: TFunction): BadgePresentat
         }),
         color: "danger",
       };
+    case "databaseFolderUnavailable":
+      return {
+        label: t("Library.Sync.Badge.DatabaseFolderUnavailable", {
+          defaultValue: "Database folder unavailable",
+        }),
+        color: "warning",
+      };
+    case "databaseFolderChanged":
+      return {
+        label: t("Library.Sync.Badge.DatabaseFolderChanged", {
+          defaultValue: "Database folder changed",
+        }),
+        color: "warning",
+      };
     case "localError":
       return {
         label: t("Library.Sync.Badge.LocalError", { defaultValue: "Local error" }),
@@ -155,6 +169,7 @@ export function LibrarySyncControl({ workspace }: { workspace: FileWorkspaceHand
             onSyncNow={sync.syncNow}
             onGetRemote={sync.getRemote}
             onResolveConflict={sync.resolveConflict}
+            onAnswerDatabaseFolder={sync.answerDatabaseFolder}
           />
         </Suspense>
       )}

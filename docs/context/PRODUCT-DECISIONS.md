@@ -2359,3 +2359,12 @@ finding ids and date.
 - **The month (Felix, 2026-12-27):** Each day's field fills from the bottom in the area colours by the minutes trained, on one scale for the whole month, and the plan is a grey level on the same scale. Below the calendar stand the month's minutes per area. Felix: "make sure that it doesn't only fill up percentually", "I'm more interested in to see at one glance at what times of the month I trained most the hard minutes not the percentage", "The percentage should also be visually visible somehow if I fulfilled the plan or not but the more important thing is to see how much I actually trained". "Include all of this into the change you are currently doing."
 - **Ruled out:** Splitting the plan by area too, because the columns are too narrow to read it. Filling a month's day by its share of the plan. One colour per day for its strongest area, because 30 and 27 minutes in two areas would read as one. Weekly targets in the month's rows.
 - **Date:** 2026-12-27.
+
+## 2026-12-28 — After another database folder is chosen, Library sync asks what becomes of the website copies
+
+- **Question:** What should happen to the website copies when the Databases folder changes and the synced databases do not come along?
+- **Choice (Felix, 2026-12-28, accepting the recommendation):** Database sync pauses and Studio asks once: keep the copies or remove them. Then it goes on with the new folder. Both answers apply only to the databases that did not come along. Nothing is deleted unasked, and PGN files keep syncing meanwhile.
+- **Felix's words (verbatim, 2026-12-28):** "I like all of your decisions for the five questions, all your recommendations."
+- **Decided by the implementing session (not Felix's words):** a database counts as moved along when Studio knows it or its content is equal. A different database of the same name does not count, because it would replace the website copy. Going back to the old folder ends the pause without a question. A folder that cannot be read gets a note of its own and never raises the question.
+- **Ruled out:** Leaving the copies online without a word, because they count against the 100 files. Deleting them after a warning in the folder dialog, because no dialog appears when the old folder is missing.
+- **Date:** 2026-12-28.

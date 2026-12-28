@@ -3,14 +3,14 @@
 use crate::infra::path_authority::{FolderSwitchKind, Place};
 use crate::{
     db::{
-        resolve_database,
+        is_retired_database, resolve_database,
         sync_export::{
             export_database_pgn_bounded, is_deferred_database_error, read_cheap_database_info,
             BoundedDatabaseExport, CheapDatabaseInfo,
         },
         DatabaseIdentity, DatabaseRepository,
     },
-    error::Error,
+    error::{Error, RootFailure},
     file_workspace::{WorkspaceEntry, WorkspaceEntryKind, WorkspaceFileType},
     infra::path_authority::{
         DatabaseHandle, FileWorkspaceHandle, PathAvailability, PathOperation, SharedPathAuthority,
@@ -143,17 +143,57 @@ pub(crate) enum CachedScanOutcome {
 
 pub(crate) type ScanHashCache = HashMap<(SyncSource, Vec<OsString>), (String, CachedScanOutcome)>;
 
+/// How far a scan could read the Databases folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DatabaseReach {
+    Complete,
+    /// Something passing is in the way (a folder move, a database in use): the run is retried.
+    Busy,
+    /// The folder, or a part of it, cannot be read (an unplugged drive, a missing permission).
+    /// Retrying soon does not help, so the run ends and the ordinary scans go on.
+    Unavailable,
+    /// Left out of the run until the user answers for databases that are not in the new folder.
+    Held,
+}
+
+/// The Databases folder a scan read and how far it got.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DatabaseScan {
+    /// Registry id of the active Databases folder, also when it could not be read. `None` without
+    /// one, while a folder move is running, and once the run leaves the databases out.
+    pub root: Option<String>,
+    pub reach: DatabaseReach,
+    /// Why the folder could not be read, for the log.
+    pub failure: Option<String>,
+}
+
+impl DatabaseScan {
+    pub(crate) fn complete(&self) -> bool {
+        self.reach == DatabaseReach::Complete
+    }
+}
+
+/// An interrupted folder move is repaired by Studio itself; every other failure means the folder
+/// cannot be read now.
+fn reach_after_failure(error: &Error) -> DatabaseReach {
+    if error.root_failure() == Some(RootFailure::InterruptedMove) {
+        DatabaseReach::Busy
+    } else {
+        DatabaseReach::Unavailable
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ScanResult {
     pub candidates: Vec<ScannedCandidate>,
     pub files_complete: bool,
-    pub databases_complete: bool,
+    pub databases: DatabaseScan,
     pub updated_hash_cache: ScanHashCache,
 }
 
 impl ScanResult {
     pub(crate) fn complete(&self) -> bool {
-        self.files_complete && self.databases_complete
+        self.files_complete && self.databases.complete()
     }
 
     pub(crate) fn fingerprints(&self) -> Vec<CandidateFingerprint> {
@@ -177,6 +217,15 @@ pub(crate) enum DatabaseExportPolicy<'a> {
 }
 
 impl DatabaseExportPolicy<'_> {
+    fn knows_databases(&self) -> bool {
+        match self {
+            Self::CheapInfoOnly => false,
+            Self::SelectedOrDefault { entries, .. } => entries
+                .values()
+                .any(|entry| entry.source == SyncSource::Database),
+        }
+    }
+
     fn should_export(&self, handle: &LibrarySyncHandle, locator: &[OsString]) -> bool {
         match self {
             Self::CheapInfoOnly => false,
@@ -340,8 +389,8 @@ fn hash_file_bounded(
 /// game databases from the active Databases root.
 ///
 /// A PGN walk error still fails the whole scan (yielding `FolderUnavailable`). A database-root
-/// listing error or failed migration wait omits database candidates and marks `databases_complete`
-/// false without failing the PGN side.
+/// listing error or failed migration wait omits database candidates and says why in `databases`
+/// without failing the PGN side.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn scan_workspace_blocking(
     authority: &SharedPathAuthority,
@@ -459,7 +508,7 @@ pub(crate) fn scan_workspace_blocking(
         });
     }
 
-    let databases_complete = scan_databases_into(
+    let databases = scan_databases_into(
         authority,
         database_repository,
         db_migration_ready,
@@ -473,7 +522,7 @@ pub(crate) fn scan_workspace_blocking(
     Ok(ScanResult {
         candidates,
         files_complete,
-        databases_complete,
+        databases,
         updated_hash_cache,
     })
 }
@@ -510,29 +559,56 @@ fn scan_databases_into(
     updated_hash_cache: &mut ScanHashCache,
     candidates: &mut Vec<ScannedCandidate>,
     token: &CancellationToken,
-) -> Result<bool, Error> {
+) -> Result<DatabaseScan, Error> {
     if !db_migration_ready {
-        return Ok(false);
+        return Ok(DatabaseScan {
+            root: None,
+            reach: DatabaseReach::Busy,
+            failure: None,
+        });
     }
     if token.is_cancelled() {
         return Err(Error::Cancellation);
     }
 
+    let unread_scan = |root: Option<String>, error: &Error| DatabaseScan {
+        root,
+        reach: reach_after_failure(error),
+        failure: Some(error.diagnostic()),
+    };
     let active_root = match authority
         .with_paths(&[Place::ActiveRoot(FolderSwitchKind::Database)], |auth| {
             auth.active_database_root()
         }) {
         Ok(Ok(Some(root))) => root,
-        Ok(Ok(None)) => return Ok(true),
-        Ok(Err(error)) => {
-            log::warn!("library sync active database root lookup failed: {error}");
-            return Ok(false);
+        // Without a Databases folder nothing says that known databases were removed.
+        Ok(Ok(None)) => {
+            let (reach, failure) = if db_export_policy.knows_databases() {
+                (
+                    DatabaseReach::Unavailable,
+                    Some("no Databases folder is set".into()),
+                )
+            } else {
+                (DatabaseReach::Complete, None)
+            };
+            return Ok(DatabaseScan {
+                root: None,
+                reach,
+                failure,
+            });
         }
-        Err(error) => {
-            log::warn!("library sync path authority unavailable for databases: {error:?}");
-            return Ok(false);
+        Ok(Err(error)) | Err(error) => {
+            // Named also when the folder cannot be reached, so that its databases are not taken for
+            // those of the folder the user chooses instead.
+            let chosen_root = authority
+                .with_mut(|auth| auth.active_root_id_for_kind(FolderSwitchKind::Database))
+                .ok()
+                .flatten()
+                .map(|root| root.id);
+            return Ok(unread_scan(chosen_root, &error));
         }
     };
+    let root = Some(active_root.path_ref().id.clone());
 
     let db_listing = match crate::workspace_commands::list_workspace_databases_blocking(
         authority,
@@ -542,8 +618,7 @@ fn scan_databases_into(
         Ok(listing) => listing,
         Err(Error::Cancellation) => return Err(Error::Cancellation),
         Err(error) => {
-            log::warn!("library sync database root listing failed: {error}");
-            return Ok(false);
+            return Ok(unread_scan(root, &error));
         }
     };
 
@@ -552,7 +627,18 @@ fn scan_databases_into(
         folders: database_folders,
         unread: database_unread,
     } = db_listing;
-    let mut databases_complete = database_unread.is_empty();
+    let (mut reach, failure) = if database_unread.is_empty() {
+        (DatabaseReach::Complete, None)
+    } else {
+        (
+            DatabaseReach::Unavailable,
+            Some(format!(
+                "{} entries cannot be read, the first is {:?}",
+                database_unread.len(),
+                database_unread[0]
+            )),
+        )
+    };
     let folders: std::collections::HashMap<
         &str,
         &crate::infra::path_authority::DatabaseFolderDescriptor,
@@ -569,12 +655,25 @@ fn scan_databases_into(
             match resolve_database(authority, &descriptor.handle, PathOperation::DatabaseRead) {
                 Ok(target) => target,
                 Err(Error::Cancellation) => return Err(Error::Cancellation),
+                // The old copy of a linked database is refused for good: its PGN file syncs instead.
                 Err(error) => {
+                    match is_retired_database(authority, &descriptor.handle) {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(check) => log::warn!(
+                            "library sync could not check whether {} was linked: {}",
+                            descriptor.filename,
+                            check.diagnostic()
+                        ),
+                    }
                     log::warn!(
-                        "library sync could not resolve database {}: {error}",
-                        descriptor.filename
+                        "library sync could not resolve database {}: {}",
+                        descriptor.filename,
+                        error.diagnostic()
                     );
-                    databases_complete = false;
+                    if reach == DatabaseReach::Complete {
+                        reach = DatabaseReach::Busy;
+                    }
                     continue;
                 }
             };
@@ -748,7 +847,11 @@ fn scan_databases_into(
         });
     }
 
-    Ok(databases_complete)
+    Ok(DatabaseScan {
+        root,
+        reach,
+        failure,
+    })
 }
 
 fn export_resolved_database_bounded(
@@ -842,9 +945,15 @@ pub(crate) fn read_candidate_bytes_blocking(
 /// Pure read-only identity passes 1 to 3 (handle, locator, content hash) over existing state
 /// entries of the same `source`. Returns per-candidate matched entry ids and the set of claimed
 /// entry ids.
+///
+/// With `other_databases_folder` the scan read another Databases folder than the one the entries
+/// come from. There an equal relative path does not make a database the same one without equal
+/// content, so that an unrelated database never replaces the website copy. A deselected one is the
+/// exception: its content is never read, and a database that may be it must not be uploaded unasked.
 fn match_existing_entries(
     candidates: &[ScannedCandidate],
     entries: &BTreeMap<String, SyncEntry>,
+    other_databases_folder: bool,
 ) -> (Vec<Option<String>>, HashSet<String>) {
     let mut matched_ids: Vec<Option<String>> = vec![None; candidates.len()];
     let mut claimed_entries: HashSet<String> = HashSet::new();
@@ -871,6 +980,11 @@ fn match_existing_entries(
             !claimed_entries.contains(*id)
                 && entry.source == candidate.source
                 && entry.locator == candidate.locator
+                && (entry.source == SyncSource::File
+                    || !other_databases_folder
+                    || !entry.selected
+                    || (candidate.content_sha256.is_some()
+                        && candidate.content_sha256 == entry.last_content_sha256))
         }) {
             let id = id.clone();
             claimed_entries.insert(id.clone());
@@ -901,21 +1015,75 @@ fn match_existing_entries(
 }
 
 /// Pure predicate reporting whether any entry in `state.entries` belonging to a completely scanned
-/// source is left unmatched by `candidates` under identity passes 1 to 3.
+/// source is left unmatched by `candidates` under identity passes 1 to 3. Databases of another
+/// folder than the scanned one are no such gap: [`database_folder_change`] decides about them.
 pub(crate) fn has_unmatched_entries(
     candidates: &[ScannedCandidate],
     state: &SyncState,
     files_complete: bool,
-    databases_complete: bool,
+    databases: &DatabaseScan,
 ) -> bool {
-    let (_, claimed_entries) = match_existing_entries(candidates, &state.entries);
+    let other_folder = state.is_other_databases_root(databases.root.as_deref());
+    let (_, claimed_entries) = match_existing_entries(candidates, &state.entries, other_folder);
     state.entries.iter().any(|(id, entry)| {
         let source_complete = match entry.source {
             SyncSource::File => files_complete,
-            SyncSource::Database => databases_complete,
+            SyncSource::Database => databases.complete() && !other_folder,
         };
         source_complete && !claimed_entries.contains(id)
     })
+}
+
+/// What a scan means for the databases synced so far.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DatabaseFolderChange {
+    /// The same folder, or another one that holds every synced database: sync goes on there.
+    Follow,
+    /// Another folder that could not be read to the end yet.
+    Wait,
+    /// Another folder without these synced databases (their website ids). The user decides what
+    /// becomes of their website copies.
+    Ask(Vec<String>),
+}
+
+/// Compares the scanned Databases folder with the one the entries come from. Only databases with a
+/// website copy matter: nothing is lost by forgetting the others.
+pub(crate) fn database_folder_change(
+    candidates: &[ScannedCandidate],
+    state: &SyncState,
+    server_files: &[StudioLibraryFile],
+    databases: &DatabaseScan,
+) -> DatabaseFolderChange {
+    if !state.is_other_databases_root(databases.root.as_deref()) {
+        return DatabaseFolderChange::Follow;
+    }
+    if !databases.complete() {
+        return DatabaseFolderChange::Wait;
+    }
+    let (_, claimed_entries) = match_existing_entries(candidates, &state.entries, true);
+    let missing: Vec<String> = server_files
+        .iter()
+        .map(|row| &row.studio_file_id)
+        .filter(|id| {
+            !claimed_entries.contains(*id)
+                && state
+                    .entries
+                    .get(*id)
+                    .is_some_and(|entry| entry.source == SyncSource::Database && entry.selected)
+        })
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        DatabaseFolderChange::Follow
+    } else if candidates
+        .iter()
+        .any(|candidate| candidate.source == SyncSource::Database && candidate.deferred)
+    {
+        // A database in use may be one of the missing ones.
+        DatabaseFolderChange::Wait
+    } else {
+        DatabaseFolderChange::Ask(missing)
+    }
 }
 
 /// Five-pass identity matcher (S-3). Returns the matched `studio_file_id` for each candidate in
@@ -930,13 +1098,16 @@ pub(crate) fn has_unmatched_entries(
 /// 5. new entry with a new UUID v4: gate-failing databases default to `selected: false` unless
 ///    present in `initial_selected_*`; other candidates default to `selected: true` unless in
 ///    `initial_deselected_*`.
+///
+/// The scanned Databases folder becomes the one the entries belong to, so the caller first asks
+/// [`database_folder_change`] whether they may move there.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn match_candidates_to_entries(
     candidates: &[ScannedCandidate],
     state: &mut SyncState,
     server_files: Option<&[StudioLibraryFile]>,
     files_complete: bool,
-    databases_complete: bool,
+    databases: &DatabaseScan,
     can_increment_file_missed: bool,
     can_increment_db_missed: bool,
     initial_deselected_handles: &HashSet<LibrarySyncHandle>,
@@ -944,7 +1115,15 @@ pub(crate) fn match_candidates_to_entries(
     initial_selected_handles: &HashSet<LibrarySyncHandle>,
     initial_selected_locators: &HashSet<Vec<OsString>>,
 ) -> Vec<Option<String>> {
-    let (mut matched_ids, mut claimed_entries) = match_existing_entries(candidates, &state.entries);
+    let databases_root = databases.root.as_deref();
+    let (mut matched_ids, mut claimed_entries) = match_existing_entries(
+        candidates,
+        &state.entries,
+        state.is_other_databases_root(databases_root),
+    );
+    if let Some(root) = databases_root {
+        state.databases_root = Some(root.to_owned());
+    }
 
     // Update all entries matched in passes 1-3.
     for (idx, candidate) in candidates.iter().enumerate() {
@@ -969,7 +1148,8 @@ pub(crate) fn match_candidates_to_entries(
             || initial_selected_locators.contains(&candidate.locator)
     };
 
-    // Pass 4: adopt a server file with matching `content_sha256` whose id no entry holds.
+    // Pass 4: adopt a server file with matching `content_sha256` whose id no entry holds
+    // and which the user did not ask to remove.
     if let Some(server_files) = server_files {
         for (idx, candidate) in candidates.iter().enumerate() {
             if matched_ids[idx].is_some() || state.entries.len() >= MAX_STATE_ENTRIES {
@@ -980,7 +1160,7 @@ pub(crate) fn match_candidates_to_entries(
             };
             if let Some(server_file) = server_files.iter().find(|sf| {
                 is_valid_studio_file_id(&sf.studio_file_id)
-                    && !state.entries.contains_key(&sf.studio_file_id)
+                    && state.offers_row(&sf.studio_file_id)
                     && sf.content_sha256.as_deref() == Some(sha)
             }) {
                 let id = server_file.studio_file_id.clone();
@@ -1053,7 +1233,7 @@ pub(crate) fn match_candidates_to_entries(
         }
         let (source_complete, can_inc) = match entry.source {
             SyncSource::File => (files_complete, can_increment_file_missed),
-            SyncSource::Database => (databases_complete, can_increment_db_missed),
+            SyncSource::Database => (databases.complete(), can_increment_db_missed),
         };
         if source_complete && can_inc {
             entry.missed_scans = entry.missed_scans.saturating_add(1);
@@ -1067,7 +1247,7 @@ pub(crate) fn match_candidates_to_entries(
         state.entries.retain(|id, entry| {
             let source_complete = match entry.source {
                 SyncSource::File => files_complete,
-                SyncSource::Database => databases_complete,
+                SyncSource::Database => databases.complete(),
             };
             // A deselected entry this device already removed from the website keeps no claim on
             // a row another device re-created: once its local item is gone it is dropped.
@@ -1086,6 +1266,18 @@ mod tests {
     use super::*;
     use crate::infra::path_authority::{PathAuthority, PathClass, PathRef};
     use std::time::Duration;
+
+    fn database_scan(complete: bool) -> DatabaseScan {
+        DatabaseScan {
+            root: None,
+            reach: if complete {
+                DatabaseReach::Complete
+            } else {
+                DatabaseReach::Busy
+            },
+            failure: None,
+        }
+    }
 
     fn cand(handle: &str, locator: &str, sha: Option<&str>) -> ScannedCandidate {
         ScannedCandidate {
@@ -1426,7 +1618,7 @@ mod tests {
             &mut state,
             Some(&[]),
             true,
-            true,
+            &database_scan(true),
             true,
             true,
             &HashSet::new(),
@@ -1470,7 +1662,7 @@ mod tests {
             &mut state,
             Some(&[]),
             true,
-            true,
+            &database_scan(true),
             true,
             true,
             &HashSet::new(),
@@ -1518,7 +1710,7 @@ mod tests {
             &mut state,
             Some(&[]),
             true,
-            true,
+            &database_scan(true),
             true,
             true,
             &HashSet::new(),
@@ -1556,7 +1748,7 @@ mod tests {
             &mut state,
             Some(&server),
             true,
-            true,
+            &database_scan(true),
             true,
             true,
             &HashSet::new(),
@@ -1593,7 +1785,7 @@ mod tests {
             &mut state,
             Some(&[]),
             false,
-            true,
+            &database_scan(true),
             true,
             true,
             &HashSet::new(),
@@ -1651,7 +1843,7 @@ mod tests {
             &mut state,
             Some(&server),
             true,
-            true,
+            &database_scan(true),
             true,
             true,
             &HashSet::new(),
@@ -1687,7 +1879,7 @@ mod tests {
             &[renamed_same_hash],
             &state,
             true,
-            true
+            &database_scan(true)
         ));
 
         let unrelated_new_file = cand("handle-new", "new.pgn", Some("sha-beta"));
@@ -1695,7 +1887,7 @@ mod tests {
             &[unrelated_new_file],
             &state,
             true,
-            true
+            &database_scan(true)
         ));
     }
 
@@ -1800,7 +1992,8 @@ mod tests {
             id: "db-handle-2".to_owned(),
         }));
 
-        let (matched, claimed) = match_existing_entries(&[db_same_locator, db_same_hash], &entries);
+        let (matched, claimed) =
+            match_existing_entries(&[db_same_locator, db_same_hash], &entries, false);
         assert_eq!(matched, vec![None, None]);
         assert!(claimed.is_empty());
     }
@@ -1930,7 +2123,7 @@ mod tests {
         )
         .unwrap();
         assert!(result.files_complete);
-        assert!(result.databases_complete);
+        assert!(result.databases.complete());
 
         let mut db_candidates: Vec<&ScannedCandidate> = result
             .candidates
@@ -1974,7 +2167,7 @@ mod tests {
             .unwrap();
             std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
             if !readable {
-                assert!(!incomplete.databases_complete);
+                assert_eq!(incomplete.databases.reach, DatabaseReach::Unavailable);
             }
         }
     }
@@ -2011,7 +2204,7 @@ mod tests {
             &mut state,
             Some(&[]),
             true,
-            true,
+            &database_scan(true),
             true,
             true,
             &HashSet::new(),
@@ -2033,6 +2226,341 @@ mod tests {
         assert!(!entry.selected);
     }
 
+    fn database_cand(handle: &str, locator: &str, sha: Option<&str>) -> ScannedCandidate {
+        let mut candidate = cand(handle, locator, sha);
+        candidate.source = SyncSource::Database;
+        candidate.handle = LibrarySyncHandle::Database(DatabaseHandle::new(PathRef {
+            id: handle.to_owned(),
+        }));
+        candidate
+    }
+
+    fn activate_database_root(
+        authority: &SharedPathAuthority,
+        db_dir: &std::path::Path,
+    ) -> crate::infra::path_authority::DatabaseRootHandle {
+        authority
+            .with_mut(|pa| {
+                let root = pa.get_or_create_database_root(db_dir, "Databases", None)?;
+                pa.set_active_database_root(&root)?;
+                Ok::<_, Error>(root)
+            })
+            .unwrap()
+            .unwrap()
+    }
+
+    const DB_ID: &str = "44444444-4444-4444-8444-444444444444";
+
+    /// A database synced in folder `root-a`, with an agreed base.
+    fn synced_database_state(selected: bool) -> SyncState {
+        let mut state = SyncState::off();
+        state.databases_root = Some("root-a".into());
+        state.entries.insert(
+            DB_ID.into(),
+            SyncEntry {
+                source: SyncSource::Database,
+                locator: vec![OsString::from("club.db3")],
+                handle: None,
+                selected,
+                last_content_sha256: Some("sha-1".into()),
+                missed_scans: 1,
+                last_rejection: None,
+                base: Some(SyncBase {
+                    server_version: 1,
+                    server_sha256: Some("sha-1".into()),
+                    local_sha256: "sha-1".into(),
+                    local_name: "club".into(),
+                    local_kind: LibraryFileKind::Games,
+                }),
+                removed_by_deselect: false,
+            },
+        );
+        state
+    }
+
+    fn website_row(id: &str) -> StudioLibraryFile {
+        StudioLibraryFile {
+            studio_file_id: id.to_owned(),
+            name: "club".into(),
+            kind: LibraryFileKind::Games,
+            version: 1,
+            content_sha256: Some("sha-1".into()),
+            source: None,
+        }
+    }
+
+    fn match_in_root(
+        state: &mut SyncState,
+        root: &str,
+        candidates: &[ScannedCandidate],
+        rows: &[StudioLibraryFile],
+    ) -> Vec<Option<String>> {
+        let scan = scan_of(root, DatabaseReach::Complete);
+        let none_h = HashSet::new();
+        let none_l = HashSet::new();
+        match_candidates_to_entries(
+            candidates,
+            state,
+            Some(rows),
+            true,
+            &scan,
+            true,
+            true,
+            &none_h,
+            &none_l,
+            &none_h,
+            &none_l,
+        )
+    }
+
+    fn scan_of(root: &str, reach: DatabaseReach) -> DatabaseScan {
+        DatabaseScan {
+            root: Some(root.into()),
+            reach,
+            failure: None,
+        }
+    }
+
+    fn change_in(
+        state: &SyncState,
+        root: &str,
+        candidates: &[ScannedCandidate],
+    ) -> DatabaseFolderChange {
+        database_folder_change(
+            candidates,
+            state,
+            &[website_row(DB_ID)],
+            &scan_of(root, DatabaseReach::Complete),
+        )
+    }
+
+    #[test]
+    fn a_changed_databases_folder_asks_only_about_website_copies_that_stayed_behind() {
+        let ask = DatabaseFolderChange::Ask(vec![DB_ID.to_owned()]);
+        let state = synced_database_state(true);
+        assert_eq!(
+            change_in(&state, "root-a", &[]),
+            DatabaseFolderChange::Follow
+        );
+        assert_eq!(change_in(&state, "root-b", &[]), ask);
+
+        // Until the new folder was read to the end, there is nothing to ask.
+        for reach in [DatabaseReach::Busy, DatabaseReach::Unavailable] {
+            assert_eq!(
+                database_folder_change(
+                    &[],
+                    &state,
+                    &[website_row(DB_ID)],
+                    &scan_of("root-b", reach)
+                ),
+                DatabaseFolderChange::Wait
+            );
+        }
+
+        // Studio's own move keeps the handle, also for a database edited since the last scan.
+        let mut moved = synced_database_state(true);
+        let edited = database_cand("h-1", "club.db3", Some("sha-2"));
+        moved.entries.get_mut(DB_ID).unwrap().handle = Some(edited.handle.clone());
+        assert_eq!(
+            change_in(&moved, "root-b", &[edited]),
+            DatabaseFolderChange::Follow
+        );
+        // Copied by hand, also under another name.
+        for locator in ["club.db3", "renamed.db3"] {
+            let copied = database_cand("h-2", locator, Some("sha-1"));
+            assert_eq!(
+                change_in(&state, "root-b", &[copied]),
+                DatabaseFolderChange::Follow
+            );
+        }
+        // The same name with other or unreadable content is another database.
+        for sha in [Some("sha-9"), None] {
+            let unrelated = database_cand("h-3", "club.db3", sha);
+            assert_eq!(change_in(&state, "root-b", &[unrelated]), ask);
+        }
+        // One in use may be the missing one.
+        let mut busy = database_cand("h-4", "club.db3", None);
+        busy.deferred = true;
+        assert_eq!(
+            change_in(&state, "root-b", &[busy]),
+            DatabaseFolderChange::Wait
+        );
+
+        // Without a website copy, or deselected, there is nothing to decide.
+        assert_eq!(
+            database_folder_change(
+                &[],
+                &state,
+                &[],
+                &scan_of("root-b", DatabaseReach::Complete)
+            ),
+            DatabaseFolderChange::Follow
+        );
+        let deselected = synced_database_state(false);
+        assert_eq!(
+            change_in(&deselected, "root-b", &[]),
+            DatabaseFolderChange::Follow
+        );
+        // State written before Studio remembered the folder takes the scanned one.
+        let mut older = synced_database_state(true);
+        older.databases_root = None;
+        assert_eq!(
+            change_in(&older, "root-b", &[]),
+            DatabaseFolderChange::Follow
+        );
+    }
+
+    #[test]
+    fn an_edited_pgn_file_keeps_its_place_while_the_databases_folder_changes() {
+        let mut state = synced_database_state(true);
+        let entry = state.entries.get_mut(DB_ID).unwrap();
+        entry.source = SyncSource::File;
+        entry.locator = vec![OsString::from("Alpha.pgn")];
+        let edited = cand("h-1", "Alpha.pgn", Some("sha-2"));
+        let matched = match_in_root(&mut state, "root-b", &[edited], &[website_row(DB_ID)]);
+        assert_eq!(matched[0].as_deref(), Some(DB_ID));
+    }
+
+    #[test]
+    fn following_to_another_folder_adopts_it_and_a_deselected_database_stays_deselected() {
+        let mut state = synced_database_state(false);
+        let unhashed = database_cand("h-4", "club.db3", None);
+        let matched = match_in_root(&mut state, "root-b", &[unhashed], &[]);
+        assert_eq!(matched[0].as_deref(), Some(DB_ID));
+        assert!(!state.entries[DB_ID].selected);
+        assert_eq!(state.databases_root.as_deref(), Some("root-b"));
+        // From here on an absence counts.
+        match_in_root(&mut state, "root-b", &[], &[]);
+        assert_eq!(state.entries[DB_ID].missed_scans, 1);
+    }
+
+    #[test]
+    fn databases_of_another_folder_are_no_reason_for_an_absence_run() {
+        let state = synced_database_state(true);
+        let complete = DatabaseReach::Complete;
+        assert!(has_unmatched_entries(
+            &[],
+            &state,
+            true,
+            &scan_of("root-a", complete)
+        ));
+        assert!(!has_unmatched_entries(
+            &[],
+            &state,
+            true,
+            &scan_of("root-b", complete)
+        ));
+    }
+
+    #[test]
+    fn a_website_copy_waiting_for_removal_is_not_linked_again() {
+        let mut state = SyncState::off();
+        state.pending_removals.insert(DB_ID.into());
+        let same_content = database_cand("h-1", "club.db3", Some("sha-1"));
+        let matched = match_in_root(&mut state, "root-b", &[same_content], &[website_row(DB_ID)]);
+        assert_ne!(matched[0].as_deref(), Some(DB_ID));
+        assert!(!state.offers_row(DB_ID));
+    }
+
+    #[test]
+    fn without_a_reachable_databases_folder_known_databases_are_not_missing() {
+        let (temp, authority, workspace) = setup_workspace(&[]);
+        let none_h = HashSet::new();
+        let none_l = HashSet::new();
+        let scan = |state: &SyncState| {
+            scan_workspace_blocking(
+                &authority,
+                &Mutex::new(()),
+                &workspace,
+                &DatabaseRepository::default(),
+                true,
+                DatabaseExportPolicy::SelectedOrDefault {
+                    entries: &state.entries,
+                    pending_deselected_handles: &none_h,
+                    pending_deselected_locators: &none_l,
+                },
+                &HashMap::new(),
+                &CancellationToken::new(),
+            )
+            .unwrap()
+            .databases
+        };
+
+        // No folder was ever chosen: a gap only for someone with synced databases.
+        assert!(scan(&SyncState::off()).complete());
+        let state = synced_database_state(true);
+        assert_eq!(scan(&state).reach, DatabaseReach::Unavailable);
+
+        // A folder that is gone is still named, so its databases are not taken for those of the
+        // folder chosen next.
+        let db_dir = temp.path().join("databases");
+        std::fs::create_dir(&db_dir).unwrap();
+        let root = activate_database_root(&authority, &db_dir);
+        std::fs::remove_dir(&db_dir).unwrap();
+        let gone = scan(&state);
+        assert_eq!(gone.reach, DatabaseReach::Unavailable);
+        assert_eq!(gone.root, Some(root.path_ref().id.clone()));
+        assert!(gone.failure.is_some());
+    }
+
+    /// The old copy of a linked database stays in the folder, and every read of it is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_database_linked_to_a_pgn_file_leaves_the_scan_complete_also_after_a_rename() {
+        use crate::db::linked_collections::fixture::{game, Fixture};
+
+        let fixture = Fixture::new();
+        let db_dir = fixture.directory.path().join("databases");
+        std::fs::create_dir(&db_dir).unwrap();
+        for name in ["linked", "plain"] {
+            fixture.reference(name, &game(None, "e4 e5", name));
+            let leaf = format!("{name}.db3");
+            std::fs::copy(fixture.directory.path().join(&leaf), db_dir.join(&leaf)).unwrap();
+        }
+        let authority = &fixture.state.pgn_path_authority;
+        let root = activate_database_root(authority, &db_dir);
+        let listing = crate::workspace_commands::list_workspace_databases_blocking(
+            authority,
+            root,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let linked = listing
+            .entries
+            .into_iter()
+            .find(|entry| entry.filename.starts_with("linked"))
+            .unwrap();
+        fixture.link(linked.handle);
+
+        let scanned_databases = || {
+            let result = scan_workspace_blocking(
+                authority,
+                &fixture.state.workspace_mutation,
+                &fixture.workspace,
+                &fixture.state.database_repository,
+                true,
+                DatabaseExportPolicy::CheapInfoOnly,
+                &HashMap::new(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            let databases: Vec<Vec<OsString>> = result
+                .candidates
+                .iter()
+                .filter(|candidate| candidate.source == SyncSource::Database)
+                .map(|candidate| candidate.locator.clone())
+                .collect();
+            (result.databases.reach, databases)
+        };
+        let only_plain = (
+            DatabaseReach::Complete,
+            vec![vec![OsString::from("plain.db3")]],
+        );
+        assert_eq!(scanned_databases(), only_plain);
+        std::fs::rename(db_dir.join("linked.db3"), db_dir.join("renamed.db3")).unwrap();
+        assert_eq!(scanned_databases(), only_plain);
+    }
+
     #[test]
     fn pass_5_skips_deferred_candidate_without_minting_entry() {
         let mut state = SyncState::off();
@@ -2048,7 +2576,7 @@ mod tests {
             &mut state,
             Some(&[]),
             true,
-            true,
+            &database_scan(true),
             true,
             true,
             &HashSet::new(),
@@ -2175,7 +2703,6 @@ mod tests {
 
         let workspace_mutation = Mutex::new(());
         let db_repo = DatabaseRepository::default();
-        let empty_entries = BTreeMap::new();
         let empty_handles = HashSet::new();
         let empty_locators = HashSet::new();
         let token = CancellationToken::new();
@@ -2187,7 +2714,7 @@ mod tests {
             &db_repo,
             true,
             DatabaseExportPolicy::SelectedOrDefault {
-                entries: &empty_entries,
+                entries: &BTreeMap::new(),
                 pending_deselected_handles: &empty_handles,
                 pending_deselected_locators: &empty_locators,
             },
@@ -2221,7 +2748,7 @@ mod tests {
             &mut state,
             Some(&[]),
             true,
-            true,
+            &database_scan(true),
             true,
             true,
             &empty_handles,

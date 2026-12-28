@@ -66,6 +66,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["librarySyncNow", LibrarySyncCommandError],
     ["librarySyncGetRemote", LibrarySyncCommandError],
     ["librarySyncResolveConflict", LibrarySyncCommandError],
+    ["librarySyncAnswerDatabaseFolder", LibrarySyncCommandError],
     ["coachAvailable", CoachCommandError],
     ["coachConnectionHandles", CoachCommandError],
     ["coachConnections", CoachCommandError],

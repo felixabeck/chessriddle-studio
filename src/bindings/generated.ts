@@ -292,6 +292,18 @@ async librarySyncResolveConflict(workspace: FileWorkspaceHandle, file: LibrarySy
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Answers the question a changed Databases folder raised: keep or remove the website copies of the
+ * synced databases that are not in it. Without that question it changes nothing.
+ */
+async librarySyncAnswerDatabaseFolder(workspace: FileWorkspaceHandle, answer: LibrarySyncDatabaseFolderAnswer) : Promise<Result<LibrarySyncSnapshot, LibrarySyncError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("library_sync_answer_database_folder", { workspace, answer }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async listVersions(source: VersionSource) : Promise<Result<VersionList, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("list_versions", { source }) };
@@ -5396,6 +5408,10 @@ writtenWorkspace: FileWorkspaceHandle | null;
  */
 writtenFiles: FileWorkspaceHandle[] }
 /**
+ * What becomes of the website copies of databases that are not in the new Databases folder.
+ */
+export type LibrarySyncDatabaseFolderAnswer = "keep" | "remove"
+/**
  * Closed command error vocabulary for Library sync IPC commands.
  */
 export type LibrarySyncError = "unavailable" | "busy" | "localStorage" | "invalidWorkspace" | "notActive"
@@ -5469,7 +5485,16 @@ remoteFiles: LibrarySyncRemoteFile[] }
 /**
  * Closed overall Library sync state vocabulary exposed to the renderer.
  */
-export type LibrarySyncState = { status: "off" } | { status: "otherFolder" } | { status: "syncing"; done: number; total: number } | { status: "synced" } | { status: "attention"; count: number } | { status: "removing"; done: number; total: number } | { status: "offline" } | { status: "serverBusy" } | { status: "serverError" } | { status: "signInNeeded" } | { status: "unavailable" } | { status: "folderUnavailable" } | { status: "localError" }
+export type LibrarySyncState = { status: "off" } | { status: "otherFolder" } | { status: "syncing"; done: number; total: number } | { status: "synced" } | { status: "attention"; count: number } | { status: "removing"; done: number; total: number } | { status: "offline" } | { status: "serverBusy" } | { status: "serverError" } | { status: "signInNeeded" } | { status: "unavailable" } | { status: "folderUnavailable" } | 
+/**
+ * The Databases folder cannot be read now: PGN files sync, databases wait untouched.
+ */
+{ status: "databaseFolderUnavailable" } | 
+/**
+ * Another Databases folder was chosen and `count` synced databases are not in it. PGN files
+ * sync, databases wait until the user answers.
+ */
+{ status: "databaseFolderChanged"; count: number } | { status: "localError" }
 /**
  * Why getting a website version onto this device did not work.
  */

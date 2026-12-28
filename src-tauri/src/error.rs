@@ -833,7 +833,7 @@ impl Error {
         }
     }
 
-    pub(crate) fn root_failure(&self) -> Option<RootFailure> {
+    pub fn root_failure(&self) -> Option<RootFailure> {
         match self {
             Self::Shared(error) => error.root_failure(),
             Self::RootFailure { reason, .. } => Some(*reason),

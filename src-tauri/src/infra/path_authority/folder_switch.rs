@@ -1874,7 +1874,7 @@ impl PathAuthority {
         candidates
     }
 
-    pub(crate) fn active_root_id_for_kind(&self, kind: FolderSwitchKind) -> Option<PathRef> {
+    pub fn active_root_id_for_kind(&self, kind: FolderSwitchKind) -> Option<PathRef> {
         match kind {
             FolderSwitchKind::Database => self.active_database_root.clone(),
             FolderSwitchKind::Engine => self.active_engine_root.clone(),

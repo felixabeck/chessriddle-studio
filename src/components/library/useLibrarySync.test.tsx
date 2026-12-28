@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   librarySyncNow: vi.fn(),
   librarySyncGetRemote: vi.fn(),
   librarySyncResolveConflict: vi.fn(),
+  librarySyncAnswerDatabaseFolder: vi.fn(),
   librarySyncChanged: vi.fn(),
   warnSafely: vi.fn(),
 }));
@@ -37,6 +38,7 @@ vi.mock("@/platform/tauri", () => ({
     librarySyncNow: mocks.librarySyncNow,
     librarySyncGetRemote: mocks.librarySyncGetRemote,
     librarySyncResolveConflict: mocks.librarySyncResolveConflict,
+    librarySyncAnswerDatabaseFolder: mocks.librarySyncAnswerDatabaseFolder,
   },
   tauriSubscriptions: {
     librarySyncChanged: mocks.librarySyncChanged,
@@ -295,6 +297,9 @@ describe("useLibrarySync", () => {
     mocks.librarySyncResolveConflict.mockResolvedValue(
       makeSnapshot(ws, 7, { status: "synced" }, true),
     );
+    mocks.librarySyncAnswerDatabaseFolder.mockResolvedValue(
+      makeSnapshot(ws, 8, { status: "synced" }, true),
+    );
 
     let latest!: UseLibrarySyncResult;
     await act(async () => {
@@ -350,6 +355,12 @@ describe("useLibrarySync", () => {
       "a".repeat(64),
     );
     expect(latest.snapshot?.revision).toBe(7);
+
+    await act(async () => {
+      await latest.answerDatabaseFolder("remove");
+    });
+    expect(mocks.librarySyncAnswerDatabaseFolder).toHaveBeenCalledWith(ws, "remove");
+    expect(latest.snapshot?.revision).toBe(8);
   });
 
   it("logs an initial snapshot failure with redacted details and retries with bounded backoff", async () => {

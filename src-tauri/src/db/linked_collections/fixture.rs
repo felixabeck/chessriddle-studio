@@ -364,6 +364,19 @@ impl Fixture {
         app
     }
 
+    /// Links `database` to a new PGN file, which retires the database.
+    pub fn link(&self, database: DatabaseHandle) -> CollectionDescriptor {
+        let intent = self.migration(database, None, MigrationChoice::Database);
+        self.service
+            .migrate(
+                &self.state.pgn_path_authority,
+                &self.state.workspace_mutation,
+                intent,
+                &CancellationToken::new(),
+            )
+            .unwrap()
+    }
+
     pub fn migration(
         &self,
         database: DatabaseHandle,

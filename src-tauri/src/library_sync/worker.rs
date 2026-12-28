@@ -18,9 +18,10 @@ use crate::{
         },
         rejected_game::rejected_game_header,
         scan::{
-            has_unmatched_entries, match_candidates_to_entries, read_candidate_bytes_blocking,
-            scan_workspace_blocking, CandidateFingerprint, CandidateReadOutcome,
-            DatabaseExportPolicy, ScanHashCache, ScanResult, ScannedCandidate,
+            database_folder_change, has_unmatched_entries, match_candidates_to_entries,
+            read_candidate_bytes_blocking, scan_workspace_blocking, CandidateFingerprint,
+            CandidateReadOutcome, DatabaseExportPolicy, DatabaseFolderChange, DatabaseReach,
+            ScanHashCache, ScanResult, ScannedCandidate,
         },
         state::{
             FileRejection, RejectedRequest, StoredLocator, SyncBase, SyncEntry, SyncMode,
@@ -32,11 +33,11 @@ use crate::{
             LibraryRejectionCode, LibraryRequestError, LibrarySource, StudioLibraryFile,
             StudioLibraryList,
         },
-        LibrarySyncAttemptFailure, LibrarySyncChanged, LibrarySyncError, LibrarySyncFile,
-        LibrarySyncFileStatus, LibrarySyncGameHeader, LibrarySyncHandle, LibrarySyncRefusal,
-        LibrarySyncRemoteFile, LibrarySyncRemoteSource, LibrarySyncRemoteStatus,
-        LibrarySyncResolution, LibrarySyncSnapshot, LibrarySyncState, LibrarySyncTransferProblem,
-        LibrarySyncTurnOffMode, ABSENCE_DELETE_THRESHOLD,
+        LibrarySyncAttemptFailure, LibrarySyncChanged, LibrarySyncDatabaseFolderAnswer,
+        LibrarySyncError, LibrarySyncFile, LibrarySyncFileStatus, LibrarySyncGameHeader,
+        LibrarySyncHandle, LibrarySyncRefusal, LibrarySyncRemoteFile, LibrarySyncRemoteSource,
+        LibrarySyncRemoteStatus, LibrarySyncResolution, LibrarySyncSnapshot, LibrarySyncState,
+        LibrarySyncTransferProblem, LibrarySyncTurnOffMode, ABSENCE_DELETE_THRESHOLD,
     },
 };
 use std::{
@@ -312,6 +313,11 @@ enum WorkerMessage {
         request: ResolutionRequest,
         reply: oneshot::Sender<Result<LibrarySyncSnapshot, LibrarySyncError>>,
     },
+    AnswerDatabaseFolder {
+        workspace: FileWorkspaceHandle,
+        answer: LibrarySyncDatabaseFolderAnswer,
+        reply: oneshot::Sender<Result<LibrarySyncSnapshot, LibrarySyncError>>,
+    },
     AccountConnected,
     AccountDisconnected,
 }
@@ -323,13 +329,18 @@ fn log_scan_failure(operation: &str, error: &crate::error::Error) {
     }
 }
 
+/// How many website copies "Turn off, remove" may have to delete.
+fn removal_total(state: &SyncState) -> u32 {
+    (state.entries.len() + state.pending_removals.len()).min(u32::MAX as usize) as u32
+}
+
 fn initial_overall_state(state: &SyncState) -> LibrarySyncState {
     match state.mode {
         SyncMode::Off => LibrarySyncState::Off,
         SyncMode::On => LibrarySyncState::Synced,
         SyncMode::Removing => LibrarySyncState::Removing {
             done: 0,
-            total: state.entries.len().min(u32::MAX as usize) as u32,
+            total: removal_total(state),
         },
     }
 }
@@ -624,6 +635,19 @@ impl LibrarySyncOwner {
         .await
     }
 
+    pub(crate) async fn answer_database_folder(
+        &self,
+        workspace: FileWorkspaceHandle,
+        answer: LibrarySyncDatabaseFolderAnswer,
+    ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+        self.send_command(|reply| WorkerMessage::AnswerDatabaseFolder {
+            workspace,
+            answer,
+            reply,
+        })
+        .await
+    }
+
     pub(crate) async fn resolve_conflict(
         &self,
         workspace: FileWorkspaceHandle,
@@ -704,6 +728,16 @@ struct ConflictInfo {
     last_attempt: Option<LibrarySyncAttemptFailure>,
 }
 
+/// Another Databases folder is active and synced databases are not in it: database sync waits for
+/// the user's answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DatabasePause {
+    /// Registry id of the active folder.
+    root: String,
+    /// Website ids of the databases that did not come along.
+    missing: Vec<String>,
+}
+
 /// Local writes since the last emitted change event. Apart from [`RemoteState`]: turning sync off
 /// or changing the folder or account does not undo them, so open views must still hear of them.
 #[derive(Default)]
@@ -729,6 +763,7 @@ struct RemoteState {
     conflicts: HashMap<String, ConflictInfo>,
     /// A pull that failed for (id → server version): not retried automatically for that version.
     failed_pulls: HashMap<String, (u32, LibrarySyncFileStatus)>,
+    database_pause: Option<DatabasePause>,
     /// "Keep both" copies made in this session, by (id, server version).
     copies_made: HashSet<(String, u32)>,
     next_remote_check_at: Option<Instant>,
@@ -788,6 +823,8 @@ struct SyncActor {
     pending_selected_handles: HashSet<LibrarySyncHandle>,
     last_complete_file_scan_at: Option<Instant>,
     last_complete_db_scan_at: Option<Instant>,
+    /// The Databases folder problem logged last: scans repeat it, the log names it once.
+    logged_database_failure: Option<String>,
     backoff_step: u32,
     next_backoff_at: Option<Instant>,
     next_scan_at: Option<Instant>,
@@ -838,6 +875,7 @@ impl SyncActor {
             pending_selected_handles: HashSet::new(),
             last_complete_file_scan_at: None,
             last_complete_db_scan_at: None,
+            logged_database_failure: None,
             backoff_step: 0,
             next_backoff_at: None,
             next_scan_at: None,
@@ -1257,6 +1295,14 @@ impl SyncActor {
                 let result = self.handle_resolve_conflict(workspace, file, request);
                 let _ = reply.send(result);
             }
+            WorkerMessage::AnswerDatabaseFolder {
+                workspace,
+                answer,
+                reply,
+            } => {
+                let result = self.handle_answer_database_folder(workspace, answer).await;
+                let _ = reply.send(result);
+            }
             WorkerMessage::AccountConnected => {
                 self.account_connected = true;
                 self.paused_until_trigger = false;
@@ -1287,8 +1333,6 @@ impl SyncActor {
         workspace: FileWorkspaceHandle,
         deselected: Vec<LibrarySyncHandle>,
     ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
-        // Requests and notes belong to the folder and account synced so far.
-        self.clear_remote();
         self.refresh_account_connected().await;
         let scan = self
             .scan_workspace(&workspace, false)
@@ -1326,12 +1370,17 @@ impl SyncActor {
             account_id: None,
             mode: SyncMode::On,
             workspace: Some(workspace.clone()),
+            databases_root: None,
+            pending_removals: Default::default(),
             entries: Default::default(),
             pending_deselected_locators,
             pending_selected_locators,
         };
         self.persist_state(next_state.clone()).await?;
 
+        // Requests and notes belong to the folder and account synced so far. Forgotten only now: a
+        // command that failed leaves the sync, and an open question, as it was.
+        self.clear_remote();
         self.state = next_state;
         self.pending_deselected_handles = deselected_handles;
         self.pending_selected_handles = pending_selected_handles;
@@ -1358,12 +1407,11 @@ impl SyncActor {
         workspace: FileWorkspaceHandle,
         mode: LibrarySyncTurnOffMode,
     ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
-        // Requests and notes belong to the folder and account synced so far.
-        self.clear_remote();
         match mode {
             LibrarySyncTurnOffMode::Keep => {
                 let next_state = SyncState::off();
                 self.persist_state(next_state.clone()).await?;
+                self.clear_remote();
                 self.state = next_state;
                 self.pending_deselected_handles.clear();
                 self.pending_selected_handles.clear();
@@ -1402,12 +1450,13 @@ impl SyncActor {
                 let mut next_state = self.state.clone();
                 next_state.mode = SyncMode::Removing;
                 self.persist_state(next_state.clone()).await?;
+                self.clear_remote();
                 self.state = next_state;
                 self.paused_until_trigger = false;
                 self.backoff_step = 0;
                 self.next_backoff_at = None;
                 self.next_scan_at = None;
-                let total = self.state.entries.len().min(u32::MAX as usize) as u32;
+                let total = removal_total(&self.state);
                 self.overall_state = LibrarySyncState::Removing { done: 0, total };
                 self.run_requested = true;
                 self.publish(true);
@@ -1535,7 +1584,7 @@ impl SyncActor {
         self.require_active_folder(&workspace)?;
         for id in ids {
             let listed = self.remote.last_list.iter().any(|f| f.studio_file_id == id);
-            if listed && !self.state.entries.contains_key(&id) {
+            if listed && self.state.offers_row(&id) {
                 self.remote.remote_status.remove(&id);
                 self.remote.get_requests.insert(id);
             }
@@ -1573,7 +1622,37 @@ impl SyncActor {
         Ok(self.current_snapshot_for(workspace))
     }
 
-    /// A run the user asked for (a Get, a conflict answer) starts now, also after a pause or
+    /// Carries out what the user wants for the website copies of the databases that are not in the
+    /// new Databases folder. Database sync then goes on there. Without a pending question the
+    /// snapshot shows the current state.
+    async fn handle_answer_database_folder(
+        &mut self,
+        workspace: FileWorkspaceHandle,
+        answer: LibrarySyncDatabaseFolderAnswer,
+    ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+        self.require_active_folder(&workspace)?;
+        let Some(pause) = self.remote.database_pause.clone() else {
+            return Ok(self.current_snapshot_for(workspace));
+        };
+        let mut next_state = self.state.clone();
+        for id in pause.missing {
+            next_state.entries.remove(&id);
+            if answer == LibrarySyncDatabaseFolderAnswer::Remove {
+                next_state.pending_removals.insert(id);
+            }
+        }
+        // The run this starts moves the other databases to the new folder, by the rules for a
+        // changed folder: until then the state belongs to the old one.
+        self.persist_state(next_state.clone()).await?;
+        self.state = next_state;
+        self.remote.database_pause = None;
+        self.overall_state = LibrarySyncState::Syncing { done: 0, total: 0 };
+        self.request_user_run();
+        self.publish(true);
+        Ok(self.current_snapshot_for(workspace))
+    }
+
+    /// A run the user asked for (a Get, a conflict or folder answer) starts now, also after a pause or
     /// during a backoff, as "Sync now" does.
     fn request_user_run(&mut self) {
         self.paused_until_trigger = false;
@@ -1600,27 +1679,56 @@ impl SyncActor {
         Ok(self.current_snapshot_for(workspace))
     }
 
+    fn log_database_failure(&mut self, failure: Option<&str>) {
+        if self.logged_database_failure.as_deref() != failure {
+            if let Some(failure) = failure {
+                log::warn!("library sync cannot read the Databases folder: {failure}");
+            }
+            self.logged_database_failure = failure.map(str::to_owned);
+        }
+    }
+
     async fn periodic_scan_check(&mut self) {
         let Some(workspace) = self.state.workspace.clone() else {
             return;
         };
         match self.scan_workspace(&workspace, true).await {
             Ok(scan) => {
+                self.log_database_failure(scan.databases.failure.as_deref());
                 let new_fp = scan.fingerprints();
                 let changed = self.last_fingerprints.as_ref() != Some(&new_fp);
                 // Re-run on an unchanged fingerprint when a complete scan sees an unmatched state
                 // entry and no backoff is pending (so absence counting and deletion advance without
-                // overriding exponential backoff, S-4/S-5/D5), or when recovering from a previous
-                // FolderUnavailable periodic scan error.
-                let needs_absence_run = (scan.files_complete || scan.databases_complete)
+                // overriding exponential backoff, S-4/S-5/D5).
+                let needs_absence_run = (scan.files_complete || scan.databases.complete())
                     && self.next_backoff_at.is_none()
                     && has_unmatched_entries(
                         &scan.candidates,
                         &self.state,
                         scan.files_complete,
-                        scan.databases_complete,
+                        &scan.databases,
                     );
-                let recovering_folder = self.overall_state == LibrarySyncState::FolderUnavailable;
+                // Another folder is looked at once, also when the same databases are in it.
+                let paused_root = self
+                    .remote
+                    .database_pause
+                    .as_ref()
+                    .map(|pause| pause.root.as_str());
+                let databases_folder_changed = self.next_backoff_at.is_none()
+                    && scan.databases.complete()
+                    && self
+                        .state
+                        .is_other_databases_root(scan.databases.root.as_deref())
+                    && scan.databases.root.as_deref() != paused_root;
+                // The shown folder note no longer holds.
+                let folder_note_outdated = match self.overall_state {
+                    LibrarySyncState::FolderUnavailable => true,
+                    LibrarySyncState::DatabaseFolderUnavailable => scan.databases.complete(),
+                    LibrarySyncState::DatabaseFolderChanged { .. } => {
+                        scan.databases.reach == DatabaseReach::Unavailable
+                    }
+                    _ => false,
+                };
                 self.hash_cache = scan.updated_hash_cache;
                 // Another device may have changed a file while this folder stayed the same.
                 let remote_check_due = self.next_backoff_at.is_none()
@@ -1629,7 +1737,12 @@ impl SyncActor {
                         .remote
                         .next_remote_check_at
                         .is_none_or(|at| Instant::now() >= at);
-                if changed || needs_absence_run || recovering_folder || remote_check_due {
+                if changed
+                    || needs_absence_run
+                    || databases_folder_changed
+                    || folder_note_outdated
+                    || remote_check_due
+                {
                     self.run_requested = true;
                 } else {
                     self.next_scan_at = Some(Instant::now() + self.config.scan_interval);
@@ -1814,7 +1927,7 @@ impl SyncActor {
         };
 
         // 1. Scan workspace (and databases).
-        let scan = match self.scan_workspace(&workspace, true).await {
+        let mut scan = match self.scan_workspace(&workspace, true).await {
             Ok(scan) => scan,
             Err(crate::error::Error::Cancellation) => return RunOutcome::Interrupted,
             Err(error) => {
@@ -1824,6 +1937,7 @@ impl SyncActor {
                 return RunOutcome::ScheduleBackoff;
             }
         };
+        self.log_database_failure(scan.databases.failure.as_deref());
         self.hash_cache = scan.updated_hash_cache.clone();
         self.last_fingerprints = Some(scan.fingerprints());
 
@@ -1855,13 +1969,46 @@ impl SyncActor {
             }
         }
 
+        // Nothing happens to databases in another folder until every synced one was found there or
+        // the user answered for the others.
+        let change = database_folder_change(
+            &scan.candidates,
+            &working_state,
+            &list.files,
+            &scan.databases,
+        );
+        let databases_held = change != DatabaseFolderChange::Follow;
+        // Taken out, so that matching does not move the entries to a folder still in question.
+        let held_root = scan.databases.root.take_if(|_| databases_held);
+        let open_question = self.remote.database_pause.take();
+        self.remote.database_pause = match change {
+            DatabaseFolderChange::Follow => None,
+            DatabaseFolderChange::Ask(missing) => {
+                held_root.map(|root| DatabasePause { root, missing })
+            }
+            // A database in use does not take back the question the user may be answering.
+            DatabaseFolderChange::Wait => open_question.filter(|pause| {
+                scan.databases.reach != DatabaseReach::Unavailable
+                    && Some(&pause.root) == held_root.as_ref()
+            }),
+        };
+        if databases_held {
+            scan.candidates
+                .retain(|candidate| candidate.source == SyncSource::File);
+            if self.remote.database_pause.is_some() {
+                scan.databases.reach = DatabaseReach::Held;
+            } else if scan.databases.complete() {
+                scan.databases.reach = DatabaseReach::Busy;
+            }
+        }
+
         // 3. Match candidates to entries (5-pass, including pass 4 adoption) and persist BEFORE
         // sending any write request.
         let can_increment_file_missed = scan.files_complete
             && self
                 .last_complete_file_scan_at
                 .is_none_or(|t| t.elapsed() >= self.config.scan_interval);
-        let can_increment_db_missed = scan.databases_complete
+        let can_increment_db_missed = scan.databases.complete()
             && self
                 .last_complete_db_scan_at
                 .is_none_or(|t| t.elapsed() >= self.config.scan_interval);
@@ -1880,7 +2027,7 @@ impl SyncActor {
             &mut working_state,
             Some(&list.files),
             scan.files_complete,
-            scan.databases_complete,
+            &scan.databases,
             can_increment_file_missed,
             can_increment_db_missed,
             &self.pending_deselected_handles,
@@ -1896,7 +2043,7 @@ impl SyncActor {
         if scan.files_complete {
             self.last_complete_file_scan_at = Some(now);
         }
-        if scan.databases_complete {
+        if scan.databases.complete() {
             self.last_complete_db_scan_at = Some(now);
         }
         if scan.complete() {
@@ -1943,6 +2090,10 @@ impl SyncActor {
             next_pending_selected.retain(|handle| !matched_handles.contains(handle));
         }
 
+        working_state
+            .pending_removals
+            .retain(|id| list.files.iter().any(|file| file.studio_file_id == *id));
+
         if self.persist_state(working_state.clone()).await.is_err() {
             return self.enter_local_error();
         }
@@ -1958,7 +2109,10 @@ impl SyncActor {
         // A follow-up run asks for no further one: after it, the normal timer applies.
         self.remote.follow_up_used = std::mem::take(&mut self.remote.follow_up_queued);
         self.prune_remote_requests();
-        if let Err(outcome) = self.execute_gets(epoch, &list, &workspace, receiver).await {
+        if let Err(outcome) = self
+            .execute_gets(epoch, &list, &workspace, databases_held, receiver)
+            .await
+        {
             return outcome;
         }
 
@@ -1973,7 +2127,7 @@ impl SyncActor {
             &self.state,
             &list.files,
             scan.files_complete,
-            scan.databases_complete,
+            scan.databases.complete(),
             true,
             rejected_uploads,
             list.content_download,
@@ -1984,7 +2138,15 @@ impl SyncActor {
             .zip(matched_ids.iter())
             .filter_map(|(candidate, id)| id.clone().map(|id| (id, candidate.clone())))
             .collect();
-        let mut actions = plan.actions;
+        let mut actions: Vec<SyncAction> = self
+            .state
+            .pending_removals
+            .iter()
+            .map(|id| SyncAction::Delete {
+                studio_file_id: id.clone(),
+            })
+            .collect();
+        actions.extend(plan.actions);
         // A pull that failed for this server version waits for "Sync now" or a newer version.
         if rejected_uploads == RejectedUploadPolicy::Retry {
             self.remote.failed_pulls.clear();
@@ -2116,18 +2278,21 @@ impl SyncActor {
             })
             .count()
             .min(u32::MAX as usize) as u32;
-        let incomplete_selected_db = !scan.databases_complete
-            && self
-                .state
-                .entries
-                .values()
-                .any(|e| e.source == SyncSource::Database && e.selected);
+        let has_selected_databases = self
+            .state
+            .entries
+            .values()
+            .any(|e| e.source == SyncSource::Database && e.selected);
+        let databases_waiting =
+            scan.databases.reach == DatabaseReach::Busy && has_selected_databases;
+        let databases_unavailable =
+            scan.databases.reach == DatabaseReach::Unavailable && has_selected_databases;
 
         let total = (actions.len() + resolution_actions.len()).min(u32::MAX as usize) as u32;
         let mut done: u32 = 0;
         let mut pending_count: u32 = deferred_selected_count
             .saturating_add(deferred_unmatched_selected_count)
-            .saturating_add(u32::from(incomplete_selected_db));
+            .saturating_add(u32::from(databases_waiting));
         let mut capacity_stop: Option<LibrarySyncFileStatus> = None;
 
         if total > 0 {
@@ -2154,6 +2319,7 @@ impl SyncActor {
                                 .last_list
                                 .retain(|row| row.studio_file_id != studio_file_id);
                             let mut next_state = self.state.clone();
+                            next_state.pending_removals.remove(&studio_file_id);
                             if let Some(entry) = next_state.entries.get_mut(&studio_file_id) {
                                 if entry.missed_scans >= ABSENCE_DELETE_THRESHOLD {
                                     next_state.entries.remove(&studio_file_id);
@@ -2331,7 +2497,20 @@ impl SyncActor {
             .filter(|f| f.selected && f.status.is_attention())
             .count()
             .min(u32::MAX as usize) as u32;
-        self.overall_state = if attention_count > 0 {
+        // The folder notes come before the file count: the list shows each file's own problem, but
+        // nothing else says why databases are missing from it.
+        self.overall_state = if let Some(pause) = self
+            .remote
+            .database_pause
+            .as_ref()
+            .filter(|_| pending_count == 0)
+        {
+            LibrarySyncState::DatabaseFolderChanged {
+                count: pause.missing.len().min(u32::MAX as usize) as u32,
+            }
+        } else if pending_count == 0 && databases_unavailable {
+            LibrarySyncState::DatabaseFolderUnavailable
+        } else if attention_count > 0 {
             LibrarySyncState::Attention {
                 count: attention_count,
             }
@@ -2358,15 +2537,15 @@ impl SyncActor {
             .iter()
             .map(|f| (f.studio_file_id.as_str(), f))
             .collect();
-        let entries = &self.state.entries;
+        let state = &self.state;
         self.remote
             .get_requests
-            .retain(|id| listed.contains_key(id.as_str()) && !entries.contains_key(id));
+            .retain(|id| listed.contains_key(id.as_str()) && state.offers_row(id));
         self.remote.remote_status.retain(|id, (version, status)| {
             listed
                 .get(id.as_str())
                 .is_some_and(|row| row.version == *version)
-                && !entries.contains_key(id)
+                && state.offers_row(id)
                 && !matches!(status, LibrarySyncRemoteStatus::Downloading)
         });
         self.remote.failed_pulls.retain(|id, (version, _)| {
@@ -2376,7 +2555,7 @@ impl SyncActor {
         });
         self.remote
             .conflicts
-            .retain(|id, _| entries.contains_key(id));
+            .retain(|id, _| state.entries.contains_key(id));
     }
 
     /// Handles control messages that arrived during the run before its next request. A message
@@ -2433,7 +2612,7 @@ impl SyncActor {
         self.remote
             .last_list
             .iter()
-            .filter(|row| !self.state.entries.contains_key(&row.studio_file_id))
+            .filter(|row| self.state.offers_row(&row.studio_file_id))
             .map(|row| LibrarySyncRemoteFile {
                 id: row.studio_file_id.clone(),
                 name: row.name.clone(),
@@ -2680,6 +2859,7 @@ impl SyncActor {
         epoch: u64,
         list: &StudioLibraryList,
         workspace: &FileWorkspaceHandle,
+        databases_held: bool,
         receiver: &mut mpsc::Receiver<WorkerMessage>,
     ) -> Result<(), RunOutcome> {
         if !list.content_download {
@@ -2692,8 +2872,12 @@ impl SyncActor {
                 self.remote.get_requests.remove(&id);
                 continue;
             };
-            if self.state.entries.contains_key(&id) {
+            if !self.state.offers_row(&id) {
                 self.remote.get_requests.remove(&id);
+                continue;
+            }
+            if databases_held && row.source == Some(LibrarySource::Database) {
+                // Stays requested until database sync goes on.
                 continue;
             }
             self.remote.remote_status.insert(
@@ -3273,8 +3457,11 @@ impl SyncActor {
             .state
             .entries
             .iter()
-            .filter(|(id, entry)| server_ids.contains(id.as_str()) && !entry.removed_by_deselect)
-            .map(|(id, _)| id.clone())
+            .filter(|(_, entry)| !entry.removed_by_deselect)
+            .map(|(id, _)| id)
+            .chain(&self.state.pending_removals)
+            .filter(|id| server_ids.contains(id.as_str()))
+            .cloned()
             .collect();
         let total = to_delete.len().min(u32::MAX as usize) as u32;
         let mut done: u32 = 0;
@@ -3300,6 +3487,7 @@ impl SyncActor {
             }
             let mut next_state = self.state.clone();
             next_state.entries.remove(&id);
+            next_state.pending_removals.remove(&id);
             if self.persist_state(next_state.clone()).await.is_err() {
                 return self.enter_local_error();
             }
@@ -3394,6 +3582,7 @@ enum PutStepOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library_sync::state::STATE_FILE_NAME;
     use crate::{
         credentials::{ChessRiddleCredentials, MemoryCredentialStore},
         infra::path_authority::{PathAuthority, PathClass, PathOperation, PathRef},
@@ -5486,6 +5675,8 @@ mod tests {
             account_id: Some("acct-1".into()),
             mode: SyncMode::On,
             workspace: Some(harness.workspace.clone()),
+            databases_root: None,
+            pending_removals: Default::default(),
             entries: Default::default(),
             pending_deselected_locators: Vec::new(),
             pending_selected_locators: Vec::new(),
@@ -6547,13 +6738,17 @@ mod tests {
     }
 
     fn activate_test_db_root(harness: &TestHarness) {
+        activate_db_root_at(harness, &harness.db_dir);
+    }
+
+    fn activate_db_root_at(harness: &TestHarness, directory: &std::path::Path) {
         use crate::infra::path_authority::DatabaseRootHandle;
         harness
             .authority
             .with_mut(|pa| {
                 let grant = pa
                     .grant_dialog_operations(
-                        &harness.db_dir,
+                        directory,
                         "Databases",
                         PathClass::BoundedDialogGrant,
                         vec![
@@ -7349,8 +7544,12 @@ mod tests {
             .snapshot(harness.workspace.clone())
             .await
             .unwrap();
-        assert_ne!(after_root_err.state, LibrarySyncState::FolderUnavailable);
-        assert_ne!(after_root_err.state, LibrarySyncState::Synced);
+        // An interrupted folder move is waited for, not reported as an unreadable folder.
+        assert!(
+            matches!(after_root_err.state, LibrarySyncState::Syncing { .. }),
+            "{:?}",
+            after_root_err.state
+        );
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
         assert_eq!(server.files.lock().unwrap().len(), 2);
 
@@ -8529,6 +8728,750 @@ mod tests {
             .map(|entries| entries.flatten().map(|e| e.file_name()).collect())
             .unwrap_or_default();
         assert!(leftovers.is_empty(), "scratch files left: {leftovers:?}");
+        b.owner.shutdown().await;
+    }
+
+    // ---- Another or an unreachable Databases folder (f-20261228-05, f-20261228-17) ----
+
+    fn second_db_dir(harness: &TestHarness) -> std::path::PathBuf {
+        let directory = harness.db_dir.with_file_name("other-databases");
+        std::fs::create_dir(&directory).unwrap();
+        directory
+    }
+
+    /// A device with `club.db3` synced and its website id.
+    async fn device_with_synced_database(
+        server: &Arc<MockServerState>,
+        origin: &str,
+    ) -> (TestHarness, String) {
+        let harness = device(origin, &[]).await;
+        activate_test_db_root(&harness);
+        seed_test_db(&harness.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        turn_on_synced(&harness).await;
+        let id = only_server_id(server);
+        (harness, id)
+    }
+
+    /// Changes the Databases folder on disk while the worker scans it. Windows refuses to move or
+    /// delete a database that a pooled connection or a running scan holds open, so idle
+    /// connections go first and the change repeats within the hang guard.
+    async fn change_while_syncing(harness: &TestHarness, change: impl Fn() -> std::io::Result<()>) {
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            harness.database_repository.retire_idle_entries_for_test();
+            match change() {
+                Ok(()) => return,
+                Err(error) => assert!(Instant::now() < deadline, "change refused: {error}"),
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+    }
+
+    async fn remove_database(harness: &TestHarness, path: &std::path::Path) {
+        change_while_syncing(harness, || std::fs::remove_file(path)).await;
+    }
+
+    /// Lists enough for the absence threshold to pass several times.
+    const LISTS_PAST_THRESHOLD: u32 = 4 * ABSENCE_DELETE_THRESHOLD;
+
+    /// A device whose Databases folder was changed to an empty one while `club.db3` is synced, so
+    /// that Studio asks about its website copy; with the new folder and the website id.
+    async fn device_asked_about_its_databases(
+        server: &Arc<MockServerState>,
+        origin: &str,
+    ) -> (TestHarness, std::path::PathBuf, String) {
+        let (b, id) = device_with_synced_database(server, origin).await;
+        let other = second_db_dir(&b);
+        activate_db_root_at(&b, &other);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        })
+        .await;
+        (b, other, id)
+    }
+
+    async fn answer(b: &TestHarness, answer: LibrarySyncDatabaseFolderAnswer) {
+        b.owner
+            .answer_database_folder(b.workspace.clone(), answer)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn another_databases_folder_pauses_databases_and_the_old_one_ends_the_pause() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, other, id) = device_asked_about_its_databases(&server, &origin).await;
+        let puts = server.put_count.load(Ordering::SeqCst);
+
+        // Nothing is uploaded from the new folder or deleted, while PGN files go on.
+        seed_test_db(&other.join("new.db3"), Some("New"), Some("3"), 3);
+        std::fs::write(b.workspace_dir.join("Alpha.pgn"), ALPHA_PGN).unwrap();
+        wait_for_count(&server.put_count, "the PGN file's upload", |n| n > puts).await;
+        wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
+        let paused = b.owner.snapshot(b.workspace.clone()).await.unwrap();
+        assert_eq!(
+            paused.state,
+            LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        );
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts + 1);
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        assert!(server.files.lock().unwrap().contains_key(&id));
+        // The question waits for the user: the state still belongs to the old folder.
+        assert!(SyncState::load(&b.state_dir).entries.contains_key(&id));
+
+        activate_db_root_at(&b, &b.db_dir);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && s.files.iter().any(|f| f.name == "Club")
+        })
+        .await;
+        // Without a question an answer changes nothing.
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
+        wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts + 1);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_database_in_use_does_not_take_back_the_open_question() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, other, id) = device_asked_about_its_databases(&server, &origin).await;
+        let path = other.join("new.db3");
+        seed_test_db(&path, Some("New"), Some("3"), 3);
+        let writer = hold_database(&path);
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_lists(&b, &server, 2).await;
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Keep).await;
+        assert!(!SyncState::load(&b.state_dir).entries.contains_key(&id));
+        drop(writer);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn kept_copies_stay_on_the_website_and_can_be_got_into_the_new_folder() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, other, id) = device_asked_about_its_databases(&server, &origin).await;
+        seed_test_db(&other.join("new.db3"), Some("New"), Some("3"), 3);
+
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Keep).await;
+        let kept = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && s.files.iter().any(|f| f.name == "New")
+                && s.remote_files.len() == 1
+        })
+        .await;
+        assert_eq!(kept.remote_files[0].id, id);
+        wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        assert_eq!(server.files.lock().unwrap().len(), 2);
+
+        b.owner
+            .get_remote(b.workspace.clone(), vec![id])
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && s.remote_files.is_empty()
+        })
+        .await;
+        assert!(other.join("Club.db3").exists());
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn removed_copies_are_deleted_even_when_the_first_try_fails() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, other, id) = device_asked_about_its_databases(&server, &origin).await;
+        seed_test_db(&other.join("new.db3"), Some("New"), Some("3"), 3);
+
+        server.fail_all_500.store(true, Ordering::SeqCst);
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::ServerError
+        })
+        .await;
+        // The answer is stored, so it also survives a restart.
+        let stored = SyncState::load(&b.state_dir);
+        assert!(stored.pending_removals.contains(&id));
+        assert!(!stored.entries.contains_key(&id));
+        assert!(server.files.lock().unwrap().contains_key(&id));
+        // Not to be got meanwhile, also when asked for by its id.
+        let waiting = b
+            .owner
+            .get_remote(b.workspace.clone(), vec![id.clone()])
+            .await
+            .unwrap();
+        assert!(waiting.remote_files.is_empty());
+        server.fail_all_500.store(false, Ordering::SeqCst);
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        // Never offered for download while it waits for its removal.
+        let removed = wait_for_state(&b.owner, &b.workspace, |s| {
+            assert!(s.remote_files.is_empty(), "{:?}", s.remote_files);
+            s.state == LibrarySyncState::Synced
+                && s.files.iter().any(|f| f.name == "New")
+                && !server.files.lock().unwrap().contains_key(&id)
+        })
+        .await;
+        assert_eq!(removed.files.len(), 1);
+        wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
+        assert_eq!(server.files.lock().unwrap().len(), 1);
+        assert!(SyncState::load(&b.state_dir).pending_removals.is_empty());
+        assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
+        assert!(b.db_dir.join("club.db3").exists());
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_answer_for_one_database_does_not_loosen_the_match_of_the_others() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[]).await;
+        activate_test_db_root(&b);
+        seed_test_db(&b.db_dir.join("alpha.db3"), Some("Alpha"), Some("1"), 1);
+        seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        turn_on_synced(&b).await;
+        let club = server
+            .files
+            .lock()
+            .unwrap()
+            .values()
+            .find(|file| file.name == "Club")
+            .unwrap()
+            .clone();
+
+        // Club came along under another name, and another database took its old name.
+        let other = second_db_dir(&b);
+        b.database_repository.retire_idle_entries_for_test();
+        std::fs::copy(b.db_dir.join("club.db3"), other.join("club-copy.db3")).unwrap();
+        seed_test_db(&other.join("club.db3"), Some("Unrelated"), Some("3"), 3);
+        activate_db_root_at(&b, &other);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        })
+        .await;
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && s.files.len() == 2
+        })
+        .await;
+        let files = server.files.lock().unwrap().clone();
+        assert_eq!(files.get(&club.studio_file_id), Some(&club));
+        assert_eq!(files.len(), 2, "{files:?}");
+        b.owner.shutdown().await;
+    }
+
+    /// Holds `path` so that a scan finds the database in use.
+    fn hold_database(path: &std::path::Path) -> rusqlite::Connection {
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer
+            .execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE;")
+            .unwrap();
+        writer
+    }
+
+    #[tokio::test]
+    async fn a_new_folder_with_a_database_in_use_deletes_and_asks_nothing_yet() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, id) = device_with_synced_database(&server, &origin).await;
+        let other = second_db_dir(&b);
+        seed_test_db(&other.join("busy.db3"), Some("Busy"), Some("3"), 3);
+        let writer = hold_database(&other.join("busy.db3"));
+        activate_db_root_at(&b, &other);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            matches!(s.state, LibrarySyncState::Syncing { .. })
+        })
+        .await;
+        wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        assert!(SyncState::load(&b.state_dir).entries.contains_key(&id));
+        drop(writer);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        })
+        .await;
+
+        // The question belongs to that folder: in a third one it is not open.
+        let third = b.db_dir.with_file_name("third-databases");
+        std::fs::create_dir(&third).unwrap();
+        seed_test_db(&third.join("busy.db3"), Some("Busy"), Some("4"), 4);
+        let writer = hold_database(&third.join("busy.db3"));
+        activate_db_root_at(&b, &third);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            matches!(s.state, LibrarySyncState::Syncing { .. })
+        })
+        .await;
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
+        assert!(SyncState::load(&b.state_dir).entries.contains_key(&id));
+        drop(writer);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_copy_that_left_the_website_by_itself_is_no_longer_waited_for() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, _, id) = device_asked_about_its_databases(&server, &origin).await;
+        server.fail_all_500.store(true, Ordering::SeqCst);
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::ServerError
+        })
+        .await;
+        server.files.lock().unwrap().remove(&id);
+        server.fail_all_500.store(false, Ordering::SeqCst);
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && SyncState::load(&b.state_dir).pending_removals.is_empty()
+        })
+        .await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_download_waits_while_the_question_is_open_and_other_folders_drop_it() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut config = multi_device_config();
+        config.remote_check_interval = HELD_OPEN;
+        let b = build_harness_with_config(&origin, SyncState::off(), true, &[], config).await;
+        activate_test_db_root(&b);
+        seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        turn_on_synced(&b).await;
+        let theirs = "55555555-5555-4555-8555-555555555555";
+        mock_remote_write(
+            &server,
+            theirs,
+            "Theirs",
+            LibraryFileKind::Games,
+            Some(LibrarySource::Database),
+            BETA_PGN,
+        );
+        let asked = |s: &LibrarySyncSnapshot| {
+            s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        };
+        let other = second_db_dir(&b);
+        activate_db_root_at(&b, &other);
+        wait_for_state(&b.owner, &b.workspace, asked).await;
+        b.owner
+            .get_remote(b.workspace.clone(), vec![theirs.into()])
+            .await
+            .unwrap();
+        wait_for_lists(&b, &server, 1).await;
+        wait_for_state(&b.owner, &b.workspace, asked).await;
+        assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
+
+        // The folder in question can no longer be read: nothing is asked about it.
+        let gone = other.with_file_name("gone");
+        change_while_syncing(&b, || std::fs::rename(&other, &gone)).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderUnavailable
+        })
+        .await;
+        let lists = server.list_count.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(server.list_count.load(Ordering::SeqCst), lists);
+        // Back in the old folder everything goes on, without a website check in between.
+        activate_db_root_at(&b, &b.db_dir);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && b.db_dir.join("Theirs.db3").exists()
+        })
+        .await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn the_old_folder_ends_the_question_without_a_website_check() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut config = multi_device_config();
+        config.remote_check_interval = HELD_OPEN;
+        let b = build_harness_with_config(&origin, SyncState::off(), true, &[], config).await;
+        activate_test_db_root(&b);
+        seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        turn_on_synced(&b).await;
+        let other = second_db_dir(&b);
+        activate_db_root_at(&b, &other);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        })
+        .await;
+        // While the question is open the website is not asked at every scan.
+        let lists = server.list_count.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(server.list_count.load(Ordering::SeqCst), lists);
+        activate_db_root_at(&b, &b.db_dir);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+
+        // Another Library folder is not the one that asks.
+        let elsewhere = b
+            .owner
+            .answer_database_folder(
+                b.other_workspace.clone(),
+                LibrarySyncDatabaseFolderAnswer::Keep,
+            )
+            .await;
+        assert_eq!(elsewhere.unwrap_err(), LibrarySyncError::NotActive);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn turning_sync_off_removes_or_forgets_the_copies_still_waiting_for_removal() {
+        for mode in [LibrarySyncTurnOffMode::Remove, LibrarySyncTurnOffMode::Keep] {
+            let server = MockServerState::new("acct-1");
+            let origin = start_mock_server(Arc::clone(&server)).await;
+            let (b, _, id) = device_asked_about_its_databases(&server, &origin).await;
+            server.fail_all_500.store(true, Ordering::SeqCst);
+            answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
+            wait_for_state(&b.owner, &b.workspace, |s| {
+                s.state == LibrarySyncState::ServerError
+            })
+            .await;
+            b.owner.turn_off(b.workspace.clone(), mode).await.unwrap();
+            server.fail_all_500.store(false, Ordering::SeqCst);
+            wait_for_state(&b.owner, &b.workspace, |s| s.state == LibrarySyncState::Off).await;
+            assert_eq!(SyncState::load(&b.state_dir), SyncState::off());
+            assert_eq!(
+                server.files.lock().unwrap().contains_key(&id),
+                mode == LibrarySyncTurnOffMode::Keep
+            );
+            b.owner.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_cannot_be_stored_leaves_the_question_open() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, _, id) = device_asked_about_its_databases(&server, &origin).await;
+        // A directory in the state file's place refuses the replacement.
+        let state_file = b.state_dir.path().join(STATE_FILE_NAME);
+        let saved = std::fs::read(&state_file).unwrap();
+        std::fs::remove_file(&state_file).unwrap();
+        std::fs::create_dir(&state_file).unwrap();
+        let refused = b
+            .owner
+            .answer_database_folder(b.workspace.clone(), LibrarySyncDatabaseFolderAnswer::Remove)
+            .await;
+        assert_eq!(refused.unwrap_err(), LibrarySyncError::LocalStorage);
+        let turned_off = b
+            .owner
+            .turn_off(b.workspace.clone(), LibrarySyncTurnOffMode::Keep)
+            .await;
+        assert_eq!(turned_off.unwrap_err(), LibrarySyncError::LocalStorage);
+        assert!(server.files.lock().unwrap().contains_key(&id));
+        std::fs::remove_dir(&state_file).unwrap();
+        std::fs::write(&state_file, saved).unwrap();
+        // The question is still open and can be answered at once.
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
+        wait_for_count(&server.delete_count, "the removed copy", |n| n == 1).await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_databases_folder_lets_pgn_files_sync_and_its_successor_deletes_nothing()
+    {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut config = multi_device_config();
+        // A retried run would wait this long: the periodic checks must carry on instead.
+        config.backoff_base = HELD_OPEN;
+        config.backoff_max = HELD_OPEN;
+        let b = build_harness_with_config(
+            &origin,
+            SyncState::off(),
+            true,
+            &[("Alpha.pgn", ALPHA_PGN)],
+            config,
+        )
+        .await;
+        activate_test_db_root(&b);
+        seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        turn_on_synced(&b).await;
+        let alpha = server
+            .files
+            .lock()
+            .unwrap()
+            .values()
+            .find(|file| file.name == "Alpha")
+            .unwrap()
+            .studio_file_id
+            .clone();
+
+        let unplugged = b.db_dir.with_file_name("unplugged");
+        change_while_syncing(&b, || std::fs::rename(&b.db_dir, &unplugged)).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderUnavailable
+        })
+        .await;
+        mock_remote_write(
+            &server,
+            &alpha,
+            "Alpha",
+            LibraryFileKind::Games,
+            Some(LibrarySource::File),
+            BETA_PGN,
+        );
+        let path = b.workspace_dir.join("Alpha.pgn");
+        wait_for_state(&b.owner, &b.workspace, |_| file_reads_as(&path, BETA_PGN)).await;
+
+        // Back again: nothing happened.
+        change_while_syncing(&b, || std::fs::rename(&unplugged, &b.db_dir)).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+
+        // Gone for good, so another folder is chosen without any dialog.
+        change_while_syncing(&b, || std::fs::rename(&b.db_dir, &unplugged)).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderUnavailable
+        })
+        .await;
+        activate_db_root_at(&b, &second_db_dir(&b));
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        })
+        .await;
+        wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        assert_eq!(server.files.lock().unwrap().len(), 2);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn databases_copied_into_the_new_folder_keep_their_rows_and_deletions_there_count() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, id) = device_with_synced_database(&server, &origin).await;
+        let puts = server.put_count.load(Ordering::SeqCst);
+
+        let other = second_db_dir(&b);
+        b.database_repository.retire_idle_entries_for_test();
+        std::fs::copy(b.db_dir.join("club.db3"), other.join("club.db3")).unwrap();
+        activate_db_root_at(&b, &other);
+        wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
+        let moved = wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(moved.files.len(), 1);
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        assert_eq!(only_server_id(&server), id);
+
+        remove_database(&b, &other.join("club.db3")).await;
+        wait_for_count(&server.delete_count, "the removed database's copy", |n| {
+            n == 1
+        })
+        .await;
+        assert!(server.files.lock().unwrap().is_empty());
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_moved_databases_folder_is_followed_without_a_website_check() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut config = multi_device_config();
+        config.remote_check_interval = HELD_OPEN;
+        let b = build_harness_with_config(&origin, SyncState::off(), true, &[], config).await;
+        activate_test_db_root(&b);
+        seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        turn_on_synced(&b).await;
+        let puts = server.put_count.load(Ordering::SeqCst);
+        let first_root = SyncState::load(&b.state_dir).databases_root;
+        assert!(first_root.is_some());
+
+        // Renamed as a whole, the databases look exactly as before to a scan.
+        let other = b.db_dir.with_file_name("other-databases");
+        change_while_syncing(&b, || std::fs::rename(&b.db_dir, &other)).await;
+        activate_db_root_at(&b, &other);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && SyncState::load(&b.state_dir).databases_root != first_root
+        })
+        .await;
+        assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+
+        remove_database(&b, &other.join("club.db3")).await;
+        wait_for_count(&server.delete_count, "the removed database's copy", |n| {
+            n == 1
+        })
+        .await;
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_deselected_database_left_behind_is_not_reported() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, id) = device_with_synced_database(&server, &origin).await;
+        let synced = b.owner.snapshot(b.workspace.clone()).await.unwrap();
+        b.owner
+            .set_file_selected(b.workspace.clone(), synced.files[0].handle.clone(), false)
+            .await
+            .unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && server.files.lock().unwrap().is_empty()
+        })
+        .await;
+        activate_db_root_at(&b, &second_db_dir(&b));
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && s.files.is_empty()
+                && !SyncState::load(&b.state_dir).entries.contains_key(&id)
+        })
+        .await;
+        b.owner.shutdown().await;
+    }
+
+    /// An unreadable folder inside the Databases folder, empty so that no file entry changes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_part_that_becomes_readable_again_ends_the_note_without_a_website_check() {
+        use std::os::unix::fs::PermissionsExt;
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let mut config = multi_device_config();
+        config.remote_check_interval = HELD_OPEN;
+        let b = build_harness_with_config(&origin, SyncState::off(), true, &[], config).await;
+        activate_test_db_root(&b);
+        seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        turn_on_synced(&b).await;
+        let locked = b.db_dir.join("Locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&locked).is_ok() {
+            // A privileged user reads it all the same.
+            b.owner.shutdown().await;
+            return;
+        }
+        b.owner.sync_now(b.workspace.clone()).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderUnavailable
+        })
+        .await;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn the_folder_notes_come_before_the_count_of_files_with_a_problem() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let too_large = vec![b'x'; crate::library_sync::wire::LIBRARY_MAX_BYTES as usize + 1];
+        let b = device(&origin, &[("Huge.pgn", &too_large)]).await;
+        activate_test_db_root(&b);
+        seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        b.owner.turn_on(b.workspace.clone(), vec![]).await.unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Attention { count: 1 }
+        })
+        .await;
+        let unplugged = b.db_dir.with_file_name("unplugged");
+        change_while_syncing(&b, || std::fs::rename(&b.db_dir, &unplugged)).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderUnavailable
+        })
+        .await;
+        activate_db_root_at(&b, &second_db_dir(&b));
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        })
+        .await;
+        b.owner.shutdown().await;
+    }
+
+    /// The old copy of a database linked to a PGN file stays in the folder.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn after_linking_one_database_the_others_still_sync_and_their_deletions_count() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let b = device(&origin, &[]).await;
+        activate_test_db_root(&b);
+        seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
+        seed_test_db(&b.db_dir.join("linked.db3"), Some("Linked"), Some("3"), 3);
+        let synced = turn_on_synced(&b).await;
+        assert_eq!(server.files.lock().unwrap().len(), 2);
+        let linked = synced
+            .files
+            .iter()
+            .find(|file| file.name == "Linked")
+            .unwrap();
+        let LibrarySyncHandle::Database(linked) = linked.handle.clone() else {
+            panic!("expected a database handle");
+        };
+
+        let collections = crate::db::linked_collections::CollectionService::open(
+            ensure_app_owned_default_dir(
+                &AppDataDir::for_test(b._temp.path()),
+                AppOwnedDefaultRoot::Collections,
+            )
+            .unwrap(),
+            Arc::new(Mutex::new(())),
+            Arc::clone(&b.database_repository),
+            Arc::new(crate::SearchCache::default()),
+            b.pgn_repository.clone(),
+        );
+        collections.insert_retired_database_for_test(linked);
+        b.authority.install_collections(collections).unwrap();
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && s.files.len() == 1
+                && server.files.lock().unwrap().len() == 1
+        })
+        .await;
+        remove_database(&b, &b.db_dir.join("club.db3")).await;
+        wait_for_count(&server.delete_count, "the removed database's copy", |n| {
+            n == 2
+        })
+        .await;
+        assert!(b.db_dir.join("linked.db3").exists());
+        b.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_unrelated_database_of_the_same_name_never_replaces_the_website_copy() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let (b, id) = device_with_synced_database(&server, &origin).await;
+        let before = server.files.lock().unwrap()[&id].clone();
+
+        let other = second_db_dir(&b);
+        seed_test_db(&other.join("club.db3"), Some("Club"), Some("3"), 3);
+        activate_db_root_at(&b, &other);
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
+        })
+        .await;
+        answer(&b, LibrarySyncDatabaseFolderAnswer::Keep).await;
+        wait_for_state(&b.owner, &b.workspace, |s| {
+            s.state == LibrarySyncState::Synced && s.files.len() == 1
+        })
+        .await;
+        let files = server.files.lock().unwrap().clone();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[&id], before);
+        assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
         b.owner.shutdown().await;
     }
 

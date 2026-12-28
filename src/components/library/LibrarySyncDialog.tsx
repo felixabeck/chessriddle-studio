@@ -1,5 +1,6 @@
 import type {
   LibrarySyncAttemptFailure,
+  LibrarySyncDatabaseFolderAnswer,
   LibrarySyncError,
   LibrarySyncFile,
   LibrarySyncFileStatus,
@@ -18,7 +19,7 @@ import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { Alert, Box, Button, Checkbox, Group, Progress, Radio, Stack, Text } from "@mantine/core";
 import type { TFunction } from "i18next";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LibrarySyncBadge, type LibrarySyncBadgeColor } from "./LibrarySyncBadge";
 import { libraryButtonProps, libraryDangerButtonProps } from "./presentation";
@@ -35,6 +36,7 @@ export type LibrarySyncDialogProps = {
   onSetFileSelected: (file: LibrarySyncHandle, selected: boolean) => Promise<void>;
   onSyncNow: () => Promise<void>;
   onGetRemote: (ids: string[]) => Promise<void>;
+  onAnswerDatabaseFolder: (answer: LibrarySyncDatabaseFolderAnswer) => Promise<void>;
   onResolveConflict: (
     file: LibrarySyncHandle,
     choice: LibrarySyncResolution,
@@ -482,6 +484,23 @@ function stateSummary(
         }),
         tone: "danger",
       };
+    case "databaseFolderUnavailable":
+      return {
+        message: t("Library.Sync.Status.DatabaseFolderUnavailable", {
+          defaultValue:
+            "The database folder is currently unavailable, so its databases are not synced. Nothing was removed from ChessRiddle.",
+        }),
+        tone: "warning",
+      };
+    case "databaseFolderChanged":
+      return {
+        message: t("Library.Sync.Status.DatabaseFolderChanged", {
+          defaultValue:
+            "Synced databases that are not in the new database folder: {{total}}. Database sync is paused until you choose.",
+          total: state.count,
+        }),
+        tone: "warning",
+      };
     case "localError":
       return {
         message: t("Library.Sync.Status.LocalError", {
@@ -636,8 +655,10 @@ export function LibrarySyncDialog({
   onSyncNow,
   onGetRemote,
   onResolveConflict,
+  onAnswerDatabaseFolder,
 }: LibrarySyncDialogProps) {
   const [conflictKey, setConflictKey] = useState<string | null>(null);
+  const databaseFolderPromptId = useId();
   const { t } = useTranslation();
   const compactDialog = useScaledMaxWidth(COMPACT_DIALOG_WIDTH_EM);
   const filesRef = useRef(snapshot.files);
@@ -863,6 +884,35 @@ export function LibrarySyncDialog({
               <Text size="sm" role="status" fw={500}>
                 {summary.message}
               </Text>
+            )}
+
+            {status === "databaseFolderChanged" && (
+              <Stack gap="xs" role="group" aria-labelledby={databaseFolderPromptId}>
+                <Text size="sm" id={databaseFolderPromptId}>
+                  {t("Library.Sync.DatabaseFolder.Prompt", {
+                    defaultValue:
+                      "What should happen to their copies on ChessRiddle? Databases on this computer are not touched.",
+                  })}
+                </Text>
+                <Group gap="xs" wrap="wrap">
+                  <Button
+                    miw={0}
+                    {...libraryButtonProps}
+                    disabled={busy}
+                    onClick={() => void onAnswerDatabaseFolder("keep")}
+                  >
+                    {t("Library.Sync.DatabaseFolder.Keep", { defaultValue: "Keep copies" })}
+                  </Button>
+                  <Button
+                    miw={0}
+                    {...libraryDangerButtonProps}
+                    disabled={busy}
+                    onClick={() => void onAnswerDatabaseFolder("remove")}
+                  >
+                    {t("Library.Sync.DatabaseFolder.Remove", { defaultValue: "Remove copies" })}
+                  </Button>
+                </Group>
+              </Stack>
             )}
 
             {snapshot.files.length > 0 && (

@@ -853,6 +853,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             library_sync::commands::library_sync_now,
             library_sync::commands::library_sync_get_remote,
             library_sync::commands::library_sync_resolve_conflict,
+            library_sync::commands::library_sync_answer_database_folder,
             version_history::commands::list_versions,
             version_history::commands::set_database_version_history,
             version_history::commands::restore_file_version,
@@ -5038,6 +5039,10 @@ mod blocking_offload_scans {
             ("library_sync_now", ".sync_now("),
             ("library_sync_get_remote", ".get_remote("),
             ("library_sync_resolve_conflict", ".resolve_conflict("),
+            (
+                "library_sync_answer_database_folder",
+                ".answer_database_folder(",
+            ),
         ];
 
         // Single explicit allowlist of non-migrating commands across the entire `src-tauri/src`

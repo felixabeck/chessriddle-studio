@@ -643,6 +643,20 @@ impl Registry {
             })
     }
 
+    /// Whether `file` is the independent database a linked collection replaced: by its handle or,
+    /// once the caller knows the object on disk, by its identity, which survives a rename made
+    /// outside Studio.
+    fn retires_database(&self, file: &DatabaseHandle, identity: Option<(u64, u64)>) -> bool {
+        self.records
+            .iter()
+            .any(|record| record.retired_database.as_ref() == Some(file))
+            || identity.is_some_and(|identity| {
+                self.migrations.iter().any(|intent| {
+                    intent.collection.is_some() && intent.database_identity == identity
+                })
+            })
+    }
+
     fn inactive_migration_index(&self, collection: Uuid) -> bool {
         self.preserves_original(collection) || self.pending_destination(collection)
     }
@@ -2088,15 +2102,16 @@ impl CollectionService {
         operation: PathOperation,
         cancellation: &CancellationToken,
     ) -> Result<(), Error> {
-        let records = Self::state(&mut *self.lock(cancellation)?)?.records.clone();
-        if records
-            .iter()
-            .any(|record| record.retired_database.as_ref() == Some(file))
-        {
+        let records = {
+            let mut guard = self.lock(cancellation)?;
+            let registry = Self::state(&mut guard)?;
+            (!registry.retires_database(file, None)).then(|| registry.records.clone())
+        };
+        let Some(records) = records else {
             return Err(Error::Conflict(
                 "database was linked and is no longer an independent edit source".into(),
             ));
-        }
+        };
         if let Some(record) = records
             .iter()
             .find(|record| record.database.as_ref() == Some(file))
@@ -2121,9 +2136,9 @@ impl CollectionService {
     ) -> Result<(), Error> {
         let mut guard = self.lock(&CancellationToken::new())?;
         let registry = Self::state(&mut guard)?;
-        if registry.records.iter().any(|record| {
-            record.retired_database.as_ref() == Some(file)
-                || record.database.as_ref() == Some(file)
+        if registry.retires_database(file, None)
+            || registry.records.iter().any(|record| {
+                record.database.as_ref() == Some(file)
                     && (matches!(
                         operation,
                         PathOperation::DatabaseCreate | PathOperation::DatabaseMutate
@@ -2132,14 +2147,24 @@ impl CollectionService {
                             record.purpose,
                             WorkspaceFileType::Game | WorkspaceFileType::Tournament
                         ))
-        }) {
+            })
+        {
             return Err(Error::Conflict(INDEX_DATABASE_REFUSAL.into()));
         }
         Ok(())
     }
 
-    #[cfg(test)]
-    pub(crate) fn insert_retired_database_for_test(&self, file: DatabaseHandle) {
+    pub(crate) fn is_retired_database(
+        &self,
+        file: &DatabaseHandle,
+        identity: Option<(u64, u64)>,
+    ) -> Result<bool, Error> {
+        let mut guard = self.lock(&CancellationToken::new())?;
+        Ok(Self::state(&mut guard)?.retires_database(file, identity))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn insert_retired_database_for_test(&self, file: DatabaseHandle) {
         let source = FileWorkspaceHandle::new(file.path_ref().clone());
         Self::state(&mut self.lock(&CancellationToken::new()).unwrap())
             .unwrap()
@@ -2191,10 +2216,7 @@ impl CollectionService {
         self.guard_database(file, operation)?;
         let mut guard = self.lock(&CancellationToken::new())?;
         let registry = Self::state(&mut guard)?;
-        if registry
-            .migrations
-            .iter()
-            .any(|intent| intent.collection.is_some() && intent.database_identity == identity)
+        if registry.retires_database(file, Some(identity))
             || registry.records.iter().any(|record| {
                 self.target(record)
                     .is_ok_and(|target| target.identity() == identity)

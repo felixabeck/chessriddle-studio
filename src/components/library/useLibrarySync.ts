@@ -1,5 +1,6 @@
 import type {
     FileWorkspaceHandle,
+    LibrarySyncDatabaseFolderAnswer,
     LibrarySyncError,
     LibrarySyncHandle,
     LibrarySyncResolution,
@@ -30,6 +31,7 @@ export type UseLibrarySyncResult = {
         serverVersion: number,
         localSha: string,
     ) => Promise<void>;
+    answerDatabaseFolder: (answer: LibrarySyncDatabaseFolderAnswer) => Promise<void>;
 };
 
 function toSyncError(error: unknown): LibrarySyncError {
@@ -38,7 +40,7 @@ function toSyncError(error: unknown): LibrarySyncError {
 
 /**
  * Single renderer adapter for Studio Library sync (S-6).
- * Owns the snapshot, event subscription, and the five commands; persists nothing in the renderer.
+ * Owns the snapshot, event subscription, and the commands; persists nothing in the renderer.
  */
 export function useLibrarySync(workspace: FileWorkspaceHandle | null): UseLibrarySyncResult {
     const workspaceKey = workspace ? capabilityKey(workspace) : null;
@@ -280,6 +282,12 @@ export function useLibrarySync(workspace: FileWorkspaceHandle | null): UseLibrar
         [runAction],
     );
 
+    const answerDatabaseFolder = useCallback(
+        (answer: LibrarySyncDatabaseFolderAnswer) =>
+            runAction((target) => tauri.librarySyncAnswerDatabaseFolder(target, answer)),
+        [runAction],
+    );
+
     const matchesWorkspace =
         snapshot !== null &&
         workspaceKey !== null &&
@@ -295,5 +303,6 @@ export function useLibrarySync(workspace: FileWorkspaceHandle | null): UseLibrar
         syncNow,
         getRemote,
         resolveConflict,
+        answerDatabaseFolder,
     };
 }

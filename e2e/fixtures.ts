@@ -3264,6 +3264,7 @@ export function librarySyncCommands(overrides: {
     syncNow?: MockCommand;
     getRemote?: MockCommand;
     resolveConflict?: MockCommand;
+    answerDatabaseFolder?: MockCommand;
 }): NonNullable<MockScenario["commands"]> {
     return {
         ...(overrides.snapshot ? { library_sync_snapshot: overrides.snapshot } : {}),
@@ -3276,6 +3277,9 @@ export function librarySyncCommands(overrides: {
         ...(overrides.getRemote ? { library_sync_get_remote: overrides.getRemote } : {}),
         ...(overrides.resolveConflict
             ? { library_sync_resolve_conflict: overrides.resolveConflict }
+            : {}),
+        ...(overrides.answerDatabaseFolder
+            ? { library_sync_answer_database_folder: overrides.answerDatabaseFolder }
             : {}),
     };
 }

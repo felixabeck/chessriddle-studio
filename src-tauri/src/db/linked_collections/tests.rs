@@ -3408,16 +3408,7 @@ mod native_tests {
             PathOperation::DatabaseRead,
         )
         .unwrap();
-        let intent = fixture.migration(database, None, MigrationChoice::Database);
-        fixture
-            .service
-            .migrate(
-                &fixture.state.pgn_path_authority,
-                &fixture.state.workspace_mutation,
-                intent,
-                &CancellationToken::new(),
-            )
-            .unwrap();
+        fixture.link(database);
         // A live original pool also refuses aliases. Release it so this case proves durable
         // collection retirement independently of that transient repository protection.
         fixture
@@ -10122,16 +10113,7 @@ mod native_tests {
             game(Some("123"), "e4 e5", "legacy history").replace("[UTCTime \"12:00:00\"]\n", "");
         let database = fixture.reference("legacy-identity", &original);
         std::fs::remove_file(fixture.path("import-legacy-identity")).unwrap();
-        let intent = fixture.migration(database, None, MigrationChoice::Database);
-        let collection = fixture
-            .service
-            .migrate(
-                &fixture.state.pgn_path_authority,
-                &fixture.state.workspace_mutation,
-                intent,
-                &CancellationToken::new(),
-            )
-            .unwrap();
+        let collection = fixture.link(database);
         assert!(matches!(collection.status, CollectionStatus::Ready), "valid legacy games became unsearchable because account identity fields were incomplete");
         assert_eq!(fixture.rows(&collection).len(), 1);
         let before = std::fs::read(fixture.path("migrated")).unwrap();
@@ -12167,16 +12149,7 @@ mod native_tests {
             "[Event \"Club\"]\n[Site \"Berlin\"]\n[Date \"2026.11.26\"]\n[Round \"1\"]\n[White \"Alice\"]\n[Black \"Bob\"]\n[Result \"*\"]\n[ScoresheetPhotos \"{photos}\"]\n\n1. e4 e5 *\n"
         );
         let database = fixture.reference("photo-migration", &photo_pgn);
-        let intent = fixture.migration(database, None, MigrationChoice::Database);
-        let collection = fixture
-            .service
-            .migrate(
-                &fixture.state.pgn_path_authority,
-                &fixture.state.workspace_mutation,
-                intent,
-                &CancellationToken::new(),
-            )
-            .unwrap();
+        let collection = fixture.link(database);
         let migrated_file = fixture
             .state
             .pgn_path_authority

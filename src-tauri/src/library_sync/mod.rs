@@ -151,6 +151,14 @@ pub(crate) enum LibrarySyncResolution {
     KeepBoth,
 }
 
+/// What becomes of the website copies of databases that are not in the new Databases folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum LibrarySyncDatabaseFolderAnswer {
+    Keep,
+    Remove,
+}
+
 /// What a synced website file is in Studio, as far as the website knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -252,16 +260,31 @@ pub(crate) struct LibrarySyncFile {
 pub(crate) enum LibrarySyncState {
     Off,
     OtherFolder,
-    Syncing { done: u32, total: u32 },
+    Syncing {
+        done: u32,
+        total: u32,
+    },
     Synced,
-    Attention { count: u32 },
-    Removing { done: u32, total: u32 },
+    Attention {
+        count: u32,
+    },
+    Removing {
+        done: u32,
+        total: u32,
+    },
     Offline,
     ServerBusy,
     ServerError,
     SignInNeeded,
     Unavailable,
     FolderUnavailable,
+    /// The Databases folder cannot be read now: PGN files sync, databases wait untouched.
+    DatabaseFolderUnavailable,
+    /// Another Databases folder was chosen and `count` synced databases are not in it. PGN files
+    /// sync, databases wait until the user answers.
+    DatabaseFolderChanged {
+        count: u32,
+    },
     LocalError,
 }
 

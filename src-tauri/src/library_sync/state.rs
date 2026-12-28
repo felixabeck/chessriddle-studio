@@ -10,7 +10,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::{OsStr, OsString},
     io::{Read, Write},
     path::Path,
@@ -159,6 +159,15 @@ pub(crate) struct SyncState {
     pub account_id: Option<String>,
     pub mode: SyncMode,
     pub workspace: Option<FileWorkspaceHandle>,
+    /// Registry id of the Databases folder the database entries belong to. The id, not the path: a
+    /// folder deleted and created again at the same path is another folder. Absent in state
+    /// written before Studio remembered the folder and until the first scan that names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub databases_root: Option<String>,
+    /// Website copies the user asked to remove after the Databases folder changed. They stay here
+    /// until the website no longer lists them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub pending_removals: BTreeSet<String>,
     pub entries: BTreeMap<String, SyncEntry>,
     /// Initial deselections recorded at turn-on before the first server list runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -176,12 +185,28 @@ impl Default for SyncState {
 }
 
 impl SyncState {
+    /// Whether `active_root` is another Databases folder than the one the entries belong to.
+    pub(crate) fn is_other_databases_root(&self, active_root: Option<&str>) -> bool {
+        matches!(
+            (self.databases_root.as_deref(), active_root),
+            (Some(known), Some(active)) if known != active
+        )
+    }
+
+    /// Whether the website row `id` may be linked to an item here: no entry holds it and it is not
+    /// waiting to be removed.
+    pub(crate) fn offers_row(&self, id: &str) -> bool {
+        !self.entries.contains_key(id) && !self.pending_removals.contains(id)
+    }
+
     pub(crate) fn off() -> Self {
         Self {
             version: STATE_VERSION,
             account_id: None,
             mode: SyncMode::Off,
             workspace: None,
+            databases_root: None,
+            pending_removals: BTreeSet::new(),
             entries: BTreeMap::new(),
             pending_deselected_locators: Vec::new(),
             pending_selected_locators: Vec::new(),
@@ -213,10 +238,15 @@ impl SyncState {
         }
         match serde_json::from_slice::<Self>(&bytes) {
             Ok(mut state)
-                if state.version == STATE_VERSION && state.entries.len() <= MAX_STATE_ENTRIES =>
+                if state.version == STATE_VERSION
+                    && state.entries.len() <= MAX_STATE_ENTRIES
+                    && state.pending_removals.len() <= MAX_STATE_ENTRIES =>
             {
                 let before = state.entries.len();
                 state.entries.retain(|id, _| is_valid_studio_file_id(id));
+                state
+                    .pending_removals
+                    .retain(|id| is_valid_studio_file_id(id));
                 if state.entries.len() != before {
                     log::warn!(
                         "dropped {} library sync state entries with non-UUID keys",
@@ -227,9 +257,10 @@ impl SyncState {
             }
             Ok(state) => {
                 log::warn!(
-                    "library sync state schema version {} or entry count {} unsupported; resetting to off",
+                    "library sync state schema version {}, entry count {} or removal count {} unsupported; resetting to off",
                     state.version,
-                    state.entries.len()
+                    state.entries.len(),
+                    state.pending_removals.len()
                 );
                 Self::off()
             }
@@ -294,6 +325,18 @@ mod tests {
     }
 
     #[test]
+    fn too_many_pending_removals_read_as_off() {
+        let (_temp, dir) = test_dir();
+        let mut state = SyncState::off();
+        state.mode = SyncMode::On;
+        state.pending_removals = (0..=MAX_STATE_ENTRIES)
+            .map(|n| format!("11111111-1111-4111-8111-{n:012}"))
+            .collect();
+        state.save(&dir).unwrap();
+        assert_eq!(SyncState::load(&dir), SyncState::off());
+    }
+
+    #[test]
     fn load_drops_non_uuid_entry_keys() {
         let (_temp, dir) = test_dir();
         let mut state = SyncState::off();
@@ -349,6 +392,11 @@ mod tests {
             account_id: Some("acct-1".into()),
             mode: SyncMode::On,
             workspace: Some(workspace.clone()),
+            databases_root: Some("root-1".into()),
+            pending_removals: BTreeSet::from([
+                "44444444-4444-4444-8444-444444444444".into(),
+                "../evil".into(),
+            ]),
             entries: BTreeMap::new(),
             pending_deselected_locators: vec![StoredLocator(vec![OsString::from("skip.pgn")])],
             pending_selected_locators: vec![StoredLocator(vec![OsString::from("mega.db3")])],
@@ -398,6 +446,12 @@ mod tests {
         assert_eq!(loaded.account_id.as_deref(), Some("acct-1"));
         assert_eq!(loaded.mode, SyncMode::On);
         assert_eq!(loaded.workspace, Some(workspace));
+        assert_eq!(loaded.databases_root.as_deref(), Some("root-1"));
+        assert_eq!(
+            loaded.pending_removals,
+            BTreeSet::from(["44444444-4444-4444-8444-444444444444".to_owned()]),
+            "an id that is no UUID never reaches a request"
+        );
         assert_eq!(
             loaded.pending_deselected_locators,
             vec![StoredLocator(vec![OsString::from("skip.pgn")])]
@@ -464,6 +518,8 @@ mod tests {
             account_id: Some("acct-v1".into()),
             mode: SyncMode::On,
             workspace: Some(workspace),
+            databases_root: None,
+            pending_removals: BTreeSet::new(),
             entries: BTreeMap::new(),
             pending_deselected_locators: Vec::new(),
             pending_selected_locators: Vec::new(),

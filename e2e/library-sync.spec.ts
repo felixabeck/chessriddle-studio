@@ -521,3 +521,60 @@ test("library-sync: files from other devices and the choice for a file changed o
         },
     ]);
 });
+
+for (const { state, badge, message } of [
+    {
+        state: { status: "databaseFolderUnavailable" },
+        badge: "Database folder unavailable",
+        message: "The database folder is currently unavailable",
+    },
+    {
+        state: { status: "databaseFolderChanged", count: 2 },
+        badge: "Database folder changed",
+        message: "Synced databases that are not in the new database folder: 2.",
+    },
+] satisfies { state: LibrarySyncState; badge: string; message: string }[]) {
+    test(`library-sync: ${state.status} is named on the button and explained in the dialog`, async ({
+        page,
+        mockScenario,
+        assertAccessible,
+        assertNoHorizontalOverflow,
+    }, testInfo) => {
+        await mockScenario({
+            commands: {
+                ...filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]]),
+                ...librarySyncCommands({
+                    snapshot: { result: snapshot(1, state, [syncOnFiles[0]]) },
+                    answerDatabaseFolder: {
+                        result: snapshot(2, { status: "synced" }, [syncOnFiles[0]]),
+                    },
+                }),
+            },
+        });
+        await page.goto("/library");
+        await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+        const syncButton = page
+            .getByRole("group", { name: "Add New" })
+            .getByRole("button", { name: /Sync with ChessRiddle/ });
+        await expect(syncButton).toContainText(badge);
+        await assertButtonGlyphsUnclipped(syncButton);
+        await assertNoHorizontalOverflow();
+        await syncButton.click();
+        const dialog = page.getByRole("dialog", { name: "Sync with ChessRiddle" });
+        await expect(dialog.getByText(message)).toBeVisible();
+        await assertAccessible();
+        await assertNoHorizontalOverflow();
+        await waitForTransitionsSettled(page);
+        await page.screenshot({ path: testInfo.outputPath(`${state.status}-dialog.png`) });
+
+        const keep = dialog.getByRole("button", { name: "Keep copies", exact: true });
+        const remove = dialog.getByRole("button", { name: "Remove copies", exact: true });
+        if (state.status === "databaseFolderChanged") {
+            await expect(remove).toBeVisible();
+            await keep.click();
+            await expect(dialog.getByText("All selected files are synced.")).toBeVisible();
+        }
+        await expect(keep).toHaveCount(0);
+        await expect(remove).toHaveCount(0);
+    });
+}

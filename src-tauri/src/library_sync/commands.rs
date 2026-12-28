@@ -3,8 +3,9 @@
 use crate::{
     infra::path_authority::FileWorkspaceHandle,
     library_sync::{
-        worker::ResolutionRequest, LibrarySyncError, LibrarySyncHandle, LibrarySyncOwner,
-        LibrarySyncResolution, LibrarySyncSnapshot, LibrarySyncTurnOffMode,
+        worker::ResolutionRequest, LibrarySyncDatabaseFolderAnswer, LibrarySyncError,
+        LibrarySyncHandle, LibrarySyncOwner, LibrarySyncResolution, LibrarySyncSnapshot,
+        LibrarySyncTurnOffMode,
     },
     StudioState,
 };
@@ -100,5 +101,19 @@ pub(crate) async fn library_sync_resolve_conflict(
                 local_sha,
             },
         )
+        .await
+}
+
+/// Answers the question a changed Databases folder raised: keep or remove the website copies of the
+/// synced databases that are not in it. Without that question it changes nothing.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn library_sync_answer_database_folder(
+    state: tauri::State<'_, StudioState>,
+    workspace: FileWorkspaceHandle,
+    answer: LibrarySyncDatabaseFolderAnswer,
+) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
+    sync_owner(&state)?
+        .answer_database_folder(workspace, answer)
         .await
 }
