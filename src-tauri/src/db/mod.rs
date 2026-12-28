@@ -379,13 +379,22 @@ pub fn resolve_database(
         collections.guard_database(handle, operation)?;
         collections.ensure_database(authority, handle)?;
     }
-    let target = authority.with_paths(&[Place::Stored(handle.path_ref())], |authority| {
-        authority.database_file_target(handle, operation)
-    })??;
+    let target = checked_database_target(authority, handle, operation)?;
     if let Some(collections) = authority.collections()? {
         collections.guard_database_target(handle, operation, target.identity())?;
     }
     Ok(target)
+}
+
+/// The verified file behind `handle`, before the linked-collection guards of [`resolve_database`].
+fn checked_database_target(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    handle: &DatabaseHandle,
+    operation: PathOperation,
+) -> Result<DatabaseFileTarget, Error> {
+    authority.with_paths(&[Place::Stored(handle.path_ref())], |authority| {
+        authority.database_file_target(handle, operation)
+    })?
 }
 
 /// Whether `handle` is the old copy of a database that was linked to a PGN file. The file stays
@@ -400,9 +409,7 @@ pub fn is_retired_database(
     if collections.is_retired_database(handle, None)? {
         return Ok(true);
     }
-    let target = authority.with_paths(&[Place::Stored(handle.path_ref())], |authority| {
-        authority.database_file_target(handle, PathOperation::DatabaseRead)
-    })??;
+    let target = checked_database_target(authority, handle, PathOperation::DatabaseRead)?;
     collections.is_retired_database(handle, Some(target.identity()))
 }
 
