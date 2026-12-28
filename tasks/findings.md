@@ -42206,7 +42206,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### With Library sync on, every file made with "Create file" is reported as "1 file not synced" until it holds a game
 
-* **ID:** f-20261228-20 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-20 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. The website's real PGN parser (local copy) was run on `*`; the rest is read from source.
 * **Where:** `src/components/files/useFileWorkspace.ts:515-525`; `src-tauri/src/library_sync/scan.rs:396-450`; `src-tauri/src/library_sync/worker.rs:95-132` (`candidate_file_status`); `src-tauri/src/library_sync/mod.rs:216-235`
@@ -42215,6 +42215,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** recognise a PGN file whose text, without BOM and white space, is empty or `*`, and keep that in the scan cache. While its entry has no base, send nothing and show the existing text "No games" as a status that is not attention; keep it ticked, so it uploads by itself once it has a game. Must also hold for files whose refusal is already remembered. Do not reuse the `empty` flag: its status counts as attention and stops downloads into a linked file. Once a file has a base, keep today's behaviour. Do not write a header block instead: all new files would have equal bytes, and pass 4 would link unrelated files of two computers.
 * **Proof:** worker, mock refusing `*`: file `*`: no PUT, `Synced`, still ticked (red: one PUT, `Attention`); then write a game: one PUT. Controls: a header-only game is uploaded; an illegal move is still attention.
 * **Prior art:** d-20261129-65, d-20261129-66, d-20261128-01 (empty databases stay quiet).
+* **Handled 2026-12-28:** commit b69356f14. The scan marks a PGN file that holds only white space, a byte order mark or `*`. While it has no agreed state with the website, nothing is sent and it shows "No games" in grey (`noGamesYet`), also when an older refusal is remembered. It stays ticked and is uploaded with its first game. A file synced before keeps today's behaviour.
+* **Proof:** `a_new_file_waits_quietly_for_its_first_game`, `a_file_without_games_is_sent_only_once_it_was_synced_before`, the scan table test and the dialog test, each seen red; the dialog was also looked at in a browser.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"f940e9a9ed4ce327798d8ac015ceb999294d2177f01abae17ceef0b7a7ec6eea","header_sha256":"7059806f7fc96feec7ff2cf294cc45ef7a81e0d7564aa1d8491a8b8fb6c47043","header_status":"handled","input_sha256":"18b5cb88b566f298ffe5b7473d3971663b032aa459e016b464f2d5c953fc3f86","kind":"mutation-receipt","operation":"3e4eebe127d01f234ba4518cc6aeef666b34f4a1b51ef24c8a803c8e8a401f21","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-20"],"target":"f-20261228-20","v":1} -->
 
 ### Importing a large database while Library sync is on ticks it for sync and leaves a permanent "1 file not synced"
 
