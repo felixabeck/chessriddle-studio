@@ -242,6 +242,26 @@ fn unread_summary(
     }
 }
 
+/// A connection whose secret is gone or cannot be decoded. A sign-in is recognised by the name it
+/// is always stored under; that decides what the user is told, never what the connection may do.
+fn lost_sign_in_kind(label: &str) -> Option<ConnectionKind> {
+    match label {
+        CHATGPT_LABEL => Some(ConnectionKind::ChatGpt),
+        GROK_LABEL => Some(ConnectionKind::Grok),
+        _ => None,
+    }
+}
+
+fn lost_summary(handle: CoachConnectionHandle, label: String) -> ConnectionSummary {
+    match lost_sign_in_kind(&label) {
+        Some(kind) => ConnectionSummary {
+            kind,
+            ..unread_summary(handle, label, ConnectionStatus::SignInAgain)
+        },
+        None => unread_summary(handle, label, ConnectionStatus::NeedsRepair),
+    }
+}
+
 fn summary(handle: CoachConnectionHandle, label: String, secret: &Secret) -> ConnectionSummary {
     match secret {
         Secret::Api { address, key } => ConnectionSummary {
@@ -281,22 +301,24 @@ impl Connections {
     }
 
     /// The stored secret of one connection: `NotFound` when the connection does not exist,
-    /// `NeedsRepair` when its secret is missing or cannot be decoded, `Storage` when the keyring
-    /// could not be asked. The last one says nothing about the connection and passes.
+    /// `NeedsRepair` when its secret is missing or cannot be decoded (`SignInAgain` for a
+    /// sign-in), `Storage` when the keyring could not be asked. The last one says nothing about
+    /// the connection and passes.
     pub(crate) async fn secret(&self, handle: CoachConnectionHandle) -> Result<Secret, CoachError> {
-        let known = self
+        let account = self
             .credentials
             .list()
             .await
             .map_err(storage_failure("reading the connection registry"))?
             .into_iter()
-            .any(|account| account.handle == handle);
-        if !known {
-            return Err(CoachError::NotFound);
-        }
+            .find(|account| account.handle == handle)
+            .ok_or(CoachError::NotFound)?;
         self.stored_secret(handle)
             .await?
-            .ok_or(CoachError::NeedsRepair)
+            .ok_or(match lost_sign_in_kind(&account.username) {
+                Some(_) => CoachError::SignInAgain,
+                None => CoachError::NeedsRepair,
+            })
     }
 
     /// What the keyring holds for a listed connection: `None` when there is nothing, or nothing
@@ -337,7 +359,7 @@ impl Connections {
             let (handle, label) = (account.handle, account.username);
             connections.push(match self.stored_secret(handle.clone()).await {
                 Ok(Some(secret)) => summary(handle, label, &secret),
-                Ok(None) => unread_summary(handle, label, ConnectionStatus::NeedsRepair),
+                Ok(None) => lost_summary(handle, label),
                 Err(_) => unread_summary(handle, label, ConnectionStatus::StorageUnavailable),
             });
         }
@@ -489,8 +511,28 @@ impl Connections {
         .await
     }
 
+    /// The connections named `label` whose secret is gone or cannot be decoded.
+    async fn lost(&self, label: &str) -> Result<Vec<CoachConnectionHandle>, CoachError> {
+        let accounts = self
+            .credentials
+            .list()
+            .await
+            .map_err(storage_failure("reading the connection registry"))?;
+        let mut lost = Vec::new();
+        for account in accounts {
+            if account.username == label
+                && self.stored_secret(account.handle.clone()).await?.is_none()
+            {
+                lost.push(account.handle);
+            }
+        }
+        Ok(lost)
+    }
+
     /// Stores a completed sign-in: in the place of the existing connection of its kind, which
-    /// keeps its handle, or as a new connection.
+    /// keeps its handle, or as a new connection. A new one replaces every connection of that name
+    /// whose secret is gone. It does not take over such a handle: what the user agreed to is
+    /// remembered by it, and the name alone does not prove which provider it stood for.
     async fn save_sign_in(
         &self,
         existing: Option<CoachConnectionHandle>,
@@ -498,9 +540,19 @@ impl Connections {
         secret: Secret,
     ) -> Result<ConnectionSaved, CoachError> {
         let Some(handle) = existing else {
-            return self
-                .store_new(label.to_owned(), secret, MAX_CONNECTIONS)
-                .await;
+            let limit = if self.lost(label).await?.is_empty() {
+                MAX_CONNECTIONS
+            } else {
+                MAX_STORED_CONNECTIONS
+            };
+            let saved = self.store_new(label.to_owned(), secret, limit).await?;
+            // Read again: the keyring just took a secret, so what it does not show now is gone and
+            // not only hidden behind its lock. A failure is logged where it happened, and the
+            // connection stays listed.
+            for handle in self.lost(label).await.unwrap_or_default() {
+                let _ = self.remove(handle).await;
+            }
+            return Ok(saved);
         };
         let durability_uncertain = self
             .credentials
@@ -1085,6 +1137,62 @@ mod tests {
                 "email": "player@example.com",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_whose_secret_is_gone_asks_to_sign_in_again_and_the_next_one_replaces_it() {
+        let (connections, store, _directory) = connections();
+        let key = |handle: &CoachConnectionHandle| format!("coach-connection:{}", handle.0);
+        let lost = connections
+            .save_chatgpt(signed_in(Some("refresh-1")))
+            .await
+            .unwrap()
+            .connection
+            .handle;
+        let address = connections
+            .save_api(api(None, "Home", "http://localhost:11434/v1", None))
+            .await
+            .unwrap()
+            .connection
+            .handle;
+        store.delete(&key(&lost)).unwrap();
+        store.delete(&key(&address)).unwrap();
+        // The lost sign-in takes no place from the one that replaces it.
+        for _ in 2..MAX_CONNECTIONS {
+            connections
+                .save_api(api(None, "Other", "http://localhost:11434/v1", None))
+                .await
+                .unwrap();
+        }
+
+        let listed = connections.list().await.unwrap();
+        assert_eq!(
+            listed
+                .iter()
+                .filter(|connection| connection.status != ConnectionStatus::Ready)
+                .map(|connection| (connection.kind, connection.status))
+                .collect::<Vec<_>>(),
+            [
+                (ConnectionKind::ChatGpt, ConnectionStatus::SignInAgain),
+                (ConnectionKind::Api, ConnectionStatus::NeedsRepair),
+            ]
+        );
+        assert!(matches!(
+            connections.secret(lost.clone()).await,
+            Err(CoachError::SignInAgain)
+        ));
+
+        let renewed = connections
+            .save_chatgpt(signed_in(Some("refresh-2")))
+            .await
+            .unwrap()
+            .connection
+            .handle;
+        assert_ne!(renewed, lost);
+        let handles = connections.handles().await.unwrap();
+        assert_eq!(handles.len(), MAX_CONNECTIONS);
+        assert!(handles.contains(&renewed) && handles.contains(&address));
+        assert!(!handles.contains(&lost));
     }
 
     #[tokio::test]

@@ -455,14 +455,24 @@ async fn revoke_given_up_tokens<S: OAuthServices>(
     .await;
 }
 
-/// Revokes the tokens of logouts the last run could not finish. Runs once, after the credential
-/// store was initialized.
-pub async fn revoke_tokens_given_up_at_start(state: &AppState) {
-    revoke_given_up_tokens(
+/// Finishes the sign-ins and logouts the last run could not finish, and revokes the tokens of
+/// those logouts. Runs once, after the credential store was initialized.
+pub async fn finish_interrupted_at_start(state: &AppState) {
+    finish_interrupted(
         &state.credentials,
         &ProdOAuthServices::new(state.json_http_client.clone()),
     )
     .await;
+}
+
+async fn finish_interrupted<S: OAuthServices>(
+    credentials: &Arc<crate::credentials::CredentialManager>,
+    services: &S,
+) {
+    if let Err(error) = credentials.finish_interrupted_async().await {
+        warn!("an interrupted Lichess account change is not finished yet: {error:?}");
+    }
+    revoke_given_up_tokens(credentials, services).await;
 }
 
 #[tauri::command]
@@ -1991,12 +2001,12 @@ mod tests {
         store.silent.store(false, Ordering::Relaxed);
         let restarted = started_credentials(store.clone(), temp.path());
         assert!(restarted.list().unwrap().is_empty());
-        revoke_given_up_tokens(&restarted, &services).await;
+        finish_interrupted(&restarted, &services).await;
         assert_eq!(*services.revoked_tokens.lock().await, vec!["token"]);
 
         // The finished logout left nothing to revoke at the start after that.
         let later = started_credentials(store, temp.path());
-        revoke_given_up_tokens(&later, &services).await;
+        finish_interrupted(&later, &services).await;
         assert_eq!(*services.revoked_tokens.lock().await, vec!["token"]);
     }
 

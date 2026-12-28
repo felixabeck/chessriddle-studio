@@ -455,7 +455,7 @@ describe("initializePersistedSessions", () => {
             },
         ]);
         expect(mocks.getLichessAccount).toHaveBeenCalledExactlyOnceWith({
-            handle: "native-handle",
+            username: "Player",
         });
     });
 
@@ -475,7 +475,7 @@ describe("initializePersistedSessions", () => {
 
             expect(decodeCompressedOrJson(localStorage.getItem("sessions"))).toEqual([]);
             expect(mocks.getLichessAccount).toHaveBeenCalledExactlyOnceWith({
-                handle: "native-handle",
+                username: "Player",
             });
         },
     );

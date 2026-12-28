@@ -467,9 +467,8 @@ async fn authenticated_json(
 ) -> Result<String, Error> {
     let token = state
         .credentials
-        .token_async(handle.clone())
-        .await?
-        .ok_or_else(|| Error::InvalidInput("Lichess account is unavailable".into()))?;
+        .lichess_token_async(handle.clone())
+        .await?;
     let deadline = tokio::time::Instant::now() + PLAYER_EXPLORER_DEADLINE;
     let response = client.get(url).bearer_auth(token).send().await?;
     authenticated_body(response, mode, deadline).await
@@ -753,6 +752,25 @@ pub async fn get_authenticated_lichess_explorer(
 mod tests {
     use super::*;
     use futures_util::{stream, StreamExt};
+
+    #[tokio::test]
+    async fn a_request_for_an_account_without_a_token_asks_for_a_new_sign_in() {
+        let state = AppState::try_new(std::sync::Arc::new(
+            crate::credentials::CredentialManager::new(std::sync::Arc::new(
+                crate::credentials::MemoryCredentialStore::default(),
+            )),
+        ))
+        .unwrap();
+        let answer = authenticated_json(
+            &LichessAccountHandle::new(),
+            &state,
+            &state.json_http_client,
+            Url::parse("http://127.0.0.1:1/").unwrap(),
+            AuthenticatedBodyMode::SingleObject,
+        )
+        .await;
+        assert!(matches!(answer, Err(Error::OAuthFailure(_))), "{answer:?}");
+    }
 
     #[test]
     fn only_the_player_explorer_reads_ndjson_snapshots() {

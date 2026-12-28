@@ -778,6 +778,7 @@ pub(crate) fn initialize(app: &tauri::AppHandle) -> Result<Coach, CoachError> {
     .map_err(connections::storage_failure(
         "opening the connection registry",
     ))?;
+    credentials.finish_interrupted_in_background();
     Coach::new(available_for(&identifier), credentials)
 }
 

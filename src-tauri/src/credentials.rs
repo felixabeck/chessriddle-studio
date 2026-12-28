@@ -9,7 +9,7 @@ use std::fs;
 
 use crate::{
     error::Error,
-    infra::blocking::BLOCKING_GATEWAY,
+    infra::blocking::{BlockingGateway, BLOCKING_GATEWAY},
     infra::{
         fs::AtomicFileOutcome,
         path_authority::{
@@ -30,6 +30,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
     },
+    time::{Duration, Instant},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -162,8 +163,8 @@ pub struct ProviderRemoval {
 
 /// The async door to one provider's journaled credentials. Only this adapter may use the shared
 /// journal's internal record representation: its manager and Lichess-shaped records never leave
-/// the credential subsystem. Every call offloads the keyring and registry work to the blocking
-/// gateway.
+/// the credential subsystem. Keyring and registry work runs on the manager's own gateway; `list`
+/// answers from memory.
 pub struct ProviderCredentials<H> {
     manager: CredentialManager,
     handle: std::marker::PhantomData<fn() -> H>,
@@ -248,8 +249,28 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
         }
     }
 
+    /// See [`CredentialManager::initialize`].
     pub fn initialize(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
         self.manager.initialize(app_data_dir)
+    }
+
+    /// See [`CredentialManager::finish_interrupted`].
+    pub async fn finish_interrupted(self: &Arc<Self>) -> Result<(), Error> {
+        self.blocking(CredentialManager::finish_interrupted).await
+    }
+
+    /// Finishes what the last run left behind, without keeping the start waiting for a keyring
+    /// that may ask for its password.
+    pub fn finish_interrupted_in_background(self: &Arc<Self>) {
+        let credentials = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = credentials.finish_interrupted().await {
+                log::warn!(
+                    "an interrupted change of {} is not finished yet: {error:?}",
+                    credentials.manager.provider.registry_file()
+                );
+            }
+        });
     }
 
     async fn blocking<T, F>(self: &Arc<Self>, work: F) -> Result<T, Error>
@@ -258,25 +279,25 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
         F: FnOnce(&CredentialManager) -> Result<T, Error> + Send + 'static,
     {
         let credentials = self.clone();
-        BLOCKING_GATEWAY
+        self.manager
+            .keyring_gateway
             .spawn_cancellable(CancellationToken::new(), move |_| {
                 work(&credentials.manager)
             })
             .await
     }
 
+    /// Answered from memory, also while a keyring call waits for the user.
     pub async fn list(self: &Arc<Self>) -> Result<Vec<ProviderAccount<H>>, Error> {
-        self.blocking(|manager| {
-            Ok(manager
-                .list()?
-                .into_iter()
-                .map(|account| ProviderAccount {
-                    handle: H::from_raw(account.handle.0),
-                    username: account.username,
-                })
-                .collect())
-        })
-        .await
+        Ok(self
+            .manager
+            .list()?
+            .into_iter()
+            .map(|account| ProviderAccount {
+                handle: H::from_raw(account.handle.0),
+                username: account.username,
+            })
+            .collect())
     }
 
     pub async fn token(self: &Arc<Self>, handle: H) -> Result<Option<String>, Error> {
@@ -290,7 +311,7 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
         token: String,
     ) -> Result<(ProviderAccount<H>, bool), Error> {
         self.blocking(move |manager| {
-            manager.reconcile()?;
+            manager.finish_interrupted()?;
             let result = manager.store_lichess_token(username, token)?;
             Ok((
                 ProviderAccount {
@@ -309,7 +330,10 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
         self: &Arc<Self>,
         filename: &'static str,
     ) -> Result<uuid::Uuid, Error> {
-        self.blocking(move |manager| {
+        // No keyring call, so it does not wait behind one.
+        let credentials = self.clone();
+        let work = move |_: &CancellationToken| {
+            let manager = &credentials.manager;
             let stored = manager
                 .read_note(filename)?
                 .and_then(|bytes| String::from_utf8(bytes).ok())
@@ -321,8 +345,10 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
             let id = uuid::Uuid::new_v4();
             manager.write_note(filename, id.to_string().as_bytes())?;
             Ok(id)
-        })
-        .await
+        };
+        BLOCKING_GATEWAY
+            .spawn_cancellable(CancellationToken::new(), work)
+            .await
     }
 
     /// Rewrites an active account's secret under its handle and keeps its name.
@@ -436,6 +462,18 @@ struct RegistryFile {
     accounts: BTreeMap<String, AccountRecord>,
 }
 
+impl RegistryFile {
+    fn active_accounts(&self) -> Vec<LichessAccountMetadata> {
+        self.accounts
+            .values()
+            .filter_map(|record| match record {
+                AccountRecord::Active(account) => Some(account.clone()),
+                AccountRecord::PendingAdd(_) | AccountRecord::PendingDelete(_) => None,
+            })
+            .collect()
+    }
+}
+
 pub trait CredentialStore: Send + Sync + 'static {
     fn set(&self, key: &str, secret: &str) -> Result<(), Error>;
     fn get(&self, key: &str) -> Result<Option<String>, Error>;
@@ -460,15 +498,64 @@ impl OsCredentialStore {
 
 impl CredentialStore for OsCredentialStore {
     fn set(&self, key: &str, secret: &str) -> Result<(), Error> {
-        write_secret(|| Entry::new(&self.service, key).and_then(|entry| entry.set_password(secret)))
+        write_secret(|| {
+            Entry::new(&self.service, key).and_then(|entry| entry.set_password(secret))
+        })?;
+        REFUSED_READS.unlocked();
+        Ok(())
     }
 
     fn get(&self, key: &str) -> Result<Option<String>, Error> {
-        read_secret(|| Entry::new(&self.service, key).and_then(|entry| entry.get_password()))
+        REFUSED_READS.read(|| Entry::new(&self.service, key).and_then(|entry| entry.get_password()))
     }
 
     fn delete(&self, key: &str) -> Result<(), Error> {
         delete_secret(|| Entry::new(&self.service, key).and_then(|entry| entry.delete_credential()))
+    }
+}
+
+/// How long reads fail without asking after the user dismissed the keyring's password prompt.
+const REFUSED_READ_PAUSE: Duration = Duration::from_secs(10);
+
+/// All providers read the same keyring.
+static REFUSED_READS: RefusedReads = RefusedReads::new();
+
+/// Keeps one dismissed password prompt from coming back at once. Reads come in bursts (every Coach
+/// connection, then the retries of the list), and each would open the prompt again. A write
+/// belongs to one action and always asks.
+struct RefusedReads(Mutex<Option<Instant>>);
+
+impl RefusedReads {
+    const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    fn read(
+        &self,
+        mut call: impl FnMut() -> keyring::Result<String>,
+    ) -> Result<Option<String>, Error> {
+        let refused_at = *credential_lock(&self.0)?;
+        if refused_at.is_some_and(|at| at.elapsed() < REFUSED_READ_PAUSE) {
+            return Err(Error::CredentialFailure(
+                "the keyring was not unlocked a moment ago".into(),
+            ));
+        }
+        let mut refused = false;
+        let secret = read_secret(|| {
+            let outcome = call();
+            refused = matches!(outcome, Err(keyring::Error::NoStorageAccess(_)));
+            outcome
+        });
+        // Counted from the answer: the prompt may have been open for long.
+        *credential_lock(&self.0)? = refused.then(Instant::now);
+        secret
+    }
+
+    /// The keyring just took a secret, so reads need no prompt any more.
+    fn unlocked(&self) {
+        if let Ok(mut refused_at) = self.0.lock() {
+            *refused_at = None;
+        }
     }
 }
 
@@ -688,21 +775,58 @@ struct CredentialRegistryDir {
     location: DefaultRootLocation,
 }
 
-/// One mutex covers the public journal and all credential-store mutations.  It prevents this
-/// process from exposing an account before a durable intent exists or interleaving compensations.
+/// One mutex (`registry`) covers the public journal and all credential-store calls. It prevents
+/// this process from exposing an account before a durable intent exists or interleaving
+/// compensations. A keyring call can wait for the user's password for as long as the prompt is
+/// open, so `list` never takes that mutex: it answers from `active`.
 pub struct CredentialManager {
     provider: CredentialProvider,
     store: Arc<dyn CredentialStore>,
     persistence: Arc<dyn RegistryPersistence>,
     registry: Mutex<RegistryFile>,
+    /// The active accounts of `registry`, as of its last commit or the end of the last operation.
+    /// Locked only to copy it.
+    active: Mutex<Vec<LichessAccountMetadata>>,
+    /// Admits one keyring operation at a time. The others wait without a thread, and a prompt
+    /// nobody answers takes no permit of `BLOCKING_GATEWAY`.
+    keyring_gateway: BlockingGateway,
     registry_dir: Mutex<Option<CredentialRegistryDir>>,
-    /// Set when `initialize` failed. The store then refuses every operation for the rest of the
-    /// process, so a sign-in can neither write an unrecorded keyring secret nor overwrite the
-    /// registry file, whose journal and tombstones the next successful start reconciles.
+    /// Set when `initialize` could not open the registry. The store then refuses every operation
+    /// for the rest of the process, so a sign-in can neither write an unrecorded keyring secret
+    /// nor overwrite the registry file, whose journal and tombstones a later start settles.
     unavailable: AtomicBool,
     /// Tokens this store no longer keeps and nobody has revoked yet, held in memory only. Every
     /// caller of an operation that can add one empties it (`take_given_up_tokens`).
     given_up_tokens: Mutex<Vec<String>>,
+}
+
+/// The registry, held by one operation. What the operation leaves behind is what `list` answers.
+struct RegistryOperation<'a> {
+    registry: MutexGuard<'a, RegistryFile>,
+    active: &'a Mutex<Vec<LichessAccountMetadata>>,
+}
+
+impl std::ops::Deref for RegistryOperation<'_> {
+    type Target = RegistryFile;
+
+    fn deref(&self) -> &RegistryFile {
+        &self.registry
+    }
+}
+
+impl std::ops::DerefMut for RegistryOperation<'_> {
+    fn deref_mut(&mut self) -> &mut RegistryFile {
+        &mut self.registry
+    }
+}
+
+impl Drop for RegistryOperation<'_> {
+    fn drop(&mut self) {
+        // A poisoned lock stays poisoned, and `list` reports it.
+        if let Ok(mut active) = self.active.lock() {
+            *active = self.registry.active_accounts();
+        }
+    }
 }
 
 // Keep the credential manager's locks fail-closed after an unwind.
@@ -735,6 +859,8 @@ impl CredentialManager {
             store,
             persistence,
             registry: Mutex::new(RegistryFile::default()),
+            active: Mutex::new(Vec::new()),
+            keyring_gateway: BlockingGateway::new(1),
             registry_dir: Mutex::new(None),
             unavailable: AtomicBool::new(false),
             given_up_tokens: Mutex::new(Vec::new()),
@@ -742,7 +868,7 @@ impl CredentialManager {
     }
 
     /// The tokens given up since the last call, for the caller to revoke at the provider: one
-    /// replaced by a new sign-in, one of a removal that failed or was finished at the start, and
+    /// replaced by a new sign-in, one of a removal that failed or was finished later, and
     /// one of a second record of the same account.
     pub(crate) fn take_given_up_tokens(&self) -> Vec<String> {
         credential_lock(&self.given_up_tokens)
@@ -777,28 +903,43 @@ impl CredentialManager {
             })
     }
 
-    /// Opens the registry and reconciles it with the OS keyring. On failure the store stays
-    /// unavailable for this process (see `unavailable`) and the error is returned for logging;
-    /// the caller starts the application without this provider's accounts.
+    /// Opens and validates the registry, without a keyring call: a locked keyring asks for its
+    /// password, and that must not keep the window from opening. The caller has
+    /// [`Self::finish_interrupted`] run afterwards. On failure the store stays unavailable for
+    /// this process (see `unavailable`) and the error is returned for logging; the caller starts
+    /// the application without this provider's accounts.
     pub fn initialize(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
-        let result = self.open_and_reconcile(app_data_dir);
+        let result = self.open_registry(app_data_dir);
         if result.is_err() {
             self.unavailable.store(true, Ordering::SeqCst);
         }
         result
     }
 
-    /// The registry lock for an operation after startup, refused once `initialize` failed.
-    fn available_registry(&self) -> Result<MutexGuard<'_, RegistryFile>, Error> {
+    /// Refuses once `initialize` failed or an operation ended in a panic. Never waits.
+    fn ensure_available(&self) -> Result<(), Error> {
         if self.unavailable.load(Ordering::SeqCst) {
             return Err(Error::CredentialFailure(
                 "credential storage could not be initialized at startup".into(),
             ));
         }
-        credential_lock(&self.registry)
+        if self.registry.is_poisoned() {
+            return Err(Error::CredentialRecoveryRequired);
+        }
+        Ok(())
     }
 
-    fn open_and_reconcile(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
+    /// The registry for one operation. Waits for the operation before it, which may be waiting
+    /// for the user.
+    fn available_registry(&self) -> Result<RegistryOperation<'_>, Error> {
+        self.ensure_available()?;
+        Ok(RegistryOperation {
+            registry: credential_lock(&self.registry)?,
+            active: &self.active,
+        })
+    }
+
+    fn open_registry(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
         let location = app_data_dir.startup_location(AppOwnedDefaultRoot::Credentials);
         let directory = Arc::new(
             ensure_app_owned_default_dir(app_data_dir, AppOwnedDefaultRoot::Credentials)
@@ -810,7 +951,7 @@ impl CredentialManager {
             directory: Arc::clone(&directory),
             location,
         });
-        // Commit legacy metadata-only registries to the journalled format before reconciliation
+        // Commit legacy metadata-only registries to the journalled format before any operation
         // is allowed to touch the native credential manager.
         let registry = credential_lock(&self.registry)?;
         log_uncertain_commit(
@@ -829,19 +970,14 @@ impl CredentialManager {
                 )
             })?;
         drop(registry_file);
-        self.reconcile()
+        Ok(())
     }
 
+    /// The active accounts, without a keyring call and without waiting for one. An account whose
+    /// secret is gone is still listed: its first use finds that out.
     pub fn list(&self) -> Result<Vec<LichessAccountMetadata>, Error> {
-        Ok(self
-            .available_registry()?
-            .accounts
-            .values()
-            .filter_map(|record| match record {
-                AccountRecord::Active(account) => Some(account.clone()),
-                AccountRecord::PendingAdd(_) | AccountRecord::PendingDelete(_) => None,
-            })
-            .collect())
+        self.ensure_available()?;
+        Ok(credential_lock(&self.active)?.clone())
     }
 
     pub fn token(&self, handle: &LichessAccountHandle) -> Result<Option<String>, Error> {
@@ -864,7 +1000,7 @@ impl CredentialManager {
         F: FnOnce(Arc<Self>) -> Result<T, Error> + Send + 'static,
     {
         let manager = self.clone();
-        BLOCKING_GATEWAY
+        self.keyring_gateway
             .spawn_cancellable(CancellationToken::new(), move |_| work(manager))
             .await
     }
@@ -877,21 +1013,26 @@ impl CredentialManager {
             .await
     }
 
+    /// The token of a Lichess account. A missing one fails with `Error::OAuthFailure`, which the
+    /// renderer shows as "sign in again"; a keyring that could not be asked does not.
+    pub(crate) async fn lichess_token_async(
+        self: &Arc<Self>,
+        handle: LichessAccountHandle,
+    ) -> Result<String, Error> {
+        self.token_async(handle)
+            .await?
+            .ok_or_else(|| Error::OAuthFailure("authenticated Lichess account unavailable".into()))
+    }
+
     /// Resolves an optional Lichess credential handle for a download or export.
     /// Without a handle the caller runs anonymously (`Ok(None)`); a handle whose stored token is
-    /// missing fails with `Error::OAuthFailure` and is never retried anonymously.
+    /// missing fails and is never retried anonymously.
     pub(crate) async fn optional_lichess_token_async(
         self: &Arc<Self>,
         handle: Option<LichessAccountHandle>,
     ) -> Result<Option<String>, Error> {
         match handle {
-            Some(handle) => self
-                .token_async(handle)
-                .await?
-                .ok_or_else(|| {
-                    Error::OAuthFailure("authenticated Lichess account unavailable".into())
-                })
-                .map(Some),
+            Some(handle) => self.lichess_token_async(handle).await.map(Some),
             None => Ok(None),
         }
     }
@@ -1080,7 +1221,7 @@ impl CredentialManager {
         if let Err(error) = &set_result {
             log::warn!("credential {operation} could not write the OS keyring: {error:?}");
             // A write-then-error may have stored the secret. Keep an add's PendingAdd intent so
-            // startup can reconcile it instead of dropping its only journal record.
+            // `finish_interrupted` can settle it instead of dropping its only journal record.
             return Err(Error::CredentialRecoveryRequired);
         }
         active_result?;
@@ -1306,7 +1447,16 @@ impl CredentialManager {
             .await
     }
 
-    fn reconcile(&self) -> Result<(), Error> {
+    pub async fn finish_interrupted_async(self: &Arc<Self>) -> Result<(), Error> {
+        self.spawn_blocking(|manager| manager.finish_interrupted())
+            .await
+    }
+
+    /// Settles every add and delete that was interrupted, by asking the keyring. An `Active`
+    /// record is left alone, so a start without interrupted changes makes no keyring call. The
+    /// first keyring failure ends it: the records stay for the next attempt, and a dismissed
+    /// password prompt does not come back for each of them.
+    fn finish_interrupted(&self) -> Result<(), Error> {
         let mut registry = self.available_registry()?;
         let records: Vec<(String, AccountRecord)> = registry
             .accounts
@@ -1314,22 +1464,9 @@ impl CredentialManager {
             .map(|(handle, record)| (handle.clone(), record.clone()))
             .collect();
         for (handle, record) in records {
-            let metadata = record.metadata().clone();
             match record {
-                AccountRecord::Active(_) => {
-                    if self
-                        .store
-                        .get(&self.provider.key(&metadata.handle))?
-                        .is_none()
-                    {
-                        registry.accounts.remove(&handle);
-                        log_uncertain_commit(
-                            self.persist_locked(&registry)?,
-                            "credential registry active-account reconciliation",
-                        );
-                    }
-                }
-                AccountRecord::PendingAdd(_) => {
+                AccountRecord::Active(_) => {}
+                AccountRecord::PendingAdd(metadata) => {
                     if self
                         .store
                         .get(&self.provider.key(&metadata.handle))?
@@ -1346,7 +1483,7 @@ impl CredentialManager {
                         "credential registry pending-add reconciliation",
                     );
                 }
-                AccountRecord::PendingDelete(_) => {
+                AccountRecord::PendingDelete(metadata) => {
                     self.give_up(self.secret_to_give_up(&metadata.handle));
                     self.store.delete(&self.provider.key(&metadata.handle))?;
                     registry.accounts.remove(&handle);
@@ -1429,7 +1566,7 @@ impl CredentialManager {
     /// read from the credentials directory under the registry's owner-only rule. `None` when it
     /// does not exist.
     fn read_note(&self, filename: &str) -> Result<Option<Vec<u8>>, Error> {
-        drop(self.available_registry()?);
+        self.ensure_available()?;
         let binding = credential_lock(&self.registry_dir)?.clone();
         let Some(binding) = binding else {
             return Ok(None);
@@ -1448,7 +1585,7 @@ impl CredentialManager {
 
     /// Writes such a document through the registry's atomic replacement.
     fn write_note(&self, filename: &str, bytes: &[u8]) -> Result<(), Error> {
-        drop(self.available_registry()?);
+        self.ensure_available()?;
         let binding = credential_lock(&self.registry_dir)?.clone();
         let Some(binding) = binding else {
             return Err(Error::CredentialFailure(
@@ -1463,18 +1600,23 @@ impl CredentialManager {
             })
     }
 
+    /// Commits the registry; what was committed is what `list` answers from then on.
     fn persist_locked(&self, registry: &RegistryFile) -> Result<RegistryCommit, Error> {
         let binding = credential_lock(&self.registry_dir)?.clone();
         let Some(binding) = binding else {
+            *credential_lock(&self.active)? = registry.active_accounts();
             return Ok(RegistryCommit::Durable);
         };
         let bytes = serde_json::to_vec(registry)
             .map_err(|source| Error::CredentialFailure(source.to_string()))?;
-        self.persistence
+        let commit = self
+            .persistence
             .write(&binding.directory, self.provider.registry_file(), &bytes)
             .map_err(|source| {
                 Error::CredentialFailure(format!("credential registry update failed: {source:?}"))
-            })
+            })?;
+        *credential_lock(&self.active)? = registry.active_accounts();
+        Ok(commit)
     }
 }
 
@@ -1711,6 +1853,8 @@ pub(crate) mod tests {
         }
         let restarted = Arc::new(ChessRiddleCredentials::with_store(store.clone()));
         restarted.initialize(&root).unwrap();
+        assert!(restarted.list().await.unwrap().is_empty());
+        restarted.finish_interrupted().await.unwrap();
         assert_eq!(restarted.list().await.unwrap(), vec![account.clone()]);
         {
             let mut registry = restarted.manager.registry.lock().unwrap();
@@ -1722,6 +1866,7 @@ pub(crate) mod tests {
         }
         let restarted = Arc::new(ChessRiddleCredentials::with_store(store.clone()));
         restarted.initialize(&root).unwrap();
+        restarted.finish_interrupted().await.unwrap();
         assert!(restarted.list().await.unwrap().is_empty());
         assert!(store
             .get(&format!("chessriddle-account:{}", account.handle.0))
@@ -2297,7 +2442,9 @@ pub(crate) mod tests {
         after_restart
             .initialize(&AppDataDir::for_test(temp.path()))
             .unwrap();
+        after_restart.finish_interrupted().unwrap();
         assert!(after_restart.list().unwrap().is_empty());
+        assert!(after_restart.registry.lock().unwrap().accounts.is_empty());
     }
 
     #[test]
@@ -2322,6 +2469,7 @@ pub(crate) mod tests {
         after_restart
             .initialize(&AppDataDir::for_test(temp.path()))
             .unwrap();
+        after_restart.finish_interrupted().unwrap();
         assert_eq!(after_restart.list().unwrap().len(), 1);
     }
 
@@ -2484,7 +2632,8 @@ pub(crate) mod tests {
                 .store(false, std::sync::atomic::Ordering::Relaxed);
             let after_restart = CredentialManager::new(store);
             after_restart.initialize(&root).unwrap();
-            assert!(after_restart.list().unwrap().is_empty());
+            after_restart.finish_interrupted().unwrap();
+            assert!(after_restart.registry.lock().unwrap().accounts.is_empty());
         }
     }
 
@@ -2555,6 +2704,7 @@ pub(crate) mod tests {
         after_restart
             .initialize(&AppDataDir::for_test(temp.path()))
             .unwrap();
+        after_restart.finish_interrupted().unwrap();
         assert!(after_restart.list().unwrap().is_empty());
         assert_eq!(store.get(&account.handle.key()).unwrap(), None);
     }
@@ -2581,6 +2731,7 @@ pub(crate) mod tests {
         after_restart
             .initialize(&AppDataDir::for_test(temp.path()))
             .unwrap();
+        after_restart.finish_interrupted().unwrap();
         assert_eq!(after_restart.list().unwrap().len(), 1);
     }
 
@@ -3050,7 +3201,7 @@ pub(crate) mod tests {
             Err(Error::CredentialFailure(_))
         ));
         assert!(matches!(
-            manager.reconcile(),
+            manager.finish_interrupted(),
             Err(Error::CredentialFailure(_))
         ));
         assert!(matches!(
@@ -3065,6 +3216,199 @@ pub(crate) mod tests {
             store.calls.load(std::sync::atomic::Ordering::Relaxed),
             calls
         );
+    }
+
+    /// A keyring that counts its reads, can fail the next one, and can keep one waiting.
+    #[derive(Default)]
+    struct LockedStore {
+        inner: MemoryCredentialStore,
+        reads: std::sync::atomic::AtomicUsize,
+        refuse_next: AtomicBool,
+        prompt: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+        entered: tokio::sync::Notify,
+    }
+
+    impl CredentialStore for LockedStore {
+        fn set(&self, key: &str, secret: &str) -> Result<(), Error> {
+            self.inner.set(key, secret)
+        }
+
+        fn get(&self, key: &str) -> Result<Option<String>, Error> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            let prompt = self.prompt.lock().unwrap().take();
+            if let Some(prompt) = prompt {
+                self.entered.notify_one();
+                prompt.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+            if self.refuse_next.swap(false, Ordering::Relaxed) {
+                return Err(Error::CredentialFailure("prompt dismissed".into()));
+            }
+            self.inner.get(key)
+        }
+
+        fn delete(&self, key: &str) -> Result<(), Error> {
+            self.inner.delete(key)
+        }
+    }
+
+    /// A start with one stored account, before anything asked the keyring.
+    fn start_with_an_account(
+        root: &AppDataDir,
+    ) -> (
+        Arc<LockedStore>,
+        Arc<CredentialManager>,
+        LichessAccountMetadata,
+    ) {
+        let store = Arc::new(LockedStore::default());
+        let before = CredentialManager::new(store.clone());
+        before.initialize(root).unwrap();
+        let account = before
+            .store_lichess_token("user".into(), "secret".into())
+            .unwrap()
+            .account;
+        store.reads.store(0, Ordering::Relaxed);
+        let manager = Arc::new(CredentialManager::new(store.clone()));
+        manager.initialize(root).unwrap();
+        (store, manager, account)
+    }
+
+    #[test]
+    fn a_start_lists_an_account_without_a_keyring_call() {
+        let temp = tempfile::tempdir().unwrap();
+        let (store, manager, account) = start_with_an_account(&AppDataDir::for_test(temp.path()));
+        manager.finish_interrupted().unwrap();
+        assert_eq!(manager.list().unwrap(), vec![account]);
+        assert_eq!(store.reads.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn a_failed_read_fails_only_that_call() {
+        let temp = tempfile::tempdir().unwrap();
+        let (store, manager, account) = start_with_an_account(&AppDataDir::for_test(temp.path()));
+        store.refuse_next.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            manager.lichess_token_async(account.handle.clone()).await,
+            Err(Error::CredentialFailure(_))
+        ));
+        assert_eq!(
+            manager
+                .lichess_token_async(account.handle.clone())
+                .await
+                .unwrap(),
+            "secret"
+        );
+
+        // A secret that is gone is no keyring failure: the account asks for a new sign-in.
+        store.inner.delete(&account.handle.key()).unwrap();
+        assert!(matches!(
+            manager.lichess_token_async(account.handle.clone()).await,
+            Err(Error::OAuthFailure(_))
+        ));
+        assert_eq!(manager.list().unwrap(), vec![account]);
+    }
+
+    #[tokio::test]
+    async fn an_open_password_prompt_keeps_neither_the_list_nor_other_work_waiting() {
+        let temp = tempfile::tempdir().unwrap();
+        let (store, manager, account) = start_with_an_account(&AppDataDir::for_test(temp.path()));
+        let (answer, prompt) = std::sync::mpsc::channel();
+        *store.prompt.lock().unwrap() = Some(prompt);
+        let mut reads = vec![tokio::spawn({
+            let (manager, handle) = (manager.clone(), account.handle.clone());
+            async move { manager.token_async(handle).await }
+        })];
+        store.entered.notified().await;
+        for _ in 0..crate::infra::blocking::BLOCKING_GATEWAY_PERMITS {
+            let (manager, handle) = (manager.clone(), account.handle.clone());
+            reads.push(tokio::spawn(
+                async move { manager.token_async(handle).await },
+            ));
+        }
+        tokio::task::yield_now().await;
+
+        let listing = {
+            let manager = manager.clone();
+            async move { BLOCKING_GATEWAY.spawn(move || manager.list()).await }
+        };
+        let listed = tokio::time::timeout(Duration::from_secs(5), listing)
+            .await
+            .expect("the list waits for the password prompt");
+        assert_eq!(listed.unwrap(), vec![account]);
+        assert_eq!(store.reads.load(Ordering::Relaxed), 1);
+
+        answer.send(()).unwrap();
+        for read in reads {
+            assert_eq!(read.await.unwrap().unwrap().as_deref(), Some("secret"));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_open_password_prompt_keeps_a_providers_list_and_installation_id_answering() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Arc::new(LockedStore::default());
+        let credentials = Arc::new(ChessRiddleCredentials::with_store(store.clone()));
+        credentials
+            .initialize(&AppDataDir::for_test(temp.path()))
+            .unwrap();
+        let (account, _) = credentials
+            .store("user".into(), "secret".into())
+            .await
+            .unwrap();
+        let (answer, prompt) = std::sync::mpsc::channel();
+        *store.prompt.lock().unwrap() = Some(prompt);
+        let read = tokio::spawn({
+            let (credentials, handle) = (credentials.clone(), account.handle.clone());
+            async move { credentials.token(handle).await }
+        });
+        store.entered.notified().await;
+
+        let (listed, id) = tokio::time::timeout(Duration::from_secs(5), async {
+            (
+                credentials.list().await.unwrap(),
+                credentials.installation_id("installation").await.unwrap(),
+            )
+        })
+        .await
+        .expect("the password prompt keeps other answers waiting");
+        assert_eq!(listed, vec![account]);
+        assert_eq!(
+            credentials.installation_id("installation").await.unwrap(),
+            id
+        );
+
+        answer.send(()).unwrap();
+        assert_eq!(read.await.unwrap().unwrap().as_deref(), Some("secret"));
+    }
+
+    #[test]
+    fn a_dismissed_prompt_is_not_opened_again_by_the_next_reads() {
+        let reads = RefusedReads::new();
+        let calls = std::cell::Cell::new(0);
+        let dismissed = || {
+            calls.set(calls.get() + 1);
+            Err(keyring::Error::NoStorageAccess("dismissed".into()))
+        };
+        assert!(reads.read(dismissed).is_err());
+        assert!(reads.read(dismissed).is_err());
+        assert_eq!(calls.get(), 1);
+
+        // A write that unlocked the keyring ends the pause, and so does its time.
+        reads.unlocked();
+        assert!(reads.read(dismissed).is_err());
+        assert_eq!(calls.get(), 2);
+        *reads.0.lock().unwrap() = Instant::now().checked_sub(REFUSED_READ_PAUSE);
+        assert_eq!(
+            reads.read(|| Ok("secret".into())).unwrap().as_deref(),
+            Some("secret")
+        );
+        // Another failure does not start a pause.
+        assert!(reads
+            .read(|| Err(keyring::Error::PlatformFailure("busy".into())))
+            .is_err());
+        assert!(reads
+            .read(|| Err(keyring::Error::NoEntry))
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]
@@ -3115,7 +3459,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_keyring_failure_keeps_the_tombstone_for_the_next_start() {
+    async fn a_keyring_failure_keeps_the_tombstone_and_fails_only_that_call() {
         let temp = tempfile::tempdir().unwrap();
         let root = AppDataDir::for_test(temp.path());
         let directory =
@@ -3142,22 +3486,18 @@ pub(crate) mod tests {
             fail_delete: true,
         }));
 
-        assert!(failing.initialize(&root).is_err());
-        assert!(matches!(failing.list(), Err(Error::CredentialFailure(_))));
-        // The registry directory was bound before the keyring failed; the notes stay refused.
+        failing.initialize(&root).unwrap();
         assert!(matches!(
-            failing.write_note("note", b"x"),
+            failing.finish_interrupted(),
             Err(Error::CredentialFailure(_))
         ));
-        assert!(matches!(
-            failing.read_note("note"),
-            Err(Error::CredentialFailure(_))
-        ));
-        assert!(!directory.path().join("note").exists());
-        assert!(matches!(
-            failing.store_lichess_token("user".into(), "secret".into()),
-            Err(Error::CredentialFailure(_))
-        ));
+        // The store stays usable: the keyring may answer the next call.
+        assert!(failing.list().unwrap().is_empty());
+        failing.write_note("note", b"x").unwrap();
+        assert_eq!(
+            failing.read_note("note").unwrap().as_deref(),
+            Some(&b"x"[..])
+        );
         let kept: serde_json::Value =
             serde_json::from_slice(&fs::read(&registry_path).unwrap()).unwrap();
         assert_eq!(
@@ -3167,6 +3507,7 @@ pub(crate) mod tests {
 
         let next_start = CredentialManager::new(keyring.clone());
         next_start.initialize(&root).unwrap();
+        next_start.finish_interrupted().unwrap();
         assert!(next_start.list().unwrap().is_empty());
         assert_eq!(keyring.get(&key).unwrap(), None);
         let reconciled: serde_json::Value =
@@ -3496,9 +3837,11 @@ pub(crate) mod tests {
 
         let restart_store = Arc::new(MemoryCredentialStore::default());
         restart_store.set(&key, "secret").unwrap();
-        CredentialManager::new(restart_store.clone())
+        let restarted = CredentialManager::new(restart_store.clone());
+        restarted
             .initialize(&AppDataDir::for_test(&app_data))
             .unwrap();
+        restarted.finish_interrupted().unwrap();
         assert_eq!(restart_store.get(&key).unwrap(), None);
     }
 
@@ -3540,9 +3883,11 @@ pub(crate) mod tests {
 
         let restart_store = Arc::new(MemoryCredentialStore::default());
         restart_store.set(&key, "secret").unwrap();
-        CredentialManager::new(restart_store.clone())
+        let restarted = CredentialManager::new(restart_store.clone());
+        restarted
             .initialize(&AppDataDir::for_test(&app_data))
             .unwrap();
+        restarted.finish_interrupted().unwrap();
         assert_eq!(restart_store.get(&key).unwrap(), None);
     }
 
@@ -3669,9 +4014,11 @@ pub(crate) mod tests {
         let key = store.last_set_key();
         let restart_store = Arc::new(MemoryCredentialStore::default());
         restart_store.set(&key, "secret").unwrap();
-        CredentialManager::new(restart_store.clone())
+        let restarted = CredentialManager::new(restart_store.clone());
+        restarted
             .initialize(&AppDataDir::for_test(&app_data))
             .unwrap();
+        restarted.finish_interrupted().unwrap();
         assert_eq!(restart_store.get(&key).unwrap(), None);
     }
 
@@ -3740,7 +4087,10 @@ pub(crate) mod tests {
         let (result_tx, result_rx) = std::sync::mpsc::channel();
         let worker = Arc::clone(&manager);
         std::thread::spawn(move || {
-            result_tx.send(worker.initialize(&app_data_dir)).unwrap();
+            let result = worker
+                .initialize(&app_data_dir)
+                .and_then(|()| worker.finish_interrupted());
+            result_tx.send(result).unwrap();
         });
 
         let result = result_rx
@@ -3796,6 +4146,8 @@ pub(crate) mod tests {
                     AccountRecord::Active(invalid.clone()),
                 )]),
             }),
+            active: Mutex::new(vec![invalid.clone()]),
+            keyring_gateway: BlockingGateway::new(1),
             registry_dir: Mutex::new(None),
             unavailable: AtomicBool::new(false),
             given_up_tokens: Mutex::new(Vec::new()),

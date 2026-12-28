@@ -374,7 +374,9 @@ export async function initializePersistedSessions(): Promise<SessionPersistenceS
         const key = account.username.toLocaleLowerCase();
         if (existing.has(key)) continue;
         try {
-            const profile = await getLichessAccount({ handle: account.handle });
+            // The public profile: with the handle this would wait for the keyring, which may ask
+            // for its password while nothing is on screen yet.
+            const profile = await getLichessAccount({ username: account.username });
             if (!profile) continue;
             reconciled.push({
                 updatedAt: Date.now(),

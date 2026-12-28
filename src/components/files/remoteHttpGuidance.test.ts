@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { catalogueI18n } from "@/tests/catalogues";
-import { remoteHttpGuidance } from "./remoteHttpGuidance";
+import { normalizeError } from "@/platform/errors";
+import { remoteFailureMessage, remoteHttpGuidance } from "./remoteHttpGuidance";
 
 test.each(["en-US", "de-DE"] as const)(
     "maps status boundaries using the %s catalogue",
@@ -29,3 +30,14 @@ test.each(["en-US", "de-DE"] as const)(
         }
     },
 );
+
+test("a sign-in that is missing here asks to reconnect, a keyring failure does not", async () => {
+    const { t } = await catalogueI18n("en-US");
+    const failure = (category: string) =>
+        remoteFailureMessage(
+            normalizeError({ tag: "backend-error", category, message: "internal words" }),
+            t,
+        );
+    expect(failure("authentication")).toBe(t("Common.RemoteRequest.AuthorizationRejected"));
+    expect(failure("credential")).toBeUndefined();
+});

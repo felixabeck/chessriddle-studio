@@ -11,6 +11,9 @@ export function remoteFailureMessage(visible: AppError, t: TFunction = i18n.t): 
     if (visible.rootFailure != null || visible.backendCategory === "operation-and-cleanup")
         return undefined;
     if (visible.remoteHttpRejection) return remoteHttpGuidance(visible.remoteHttpRejection, t);
+    // The account's sign-in is missing here, so no request was made.
+    if (visible.backendCategory === "authentication")
+        return t("Common.RemoteRequest.AuthorizationRejected");
     // Not `category`, which is guessed from the words of an error that is no answer to a request.
     return visible.backendCategory === "network" ? t("Common.RemoteRequest.NoAnswer") : undefined;
 }

@@ -901,6 +901,11 @@ impl Worker {
         if self.loaded {
             return Ok(());
         }
+        // A sign-in the last run did not finish is listed only once the keyring confirmed it.
+        self.credentials
+            .finish_interrupted()
+            .await
+            .map_err(storage_failure("finishing an interrupted account change"))?;
         if let Some(account) = self
             .credentials
             .list()
@@ -1720,6 +1725,7 @@ pub(crate) fn initialize(app: &tauri::AppHandle) -> Result<AccountOwner, Account
         },
     ))
     .map_err(storage_failure("opening the account registry"))?;
+    credentials.finish_interrupted_in_background();
     Ok(AccountOwner::start(credentials, endpoints, http_client()?))
 }
 
@@ -4556,6 +4562,38 @@ mod tests {
                 assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 1);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_the_last_run_did_not_finish_is_connected_at_the_first_status() {
+        let store = Arc::new(TestStore::default());
+        let (temp, credentials) = credentials(store.clone(), false).await;
+        store.fail_next.store(true, Ordering::SeqCst);
+        assert!(credentials
+            .store("user".into(), "initial-refresh".into())
+            .await
+            .is_err());
+        // The keyring took the secret although it answered with a failure.
+        let registry: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(temp.path().join("credentials/chessriddle-account.json")).unwrap(),
+        )
+        .unwrap();
+        let handle = registry["accounts"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap()
+            .clone();
+        store
+            .inner
+            .set(&format!("chessriddle-account:{handle}"), "initial-refresh")
+            .unwrap();
+        assert!(credentials.list().await.unwrap().is_empty());
+
+        let fixture = Fixture::new(credentials);
+        let status = fixture.owner().request(Action::Status).await.unwrap();
+        assert_eq!(connected(status).handle.0, handle);
     }
 
     #[tokio::test]

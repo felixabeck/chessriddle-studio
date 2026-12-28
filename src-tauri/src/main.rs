@@ -1411,11 +1411,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "Lichess credential storage could not be initialized, Lichess sign-in is unavailable: {error:?}"
                 );
             }
-            // A removal the last run could not finish gave up its token just now.
+            // The keyring may ask for its password, so this runs beside the start.
             let lichess_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let state = lichess_app.state::<StudioState>();
-                crate::oauth::revoke_tokens_given_up_at_start(&state).await;
+                crate::oauth::finish_interrupted_at_start(&state).await;
             });
             let authority_registry = app.path().app_config_dir()?.join("path-authority.json");
             match crate::chessriddle::initialize(app.handle()) {
