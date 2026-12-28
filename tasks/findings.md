@@ -41966,7 +41966,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Library sync uploads downloaded opponents' games without asking, and again after every update although the user had unticked them
 
-* **ID:** f-20261228-09 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-09 · **Status:** open · **Area:** native-fs · **Root:** library-sync-downloaded-games · **Entry:** lens · **Blocked:** none
 * **Impact class:** security
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/databases/opponentImport.ts:184-195`, `:217`, `:258`; `src/state/opponentLinks.ts:54`, `:353`, `:366`; `src-tauri/src/library_sync/scan.rs:1016-1048`; texts `src/components/library/LibrarySyncDialog.tsx:767-771`, `src/components/assistant/topics/library-and-files.md`
@@ -41983,6 +41983,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Product impact:** with (a) opponents' games never leave the computer, with (b) only when ticked, with (c) always unless unticked.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
 * **Decision made:** (a) downloaded games of opponents stay on this computer — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice.
+* **Approved design (2026-12-28):** plan reviewed by Antigravity in two rounds (plan, root cause, minimalism, persisted state, error handling), all approved. Build it as written; settle names and test details yourself. State version stays 1 and every new persisted field is optional.
+  * `import_opponent_games` writes `OnlineHistory` = `opponent` inside the import's transaction (`convert_sources_blocking` in `src-tauri/src/infra/operations/opponents.rs`); see f-20261228-08 for the key, the scan and the copy rule.
+  * Unmarked opponent files from before are recognised by the exact name `opponent-<uuid>-<8 hex>.db3`.
+<!-- ledger-meta {"command":"set-header","effect_lines":3,"effect_sha256":"77e17feddde3db864577d92301db6d079bff71c6b63e714aba10194402f4c201","header_sha256":"13915bc4b46a524de03004b251b5c904edba2c10875522dedb0a65be8260fee2","header_status":"open","input_sha256":"5a41889f022fa9c3a27b5448d4f1a70d1df7059b7fbc35db7579833e92646687","kind":"mutation-receipt","operation":"fdd68e571dd4afda716f4a8194e721291b00fb79c45e896902549dd234833a73","options":{"headers":{"Entry":"lens","Root":"library-sync-downloaded-games"},"section":null},"request_id_sha256":null,"results":["f-20261228-09"],"target":"f-20261228-09","v":1} -->
 
 ### "Replace ratings with FIDE" and "Fill missing ratings" write the Standard rating into rapid and blitz games that have no time control
 
