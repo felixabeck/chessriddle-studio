@@ -41823,7 +41823,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The daily frontend mutation check for the move tree is red: four rules of the tree have no test
 
-* **ID:** f-20261228-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-01 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** ea9a9004-e2db-4655-a30f-b08739815039
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, `pnpm ci:remote:check` before the f-20261227-07 push. Same kind as f-20261223-02.
@@ -41834,6 +41834,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** `frontend-mutation (tree-path)` 99.27 under the threshold of 100: four survivors and one mutant without coverage. The job is red and `ci:remote:check` refuses every push.
 * **Defect:** no test observes that the first continuation shows even when it is a report's line, that an end mark on the root does not end the played line, that a path leaving the tree is not paused, or that the repertoire's node set is computed once per tree.
 * **Proof:** each surviving mutation applied by hand makes a test fail; `frontend-mutation (tree-path)` is green in the next run.
+* **Handled (2026-12-28, drain session 06a1215f-fb1f-4cfc-84a7-f518baedfef2):** the four tests landed in 45c8c7abb (`src/utils/tests/treeReducer.test.ts`) with the f-20261227-07 push. This session added no code and checked that commit against the finding.
+* **Proof:** the job log of run 52182514330 names exactly five mutants (`treeReducer.ts` :247, :295, :640 twice, :654). Each was applied by hand and turned `treeReducer.test.ts` red; the unchanged file is green. `treeReducer.ts` and `pathCapabilities.ts` are the same as on `0fc46bd6a`, so no other mutant is new.
+* **Not yet observed:** `frontend-mutation (tree-path)` has not run since the fix; the next daily run shows it.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"031edf6b4b70a2bc62f25d1a78f21cb36fddd8e8918fdb6865c067093b6c0df2","header_sha256":"7652fefc81bb34fb7b3425a69847b713c4992d21125c5d655d14c30138cc981c","header_status":"handled","input_sha256":"6098dadb01bb59c1a4acc7d16a69dae6e23856b4121777341e6898652852766d","kind":"mutation-receipt","operation":"a61436902ecb036d71baf3209f334fffb3d3b971337bfbacaee7dd4573f78a1f","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-01"],"target":"f-20261228-01","v":1} -->
 
 ### The weekly backend mutation check names 32 changes to search, PGN and game code that no test notices
 
