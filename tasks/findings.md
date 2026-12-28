@@ -42157,7 +42157,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After a dropped connection during an upload, Studio takes its own upload for a change from another device
 
-* **ID:** f-20261228-18 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-18 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/library_sync/worker.rs:3122-3164`, `:1770-1789`; `src-tauri/src/library_sync/planner.rs:209-232`, `:234-289`; `src-tauri/src/library_sync/state.rs` (`SyncEntry`)
@@ -42166,6 +42166,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** before each PUT, also the one from "Keep mine", store the hash, name and type being sent on the entry (optional field, version stays 1). When the row's `content_sha256` equals that hash, use the row as the base with the sent values as the local half, then decide as usual. Remove the field when a new base is written and when the website refuses the upload, but NOT on a 412: that may be the answer that shows our earlier upload arrived.
 * **Proof:** with `fail_next_put_with_lost_answer`: the answer is lost, edit, next run: a Replace on version 2 and never `Conflict` (red). The same for a first upload (red). Synced file, answer lost, old content put back: no download (red). Control: another device writes different bytes in between: still a conflict.
 * **Prior art:** d-20261226-19 assumes that the next sync resolves this through its version precondition; true only while the file is not saved again. d-20261124-23, f-20261209-10. Same planner function as the entry on renames; plan both together.
+* **Handled (2026-12-28, drain session 5262f5b5-8aef-4758-8481-064e6b862ed9):** dbdd4820e, together with f-20261228-11.
+  * Each upload is saved as `SyncEntry.sent` before the request, also the one from "Keep mine". The next website list settles it: the row becomes the base when it shows the upload, otherwise the note is dropped. An answer removes it, a 412 does not.
+  * **Different from the fix direction, decision d-20261228-12:** the base takes the local name and type, not the sent ones, and the note lives only until the next list. An upload that changed only the name or type counts as arrived only when the row has both.
+  * **Proof:** worker tests for a first and a later upload with a lost answer, the old content put back, the 412 after a stored upload, and the control with another device's change; a planner table test. Red with the settling switched off, except the control.
+  * Still asks once when the website stores a request only after the next list was read.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"e5ddfecd8e4d56cefb7cc83dd33bdb2f8316ec73e184b9cf40f3ce3aa0859385","header_sha256":"48f9d32e745d9e739a1c2589ee5e24ea58fb41468ef8ba8f9abfcdef5966222d","header_status":"handled","input_sha256":"cdf0f96e3e991f5cabc4bdb86507dc26de557a14f1a52ee41d1a695a7fef2622","kind":"mutation-receipt","operation":"975fe219815c52a0b1309add3a39e216ca57c644356eef9c5c96e2f527f9560a","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-18"],"target":"f-20261228-18","v":1} -->
 
 ### A click in the sync dialog during an upload locks the whole dialog until that upload has ended
 
