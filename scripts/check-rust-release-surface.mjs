@@ -75,7 +75,7 @@ const INITIAL_GATE_REGION_BASELINE = Object.freeze([
 const GATE_REGION_BASELINE = INITIAL_GATE_REGION_BASELINE;
 // The library and the application built on it (f-20261227-07).
 const CRATE_ROOTS = Object.freeze(["src-tauri/src/lib.rs", "src-tauri/src/main.rs"]);
-const BUILD_SCRIPT_SHA256 = "487059eaf8a947b80f20a9aacac038a5047b2ad69d2401b827376c67d6fe847f";
+const BUILD_SCRIPT_SHA256 = "bd4b53acd5c8d0d4456c570acbe2432fc4c8035f926051cd970f36b0ca272530";
 
 const INJECTION_NAME = /(?:FaultPoint|Injector|_with_injector)/i;
 const PUBLIC_ITEM =

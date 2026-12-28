@@ -569,6 +569,7 @@ pub mod source_scan {
         JOINED.get_or_init(|| joined(FILE_WORKSPACE_FILES))
     }
 
+    /// Sorted, because `read_dir` lists a directory in a different order on every machine.
     pub(crate) fn rust_source_paths() -> Vec<std::path::PathBuf> {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         let mut paths = Vec::new();
@@ -583,6 +584,7 @@ pub mod source_scan {
                 paths.push(path);
             }
         }
+        paths.sort();
         paths
     }
 
@@ -692,7 +694,16 @@ pub mod source_scan {
 
     #[cfg(test)]
     mod tests {
-        use super::{body_from_opening, braced_body, normalise, string_literals, Literals};
+        use super::{
+            body_from_opening, braced_body, normalise, rust_source_paths, string_literals, Literals,
+        };
+
+        #[test]
+        fn rust_source_paths_come_in_the_same_order_on_every_machine() {
+            let paths = rust_source_paths();
+            assert!(paths.iter().any(|path| path.ends_with("src/main.rs")));
+            assert!(paths.is_sorted());
+        }
 
         #[test]
         fn source_scan_matches_nested_braces_and_rejects_unterminated_body() {

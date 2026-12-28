@@ -1732,7 +1732,9 @@ mod unix {
         use super::{
             identity_from_parts, raw_libc_stat_identity, raw_mode_from, raw_stat_identity,
         };
-        use crate::infra::blocking::source_scan::{braced_body, normalise, Literals};
+        use crate::infra::blocking::source_scan::{
+            braced_body, normalise, rust_source_paths, Literals,
+        };
 
         #[cfg(target_os = "macos")]
         use crate::error::Error;
@@ -1816,23 +1818,9 @@ mod unix {
             }
         }
 
-        fn rust_sources(path: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
-            for entry in std::fs::read_dir(path).expect("source directory") {
-                let entry = entry.expect("source entry");
-                let path = entry.path();
-                if path.is_dir() {
-                    rust_sources(&path, files);
-                } else if path.extension().and_then(std::ffi::OsStr::to_str) == Some("rs") {
-                    files.push(path);
-                }
-            }
-        }
-
         #[test]
         fn raw_device_is_read_once() {
-            let source_root = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
-            let mut files = Vec::new();
-            rust_sources(&source_root, &mut files);
+            let files = rust_source_paths();
             let needle = ["st", "_dev"].concat();
             let mut occurrences = Vec::new();
             for file in files {
@@ -1895,8 +1883,7 @@ mod unix {
             use crate::infra::blocking::source_scan::production_region;
 
             let source_root = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
-            let mut files = Vec::new();
-            rust_sources(&source_root, &mut files);
+            let files = rust_source_paths();
             let needle = [".d", "ev()"].concat();
             let mut found = std::collections::BTreeMap::new();
             for file in files {

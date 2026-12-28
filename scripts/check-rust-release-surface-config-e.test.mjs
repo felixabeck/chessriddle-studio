@@ -42,6 +42,8 @@ describe("R5 config, test-only scope, and physical source surface", () => {
   test("O3.13 accepts build-dependencies, a root build key, and the real build script", async () => {
     const result = await runCheckerOver([{ path: "Cargo.toml", contents: 'build = "other.rs"\n' }]);
     expectCliStatus(result, 0);
-    expect(new Map(CHECKOUT_FILES).get("src-tauri/build.rs")).toContain("tauri_build::build()");
+    expect(new Map(CHECKOUT_FILES).get("src-tauri/build.rs")).toContain(
+      "tauri_build::try_build(attributes)",
+    );
   });
 });
