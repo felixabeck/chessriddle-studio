@@ -42099,7 +42099,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A space before or after a Lichess name makes the browser sign-in fail, and without sign-in creates an account whose games cannot be downloaded
 
-* **ID:** f-20261228-15 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-15 · **Status:** handled · **Area:** oauth-credentials · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; three agents found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src/components/home/Accounts.tsx:90-104`, `:204-228`; `src/utils/lichess/authentication.ts:43`, `:53`; `src-tauri/src/oauth.rs:539`, `:589`; refused at `src-tauri/src/db/linked_collections.rs:90-105`; compared at `src/utils/session.ts:433`
@@ -42108,6 +42108,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** trim once in `addAccount` for both sites and stop on an empty result. Trim at the start of `authenticate_internal`, so that the hint sent to Lichess and the comparison use the same name. Without sign-in store Lichess's own spelling (`account.username`). Names already stored with a space may be trimmed when sessions are read, merging a pair that becomes equal and keeping the one with a handle; on Windows a database file may carry the space in its name, so match that file too or leave stored accounts alone.
 * **Proof:** Vitest: "alice " without sign-in stores `alice`; with sign-in `tauri.authenticate` receives `alice`. Rust: `authenticate_internal(" user ", ..)` with the verified name "user" succeeds and revokes nothing. Controls: `alice` unchanged; a different name still fails and its token is revoked (`identity_mismatch_revokes_token_and_returns_generic_error`).
 * **Prior art:** f-20261112-22 (capital letters only), f-20261101-30.
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** `addAccount` trims for both sites and stops on an empty name; `authenticate_internal` and the store use the trimmed name; without sign-in Lichess's own spelling is stored. Names already stored with a space are left alone, as the entry allows, because a Windows database file may carry the space. Commit 3e50e505c.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5348b5eac927628d68d302d49ea2d809ffee291386dd5ffef8edcf9ccff78598","header_sha256":"e2d7a8504883bcf91a5155b9464dc378fe2a4e0aee31ad1b5460c82a0699071a","header_status":"handled","input_sha256":"2740471ff33bec603e50e0acad6a9c31eaebe98404bcedea15026901ea1742e2","kind":"mutation-receipt","operation":"6ff2cc143fdf6c186cdfca01a421f3ff9485dc66985f607a382779941137b45f","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-15"],"target":"f-20261228-15","v":1} -->
 
 ### After a database was linked to a PGN file, Library sync stays at "0 of 0" and no longer removes deleted databases from the website
 
