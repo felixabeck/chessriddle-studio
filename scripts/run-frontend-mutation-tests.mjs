@@ -1075,6 +1075,10 @@ test("PG-84/87: Stryker config uses the shared map, memory budget, and temp-tree
       process.env.STRYKER_PACKAGE = name;
       const config = await import(`../stryker.config.mjs?package=${name}`);
       assert.deepEqual(config.default.mutate, mutate);
+      assert.deepEqual(config.default.vitest, {
+        configFile: "scripts/vitest-mutation-config.mjs",
+        related: true,
+      });
       assert.ok(config.default.concurrency >= 1);
       for (const sibling of packageNames.filter((other) => other !== name)) {
         const sandboxFile = `.stryker-tmp/${sibling}/sandbox-x/file`;

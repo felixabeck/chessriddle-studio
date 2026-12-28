@@ -25,16 +25,15 @@ const config = {
   mutate: mutationPackages[mutationPackage],
   testRunner: "vitest",
   vitest: {
-    configFile: "vite.config.ts",
+    configFile: "scripts/vitest-mutation-config.mjs",
     related: true,
   },
   coverageAnalysis: "perTest",
   // Bounds the whole initial (dry) test run as a stall detector, separate from
-  // per-test and per-mutant timeout settings. Sized from hosted idle tree-path
-  // (7027 tests in 8m13s) and local tree-path under shared-machine load (timed
-  // out at 10 minutes three of three times on 2026-11-15). Revisit when a hosted
-  // initial run exceeds half the bound (d-20261116-01).
-  dryRunTimeoutMinutes: 30,
+  // per-test and per-mutant timeout settings. Sized from hosted tree-path, whose
+  // initial run took 19 to 27.5 minutes for about 17000 tests in the daily runs of
+  // 2026-12-21 to 2026-12-27. Revisit when a hosted initial run exceeds 45 minutes.
+  dryRunTimeoutMinutes: 60,
   // Each worker receives the measured runner allowance after charging one Stryker parent to budget.
   concurrency: workerCount({
     perWorkerBytes: STRYKER_RUNNER_BYTES,

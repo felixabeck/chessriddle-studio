@@ -13,6 +13,15 @@ import {
     createNode,
     defaultTree,
     findMainlinePath,
+    COACH_COMMENT_COMMAND,
+    COACH_LINE_COMMAND,
+    FOLDER_COMMAND,
+    GAME_END_COMMAND,
+    GAME_END_PROSE,
+    KEEP_BOTH_COMMAND,
+    MAIN_FOLDER,
+    PAUSE_COMMAND,
+    POSITION_ORDER_COMMAND,
     BOARD_STATE_CACHE_LIMIT,
     getBoardState,
     getGameName,
@@ -26,13 +35,16 @@ import {
     annotatedLineToTree,
     lineToTree,
     longestBoardStatePath,
+    MAX_GAME_END_TERMINATION_LENGTH,
     MAX_POSITION_NAME_LENGTH,
     nextInNotationOrder,
     normalizeTreeHalfMoves,
     pathAcrossTrees,
+    POSITION_NAME_COMMAND,
     POSITION_NAME_INPUT_MAX_UNITS,
     practiceCardNodes,
     repertoireNodeSet,
+    REVIEW_MARK_COMMAND,
     rootHalfMoves,
     treeIterator,
     treeIteratorMainLine,
@@ -59,6 +71,42 @@ test("preserves a zero [%clk 0:00:00] clock as a numeric zero", () => {
         clock: 0,
     });
     expect(node.clock).toBe(0);
+});
+
+test("the marks in saved PGN files keep their names", () => {
+    expect([
+        GAME_END_COMMAND,
+        GAME_END_PROSE,
+        REVIEW_MARK_COMMAND,
+        POSITION_NAME_COMMAND,
+        POSITION_ORDER_COMMAND,
+        FOLDER_COMMAND,
+        MAIN_FOLDER,
+        KEEP_BOTH_COMMAND,
+        PAUSE_COMMAND,
+        COACH_COMMENT_COMMAND,
+        COACH_LINE_COMMAND,
+    ]).toEqual([
+        "gameend",
+        "Game ended here",
+        "crreview",
+        "crname",
+        "crorder",
+        "crfolder",
+        "",
+        "crkeep",
+        "crpause",
+        "crcoach",
+        "crcoachline",
+    ]);
+});
+
+test("the text of a game's end may be as long as the lexer allows", () => {
+    expect(MAX_GAME_END_TERMINATION_LENGTH).toBe(10_485_760);
+});
+
+test("a new tree has no unsaved changes and no attempted append", () => {
+    expect(defaultTree()).toMatchObject({ dirty: false, appendAttempted: false });
 });
 
 test("converts nonzero clocks from milliseconds and omits an absent clock", () => {

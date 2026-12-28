@@ -131,7 +131,10 @@ Frontend mutation is not a push gate (neither locally nor in `.github/workflows/
 publishes per-package baseline artifacts. Manual `pnpm mutation:frontend` runs outside CI reuse
 each package's last successful daily sweep from today or yesterday (UTC) unless `--full` is passed,
 so Stryker retests only mutants whose source or covering tests changed; missing, old, or unreadable
-results run that package in full, and a failing sweep publishes nothing. The backend suite stays in
+results run that package in full, and a failing sweep publishes nothing. Stryker runs all related
+tests for a mutant of module-level code until one fails, so `scripts/vitest-mutation-config.mjs` puts the
+test files named after the mutated file first. Test module-level constants and defaults there: a
+mutant that only another file notices costs thousands of tests. The backend suite stays in
 `.github/workflows/mutation.yml` weekly, with the eight packages as a matrix over
 `BACKEND_MUTATION_PACKAGE`.
 
