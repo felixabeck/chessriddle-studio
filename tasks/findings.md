@@ -42466,7 +42466,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The Lichess explorer's Player filter can show unfinished counts as final and keeps them until Studio restarts
 
-* **ID:** f-20261228-34 · **Status:** open · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-34 · **Status:** handled · **Area:** bindings-ipc · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/lichess.rs:23`, `:424-450`, `get_authenticated_lichess_explorer`; `src/utils/lichess/api.tsx:352-365`; `src/components/panels/database/useOnlineExplorer.ts:3`, `:72-82`
@@ -42475,6 +42475,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** keep the deadline. Return the body together with "complete: yes or no"; `/lichess` and `/masters` are always complete. Ask again once when the user returns to a position with an unfinished answer, and keep the old numbers meanwhile. Do not poll. One short line for an unfinished answer, for example "Lichess is still collecting this player's games.", in all languages.
 * **Proof:** native, paused clock: a stream still open at the deadline is reported as unfinished, a stream that ended as complete (red). Renderer: unfinished answer for A, go to B, back to A: a second request (red). Control: a complete answer gives none ("a successful answer is reused on return").
 * **Prior art:** f-20261112-25 (chose the deadline), f-20261222-38, d-20261125-35, d-20261027-05 (a named notice above partial data).
+* **Handled (2026-12-28, Claude Code, Opus 5.6, drain):** `get_authenticated_lichess_explorer` returns `LichessAnswer { body, complete }`; only a player answer taken at the 20 s deadline is not complete. `useOnlineExplorer` asks again once each time the player comes back to a position with an unfinished answer and shows the old numbers meanwhile. Staying at the position, focus and reconnect ask nothing. A line above the counts, `Board.Database.PlayerGamesUnfinished`, says that Lichess is still collecting (20 languages). If asking again fails, the reason is named above the kept counts (`refreshError`). The games table's request now also depends on the listed games, so a new answer loads its new list. Commit 71414856c.
+* **Proof:** native paused-clock tests: a stream open at the deadline is unfinished, one that ended is complete (3 red with the deadline reported as complete). Renderer: unfinished A, B, back to A gives a second request; a complete answer gives none (red without the re-ask, and red with asking always). 17,733 related frontend tests and the explorer e2e specs green. Screenshots taken at 1440 and 900 px with mocked Lichess answers; not tried against the real Lichess service.
+* **Known limit:** SWR joins requests for the same position within 2 seconds, so a return within 2 seconds after an unfinished answer arrived does not ask; the next return does.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"6446ac04c62f215205b00e4f2a61a967dcd15dd3f8bdf733af592be8f520c8f5","header_sha256":"5efa14074d01b31fcb402f7d3444f9444f337a8a2252a3a958426142917d3d7a","header_status":"handled","input_sha256":"ca3a802ae2267af267eaeddab6de5e91d92b4b4254df66127870b476045c397a","kind":"mutation-receipt","operation":"4e047db4ea27dcdb7483625225989561445fb677e17a5ca67a1eb029a745b636","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-34"],"target":"f-20261228-34","v":1} -->
 
 ### Import → Link reads some Chess.com daily links as live games and takes Lichess study and broadcast links for games
 
