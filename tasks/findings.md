@@ -42457,3 +42457,21 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** add the seven files to the mandatory list, the table row and the lens description, and the same files plus `credentials.rs` to the Sensitive-Path list. Not all of `coach/**`: most Coach commits have nothing to do with sign-in. Replace the refresh paragraph with the rule from the header of `token_session.rs`: a rotated token is stored before the access token is handed out, with the named exception `may_use_unsaved`. Name functions instead of line numbers. Add no new gate for this (rule 6d).
 * **Proof:** reading: the three lists agree, and every named file and function exists.
 * **Prior art:** f-20261010-05 (rejected: a stale path only), f-20261215-04, 56ad57ab1.
+
+---
+
+## 2026-12-28 — filed through the inbox spool
+
+### CI job rust red: a Library sync test writes a database without waiting for the worker that reads it
+
+* **ID:** f-20261228-40 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** f8ff9afd-aa22-4a7b-8242-3244b5d9051d
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-28, `pnpm ci:remote:check` before the f-20261228-08 push.
+* **CI run:** 52263138943
+* **Repair owner:** f8ff9afd-aa22-4a7b-8242-3244b5d9051d on tuxedo-atlas, 2026-12-28T09:35:29Z
+* **First red:** Test run 52263138943 (job 161621678583) on `b545ad08d`; the run before it, on `7c708c2fe`, is green. `b545ad08d` does not touch the test.
+* **Where:** `src-tauri/src/library_sync/worker.rs`, test helper `seed_test_db`.
+* **Failure scenario:** `another_databases_folder_pauses_databases_and_the_old_one_ends_the_pause` seeds a database in the folder the running worker scans. The helper's connection has no busy timeout, so its `COMMIT` fails with "database is locked" when a scan holds a read lock at that moment, and `ci:remote:check` refuses every push.
+* **Fix direction:** give the helper's connection a busy timeout.
+* **Proof:** a SQLite probe with a reader that holds its lock for 0.4 s: `COMMIT` fails without a busy timeout and succeeds with one; the `library_sync::` tests are green.
