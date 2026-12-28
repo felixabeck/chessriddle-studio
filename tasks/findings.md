@@ -42189,7 +42189,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A click in the sync dialog during an upload locks the whole dialog until that upload has ended
 
-* **ID:** f-20261228-19 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-19 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/library_sync/worker.rs:1697-1703`, `drain_before_request`; `src/components/library/useLibrarySync.ts` (`runAction`); `src/components/library/LibrarySyncDialog.tsx` (`pending={busy}`); `src/components/common/AppModal.tsx`
@@ -42198,6 +42198,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** read commands while a request runs and carry them out at once; let the request finish and record its result against the changed state. Then end the run explicitly if mode, pause or run request changed, before any status is written: `drain_before_request` checks its stop conditions only after receiving a message itself, so a command handled during the request would go unnoticed and the run could overwrite "Off" with "Synced". A file unticked during its own upload is deleted by the next run, as today.
 * **Proof:** held PUT: `set_file_selected` answers before the release (red). Controls: the held file's base is recorded and the unticked file is never uploaded; "Turn off, keep" during a held PUT ends in `Off` and stays there; `turn_on_second_folder_while_first_put_is_in_flight_drops_old_folder_actions`. `deselecting_queued_file_while_first_put_is_in_flight_…` depends on today's wait (`:6393-6401`) and changes with the fix.
 * **Prior art:** f-20261225-18, d-20261226-19 (the same uploads, puzzle requests only).
+* **Handled 2026-12-28:** commit b69356f14 (subject "fix(library-sync): answer clicks during an upload and wait for a first game"). The worker carries out commands while a list, upload, download or removal runs, records the answer against the changed state and then ends the run without a status. "Turn off" also no longer waits for a list or a removal in the account's queue.
+* **Proof:** held upload, download, list and removal tests in `worker.rs`; red with commands waiting again, with the end of the run removed, and with each repaired guard removed. The two older in-flight tests now expect the immediate answer.
+* **Rejected:** aborting the running request, and freeing only the dialog.
+* **Left as it is:** a command that arrives during a scan of the Library folder waits for that scan. After "Turn off" during a list or a removal, the background refresh of the switched-off list still waits for that request.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"610168898b00c48c88bc07bbc244c3cb9c579dab7e7ea34b03c8db447b7586a4","header_sha256":"a28c255286ee1264443328b4fd0ecd90340e200cdfddda25cbab187773426ce6","header_status":"handled","input_sha256":"cb8b53e644b77fb87f29b54d164a4d7ee168127e4085a8e7831c02f21afb1258","kind":"mutation-receipt","operation":"d616b3e0f8b7eec87d7e17c0d36590efdae176c389503306e6cf5881d4757e63","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-19"],"target":"f-20261228-19","v":1} -->
 
 ### With Library sync on, every file made with "Create file" is reported as "1 file not synced" until it holds a game
 
