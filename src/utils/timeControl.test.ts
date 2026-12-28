@@ -1,9 +1,11 @@
 import type { TFunction } from "i18next";
 import { beforeAll, describe, expect, test } from "vitest";
 import i18n, { initializeI18n } from "@/i18n";
+import eventNameCases from "./eventName.cases.json";
 import timeControlCases from "./timeControl.cases.json";
 import {
     classifyReviewTimeControl,
+    eventNameClasses,
     getTimeControl,
     reviewTimeClassesOf,
     timeControlLabel,
@@ -37,6 +39,18 @@ describe("classifyReviewTimeControl", () => {
     // Shared with `classify_time_control` in src-tauri/src/db/time_class.rs.
     test.each(timeControlCases)("classifies $timeControl as $timeClass", (row) => {
         expect(classifyReviewTimeControl(row.timeControl)).toBe(row.timeClass);
+    });
+});
+
+describe("eventNameClasses", () => {
+    // Shared with `event_name_mask` in src-tauri/src/db/time_class.rs.
+    test.each(eventNameCases)("$eventName names $timeClasses", (row) => {
+        expect(eventNameClasses(row.eventName)).toEqual(row.timeClasses);
+    });
+
+    test("a game without an event names none", () => {
+        expect(eventNameClasses(undefined)).toEqual([]);
+        expect(eventNameClasses(null)).toEqual([]);
     });
 });
 

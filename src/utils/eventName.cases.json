@@ -1,0 +1,18 @@
+[
+  { "eventName": "World Rapid Championship 2023", "timeClasses": ["rapid"] },
+  { "eventName": "World BLITZ 2023", "timeClasses": ["blitz"] },
+  { "eventName": "Lichess Bullet Arena", "timeClasses": ["bullet"] },
+  { "eventName": "Norway Armageddon", "timeClasses": ["blitz"] },
+  { "eventName": "Titled Tue 18th Aug", "timeClasses": ["blitz"] },
+  { "eventName": "Titled Tuesday", "timeClasses": ["blitz"] },
+  { "eventName": "Bayerische Schnellschach-Meisterschaft", "timeClasses": ["rapid"] },
+  { "eventName": "SCHNELLSCHACH Köln", "timeClasses": ["rapid"] },
+  { "eventName": "Superbet Rapid & Blitz Poland", "timeClasses": ["blitz", "rapid"] },
+  { "eventName": "Bullet, Blitz and Rapid Festival", "timeClasses": ["bullet", "blitz", "rapid"] },
+  { "eventName": "Blitz Armageddon", "timeClasses": ["blitz"] },
+  { "eventName": "FIDE World Chess Championship", "timeClasses": [] },
+  { "eventName": "Classical Masters", "timeClasses": [] },
+  { "eventName": "Titled Arena", "timeClasses": [] },
+  { "eventName": "?", "timeClasses": [] },
+  { "eventName": "", "timeClasses": [] }
+]

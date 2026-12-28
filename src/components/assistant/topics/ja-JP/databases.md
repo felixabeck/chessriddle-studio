@@ -2,7 +2,7 @@
 id: databases
 title: データベース、エクスプローラー、局面検索、プレイヤー、大会
 summary: 対局データベースを追加・ダウンロードし、参照データベースを選び、エクスプローラーで局面を検索し、対局、プレイヤー、大会を見ます。
-source: 4ff36d9838c7d846
+source: 2511a82314523dab
 ---
 
 データベースは、PGN ファイルと一緒に [[page:library]]（{{label:SideBar.Library}}）にあり、[[setting:databases-directory]] に保存されます。
@@ -26,7 +26,7 @@ source: 4ff36d9838c7d846
 - ⋯ メニュー（{{label:Databases.Menu.Label}}）の「{{label:Databases.Renumber.Action}}」は、「{{label:Common.Games}}」の現在の並び順で、データベースのすべての対局に 1 から N の番号を振ります。検索のフィルターは適用されません。関連付けたコレクションでは、PGN ファイルがその順に書き直されます。バージョン履歴がオンなら、先に前の状態がバージョンとして保存されます。
 - 「{{label:Databases.Card.Players}}」でプレイヤーを選ぶと、「{{label:Home.Personal.Overview}}」「{{label:Home.Personal.Ratings}}」「{{label:Home.Personal.Openings}}」（操作できるオープニングツリー）と、「{{label:Databases.FIDE.Info}}」で FIDE の情報を見られます。「{{label:Home.Personal.Openings}}」の「{{label:Databases.OpeningTree.Prepare}}」を使うと、選んだ手順、色、「{{label:Databases.OpeningTree.Since}}」の期間が引き継がれます。
 - プレイヤーの公式 FIDE レーティングを見るには、「{{label:Databases.FIDE.Info}}」を開き、該当するプレイヤーで「{{label:Databases.FIDE.ThisIsThePlayer}}」を選びます。Studio はこの選択を記憶し、プレイヤー名の下に現在の FIDE レーティングを、「{{label:Databases.FIDE.Info}}」にレーティングの履歴を表示します。選択は「{{label:Databases.FIDE.Change}}」と「{{label:Databases.FIDE.Unlink}}」で直せます。プレイヤーの対局に書かれた FIDE ID が 1 つだけのときは、選ばなくてもそのプレイヤーのレーティングが表示されます。「{{label:Home.Personal.Ratings}}」では、{{label:Databases.FIDE.Standard}}、{{label:Databases.FIDE.Rapid}}、{{label:Databases.FIDE.Blitz}}が分かれ、オンライン対局は結果だけが表示されます。
-- 関連付けたプレイヤーについては、「{{label:Board.Tabs.Info}}」と「{{label:Databases.Game.EditData}}」の対局データで、そのプレイヤーの Elo 欄の下に対局の月の FIDE レーティングが表示されます。「{{label:Databases.FIDE.UseRating}}」で入力します。スタンダード、ラピッド、ブリッツのどれになるかは持ち時間で決まります。プレイヤーカードの「{{label:Databases.FIDE.FillMissing}}」は、対局数を示す確認の後、レーティングのないそのプレイヤーの全対局に、それぞれの対局の月の FIDE レーティングを入れます。
+- 関連付けたプレイヤーについては、「{{label:Board.Tabs.Info}}」と「{{label:Databases.Game.EditData}}」の対局データで、そのプレイヤーの Elo 欄の下に対局の月の FIDE レーティングが表示されます。「{{label:Databases.FIDE.UseRating}}」で入力します。スタンダード、ラピッド、ブリッツのどれになるかは持ち時間で決まり、持ち時間がなければ大会名で決まります。プレイヤーカードの「{{label:Databases.FIDE.FillMissing}}」は、対局数を示す確認の後、レーティングのないそのプレイヤーの全対局に、それぞれの対局の月の FIDE レーティングを入れます。
 - 「{{label:Databases.Settings.Events}}」では、大会を名前で検索し、日付、プレイヤー、対局数、平均 Elo で並べ替えます。大会を選ぶと対局が表示されます。対局をダブルクリックするか Enter を押すと開き、鉛筆（{{label:Databases.Game.EditData}}）をクリックするか F2 を押すと対局データを編集できます。「{{label:Databases.Tournament.CrossTable}}」タブには、誰が誰と対戦し、結果がどうだったかが表示されます。結果をクリックすると対局が開きます。大会の「{{label:Databases.Tournament.ShowInGameList}}」は、その大会に絞り込んだ「{{label:Common.Games}}」を開きます。
 
 プレイヤーの「{{label:Home.Personal.Preparation}}」タブでは、その人の対局と自分のレパートリーのファイルを比べます。

@@ -389,6 +389,38 @@ fn the_all_scope_lists_every_side_with_its_rating_and_whether_it_was_online() {
 }
 
 #[test]
+fn a_page_names_the_speeds_of_each_games_event() {
+    use ReviewTimeClass::{Blitz, Rapid};
+    let case = Case::new();
+    case.connection()
+        .batch_execute(
+            "INSERT INTO Events (ID, Name) VALUES (70, 'World Rapid Championship 2023'),
+                (71, 'Superbet Rapid & Blitz'), (72, NULL);
+            UPDATE Games SET EventID = 70 WHERE ID = 2;
+            UPDATE Games SET EventID = 71 WHERE ID = 3;
+            UPDATE Games SET EventID = 72 WHERE ID = 4;",
+        )
+        .unwrap();
+    let page = case.scoped_page(1, EloGameScope::All, None).unwrap();
+    let classes: Vec<(i32, &[ReviewTimeClass])> = page
+        .entries
+        .iter()
+        .map(|entry| (entry.game_id, entry.event_classes.as_slice()))
+        .collect();
+    assert_eq!(
+        classes,
+        [
+            (1, &[][..]),
+            (2, &[Rapid][..]),
+            (3, &[Blitz, Rapid][..]),
+            (4, &[][..]),
+            (6, &[][..]),
+            (6, &[][..]),
+        ]
+    );
+}
+
+#[test]
 fn a_page_with_more_sites_than_one_lookup_resolves_every_site() {
     let case = Case::new();
     let count = NAME_LOOKUP_CHUNK as i32 * 2 + 5;

@@ -1,7 +1,16 @@
+import type { ReviewTimeClass } from "@/bindings";
 import type { MonthlyRating, RatingHistory, RatingSystem } from "./index";
 
 /** A published rating for one game: the rating and the month ("YYYY-MM") of the list it is from. */
 export type GameRating = { rating: number; month: string };
+
+/** The facts of a game its official rating is picked by. */
+export type RatingGameFacts = {
+    date: string | null | undefined;
+    timeControl: string | null | undefined;
+    /** The speeds the event's name names (`eventNameClasses`). */
+    eventClasses: readonly ReviewTimeClass[];
+};
 
 /**
  * The game's month as "YYYY-MM" from a PGN date as stored (`2026.03.15`, `2026.3.??`), or `null`
@@ -34,15 +43,21 @@ export function ratingAtGameDate(
 }
 
 /**
- * The system's rating for one game: the kind its time control falls under, at the game's date.
- * There is no fallback to another kind: a rapid game of a player without a rapid rating gets none.
+ * The system's rating for one game: the kind it is played in, at the game's date. The time
+ * control tells the kind, else the event's name. A game that may be of two kinds ("Rapid & Blitz")
+ * gets none, and there is no fallback to another kind: a rapid game of a player without a rapid
+ * rating gets none.
  * The suggestion in Game info and the card's fill both use this one rule.
  */
 export function ratingForGame(
-    system: Pick<RatingSystem, "kindForGame">,
+    system: Pick<RatingSystem, "kindsForGame">,
     history: RatingHistory,
-    game: { date: string | null | undefined; timeControl: string | null | undefined },
+    game: RatingGameFacts,
 ): GameRating | null {
-    const kind = system.kindForGame(game.timeControl ?? undefined);
+    const [kind, ...otherKinds] = system.kindsForGame(
+        game.timeControl ?? undefined,
+        game.eventClasses,
+    );
+    if (kind === undefined || otherKinds.length > 0) return null;
     return ratingAtGameDate(history[kind] ?? [], game.date);
 }

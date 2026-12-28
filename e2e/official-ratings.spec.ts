@@ -133,6 +133,7 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
                             online: false,
                             date: "2026.10.01",
                             time_control: null,
+                            event_classes: [],
                         },
                         {
                             game_id: 303,
@@ -141,6 +142,7 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
                             online: false,
                             date: "2024.02.15",
                             time_control: "5400+30",
+                            event_classes: [],
                         },
                         // Blitz: the player has no FIDE blitz rating, so this game stays empty.
                         {
@@ -150,6 +152,7 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
                             online: false,
                             date: "2024.03.01",
                             time_control: "180+2",
+                            event_classes: [],
                         },
                     ],
                     next_after: null,
@@ -174,7 +177,7 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
         "Fill the FIDE rating into 2 games? Only games without a rating change.",
     );
     await expect(confirm).toContainText(
-        "1 game stays empty because FIDE has no rating for its date or time control.",
+        "1 game stays empty because FIDE has no rating for its date, time control or event.",
     );
     await expect(confirm).toHaveScreenshot("official-ratings-fill-confirm.png");
     await confirm.getByRole("button", { name: "Fill", exact: true }).click();
@@ -239,6 +242,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
                             online: false,
                             date: "2024.02.15",
                             time_control: "5400+30",
+                            event_classes: [],
                         },
                         // Already FIDE: unchanged and not counted.
                         {
@@ -248,6 +252,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
                             online: false,
                             date: "2024.08.01",
                             time_control: null,
+                            event_classes: [],
                         },
                         // A Lichess game keeps its Lichess rating.
                         {
@@ -257,6 +262,27 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
                             online: true,
                             date: "2024.02.15",
                             time_control: "5400+30",
+                            event_classes: [],
+                        },
+                        // No time control, but a rapid event: already the FIDE rapid rating.
+                        {
+                            game_id: 505,
+                            side: "white",
+                            elo: 2011,
+                            online: false,
+                            date: "2024.02.15",
+                            time_control: null,
+                            event_classes: ["rapid"],
+                        },
+                        // A "Rapid & Blitz" event: nothing tells the kind, so the rating stays.
+                        {
+                            game_id: 606,
+                            side: "white",
+                            elo: 1990,
+                            online: false,
+                            date: "2024.02.15",
+                            time_control: null,
+                            event_classes: ["blitz", "rapid"],
                         },
                         // Blitz without a FIDE blitz rating keeps its rating.
                         {
@@ -266,6 +292,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
                             online: false,
                             date: "2024.03.01",
                             time_control: "180+2",
+                            event_classes: [],
                         },
                     ],
                     next_after: null,
@@ -290,7 +317,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
         "Write the FIDE rating into 1 game? It replaces any other rating there, DWZ and club ratings too.",
     );
     await expect(confirm).toContainText(
-        "1 game keeps its rating because FIDE has no rating for its date or time control.",
+        "2 games keep their rating because FIDE has no rating for their date, time control or event.",
     );
     await expect(confirm).toContainText("1 online game is skipped.");
     await expect(confirm).toHaveScreenshot("official-ratings-replace-confirm.png");

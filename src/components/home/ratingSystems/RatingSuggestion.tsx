@@ -1,10 +1,8 @@
 import { Text, UnstyledButton } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import type { RatingSystem } from "./index";
-import { ratingForGame } from "./ratingAtGame";
+import { type RatingGameFacts, ratingForGame } from "./ratingAtGame";
 import { useLinkedRatingId, useRatingHistory } from "./useRatings";
-
-type GameFacts = { date: string | null | undefined; timeControl: string | null | undefined };
 
 /**
  * One line under a player's Elo field, such as "FIDE 1987 (2026-03) · Use". "Use" hands the rating
@@ -24,7 +22,7 @@ export function RatingSuggestion({
   playerName: string;
   /** "White" or "Black", for the button's accessible name. */
   colorLabel: string;
-  game: GameFacts;
+  game: RatingGameFacts;
   currentElo: number | null | undefined;
   onUse: (rating: number) => void;
   /** Places the line; the caller's class decides its alignment. */

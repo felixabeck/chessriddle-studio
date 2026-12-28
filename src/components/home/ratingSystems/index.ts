@@ -42,11 +42,9 @@ export type RatingSystem = {
     player: (id: string) => Promise<RatedPlayer>;
     /** Absent when the system publishes no history. */
     history?: (id: string) => Promise<RatingHistory>;
-    /** The kind id that applies to a game with this PGN time control (absent or unparseable too). */
-    kindForGame: (timeControl: string | undefined) => string;
     /**
-     * The kind ids a game counts under in statistics: `kindForGame`'s, or those of the speeds its
-     * event's name names when the time control tells none.
+     * The kind ids a game counts under: the one its PGN time control tells, else those of the
+     * speeds its event's name names, else the main one.
      */
     kindsForGame: (
         timeControl: string | undefined,

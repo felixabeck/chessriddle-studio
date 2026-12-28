@@ -1312,6 +1312,7 @@ test("while a sheet is reviewed the panel lists both players and opens the FIDE 
     date: "2026.04.12",
     time_control: "5400+30",
     black_time_control: "180+2",
+    event: "City Rapid Open",
   });
   await renderPanel(store, "tab-1");
 
@@ -1325,14 +1326,16 @@ test("while a sheet is reviewed the panel lists both players and opens the FIDE 
 
   await act(async () => findButton("Black").click());
   expect(host.querySelector("[data-fide-dialog]")?.getAttribute("data-fide-dialog")).toBe("black");
-  // Each side's rating is picked by the game's date and that side's own time control.
+  // Each side's rating is picked by the game's date, that side's own time control and the event.
   expect(fideDialogs.last.games.white.facts).toEqual({
     date: "2026.04.12",
     timeControl: "5400+30",
+    eventClasses: ["rapid"],
   });
   expect(fideDialogs.last.games.black.facts).toEqual({
     date: "2026.04.12",
     timeControl: "180+2",
+    eventClasses: ["rapid"],
   });
 });
 

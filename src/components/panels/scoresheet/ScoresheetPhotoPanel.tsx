@@ -56,6 +56,7 @@ import {
   type ScoresheetCell,
   withScoresheetPhotoIds,
 } from "@/utils/scoresheet";
+import { eventNameClasses } from "@/utils/timeControl";
 import {
   countMainPly,
   deriveScoresheetRemaining,
@@ -241,7 +242,11 @@ function ScoresheetPhotoPanel() {
   // game's date only into an empty Elo: a rating already there (0, "Unrated", included) is kept.
   // The write starts from the store's current headers, not this render's.
   const fideGame = (color: Color): FideGameTarget => ({
-    facts: { date: headers.date, timeControl: resolveTimeControlTag(headers, color) },
+    facts: {
+      date: headers.date,
+      timeControl: resolveTimeControlTag(headers, color),
+      eventClasses: eventNameClasses(headers.event),
+    },
     onUse: ({ name, rating }) => {
       const current = store.getState().headers;
       const eloKey = color === "white" ? "white_elo" : "black_elo";

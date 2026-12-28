@@ -1544,6 +1544,7 @@ test("each side's rating suggestion gets that side's player, Elo and the game fa
     black_elo: 2830,
     date: "2026.03.14",
     time_control: "5400+30",
+    event: "World Rapid & Blitz",
   });
   await act(async () => root.render(<Editor />));
   const byColor = (color: string) =>
@@ -1551,7 +1552,7 @@ test("each side's rating suggestion gets that side's player, Elo and the game fa
   expect(byColor("Fen.White")).toMatchObject({
     playerName: "Beck, Felix",
     currentElo: undefined,
-    game: { date: "2026.03.14", timeControl: "5400+30" },
+    game: { date: "2026.03.14", timeControl: "5400+30", eventClasses: ["blitz", "rapid"] },
   });
   expect(byColor("Fen.Black")).toMatchObject({ playerName: "Carlsen, Magnus", currentElo: 2830 });
 

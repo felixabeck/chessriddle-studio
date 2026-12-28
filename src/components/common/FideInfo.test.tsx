@@ -628,7 +628,7 @@ const MARCH_HISTORY = {
 };
 
 function gameTarget(date = "2026.04.12") {
-  return { facts: { date, timeControl: undefined }, onUse: vi.fn() };
+  return { facts: { date, timeControl: undefined, eventClasses: [] }, onUse: vi.fn() };
 }
 
 function searchField() {
@@ -697,6 +697,37 @@ test("game mode searches the corrected name and hands over the FIDE name and the
   expect(links.linkedRatingId(stored, "Carlsen, Magnus", "fide")).toBe("1503014");
   expect(links.linkedRatingId(stored, "Carlsn", "fide")).toBeUndefined();
 });
+
+test.each([
+  ["rapid", ["rapid" as const], 2790],
+  ["rapid or blitz", ["blitz" as const, "rapid" as const], null],
+])(
+  "without a time control a %s event decides the rating handed over",
+  async (_case, eventClasses, rating) => {
+    const { FideInfo, SWRConfig } = await importFideInfo();
+    mocks.searchFidePlayers.mockResolvedValue([CARLSEN]);
+    mocks.getFideRatingHistory.mockResolvedValue({
+      ...MARCH_HISTORY,
+      rapid: [{ month: "2026-01", rating: 2790 }],
+      blitz: [{ month: "2026-01", rating: 2880 }],
+    });
+    const target = gameTarget();
+    const game = { ...target, facts: { ...target.facts, eventClasses } };
+
+    await renderFideInfo(FideInfo, SWRConfig, {
+      opened: true,
+      setOpened: vi.fn(),
+      name: "Carlsen",
+      game,
+    });
+    await vi.waitFor(() => expect(useButton(1503014)).toBeDefined());
+    await click(useButton(1503014));
+
+    await vi.waitFor(() =>
+      expect(game.onUse).toHaveBeenCalledWith({ name: "Carlsen, Magnus", rating }),
+    );
+  },
+);
 
 test("the placeholder name starts with an empty search field and no request", async () => {
   const { FideInfo, SWRConfig } = await importFideInfo();

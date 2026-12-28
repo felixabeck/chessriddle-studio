@@ -2,12 +2,13 @@
 //! their games (only the empty ones, or all of them with the current rating and whether the game was online),
 //! and `fill_player_elos` writes the ratings the renderer chose for them.
 //!
-//! The renderer decides each rating (the rating system, the game's date and its time control live
-//! in `src/components/home/ratingSystems/`), so the rule has one implementation. This side writes
+//! The renderer decides each rating (the rating system and the rule for the game's date, time control
+//! and event live in `src/components/home/ratingSystems/`), so the rule has one implementation. This side writes
 //! a value only where the rating on the requested player's side still holds the value the renderer
 //! read, so a rating typed or filled meanwhile is never replaced.
 
 use super::online_game::is_online_game;
+use super::time_class::{event_name_mask, time_classes_in};
 use super::*;
 
 /// The most entries one `get_player_elo_games` page holds. A page never splits a game, so
@@ -50,6 +51,9 @@ pub struct PlayerEloGame {
     /// The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
     pub date: Option<String>,
     pub time_control: Option<String>,
+    /// The speeds the event's name names (`db::time_class`); empty when it names none. They place
+    /// a game whose `time_control` says nothing.
+    pub event_classes: Vec<ReviewTimeClass>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
@@ -220,6 +224,7 @@ pub(super) fn get_player_elo_games_blocking(
                             online: false,
                             date: date.clone(),
                             time_control: row.time_control.clone(),
+                            event_classes: Vec::new(),
                         });
                         entry_headers.push((row.site_id, row.event_id));
                     }
@@ -250,10 +255,12 @@ pub(super) fn get_player_elo_games_blocking(
                 },
             )?;
             for (entry, (site_id, event_id)) in entries.iter_mut().zip(entry_headers) {
+                let event_name = event_names.get(&event_id).and_then(Option::as_deref);
                 entry.online = is_online_game(
                     site_names.get(&site_id).and_then(Option::as_deref),
-                    event_names.get(&event_id).and_then(Option::as_deref),
+                    event_name,
                 );
+                entry.event_classes = time_classes_in(event_name.map_or(0, event_name_mask));
             }
             Ok::<(), Error>(())
         })?;

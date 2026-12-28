@@ -53,8 +53,8 @@ export type RatingFillMode = "missing" | "replace";
 const PAGE_SCOPE = { missing: "missing", replace: "all" } as const;
 
 /**
- * What a run found: the fills per player id, the games without a rating for their date or time
- * control (left as they are), and the online games a replacement skips.
+ * What a run found: the fills per player id, the games without a rating for their date, time
+ * control or event (left as they are), and the online games a replacement skips.
  */
 type RatingFillPlan = {
   planned: PlannedFills[];
@@ -65,11 +65,11 @@ type RatingFillPlan = {
 
 /**
  * The rating for each listed game from the history, by the same rule as Game info's suggestion.
- * A game without a rating for its date or time control is counted as skipped. A replacement also
+ * A game without a rating for its date, time control or event is counted as skipped. A replacement also
  * skips online games and leaves out games that already hold the rating.
  */
 export function ratingFillsFor(
-  system: Pick<RatingSystem, "kindForGame">,
+  system: Pick<RatingSystem, "kindsForGame">,
   history: RatingHistory,
   entries: readonly PlayerEloGame[],
   mode: RatingFillMode = "missing",
@@ -85,6 +85,7 @@ export function ratingFillsFor(
     const rating = ratingForGame(system, history, {
       date: entry.date,
       timeControl: entry.time_control,
+      eventClasses: entry.event_classes,
     });
     if (!rating) skipped += 1;
     else if (entry.elo !== rating.rating) {

@@ -315,7 +315,9 @@ pub fn classify_time_control(time_control: &str) -> Option<ReviewTimeClass> {
         .map(|(class, _)| *class)
 }
 
-/// The classes an event's name names, as a bit set; 0 when it names none.
+/// The classes an event's name names, as a bit set; 0 when it names none. The same rule as
+/// `eventNameClasses` in `src/utils/timeControl.ts`; both are tested with the cases in
+/// `src/utils/eventName.cases.json`.
 pub(crate) fn event_name_mask(event_name: &str) -> u8 {
     let name = event_name.to_lowercase();
     EVENT_NAME_WORDS
@@ -365,6 +367,30 @@ mod tests {
                 case.time_class,
                 "{:?}",
                 case.time_control
+            );
+        }
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct EventNameCase {
+        event_name: String,
+        time_classes: Vec<ReviewTimeClass>,
+    }
+
+    /// The cases `eventNameClasses` is tested with in `src/utils/timeControl.test.ts`.
+    #[test]
+    fn event_names_name_the_same_classes_as_in_the_renderer() {
+        let cases: Vec<EventNameCase> =
+            serde_json::from_str(include_str!("../../../src/utils/eventName.cases.json"))
+                .expect("the shared cases are valid JSON");
+        assert!(cases.len() > 10);
+        for case in cases {
+            assert_eq!(
+                time_classes_in(event_name_mask(&case.event_name)),
+                case.time_classes,
+                "{:?}",
+                case.event_name
             );
         }
     }

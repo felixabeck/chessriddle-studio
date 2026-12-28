@@ -2,7 +2,9 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ReviewTimeClass } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { fideKindsForGame } from "./fide";
 import type { RatingSystem } from "./index";
 import { RatingSuggestion } from "./RatingSuggestion";
 
@@ -27,7 +29,7 @@ installMatchMediaStub();
 const system = {
   id: "fide",
   label: "FIDE",
-  kindForGame: (control: string | undefined) => (control === "180+2" ? "blitz" : "standard"),
+  kindsForGame: fideKindsForGame,
 } as unknown as RatingSystem;
 const history = {
   standard: [
@@ -60,6 +62,7 @@ async function render(props: {
   currentElo?: number | null;
   date?: string;
   timeControl?: string;
+  eventClasses?: ReviewTimeClass[];
 }) {
   await act(async () => {
     root.render(
@@ -68,7 +71,11 @@ async function render(props: {
           system={system}
           playerName={props.playerName ?? "Beck, Felix"}
           colorLabel="White"
-          game={{ date: props.date ?? "2026.03.14", timeControl: props.timeControl }}
+          game={{
+            date: props.date ?? "2026.03.14",
+            timeControl: props.timeControl,
+            eventClasses: props.eventClasses ?? [],
+          }}
           currentElo={props.currentElo}
           onUse={onUse}
         />
@@ -97,6 +104,7 @@ test.each([
   ["the player name is empty (read-only form)", { playerName: "" }],
   ["the game has no known month", { date: "2026.??.??" }],
   ["the kind has no rating (no fallback to standard)", { timeControl: "180+2" }],
+  ["the event's kind has no rating", { eventClasses: ["blitz" as const] }],
 ])("nothing is shown when %s", async (_case, props) => {
   await render(props);
   expect(host.querySelector("[data-rating-suggestion]")).toBeNull();

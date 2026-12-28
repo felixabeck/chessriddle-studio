@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DatabaseHandle, EloFill, PlayerEloGame } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { fideKindsForGame } from "./fide";
 import type { RatingHistory, RatingSystem } from "./index";
 import {
   RatingFillAction,
@@ -64,7 +65,7 @@ const system = {
   label: "FIDE",
   kinds: [],
   history: historyFn,
-  kindForGame: (control: string | undefined) => (control === "180+2" ? "blitz" : "standard"),
+  kindsForGame: fideKindsForGame,
 } as unknown as RatingSystem;
 
 const fileA: DatabaseHandle = { id: { id: "a" }, kind: "database" };
@@ -80,6 +81,7 @@ function entry(game_id: number, overrides: Partial<PlayerEloGame> = {}): PlayerE
     online: false,
     date: "2025.03.01",
     time_control: null,
+    event_classes: [],
     ...overrides,
   };
 }
@@ -148,6 +150,41 @@ test("ratingFillsFor uses the game's date and time control and counts games with
     { game_id: 5, side: "black", expected: null, elo: 1900 },
   ]);
   expect(result.skipped).toBe(3);
+});
+
+test("a replacement rates a game without a time control by its event's name", () => {
+  const full: RatingHistory = {
+    standard: [{ month: "2023-01", rating: 2830 }],
+    rapid: [{ month: "2023-01", rating: 2750 }],
+    blitz: [{ month: "2023-01", rating: 2880 }],
+  };
+  const game = (game_id: number, elo: number, overrides: Partial<PlayerEloGame>) =>
+    entry(game_id, { date: "2023.12.27", elo, ...overrides });
+  const result = ratingFillsFor(
+    system,
+    full,
+    [
+      // Already the rapid rating: the standard one must not replace it.
+      game(1, 2750, { event_classes: ["rapid"] }),
+      // Written wrongly before: repaired.
+      game(2, 2830, { event_classes: ["rapid"] }),
+      // "Rapid & Blitz": nothing tells which.
+      game(3, 2700, { event_classes: ["blitz", "rapid"] }),
+      game(4, 2700, { event_classes: [] }),
+      game(5, 2700, { event_classes: ["blitz"], time_control: "5400+30" }),
+      game(6, 2700, { event_classes: ["blitz"], online: true }),
+    ],
+    "replace",
+  );
+  expect(result).toEqual({
+    fills: [
+      { game_id: 2, side: "white", expected: 2830, elo: 2750 },
+      { game_id: 4, side: "white", expected: 2700, elo: 2830 },
+      { game_id: 5, side: "white", expected: 2700, elo: 2830 },
+    ],
+    skipped: 1,
+    online: 1,
+  });
 });
 
 test("ratingFillBatches splits into native calls of at most the batch size", () => {

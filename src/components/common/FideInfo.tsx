@@ -21,7 +21,7 @@ import { inlineFailureMessage } from "@/components/files/notifyError";
 import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
 import type { RatedPlayer, RatingSystem } from "@/components/home/ratingSystems";
 import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
-import { ratingForGame } from "@/components/home/ratingSystems/ratingAtGame";
+import { type RatingGameFacts, ratingForGame } from "@/components/home/ratingSystems/ratingAtGame";
 import {
   RatingKindSwitch,
   usePublishedKinds,
@@ -54,7 +54,7 @@ type ChosenPlayer = { id: string; name: string };
  * `rating` is the system's rating at the game's date, or `null` when there is none to give.
  */
 export type FideGameTarget = {
-  facts: { date: string | null | undefined; timeControl: string | null | undefined };
+  facts: RatingGameFacts;
   onUse: (choice: { name: string; rating: number | null }) => void;
 };
 

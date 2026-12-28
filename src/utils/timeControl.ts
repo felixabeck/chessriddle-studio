@@ -307,6 +307,25 @@ export function classifyReviewTimeControl(
     return classForSeconds(estimatedSeconds(stated.periods));
 }
 
+/** Case-insensitive event-name words per class. `EVENT_NAME_WORDS` in time_class.rs. */
+const EVENT_NAME_WORDS: readonly (readonly [ReviewTimeClass, readonly string[]])[] = [
+    ["bullet", ["bullet"]],
+    ["blitz", ["blitz", "armageddon", "titled tue"]],
+    ["rapid", ["rapid", "schnell"]],
+];
+
+/**
+ * The time classes an event's name names, in display order; none when it names none. The same rule
+ * as `event_name_mask` in `src-tauri/src/db/time_class.rs`, for a game whose headers are still
+ * being edited; both are tested with the cases in `src/utils/eventName.cases.json`.
+ */
+export function eventNameClasses(eventName: string | null | undefined): ReviewTimeClass[] {
+    const name = eventName?.toLowerCase() ?? "";
+    return EVENT_NAME_WORDS.filter(([, words]) => words.some((word) => name.includes(word))).map(
+        ([timeClass]) => timeClass,
+    );
+}
+
 /** The player card's time-control categories; "not_stated" is a tag that tells nothing. */
 export type PlayerTimeControl =
     | ReviewTimeClass

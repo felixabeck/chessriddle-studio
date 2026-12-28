@@ -64,18 +64,10 @@ function statedKind(timeControl: string | undefined): FideRatingKind | undefined
 }
 
 /**
- * FIDE's rating kind for a game: blitz up to 10 minutes for 60 moves, rapid under 60 minutes,
- * standard otherwise. A control that tells no kind counts as standard, the usual case for an
- * over-the-board tournament game.
- */
-export function fideKindForGame(timeControl: string | undefined): FideRatingKind {
-    return statedKind(timeControl) ?? "standard";
-}
-
-/**
- * The rating kinds a game counts under. A time control that tells none leaves it to the speeds in
- * the event's name; a "Rapid & Blitz" event's games count under both, since nothing tells them
- * apart.
+ * The rating kinds a game counts under: blitz up to 10 minutes for 60 moves, rapid under 60
+ * minutes, standard otherwise. A time control that tells none leaves it to the speeds in the
+ * event's name; a "Rapid & Blitz" event's games count under both, since nothing tells them apart.
+ * Without either a game is standard, the usual case for an over-the-board tournament game.
  */
 export function fideKindsForGame(
     timeControl: string | undefined,
@@ -114,6 +106,5 @@ export const fideRatingSystem: RatingSystem = {
     },
     history: (id) => getFideRatingHistory(id),
     profileUrl: (id) => `https://ratings.fide.com/profile/${id}`,
-    kindForGame: fideKindForGame,
     kindsForGame: fideKindsForGame,
 };

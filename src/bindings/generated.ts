@@ -6491,7 +6491,12 @@ online: boolean;
 /**
  * The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
  */
-date: string | null; time_control: string | null }
+date: string | null; time_control: string | null; 
+/**
+ * The speeds the event's name names (`db::time_class`); empty when it names none. They place
+ * a game whose `time_control` says nothing.
+ */
+event_classes: ReviewTimeClass[] }
 export type PlayerEloPage = { entries: PlayerEloGame[]; 
 /**
  * Pass as `after_game_id` for the next page; absent when no later game is left.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fideKindForGame, fideKindsForGame } from "./fide";
+import { fideKindsForGame } from "./fide";
 import { gameMonth, ratingAtGameDate, ratingForGame } from "./ratingAtGame";
 
 const history = [
@@ -8,7 +8,7 @@ const history = [
     { month: "2025-07", rating: 1900 },
 ];
 
-describe("fideKindForGame", () => {
+describe("fideKindsForGame by time control", () => {
     test.each([
         ["600", "blitz"],
         ["180+2", "blitz"],
@@ -46,13 +46,13 @@ describe("fideKindForGame", () => {
         ["Bullet", "blitz"],
         ["Armageddon", "blitz"],
     ])("%s is %s", (control, kind) => {
-        expect(fideKindForGame(control)).toBe(kind);
+        expect(fideKindsForGame(control, [])).toEqual([kind]);
     });
 
     test.each([undefined, "", "-", "?", "abc", "G/90; +30"])(
         "a missing or unreadable control (%s) is standard",
         (control) => {
-            expect(fideKindForGame(control)).toBe("standard");
+            expect(fideKindsForGame(control, [])).toEqual(["standard"]);
         },
     );
 });
@@ -118,23 +118,65 @@ describe("ratingAtGameDate", () => {
 });
 
 describe("ratingForGame", () => {
-    const system = { kindForGame: fideKindForGame };
+    const system = { kindsForGame: fideKindsForGame };
     const full = { standard: history, rapid: [{ month: "2024-01", rating: 1700 }], blitz: [] };
 
     test("uses the kind of the game's time control", () => {
-        expect(ratingForGame(system, full, { date: "2024.05.01", timeControl: "900+10" })).toEqual({
+        expect(
+            ratingForGame(system, full, {
+                date: "2024.05.01",
+                timeControl: "900+10",
+                eventClasses: [],
+            }),
+        ).toEqual({
             rating: 1700,
             month: "2024-01",
         });
-        expect(ratingForGame(system, full, { date: "2024.05.01", timeControl: null })).toEqual({
+        expect(
+            ratingForGame(system, full, {
+                date: "2024.05.01",
+                timeControl: null,
+                eventClasses: [],
+            }),
+        ).toEqual({
             rating: 1820,
             month: "2024-03",
         });
     });
 
+    test("without a time control the event's name tells the kind, before standard", () => {
+        const game = { date: "2024.05.01", timeControl: null };
+        expect(ratingForGame(system, full, { ...game, eventClasses: ["rapid"] })?.rating).toBe(
+            1700,
+        );
+        expect(ratingForGame(system, full, { ...game, eventClasses: ["blitz"] })).toBeNull();
+        expect(
+            ratingForGame(system, full, {
+                ...game,
+                timeControl: "5400+30",
+                eventClasses: ["blitz"],
+            })?.rating,
+        ).toBe(1820);
+    });
+
+    test("a game that may be of two kinds gets none, two speeds of one kind do not count", () => {
+        const rated = { ...full, blitz: [{ month: "2024-01", rating: 1600 }] };
+        const game = { date: "2024.05.01", timeControl: null };
+        expect(
+            ratingForGame(system, rated, { ...game, eventClasses: ["blitz", "rapid"] }),
+        ).toBeNull();
+        expect(
+            ratingForGame(system, rated, { ...game, eventClasses: ["bullet", "blitz"] })?.rating,
+        ).toBe(1600);
+    });
+
     test("never falls back to another kind", () => {
         expect(
-            ratingForGame(system, full, { date: "2024.05.01", timeControl: "180+2" }),
+            ratingForGame(system, full, {
+                date: "2024.05.01",
+                timeControl: "180+2",
+                eventClasses: [],
+            }),
         ).toBeNull();
     });
 });

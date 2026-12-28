@@ -24,6 +24,7 @@ import { resolveTimeControl, resolveTimeControlTag } from "@/utils/clock";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { lineTitleOf, titleValue } from "@/utils/lineTitle";
 import {
+  eventNameClasses,
   formatTimeControl,
   NO_TIME_CONTROL_TAG,
   parseTimeControl,
@@ -130,11 +131,12 @@ function GameInfo({
         ? undefined
         : Number.parseInt(val);
 
-  // The game facts an official rating is picked by: its date and that side's time control, as the
-  // clocks resolve it.
+  // The game facts an official rating is picked by: its date, that side's time control, as the
+  // clocks resolve it, and the speeds the event's name names.
   const ratingGame = (side: "white" | "black") => ({
     date: headers.date,
     timeControl: resolveTimeControlTag(headers, side),
+    eventClasses: eventNameClasses(headers.event),
   });
   const event = headers.event === "?" ? "" : headers.event;
   const site = headers.site === "?" ? "" : headers.site;
