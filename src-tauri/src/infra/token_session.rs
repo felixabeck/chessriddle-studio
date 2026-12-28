@@ -18,13 +18,13 @@ use async_trait::async_trait;
 pub(crate) const REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
 /// What a provider issued. It must never implement `Debug` or `Serialize`.
-pub(crate) struct IssuedTokens {
+pub struct IssuedTokens {
     pub access: String,
     pub refresh: String,
     pub expires_in: Duration,
 }
 
-pub(crate) enum RefreshError<E> {
+pub enum RefreshError<E> {
     /// The provider ended the session: only a new sign-in helps.
     Terminal,
     Other(E),
@@ -32,7 +32,7 @@ pub(crate) enum RefreshError<E> {
 
 /// The provider and the store behind one account's session.
 #[async_trait]
-pub(crate) trait TokenAuthority: Send {
+pub trait TokenAuthority: Send {
     type Error: Send;
 
     /// Exchanges the refresh token for new tokens.
@@ -54,25 +54,25 @@ pub(crate) trait TokenAuthority: Send {
 
 /// An access token and the generation it belongs to. A caller whose request was answered with
 /// "unauthorized" reports that generation, see [`TokenSession::rejected`].
-pub(crate) struct Bearer {
+pub struct Bearer {
     pub token: String,
     pub generation: u64,
 }
 
-pub(crate) enum BearerError<E> {
+pub enum BearerError<E> {
     /// The provider ended the session and its stored token is gone. The owner drops the session.
     Ended,
     Failed(E),
 }
 
 /// The tokens a removed session leaves behind for one last use: the provider's revocation.
-pub(crate) struct Revocable {
+pub struct Revocable {
     pub refresh: String,
     /// The access token, if it has not expired.
     pub access: Option<String>,
 }
 
-pub(crate) struct TokenSession {
+pub struct TokenSession {
     refresh: String,
     access: Option<(String, Instant)>,
     /// The refresh token in memory is newer than the stored one.
@@ -83,7 +83,7 @@ pub(crate) struct TokenSession {
 
 impl TokenSession {
     /// A session from a stored refresh token.
-    pub(crate) fn restored(refresh: String) -> Self {
+    pub fn restored(refresh: String) -> Self {
         Self {
             refresh,
             access: None,
@@ -93,7 +93,7 @@ impl TokenSession {
     }
 
     /// A session from a sign-in. Its refresh token is not stored yet: [`Self::persist`].
-    pub(crate) fn signed_in(tokens: IssuedTokens) -> Self {
+    pub fn signed_in(tokens: IssuedTokens) -> Self {
         let mut session = Self::restored(String::new());
         session.rotate(tokens);
         session
@@ -107,10 +107,7 @@ impl TokenSession {
     }
 
     /// Stores the refresh token if the stored one is older.
-    pub(crate) async fn persist<A: TokenAuthority>(
-        &mut self,
-        authority: &mut A,
-    ) -> Result<(), A::Error> {
+    pub async fn persist<A: TokenAuthority>(&mut self, authority: &mut A) -> Result<(), A::Error> {
         if self.unsaved {
             authority.persist(&self.refresh).await?;
             self.unsaved = false;
@@ -119,7 +116,7 @@ impl TokenSession {
     }
 
     /// The refresh token in memory still has to be stored.
-    pub(crate) fn is_unsaved(&self) -> bool {
+    pub fn is_unsaved(&self) -> bool {
         self.unsaved
     }
 
@@ -136,7 +133,7 @@ impl TokenSession {
     }
 
     /// An access token that is good for at least [`REFRESH_MARGIN`], refreshed if need be.
-    pub(crate) async fn bearer<A: TokenAuthority>(
+    pub async fn bearer<A: TokenAuthority>(
         &mut self,
         authority: &mut A,
     ) -> Result<Bearer, BearerError<A::Error>> {
@@ -174,13 +171,13 @@ impl TokenSession {
     /// A request with the access token of `generation` was refused as unauthorized. The token is
     /// dropped only if it is still the current one, so any number of requests that were refused
     /// with the same token cause one refresh.
-    pub(crate) fn rejected(&mut self, generation: u64) {
+    pub fn rejected(&mut self, generation: u64) {
         if generation == self.generation {
             self.access = None;
         }
     }
 
-    pub(crate) fn into_revocable(self) -> Revocable {
+    pub fn into_revocable(self) -> Revocable {
         Revocable {
             refresh: self.refresh,
             access: self
@@ -191,8 +188,8 @@ impl TokenSession {
     }
 
     /// Test seam: the access token has run out.
-    #[cfg(test)]
-    pub(crate) fn expire_access(&mut self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn expire_access(&mut self) {
         if let Some((_, expiry)) = self.access.as_mut() {
             *expiry = Instant::now() - Duration::from_secs(1);
         }

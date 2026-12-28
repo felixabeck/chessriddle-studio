@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::Error;
 
-pub(crate) const OAUTH_FAILURE: &str = "OAuth authentication failed";
+pub const OAUTH_FAILURE: &str = "OAuth authentication failed";
 const LISTENER_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 pub(crate) const MAX_OAUTH_RESPONSE_BYTES: usize = 64 * 1024;
 
@@ -95,7 +95,7 @@ pub(crate) fn oauth_response_from_reqwest(
 
 /// A single attempt uses this provider for both authorization and code exchange.
 /// Callers supply provider-specific scopes and authorization parameters.
-pub(crate) struct OAuthProvider<'a> {
+pub struct OAuthProvider<'a> {
     pub authorization_url: &'a str,
     pub token_url: &'a str,
     pub client_id: &'a str,
@@ -104,11 +104,11 @@ pub(crate) struct OAuthProvider<'a> {
 }
 
 #[derive(Default)]
-pub(crate) struct AttemptRegistry {
+pub struct AttemptRegistry {
     active: Mutex<HashMap<u64, AuthTransaction>>,
     next_generation: AtomicU64,
     /// How many callbacks reached this registry; see `late_callback_reaches`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     callbacks: AtomicU64,
 }
 
@@ -119,7 +119,7 @@ struct AuthTransaction {
 
 /// What an accepted callback carries: the code, and the client id a provider that registers
 /// clients during the sign-in returns with it.
-pub(crate) struct CodeGrant {
+pub struct CodeGrant {
     pub code: AuthorizationCode,
     pub client_id: Option<String>,
 }
@@ -224,8 +224,8 @@ impl AttemptRegistry {
             .map(|attempt| attempt.csrf_token.clone())
     }
 
-    #[cfg(test)]
-    pub(crate) async fn is_idle(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn is_idle(&self) -> bool {
         self.active.lock().await.is_empty()
     }
 
@@ -233,8 +233,8 @@ impl AttemptRegistry {
     /// listener received it. An answered request does not show that the listener is still open:
     /// the system may hand the freed port at once to another test's or process's listener, which
     /// then answers. Only this registry's own count tells the two apart.
-    #[cfg(test)]
-    pub(crate) async fn late_callback_reaches(&self, redirect: &str, state: &str) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn late_callback_reaches(&self, redirect: &str, state: &str) -> bool {
         let before = self.callbacks.load(Ordering::SeqCst);
         let http = reqwest::Client::builder()
             .no_proxy()
@@ -259,7 +259,7 @@ pub struct ListenerHandle {
 }
 
 /// Where an attempt's callback listener is reached on the loopback address.
-pub(crate) struct ListenerSpec {
+pub struct ListenerSpec {
     /// The one path that is served.
     pub path: &'static str,
     /// Ports to try in this order; `0` is a port of the system's choosing. A port that cannot be
@@ -272,13 +272,11 @@ const DEFAULT_LISTENER: ListenerSpec = ListenerSpec {
     ports: &[0],
 };
 
-pub(crate) fn start_listener_and_server(
-    lifecycle: Arc<AttemptRegistry>,
-) -> Result<ListenerHandle, Error> {
+pub fn start_listener_and_server(lifecycle: Arc<AttemptRegistry>) -> Result<ListenerHandle, Error> {
     start_listener_on(lifecycle, &DEFAULT_LISTENER)
 }
 
-pub(crate) fn start_listener_on(
+pub fn start_listener_on(
     lifecycle: Arc<AttemptRegistry>,
     spec: &ListenerSpec,
 ) -> Result<ListenerHandle, Error> {
@@ -330,14 +328,14 @@ pub(crate) fn start_listener_on(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ExchangeCause {
+pub enum ExchangeCause {
     Network,
     RateLimited,
     Server,
     Authentication,
 }
 
-pub(crate) struct ExchangeFailure {
+pub struct ExchangeFailure {
     pub cause: ExchangeCause,
     pub diagnostic: oauth2::RequestTokenError<
         oauth2::reqwest::Error<reqwest::Error>,
@@ -345,7 +343,7 @@ pub(crate) struct ExchangeFailure {
     >,
 }
 
-pub(crate) async fn exchange_code(
+pub async fn exchange_code(
     http_client: &reqwest::Client,
     client: &BasicClient,
     code: AuthorizationCode,
@@ -383,7 +381,7 @@ pub(crate) async fn exchange_code(
 
 /// Owns the callback transaction and listener through completion, error and timeout.
 /// The code callback finishes inside the same deadline before listener cleanup.
-pub(crate) async fn authenticate<O, L, C, F>(
+pub async fn authenticate<O, L, C, F>(
     provider: OAuthProvider<'_>,
     lifecycle: Arc<AttemptRegistry>,
     timeout_duration: Duration,
@@ -412,7 +410,7 @@ where
 /// [`authenticate`] for an attempt that can also be ended from outside, and whose code handler
 /// is given everything the callback carried. Cancellation ends the attempt like its timeout
 /// does: the listener is closed and the transaction cleared before this returns.
-pub(crate) async fn authenticate_cancellable<O, L, C, F>(
+pub async fn authenticate_cancellable<O, L, C, F>(
     provider: OAuthProvider<'_>,
     lifecycle: Arc<AttemptRegistry>,
     timeout_duration: Duration,
@@ -623,7 +621,7 @@ pub(crate) fn callback_page(result: CallbackResult) -> Html<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::coach::test_server::{self, TestServer};
+    use crate::infra::test_server::{self, TestServer};
     use axum::{extract::Form, routing::post, Json};
     use oauth2::TokenResponse;
 

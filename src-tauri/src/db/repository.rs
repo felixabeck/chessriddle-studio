@@ -990,10 +990,10 @@ pub struct DatabaseRepository {
 /// `rust-macos-test` over the macOS per-process thread ceiling (f-20261205-01). libtest runs each
 /// test on its own thread: when that thread exits, the repositories it built retire their idle
 /// entries.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct TestThreadRepositories(std::cell::RefCell<Vec<std::sync::Weak<Mutex<RepositoryState>>>>);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for TestThreadRepositories {
     fn drop(&mut self) {
         for state in self.0.get_mut().drain(..) {
@@ -1010,7 +1010,7 @@ impl Drop for TestThreadRepositories {
 /// Like the eviction, an entry whose retirement is held back — by an admission of a database in
 /// the same directory, or by full retirement capacity — is waited for within `RETIRE_WAIT_TIMEOUT`,
 /// never skipped: the thread exit is its only chance to be retired (f-20261217-05).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn retire_idle_entries(state: &Mutex<RepositoryState>) {
     let deadline = Instant::now() + RETIRE_WAIT_TIMEOUT;
     loop {
@@ -1059,7 +1059,7 @@ fn retire_idle_entries(state: &Mutex<RepositoryState>) {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static TEST_THREAD_REPOSITORIES: TestThreadRepositories =
         const { TestThreadRepositories(std::cell::RefCell::new(Vec::new())) };
@@ -1069,7 +1069,7 @@ impl Default for DatabaseRepository {
     fn default() -> Self {
         let state = Arc::new(Mutex::new(RepositoryState::default()));
         // A repository built while its thread is already exiting is not released early.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _ = TEST_THREAD_REPOSITORIES.try_with(|repositories| {
             repositories.0.borrow_mut().push(Arc::downgrade(&state));
         });
@@ -1096,7 +1096,7 @@ impl Default for DatabaseRepository {
 }
 
 impl DatabaseRepository {
-    pub(crate) fn initialize_version_history(
+    pub fn initialize_version_history(
         &self,
         store: Arc<crate::version_history::store::VersionStore>,
     ) {
@@ -1425,13 +1425,15 @@ impl DatabaseRepository {
 
     /// Retires this repository's idle entries, as its building test thread does when it exits;
     /// for a fixture that builds many repositories in one test.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
+    // Its caller, the linked-collections fixture, exists only on Unix.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn retire_idle_entries_for_test(&self) {
         retire_idle_entries(&self.state);
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_pool_connection_timeout(pool_connection_timeout: Duration) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_pool_connection_timeout(pool_connection_timeout: Duration) -> Self {
         Self {
             pool_connection_timeout,
             ..Self::default()
@@ -1539,9 +1541,9 @@ impl DatabaseRepository {
     ///
     /// Retries pool timeouts: the caller's `with_pool_connection_timeout` is the
     /// export-contention budget (often 100 ms), not the budget to open
-    /// `MAX_CONNECTIONS_PER_DATABASE` SQLite connections under `cargo test --bins`.
-    #[cfg(test)]
-    pub(crate) fn hold_all_connections_for_test(
+    /// `MAX_CONNECTIONS_PER_DATABASE` SQLite connections under `cargo test`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn hold_all_connections_for_test(
         &self,
         target: &crate::infra::path_authority::DatabaseFileTarget,
     ) -> Result<Vec<DatabaseConnection>, Error> {
@@ -1645,7 +1647,7 @@ impl DatabaseRepository {
         Ok(identity)
     }
 
-    pub(crate) fn identity_from_probe(
+    pub fn identity_from_probe(
         &self,
         target: &crate::infra::path_authority::DatabaseFileTarget,
         cancellation: &CancellationToken,
@@ -1804,8 +1806,8 @@ impl DatabaseRepository {
         Ok(revision)
     }
 
-    #[cfg(test)]
-    pub(crate) fn insert_tombstone_for_test(&self, path: PathBuf) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn insert_tombstone_for_test(&self, path: PathBuf) {
         self.state
             .lock()
             .expect("repository state")
@@ -1813,8 +1815,8 @@ impl DatabaseRepository {
             .insert(path);
     }
 
-    #[cfg(test)]
-    pub(crate) fn remove_tombstone_for_test(&self, path: &std::path::Path) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn remove_tombstone_for_test(&self, path: &std::path::Path) {
         self.state
             .lock()
             .expect("repository state")
@@ -2000,7 +2002,7 @@ impl DatabaseRepository {
     /// Reserves and retires a database entry like [`Self::delete_exclusive_cancellable`], for a
     /// move: while `operation` runs, opens of the database refuse with the retryable
     /// `databaseBusy` conflict instead of "being deleted".
-    pub(crate) fn move_exclusive_cancellable<T>(
+    pub fn move_exclusive_cancellable<T>(
         &self,
         target: &crate::infra::path_authority::DatabaseFileTarget,
         cancellation: &CancellationToken,

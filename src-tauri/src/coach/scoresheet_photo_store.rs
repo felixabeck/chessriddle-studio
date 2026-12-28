@@ -22,6 +22,10 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::scoresheet_photo::{encode_jpeg_data_url, MAX_OUTPUT_JPEG_BYTES, MAX_SCORESHEET_PHOTOS};
+pub(crate) use crate::db::scoresheet_photo_tag::{
+    is_valid_photo_id, validate_scoresheet_photos_tag, MAX_SCORESHEET_PHOTOS_TAG_LEN,
+    SCORESHEET_PHOTOS_TAG,
+};
 use crate::{
     error::Error,
     infra::{
@@ -33,16 +37,6 @@ use crate::{
         validation::{detect_allowed_raster_format, validate_image_data_url, RasterFormat},
     },
 };
-
-/// Exact length of a valid photo id: 32 SHA-256 bytes encoded as lowercase hex.
-pub(crate) const PHOTO_ID_HEX_LEN: usize = 64;
-
-/// PGN header tag name carrying a game's comma-separated scoresheet photo ids.
-pub(crate) const SCORESHEET_PHOTOS_TAG: &str = "ScoresheetPhotos";
-
-/// Maximum byte length of a valid `ScoresheetPhotos` PGN tag value (4 × 64 hex chars + 3 commas).
-pub(crate) const MAX_SCORESHEET_PHOTOS_TAG_LEN: usize =
-    MAX_SCORESHEET_PHOTOS * PHOTO_ID_HEX_LEN + (MAX_SCORESHEET_PHOTOS - 1);
 
 /// Process-wide serialization lock shared by `store`, `read`, and the orphan sweep's delete step.
 /// Never held across `.await`.
@@ -90,32 +84,6 @@ pub(crate) enum StoredPhotoRead {
     },
     Missing,
     Unreadable,
-}
-
-/// Whether `id` is a valid content-addressed photo id (exactly 64 lowercase ASCII hex digits).
-/// A photo reference is never treated as a path.
-pub(crate) fn is_valid_photo_id(id: &str) -> bool {
-    id.len() == PHOTO_ID_HEX_LEN
-        && id
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// Strictly validates an untrusted `ScoresheetPhotos` PGN tag value (1–4 comma-separated lowercase
-/// 64-hex photo ids, bounded length). Returns `Some(raw)` when valid, or `None` when absent or
-/// malformed.
-pub(crate) fn validate_scoresheet_photos_tag(raw: &str) -> Option<&str> {
-    if raw.is_empty() || raw.len() > MAX_SCORESHEET_PHOTOS_TAG_LEN {
-        return None;
-    }
-    let mut count = 0usize;
-    for part in raw.split(',') {
-        count += 1;
-        if count > MAX_SCORESHEET_PHOTOS || !is_valid_photo_id(part) {
-            return None;
-        }
-    }
-    Some(raw)
 }
 
 /// The id a photo is stored under: the SHA-256 digest of its bytes in lowercase hex.
@@ -404,6 +372,7 @@ pub(crate) async fn read_photos(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::scoresheet_photo_tag::PHOTO_ID_HEX_LEN;
     use base64::Engine as _;
     use std::{
         fs,

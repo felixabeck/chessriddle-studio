@@ -51,7 +51,7 @@ const MOVETEXT_LINE_BYTES: usize = 64 * 1024;
 
 /// The game the Coach names.
 #[derive(Clone, Debug)]
-pub(crate) enum CoachGameRef {
+pub enum CoachGameRef {
     /// A game of a database by its id: a plain database's row, or a linked collection's source
     /// game by its search-index id.
     Database {
@@ -68,7 +68,7 @@ pub(crate) enum CoachGameRef {
 
 /// Where a game read for an edit lives, enough to write it and to find it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum GameLocation {
+pub enum GameLocation {
     Plain {
         database: DatabaseHandle,
         game_id: i32,
@@ -88,7 +88,7 @@ pub(crate) enum GameLocation {
 
 impl GameLocation {
     /// The PGN file and position of a game that lives in one.
-    pub(crate) fn file(&self) -> Option<(&FileWorkspaceHandle, i32)> {
+    pub fn file(&self) -> Option<(&FileWorkspaceHandle, i32)> {
         match self {
             Self::Plain { .. } => None,
             Self::Linked { file, ordinal, .. } | Self::File { file, ordinal } => {
@@ -114,7 +114,7 @@ pub(super) struct FileText {
 /// A game read for an edit: its move stream from its own start position, its stamp and the
 /// content an undo restores.
 #[derive(Clone, Debug)]
-pub(crate) struct GameForEdit {
+pub struct GameForEdit {
     pub location: GameLocation,
     pub start: Chess,
     start_fen: Option<String>,
@@ -129,13 +129,13 @@ pub(crate) struct GameForEdit {
 
 impl GameForEdit {
     /// The game's start FEN as stored; `None` for the standard start.
-    pub(crate) fn start_fen(&self) -> Option<&str> {
+    pub fn start_fen(&self) -> Option<&str> {
         self.start_fen.as_deref()
     }
 
     /// A plain database's game from the standard start, for tests of the write flow.
-    #[cfg(test)]
-    pub(crate) fn plain_for_test(database: DatabaseHandle, game_id: i32, moves: Vec<u8>) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn plain_for_test(database: DatabaseHandle, game_id: i32, moves: Vec<u8>) -> Self {
         let row = Game {
             id: game_id,
             moves: moves.clone(),
@@ -154,8 +154,8 @@ impl GameForEdit {
     }
 
     /// A Library file's game read from `text`, for tests of the write flow.
-    #[cfg(test)]
-    pub(crate) fn file_for_test(file: FileWorkspaceHandle, ordinal: i32, text: &str) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn file_for_test(file: FileWorkspaceHandle, ordinal: i32, text: &str) -> Self {
         let location = GameLocation::File { file, ordinal };
         let stamp = pgn::game_stamp(text.as_bytes());
         match file_game_for_edit(
@@ -172,8 +172,8 @@ impl GameForEdit {
 
 impl PreparedWrite {
     /// The bytes the write installs (plain: the new `Moves`).
-    #[cfg(test)]
-    pub(crate) fn content(&self) -> &[u8] {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn content(&self) -> &[u8] {
         match &self.content {
             WriteContent::Moves(bytes) | WriteContent::Text(bytes) => bytes,
             WriteContent::Details(_) => panic!("a details write installs no bytes"),
@@ -183,7 +183,7 @@ impl PreparedWrite {
 
 /// Why a game cannot be edited, in words the Coach can act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ReadRefusal {
+pub enum ReadRefusal {
     /// A linked game that is not valid UTF-8, not one game, or that the reader would not keep
     /// whole (a `;` comment, an unplayable move, unparsed text).
     NotLossless,
@@ -193,7 +193,7 @@ pub(crate) enum ReadRefusal {
 }
 
 impl ReadRefusal {
-    pub(crate) fn text(self) -> &'static str {
+    pub fn text(self) -> &'static str {
         match self {
             Self::NotLossless => {
                 "This game's PGN holds something Studio would not write back exactly; nothing \
@@ -208,14 +208,14 @@ impl ReadRefusal {
     }
 }
 
-pub(crate) enum ReadOutcome {
+pub enum ReadOutcome {
     Found(Box<GameForEdit>),
     Missing,
     Refused(ReadRefusal),
 }
 
 /// Reads the game for an edit.
-pub(crate) async fn read_game_for_edit(
+pub async fn read_game_for_edit(
     state: &AppState,
     game: CoachGameRef,
     cancellation: &CancellationToken,
@@ -533,7 +533,7 @@ pub(super) fn wrap_movetext(movetext: &str, limit: usize, line_ending: &str) -> 
 
 /// A write ready to commit: the new content and the stamp the game will have.
 #[derive(Clone, Debug)]
-pub(crate) struct PreparedWrite {
+pub struct PreparedWrite {
     pub location: GameLocation,
     /// The stamp the write expects the game to hold.
     pub expected_stamp: String,
@@ -556,7 +556,7 @@ pub(super) enum WriteContent {
 
 /// Builds the write of `edited` (a move stream from [`GameForEdit::start`]). `None` when the
 /// rewritten linked text would not read back to the same headers and the same edited stream.
-pub(crate) fn prepare_write(
+pub fn prepare_write(
     game: &GameForEdit,
     edited: Vec<u8>,
     cancellation: &CancellationToken,
@@ -646,7 +646,7 @@ async fn write_plain_moves(
 /// Commits a prepared write; returns the stamp the game holds afterwards. `StaleGame` when the
 /// game changed since it was read; `CommittedDurabilityUncertain` when a linked file was
 /// replaced but a step after the replacement failed.
-pub(crate) async fn commit_write(
+pub async fn commit_write(
     state: &AppState,
     write: &PreparedWrite,
     cancellation: &CancellationToken,
@@ -721,7 +721,7 @@ async fn commit_text(
 
 /// Where a game a Coach change wrote is found again for its undo.
 #[derive(Clone, Debug)]
-pub(crate) enum RestoreTarget {
+pub enum RestoreTarget {
     Plain {
         database: DatabaseHandle,
         game_id: i32,
@@ -753,7 +753,7 @@ pub(crate) enum RestoreTarget {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum RestoreOutcome {
+pub enum RestoreOutcome {
     /// The previous content is back; the game's location after the restore.
     Restored { location: GameLocation },
     /// The game already holds the previous content (the write never landed).
@@ -816,7 +816,7 @@ fn row_restored(
 
 /// Writes `previous` back over the game the Coach wrote, only while it still holds
 /// `written_stamp`.
-pub(crate) async fn restore_game(
+pub async fn restore_game(
     state: &AppState,
     target: RestoreTarget,
     written_stamp: &str,

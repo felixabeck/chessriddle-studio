@@ -14,7 +14,7 @@ use super::{
     schema::{events, games, players},
 };
 #[cfg(unix)]
-use crate::coach::game_comment_edit::{edit_game, CommentOperation};
+use crate::db::game_comment_edit::{edit_game, CommentOperation};
 #[cfg(unix)]
 use crate::file_workspace::WorkspaceFileType;
 use crate::{

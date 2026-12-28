@@ -12,9 +12,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::Error;
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 const SQLITE_PROGRESS_VM_STEPS: c_int = 1_000;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const SQLITE_PROGRESS_VM_STEPS: c_int = 1;
 
 struct Scope {
@@ -27,7 +27,7 @@ struct Scope {
 
 thread_local! {
     static SCOPE: RefCell<Option<Scope>> = const { RefCell::new(None) };
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     static CALLBACK_HOOK: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) };
     #[cfg(test)]
     static BEFORE_COMMIT_HOOK: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
@@ -37,7 +37,7 @@ static INSTALL_RESULT: OnceLock<c_int> = OnceLock::new();
 
 unsafe extern "C" fn progress_callback(_context: *mut c_void) -> c_int {
     match catch_unwind(AssertUnwindSafe(|| {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         CALLBACK_HOOK.with(|hook| {
             if let Some(hook) = hook.borrow_mut().as_mut() {
                 hook();
@@ -130,7 +130,7 @@ impl Drop for ScopeGuard {
                 *scope = None;
             }
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _ = CALLBACK_HOOK.try_with(|hook| *hook.borrow_mut() = None);
     }
 }
@@ -235,8 +235,8 @@ pub fn with_sqlite_cancellation_transaction<T>(
     })
 }
 
-#[cfg(test)]
-pub(crate) fn set_callback_hook(hook: impl FnMut() + 'static) {
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_callback_hook(hook: impl FnMut() + 'static) {
     CALLBACK_HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
@@ -249,8 +249,8 @@ pub(crate) fn cancel_on_callback(
 }
 
 /// Counts only callbacks in a body scope, so connection setup cannot trigger a DDL test's cancel.
-#[cfg(test)]
-pub(crate) fn cancel_on_scoped_callback(
+#[cfg(any(test, feature = "test-support"))]
+pub fn cancel_on_scoped_callback(
     cancellation: CancellationToken,
     callback_number: usize,
 ) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
@@ -259,7 +259,7 @@ pub(crate) fn cancel_on_scoped_callback(
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn cancel_on_callback_when(
     cancellation: CancellationToken,
     callback_number: usize,

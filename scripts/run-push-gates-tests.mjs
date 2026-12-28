@@ -137,6 +137,7 @@ function scheduledFakeCommands(blocks) {
     commands.push(
       "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check",
       "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
+      "cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings",
       "pnpm rust:windows:check",
     );
   }
@@ -1614,6 +1615,7 @@ test("buildRelatedTestCommands returns exact vitest and cargo commands for chang
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), "// fixture\n");
   }
+  await writeFile(join(root, "src-tauri/src/lexer.rs"), "#[test]\nfn lexes() {}\n");
 
   const filtered = buildRelatedTestCommands(
     [
@@ -1632,7 +1634,8 @@ test("buildRelatedTestCommands returns exact vitest and cargo commands for chang
         heavyGateSlot: true,
       },
       {
-        display: "cargo test --manifest-path src-tauri/Cargo.toml --locked --bins -- db:: lexer::",
+        display:
+          "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- db:: lexer::",
         heavyGateSlot: true,
       },
     ],
@@ -1670,7 +1673,7 @@ test("buildRelatedTestCommands returns exact vitest and cargo commands for chang
         heavyGateSlot: true,
       },
       {
-        display: "cargo test --manifest-path src-tauri/Cargo.toml --locked --bins",
+        display: "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins",
         heavyGateSlot: true,
       },
     ],
@@ -1684,7 +1687,7 @@ test("buildRelatedTestCommands returns exact vitest and cargo commands for chang
       })),
       [
         {
-          display: "cargo test --manifest-path src-tauri/Cargo.toml --locked --bins",
+          display: "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins",
           heavyGateSlot: true,
         },
       ],
@@ -1702,7 +1705,8 @@ test("buildRelatedTestCommands runs the parent module's tests for a Rust file wi
     ["db/search.rs", "#[test]\nfn finds() {}\n"],
     ["db/collections.rs", "mod tests;\n"],
     ["db/collections/tests.rs", "#[test]\nfn lists() {}\n"],
-    ["lexer.rs", "fn lex() {}\n"],
+    ["lexer.rs", "#[test]\nfn lexes() {}\n"],
+    ["startup_owners.rs", "fn reconcile() {}\n"],
   ]) {
     await mkdir(dirname(join(root, "src-tauri/src", path)), { recursive: true });
     await writeFile(join(root, "src-tauri/src", path), source);
@@ -1718,6 +1722,8 @@ test("buildRelatedTestCommands runs the parent module's tests for a Rust file wi
   assert.deepEqual(filters("db/search.rs", "db/collections.rs", "lexer.rs"), [
     "db::collections:: db::search:: lexer::",
   ]);
+  // No parent module either, so its own filter would run nothing: the whole suite runs.
+  assert.deepEqual(filters("lexer.rs", "startup_owners.rs"), [undefined]);
 });
 
 test("buildRelatedTestCommands hands changed src JSON files to Vitest (f-20261216-05)", async (t) => {
@@ -1750,7 +1756,7 @@ test("related-tests runs Cargo through agent-gate with sizing mode and Vitest th
   const cwd = await temporarySchedulerRoot(t);
   for (const path of ["src/utils/annotation.ts", "src-tauri/src/lexer.rs"]) {
     await mkdir(dirname(join(cwd, path)), { recursive: true });
-    await writeFile(join(cwd, path), "// fixture\n");
+    await writeFile(join(cwd, path), "#[test]\n");
   }
   const events = [];
   const env = { ...process.env };
@@ -1763,7 +1769,7 @@ test("related-tests runs Cargo through agent-gate with sizing mode and Vitest th
   });
   assert.equal(result.exitCode, 0);
   const expectedCargo = wrappedHeavyCommand(
-    "cargo test --manifest-path src-tauri/Cargo.toml --locked --bins -- lexer::",
+    "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- lexer::",
   );
   const cargoStart = cliCommandStart(events, expectedCargo);
   const vitestStart = cliCommandStart(events, slotVitestRelated("src/utils/annotation.ts"));
@@ -2228,7 +2234,7 @@ test("pre-review Windows compilation uses Rust allocation at both budget sizes",
   const maxFive = String(Math.min(availableParallelism(), 5));
   for (const [budgetBytes, expectedJobs] of [
     [10 * GIB, "1"],
-    [96 * GIB, maxFive],
+    [51 * GIB, maxFive],
   ]) {
     const windows = "pnpm rust:windows:check";
     const harness = await makeHarness(t, { budgetBytes, commands: { [windows]: { delayMs: 50 } } });
@@ -2493,7 +2499,7 @@ test("per-command heavy-gate placement wraps only Rust-compiling commands and ne
       const cwd = await temporarySchedulerRoot(subtest);
       for (const path of ["src/utils/annotation.ts", "src-tauri/src/lexer.rs"]) {
         await mkdir(dirname(join(cwd, path)), { recursive: true });
-        await writeFile(join(cwd, path), "// fixture\n");
+        await writeFile(join(cwd, path), "#[test]\n");
       }
       const events = [];
       const env = { ...process.env, GATE_MEMORY_BYTES: "not-a-number" };
@@ -2529,7 +2535,8 @@ test("per-command heavy-gate placement wraps only Rust-compiling commands and ne
         wrappedStarts.map((event) => event.args.slice(sizingPrefix.length).join(" ")).sort(),
         [
           "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
-          "cargo test --manifest-path src-tauri/Cargo.toml --locked --bins -- lexer::",
+          "cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings",
+          "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- lexer::",
           "pnpm bindings:check",
           "pnpm rust:windows:check",
         ],
@@ -2799,7 +2806,7 @@ test("in-scope Rust sizing mode propagates CARGO_BUILD_JOBS, fails closed, maps 
     async () => {
       for (const [budgetBytes, expectedJobs] of [
         [10 * GIB, "1"],
-        [96 * GIB, "5"],
+        [51 * GIB, "5"],
       ]) {
         let spawned;
         let stderr = "";

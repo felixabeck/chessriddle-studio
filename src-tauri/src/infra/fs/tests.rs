@@ -1137,7 +1137,7 @@ fn directory_types_carry_no_pathname() {
     }
 
     let source = include_str!("../fs.rs");
-    let directory = body_at_indent(source, "pub(crate) struct DirectoryEntry {");
+    let directory = body_at_indent(source, "pub struct DirectoryEntry {");
     assert_eq!(
         declared_fields(directory),
         vec![

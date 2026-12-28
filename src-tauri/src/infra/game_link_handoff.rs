@@ -119,7 +119,7 @@ struct Published {
 /// owned by the application state; stopped by [`HandoffOwner::shutdown`] on application exit.
 /// Dropping it without a shutdown (a crash path) also stops the listener task, and the endpoint
 /// file it leaves behind is removed by the next owner before that owner binds.
-pub(crate) struct HandoffOwner {
+pub struct HandoffOwner {
     published: Arc<Published>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
     server: tokio::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
@@ -128,7 +128,7 @@ pub(crate) struct HandoffOwner {
 impl HandoffOwner {
     /// Removes a stale endpoint, binds, and publishes port and token. On any failure nothing
     /// stays behind: the listener is dropped and no endpoint file exists.
-    pub(crate) fn start(directory: HandoffDirectory, intake: LinkIntake) -> Result<Self, Error> {
+    pub fn start(directory: HandoffDirectory, intake: LinkIntake) -> Result<Self, Error> {
         Self::start_with_deadline(directory, intake, CONNECTION_DEADLINE)
     }
 
@@ -165,7 +165,7 @@ impl HandoffOwner {
 
     /// Stops the listener and removes the endpoint file if it is still this process's file.
     /// Idempotent; a removal failure is logged and never fails the exit.
-    pub(crate) async fn shutdown(&self) {
+    pub async fn shutdown(&self) {
         let stop = self
             .stop
             .lock()
@@ -331,7 +331,7 @@ impl DeliveryTiming {
 /// link and the running instance accepted it. The caller then exits quietly; on `false` it shows
 /// the "already running" dialog. Blocking, by design: it runs in the refused launch's setup,
 /// before any window or runtime work exists.
-pub(crate) fn hand_launch_link_to_owner(app_data: &AppDataDir) -> bool {
+pub fn hand_launch_link_to_owner(app_data: &AppDataDir) -> bool {
     let Some(link) = launch_link(std::env::args_os()) else {
         return false;
     };

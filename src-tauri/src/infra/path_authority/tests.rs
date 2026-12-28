@@ -2091,7 +2091,7 @@ fn database_file_target_test_door_binds_absent_relative_and_non_utf8_paths() {
 fn database_file_target_production_surface_is_private_and_canonically_bound() {
     let production = test_source_files::production_source();
     let target = production
-        .split("pub(crate) struct DatabaseFileTarget {")
+        .split("pub struct DatabaseFileTarget {")
         .nth(1)
         .unwrap()
         .split("\n}")
@@ -7826,7 +7826,7 @@ fn resource_dir_for_app_is_exactly_the_resource_root() {
         .split_once("impl ResourceDir {")
         .expect("ResourceDir implementation")
         .1;
-    let body = body_at_indent(resource, "pub(crate) fn for_app<R: tauri::Runtime>(");
+    let body = body_at_indent(resource, "pub fn for_app<R: tauri::Runtime>(");
     let expression = body.split_once('{').expect("constructor body").1;
     let compact: String = expression.split_whitespace().collect();
     assert_eq!(compact, "Ok(Self(app.path().resource_dir()?))", "{body}");

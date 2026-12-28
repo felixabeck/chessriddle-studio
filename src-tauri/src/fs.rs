@@ -29,7 +29,7 @@ use crate::AppState;
 mod archive;
 use archive::*;
 mod install;
-pub(crate) use install::*;
+pub use install::*;
 
 pub(crate) const MAX_ACTIVE_DOWNLOADS: usize = 32;
 /// The least time a download gets, and all a response without a size gets.

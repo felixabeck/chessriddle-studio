@@ -371,7 +371,7 @@ pub(crate) fn collect_tree_entries(
 }
 
 /// `collect_tree_entries` for a caller that needs the workspace mutation lock for nothing else.
-pub(crate) fn lock_and_collect_tree_entries(
+pub fn lock_and_collect_tree_entries(
     pgn_path_authority: &SharedPathAuthority,
     workspace_mutation: &Mutex<()>,
     workspace: &FileWorkspaceHandle,

@@ -59,7 +59,7 @@ const STAGED_PRACTICE: &str = "practice";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum VersionKind {
+pub enum VersionKind {
     Pgn,
     Database,
 }
@@ -99,7 +99,7 @@ struct PhotoList {
 /// Why a version was taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum VersionReason {
+pub enum VersionReason {
     /// Taken automatically before Studio changed the file.
     Edit,
     /// Taken before a restore replaced the file, so the restore can be undone.
@@ -108,14 +108,14 @@ pub(crate) enum VersionReason {
 
 /// Whether a capture honours the hourly interval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CaptureMode {
+pub enum CaptureMode {
     Throttled,
     Forced,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct StoredVersion {
+pub struct StoredVersion {
     pub id: String,
     /// Unix seconds.
     pub created_at: i64,
@@ -179,7 +179,7 @@ impl TrackedKeys {
 }
 
 /// What a payload writer produced.
-pub(crate) struct CapturedPayload {
+pub struct CapturedPayload {
     pub game_count: u64,
     pub has_practice: bool,
     /// A better label read from the payload itself (a database's title), if any.
@@ -193,7 +193,7 @@ pub(crate) type PayloadWriter<'a> = Box<
         + 'a,
 >;
 
-pub(crate) struct VersionStore {
+pub struct VersionStore {
     root: AuthorizedDir,
     global: Mutex<()>,
     buckets: Mutex<HashMap<String, Weak<Mutex<()>>>>,
@@ -370,7 +370,7 @@ impl VersionStore {
     /// temporary copies in the buckets, and version data a usable index does not name. Also
     /// measures the practice copies an older Studio did not count. Runs once at startup, before
     /// any capture or restore can start, so none of it is still in use.
-    pub(crate) fn open(root: AuthorizedDir) -> Self {
+    pub fn open(root: AuthorizedDir) -> Self {
         let store = Self::with_clock(root, Arc::new(system_clock));
         store.sweep_staging();
         store.sweep_buckets();
@@ -603,7 +603,7 @@ impl VersionStore {
     /// dropped: a restore saves the current state first and must not evict the version it is
     /// about to restore.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn capture(
+    pub fn capture(
         &self,
         key: &str,
         kind: VersionKind,
@@ -903,7 +903,7 @@ impl VersionStore {
 
     /// Every payload in the store, found by its name: one whose index is unreadable or was written
     /// by a newer Studio is listed too. Bounded by the store's own limits.
-    pub(crate) fn payloads(&self) -> Result<Vec<PayloadName>, Error> {
+    pub fn payloads(&self) -> Result<Vec<PayloadName>, Error> {
         let mut payloads = Vec::new();
         for leaf in self.bucket_leaves()? {
             payloads.extend(self.payloads_in(&leaf).inspect_err(|error| {
@@ -937,7 +937,7 @@ impl VersionStore {
 
     /// Runs `operation` with a listed payload while the bucket lock keeps it in place, or returns
     /// `None` when it was removed since it was listed.
-    pub(crate) fn with_payload<T>(
+    pub fn with_payload<T>(
         &self,
         name: &PayloadName,
         operation: impl FnOnce(&StoredPayload<'_>) -> T,
@@ -1012,7 +1012,7 @@ impl VersionStore {
     }
 
     /// Removes a whole bucket: its index, payloads, practice copies and leftovers.
-    pub(crate) fn delete_bucket(&self, key: &str) -> Result<(), Error> {
+    pub fn delete_bucket(&self, key: &str) -> Result<(), Error> {
         self.delete_bucket_leaf(&bucket_leaf(key))
     }
 
@@ -1149,7 +1149,7 @@ fn copy_flat_dir(
 }
 
 /// One payload as [`VersionStore::payloads`] lists it.
-pub(crate) struct PayloadName {
+pub struct PayloadName {
     bucket: OsString,
     id: String,
     kind: VersionKind,
@@ -1163,26 +1163,26 @@ impl std::fmt::Display for PayloadName {
 
 /// A payload in its bucket, valid while [`VersionStore::with_payload`] or
 /// [`VersionStore::with_version`] runs.
-pub(crate) struct StoredPayload<'a> {
+pub struct StoredPayload<'a> {
     bucket: &'a AuthorizedDir,
     id: &'a str,
     pub kind: VersionKind,
 }
 
 impl StoredPayload<'_> {
-    pub(crate) fn open_payload(&self) -> Result<OwnedFile, Error> {
+    pub fn open_payload(&self) -> Result<OwnedFile, Error> {
         self.bucket
             .open_regular_relative(Path::new(&payload_leaf(self.id, self.kind)))
     }
 
-    pub(crate) fn database_target(&self) -> Result<DatabaseFileTarget, Error> {
+    pub fn database_target(&self) -> Result<DatabaseFileTarget, Error> {
         self.bucket
             .database_target(&payload_leaf(self.id, self.kind))
     }
 
     /// The photo ids recorded for this payload, or `None` when they must be read from it. A list
     /// that cannot be used is not an error: the payload never changes and still holds the ids.
-    pub(crate) fn photo_ids(&self) -> Option<BTreeSet<String>> {
+    pub fn photo_ids(&self) -> Option<BTreeSet<String>> {
         let leaf = photo_list_leaf(self.id);
         match read_json::<PhotoList>(self.bucket, &leaf, MAX_PHOTO_LIST_BYTES) {
             Ok(list) => list
@@ -1200,7 +1200,7 @@ impl StoredPayload<'_> {
     }
 
     /// Records the photo ids read from this payload. Without the list they are read again.
-    pub(crate) fn record_photo_ids(&self, photos: BTreeSet<String>) {
+    pub fn record_photo_ids(&self, photos: BTreeSet<String>) {
         let list = PhotoList {
             version: PHOTO_LIST_VERSION,
             photos,
@@ -1274,8 +1274,8 @@ pub(crate) fn write_database_payload(
 }
 
 /// Writes `bytes` as a payload of `games` games without a practice copy.
-#[cfg(test)]
-pub(crate) fn bytes_writer(bytes: impl Into<Vec<u8>>, games: u64) -> PayloadWriter<'static> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn bytes_writer(bytes: impl Into<Vec<u8>>, games: u64) -> PayloadWriter<'static> {
     let bytes = bytes.into();
     Box::new(move |bucket, leaf, _| {
         let (mut file, _) = create_regular_at(bucket.descriptor(), leaf, NewEntryAccess::Private)?;

@@ -6,10 +6,10 @@ use crate::{
         worker::ResolutionRequest, LibrarySyncError, LibrarySyncHandle, LibrarySyncOwner,
         LibrarySyncResolution, LibrarySyncSnapshot, LibrarySyncTurnOffMode,
     },
-    AppState,
+    StudioState,
 };
 
-fn sync_owner(state: &AppState) -> Result<&LibrarySyncOwner, LibrarySyncError> {
+fn sync_owner(state: &StudioState) -> Result<&LibrarySyncOwner, LibrarySyncError> {
     state
         .library_sync
         .get()
@@ -19,7 +19,7 @@ fn sync_owner(state: &AppState) -> Result<&LibrarySyncOwner, LibrarySyncError> {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_sync_snapshot(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
     workspace: FileWorkspaceHandle,
 ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
     sync_owner(&state)?.snapshot(workspace).await
@@ -28,7 +28,7 @@ pub(crate) async fn library_sync_snapshot(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_sync_turn_on(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
     workspace: FileWorkspaceHandle,
     deselected: Vec<LibrarySyncHandle>,
 ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
@@ -38,7 +38,7 @@ pub(crate) async fn library_sync_turn_on(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_sync_turn_off(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
     workspace: FileWorkspaceHandle,
     mode: LibrarySyncTurnOffMode,
 ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
@@ -48,7 +48,7 @@ pub(crate) async fn library_sync_turn_off(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_sync_set_file_selected(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
     workspace: FileWorkspaceHandle,
     file: LibrarySyncHandle,
     selected: bool,
@@ -61,7 +61,7 @@ pub(crate) async fn library_sync_set_file_selected(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_sync_now(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
     workspace: FileWorkspaceHandle,
 ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
     sync_owner(&state)?.sync_now(workspace).await
@@ -71,7 +71,7 @@ pub(crate) async fn library_sync_now(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_sync_get_remote(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
     workspace: FileWorkspaceHandle,
     ids: Vec<String>,
 ) -> Result<LibrarySyncSnapshot, LibrarySyncError> {
@@ -83,7 +83,7 @@ pub(crate) async fn library_sync_get_remote(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn library_sync_resolve_conflict(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
     workspace: FileWorkspaceHandle,
     file: LibrarySyncHandle,
     choice: LibrarySyncResolution,

@@ -2567,7 +2567,7 @@ pub(crate) fn native_lookup_access<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     turn_id: &str,
 ) -> Option<Arc<dyn LookupDatabases>> {
-    let state = tauri::Manager::try_state::<crate::AppState>(app)?;
+    let state = tauri::Manager::try_state::<crate::StudioState>(app)?;
     Some(Arc::new(NativeLookupDatabases::new(
         state.inner().clone(),
         app.clone(),
@@ -2592,7 +2592,7 @@ fn native_context<R: tauri::Runtime>(
     if let Some(bridge) = tool_bridge {
         context = context.with_tool_bridge(bridge);
     }
-    if let Some(state) = tauri::Manager::try_state::<crate::AppState>(app) {
+    if let Some(state) = tauri::Manager::try_state::<crate::StudioState>(app) {
         context = context
             .with_practice_sessions(Arc::clone(&state.practice_sessions))
             .with_chessriddle(Arc::clone(&state.chessriddle));
@@ -7985,9 +7985,9 @@ pub(crate) mod tests {
     #[test]
     fn a_turn_in_the_app_can_ask_for_the_chessriddle_account() {
         let app = tauri::test::mock_app();
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         let account = Arc::clone(&state.chessriddle);
-        tauri::Manager::manage(app.handle(), state);
+        crate::studio_state::manage_state(app.handle(), state);
         let context = native_context(app.handle(), "t", None, None);
         assert!(Arc::ptr_eq(context.chessriddle.as_ref().unwrap(), &account));
     }

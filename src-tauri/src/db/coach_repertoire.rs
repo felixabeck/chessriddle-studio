@@ -15,22 +15,22 @@ use crate::{
 
 /// What names and places a chapter, as its tags have it; an unknown name ("?") is `None`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ChapterHead {
+pub struct ChapterHead {
     /// The line's title by hand: its White tag, else its event.
-    pub(crate) title: Option<String>,
+    pub title: Option<String>,
     /// The line's idea by hand: its Black tag.
-    pub(crate) idea: Option<String>,
-    pub(crate) fen: Option<String>,
+    pub idea: Option<String>,
+    pub fen: Option<String>,
 }
 
 /// A repertoire file as it is now.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FileChapters {
+pub struct FileChapters {
     /// The file's revision; an append that names it fails when the file changed since.
-    pub(crate) revision: String,
-    pub(crate) heads: Vec<ChapterHead>,
+    pub revision: String,
+    pub heads: Vec<ChapterHead>,
     /// The last chapter's text.
-    pub(crate) last: Option<String>,
+    pub last: Option<String>,
 }
 
 fn head_of(text: &str) -> Result<ChapterHead, Error> {
@@ -55,7 +55,7 @@ fn head_of(text: &str) -> Result<ChapterHead, Error> {
 }
 
 /// Reads what every chapter of the file is called and starts from.
-pub(crate) async fn read_chapters(
+pub async fn read_chapters(
     state: &AppState,
     file: &FileWorkspaceHandle,
     cancellation: &CancellationToken,
@@ -138,7 +138,7 @@ pub(super) async fn append_game(
 
 /// Adds a chapter after the file's last one while the file is still at `revision`; the chapter's
 /// stamp as read back, when the write could tell it.
-pub(crate) async fn append_chapter(
+pub async fn append_chapter(
     state: &AppState,
     file: &FileWorkspaceHandle,
     ordinal: i32,

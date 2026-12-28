@@ -5,8 +5,8 @@
 //! database repositories, which take a version right before they change a file. Capture is best
 //! effort: a failed capture is logged and never fails the edit it precedes.
 
-pub(crate) mod commands;
-pub(crate) mod store;
+pub mod commands;
+pub mod store;
 
 use crate::{
     db::bound_sqlite::{open_bound_rusqlite, SqliteMode},
@@ -172,7 +172,7 @@ fn capture_database_if_enabled(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn capture_database(
+pub fn capture_database(
     store: &VersionStore,
     key: &str,
     target: &DatabaseFileTarget,

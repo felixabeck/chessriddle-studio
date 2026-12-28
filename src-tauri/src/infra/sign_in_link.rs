@@ -20,12 +20,12 @@ use specta::Type;
 use tauri_specta::Event;
 
 /// Hands a link to the system browser.
-pub(crate) type BrowserOpener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+pub type BrowserOpener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
 /// The link of a sign-in that is waiting for the browser. `attempt` is the id the renderer gave
 /// the sign-in when it started it; a window shows only the link of its own attempt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
-pub(crate) struct SignInLink {
+pub struct SignInLink {
     pub attempt: String,
     pub url: String,
 }
@@ -33,11 +33,7 @@ pub(crate) struct SignInLink {
 /// The opener for one sign-in: it hands the link to `window` and then asks the system browser.
 /// A failure of either step alone is logged and the sign-in keeps waiting; it fails only when
 /// both fail, because then the user has neither a browser nor a link.
-pub(crate) fn sign_in_opener(
-    app: tauri::AppHandle,
-    window: String,
-    attempt: String,
-) -> BrowserOpener {
+pub fn sign_in_opener(app: tauri::AppHandle, window: String, attempt: String) -> BrowserOpener {
     let announce_app = app.clone();
     announce_then_open(
         attempt,

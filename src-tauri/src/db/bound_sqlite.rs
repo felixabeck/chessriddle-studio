@@ -58,7 +58,7 @@ type VfsAccessFn = unsafe extern "C" fn(
 type ResolveOwnNameFn = fn(u64, *const std::os::raw::c_char) -> bool;
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum SqliteMode {
+pub enum SqliteMode {
     ReadWrite,
     ReadOnly,
 }
@@ -152,14 +152,14 @@ static REGISTRY_CHANGED: OnceLock<Condvar> = OnceLock::new();
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
-pub(crate) struct BoundDatabase(Arc<Registration>);
+pub struct BoundDatabase(Arc<Registration>);
 
 /// Drops after the native connection, while retaining its binding through sidecar cleanup.
 #[derive(Debug)]
-pub(crate) struct BoundConnectionLifetime(BoundDatabase);
+pub struct BoundConnectionLifetime(BoundDatabase);
 
 #[derive(Debug)]
-pub(crate) struct BoundConnection<C> {
+pub struct BoundConnection<C> {
     connection: C,
     _lifetime: BoundConnectionLifetime,
 }
@@ -178,7 +178,7 @@ impl<C> std::ops::DerefMut for BoundConnection<C> {
 }
 
 impl BoundConnectionLifetime {
-    pub(crate) fn wrap<C>(self, connection: C) -> BoundConnection<C> {
+    pub fn wrap<C>(self, connection: C) -> BoundConnection<C> {
         BoundConnection {
             connection,
             _lifetime: self,
@@ -206,13 +206,13 @@ impl std::fmt::Debug for BoundDatabase {
 }
 
 impl BoundDatabase {
-    pub(crate) fn connection_lifetime(&self) -> Result<BoundConnectionLifetime, Error> {
+    pub fn connection_lifetime(&self) -> Result<BoundConnectionLifetime, Error> {
         #[cfg(unix)]
         crate::infra::inode_ownership::begin_connection(self.0.token)?;
         Ok(BoundConnectionLifetime(self.clone()))
     }
     /// Reuses identical keys and admits only one distinct key per inode, including reservations.
-    pub(crate) fn acquire(target: &DatabaseFileTarget) -> Result<Self, Error> {
+    pub fn acquire(target: &DatabaseFileTarget) -> Result<Self, Error> {
         ensure_hooks_installed()?;
         let key = BindingKey::for_target(target)?;
         let identity = key.identity;
@@ -362,7 +362,7 @@ impl BoundDatabase {
         Ok(Self(registration))
     }
 
-    pub(crate) fn uri(&self, mode: SqliteMode) -> Result<String, Error> {
+    pub fn uri(&self, mode: SqliteMode) -> Result<String, Error> {
         let leaf = self
             .0
             .binding
@@ -2871,7 +2871,7 @@ pub(crate) fn open_bound_rusqlite(
 
 /// Copies an already-open SQLite connection into `destination` via SQLite's online backup API
 /// with cancellation and durability sync.
-pub(crate) fn backup_connection_to_target(
+pub fn backup_connection_to_target(
     source_db: &rusqlite::Connection,
     destination: &DatabaseFileTarget,
     cancellation: &tokio_util::sync::CancellationToken,
@@ -2938,7 +2938,7 @@ pub(crate) fn backup_connection_to_target(
 
 /// Copies a descriptor-bound SQLite database from `source` to `destination` via SQLite's online
 /// backup API with cancellation and durability sync.
-pub(crate) fn backup_bound_database(
+pub fn backup_bound_database(
     source: &DatabaseFileTarget,
     destination: &DatabaseFileTarget,
     cancellation: &tokio_util::sync::CancellationToken,

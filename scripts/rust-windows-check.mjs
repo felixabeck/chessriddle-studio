@@ -32,18 +32,22 @@ export const MINGW_COMPILER = "x86_64-w64-mingw32-gcc";
 export const MINGW_PREPROCESSOR = "x86_64-w64-mingw32-cpp";
 export const DEFAULT_MINGW_PREFIX_RELATIVE_TO_HOME = ".local/opt/mingw";
 const MINGW_POSIX_SUFFIX = "-posix";
-export const CARGO_CLIPPY_ARGUMENTS = Object.freeze([
-  "clippy",
-  "--manifest-path",
-  "src-tauri/Cargo.toml",
-  "--target",
-  WINDOWS_GNU_TARGET,
-  "--all-targets",
-  "--locked",
-  "--",
-  "-D",
-  "warnings",
-]);
+const clippyArguments = (...targets) =>
+  Object.freeze([
+    "clippy",
+    "--manifest-path",
+    "src-tauri/Cargo.toml",
+    "--target",
+    WINDOWS_GNU_TARGET,
+    ...targets,
+    "--locked",
+    "--",
+    "-D",
+    "warnings",
+  ]);
+export const CARGO_CLIPPY_ARGUMENTS = clippyArguments("--all-targets");
+// Building tests turns on the library's test-support feature; this checks it as shipped.
+export const SHIPPED_CLIPPY_ARGUMENTS = clippyArguments("--lib", "--bins");
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const APT_MINGW_PACKAGES = Object.freeze([
@@ -261,19 +265,21 @@ export function runWindowsGnuCheck({
     ...env,
     PATH: existingPath ? `${compilerDirectory}${delimiter}${existingPath}` : compilerDirectory,
   };
-  const cargoCommand = `cargo ${CARGO_CLIPPY_ARGUMENTS.join(" ")}`;
-  const cargoResult = startProcess(spawn, "cargo", CARGO_CLIPPY_ARGUMENTS, {
-    cwd: repoRoot,
-    env: cargoEnvironment,
-    stdio: "inherit",
-  });
-  if (cargoResult.error) {
-    writeError(formatSpawnErrorMessage(cargoCommand, cargoResult.error));
-    return 1;
-  }
-  if (cargoResult.status !== 0) {
-    writeError(formatProcessFailureMessage(cargoCommand, cargoResult));
-    return cargoResult.status ?? 1;
+  for (const cargoArguments of [CARGO_CLIPPY_ARGUMENTS, SHIPPED_CLIPPY_ARGUMENTS]) {
+    const cargoCommand = `cargo ${cargoArguments.join(" ")}`;
+    const cargoResult = startProcess(spawn, "cargo", cargoArguments, {
+      cwd: repoRoot,
+      env: cargoEnvironment,
+      stdio: "inherit",
+    });
+    if (cargoResult.error) {
+      writeError(formatSpawnErrorMessage(cargoCommand, cargoResult.error));
+      return 1;
+    }
+    if (cargoResult.status !== 0) {
+      writeError(formatProcessFailureMessage(cargoCommand, cargoResult));
+      return cargoResult.status ?? 1;
+    }
   }
   return 0;
 }

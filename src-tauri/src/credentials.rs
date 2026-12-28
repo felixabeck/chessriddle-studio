@@ -33,6 +33,12 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+/// How many Coach connections the user may add.
+pub const MAX_CONNECTIONS: usize = 16;
+/// How many the credential registry holds: one more, because a connection that moves to another
+/// provider is stored as a new one before the old one is removed.
+pub const MAX_STORED_CONNECTIONS: usize = MAX_CONNECTIONS + 1;
+
 /// Appended to the bundle identifier to form the OS credential-manager service name.  The release
 /// and development identifiers deliberately produce disjoint namespaces so neither build can
 /// access tokens stored by the other.
@@ -42,7 +48,7 @@ const REGISTRY_VERSION: u8 = 2;
 
 /// Windows Credential Manager limits a credential blob to 2560 bytes of UTF-16. A secret that
 /// must be storable on every platform stays within this many UTF-16 units.
-pub(crate) const MAX_KEYRING_SECRET_UTF16_UNITS: usize = 1280;
+pub const MAX_KEYRING_SECRET_UTF16_UNITS: usize = 1280;
 /// The most a note beside a registry may hold; anything longer is not one of ours.
 const MAX_NOTE_BYTES: u64 = 256;
 
@@ -75,7 +81,7 @@ impl CredentialProvider {
         match self {
             Self::Lichess => None,
             Self::ChessRiddle => Some(1),
-            Self::Coach => Some(crate::coach::connections::MAX_STORED_CONNECTIONS),
+            Self::Coach => Some(MAX_STORED_CONNECTIONS),
         }
     }
 
@@ -100,16 +106,16 @@ impl CredentialProvider {
 /// This handle has no conversion into a Lichess handle at the provider boundary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(transparent)]
-pub(crate) struct ChessRiddleAccountHandle(pub String);
+pub struct ChessRiddleAccountHandle(pub String);
 
 /// Names one Coach connection. Like the ChessRiddle handle it never converts into another
 /// provider's handle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(transparent)]
-pub(crate) struct CoachConnectionHandle(pub String);
+pub struct CoachConnectionHandle(pub String);
 
 /// A provider's own opaque handle type over the shared journal's record key.
-pub(crate) trait ProviderHandle: Clone + Send + 'static {
+pub trait ProviderHandle: Clone + Send + 'static {
     fn from_raw(raw: String) -> Self;
     fn into_raw(self) -> String;
 }
@@ -135,13 +141,13 @@ impl ProviderHandle for CoachConnectionHandle {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ProviderAccount<H> {
+pub struct ProviderAccount<H> {
     pub handle: H,
     pub username: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ProviderRemoval {
+pub struct ProviderRemoval {
     pub durability_uncertain: bool,
 }
 
@@ -149,31 +155,31 @@ pub(crate) struct ProviderRemoval {
 /// journal's internal record representation: its manager and Lichess-shaped records never leave
 /// the credential subsystem. Every call offloads the keyring and registry work to the blocking
 /// gateway.
-pub(crate) struct ProviderCredentials<H> {
+pub struct ProviderCredentials<H> {
     manager: CredentialManager,
     handle: std::marker::PhantomData<fn() -> H>,
 }
 
-pub(crate) type ChessRiddleAccountMetadata = ProviderAccount<ChessRiddleAccountHandle>;
-pub(crate) type ChessRiddleCredentials = ProviderCredentials<ChessRiddleAccountHandle>;
-pub(crate) type CoachCredentials = ProviderCredentials<CoachConnectionHandle>;
+pub type ChessRiddleAccountMetadata = ProviderAccount<ChessRiddleAccountHandle>;
+pub type ChessRiddleCredentials = ProviderCredentials<ChessRiddleAccountHandle>;
+pub type CoachCredentials = ProviderCredentials<CoachConnectionHandle>;
 
 impl ProviderCredentials<ChessRiddleAccountHandle> {
-    #[cfg(test)]
-    pub(crate) fn with_uncertain_store(store: Arc<dyn CredentialStore>) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_uncertain_store(store: Arc<dyn CredentialStore>) -> Self {
         Self::from_manager(
             CredentialManager::with_uncertain_persistence(store),
             CredentialProvider::ChessRiddle,
         )
     }
 
-    pub(crate) fn new(identifier: &str) -> Self {
+    pub fn new(identifier: &str) -> Self {
         Self::with_store(Arc::new(OsCredentialStore {
             service: format!("{identifier}.chessriddle"),
         }))
     }
 
-    pub(crate) fn with_store(store: Arc<dyn CredentialStore>) -> Self {
+    pub fn with_store(store: Arc<dyn CredentialStore>) -> Self {
         Self::from_manager(
             CredentialManager::new(store),
             CredentialProvider::ChessRiddle,
@@ -182,7 +188,7 @@ impl ProviderCredentials<ChessRiddleAccountHandle> {
 }
 
 impl ProviderCredentials<CoachConnectionHandle> {
-    pub(crate) fn new(identifier: &str) -> Self {
+    pub fn new(identifier: &str) -> Self {
         Self::with_store(Arc::new(OsCredentialStore {
             service: format!("{identifier}.coach"),
         }))
@@ -193,16 +199,16 @@ impl ProviderCredentials<CoachConnectionHandle> {
     }
 
     /// Initialized credentials over `store` in a temporary app data directory.
-    #[cfg(test)]
-    pub(crate) fn for_test(store: Arc<dyn CredentialStore>) -> (Self, tempfile::TempDir) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(store: Arc<dyn CredentialStore>) -> (Self, tempfile::TempDir) {
         Self::for_test_recorded(store, Arc::default())
     }
 
     /// [`Self::for_test`] whose registry writes go through `persistence`.
-    #[cfg(test)]
-    pub(crate) fn for_test_recorded(
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test_recorded(
         store: Arc<dyn CredentialStore>,
-        persistence: Arc<tests::RecordingPersistence>,
+        persistence: Arc<recording_persistence::RecordingPersistence>,
     ) -> (Self, tempfile::TempDir) {
         let directory = tempfile::tempdir().expect("temporary app data directory");
         let credentials = Self::from_manager(
@@ -215,8 +221,8 @@ impl ProviderCredentials<CoachConnectionHandle> {
         (credentials, directory)
     }
 
-    #[cfg(test)]
-    pub(crate) fn poison_registry_for_test(&self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn poison_registry_for_test(&self) {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _guard = self.manager.registry.lock().unwrap();
             panic!("poison registry for test");
@@ -233,7 +239,7 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
         }
     }
 
-    pub(crate) fn initialize(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
+    pub fn initialize(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
         self.manager.initialize(app_data_dir)
     }
 
@@ -250,7 +256,7 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
             .await
     }
 
-    pub(crate) async fn list(self: &Arc<Self>) -> Result<Vec<ProviderAccount<H>>, Error> {
+    pub async fn list(self: &Arc<Self>) -> Result<Vec<ProviderAccount<H>>, Error> {
         self.blocking(|manager| {
             Ok(manager
                 .list()?
@@ -264,12 +270,12 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
         .await
     }
 
-    pub(crate) async fn token(self: &Arc<Self>, handle: H) -> Result<Option<String>, Error> {
+    pub async fn token(self: &Arc<Self>, handle: H) -> Result<Option<String>, Error> {
         self.blocking(move |manager| manager.token(&LichessAccountHandle(handle.into_raw())))
             .await
     }
 
-    pub(crate) async fn store(
+    pub async fn store(
         self: &Arc<Self>,
         username: String,
         token: String,
@@ -290,7 +296,7 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
 
     /// A stable identifier of this installation for the provider's sign-ins: the stored one, or a
     /// new random one that is stored before it is returned. It is not a credential.
-    pub(crate) async fn installation_id(
+    pub async fn installation_id(
         self: &Arc<Self>,
         filename: &'static str,
     ) -> Result<uuid::Uuid, Error> {
@@ -311,7 +317,7 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
     }
 
     /// Rewrites an active account's secret under its handle and keeps its name.
-    pub(crate) async fn replace(self: &Arc<Self>, handle: H, token: String) -> Result<(), Error> {
+    pub async fn replace(self: &Arc<Self>, handle: H, token: String) -> Result<(), Error> {
         self.blocking(move |manager| {
             manager
                 .update(&LichessAccountHandle(handle.into_raw()), None, &token)
@@ -322,7 +328,7 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
 
     /// Rewrites an active account's secret and name under its handle. Returns whether the
     /// renamed registry was committed without a durability guarantee.
-    pub(crate) async fn update(
+    pub async fn update(
         self: &Arc<Self>,
         handle: H,
         username: String,
@@ -338,10 +344,7 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
         .await
     }
 
-    pub(crate) async fn remove(
-        self: &Arc<Self>,
-        handle: H,
-    ) -> Result<Option<ProviderRemoval>, Error> {
+    pub async fn remove(self: &Arc<Self>, handle: H) -> Result<Option<ProviderRemoval>, Error> {
         self.blocking(move |manager| {
             Ok(manager
                 .remove(&LichessAccountHandle(handle.into_raw()))?
@@ -358,7 +361,7 @@ impl<H: ProviderHandle> ProviderCredentials<H> {
 pub struct LichessAccountHandle(pub String);
 
 impl LichessAccountHandle {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(uuid::Uuid::new_v4().to_string())
     }
 
@@ -385,7 +388,7 @@ pub struct LichessAccountStoreResult {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct RemovedLichessCredential {
+pub struct RemovedLichessCredential {
     pub token: Option<String>,
     pub durability_uncertain: bool,
 }
@@ -566,11 +569,11 @@ impl CredentialStore for UnboundCredentialStore {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Default)]
 pub struct MemoryCredentialStore(Mutex<BTreeMap<String, String>>);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CredentialStore for MemoryCredentialStore {
     fn set(&self, key: &str, secret: &str) -> Result<(), Error> {
         self.0
@@ -644,10 +647,10 @@ impl RegistryPersistence for AtomicRegistryPersistence {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct UncertainRegistryPersistence;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl RegistryPersistence for UncertainRegistryPersistence {
     fn write(
         &self,
@@ -696,7 +699,7 @@ impl CredentialManager {
         Self::with_persistence(store, Arc::new(AtomicRegistryPersistence))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_uncertain_persistence(store: Arc<dyn CredentialStore>) -> Self {
         Self::with_persistence(store, Arc::new(UncertainRegistryPersistence))
     }
@@ -718,7 +721,7 @@ impl CredentialManager {
     /// Opens the registry and reconciles it with the OS keyring. On failure the store stays
     /// unavailable for this process (see `unavailable`) and the error is returned for logging;
     /// the caller starts the application without this provider's accounts.
-    pub(crate) fn initialize(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
+    pub fn initialize(&self, app_data_dir: &AppDataDir) -> Result<(), Error> {
         let result = self.open_and_reconcile(app_data_dir);
         if result.is_err() {
             self.unavailable.store(true, Ordering::SeqCst);
@@ -1414,8 +1417,95 @@ fn chmod_registry_file(file: &crate::infra::inode_ownership::OwnedFile) -> Resul
         .map_err(|source| Error::CredentialFailure(source.to_string()))
 }
 
+/// A registry persistence that counts its writes and can be made to fail one of them.
+#[cfg(any(test, feature = "test-support"))]
+pub mod recording_persistence {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::*;
+
+    type PersistenceHook = Box<dyn FnOnce(&AuthorizedDir) + Send>;
+
+    #[derive(Default)]
+    pub struct RecordingPersistence {
+        pub writes: std::sync::atomic::AtomicUsize,
+        fail_on: Mutex<BTreeSet<usize>>,
+        uncertain_on: Mutex<BTreeSet<usize>>,
+        before_write: Mutex<BTreeMap<usize, PersistenceHook>>,
+        after_write: Mutex<BTreeMap<usize, PersistenceHook>>,
+    }
+
+    impl RecordingPersistence {
+        pub fn writes(&self) -> usize {
+            self.writes.load(std::sync::atomic::Ordering::Relaxed)
+        }
+
+        pub fn fail_on(&self, write: usize) {
+            self.fail_on.lock().unwrap().insert(write);
+        }
+
+        pub fn return_uncertain_on(&self, write: usize) {
+            self.uncertain_on.lock().unwrap().insert(write);
+        }
+
+        #[cfg(all(test, unix))]
+        pub(super) fn before_write(
+            &self,
+            write: usize,
+            hook: impl FnOnce(&AuthorizedDir) + Send + 'static,
+        ) {
+            self.before_write
+                .lock()
+                .unwrap()
+                .insert(write, Box::new(hook));
+        }
+
+        #[cfg(all(test, unix))]
+        pub(super) fn after_write(
+            &self,
+            write: usize,
+            hook: impl FnOnce(&AuthorizedDir) + Send + 'static,
+        ) {
+            self.after_write
+                .lock()
+                .unwrap()
+                .insert(write, Box::new(hook));
+        }
+    }
+
+    impl RegistryPersistence for RecordingPersistence {
+        fn write(
+            &self,
+            directory: &AuthorizedDir,
+            filename: &str,
+            bytes: &[u8],
+        ) -> Result<RegistryCommit, Error> {
+            let write = self
+                .writes
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                + 1;
+            if let Some(hook) = self.before_write.lock().unwrap().remove(&write) {
+                hook(directory);
+            }
+            if self.fail_on.lock().unwrap().contains(&write) {
+                return Err(Error::CredentialFailure("injected registry failure".into()));
+            }
+            let commit = AtomicRegistryPersistence.write(directory, filename, bytes)?;
+            if let Some(hook) = self.after_write.lock().unwrap().remove(&write) {
+                hook(directory);
+            }
+            if self.uncertain_on.lock().unwrap().contains(&write) {
+                Ok(RegistryCommit::CommittedDurabilityUncertain)
+            } else {
+                Ok(commit)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::recording_persistence::RecordingPersistence;
     use super::*;
     #[cfg(unix)]
     use std::path::PathBuf;
@@ -1547,7 +1637,7 @@ pub(crate) mod tests {
             Some("second")
         );
 
-        let bound = crate::coach::connections::MAX_STORED_CONNECTIONS;
+        let bound = MAX_STORED_CONNECTIONS;
         for index in 2..bound {
             credentials
                 .store(format!("Connection {index}"), "secret".into())
@@ -1948,76 +2038,6 @@ pub(crate) mod tests {
                 return Err(Error::CredentialFailure("injected delete failure".into()));
             }
             self.inner.delete(key)
-        }
-    }
-
-    type PersistenceHook = Box<dyn FnOnce(&AuthorizedDir) + Send>;
-
-    #[derive(Default)]
-    pub(crate) struct RecordingPersistence {
-        writes: std::sync::atomic::AtomicUsize,
-        fail_on: Mutex<BTreeSet<usize>>,
-        uncertain_on: Mutex<BTreeSet<usize>>,
-        before_write: Mutex<BTreeMap<usize, PersistenceHook>>,
-        after_write: Mutex<BTreeMap<usize, PersistenceHook>>,
-    }
-
-    impl RecordingPersistence {
-        pub(crate) fn writes(&self) -> usize {
-            self.writes.load(std::sync::atomic::Ordering::Relaxed)
-        }
-
-        pub(crate) fn fail_on(&self, write: usize) {
-            self.fail_on.lock().unwrap().insert(write);
-        }
-
-        pub(crate) fn return_uncertain_on(&self, write: usize) {
-            self.uncertain_on.lock().unwrap().insert(write);
-        }
-
-        #[cfg(unix)]
-        fn before_write(&self, write: usize, hook: impl FnOnce(&AuthorizedDir) + Send + 'static) {
-            self.before_write
-                .lock()
-                .unwrap()
-                .insert(write, Box::new(hook));
-        }
-
-        #[cfg(unix)]
-        fn after_write(&self, write: usize, hook: impl FnOnce(&AuthorizedDir) + Send + 'static) {
-            self.after_write
-                .lock()
-                .unwrap()
-                .insert(write, Box::new(hook));
-        }
-    }
-
-    impl RegistryPersistence for RecordingPersistence {
-        fn write(
-            &self,
-            directory: &AuthorizedDir,
-            filename: &str,
-            bytes: &[u8],
-        ) -> Result<RegistryCommit, Error> {
-            let write = self
-                .writes
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                + 1;
-            if let Some(hook) = self.before_write.lock().unwrap().remove(&write) {
-                hook(directory);
-            }
-            if self.fail_on.lock().unwrap().contains(&write) {
-                return Err(Error::CredentialFailure("injected registry failure".into()));
-            }
-            let commit = AtomicRegistryPersistence.write(directory, filename, bytes)?;
-            if let Some(hook) = self.after_write.lock().unwrap().remove(&write) {
-                hook(directory);
-            }
-            if self.uncertain_on.lock().unwrap().contains(&write) {
-                Ok(RegistryCommit::CommittedDurabilityUncertain)
-            } else {
-                Ok(commit)
-            }
         }
     }
 

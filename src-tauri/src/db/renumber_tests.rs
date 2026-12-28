@@ -3,7 +3,7 @@
 use super::*;
 
 fn photo_id(ch: char) -> String {
-    std::iter::repeat_n(ch, crate::coach::scoresheet_photo_store::PHOTO_ID_HEX_LEN).collect()
+    std::iter::repeat_n(ch, crate::db::scoresheet_photo_tag::PHOTO_ID_HEX_LEN).collect()
 }
 
 fn game_pgn(white: &str, date: &str, photos: Option<&str>) -> String {

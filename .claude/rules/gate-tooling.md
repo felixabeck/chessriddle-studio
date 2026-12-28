@@ -9,6 +9,8 @@ paths:
   - "bundle-budgets.json"
   - ".claude/skills/push/**"
   - "mutants.out/**"
+  - "src-tauri/Cargo.toml"
+  - "src-tauri/src/lib.rs"
 ---
 
 # Gate tooling
@@ -84,16 +86,23 @@ All three stayed under 6 GiB, so no light command was promoted into the slot-tak
 
 The shared Rust allocator runs inside each Rust-compiling command's `agent-gate` scope (P1 bindings
 exporter, `rust-lint`'s `cargo clippy` and `pnpm rust:windows:check`, `related-tests` `cargo test`,
-and pre-review `windows-clippy`). It charges 19 GiB per compiler
+and pre-review `windows-clippy`). It charges 10 GiB per compiler
 job plus 1 GiB Rust overhead, beside the existing 1 GiB generic reserve. The largest process is the
-`rustc` of the native test binary, 15560200192 bytes (14.5 GiB) in a cold compile on 2026-12-27;
-the measurements are recorded on `RUST_COMPILER_JOB_BYTES`. One job is admitted from 9 GiB usable,
-below its full charge, because a lone compile cannot be split and the laptop's 10.8 GiB scope
-finishes it with 3.4 of its 4 GiB of swap. Known budgets below that refuse before compilation. Unavailable
+`rustc` of the library's test binary, 8237088768 bytes (7.7 GiB) in a cold compile on 2026-12-28;
+the measurements are recorded on `RUST_COMPILER_JOB_BYTES`. One job is admitted from 9 GiB usable.
+Known budgets below that refuse before compilation. Unavailable
 detection uses a one-job Rust fallback assuming that minimum, which requires 10 GiB including the
 reserve and does not establish that an unknown machine has sufficient memory. `src-tauri/Cargo.toml`
-limits this crate's debug info to line tables in debug and test builds, because full debug info
-reached the 18 GiB cap (`f-20261225-50`). CPU sizing and
+limits this package's debug info to line tables in debug and test builds (`f-20261225-50`).
+
+The backend is two crates of one package, so that no compiler process holds the whole application
+(`f-20261227-07`): the library `src-tauri/src/lib.rs` (databases, PGN, engines, files, infra) and
+the application `src-tauri/src/main.rs` (Coach, accounts, start). A new module goes into the library
+unless it needs one of the application's. The application's tests reach the library's test helpers
+through the `test-support` feature, `#[cfg(any(test, feature = "test-support"))]`; everything else
+that is test-only stays `#[cfg(test)]`. Building any test turns that feature on, so
+`cargo clippy --lib --bins` beside `--all-targets` is the only check of the library as it ships, and
+R5 refuses any other mention of the feature in the manifest. CPU sizing and
 lower valid inherited `CARGO_BUILD_JOBS` limits still apply, including Cargo's negative/default
 semantics. Ordinary Cargo configuration cannot raise the computed bound. Libtest concurrency is
 unchanged.
@@ -126,7 +135,7 @@ results run that package in full, and a failing sweep publishes nothing. The bac
 `.github/workflows/mutation.yml` weekly, with the eight packages as a matrix over
 `BACKEND_MUTATION_PACKAGE`.
 
-The backend runner builds only the unit-test target (`--bin chessriddle-studio`) and sets
+The backend runner builds only the library's unit-test target (`--lib`) and sets
 `CARGO_INCREMENTAL=1` over the `0` that the CI cache action exports. Without both, every mutant
 compiled the crate twice from scratch, 7 to 10 minutes on a hosted runner, and the packages never
 finished (f-20261226-12). A run refuses a package that lists a function without any mutant, so

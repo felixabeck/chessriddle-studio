@@ -252,7 +252,7 @@ pub(crate) struct GameNoteFactsSummary {
 #[specta::specta]
 pub(crate) async fn notebook_list_mistake_categories(
     default_names: Vec<String>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<MistakeCategory>, NotebookError> {
     state.notebook.list_mistake_categories(default_names).await
 }
@@ -261,7 +261,7 @@ pub(crate) async fn notebook_list_mistake_categories(
 #[specta::specta]
 pub(crate) async fn notebook_create_mistake_category(
     name: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<MistakeCategory, NotebookError> {
     state.notebook.create_mistake_category(name).await
 }
@@ -271,7 +271,7 @@ pub(crate) async fn notebook_create_mistake_category(
 pub(crate) async fn notebook_rename_mistake_category(
     id: String,
     name: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<MistakeCategory, NotebookError> {
     state.notebook.rename_mistake_category(id, name).await
 }
@@ -280,7 +280,7 @@ pub(crate) async fn notebook_rename_mistake_category(
 #[specta::specta]
 pub(crate) async fn notebook_reorder_mistake_categories(
     ids: Vec<String>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<MistakeCategory>, NotebookError> {
     state.notebook.reorder_mistake_categories(ids).await
 }
@@ -289,7 +289,7 @@ pub(crate) async fn notebook_reorder_mistake_categories(
 #[specta::specta]
 pub(crate) async fn notebook_delete_mistake_category(
     id: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_mistake_category(id).await
 }
@@ -298,7 +298,7 @@ pub(crate) async fn notebook_delete_mistake_category(
 #[specta::specta]
 pub(crate) async fn notebook_get_game_note(
     analysis_key: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Option<GameNote>, NotebookError> {
     state.notebook.get_game_note(analysis_key).await
 }
@@ -307,7 +307,7 @@ pub(crate) async fn notebook_get_game_note(
 #[specta::specta]
 pub(crate) async fn notebook_game_notes_exist(
     analysis_keys: Vec<String>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<bool>, NotebookError> {
     state.notebook.game_notes_exist(analysis_keys).await
 }
@@ -316,7 +316,7 @@ pub(crate) async fn notebook_game_notes_exist(
 #[specta::specta]
 pub(crate) async fn notebook_save_game_notes(
     notes: Vec<SaveGameNoteInput>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<GameNotesSaveResult, NotebookError> {
     state.notebook.save_game_notes(notes).await
 }
@@ -327,7 +327,7 @@ pub(crate) async fn notebook_save_game_notes(
 #[specta::specta]
 pub(crate) async fn notebook_import_game_notes(
     notes: Vec<SaveGameNoteInput>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<GameNotesImportResult, NotebookError> {
     state.notebook.import_game_notes(notes).await
 }
@@ -337,7 +337,7 @@ pub(crate) async fn notebook_import_game_notes(
 pub(crate) async fn notebook_save_game_note(
     input: SaveGameNoteInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<GameNote, NotebookError> {
     state.notebook.save_game_note(input, base).await
 }
@@ -347,7 +347,7 @@ pub(crate) async fn notebook_save_game_note(
 pub(crate) async fn notebook_delete_game_note(
     analysis_key: String,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_game_note(analysis_key, base).await
 }
@@ -356,7 +356,7 @@ pub(crate) async fn notebook_delete_game_note(
 #[specta::specta]
 pub(crate) async fn notebook_list_game_notes(
     query: GameNoteListQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<GameNoteListResult, NotebookError> {
     state.notebook.list_game_notes(query).await
 }
@@ -366,7 +366,7 @@ pub(crate) async fn notebook_list_game_notes(
 pub(crate) async fn notebook_mistake_tally(
     window: MistakeTallyWindow,
     time_classes: Vec<ReviewTimeClass>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<MistakeTally, NotebookError> {
     state
         .notebook
@@ -380,7 +380,7 @@ pub(crate) async fn notebook_mistake_tally(
 pub(crate) async fn notebook_principle_counts(
     principle_ids: Vec<String>,
     time_classes: Vec<ReviewTimeClass>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<PrincipleFocusCount>, NotebookError> {
     state
         .notebook

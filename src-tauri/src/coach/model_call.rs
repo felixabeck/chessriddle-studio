@@ -174,7 +174,7 @@ pub(crate) async fn ask_round(
 /// [`claim_model_call`] followed by [`ClaimedModelCall::run`]: one claim, then the call.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_model_call<P: CallSlots, T, B>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     ticket: Option<String>,
     command: &'static str,
@@ -207,7 +207,7 @@ pub(crate) struct ClaimedModelCall<P: CallSlots> {
 /// reservation under `command` (a cancelled reservation answers `Cancelled`; an unknown, foreign or
 /// already ended ticket answers `InvalidInput`). A command claims at most once.
 pub(crate) fn claim_model_call<P: CallSlots>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     ticket: Option<String>,
     command: &'static str,
@@ -244,7 +244,7 @@ impl<P: CallSlots> ClaimedModelCall<P> {
     /// has ended.
     pub(crate) async fn run<T, B>(
         self,
-        state: &crate::AppState,
+        state: &crate::StudioState,
         target: CallTarget,
         prompt: CallPrompt,
         body: B,

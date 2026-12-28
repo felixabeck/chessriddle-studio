@@ -62,20 +62,17 @@ export const CONSERVATIVE_CGROUP_LIMIT_BYTES = 8 * 1024 ** 3;
 export const CONSERVATIVE_VITEST_WORKERS = 22;
 export const CONSERVATIVE_STRYKER_RUNNERS = 2;
 
-// Measured 2026-12-27 on tuxedo-atlas at f13fbd7a6 (f-20261225-50): cold compiles in an agent-gate
-// scope capped at 18 GiB, two jobs, highest VmHWM of a single rustc. The test binary peaked at
-// 19181174784 bytes with full debug info (the scope hit its cap) and at 15560200192 with the line
-// tables src-tauri/Cargo.toml now sets; the debug binary at 9613348864 with full debug info.
-// Final configuration, cold, one job: scope memory.peak 16300843008, swap 0, oom_kill 0.
-// Type and borrow checking alone hold about 8 GiB, so the figure grows with the crate.
-// 25% headroom: 15560200192 × 1.25 = 19450250240, rounded up to the next whole GiB.
-export const RUST_COMPILER_JOB_BYTES = 19 * 1024 ** 3;
+// Measured 2026-12-28 on tuxedo-atlas with the backend split into a library and the application
+// (f-20261227-07): cold compile of both crates' tests, one job, scope capped at the laptop's
+// 11596410880 bytes. Highest VmHWM of a single rustc: library tests 8237088768 bytes, application
+// tests 6588809216, library 3897622528; swap 0, oom_kill 0. The single crate needed 15560200192
+// (f-20261225-50). The figure grows with the larger crate.
+// 25% headroom: 8237088768 × 1.25 = 10296360960, rounded up to the next whole GiB.
+export const RUST_COMPILER_JOB_BYTES = 10 * 1024 ** 3;
 export const RUST_OVERHEAD_BYTES = 1024 ** 3;
-// Admission floor for one job, deliberately below one job's charge: a lone compile cannot be split
-// further, and charging the full job here would refuse every Rust gate on the laptop. Its gate scope
-// (cap 11596410880), reproduced on tuxedo-atlas, compiled the test binary with oom_kill 0 and
-// 3688833024 of the 4 GiB swap used. About 0.6 GiB is left, so the floor is not a promise that a
-// compile fits.
+// Admission floor for one job, just below one job's charge: a lone compile cannot be split further,
+// and the measured peak fits it. The laptop's gate scope (cap 11596410880) compiles both crates'
+// tests in it without swap.
 export const RUST_MINIMUM_BUDGET_BYTES = 9 * 1024 ** 3;
 
 function detectionError(path, detail, cause = undefined) {

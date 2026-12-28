@@ -10,9 +10,9 @@ use uuid::Uuid;
 
 use futures_util::FutureExt;
 
-pub(crate) mod accounts;
+pub mod accounts;
 pub mod completions;
-pub(crate) mod opponents;
+pub mod opponents;
 
 use self::completions::{
     CompletionOutcome, EngineCompletion, EngineCompletionEntry, EngineInstallIntent,
@@ -98,7 +98,7 @@ enum ReservationKindOwned {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CancelledOperationKind {
+pub enum CancelledOperationKind {
     Read,
     Analysis,
     Download,
@@ -106,13 +106,13 @@ pub(crate) enum CancelledOperationKind {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct CancelledOperation {
+pub struct CancelledOperation {
     pub id: String,
     pub kind: CancelledOperationKind,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum ReservationKind<'a> {
+pub enum ReservationKind<'a> {
     Read,
     Analysis { tab: &'a str },
     Download,
@@ -1226,15 +1226,12 @@ impl OperationRegistry {
         cancelled
     }
 
-    pub(crate) fn cancel_owner_reservations(
-        &self,
-        owner: &str,
-    ) -> Result<Vec<CancelledOperation>, Error> {
+    pub fn cancel_owner_reservations(&self, owner: &str) -> Result<Vec<CancelledOperation>, Error> {
         let mut state = self.state()?;
         Ok(Self::cancel_owner_reservations_in_state(&mut state, owner))
     }
 
-    pub(crate) fn cancel_owner(&self, owner: &str) -> Result<Vec<CancelledOperation>, Error> {
+    pub fn cancel_owner(&self, owner: &str) -> Result<Vec<CancelledOperation>, Error> {
         let mut state = self.state()?;
         let mut cancelled = Self::cancel_owner_reservations_in_state(&mut state, owner);
         let accepted: Vec<_> = state
@@ -1301,7 +1298,7 @@ impl OperationRegistry {
         Ok(true)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn outstanding_labels(&self) -> Result<Vec<String>, Error> {
         let state = self.state()?;
         let mut labels: Vec<_> = state
@@ -1359,8 +1356,8 @@ impl OperationRegistry {
         )
     }
 
-    #[cfg(test)]
-    pub(crate) fn poison_for_test(&self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn poison_for_test(&self) {
         let inner = Arc::clone(&self.inner);
         let _ = std::panic::catch_unwind(move || {
             let _guard = inner.state.lock().unwrap();

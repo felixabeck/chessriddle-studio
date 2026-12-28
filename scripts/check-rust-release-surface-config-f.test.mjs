@@ -50,6 +50,45 @@ describe("R5 config, test-only scope, and physical source surface", () => {
     expectCliStatus(result, 1);
     expect(result.output).toContain(`src-tauri/Cargo.toml: R5: ${diagnostic}`);
   });
+  const testSupportDependency = 'chessriddle-studio = { path = ".", features = ["test-support"] }';
+  test.each([
+    [
+      "the default features",
+      'default = ["custom-protocol"]',
+      'default = ["custom-protocol", "test-support"]',
+    ],
+    [
+      "a feature the default enables",
+      'custom-protocol = ["tauri/custom-protocol"]',
+      'custom-protocol = ["tauri/custom-protocol", "test-support"]',
+    ],
+    ["a non-empty declaration", "test-support = []", 'test-support = ["custom-protocol"]'],
+    ["a normal dependency", "[dependencies]\n", `[dependencies]\n${testSupportDependency}\n`],
+    [
+      "a build dependency",
+      "[build-dependencies]\n",
+      `[build-dependencies]\n${testSupportDependency}\n`,
+    ],
+    [
+      "a target dependency",
+      "[target.'cfg(windows)'.dependencies]\n",
+      `[target.'cfg(windows)'.dependencies]\n${testSupportDependency}\n`,
+    ],
+    [
+      "a changed self dev-dependency",
+      testSupportDependency,
+      'chessriddle-studio = { path = ".", features = ["test-support", "custom-protocol"] }',
+    ],
+  ])("refuses the test-support feature in %s", async (_name, from, to) => {
+    expect(packageManifest).toContain(from);
+    const result = await runCheckerOver([
+      { path: "src-tauri/Cargo.toml", contents: packageManifest.replace(from, to) },
+    ]);
+    expectCliStatus(result, 1);
+    expect(result.output).toContain(
+      "R5: only the empty declaration and the self dev-dependency may name the test-support feature",
+    );
+  });
   test("O3.15 rejects a root-manifest patch path", async () => {
     const result = await runCheckerOver([
       { path: "Cargo.toml", contents: '[patch.crates-io]\nserde = { path = "../serde" }\n' },

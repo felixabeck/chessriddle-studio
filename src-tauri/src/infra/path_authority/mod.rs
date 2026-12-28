@@ -48,7 +48,7 @@ mod artifacts;
 mod catalog_install;
 mod creation;
 mod database_tree;
-pub(crate) use database_tree::MAX_DATABASE_TREE_DEPTH;
+pub use database_tree::MAX_DATABASE_TREE_DEPTH;
 pub use database_tree::{DatabaseCreateTarget, DefaultDatabaseFolder};
 mod databases;
 mod default_dirs;
@@ -64,9 +64,10 @@ mod registry_load;
 mod shared;
 mod startup_checks;
 mod workspace;
+pub(crate) use answering::does_not_answer;
 #[cfg(test)]
 pub(crate) use answering::tests::HangingCheck;
-pub(crate) use answering::{does_not_answer, Place};
+pub use answering::Place;
 pub use artifacts::ArtifactPublication;
 pub(crate) use artifacts::{
     activate_download_artifact_runtime, hash_staged_payload_cancellable, PendingArtifactReservation,
@@ -82,13 +83,17 @@ pub(crate) use artifacts::{ActivationObserver, ActivationObserverStage};
 use catalog_install::CatalogContext;
 use creation::Creation;
 pub(crate) use database_tree::DatabaseTreeDirectory;
+#[cfg(any(test, feature = "test-support"))]
+pub use default_dirs::ensure_home_owned_default_dir;
 #[cfg(all(test, unix))]
 pub(crate) use default_dirs::set_app_data_pre_open_hook;
-pub(crate) use default_dirs::{
-    admit_instance, ensure_app_owned_default_dir, live_visible_default_identity,
-    open_app_owned_resource_dir, open_existing_app_owned_default_dir,
-    open_existing_visible_default_dir, resolve_visible_default_dir, with_app_default_lookups,
-    AppDataDir, AppOwnedDefaultRoot, DefaultDirLookups, DefaultRootLocation, HomeDir,
+pub use default_dirs::HomeDir;
+#[cfg(test)]
+pub(crate) use default_dirs::RELEASE_APP_IDENTIFIER;
+pub use default_dirs::{
+    admit_instance, ensure_app_owned_default_dir, open_app_owned_resource_dir,
+    open_existing_app_owned_default_dir, open_existing_visible_default_dir,
+    with_app_default_lookups, AppDataDir, AppOwnedDefaultRoot, DefaultDirLookups,
     InstanceAdmission, ResourceDir, VisibleDefaultKind,
 };
 #[cfg(test)]
@@ -96,19 +101,18 @@ use default_dirs::{
     admit_instance_with_lock, app_data_acquisition_failure, APP_OWNED_DEFAULT_ROOT_LEAVES,
 };
 use default_dirs::{authorize_existing_dir, probe_plain_dir_identity};
-#[cfg(test)]
-pub(crate) use default_dirs::{ensure_home_owned_default_dir, RELEASE_APP_IDENTIFIER};
+pub(crate) use default_dirs::{
+    live_visible_default_identity, resolve_visible_default_dir, DefaultRootLocation,
+};
 use dialogs::DialogGrant;
-use engine_attachments::ActiveImageIssuances;
-pub(crate) use engine_attachments::{
-    document_reader_for, engine_image_reader_for, image_reader_for, pdf_book_reader_for,
-    read_engine_image_bytes, read_verified_document_bytes, read_verified_image_bytes,
-};
 #[cfg(target_os = "macos")]
-pub(crate) use engine_attachments::{
-    initialize_engine_launch_root, EngineLaunchRoot, MaterializedFile, ENGINE_EXECUTABLE_LEAF_MODE,
-    ENGINE_RESOURCE_LEAF_MODE,
+pub use engine_attachments::initialize_engine_launch_root;
+use engine_attachments::ActiveImageIssuances;
+pub use engine_attachments::{
+    document_reader_for, image_reader_for, pdf_book_reader_for, read_verified_document_bytes,
+    read_verified_image_bytes,
 };
+pub(crate) use engine_attachments::{engine_image_reader_for, read_engine_image_bytes};
 #[cfg(all(test, target_os = "macos"))]
 use engine_attachments::{
     set_engine_launch_before_clone_hook, set_engine_launch_lock_created_hook,
@@ -116,11 +120,17 @@ use engine_attachments::{
 };
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use engine_attachments::{set_engine_launch_failure, EngineLaunchFailure};
+#[cfg(target_os = "macos")]
+pub(crate) use engine_attachments::{
+    EngineLaunchRoot, MaterializedFile, ENGINE_EXECUTABLE_LEAF_MODE, ENGINE_RESOURCE_LEAF_MODE,
+};
+pub use folder_switch::LegacyMigrationCandidate;
 pub(crate) use folder_switch::{
     db3_sidecar_candidates, execute_folder_move_blocking, fold_leaf_name_for_collision,
-    is_cross_device_error, open_directory_for_identity_probe, DefaultDirSource,
-    FolderSwitchCoordinator, LegacyMigrationCandidate, MigrationGateGuard, PreparedFolderMove,
+    is_cross_device_error, open_directory_for_identity_probe, MigrationGateGuard,
+    PreparedFolderMove,
 };
+pub use folder_switch::{DefaultDirSource, FolderSwitchCoordinator};
 pub use folder_switch::{FolderSwitchGrant, FolderSwitchKind, FolderSwitchMode, WorkspaceChoice};
 pub(crate) use handoff_endpoint::{HandoffDirectory, HandoffEndpoint, PublishedEndpoint};
 pub(crate) use listing::CapabilityDirectory;
@@ -129,7 +139,7 @@ use listing::DirectoryListingSnapshot;
 #[cfg(all(test, unix))]
 use registry::read_registry_bytes;
 pub use shared::{AuthorityUnavailable, SharedPathAuthority};
-pub(crate) use workspace::{PhotoSweepAuthoritySnapshot, SweepDirectory};
+pub use workspace::{PhotoSweepAuthoritySnapshot, SweepDirectory};
 
 /// Re-check only the chosen root after a failed listing; retain the original failure text.
 /// Callers run this on a blocking worker, after releasing their listing lock.
@@ -330,7 +340,7 @@ pub(crate) const PGN_FILE_DIALOG_GRANT_TTL: Duration = Duration::from_secs(30 * 
 pub(crate) const PGN_FILE_DIALOG_GRANT_USES: u32 = 128;
 /// Lifetime of a dialog grant that a native picker issues and consumes or
 /// promotes within one command.
-pub(crate) const PICKER_DIALOG_GRANT_TTL: Duration = Duration::from_secs(5 * 60);
+pub const PICKER_DIALOG_GRANT_TTL: Duration = Duration::from_secs(5 * 60);
 const MAX_REGISTRY_BYTES: usize = 16 * 1024 * 1024;
 const MAX_LEGACY_REGISTRY_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -567,7 +577,7 @@ pub(crate) fn classify_probe_error(
 /// Retained no-follow parent descriptor for a database file. Callers must not
 /// reopen `leaf` by pathname for create, unlink, or mmap; use this parent with
 /// `openat` / `unlinkat` / `atomic_replace_at`.
-pub(crate) struct DatabaseFileTarget {
+pub struct DatabaseFileTarget {
     parent: fs::File,
     leaf: OsString,
     identity: (u64, u64),
@@ -600,11 +610,11 @@ impl DatabaseFileTarget {
         &self.parent
     }
 
-    pub(crate) fn leaf(&self) -> &OsStr {
+    pub fn leaf(&self) -> &OsStr {
         &self.leaf
     }
 
-    pub(crate) fn identity(&self) -> (u64, u64) {
+    pub fn identity(&self) -> (u64, u64) {
         self.identity
     }
 
@@ -621,7 +631,7 @@ impl DatabaseFileTarget {
     /// Unix must not open the leaf: closing any descriptor for an inode can release this process's
     /// POSIX locks held by a pooled SQLite connection (`f-20260929-11`). Validation stays beside
     /// the carrier so repository callers cannot substitute a path.
-    pub(crate) fn probe_current(&self) -> Result<RegularFileMetadata, Error> {
+    pub fn probe_current(&self) -> Result<RegularFileMetadata, Error> {
         const CONFLICT: &str = "database changed after capability resolution";
 
         fn map_probe_error(class: ProbeErrorClass, error: Error) -> Error {
@@ -664,8 +674,8 @@ impl DatabaseFileTarget {
         Ok(metadata)
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_test_path(path: &Path) -> Result<Self, Error> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test_path(path: &Path) -> Result<Self, Error> {
         Self::for_test_with_parent_access(path, ParentAccess::Readable)
     }
 
@@ -676,7 +686,7 @@ impl DatabaseFileTarget {
         Self::for_test_with_parent_access(path, ParentAccess::Writable)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn for_test_with_parent_access(
         path: &Path,
         parent_access: ParentAccess,
@@ -743,14 +753,14 @@ mod verified_identity {
     use std::ffi::OsStr;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(crate) struct VerifiedIdentity((u64, u64));
+    pub struct VerifiedIdentity((u64, u64));
 
     impl VerifiedIdentity {
         pub(crate) fn from_pair(pair: (u64, u64)) -> Self {
             Self(pair)
         }
 
-        pub(crate) fn pair(self) -> (u64, u64) {
+        pub fn pair(self) -> (u64, u64) {
             self.0
         }
 
@@ -764,7 +774,7 @@ mod verified_identity {
             VerifiedIdentity(self.identity)
         }
 
-        pub(crate) fn atomic_replace_leaf_identified<F>(
+        pub fn atomic_replace_leaf_identified<F>(
             &self,
             leaf: &OsStr,
             write_fn: F,
@@ -781,7 +791,7 @@ mod verified_identity {
             Ok((installed.outcome, VerifiedIdentity(installed.identity)))
         }
 
-        pub(crate) fn open_leaf_identified(&self, leaf: &OsStr) -> Result<VerifiedIdentity, Error> {
+        pub fn open_leaf_identified(&self, leaf: &OsStr) -> Result<VerifiedIdentity, Error> {
             crate::infra::fs::single_leaf(leaf).map_err(|_| {
                 Error::InvalidInput("managed image leaf must be one component".into())
             })?;
@@ -983,14 +993,14 @@ pub(crate) fn set_workspace_metadata_pre_open_hook(hook: Option<Box<dyn FnOnce()
 }
 
 #[derive(Debug)]
-pub(crate) struct AuthorizedDir {
+pub struct AuthorizedDir {
     directory: VerifiedDir,
     identity: (u64, u64),
     path: PathBuf,
 }
 
 impl AuthorizedDir {
-    pub(crate) fn ensure_child(&self, leaf: &OsStr) -> Result<Self, Error> {
+    pub fn ensure_child(&self, leaf: &OsStr) -> Result<Self, Error> {
         crate::infra::fs::single_leaf(leaf)?;
         let directory = crate::infra::fs::ensure_directory_at(
             self.directory.as_file(),
@@ -1004,11 +1014,11 @@ impl AuthorizedDir {
             path: self.path.join(leaf),
         })
     }
-    pub(crate) fn descriptor(&self) -> &fs::File {
+    pub fn descriptor(&self) -> &fs::File {
         self.directory.as_file()
     }
 
-    pub(crate) fn database_target(&self, leaf: &OsStr) -> Result<DatabaseFileTarget, Error> {
+    pub fn database_target(&self, leaf: &OsStr) -> Result<DatabaseFileTarget, Error> {
         database_target_in(self.directory.as_file(), &self.path, leaf)
     }
     /// Whether startup's pathname still names this retained directory.
@@ -1024,13 +1034,13 @@ impl AuthorizedDir {
 
     /// Returns the native directory retained for registry rebinding and display only. Filesystem
     /// changes must use the retained descriptor and must never reopen this pathname.
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.path
     }
 
     /// Snapshots this directory's entries through the retained descriptor, keeping the names
     /// `keep` accepts. No pathname is resolved, so a caller outside `infra` needs no fs reach.
-    pub(crate) fn entries(
+    pub fn entries(
         &self,
         keep: &mut dyn FnMut(&OsStr) -> bool,
     ) -> Result<Vec<crate::infra::fs::DirectoryEntry>, Error> {
@@ -1047,7 +1057,7 @@ impl AuthorizedDir {
         self.directory.as_file().try_clone().map_err(Error::from)
     }
 
-    pub(crate) fn remove_leaf_identified(
+    pub fn remove_leaf_identified(
         &self,
         leaf: &OsStr,
         identity: VerifiedIdentity,
@@ -1056,7 +1066,7 @@ impl AuthorizedDir {
         crate::infra::fs::remove_entry_at(self.directory.as_file(), leaf, identity.pair(), false)
     }
 
-    pub(crate) fn remove_leaf_identified_pair(
+    pub fn remove_leaf_identified_pair(
         &self,
         leaf: &OsStr,
         identity: (u64, u64),
@@ -1073,7 +1083,7 @@ impl AuthorizedDir {
         crate::infra::fs::remove_entry_at(self.directory.as_file(), leaf, identity, true)
     }
 
-    pub(crate) fn rename_entry_into_child(
+    pub fn rename_entry_into_child(
         &self,
         source: &OsStr,
         expected: (u64, u64),
@@ -1093,7 +1103,7 @@ impl AuthorizedDir {
         )
     }
 
-    pub(crate) fn open_regular_relative(&self, relative: &Path) -> Result<OwnedFile, Error> {
+    pub fn open_regular_relative(&self, relative: &Path) -> Result<OwnedFile, Error> {
         let components = relative_components(relative);
         validate_components(&components)?;
         let (leaf, directories) = components
@@ -1164,10 +1174,10 @@ pub enum FileWorkspaceHandleKind {
     FileWorkspace,
 }
 impl FileWorkspaceHandle {
-    pub(crate) fn path_ref(&self) -> &PathRef {
+    pub fn path_ref(&self) -> &PathRef {
         &self.id
     }
-    pub(crate) fn new(id: PathRef) -> Self {
+    pub fn new(id: PathRef) -> Self {
         Self {
             id,
             kind: FileWorkspaceHandleKind::FileWorkspace,
@@ -1296,13 +1306,13 @@ pub(crate) struct PuzzleFolderFiles {
     pub(crate) unread: Vec<String>,
 }
 impl DatabaseRootHandle {
-    pub(crate) fn new(id: PathRef) -> Self {
+    pub fn new(id: PathRef) -> Self {
         Self {
             id,
             kind: DatabaseRootHandleKind::DatabaseRoot,
         }
     }
-    pub(crate) fn path_ref(&self) -> &PathRef {
+    pub fn path_ref(&self) -> &PathRef {
         &self.id
     }
 }
@@ -1321,13 +1331,13 @@ pub enum DatabaseHandleKind {
     Database,
 }
 impl DatabaseHandle {
-    pub(crate) fn new(id: PathRef) -> Self {
+    pub fn new(id: PathRef) -> Self {
         Self {
             id,
             kind: DatabaseHandleKind::Database,
         }
     }
-    pub(crate) fn path_ref(&self) -> &PathRef {
+    pub fn path_ref(&self) -> &PathRef {
         &self.id
     }
 }
@@ -1427,7 +1437,7 @@ impl EngineResourceHandle {
 /// then duplicates those seals into the exact child before protocol service begins.
 /// Backend leases remain held until confirmed reap, while child copies survive backend loss.
 #[derive(Debug)]
-pub(crate) struct EngineResourceLease {
+pub struct EngineResourceLease {
     path_ref: Option<PathRef>,
     #[cfg(unix)]
     file: OwnedFile,
@@ -1711,7 +1721,7 @@ impl PdfBookHandle {
             kind: PdfBookHandleKind::PdfBook,
         }
     }
-    pub(crate) fn path_ref(&self) -> &PathRef {
+    pub fn path_ref(&self) -> &PathRef {
         &self.id
     }
 }
@@ -1732,7 +1742,7 @@ impl OpeningBookHandle {
 /// descriptor. Every platform retains the validated cwd directory object through child reaping.
 /// Windows also retains the image's no-delete handle and launch path. Callers cannot obtain a
 /// filesystem path from a renderer capability.
-pub(crate) struct EngineExecutable {
+pub struct EngineExecutable {
     #[cfg(unix)]
     file: OwnedFile,
     _working_directory: fs::File,
@@ -2015,7 +2025,7 @@ fn parent_of(path: &Path) -> &Path {
 /// Returns the Windows namespace/path reason for a single component, independent of the host
 /// platform. Callers apply this predicate only when the Windows path grammar is active; keeping
 /// the policy itself cfg-free lets Linux tests execute every Windows-shaped case.
-pub(crate) fn windows_component_refusal(name: &OsStr) -> Option<&'static str> {
+pub fn windows_component_refusal(name: &OsStr) -> Option<&'static str> {
     let text = name.to_string_lossy();
     // Every character the Win32 namespace refuses in a name. Anything that passed here used to
     // reach `NtCreateFile` and come back as ERROR_INVALID_NAME, a generic "I/O failure".
@@ -2641,7 +2651,7 @@ fn identity(path: &Path) -> Result<Identity, Error> {
 
 /// Stable identity for any already-opened object. This intentionally exposes no path and
 /// uses the Windows handle index instead of lossy metadata fallbacks.
-pub(crate) fn opened_file_identity(file: &impl FileMetadata) -> Result<(u64, u64), Error> {
+pub fn opened_file_identity(file: &impl FileMetadata) -> Result<(u64, u64), Error> {
     #[cfg(unix)]
     {
         let identity = crate::infra::fs::metadata_identity(&file.metadata()?);
@@ -2979,7 +2989,7 @@ fn open_windows_nofollow(path: &Path, writable: bool) -> Result<fs::File, Error>
 }
 
 /// Whether `path` names a PGN file: its extension is `pgn`, in any case.
-pub(crate) fn is_pgn_path(path: &Path) -> bool {
+pub fn is_pgn_path(path: &Path) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
         .is_some_and(|extension| extension.eq_ignore_ascii_case("pgn"))
@@ -3581,7 +3591,7 @@ pub struct PathAuthority {
     registry_set_aside: bool,
     startup_checks: Option<startup_checks::StartupChecks>,
     /// What the running section named, see `assert_named`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     named: Option<Vec<PathBuf>>,
     attachments_sealed: bool,
     registry_durability_pending: bool,
@@ -3782,7 +3792,7 @@ impl PathAuthority {
     }
     /// Grants `path` through a one-use bounded dialog grant and promotes it to a persistent file,
     /// the two-step route a user's dialog selection takes.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn grant_persistent_file_for_test(
         &mut self,
         path: &Path,
@@ -3803,8 +3813,8 @@ impl PathAuthority {
             .expect("test grant promotion")
     }
     /// Registers `path` as the active database root with every database operation.
-    #[cfg(test)]
-    pub(crate) fn install_database_root_for_test(&mut self, path: &Path) -> DatabaseRootHandle {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_database_root_for_test(&mut self, path: &Path) -> DatabaseRootHandle {
         let root = self
             .migrate_legacy_os_path(
                 path.as_os_str().to_os_string(),
@@ -3850,7 +3860,7 @@ impl PathAuthority {
     }
 
     /// Registers any path without a dialog grant. Fixtures only.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn migrate_legacy_os_path(
         &mut self,
         path: OsString,
@@ -3948,7 +3958,7 @@ impl PathAuthority {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn migrate_legacy_os_path_inner(
         &mut self,
         path: OsString,
@@ -3979,6 +3989,7 @@ impl PathAuthority {
             expected_identity,
             expected_parent_identity,
         )?;
+        #[cfg(test)]
         PERSISTENT_FILE_POST_TARGET_HOOK.with(|slot| {
             if let Some(hook) = slot.borrow_mut().take() {
                 hook();
@@ -3992,7 +4003,7 @@ impl PathAuthority {
     /// non-Unix paths retain their input spelling.
     /// Existing persistent entries retain their opaque ID across restarts; a replaced object is
     /// rejected rather than silently reusing the old capability.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn get_or_create_persistent_file(
         &mut self,
         path: &Path,
@@ -4200,7 +4211,7 @@ impl PathAuthority {
     /// Creates a persistent database root from a native-only selected path.
     /// Re-opening the application or re-listing the root reuses its identifier
     /// rather than exposing the directory again to the renderer.
-    pub(crate) fn get_or_create_database_root(
+    pub fn get_or_create_database_root(
         &mut self,
         path: &Path,
         display_name: impl Into<String>,
@@ -4272,7 +4283,7 @@ impl PathAuthority {
         )?))
     }
 
-    pub(crate) fn get_or_create_file_workspace_root(
+    pub fn get_or_create_file_workspace_root(
         &mut self,
         path: &Path,
         display_name: impl Into<String>,
@@ -4667,7 +4678,7 @@ impl PathAuthority {
     /// An entry the photo sweep reads is only put into `photo_holds`: without it the sweep would
     /// not know the place and could delete the photos of its games. A file in a registered folder
     /// needs no entry for that, the sweep reads the folder.
-    pub(crate) fn reconcile_startup_owners(
+    pub fn reconcile_startup_owners(
         &mut self,
         owners: StartupPathOwners,
         keeps_storage_key: &dyn Fn(&str) -> bool,
@@ -4779,7 +4790,7 @@ impl PathAuthority {
     /// Drops the entries of `ids`, which the photo sweep proved to be needed for no stored photo:
     /// it read them to their end, they are gone, or no photo is stored. Only an entry without a
     /// known owner can go, and none that was used since startup. Returns how many went.
-    pub(crate) fn drop_swept_entries(&mut self, ids: &BTreeSet<String>) -> Result<usize, Error> {
+    pub fn drop_swept_entries(&mut self, ids: &BTreeSet<String>) -> Result<usize, Error> {
         let used = self.ids_used_in_this_run();
         let mut candidate = self.persistent.clone();
         candidate.retain(|id, entry| {
@@ -4860,7 +4871,7 @@ impl PathAuthority {
                 "path capability does not permit this operation".into(),
             ));
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.assert_named(&entry.stored);
         let engine_root = is_engine_root_use(&entry.stored, operation);
         let root_error = |error: Error| {
@@ -5004,11 +5015,11 @@ impl PathAuthority {
     ) -> Result<(), Error> {
         let resolved = self.resolve(file.path_ref(), PathOperation::ReadPgn, &[])?;
         let snapshot = resolved.pgn_snapshot()?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::infra::fs::inject_atomic_file(crate::infra::fs::AtomicFileFaultPoint::FileSync)?;
         snapshot.file.sync_all()?;
         let parent = resolved.parent().ok_or(Error::StaleGame)?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         crate::infra::fs::inject_atomic_file(crate::infra::fs::AtomicFileFaultPoint::ParentSync)?;
         crate::infra::fs::sync_file(parent)?;
         let current = self
@@ -5186,7 +5197,7 @@ impl PathAuthority {
 
     /// Renderer-safe display metadata for a capability.  This is deliberately
     /// a label, not a path or component list.
-    pub(crate) fn display_name(&mut self, id: &PathRef) -> Result<String, Error> {
+    pub fn display_name(&mut self, id: &PathRef) -> Result<String, Error> {
         self.refresh_persistent_id(id);
         let display_name = self
             .persistent
@@ -5214,7 +5225,7 @@ impl PathAuthority {
                 "workspace entry does not permit this operation".into(),
             ));
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.assert_named(&entry.stored);
         Ok(entry)
     }

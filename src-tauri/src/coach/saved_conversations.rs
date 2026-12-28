@@ -392,7 +392,7 @@ fn logged(error: SavedConversationError, operation: &str) -> SavedConversationEr
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_conversations_list(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Vec<SavedConversationEntry>, SavedConversationError> {
     state
         .saved_conversations
@@ -406,7 +406,7 @@ pub(crate) async fn coach_conversations_list(
 #[specta::specta]
 pub(crate) async fn coach_conversation_read(
     id: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<String, SavedConversationError> {
     read_conversation(&state.saved_conversations, id).await
 }
@@ -428,7 +428,7 @@ pub(crate) async fn read_conversation(
 pub(crate) async fn coach_conversation_save(
     summary: SavedConversationSummary,
     body: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<(), SavedConversationError> {
     save_conversation(&state.saved_conversations, summary, body).await
 }
@@ -453,7 +453,7 @@ pub(crate) async fn save_conversation(
 pub(crate) async fn coach_conversation_rename(
     id: String,
     name: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<(), SavedConversationError> {
     rename_conversation(&state.saved_conversations, id, name).await
 }
@@ -478,7 +478,7 @@ pub(crate) async fn rename_conversation(
 #[specta::specta]
 pub(crate) async fn coach_conversation_delete(
     id: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<bool, SavedConversationError> {
     delete_conversation(&state.saved_conversations, id).await
 }

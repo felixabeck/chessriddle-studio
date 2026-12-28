@@ -26,7 +26,7 @@ use std::{
 };
 use uuid::Uuid;
 mod accounts;
-pub(crate) mod batch;
+pub mod batch;
 mod delivered;
 mod edits;
 mod index_rows;
@@ -34,13 +34,13 @@ mod legacy;
 mod migration;
 mod provider_identity;
 mod reads;
-pub(crate) use accounts::*;
+pub use accounts::*;
 use batch::digest_file;
-pub(crate) use edits::*;
+pub use edits::*;
 pub(super) use index_rows::*;
-pub(crate) use migration::*;
+pub use migration::*;
 pub(crate) use provider_identity::*;
-pub(crate) use reads::*;
+pub use reads::*;
 
 /// Why a linked collection's index database or retired copy refuses a mutation.
 pub(crate) const INDEX_DATABASE_REFUSAL: &str =
@@ -67,13 +67,13 @@ pub(crate) fn supported() -> bool {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn linked_collections_supported() -> bool {
+pub fn linked_collections_supported() -> bool {
     supported()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AccountIdentity {
+pub struct AccountIdentity {
     pub provider: String,
     pub account: String,
 }
@@ -304,7 +304,7 @@ fn selected_metadata(
     })
 }
 
-pub(crate) fn relative_locator(
+pub fn relative_locator(
     authority: &SharedPathAuthority,
     workspace: &FileWorkspaceHandle,
     file: &FileWorkspaceHandle,
@@ -338,7 +338,7 @@ fn workspace_resolves(authority: &SharedPathAuthority, workspace: &FileWorkspace
         .map_or_else(|error| error.is_unanswered(), |_| true)
 }
 
-pub(crate) fn serialize_locator<S: serde::Serializer>(
+pub fn serialize_locator<S: serde::Serializer>(
     parts: &[OsString],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
@@ -349,7 +349,7 @@ pub(crate) fn serialize_locator<S: serde::Serializer>(
         .serialize(serializer)
 }
 
-pub(crate) fn deserialize_locator<'de, D: serde::Deserializer<'de>>(
+pub fn deserialize_locator<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<OsString>, D::Error> {
     Vec::<authority::NativePath>::deserialize(deserializer)?
@@ -708,7 +708,7 @@ struct RestoreIntent {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CreationIntent {
+pub struct CreationIntent {
     id: Uuid,
     workspace: FileWorkspaceHandle,
     account: AccountIdentity,
@@ -737,7 +737,7 @@ impl CreationIntent {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum MigrationChoice {
+pub enum MigrationChoice {
     Pgn,
     Database,
     Decline,
@@ -745,7 +745,7 @@ pub(crate) enum MigrationChoice {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MigrationIntent {
+pub struct MigrationIntent {
     id: Uuid,
     workspace: FileWorkspaceHandle,
     database: DatabaseHandle,
@@ -772,7 +772,7 @@ struct MigrationIntent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum CollectionStatus {
+pub enum CollectionStatus {
     Ready,
     Stale,
     Missing,
@@ -784,7 +784,7 @@ pub(crate) enum CollectionStatus {
 
 #[derive(Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct CollectionDescriptor {
+pub struct CollectionDescriptor {
     pub id: String,
     pub name: String,
     pub file: FileWorkspaceHandle,
@@ -829,7 +829,7 @@ impl RebuildSlots {
 
 /// The registry is small and bounded. PGN bodies and membership projections stay on disk.
 /// The registry lock serializes publication. Database write owners deduplicate rebuilds.
-pub(crate) struct CollectionService {
+pub struct CollectionService {
     root: AuthorizedDir,
     workspace_mutation: Arc<Mutex<()>>,
     registry: Mutex<Result<Registry, String>>,
@@ -843,7 +843,9 @@ pub(crate) struct CollectionService {
     rebuild_slots: RebuildSlots,
     #[cfg(test)]
     rebuild_hook: Mutex<Option<RebuildHook>>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
+    // Its caller, the linked-collections fixture, exists only on Unix.
+    #[cfg_attr(not(unix), allow(dead_code))]
     batch_preparation_injector:
         Mutex<Option<Arc<dyn crate::infra::fs::AtomicWriterInjector + Send + Sync>>>,
     #[cfg(test)]
@@ -851,8 +853,11 @@ pub(crate) struct CollectionService {
 }
 
 impl CollectionService {
-    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-    pub(crate) fn set_test_record_account(
+    #[cfg(all(
+        any(test, feature = "test-support"),
+        any(target_os = "linux", target_os = "macos")
+    ))]
+    pub fn set_test_record_account(
         &self,
         workspace: &FileWorkspaceHandle,
         file: &FileWorkspaceHandle,
@@ -1284,7 +1289,7 @@ impl CollectionService {
         authority::require_durable(commit.durability)?;
         Ok(commit.id)
     }
-    pub(crate) fn open(
+    pub fn open(
         root: AuthorizedDir,
         workspace_mutation: Arc<Mutex<()>>,
         repository: Arc<DatabaseRepository>,
@@ -1308,7 +1313,7 @@ impl CollectionService {
             rebuild_slots: RebuildSlots::default(),
             #[cfg(test)]
             rebuild_hook: Mutex::new(None),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             batch_preparation_injector: Mutex::new(None),
             #[cfg(test)]
             append_admission_hook: Mutex::new(None),
@@ -1567,7 +1572,7 @@ impl CollectionService {
 
     /// The workspace's files and the PGN files without a known game count, with the collection
     /// records brought up to date. It builds no index: a listing does not wait for one.
-    pub(crate) fn discover(
+    pub fn discover(
         &self,
         authority: &SharedPathAuthority,
         workspace: &FileWorkspaceHandle,
@@ -2249,7 +2254,7 @@ impl CollectionService {
     }
 }
 
-pub(crate) fn initialize<R: tauri::Runtime>(
+pub fn initialize<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     state: &AppState,
 ) -> Result<(), Error> {
@@ -2271,6 +2276,8 @@ pub(crate) fn initialize<R: tauri::Runtime>(
         ))
 }
 
+#[cfg(all(any(test, feature = "test-support"), unix))]
+pub mod fixture;
 #[cfg(all(test, unix))]
 pub(crate) mod tests;
 

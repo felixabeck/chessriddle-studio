@@ -18,6 +18,10 @@
           "reason": "Module declarations only; no executable statements exist to instrument."
         },
         {
+          "pattern": "src-tauri/src/lib.rs",
+          "reason": "Module declarations and re-exports only; no executable statements exist to instrument."
+        },
+        {
           "pattern": "src-tauri/src/infra/mod.rs",
           "reason": "Module declarations only; no executable statements exist to instrument."
         },
@@ -39,6 +43,11 @@
       "minimumCoverage": { "lines": 81, "functions": 66, "branches": 47 },
       "paths": [
         "src-tauri/src/main.rs",
+        "src-tauri/src/app_state.rs",
+        "src-tauri/src/search_cache.rs",
+        "src-tauri/src/shutdown.rs",
+        "src-tauri/src/startup_owners.rs",
+        "src-tauri/src/studio_state.rs",
         "src-tauri/src/keyed_leaf_store.rs",
         "src-tauri/src/workspace_commands.rs",
         "src-tauri/src/workspace_session.rs",

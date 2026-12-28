@@ -117,7 +117,7 @@ const UNASKED: &[(&str, &str, usize, &str)] = &[
     ),
     ("main.rs", "reconcile_engine_attachments", 1, OWN_FOLDER),
     (
-        "main.rs",
+        "startup_owners.rs",
         "reconcile_startup_path_owners_core",
         1,
         SKIPS_SILENT,
@@ -199,13 +199,13 @@ fn sections_that_touch_files_name_them() {
     let mut offending = Vec::new();
     let mut unasked: BTreeMap<(String, String), usize> = BTreeMap::new();
     let mut sections = 0;
-    for_each_production_region(|key, _, source| {
+    for_each_production_region(|key, production, source| {
         if key == "infra/path_authority/shared.rs" {
             return;
         }
         for call in [".with_mut(", ".with_mut_cancellable("] {
             for (at, _) in source.match_indices(call) {
-                let Some(function) = production_function(source, at) else {
+                let Some(function) = production_function(production, at) else {
                     continue;
                 };
                 sections += 1;
@@ -216,7 +216,7 @@ fn sections_that_touch_files_name_them() {
             }
         }
         for (at, _) in source.match_indices(".with_paths_unasked(") {
-            if let Some(function) = production_function(source, at) {
+            if let Some(function) = production_function(production, at) {
                 *unasked.entry((key.to_owned(), function)).or_default() += 1;
             }
         }

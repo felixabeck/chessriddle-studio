@@ -883,7 +883,7 @@ fn windows_quiesce_drains_sqlite_and_ecsi_before_rename() {
     let db_id = repo
         .database_identity_expected(&target, target.identity(), None)
         .unwrap();
-    let index_source = crate::IndexSource::from_database_identity(&db_id).unwrap();
+    let index_source = crate::db::IndexSource::from_database_identity(&db_id).unwrap();
     let _ = crate::db::SearchIndexChunk::new()
         .write_to_with_source(src.join("pooled.db3.ecsi"), index_source.clone())
         .unwrap();

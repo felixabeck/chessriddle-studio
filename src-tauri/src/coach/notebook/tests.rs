@@ -8268,7 +8268,7 @@ async fn the_import_save_stores_nothing_when_one_entry_is_refused_or_the_noteboo
 // -----------------------------------------------------------------------
 
 pub(super) fn photo_id(hex: char) -> String {
-    std::iter::repeat_n(hex, crate::coach::scoresheet_photo_store::PHOTO_ID_HEX_LEN).collect()
+    std::iter::repeat_n(hex, crate::db::scoresheet_photo_tag::PHOTO_ID_HEX_LEN).collect()
 }
 
 #[tokio::test]

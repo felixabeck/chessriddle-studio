@@ -52,7 +52,7 @@ fn resolve_readable_pgn(
 }
 
 #[derive(Clone)]
-pub(crate) struct PgnCapabilityRebind {
+pub struct PgnCapabilityRebind {
     authority: crate::infra::path_authority::SharedPathAuthority,
     path_ref: crate::infra::path_authority::PathRef,
     binding: Option<Option<crate::db::linked_collections::SourceBinding>>,
@@ -275,9 +275,9 @@ pub(crate) struct CacheKey {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct GameRange {
-    pub(crate) start: u64,
-    pub(crate) end: u64,
+pub struct GameRange {
+    pub start: u64,
+    pub end: u64,
 }
 
 impl GameRange {
@@ -493,7 +493,7 @@ impl Default for PgnRepository {
 }
 
 impl PgnRepository {
-    pub(crate) fn initialize_practice(
+    pub fn initialize_practice(
         &self,
         directory: crate::infra::path_authority::AuthorizedDir,
     ) -> Result<(), Error> {
@@ -501,7 +501,7 @@ impl PgnRepository {
         Ok(())
     }
 
-    pub(crate) fn initialize_version_history(
+    pub fn initialize_version_history(
         &self,
         store: Arc<crate::version_history::store::VersionStore>,
     ) -> Result<(), Error> {
@@ -511,7 +511,9 @@ impl PgnRepository {
 
     /// Opens a version history under `app_data` for a test and saves this repository's versions
     /// there.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
+    // Its caller, the linked-collections fixture, exists only on Unix.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn open_test_version_history(
         &self,
         app_data: &std::path::Path,
@@ -530,7 +532,7 @@ impl PgnRepository {
         store
     }
 
-    pub(crate) fn version_store(
+    pub fn version_store(
         &self,
     ) -> Result<Option<Arc<crate::version_history::store::VersionStore>>, Error> {
         Ok(self.inner()?.version_store.clone())
@@ -897,7 +899,7 @@ fn snapshot_key(snapshot: &crate::infra::path_authority::PgnSnapshot) -> CacheKe
 /// The tag pairs of one header line as `(name, value)`, values unescaped (`\"` and `\\`), or
 /// `None` when the line is not a header line by [`tag_value_spans`]. Used by the label of a game in
 /// a PGN file attached to a Coach material (step 6).
-pub(crate) fn tag_pairs(line: &str) -> Option<Vec<(String, String)>> {
+pub fn tag_pairs(line: &str) -> Option<Vec<(String, String)>> {
     let bytes = line.as_bytes();
     let spans = tag_value_spans(bytes)?;
     Some(
@@ -1300,7 +1302,7 @@ fn scan_games<R: Read + Seek>(reader: R) -> io::Result<Vec<GameRange>> {
 }
 
 /// Comment-, BOM- and CRLF-aware `[start, end)` game ranges, mapping I/O and cancellation onto `Error`.
-pub(crate) fn scan_game_ranges(
+pub fn scan_game_ranges(
     reader: impl Read + Seek,
     cancellation: &CancellationToken,
 ) -> Result<Vec<GameRange>, Error> {
@@ -1455,9 +1457,9 @@ impl StreamingPgnGameCounter {
 /// game's text as it stands in the file with `\n` line ends, and whether games past `max_games`, or
 /// text past the decoded-byte bound, were left out.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct LenientPgnGames {
-    pub(crate) games: Vec<String>,
-    pub(crate) cut: bool,
+pub struct LenientPgnGames {
+    pub games: Vec<String>,
+    pub cut: bool,
 }
 
 /// Splits `bytes` into games with the same boundary state as [`scan_game_ranges`], but never
@@ -1467,7 +1469,7 @@ pub(crate) struct LenientPgnGames {
 /// An unclosed brace comment at the end is kept as text. A line keeps its end as `\n` (a `\r\n`
 /// becomes `\n`). Splitting stops once the kept games hold more than `max_bytes` of decoded text,
 /// so a large file is never decoded whole. Only cancellation fails, as `Error::Cancellation`.
-pub(crate) fn split_games_lenient(
+pub fn split_games_lenient(
     bytes: &[u8],
     max_games: usize,
     max_bytes: usize,
@@ -1974,7 +1976,7 @@ fn scan_and_read_ranges_blocking<T>(
     }
 }
 
-pub(crate) fn game_stamp(bytes: &[u8]) -> String {
+pub fn game_stamp(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -1986,7 +1988,7 @@ fn revision_string_for_key(key: &CacheKey) -> String {
     )
 }
 
-pub(crate) fn revision_string(snapshot: &crate::infra::path_authority::PgnSnapshot) -> String {
+pub fn revision_string(snapshot: &crate::infra::path_authority::PgnSnapshot) -> String {
     revision_string_for_key(&snapshot_key(snapshot))
 }
 
@@ -3098,7 +3100,7 @@ where
 const DOWNLOAD_VERSION_FAILED: &str = "the current file could not be saved as a version";
 
 /// Whether `error` is a required overwrite version that could not be taken.
-pub(crate) fn is_download_version_failure(error: &Error) -> bool {
+pub fn is_download_version_failure(error: &Error) -> bool {
     matches!(error, Error::Conflict(message) if message == DOWNLOAD_VERSION_FAILED)
 }
 
@@ -3222,7 +3224,7 @@ where
 /// still has `expected_revision`, checked before the version is taken and again when it is
 /// replaced. The current content is saved as a version first and a failed
 /// capture refuses the write.
-pub(crate) async fn replace_pgn_with_download(
+pub async fn replace_pgn_with_download(
     authority: crate::infra::path_authority::SharedPathAuthority,
     repository: PgnRepository,
     file: &crate::infra::path_authority::FileWorkspaceHandle,

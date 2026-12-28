@@ -106,7 +106,7 @@ pub(crate) async fn reorder_linked_collection(
 
 #[derive(Clone, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum CollectionEdit {
+pub enum CollectionEdit {
     Delete { games: Vec<LinkedGameLocator> },
     Cleanup { empty: bool, duplicates: bool },
     RenamePlayer { from: String, to: String },
@@ -114,7 +114,7 @@ pub(crate) enum CollectionEdit {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn edit_linked_collection(
+pub async fn edit_linked_collection(
     collection: String,
     generation: String,
     edit: CollectionEdit,
@@ -295,7 +295,7 @@ pub(super) fn rename_player_tags(bytes: &[u8], from: &str, to: &str) -> Result<V
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn rebuild_linked_collection(
+pub async fn rebuild_linked_collection(
     collection: String,
     force: bool,
     state: tauri::State<'_, AppState>,
@@ -343,7 +343,7 @@ pub(crate) async fn rebuild_linked_collection(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn reselect_linked_collection(
+pub async fn reselect_linked_collection(
     collection: String,
     workspace: FileWorkspaceHandle,
     source: FileWorkspaceHandle,

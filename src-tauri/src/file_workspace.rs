@@ -37,9 +37,9 @@ use crate::infra::path_authority::{CapabilityDirectory, PreparedEntry};
 use std::ffi::OsStr;
 
 mod listing;
-pub(crate) use listing::*;
+pub use listing::*;
 mod trash;
-pub(crate) use trash::*;
+pub use trash::*;
 
 pub(crate) fn workspace_locator_exists(
     authority: &SharedPathAuthority,
@@ -116,7 +116,7 @@ pub enum WorkspaceFileContent {
 }
 
 /// What a newly created workspace file is filled with.
-pub(crate) enum CreatedFileContent {
+pub enum CreatedFileContent {
     /// Content the renderer asked for.
     Request(WorkspaceFileContent),
     /// A stream the backend owns, such as a version copied back by "Restore as copy".
@@ -187,7 +187,7 @@ fn validate_name(name: &str) -> Result<&str, Error> {
     Ok(name)
 }
 
-pub(crate) fn pgn_name(name: &str) -> Result<String, Error> {
+pub fn pgn_name(name: &str) -> Result<String, Error> {
     let name = validate_name(name)?;
     Ok(if name.to_ascii_lowercase().ends_with(".pgn") {
         name.to_string()
@@ -486,7 +486,7 @@ pub async fn write_workspace_file_metadata(
     .await
 }
 
-pub(crate) fn reconcile_workspace_collections(
+pub fn reconcile_workspace_collections(
     authority: &SharedPathAuthority,
     workspace: &FileWorkspaceHandle,
 ) -> Result<(), Error> {
@@ -689,7 +689,7 @@ fn register_created_entry(
     })?
 }
 
-pub(crate) fn map_picker_join(error: tokio::task::JoinError) -> Error {
+pub fn map_picker_join(error: tokio::task::JoinError) -> Error {
     if error.is_cancelled() {
         Error::Cancellation
     } else {
@@ -1596,7 +1596,7 @@ pub(crate) fn create_workspace_file_blocking(
 type WorkspaceFileOwner<'a> = dyn FnMut((u64, u64)) -> Result<(), Error> + 'a;
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn create_owned_workspace_file_blocking(
+pub fn create_owned_workspace_file_blocking(
     workspace: FileWorkspaceHandle,
     parent: FileWorkspaceHandle,
     name: String,

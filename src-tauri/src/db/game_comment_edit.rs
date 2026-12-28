@@ -37,13 +37,13 @@ const DIAGRAM_MARKER: &str = "[#]";
 /// Longest comment text, in UTF-8 bytes of its normalised text.
 pub(crate) const MAX_COMMENT_BYTES: usize = 2048;
 /// Comment and symbol operations one game write takes at most.
-pub(crate) const MAX_COMMENT_OPERATIONS: usize = 40;
+pub const MAX_COMMENT_OPERATIONS: usize = 40;
 /// Variation operations one game write takes at most.
-pub(crate) const MAX_VARIATION_OPERATIONS: usize = 8;
+pub const MAX_VARIATION_OPERATIONS: usize = 8;
 /// Longest variation, in plies.
-pub(crate) const MAX_VARIATION_PLIES: usize = 40;
+pub const MAX_VARIATION_PLIES: usize = 40;
 /// Most symbols on one move.
-pub(crate) const MAX_SYMBOLS: usize = 3;
+pub const MAX_SYMBOLS: usize = 3;
 
 /// The move symbols the Coach names, with the NAG each is stored as (the renderer's `NAG_INFO`).
 const SYMBOLS: &[(&str, u8)] = &[
@@ -307,7 +307,7 @@ pub(crate) fn coach_readable_comment(comment: &str) -> String {
 
 /// A movetext (as `decode_game_to_movetext` writes it) with every comment in its Coach-readable
 /// form; a comment left empty goes with one of the spaces around it.
-pub(crate) fn coach_readable_movetext(movetext: &str) -> String {
+pub fn coach_readable_movetext(movetext: &str) -> String {
     let mut out = String::with_capacity(movetext.len());
     let mut rest = movetext;
     while let Some(open) = rest.find('{') {
@@ -336,7 +336,7 @@ pub(crate) fn coach_readable_movetext(movetext: &str) -> String {
 
 /// Whose comment, or whose variation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Author {
+pub enum Author {
     Player,
     Coach,
 }
@@ -346,7 +346,7 @@ pub(crate) enum Author {
 /// position before that main-line move through the game's lines to the move meant (empty for the
 /// main-line move itself).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct MoveRef {
+pub struct MoveRef {
     pub move_number: u32,
     pub side: Color,
     pub san: String,
@@ -354,7 +354,7 @@ pub(crate) struct MoveRef {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum CommentOperation {
+pub enum CommentOperation {
     /// Replaces one kind of comment after a move, keeping every command of the other kind.
     SetComment {
         at: MoveRef,
@@ -413,7 +413,7 @@ impl CommentOperation {
 
 /// Why a game write was refused, in words the Coach can act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum EditRefusal {
+pub enum EditRefusal {
     /// The stored game cannot be written back exactly.
     NotEditable,
     TooManyOperations,
@@ -489,12 +489,12 @@ pub(crate) enum EditRefusal {
 }
 
 /// Why line `number` of a `write_repertoire` call was refused.
-pub(crate) fn in_line_text(number: usize, reason: &str) -> String {
+pub fn in_line_text(number: usize, reason: &str) -> String {
     format!("Line {number} of add_lines: {reason}")
 }
 
 impl EditRefusal {
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         match self {
             Self::NotEditable => {
                 "This game cannot be written safely; nothing was changed.".to_owned()
@@ -565,7 +565,7 @@ impl EditRefusal {
 
 /// The annotations of one place the write touched, read back from the edited game.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct MoveAnnotations {
+pub struct MoveAnnotations {
     /// The main-line move ("12... Nd7"), or "start" for the comment before the first move.
     pub label: String,
     /// The moves from the position before that main-line move to the place, empty for the
@@ -584,7 +584,7 @@ pub(crate) struct MoveAnnotations {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct EditedGame {
+pub struct EditedGame {
     pub moves: Vec<u8>,
     pub changed: bool,
     /// The annotations of every place the operations touched, once each.
@@ -648,7 +648,7 @@ fn main_moves(nodes: &[RawGameNode], start: &Chess) -> Result<Vec<MainMove>, Err
 
 /// The main line of a stored move stream in UCI, castling written as the king taking its rook
 /// (the spelling the analysis key hashes, as `NoteGame` writes it).
-pub(crate) fn mainline_uci(moves: &[u8], start: &Chess) -> Result<Vec<String>, Error> {
+pub fn mainline_uci(moves: &[u8], start: &Chess) -> Result<Vec<String>, Error> {
     let mut position = start.clone();
     let mut uci = Vec::new();
     for byte in iter_mainline_move_bytes(moves) {
@@ -940,7 +940,7 @@ enum Place {
 
 /// Applies `operations` to a stored move stream starting at `start`. `Ok(Err(_))` is a refusal
 /// (nothing applies); `Err(_)` only for cancellation.
-pub(crate) fn edit_game(
+pub fn edit_game(
     moves: &[u8],
     start: &Chess,
     operations: &[CommentOperation],

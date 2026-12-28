@@ -2372,7 +2372,7 @@ pub(super) fn fetch_session_note_by_id(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_get_training_plan(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingPlanState, NotebookError> {
     state.notebook.get_training_plan().await
 }
@@ -2380,7 +2380,7 @@ pub(crate) async fn notebook_get_training_plan(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_dismiss_training_setup(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.dismiss_training_setup().await
 }
@@ -2390,7 +2390,7 @@ pub(crate) async fn notebook_dismiss_training_setup(
 pub(crate) async fn notebook_save_training_plan(
     input: SaveTrainingPlanInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingPlan, NotebookError> {
     state.notebook.save_training_plan(input, base).await
 }
@@ -2399,7 +2399,7 @@ pub(crate) async fn notebook_save_training_plan(
 #[specta::specta]
 pub(crate) async fn notebook_list_materials(
     query: TrainingMaterialListQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingMaterialListResult, NotebookError> {
     list_materials_with_files(&state.notebook, &state.material_files, query).await
 }
@@ -2449,7 +2449,7 @@ pub(super) async fn with_material_files(
 #[specta::specta]
 pub(crate) async fn notebook_create_material(
     input: CreateTrainingMaterialInput,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingMaterial, NotebookError> {
     state.notebook.create_material(input).await
 }
@@ -2459,7 +2459,7 @@ pub(crate) async fn notebook_create_material(
 pub(crate) async fn notebook_update_material(
     input: UpdateTrainingMaterialInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingMaterial, NotebookError> {
     state.notebook.update_material(input, base).await
 }
@@ -2469,7 +2469,7 @@ pub(crate) async fn notebook_update_material(
 pub(crate) async fn notebook_set_material_status(
     id: String,
     status: Option<TrainingMaterialStatus>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingMaterial, NotebookError> {
     state.notebook.set_material_status(id, status).await
 }
@@ -2478,7 +2478,7 @@ pub(crate) async fn notebook_set_material_status(
 #[specta::specta]
 pub(crate) async fn notebook_delete_material(
     id: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     delete_material_with_file(&state.notebook, &state.material_files, id).await
 }
@@ -2499,7 +2499,7 @@ pub(crate) async fn delete_material_with_file(
 #[specta::specta]
 pub(crate) async fn notebook_list_session_notes(
     query: TrainingSessionNoteListQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingSessionNoteListResult, NotebookError> {
     state.notebook.list_session_notes(query).await
 }
@@ -2508,7 +2508,7 @@ pub(crate) async fn notebook_list_session_notes(
 #[specta::specta]
 pub(crate) async fn notebook_create_session_note(
     input: CreateTrainingSessionNoteInput,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingSessionNote, NotebookError> {
     state.notebook.create_session_note(input).await
 }
@@ -2518,7 +2518,7 @@ pub(crate) async fn notebook_create_session_note(
 pub(crate) async fn notebook_update_session_note(
     input: UpdateTrainingSessionNoteInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingSessionNote, NotebookError> {
     state.notebook.update_session_note(input, base).await
 }
@@ -2527,7 +2527,7 @@ pub(crate) async fn notebook_update_session_note(
 #[specta::specta]
 pub(crate) async fn notebook_delete_session_note(
     id: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_session_note(id).await
 }
@@ -2536,7 +2536,7 @@ pub(crate) async fn notebook_delete_session_note(
 #[specta::specta]
 pub(crate) async fn notebook_training_minutes_summary(
     query: TrainingMinutesSummaryQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingMinutesSummary, NotebookError> {
     state.notebook.training_minutes_summary(query).await
 }
@@ -2703,7 +2703,7 @@ pub(super) fn fetch_training_review_by_id(
 #[specta::specta]
 pub(crate) async fn notebook_training_review_offer_facts(
     query: TrainingReviewOfferFactsQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingReviewOfferFacts, NotebookError> {
     state.notebook.training_review_offer_facts(query).await
 }
@@ -2712,7 +2712,7 @@ pub(crate) async fn notebook_training_review_offer_facts(
 #[specta::specta]
 pub(crate) async fn notebook_create_training_review(
     input: CreateTrainingReviewInput,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingReview, NotebookError> {
     state.notebook.create_training_review(input).await
 }
@@ -2721,7 +2721,7 @@ pub(crate) async fn notebook_create_training_review(
 #[specta::specta]
 pub(crate) async fn notebook_skip_training_review(
     input: SkipTrainingReviewInput,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.skip_training_review(input).await
 }
@@ -2731,7 +2731,7 @@ pub(crate) async fn notebook_skip_training_review(
 pub(crate) async fn notebook_update_training_review(
     input: UpdateTrainingReviewInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingReview, NotebookError> {
     state.notebook.update_training_review(input, base).await
 }
@@ -2743,7 +2743,7 @@ pub(crate) async fn notebook_update_training_review(
 pub(crate) async fn notebook_fill_training_review_facts(
     id: String,
     facts_json: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<bool, NotebookError> {
     state
         .notebook
@@ -2755,7 +2755,7 @@ pub(crate) async fn notebook_fill_training_review_facts(
 #[specta::specta]
 pub(crate) async fn notebook_delete_training_review(
     id: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_training_review(id).await
 }
@@ -2764,7 +2764,7 @@ pub(crate) async fn notebook_delete_training_review(
 #[specta::specta]
 pub(crate) async fn notebook_list_training_reviews(
     query: TrainingReviewListQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingReviewListResult, NotebookError> {
     state.notebook.list_training_reviews(query).await
 }
@@ -2773,7 +2773,7 @@ pub(crate) async fn notebook_list_training_reviews(
 #[specta::specta]
 pub(crate) async fn notebook_get_training_review(
     id: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingReview, NotebookError> {
     state.notebook.get_training_review(id).await
 }
@@ -2782,7 +2782,7 @@ pub(crate) async fn notebook_get_training_review(
 #[specta::specta]
 pub(crate) async fn notebook_earlier_monthly_ratings(
     before_start_date: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<EarlierMonthlyRatings>, NotebookError> {
     state
         .notebook
@@ -2794,7 +2794,7 @@ pub(crate) async fn notebook_earlier_monthly_ratings(
 #[specta::specta]
 pub(crate) async fn notebook_game_note_facts_summary(
     query: GameNoteFactsQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<GameNoteFactsSummary, NotebookError> {
     state
         .notebook
@@ -2807,7 +2807,7 @@ pub(crate) async fn notebook_game_note_facts_summary(
 #[specta::specta]
 pub(crate) async fn notebook_list_coach_changes(
     turn_id: Option<String>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<CoachChangeRecord>, NotebookError> {
     list_coach_changes_with_files(&state.notebook, &state.material_files, turn_id).await
 }
@@ -2865,7 +2865,7 @@ pub(crate) async fn notebook_undo_coach_change(
     change_id: String,
     sources: Vec<ReviewSourceInput>,
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     // A game-comment change restores a game in a Library database (area 2).
     state
@@ -2936,7 +2936,7 @@ pub(crate) async fn notebook_undo_coach_turn(
     turn_id: String,
     sources: Vec<ReviewSourceInput>,
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<CoachTurnUndoResult, NotebookError> {
     state
         .folder_switch

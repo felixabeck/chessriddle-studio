@@ -3,7 +3,7 @@
 use super::online_game::is_online_game;
 use super::time_class::{event_name_mask, time_classes_in};
 use super::*;
-use crate::coach::review_cache::ReviewTimeClass;
+use crate::db::ReviewTimeClass;
 
 #[derive(Debug, Clone, Serialize, Type, Default)]
 pub struct PlayerGameInfo {

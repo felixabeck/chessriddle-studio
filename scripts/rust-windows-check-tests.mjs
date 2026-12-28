@@ -391,6 +391,27 @@ test("starts clippy with the resolved compiler directory first and propagates ca
   assert.match(errors[0], /cargo clippy .* failed with exit status 37/u);
 });
 
+test("lints the shipped configuration after every target", () => {
+  const calls = [];
+  const result = runWindowsGnuCheck({
+    env: { CHESSFABLE_MINGW_PREFIX: "/scratch/mingw", PATH: "/usr/bin" },
+    fileSystem: fileSystemFor([installedCompiler("/scratch/mingw")]),
+    repoRoot,
+    spawn(command, argumentsList) {
+      if (command === "rustup") return { status: 0, stdout: `${WINDOWS_GNU_TARGET}\n` };
+      calls.push(argumentsList);
+      return { status: calls.length === 1 ? 0 : 38 };
+    },
+    writeOutput() {},
+    writeError() {},
+  });
+  assert.equal(result, 38);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].includes("--all-targets"));
+  assert.ok(calls[1].includes("--lib") && calls[1].includes("--bins"));
+  assert.ok(!calls[1].includes("--all-targets"));
+});
+
 test("reports distinct rustup and cargo spawn failures", () => {
   const prefix = "/scratch/mingw";
   const compilerPath = installedCompiler(prefix);

@@ -12,6 +12,7 @@ import {
   symlink,
   unlink as unlinkFile,
   writeFile,
+  utimes,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve, sep } from "node:path";
@@ -33,6 +34,8 @@ import {
   normalisePath,
 } from "./coverage-scope.mjs";
 import {
+  mergeLibraryBuilds,
+  nameWithoutBuild,
   assertNoStaleRawProfiles,
   clearStaleRawProfiles,
   coverageTools,
@@ -225,6 +228,17 @@ test("the in-memory Rust classifier accepts atom valuations and defaults to the 
     path,
     [1, 2],
   );
+});
+
+test("the library's test-support items are test code and their negation is production", () => {
+  const path = "src-tauri/src/lib.rs";
+  const classified = (attribute) =>
+    classifyRustTestOnlySources([{ path, contents: `${attribute}\nfn conditional() {}\n` }]);
+  const support = 'any(test, feature = "test-support")';
+  expectClassifierLines(classified(`#[cfg(${support})]`), path, [1, 2]);
+  expectClassifierLines(classified(`#[cfg(all(${support}, unix))]`), path, [1, 2]);
+  expectClassifierLines(classified(`#[cfg(not(${support}))]`), path, []);
+  expectClassifierLines(classified('#[cfg(any(test, feature = "custom-protocol"))]'), path, []);
 });
 
 function expectClassifierLines(result, path, expected) {
@@ -3322,6 +3336,8 @@ test("scopeSignature records test-only Rust exclusion and rejects an older scope
   );
 });
 
+const depInfoOf = (executable) => executable.replace(/(?:\.exe)?$/u, ".d");
+
 async function branchCoverageFixture(t) {
   const root = await mkdtemp(join(tmpdir(), "rust-branch-coverage-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -3337,6 +3353,10 @@ async function branchCoverageFixture(t) {
   await mkdir(join(root, "backend-coverage"));
   await writeFile(source, "pub fn example() {}\n");
   await writeFile(executable, "fixture executable", { mode: 0o755 });
+  await writeFile(depInfoOf(executable), `${executable}: src/lib.rs src/example.rs\n`);
+  const binExecutable = executable.replace("deadbeef", "beefdead");
+  await writeFile(binExecutable, "fixture executable", { mode: 0o755 });
+  await writeFile(depInfoOf(binExecutable), `${binExecutable}: src/main.rs\n`);
   await writeFile(
     join(root, "backend-coverage-areas.json"),
     JSON.stringify({ sources: [{ exclude: [] }] }),
@@ -3362,6 +3382,7 @@ async function branchCoverageFixture(t) {
     target,
     source,
     executable,
+    binExecutable,
     freshProfile,
     calls,
     options: { projectRoot: root, runAttempt },
@@ -3449,6 +3470,115 @@ test("runBranchCoverage clears and refuses before Cargo, and merges only fresh p
   );
   const script = await readFile(new URL("./rust-branch-coverage.mjs", import.meta.url), "utf8");
   assert.match(script, /async function main\(\)\s*\{\s*await runBranchCoverage\(\);\s*\}/);
+});
+
+test("runBranchCoverage exports the current test executable of both crates and no stale one", async (t) => {
+  const { options, calls, executable, binExecutable } = await branchCoverageFixture(t);
+  const stale = executable.replace("deadbeef", "0dead0");
+  await writeFile(stale, "an earlier build", { mode: 0o755 });
+  await writeFile(depInfoOf(stale), `${stale}: src/lib.rs\n`);
+  await writeFile(depInfoOf(executable), `${executable}: src/lib.rs src/main.rs\n`);
+  await writeFile(depInfoOf(binExecutable), `${binExecutable}: src/main.rs src/lib.rs\n`);
+  await utimes(stale, new Date(0), new Date(0));
+  await runBranchCoverage(options);
+  const exported = calls.find((call) => call[1] === "export");
+  assert.deepEqual(exported.slice(4, exported.indexOf("-sources")), [
+    executable,
+    "-object",
+    binExecutable,
+  ]);
+  const cargo = calls.find((call) => call[0] === "cargo");
+  assert.ok(cargo.includes("--lib") && cargo.includes("--bin"), "both crates' tests must run");
+});
+
+test("the library's functions count once although both executables contain them", async (t) => {
+  // The hashes differ in length, so references behind them differ by one between the builds.
+  const inTests = (tail) => `_RNvNtCsgL8nDGqARIT_18chessriddle_studio2db${tail}`;
+  const inApplication = (tail) => `_RNvNtCskzNrZbhmlH_18chessriddle_studio2db${tail}`;
+  const record = (functions) => [
+    "SF:src/db.rs",
+    ...functions.map(([line, name]) => `FN:${line},${name}`),
+    ...functions.map(([, name, hits]) => `FNDA:${hits},${name}`),
+    "DA:3,2",
+    "BRDA:3,0,0,1",
+    "end_of_record",
+    "",
+  ];
+  const exported = record([
+    [3, inTests("4openINtB2_4FileE"), 1],
+    [3, inApplication("4openINtB2_4FileE"), 2],
+    [7, inTests("16pairs_of_a_folderINtNtB2_1aNtBG_1AE"), 0],
+    [7, inTests("16pairs_of_a_folderINtNtB2_1aNtBI_1AE"), 1],
+    [7, inApplication("16pairs_of_a_folderINtNtB2_1aNtBH_1AE"), 5],
+    [8, inTests("9IBuild_by4nameINtBG_1AE"), 1],
+    [8, inApplication("9IBuild_by4nameINtBF_1AE"), 0],
+    [9, inTests("5tests"), 1],
+    [9, "plain", 4],
+    [10, "plain", 0],
+  ]);
+  exported.splice(-4, 0, "FNF:10", "FNH:7");
+  const expected = record([
+    [3, inTests("4openINtB2_4FileE"), 3],
+    [7, inTests("16pairs_of_a_folderINtNtB2_1aNtBG_1AE"), 0],
+    [7, inTests("16pairs_of_a_folderINtNtB2_1aNtBI_1AE"), 6],
+    [8, inTests("9IBuild_by4nameINtBG_1AE"), 1],
+    [9, inTests("5tests"), 1],
+    [9, "plain", 4],
+    [10, "plain", 0],
+  ]);
+  assert.deepEqual(mergeLibraryBuilds(exported.join("\n")).split("\n"), expected);
+  assert.deepEqual(mergeLibraryBuilds(exported.join("\r\n")).split("\n"), expected);
+
+  const { root, options } = await branchCoverageFixture(t);
+  await runBranchCoverage({
+    ...options,
+    runAttempt: (command, args, runnerOptions) =>
+      args[0] === "export"
+        ? { status: 0, stdout: exported.join("\n") }
+        : options.runAttempt(command, args, runnerOptions),
+  });
+  const written = await readFile(join(root, "backend-coverage/lcov.info"), "utf8");
+  assert.deepEqual(written.split("\n"), expected, "the run writes the merged report");
+});
+
+test("a function's name is the same without the crate hash of its build", () => {
+  const name = (hash, tail) => `_RNvNtC${hash}18chessriddle_studio2db${tail}`;
+  const long = "4open".padEnd(80, "x");
+  for (const [first, second] of [
+    // A crate hash can end like a back reference, the package's own and that of a dependency.
+    [name("sgL8nDGqARIB_", "4open"), name("skzNrZbhmlH_", "4open")],
+    [name("sabcB0_", "4open"), name("sxyz12_", "4open")],
+    [name("sabcd_", `${long}NtCsxyB10_4tokio`), name("sabcde_", `${long}NtCsxyB10_4tokio`)],
+    // `B_` and `B2_` point before the hash and stay; `B10_` is offset 63, `BZ_` 62, behind it.
+    [name("sabcd_", `${long}B_B2_B10_`), name("sabc_", `${long}B_B2_BZ_`)],
+    [name("sabcd_", `${long}B11_`), name("sabcde_", `${long}B12_`)],
+  ])
+    assert.equal(nameWithoutBuild(first), nameWithoutBuild(second));
+
+  const distinct = ["B_", "B0_", "BA_", "B10_", "B1A_", "BUILD_", "BZZ_"].map((tail) =>
+    nameWithoutBuild(name("sabcd_", `${long}${tail}`)),
+  );
+  assert.equal(new Set(distinct).size, distinct.length);
+  assert.ok(distinct.at(-1).endsWith("BZZ_"), "a target behind the reference is an identifier");
+});
+
+test("merging the library's builds keeps a malformed record for the report to refuse", () => {
+  const a = "_RNvCsgL8nDGqARIT_18chessriddle_studio1f";
+  const b = "_RNvCskzNrZbhmlH_18chessriddle_studio1f";
+  for (const lines of [
+    ["FN:1,real", "FNDA:1,real", "FNDA:9,orphan"],
+    ["FNDA:1,f", "FN:1,f"],
+    [`FN:1,${a}`, `FN:1,${b}`, `FNDA:1,${a}`, `FNDA:2,${b}`, `FNDA:3,${b}`],
+    [`FNDA:2,${b}`, `FN:1,${a}`, `FN:1,${b}`, `FNDA:1,${a}`],
+    [`FN:1,${a}`, `FN:1,${b}`, `FNDA:2,${b}`],
+    [`FN:1,${a}`, `FN:1,${b}`, `FN:2,${b}`, `FNDA:0,${a}`, `FNDA:1,${b}`, `FNDA:2,${b}`],
+    [`FN:1,${a}`, `FN:1,${b}`, `FN:2,${b}`, `FNDA:0,${a}`, `FNDA:1,${b}`],
+    [`FN:1,${a}`, `FNDA:0,${a}`, `FNDA:9,${b}`],
+    [`FN:1,${a}`, `FN:1,${b}`, `FNDA:1,${a}`, `FNDA:02,${b}`],
+  ]) {
+    const record = ["SF:a.rs", ...lines, "end_of_record", ""].join("\n");
+    assert.equal(mergeLibraryBuilds(record), record);
+  }
 });
 
 test("runBranchCoverage rejects a survivor without starting Cargo", async (t) => {
@@ -3665,10 +3795,26 @@ test("runBranchCoverage stages every filesystem, config, and evidence refusal", 
       },
     ],
     [
-      "missing executable",
-      /^Rust coverage test executable was not found$/,
+      "missing library executable",
+      /^Rust coverage test executable of src\/lib\.rs was not found$/,
       async (f) => {
         await unlinkFile(f.executable);
+        return {};
+      },
+    ],
+    [
+      "missing application executable",
+      /^Rust coverage test executable of src\/main\.rs was not found$/,
+      async (f) => {
+        await unlinkFile(f.binExecutable);
+        return {};
+      },
+    ],
+    [
+      "missing dep-info",
+      /ENOENT:.*\.d'/,
+      async (f) => {
+        await unlinkFile(depInfoOf(f.executable));
         return {};
       },
     ],
@@ -3783,7 +3929,7 @@ test("exportLcovOrDiagnose stages spawn, exit-status, and undiagnosed signal thr
           () => (++calls === 1 ? result : { status: 0 }),
           "llvm-cov",
           "/tmp/profile",
-          "/tmp/executable",
+          ["/tmp/executable"],
           ["source.rs"],
         ),
       expected,
@@ -3878,25 +4024,27 @@ test("coverage executable selection respects native naming and file types", () =
 
 test("bulk llvm-cov export and the crash probe share one argument builder", () => {
   const profilePath = "/tmp/src-tauri.profdata";
-  const executable = "/tmp/chessriddle_studio-deadbeef";
+  const executables = ["/tmp/chessriddle_studio-deadbeef", "/tmp/chessriddle_studio-beefdead"];
   const sources = ["/repo/src-tauri/src/chess.rs", "/repo/src-tauri/src/game.rs"];
-  const bulk = llvmCovExportArgs(profilePath, executable, sources);
-  const probe = llvmCovExportArgs(profilePath, executable, [sources[0]]);
-  assert.deepEqual(bulk.slice(0, 5), [
+  const bulk = llvmCovExportArgs(profilePath, executables, sources);
+  const probe = llvmCovExportArgs(profilePath, executables, [sources[0]]);
+  assert.deepEqual(bulk.slice(0, 7), [
     "export",
     "-format=lcov",
     `-instr-profile=${profilePath}`,
-    executable,
+    executables[0],
+    "-object",
+    executables[1],
     "-sources",
   ]);
-  assert.deepEqual(bulk.slice(0, 5), probe.slice(0, 5));
-  assert.deepEqual(bulk.slice(5), sources);
-  assert.deepEqual(probe.slice(5), [sources[0]]);
+  assert.deepEqual(bulk.slice(0, 7), probe.slice(0, 7));
+  assert.deepEqual(bulk.slice(7), sources);
+  assert.deepEqual(probe.slice(7), [sources[0]]);
 });
 
 test("bulk export diagnoses crashes with the shared argv", (t) => {
   const profilePath = "/tmp/src-tauri.profdata";
-  const executable = "/tmp/chessriddle_studio-deadbeef";
+  const executables = ["/tmp/chessriddle_studio-deadbeef", "/tmp/chessriddle_studio-beefdead"];
   const sources = ["src-tauri/src/chess.rs", "src-tauri/src/db/schema.rs"];
   const calls = [];
   const attempt = (_command, argumentsList) => {
@@ -3909,10 +4057,10 @@ test("bulk export diagnoses crashes with the shared argv", (t) => {
   };
   recordBranchThrow(
     t,
-    () => exportLcovOrDiagnose(attempt, "llvm-cov", profilePath, executable, sources),
+    () => exportLcovOrDiagnose(attempt, "llvm-cov", profilePath, executables, sources),
     /llvm-cov segfaulted while exporting these sources:\n  src-tauri\/src\/db\/schema\.rs/,
   );
-  assert.deepEqual(calls[0], llvmCovExportArgs(profilePath, executable, sources));
+  assert.deepEqual(calls[0], llvmCovExportArgs(profilePath, executables, sources));
 });
 
 test("signal diagnostic names the crashing source without a retracted cause", () => {
@@ -3927,7 +4075,7 @@ test("signal diagnostic names the crashing source without a retracted cause", ()
     attempt,
     "llvm-cov",
     "/tmp/src-tauri.profdata",
-    "/tmp/chessriddle_studio-deadbeef",
+    ["/tmp/chessriddle_studio-deadbeef"],
     sources,
   );
   assert.deepEqual(offenders, ["src-tauri/src/db/schema.rs"]);

@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 /// Why a database restore did not run.
 #[derive(Debug)]
-pub(crate) enum DatabaseRestoreError {
+pub enum DatabaseRestoreError {
     /// The current state could not be saved as a version first (a damaged file, a full disk).
     /// The renderer asks the user and retries with `skip_safety_version`.
     SafetyVersionFailed,
@@ -162,7 +162,7 @@ pub(crate) fn restore_database_version_blocking(
 }
 
 /// The safety version taken before an in-place replacement.
-pub(crate) struct SafetyVersion<'a> {
+pub struct SafetyVersion<'a> {
     /// Replace without one (the user chose "Restore anyway" after a failed capture).
     pub skip: bool,
     pub reason: VersionReason,
@@ -176,7 +176,7 @@ pub(crate) struct SafetyVersion<'a> {
 /// afterwards cached search results and a remembered validation failure are dropped. `copy`
 /// writes the new content into the live target and publishes a revision above the old one.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn replace_database_in_place_blocking(
+pub fn replace_database_in_place_blocking(
     store: &VersionStore,
     repository: &DatabaseRepository,
     search_cache: &SearchCache,
@@ -250,7 +250,7 @@ fn unavailable(error: Error) -> DatabaseRestoreError {
 /// Copies the database `source` into the live `target` for a Library sync download, only while
 /// `target` still has `expected_revision`. The live title and description stay: the download
 /// replaces the games, not the name the user sees.
-pub(crate) fn copy_download_into_database(
+pub fn copy_download_into_database(
     source: &DatabaseFileTarget,
     target: &DatabaseFileTarget,
     expected_revision: u64,
@@ -349,7 +349,7 @@ pub(crate) fn copy_database_version_blocking(
 /// Creates the database `filename` in the Databases folder and fills it with `fill`. A database
 /// whose filling fails or is cancelled half-way is deleted again, so no empty database is left
 /// in the Library ("Restore as copy", a Library sync download).
-pub(crate) fn create_filled_database_blocking(
+pub fn create_filled_database_blocking(
     authority: &SharedPathAuthority,
     repository: &DatabaseRepository,
     search_cache: &SearchCache,

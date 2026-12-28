@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 /// One version as the renderer lists it.
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct FileVersion {
+pub struct FileVersion {
     pub id: String,
     /// RFC 3339 UTC.
     pub created_at: String,
@@ -57,7 +57,7 @@ impl From<StoredVersion> for FileVersion {
 /// Whose versions a command means.
 #[derive(Clone, Debug, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum VersionSource {
+pub enum VersionSource {
     File {
         file: FileWorkspaceHandle,
     },
@@ -72,7 +72,7 @@ pub(crate) enum VersionSource {
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct VersionList {
+pub struct VersionList {
     /// Whether new versions are taken: always for PGN files, the per-database switch otherwise.
     pub enabled: bool,
     pub versions: Vec<FileVersion>,
@@ -80,7 +80,7 @@ pub(crate) struct VersionList {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum RestoreOutcome {
+pub enum RestoreOutcome {
     Restored,
     /// The current state could not be saved as a version first; nothing changed. The renderer
     /// asks the user and may retry with `skipSafetyVersion`.
@@ -90,7 +90,7 @@ pub(crate) enum RestoreOutcome {
 /// Where "Restore as copy" creates the new file.
 #[derive(Clone, Debug, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum CopyDestination {
+pub enum CopyDestination {
     File {
         workspace: FileWorkspaceHandle,
         parent: FileWorkspaceHandle,
@@ -108,14 +108,14 @@ pub(crate) enum CopyDestination {
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum RestoredCopy {
+pub enum RestoredCopy {
     File { entry: WorkspaceEntry },
     Database { file: DatabaseHandle },
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct RemovedFileVersions {
+pub struct RemovedFileVersions {
     pub bucket: String,
     pub kind: VersionKind,
     pub display_name: String,
@@ -125,7 +125,7 @@ pub(crate) struct RemovedFileVersions {
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct VersionHistoryOverview {
+pub struct VersionHistoryOverview {
     pub pgn_bytes: f64,
     pub database_bytes: f64,
     pub removed: Vec<RemovedFileVersions>,
@@ -173,7 +173,7 @@ fn source_key(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn list_versions(
+pub async fn list_versions(
     source: VersionSource,
     state: tauri::State<'_, AppState>,
 ) -> Result<VersionList, Error> {
@@ -204,7 +204,7 @@ pub(crate) async fn list_versions(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn set_database_version_history(
+pub async fn set_database_version_history(
     file: DatabaseHandle,
     enabled: bool,
     state: tauri::State<'_, AppState>,
@@ -229,7 +229,7 @@ pub(crate) async fn set_database_version_history(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn restore_file_version(
+pub async fn restore_file_version(
     file: FileWorkspaceHandle,
     id: String,
     state: tauri::State<'_, AppState>,
@@ -247,7 +247,7 @@ pub(crate) async fn restore_file_version(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn restore_database_version(
+pub async fn restore_database_version(
     file: DatabaseHandle,
     id: String,
     skip_safety_version: bool,
@@ -378,7 +378,7 @@ pub(crate) fn restore_version_as_copy_blocking(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn restore_version_as_copy(
+pub async fn restore_version_as_copy(
     source: VersionSource,
     id: String,
     destination: CopyDestination,
@@ -413,7 +413,7 @@ pub(crate) async fn restore_version_as_copy(
 /// files"). A bucket id names no live capability, so no folder migration can change it.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn delete_removed_versions(
+pub async fn delete_removed_versions(
     bucket: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
@@ -472,7 +472,7 @@ pub(crate) fn overview_blocking(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn version_history_overview(
+pub async fn version_history_overview(
     state: tauri::State<'_, AppState>,
 ) -> Result<VersionHistoryOverview, Error> {
     let store = store(&state)?;
@@ -487,7 +487,7 @@ pub(crate) async fn version_history_overview(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn delete_all_versions(state: tauri::State<'_, AppState>) -> Result<(), Error> {
+pub async fn delete_all_versions(state: tauri::State<'_, AppState>) -> Result<(), Error> {
     let store = store(&state)?;
     crate::infra::operations::run_accepted_blocking(
         &state.operations,

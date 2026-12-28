@@ -348,7 +348,7 @@ impl NotebookStore {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_get_auto_log(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<AutoLogSettings, NotebookError> {
     state.notebook.auto_log_settings().await
 }
@@ -359,7 +359,7 @@ pub(crate) async fn notebook_get_auto_log(
 #[specta::specta]
 pub(crate) async fn notebook_set_auto_log(
     settings: AutoLogSettings,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<AutoLogSettings, NotebookError> {
     state
         .notebook
@@ -372,7 +372,7 @@ pub(crate) async fn notebook_set_auto_log(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_played_games_since(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Option<f64>, NotebookError> {
     let since = state.notebook.played_games_since().await?;
     Ok(since.map(|since| since as f64))
@@ -384,7 +384,7 @@ pub(crate) async fn notebook_played_games_since(
 #[specta::specta]
 pub(crate) async fn notebook_log_played_games(
     games: Vec<PlayedGameInput>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<u32, NotebookError> {
     let written = state.notebook.log_played_games(games).await?;
     Ok(written.created + written.updated)
@@ -396,7 +396,7 @@ pub(crate) async fn notebook_log_played_games(
 #[specta::specta]
 pub(crate) async fn notebook_record_analysis_time(
     segments: Vec<AnalysisSegmentInput>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<u32, NotebookError> {
     let written = state.notebook.record_analysis_time(segments).await?;
     Ok(written.created + written.updated)

@@ -11,7 +11,7 @@ fn instance_admission_production_wires_all_per_user_roots() {
     use crate::infra::blocking::source_scan::{body_at_indent, normalise, Literals};
     let body = body_at_indent(
         include_str!("default_dirs.rs"),
-        "pub(crate) fn admit_instance<R: tauri::Runtime>(",
+        "pub fn admit_instance<R: tauri::Runtime>(",
     );
     let compact = |text: &str| {
         normalise(text, Literals::Keep)

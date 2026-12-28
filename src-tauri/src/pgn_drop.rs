@@ -205,7 +205,7 @@ fn grant_then_emit<R, G>(
 {
     let grant_state = window
         .app_handle()
-        .try_state::<crate::AppState>()
+        .try_state::<crate::StudioState>()
         .map(|state| (state.operations.clone(), state.pgn_path_authority.clone()));
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
@@ -306,10 +306,7 @@ mod tests {
                     directory.path().join("registry.json"),
                     vec![],
                 )?);
-                app.manage(crate::AppState {
-                    pgn_path_authority: authority,
-                    ..Default::default()
-                });
+                crate::studio_state::manage_state(&app, crate::StudioState::with_paths(authority));
             }
             let webview =
                 tauri::WebviewWindowBuilder::new(&app, label, Default::default()).build()?;
@@ -520,7 +517,7 @@ mod tests {
         let (files, skipped, failed) = dropped(harness.next_drop()?)?;
         assert_eq!(names(&files), ["first.pgn", "second.PGN"]);
         assert_eq!((skipped, failed), (0, 0));
-        let state = harness.app.state::<crate::AppState>();
+        let state = harness.app.state::<crate::StudioState>();
         for file in &files {
             let resolved = state
                 .pgn_path_authority
@@ -722,7 +719,7 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()?;
         harness
             .app
-            .state::<crate::AppState>()
+            .state::<crate::StudioState>()
             .operations
             .seal_and_request_cancellation()?;
         harness.handle(drop_of(paths))?;
@@ -741,7 +738,7 @@ mod tests {
         let (entered_sender, entered) = mpsc::channel();
         let (release, gate) = mpsc::channel::<()>();
         let gate = std::sync::Mutex::new(gate);
-        let operations = harness.app.state::<crate::AppState>().operations.clone();
+        let operations = harness.app.state::<crate::StudioState>().operations.clone();
 
         handle_drop_with(
             &harness.window,

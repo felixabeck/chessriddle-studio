@@ -119,7 +119,7 @@ pub(crate) fn issue_import_workspace_blocking(
     issue_pgn_workspace_blocking(authority, path)
 }
 
-pub(crate) fn issue_pgn_workspace_blocking(
+pub fn issue_pgn_workspace_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     path: PathBuf,
 ) -> Result<crate::infra::path_authority::FileWorkspaceDescriptor, Error> {
@@ -235,7 +235,7 @@ fn issue_pgn_export_destination_blocking(
     })?
 }
 
-pub(crate) async fn save_native_export(
+pub async fn save_native_export(
     app: &tauri::AppHandle,
     operations: &OperationRegistry,
     label: &'static str,
@@ -271,7 +271,7 @@ pub(crate) async fn save_native_export(
     .await
 }
 
-pub(crate) fn save_native_export_blocking(
+pub fn save_native_export_blocking(
     path: PathBuf,
     extension: String,
     bytes: Vec<u8>,
@@ -767,7 +767,7 @@ fn get_database_workspace_blocking(
 
 /// The active database root, or the default one created now (a fresh installation where the
 /// user never opened Databases), as Library sync needs when it gets a database onto this device.
-pub(crate) fn ensure_database_root_blocking(
+pub fn ensure_database_root_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     lookups: &crate::infra::path_authority::DefaultDirLookups<'_>,
 ) -> Result<crate::infra::path_authority::DatabaseRootHandle, Error> {
@@ -837,7 +837,7 @@ pub async fn list_workspace_databases(
     .await
 }
 
-pub(crate) fn list_workspace_databases_blocking(
+pub fn list_workspace_databases_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     root: crate::infra::path_authority::DatabaseRootHandle,
     cancellation: &tokio_util::sync::CancellationToken,
@@ -1429,7 +1429,7 @@ async fn migrate_legacy_default_kind<R: tauri::Runtime>(
 /// setup. Each kind's gate is released on every exit path (success, refusal, failure, cancel,
 /// or panic unwind). Failure logs kind + closed reason class and true terminal state only
 /// (no filesystem paths), so the next startup retries or finishes deferred cleanup.
-pub(crate) async fn run_legacy_default_migrations<R: tauri::Runtime>(
+pub async fn run_legacy_default_migrations<R: tauri::Runtime>(
     state: AppState,
     default_dirs: crate::infra::path_authority::DefaultDirSource<R>,
     pending: Vec<(
@@ -1833,7 +1833,7 @@ fn issue_engine_image_blocking<R: tauri::Runtime>(
     }
 }
 
-pub(crate) async fn issue_engine_image_blocking_async<R: tauri::Runtime>(
+pub async fn issue_engine_image_blocking_async<R: tauri::Runtime>(
     authority: crate::infra::path_authority::SharedPathAuthority,
     app: tauri::AppHandle<R>,
     path: PathBuf,

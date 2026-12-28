@@ -122,6 +122,11 @@ one changed entry has about 20 covered functions of margin against the ratio che
 measured against 5000/7493) because the path-authority tests of `6b246eb9e` raised the
 measurement. That margin comes from those tests, not from a designed tolerance.
 
+The backend is a library and an application (`f-20261227-07`), so the backend run exports two test
+executables. The library is in both, compiled separately, and llvm-cov lists its functions once per
+compile under different crate hashes. `mergeLibraryBuilds` in `scripts/rust-branch-coverage.mjs`
+records such a function once, with the calls of both; lines and branches arrive merged already.
+
 After adding coverage, deliberately refresh the frontend baseline so the new gains become
 binding. First require a green full coverage run against the existing baseline. Obtain the
 `frontend-coverage` LCOV artifact from a successful `Test` run in `felixabeck/chessriddle-studio`,

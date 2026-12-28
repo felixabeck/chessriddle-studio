@@ -109,15 +109,16 @@ pub struct EngineActor {
     pub(super) resource_verify: Duration,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) struct TerminationReplyGate {
     pub(crate) parked: AtomicBool,
     pub(super) released: AtomicBool,
     pub(super) release: tokio::sync::Notify,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl TerminationReplyGate {
+    #[cfg(test)]
     pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
             parked: AtomicBool::new(false),
@@ -133,6 +134,7 @@ impl TerminationReplyGate {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn open(&self) {
         self.released.store(true, Ordering::SeqCst);
         self.release.notify_one();
@@ -799,7 +801,7 @@ impl EngineActor {
         Self::from_runtime(EngineRuntime::new(io, deadlines))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn recording_test_actor(lines: &[&str]) -> (Arc<Self>, Arc<Mutex<Vec<String>>>) {
         Self::recording_test_actor_with_resources_and_deadlines_impl(
             lines,
@@ -923,7 +925,7 @@ impl EngineActor {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn recording_test_actor_with_resources_and_deadlines_impl(
         lines: &[&str],
         resources: Vec<Arc<crate::infra::path_authority::EngineResourceLease>>,

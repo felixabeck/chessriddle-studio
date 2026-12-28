@@ -60,6 +60,8 @@ async function fixture() {
         run: bash scripts/setup-rust.sh
       - name: Clippy all Rust targets
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Clippy the shipped configuration
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings
   rust-windows-test:
     runs-on: windows-latest
     timeout-minutes: 102
@@ -100,6 +102,7 @@ async function fixture() {
       - name: Check and lint all Rust targets
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings
 `,
   );
   await put(
@@ -123,6 +126,8 @@ async function fixture() {
         run: bash scripts/setup-rust.sh
       - name: Clippy all Rust targets
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Clippy the shipped configuration
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings
   rust-macos-test:
     runs-on: macos-26-intel
     steps:
@@ -635,6 +640,20 @@ test("reports each rust-platform contract clause through the CLI", async (t) => 
               "      - name: Check all Rust targets\n        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked\n      - name: Clippy all Rust targets",
             ),
           `${workflow}: (5a) rust-platform must not contain a cargo check step`,
+        ),
+    );
+    await t.test(
+      `(5b) missing cargo clippy of the shipped configuration in ${workflow}`,
+      (subtest) =>
+        mutateCheckedInFileAndRunCli(
+          subtest,
+          workflow,
+          (text) =>
+            text.replace(
+              "run: cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings",
+              "run: :",
+            ),
+          `${workflow}: (5b) rust-platform is missing the exact cargo clippy step`,
         ),
     );
     await t.test(`(5b) missing cargo clippy in ${workflow}`, (subtest) =>

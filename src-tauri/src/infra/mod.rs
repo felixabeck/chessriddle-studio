@@ -1,18 +1,18 @@
 // infra/ is the sanctioned owner of pathname filesystem reaches (f-20260912-03).
 #![allow(clippy::disallowed_methods)]
 
-pub(crate) mod appimage_handler;
-pub(crate) mod archive_staging_sweep;
+pub mod appimage_handler;
+pub mod archive_staging_sweep;
 pub mod blocking;
 pub mod cancellable_lock;
-pub(crate) mod capped_grants;
-pub(crate) mod clipboard;
-pub(crate) mod external_url;
+pub mod capped_grants;
+pub mod clipboard;
+pub mod external_url;
 pub mod fs;
-pub(crate) mod game_link;
-pub(crate) mod game_link_handoff;
-pub(crate) mod inode_ownership;
-pub(crate) mod keyed_locks;
+pub mod game_link;
+pub mod game_link_handoff;
+pub mod inode_ownership;
+pub mod keyed_locks;
 pub mod net;
 pub mod operations;
 pub mod path_authority;
@@ -20,13 +20,17 @@ pub(crate) mod platform_support;
 #[cfg(test)]
 mod reload_completion_tests;
 pub mod runtime;
-pub(crate) mod sign_in_link;
-pub(crate) mod staging_folders;
-pub(crate) mod system_open;
-#[cfg(all(test, unix))]
-pub(crate) mod test_executable;
+pub mod sign_in_link;
+pub mod staging_folders;
+pub mod system_open;
+#[cfg(all(any(test, feature = "test-support"), unix))]
+// The application's tests use only part of it.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+pub mod test_executable;
 #[cfg(test)]
 pub(crate) mod test_hooks;
-pub(crate) mod token_session;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_server;
+pub mod token_session;
 pub mod validation;
-pub(crate) mod volume_numbers;
+pub mod volume_numbers;

@@ -13,7 +13,7 @@ pub(crate) const BLOCKING_GATEWAY_PERMITS: usize = 4;
 /// (4) permits, so four nested acquisitions hang the process with no error. Test builds admit
 /// against four permits owned by the OS thread that awaits admission, so a test saturates only
 /// its own thread's capacity.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
     Lazy::new(|| BlockingGateway::new(BLOCKING_GATEWAY_PERMITS).for_short_work());
 
@@ -21,7 +21,7 @@ pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
 /// (4) permits, so four nested acquisitions hang the process with no error. Test builds admit
 /// against four permits owned by the OS thread that awaits admission, so a test saturates only
 /// its own thread's capacity.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
     Lazy::new(|| BlockingGateway::per_thread(&THREAD_GATEWAY).for_short_work());
 
@@ -32,12 +32,12 @@ pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
 /// it hides the open board, which cancels the very search that was building the index.
 ///
 /// The non-nesting rule of `BLOCKING_GATEWAY` holds for both gateways.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 pub static DATABASE_SCAN_BLOCKING_GATEWAY: Lazy<BlockingGateway> =
     Lazy::new(|| BlockingGateway::new(BLOCKING_GATEWAY_PERMITS));
 
 /// The test build of the gateway above, with permits per awaiting thread like `BLOCKING_GATEWAY`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub static DATABASE_SCAN_BLOCKING_GATEWAY: Lazy<BlockingGateway> =
     Lazy::new(|| BlockingGateway::per_thread(&THREAD_DATABASE_SCAN_GATEWAY));
 
@@ -63,11 +63,11 @@ struct RunningPermit {
 
 enum GatewaySemaphore {
     Explicit(Arc<Semaphore>),
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     PerThread(&'static std::thread::LocalKey<Arc<Semaphore>>),
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static THREAD_GATEWAY: Arc<Semaphore> = Arc::new(Semaphore::new(BLOCKING_GATEWAY_PERMITS));
     static THREAD_DATABASE_SCAN_GATEWAY: Arc<Semaphore> =
@@ -82,10 +82,12 @@ thread_local! {
 /// lexer and delimiter rules, so a private second copy would let an edit to one (a new `fn`
 /// prefix, attribute placement, CRLF) silently change what another treats as production code or a
 /// function body.
-#[cfg(test)]
-pub(crate) mod source_scan {
+#[cfg(any(test, feature = "test-support"))]
+// The application's tests use only part of it.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+pub mod source_scan {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(crate) enum Literals {
+    pub enum Literals {
         Blank,
         Keep,
     }
@@ -169,7 +171,7 @@ pub(crate) mod source_scan {
     }
 
     /// Blanks comments and, when requested, literals without changing byte offsets.
-    pub(crate) fn normalise(text: &str, literals: Literals) -> String {
+    pub fn normalise(text: &str, literals: Literals) -> String {
         scan(text, literals, |_, _, _| {})
     }
 
@@ -306,7 +308,7 @@ pub(crate) mod source_scan {
 
     /// The source text of `signature`'s body, from its signature line up to the first line at
     /// the same or an outer indentation that opens a new item or closes this one.
-    pub(crate) fn body_at_indent<'a>(source: &'a str, signature: &str) -> &'a str {
+    pub fn body_at_indent<'a>(source: &'a str, signature: &str) -> &'a str {
         let sig_pos = source
             .find(signature)
             .unwrap_or_else(|| panic!("signature {signature:?} must exist"));
@@ -377,7 +379,7 @@ pub(crate) mod source_scan {
             || trimmed == "}"
     }
 
-    pub(crate) fn compact(text: &str) -> String {
+    pub fn compact(text: &str) -> String {
         let mut out = String::with_capacity(text.len());
         let mut string = false;
         let mut escaped = false;
@@ -439,7 +441,7 @@ pub(crate) mod source_scan {
 
     /// Collect preceding attributes nearest-first, including rustfmt's multi-line spellings.
     /// Match brackets in blanked text so comments and literals cannot fake their boundaries.
-    pub(crate) fn attribute_lines_before(source: &str, start: usize) -> Vec<&str> {
+    pub fn attribute_lines_before(source: &str, start: usize) -> Vec<&str> {
         let normalised = normalise(source, Literals::Blank);
         let bytes = normalised.as_bytes();
         // Callers may point at a keyword after visibility or qualifier prefixes.
@@ -491,16 +493,19 @@ pub(crate) mod source_scan {
         attributes
     }
 
-    pub(crate) fn is_test_cfg_attribute(attribute: &str) -> bool {
-        let attribute = compact(attribute);
-        attribute == compact("#[cfg(test)]") || attribute.starts_with("#[cfg(all(test,")
+    pub fn is_test_cfg_attribute(attribute: &str) -> bool {
+        // Needs the source with its string literals: a blanked one hides which feature it names.
+        let attribute: String = attribute.split_whitespace().collect();
+        ["#[cfg(test)]", "#[cfg(any(test,feature=\"test-support\"))]"].contains(&attribute.as_str())
+            || attribute.starts_with("#[cfg(all(test,")
+            || attribute.starts_with("#[cfg(all(any(test,feature=\"test-support\"),")
     }
 
     /// The start and name of the nearest preceding `fn <name>` whose brace region contains `call`, or `None` when
     /// `call` is a function's own declaration. A `fn` whose opening brace follows the call cannot
     /// enclose it; a `fn` that closed before the call is skipped in favour of the next outer one,
     /// so a call is never attributed to an unrelated earlier function.
-    pub(crate) fn enclosing_function(source: &str, call: usize) -> Option<(usize, String)> {
+    pub fn enclosing_function(source: &str, call: usize) -> Option<(usize, String)> {
         let normalised = normalise(source, Literals::Blank);
         named_items(&normalised[..call], "fn")
             .into_iter()
@@ -553,13 +558,13 @@ pub(crate) mod source_scan {
     }
 
     /// All of `FS_FILES`, so that a scan keeps finding an item that moves between them.
-    pub(crate) fn fs_source() -> &'static str {
+    pub fn fs_source() -> &'static str {
         static JOINED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         JOINED.get_or_init(|| joined(FS_FILES))
     }
 
     /// All of `FILE_WORKSPACE_FILES`, for the same reason as `fs_source`.
-    pub(crate) fn file_workspace_source() -> &'static str {
+    pub fn file_workspace_source() -> &'static str {
         static JOINED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         JOINED.get_or_init(|| joined(FILE_WORKSPACE_FILES))
     }
@@ -581,7 +586,7 @@ pub(crate) mod source_scan {
         paths
     }
 
-    pub(crate) fn for_each_production_region(mut visit: impl FnMut(&str, &str, &str)) {
+    pub fn for_each_production_region(mut visit: impl FnMut(&str, &str, &str)) {
         let test_only = out_of_line_test_module_paths();
         for path in rust_source_paths() {
             // An out-of-line test module (`#[cfg(test)] mod x;`, including the verifier file itself)
@@ -660,7 +665,7 @@ pub(crate) mod source_scan {
     }
 
     /// Blank only the braced bodies of inline test modules; retain every production byte's offset.
-    pub(crate) fn production_region(source: &str) -> String {
+    pub fn production_region(source: &str) -> String {
         let normalised = normalise(source, Literals::Blank);
         let mut bytes = source.as_bytes().to_vec();
         for (start, _, end) in named_items(&normalised, "mod") {
@@ -693,6 +698,26 @@ pub(crate) mod source_scan {
         fn source_scan_matches_nested_braces_and_rejects_unterminated_body() {
             assert_eq!(body_from_opening("prefix { { } } suffix", 7), Some(7..14));
             assert_eq!(body_from_opening("prefix { { }", 7), None);
+        }
+
+        #[test]
+        fn test_support_items_are_test_code_and_their_negation_is_not() {
+            use super::is_test_cfg_attribute;
+            for attribute in [
+                "#[cfg(test)]",
+                "#[cfg(any(test, feature = \"test-support\"))]",
+                "#[cfg(all(any(test, feature = \"test-support\"), unix))]",
+            ] {
+                assert!(is_test_cfg_attribute(attribute), "{attribute}");
+            }
+            for attribute in [
+                "#[cfg(not(any(test, feature = \"test-support\")))]",
+                "#[cfg(any(test, feature = \"custom-protocol\"))]",
+                "#[cfg(any(test, feature =               ))]",
+                "#[cfg(any(test, windows))]",
+            ] {
+                assert!(!is_test_cfg_attribute(attribute), "{attribute}");
+            }
         }
 
         #[test]
@@ -846,14 +871,14 @@ fn panic_payload(payload: &(dyn Any + Send)) -> String {
 /// thread again afterwards. Captured once here rather than spelled out at each call site: the
 /// two sequences have to stay identical, and a worker that keeps an injector after a panic
 /// leaks it into whatever test runs on that pooled thread next.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct CapturedInjectors {
     atomic: Option<Arc<dyn crate::infra::fs::AtomicWriterInjector + Send + Sync>>,
     #[cfg(unix)]
     removal: Option<Arc<dyn crate::infra::fs::RemovalInjector + Send + Sync>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CapturedInjectors {
     /// Called on the thread that owns the injectors, before the hop.
     fn capture() -> Self {
@@ -874,10 +899,10 @@ impl CapturedInjectors {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct TestInjectorGuard;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for TestInjectorGuard {
     fn drop(&mut self) {
         crate::infra::fs::set_test_atomic_file_injector(None);
@@ -948,12 +973,12 @@ where
     F: FnOnce() -> Result<R, Error> + Send + 'static,
     R: Send + 'static,
 {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let injectors = CapturedInjectors::capture();
 
     let handle = tokio::task::spawn_blocking(move || {
         let _permit = PermitGuard::hold(permit);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _injector_guard = injectors.install();
         catch_unwind(AssertUnwindSafe(f))
     });
@@ -969,7 +994,7 @@ impl BlockingGateway {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn per_thread(permits: &'static std::thread::LocalKey<Arc<Semaphore>>) -> Self {
         Self {
             semaphore: GatewaySemaphore::PerThread(permits),
@@ -994,7 +1019,7 @@ impl BlockingGateway {
     fn semaphore(&self) -> Arc<Semaphore> {
         match &self.semaphore {
             GatewaySemaphore::Explicit(semaphore) => semaphore.clone(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             GatewaySemaphore::PerThread(permits) => permits.with(Arc::clone),
         }
     }

@@ -415,7 +415,7 @@ pub(crate) struct UpdateNotebookEntryInput {
 #[specta::specta]
 pub(crate) async fn notebook_list_entries(
     query: NotebookListQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<NotebookListResult, NotebookError> {
     state.notebook.list_entries(query).await
 }
@@ -424,7 +424,7 @@ pub(crate) async fn notebook_list_entries(
 #[specta::specta]
 pub(crate) async fn notebook_create_entry(
     input: CreateNotebookEntryInput,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<NotebookEntry, NotebookError> {
     state.notebook.create_entry(input).await
 }
@@ -433,7 +433,7 @@ pub(crate) async fn notebook_create_entry(
 #[specta::specta]
 pub(crate) async fn notebook_import_check(
     proposals: Vec<ImportCheckProposal>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<ImportCheckResult, NotebookError> {
     state.notebook.import_check(proposals).await
 }
@@ -443,7 +443,7 @@ pub(crate) async fn notebook_import_check(
 pub(crate) async fn notebook_import_save(
     entries: Vec<ImportSaveEntry>,
     source: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<u32, NotebookError> {
     state.notebook.import_save(entries, source).await
 }
@@ -453,7 +453,7 @@ pub(crate) async fn notebook_import_save(
 pub(crate) async fn notebook_update_entry(
     input: UpdateNotebookEntryInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<NotebookEntry, NotebookError> {
     state.notebook.update_entry(input, base).await
 }
@@ -463,7 +463,7 @@ pub(crate) async fn notebook_update_entry(
 pub(crate) async fn notebook_set_entry_archived(
     id: String,
     archived: bool,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<NotebookEntry, NotebookError> {
     state.notebook.set_entry_archived(id, archived).await
 }
@@ -473,7 +473,7 @@ pub(crate) async fn notebook_set_entry_archived(
 pub(crate) async fn notebook_set_principle_focus(
     id: String,
     in_focus: bool,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<NotebookEntry, NotebookError> {
     state.notebook.set_principle_focus(id, in_focus).await
 }
@@ -482,7 +482,7 @@ pub(crate) async fn notebook_set_principle_focus(
 #[specta::specta]
 pub(crate) async fn notebook_delete_entry(
     id: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_entry(id).await
 }
@@ -490,7 +490,7 @@ pub(crate) async fn notebook_delete_entry(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_lesson_training_items(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<LessonTrainingItems, NotebookError> {
     state.notebook.lesson_training_items().await
 }
@@ -500,7 +500,7 @@ pub(crate) async fn notebook_lesson_training_items(
 pub(crate) async fn notebook_record_lesson_review(
     input: RecordLessonReviewInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<LessonReview, NotebookError> {
     state.notebook.record_lesson_review(input, base).await
 }

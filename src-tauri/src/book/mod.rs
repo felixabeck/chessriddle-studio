@@ -525,7 +525,7 @@ struct BookCall {
 async fn run_book_command<T, Work>(
     ticket: Option<String>,
     window: &tauri::WebviewWindow,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     label: &'static str,
     work: impl FnOnce(BookCall) -> Work,
 ) -> Result<T, Error>
@@ -551,7 +551,7 @@ pub(crate) async fn book_open(
     ticket: Option<String>,
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<BookInfo, Error> {
     use tauri_plugin_dialog::DialogExt;
     run_book_command(ticket, &window, &state, "book_open", |call| async move {
@@ -584,7 +584,7 @@ pub(crate) async fn book_info(
     handle: PdfBookHandle,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<BookInfo, Error> {
     run_book_command(ticket, &window, &state, "book_info", |call| async move {
         read_book_info(
@@ -607,7 +607,7 @@ pub(crate) async fn book_render_page(
     page: u32,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<BookPage, Error> {
     run_book_command(
         ticket,
@@ -637,7 +637,7 @@ pub(crate) async fn book_render_sharp_page(
     page: u32,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<String, Error> {
     run_book_command(
         ticket,
@@ -668,7 +668,7 @@ pub(crate) async fn book_recognize_region(
     area: PageBox,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<RegionReading, Error> {
     run_book_command(
         ticket,
@@ -698,7 +698,7 @@ pub(crate) async fn book_contents(
     handle: PdfBookHandle,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Vec<BookContentsEntry>, Error> {
     run_book_command(
         ticket,
@@ -728,7 +728,7 @@ pub(crate) async fn book_search(
     from: u32,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<BookSearch, Error> {
     run_book_command(ticket, &window, &state, "book_search", |call| async move {
         search_book(

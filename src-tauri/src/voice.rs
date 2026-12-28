@@ -303,7 +303,7 @@ async fn fetch_clip(
 #[tauri::command]
 #[specta::specta]
 pub async fn prepare_voice_clips(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     locale: String,
     text: String,
 ) -> Result<Vec<VoiceClip>, Error> {

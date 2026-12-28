@@ -967,7 +967,7 @@ async fn run_scoresheet_rounds(
 pub(crate) async fn read_scoresheet(
     read: ScoresheetReadInput,
     ticket: Option<String>,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
 ) -> Result<ScoresheetGame, CoachError> {
     // Checked here as well as in `run_model_call`, so a Coach that is off or a missing ticket

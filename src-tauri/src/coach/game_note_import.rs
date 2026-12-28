@@ -134,7 +134,7 @@ pub(crate) fn parse_read_reply(json: Option<&str>) -> Attempt<PersonalGameNotePr
 pub(crate) async fn read_game_note(
     input: GameNoteReadInput,
     ticket: Option<String>,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
 ) -> Result<PersonalGameNoteProposal, CoachError> {
     require_coach_and_ticket(state, ticket.as_deref())?;
@@ -335,13 +335,13 @@ mod tests {
         assert_eq!(model.validate(), Err(CoachError::InvalidInput));
     }
 
-    fn coach_state(enabled: Option<bool>) -> (crate::AppState, Option<tempfile::TempDir>) {
+    fn coach_state(enabled: Option<bool>) -> (crate::StudioState, Option<tempfile::TempDir>) {
         use crate::{
             coach::Coach,
             credentials::{CoachCredentials, MemoryCredentialStore},
         };
         use std::sync::Arc;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         let directory = enabled.map(|flag| {
             let (credentials, directory) =
                 CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));

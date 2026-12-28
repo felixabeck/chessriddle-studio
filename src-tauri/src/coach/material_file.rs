@@ -1586,7 +1586,7 @@ async fn keep_read_file(
 
 /// Attaches one file to a material (`pick` opens the picker); see [`coach_attach_material_file`].
 pub(crate) async fn attach_material_file<F, E>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     material_id: String,
     ticket: Option<String>,
@@ -1617,7 +1617,7 @@ where
 /// Reads one file for a material that does not exist yet (`pick` opens the picker); see
 /// [`coach_choose_material_file`].
 pub(crate) async fn choose_material_file<F, E>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     choice: String,
     ticket: Option<String>,
@@ -1663,7 +1663,7 @@ pub(crate) async fn coach_choose_material_file(
     choice: String,
     ticket: Option<String>,
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<ChosenMaterialFile, CoachError> {
     choose_material_file(&state, window.label(), choice, ticket, move || {
@@ -1679,7 +1679,7 @@ pub(crate) async fn coach_choose_material_file(
 pub(crate) async fn coach_attach_chosen_material_file(
     material_id: String,
     choice: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<MaterialFileInfo, CoachError> {
     attach_chosen_material_file(&state, window.label(), material_id, &choice).await
@@ -1687,7 +1687,7 @@ pub(crate) async fn coach_attach_chosen_material_file(
 
 /// See [`coach_attach_chosen_material_file`].
 pub(crate) async fn attach_chosen_material_file(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     material_id: String,
     choice: &str,
@@ -1714,14 +1714,14 @@ pub(crate) async fn attach_chosen_material_file(
 #[specta::specta]
 pub(crate) fn coach_discard_chosen_material_file(
     choice: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) {
     drop(state.material_files.chosen.take(window.label(), &choice));
 }
 
 /// Drops the files a window chose, when its document was replaced or it was destroyed.
-pub(crate) fn clear_window_chosen_files(state: &crate::AppState, window: &str) {
+pub(crate) fn clear_window_chosen_files(state: &crate::StudioState, window: &str) {
     state.material_files.chosen.clear_window(window);
 }
 
@@ -1734,7 +1734,7 @@ pub(crate) async fn coach_attach_material_file(
     material_id: String,
     ticket: Option<String>,
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<MaterialFileInfo, CoachError> {
     attach_material_file(&state, window.label(), material_id, ticket, move || {
@@ -1749,14 +1749,14 @@ pub(crate) async fn coach_attach_material_file(
 #[specta::specta]
 pub(crate) async fn coach_remove_material_file(
     material_id: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<(), CoachError> {
     remove_material_file(&state, material_id).await
 }
 
 /// See [`coach_remove_material_file`]: the store alone, never the Coach switch.
 pub(crate) async fn remove_material_file(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     material_id: String,
 ) -> Result<(), CoachError> {
     validate_material_id(&material_id)?;
@@ -1771,14 +1771,14 @@ pub(crate) async fn remove_material_file(
 pub(crate) async fn coach_read_material_file(
     material_id: String,
     part: u32,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<MaterialFileRead, CoachError> {
     read_material_file(&state, material_id, part).await
 }
 
 /// See [`coach_read_material_file`]: the store alone, never the Coach switch.
 pub(crate) async fn read_material_file(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     material_id: String,
     part: u32,
 ) -> Result<MaterialFileRead, CoachError> {
@@ -1812,14 +1812,14 @@ pub(crate) async fn coach_save_material_text(
     material_id: String,
     text: String,
     base: EditBase,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<MaterialFileInfo, CoachError> {
     save_material_text(&state, material_id, text, base).await
 }
 
 /// See [`coach_save_material_text`]: the store alone, never the Coach switch.
 pub(crate) async fn save_material_text(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     material_id: String,
     text: String,
     base: EditBase,
@@ -3092,17 +3092,16 @@ mod tests {
     fn app_state(
         f: &Fixture,
         coach_on: Option<bool>,
-    ) -> (crate::AppState, Option<tempfile::TempDir>) {
+    ) -> (crate::StudioState, Option<tempfile::TempDir>) {
         use crate::credentials::{CoachCredentials, MemoryCredentialStore};
         let registry = f.dir.path().join("registry.json");
         let authority = SharedPathAuthority::installed(
             PathAuthority::open(registry, vec![]).expect("authority"),
         );
-        let state = crate::AppState {
-            pgn_path_authority: authority,
+        let state = crate::StudioState {
             notebook: Arc::clone(&f.notebook),
             material_files: Arc::clone(&f.files),
-            ..Default::default()
+            ..crate::StudioState::with_paths(authority)
         };
         let keys = coach_on.map(|on| {
             let (credentials, directory) =
@@ -3117,7 +3116,7 @@ mod tests {
     }
 
     async fn attach(
-        state: &crate::AppState,
+        state: &crate::StudioState,
         id: &str,
         path: Option<std::path::PathBuf>,
     ) -> Result<MaterialFileInfo, CoachError> {
@@ -3177,7 +3176,7 @@ mod tests {
     }
 
     async fn choose(
-        state: &crate::AppState,
+        state: &crate::StudioState,
         window: &str,
         choice: &str,
         path: Option<std::path::PathBuf>,
@@ -3487,7 +3486,7 @@ mod tests {
             AppDataDir::for_test(f.dir.path()),
             text_bound(2),
         );
-        let state = crate::AppState {
+        let state = crate::StudioState {
             material_files: small,
             ..app_state(&f, Some(true)).0
         };
@@ -3563,7 +3562,7 @@ mod tests {
         let attach = attach_material_file(&state, "main", id.clone(), Some(ticket), picker);
         let shutdown = async {
             opened.await.expect("the picker opened");
-            crate::shutdown_backend_with_attachments(
+            crate::shutdown::shutdown_backend_with_attachments(
                 &crate::engine::EngineSupervisor::default(),
                 &crate::game::GameManager::new(),
                 None,
@@ -3967,7 +3966,7 @@ mod tests {
     }
 
     /// Every part of a file as the editor joins it, read part by part through the command.
-    async fn read_whole_text(state: &crate::AppState, id: &str) -> String {
+    async fn read_whole_text(state: &crate::StudioState, id: &str) -> String {
         let mut text = String::new();
         let mut number = 1;
         loop {

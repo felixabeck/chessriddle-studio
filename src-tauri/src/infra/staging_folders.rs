@@ -51,7 +51,7 @@ pub(crate) fn is_live(leaf: &OsStr) -> bool {
 
 /// Whether `leaf` is `<prefix>-<UUID>` in the spelling Studio writes. The folder can be the
 /// user's own, so nothing looser counts.
-pub(crate) fn is_staging_name(leaf: &OsStr, prefixes: &[&str]) -> bool {
+pub fn is_staging_name(leaf: &OsStr, prefixes: &[&str]) -> bool {
     leaf.to_str().is_some_and(|name| {
         prefixes.iter().any(|prefix| {
             name.strip_prefix(prefix)

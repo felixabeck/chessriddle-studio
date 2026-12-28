@@ -15,24 +15,24 @@ use crate::{
 use std::{ffi::OsStr, io::Write, path::Path};
 
 /// Largest leaf payload accepted on write and returned on read (32 MiB).
-pub(crate) const MAX_LEAF_BYTES: usize = 32 * 1024 * 1024;
-pub(crate) const LEAF_SUFFIX: &str = ".json";
+pub const MAX_LEAF_BYTES: usize = 32 * 1024 * 1024;
+pub const LEAF_SUFFIX: &str = ".json";
 
 /// The canonical lowercase hyphenated UUID, or `None` for any other spelling.
-pub(crate) fn canonical_uuid(id: &str) -> Option<String> {
+pub fn canonical_uuid(id: &str) -> Option<String> {
     let parsed = uuid::Uuid::parse_str(id).ok()?;
     let canonical = parsed.hyphenated().to_string();
     (canonical == id).then_some(canonical)
 }
 
 /// The canonical lowercase UUID a `<uuid>.json` leaf stands for, or `None` for any other name.
-pub(crate) fn uuid_leaf_key(name: &OsStr) -> Option<String> {
+pub fn uuid_leaf_key(name: &OsStr) -> Option<String> {
     let name = name.to_str()?;
     canonical_uuid(name.strip_suffix(LEAF_SUFFIX)?)
 }
 
 /// Runs a blocking store operation against an app-owned default root off the Tokio worker pool.
-pub(crate) async fn run_in_app_root<T, F>(
+pub async fn run_in_app_root<T, F>(
     app: tauri::AppHandle,
     root: AppOwnedDefaultRoot,
     operation: F,
@@ -68,14 +68,14 @@ pub(crate) fn operation_error(label: &str, operation: &str, id: &str, error: Err
 }
 
 /// Per-store configuration shared across write and read primitives.
-pub(crate) struct LeafStoreConfig {
-    pub(crate) label: &'static str,
-    pub(crate) max_bytes: usize,
-    pub(crate) size_limit_message: &'static str,
-    pub(crate) durability_stage: DurabilityStage,
+pub struct LeafStoreConfig {
+    pub label: &'static str,
+    pub max_bytes: usize,
+    pub size_limit_message: &'static str,
+    pub durability_stage: DurabilityStage,
 }
 
-pub(crate) fn write_leaf(
+pub fn write_leaf(
     directory: &AuthorizedDir,
     config: &LeafStoreConfig,
     id: &str,
@@ -94,7 +94,7 @@ pub(crate) fn write_leaf(
     crate::infra::fs::require_durable(outcome, config.durability_stage)
 }
 
-pub(crate) enum LeafReadOutcome {
+pub enum LeafReadOutcome {
     Content(String),
     Absent,
     Skipped(&'static str),
@@ -138,7 +138,7 @@ pub(crate) fn read_leaf_file(
 
 /// Reads an already-enumerated leaf entry, distinguishing non-regular entries, absent, skipped, and
 /// regular UTF-8 payloads.
-pub(crate) fn read_entry_leaf(
+pub fn read_entry_leaf(
     directory: &AuthorizedDir,
     config: &LeafStoreConfig,
     id: &str,
@@ -151,7 +151,7 @@ pub(crate) fn read_entry_leaf(
 }
 
 /// Lists every entry `parse_id` accepts, sorted deterministically by parsed id.
-pub(crate) fn owned_entries<F>(
+pub fn owned_entries<F>(
     directory: &AuthorizedDir,
     mut parse_id: F,
 ) -> Result<Vec<(String, DirectoryEntry)>, Error>
@@ -167,7 +167,7 @@ where
     Ok(entries)
 }
 
-pub(crate) fn remove_owned_leaf<F>(
+pub fn remove_owned_leaf<F>(
     directory: &AuthorizedDir,
     label: &str,
     id: &str,
@@ -190,7 +190,7 @@ where
     }
 }
 
-pub(crate) fn clear_owned_leaves<F>(
+pub fn clear_owned_leaves<F>(
     directory: &AuthorizedDir,
     label: &str,
     parse_id: F,

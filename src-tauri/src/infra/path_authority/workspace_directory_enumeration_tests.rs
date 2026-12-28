@@ -598,7 +598,7 @@ fn enumeration_consumers_use_no_direct_pathname_producer() {
         ),
         (
             include_str!("../fs.rs"),
-            concat!("pub(crate) fn read_directory_entries_at(", "\n    dir:"),
+            concat!("pub fn read_directory_entries_at(", "\n    dir:"),
         ),
         (
             crate::infra::blocking::source_scan::file_workspace_source(),

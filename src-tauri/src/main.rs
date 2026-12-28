@@ -4,81 +4,46 @@
 )]
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
+// A glob, so that `crate::db` and its siblings keep naming the core's modules throughout this crate,
+// and because each command's generated macros are exported at the core's crate root.
+use chessriddle_studio::*;
+
 mod book;
-mod cancellable_read;
-mod chess;
-mod chesscom;
 mod chessriddle;
 mod chessriddle_training;
 mod clipboard_game;
 mod coach;
-mod credentials;
-mod ctg;
-mod db;
-mod endgame;
-mod engine;
-mod error;
 mod feedback;
-mod file_workspace;
-mod game;
-mod infra;
-mod native_databases;
 
-mod fs;
-mod keyed_leaf_store;
-mod lexer;
 mod library_sync;
-mod lichess;
-mod oauth;
-mod oauth_pkce;
-mod opening;
-mod pgn;
 mod pgn_drop;
-mod practice;
-mod progress;
-mod puzzle;
 mod second_window;
-mod sound;
-mod speech;
+mod studio_state;
 mod system_appearance;
 mod unsaved_games;
-mod version_history;
 mod voice;
-mod workspace_commands;
 mod workspace_session;
 
-#[cfg(test)]
-use std::io::Write;
 #[cfg(any(test, debug_assertions))]
 use std::path::Path;
-#[cfg(test)]
-use std::path::PathBuf;
-#[cfg(test)]
-use std::sync::Barrier;
 use std::{
-    collections::{HashMap, VecDeque},
-    io,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
-    },
-    time::{Duration, Instant, SystemTime},
+    sync::{atomic::Ordering, Arc},
+    time::Duration,
 };
-
-use tokio_util::sync::CancellationToken;
 
 use chess::BestMovesPayload;
-use db::{
-    ConvertProgress, DatabaseContentFailure, GameQuery, IndexSource, NormalizedGame, PositionStats,
-};
-use engine::EngineSupervisor;
-use game::GameManager;
+use db::{ConvertProgress, DatabaseContentFailure};
 use progress::{clear_progress, failed_progress_snapshot, get_progress, ProgressEvent};
 
 use log::LevelFilter;
-use oauth::AuthLifecycle;
+use shutdown::{
+    seal_and_drain_engine_image_issuances, shutdown_backend_with_attachments,
+    shutdown_engine_launch_root, shutdown_with_catalog_authority, SoundServerLifecycle,
+    SHUTDOWN_BUDGET,
+};
 #[cfg(debug_assertions)]
 use specta_typescript::{BigIntExportBehavior, Typescript};
+use studio_state::{manage_state, StudioState};
 use sysinfo::SystemExt;
 use tauri::{Manager, WebviewWindow, Window};
 use tauri_plugin_log::{Target, TargetKind};
@@ -96,7 +61,7 @@ use crate::db::{
     get_player_tournaments, get_players_game_info, get_tournament_cross_table_games,
     get_tournaments, merge_databases, move_database_entry, preload_reference_db,
     prepare_conversion, release_conversion, rename_database_folder, renumber_games,
-    search_position, search_positions_counts, search_positions_stats, MmapSearchIndex,
+    search_position, search_positions_counts, search_positions_stats,
 };
 use crate::error::Error;
 use crate::game::{
@@ -104,8 +69,7 @@ use crate::game::{
     take_back_game_move, ClockUpdateEvent, GameMoveEvent, GameOverEvent,
 };
 use crate::infra::blocking::BLOCKING_GATEWAY;
-use crate::infra::keyed_locks::{KeyedLockLease, KeyedLocks};
-use crate::infra::operations::{OperationLease, OperationRegistry};
+use crate::infra::operations::OperationRegistry;
 
 use crate::feedback::submit_feedback;
 use crate::file_workspace::{
@@ -168,778 +132,8 @@ use crate::{
     },
     opening::{get_opening_from_fens, get_opening_from_name, search_opening_name},
 };
-use tokio::sync::Semaphore;
 
-const SEARCH_RESULT_CACHE_CAPACITY: usize = 128;
-const SEARCH_INDEX_CACHE_CAPACITY: usize = 8;
-const SEARCH_RESULT_CACHE_MAX_BYTES: usize = 64 * 1024 * 1024;
-// Retain larger repertoires across reruns, with bytes as the primary memory bound.
-const POSITION_STATS_CACHE_CAPACITY: usize = 16_384;
-const POSITION_STATS_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
-type SearchResult = (Vec<PositionStats>, Vec<NormalizedGame>);
-
-#[derive(Clone)]
-struct WeightedCacheEntry<V> {
-    value: V,
-    bytes: usize,
-}
-
-fn estimated_search_result_bytes(value: &SearchResult) -> usize {
-    let position_bytes = value
-        .0
-        .iter()
-        .map(|item| {
-            item.move_.len() + std::mem::size_of::<PositionStats>() + item.figures_heap_bytes()
-        })
-        .sum::<usize>();
-    let game_bytes = value
-        .1
-        .iter()
-        .map(|game| {
-            game.event.len()
-                + game.site.len()
-                + game.white.len()
-                + game.black.len()
-                + game.fen.len()
-                + game.moves.len()
-                + game.date.as_ref().map_or(0, String::len)
-                + game.time.as_ref().map_or(0, String::len)
-                + game.round.as_ref().map_or(0, String::len)
-                + game.time_control.as_ref().map_or(0, String::len)
-                + game.eco.as_ref().map_or(0, String::len)
-                + std::mem::size_of_val(game)
-        })
-        .sum::<usize>();
-    position_bytes.saturating_add(game_bytes)
-}
-
-/// A cache identity bound to the authorized database and mapped sidecar descriptor. It is also
-/// the key of the stored position counts (`db::position_counts`), which survive a restart: every
-/// field must be stable across processes for the same, unchanged database and sidecar.
-#[derive(Clone, Debug, Eq, Hash, PartialEq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
-pub(crate) struct SearchIndexIdentity {
-    parent_object: (u64, u64),
-    sidecar_object: (u64, u64),
-    source: IndexSource,
-    length: u64,
-    modified_nanos: u128,
-}
-
-impl SearchIndexIdentity {
-    pub(crate) fn from_opened_sidecar(
-        target: &crate::infra::path_authority::DatabaseFileTarget,
-        source: IndexSource,
-        file: &impl crate::infra::inode_ownership::FileMetadata,
-    ) -> Result<Self, Error> {
-        #[cfg(test)]
-        if FAIL_NEXT_SIDECAR_STAMP.with(|fail| fail.replace(false)) {
-            return Err(io::Error::other("injected sidecar descriptor stamp failure").into());
-        }
-        let sidecar_object = crate::infra::path_authority::opened_file_identity(file)?;
-        let metadata = file.metadata()?;
-        Ok(Self {
-            parent_object: search_parent_identity(target)?,
-            sidecar_object,
-            source,
-            length: metadata.len(),
-            modified_nanos: metadata
-                .modified()?
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map_err(io::Error::other)?
-                .as_nanos(),
-        })
-    }
-
-    /// The database's parent directory object and its own object: one database location, whose
-    /// stored position counts live in one file.
-    pub(crate) fn database_location(&self) -> ((u64, u64), (u64, u64)) {
-        (self.parent_object, self.source.object)
-    }
-
-    /// An identity for a database location that need not exist (store tests).
-    #[cfg(test)]
-    pub(crate) fn for_test_location(location: u64, revision: u64) -> Self {
-        Self {
-            parent_object: (1, location),
-            sidecar_object: (1, location + 1_000),
-            source: IndexSource {
-                object: (1, location + 2_000),
-                revision,
-                database_length: 4_096,
-                database_modified_nanos: 1,
-            },
-            length: 8_192,
-            modified_nanos: 2,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn for_test_database(database: &Path, source: IndexSource) -> Result<Self, Error> {
-        let target = crate::infra::path_authority::DatabaseFileTarget::for_test_path(database)?;
-        let file = crate::infra::fs::open_regular_at(
-            target.parent(),
-            db::get_index_path(target.path())
-                .file_name()
-                .ok_or_else(|| Error::InvalidInput("sidecar path needs a leaf name".into()))?,
-            crate::infra::fs::RegularFileAccess::ReadOnly,
-        )?;
-        Self::from_opened_sidecar(&target, source, &file)
-    }
-
-    // A simultaneous replacement and spelling change can leave cached entries
-    // under the old object and sidecar. Invalidate the whole parent to cover them.
-    pub(crate) fn matches_invalidation_scope(
-        &self,
-        parent: Option<(u64, u64)>,
-        object: (u64, u64),
-    ) -> bool {
-        parent.is_none_or(|parent| self.parent_object == parent || self.source.object == object)
-    }
-}
-
-fn search_parent_identity(
-    target: &crate::infra::path_authority::DatabaseFileTarget,
-) -> Result<(u64, u64), Error> {
-    #[cfg(test)]
-    if FAIL_NEXT_SEARCH_PARENT_IDENTITY.with(|fail| fail.replace(false)) {
-        return Err(io::Error::other("injected search parent metadata failure").into());
-    }
-    crate::infra::path_authority::opened_file_identity(target.parent())
-}
-
-#[cfg(test)]
-std::thread_local! {
-    static FAIL_NEXT_SIDECAR_STAMP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static FAIL_NEXT_SEARCH_PARENT_IDENTITY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct SearchResultKey {
-    query: GameQuery,
-    identity: SearchIndexIdentity,
-}
-
-impl SearchResultKey {
-    pub(crate) fn new(query: GameQuery, identity: SearchIndexIdentity) -> Self {
-        Self { query, identity }
-    }
-}
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct PositionStatsKey {
-    position: db::ExactPositionIdentity,
-    identity: SearchIndexIdentity,
-}
-
-struct WeightedSearchCache<K, V> {
-    entries: BoundedSearchCache<K, WeightedCacheEntry<V>>,
-    bytes: usize,
-}
-
-impl<K, V> Default for WeightedSearchCache<K, V> {
-    fn default() -> Self {
-        Self {
-            entries: BoundedSearchCache::default(),
-            bytes: 0,
-        }
-    }
-}
-
-impl<K: Clone + Eq + std::hash::Hash, V: Clone> WeightedSearchCache<K, V> {
-    fn get(&mut self, key: &K) -> Option<V> {
-        self.entries.get(key).map(|cached| cached.value)
-    }
-
-    fn insert(&mut self, key: K, value: V, bytes: usize, capacity: usize, max_bytes: usize) {
-        // An oversized value must not displace a previously cached value for this key.
-        if bytes > max_bytes {
-            return;
-        }
-        self.bytes += bytes;
-        for evicted in self
-            .entries
-            .insert(key, WeightedCacheEntry { value, bytes }, capacity)
-        {
-            self.bytes -= evicted.bytes;
-        }
-        while self.bytes > max_bytes {
-            let Some(evicted) = self.entries.evict_oldest() else {
-                break;
-            };
-            self.bytes -= evicted.bytes;
-        }
-    }
-
-    fn retain(&mut self, mut predicate: impl FnMut(&K, &V) -> bool) {
-        for evicted in self
-            .entries
-            .retain(|key, cached| predicate(key, &cached.value))
-        {
-            self.bytes -= evicted.bytes;
-        }
-    }
-}
-
-struct BoundedSearchCache<K, V> {
-    values: HashMap<K, V>,
-    newest_last: VecDeque<K>,
-}
-
-impl<K, V> Default for BoundedSearchCache<K, V> {
-    fn default() -> Self {
-        Self {
-            values: HashMap::new(),
-            newest_last: VecDeque::new(),
-        }
-    }
-}
-
-impl<K: Clone + Eq + std::hash::Hash, V: Clone> BoundedSearchCache<K, V> {
-    fn get(&mut self, key: &K) -> Option<V> {
-        let value = self.values.get(key)?.clone();
-        if let Some(position) = self.newest_last.iter().position(|existing| existing == key) {
-            self.newest_last.remove(position);
-        }
-        self.newest_last.push_back(key.clone());
-        Some(value)
-    }
-
-    /// Returns every value displaced by the insert so the caller can drop them
-    /// after releasing the cache mutex.
-    fn insert(&mut self, key: K, value: V, capacity: usize) -> Vec<V> {
-        let mut evicted = Vec::new();
-        evicted.extend(self.values.insert(key.clone(), value));
-        if let Some(position) = self
-            .newest_last
-            .iter()
-            .position(|existing| existing == &key)
-        {
-            self.newest_last.remove(position);
-        }
-        self.newest_last.push_back(key);
-        while self.values.len() > capacity {
-            if let Some(oldest) = self.newest_last.pop_front() {
-                evicted.extend(self.values.remove(&oldest));
-            }
-        }
-        evicted
-    }
-
-    fn evict_oldest(&mut self) -> Option<V> {
-        self.newest_last
-            .pop_front()
-            .and_then(|oldest| self.values.remove(&oldest))
-    }
-
-    /// Returns the removed values so the caller can drop them after releasing
-    /// the cache mutex.
-    fn retain(&mut self, mut predicate: impl FnMut(&K, &V) -> bool) -> Vec<V> {
-        let removed_keys = self
-            .values
-            .iter()
-            .filter(|(key, value)| !predicate(key, value))
-            .map(|(key, _)| key.clone())
-            .collect::<Vec<_>>();
-        let removed = removed_keys
-            .iter()
-            .filter_map(|key| self.values.remove(key))
-            .collect();
-        self.newest_last.retain(|key| self.values.contains_key(key));
-        removed
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct SearchCache {
-    results: Mutex<WeightedSearchCache<SearchResultKey, SearchResult>>,
-    position_stats: Mutex<WeightedSearchCache<PositionStatsKey, Vec<PositionStats>>>,
-    indexes: Mutex<BoundedSearchCache<SearchIndexIdentity, MmapSearchIndex>>,
-    /// Quiesce scopes and every mapping handed out, under one lock so a mapping is either
-    /// registered before a barrier (and waited for) or refused by it.
-    barrier: Mutex<SearchBarrierState>,
-    collisions: KeyedLocks<(GameQuery, (u64, u64)), parking_lot::Mutex<()>>,
-    /// Position counts that survive a restart, keyed by index identity (`search_positions_counts`).
-    pub(crate) position_counts: db::position_counts::PositionCountsStore,
-    generation_locks: KeyedLocks<(u64, u64), parking_lot::Mutex<()>>,
-    /// The database identities that stored derived values keep the index valid for.
-    pub(crate) carried_identities: db::derived_writes::CarriedIdentities,
-    /// Global invalidation sequence: one atomic, no per-database registry. A load of
-    /// another database may skip caching once when any database is invalidated.
-    invalidation_counter: AtomicU64,
-}
-
-#[derive(Default)]
-struct SearchBarrierState {
-    scopes: Vec<(u64, db::quiesce::QuiesceScope)>,
-    next_id: u64,
-    /// One entry per mapping handed out; a clone of a mapping shares its `Arc`, so a dead weak
-    /// reference means no reader of that mapping remains. Pruned on every registration.
-    readers: Vec<SearchReader>,
-}
-
-struct SearchReader {
-    parent: (u64, u64),
-    mapping: std::sync::Weak<memmap2::Mmap>,
-}
-
-impl SearchBarrierState {
-    fn covers(&self, identity: &SearchIndexIdentity) -> bool {
-        self.scopes
-            .iter()
-            .any(|(_, scope)| scope.covers_parent(identity.parent_object))
-    }
-}
-
-/// How long a search-cache barrier waits for readers of mapped indexes inside its scope.
-const SEARCH_READER_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
-const SEARCH_READER_DRAIN_POLL: Duration = Duration::from_millis(5);
-
-pub(crate) struct SearchCacheQuiesceGuard<'a> {
-    cache: &'a SearchCache,
-    id: u64,
-}
-
-impl Drop for SearchCacheQuiesceGuard<'_> {
-    fn drop(&mut self) {
-        self.cache
-            .barrier
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .scopes
-            .retain(|(id, _)| *id != self.id);
-    }
-}
-
-impl SearchCache {
-    /// Clears cached results and indexes; keyed locks are reclaimed by their outstanding leases.
-    pub(crate) fn clear(&self) {
-        *self.results.lock().expect("search result cache poisoned") = Default::default();
-        *self
-            .position_stats
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()) = Default::default();
-        self.position_counts.clear_loaded();
-        let evicted =
-            std::mem::take(&mut *self.indexes.lock().expect("search index cache poisoned"));
-        drop(evicted);
-    }
-
-    pub(crate) fn invalidation_snapshot(&self) -> u64 {
-        self.invalidation_counter.load(Ordering::SeqCst)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn cached_index_count(&self) -> usize {
-        self.indexes
-            .lock()
-            .expect("search index cache poisoned")
-            .values
-            .len()
-    }
-
-    pub(crate) fn get_result(&self, key: &SearchResultKey) -> Option<SearchResult> {
-        self.results
-            .lock()
-            .expect("search result cache poisoned")
-            .get(key)
-    }
-
-    pub(crate) fn get_position_stats(&self, key: &PositionStatsKey) -> Option<Vec<PositionStats>> {
-        self.position_stats.lock().ok()?.get(key)
-    }
-
-    pub(crate) fn insert_position_stats(&self, key: PositionStatsKey, value: Vec<PositionStats>) {
-        let bytes = std::mem::size_of::<PositionStatsKey>()
-            + value.capacity() * std::mem::size_of::<PositionStats>()
-            + value
-                .iter()
-                .map(|item| item.move_.capacity() + item.figures_heap_bytes())
-                .sum::<usize>();
-        let Ok(mut cache) = self.position_stats.lock() else {
-            return;
-        };
-        cache.insert(
-            key,
-            value,
-            bytes,
-            POSITION_STATS_CACHE_CAPACITY,
-            POSITION_STATS_CACHE_MAX_BYTES,
-        );
-    }
-
-    pub(crate) fn insert_result(&self, key: SearchResultKey, value: SearchResult) {
-        let bytes = estimated_search_result_bytes(&value);
-        let mut cache = self.results.lock().expect("search result cache poisoned");
-        cache.insert(
-            key,
-            value,
-            bytes,
-            SEARCH_RESULT_CACHE_CAPACITY,
-            SEARCH_RESULT_CACHE_MAX_BYTES,
-        );
-    }
-
-    pub(crate) fn get_index(&self, identity: &SearchIndexIdentity) -> Option<MmapSearchIndex> {
-        self.indexes.lock().ok()?.get(identity)
-    }
-
-    /// The only path by which a mapped index reaches a reader. Refuses with the retryable
-    /// `databaseBusy` conflict while a quiesce barrier covers the database; otherwise registers
-    /// the mapping as a reader, deduplicates under the indexes mutex, and caches only if no
-    /// invalidation began since the loader's probe snapshot. Displaced mappings are dropped after
-    /// releasing both mutexes. Lock order: barrier, then indexes.
-    pub(crate) fn insert_index(
-        &self,
-        identity: SearchIndexIdentity,
-        index: MmapSearchIndex,
-        invalidation_snapshot: u64,
-    ) -> Result<MmapSearchIndex, Error> {
-        let (loaded, discarded) = {
-            let mut barrier = self
-                .barrier
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if barrier.covers(&identity) {
-                drop(barrier);
-                drop(index);
-                return Err(Error::Conflict(error::DATABASE_QUIESCED.into()));
-            }
-            let mut cache = self.indexes.lock().expect("search index cache poisoned");
-            let (loaded, discarded) = if let Some(existing) = cache.get(&identity) {
-                (existing, vec![index])
-            } else if self.invalidation_snapshot() != invalidation_snapshot {
-                (index, Vec::new())
-            } else {
-                let evicted =
-                    cache.insert(identity.clone(), index.clone(), SEARCH_INDEX_CACHE_CAPACITY);
-                (index, evicted)
-            };
-            barrier
-                .readers
-                .retain(|reader| reader.mapping.strong_count() > 0);
-            barrier.readers.push(SearchReader {
-                parent: identity.parent_object,
-                mapping: loaded.mapping_weak(),
-            });
-            (loaded, discarded)
-        };
-        drop(discarded);
-        Ok(loaded)
-    }
-
-    pub(crate) fn collision_lock(
-        &self,
-        query: GameQuery,
-        target: &crate::infra::path_authority::DatabaseFileTarget,
-    ) -> KeyedLockLease<'_, (GameQuery, (u64, u64)), parking_lot::Mutex<()>> {
-        self.collisions.lease((query, target.identity()))
-    }
-
-    pub(crate) fn generation_lock(
-        &self,
-        target: &crate::infra::path_authority::DatabaseFileTarget,
-    ) -> KeyedLockLease<'_, (u64, u64), parking_lot::Mutex<()>> {
-        self.generation_locks.lease(target.identity())
-    }
-
-    /// Invalidates before eviction so publication under the indexes mutex either
-    /// precedes the eviction or sees the changed counter and stays uncached.
-    /// Readers retain their own mapped generation without waiting (d-20261005-06).
-    pub(crate) fn invalidate_database(
-        &self,
-        target: &crate::infra::path_authority::DatabaseFileTarget,
-    ) {
-        self.invalidation_counter.fetch_add(1, Ordering::SeqCst);
-        // Failure to narrow an optional cache operation must evict conservatively.
-        let parent = search_parent_identity(target).ok();
-        self.position_stats
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .retain(|key, _| {
-                !key.identity
-                    .matches_invalidation_scope(parent, target.identity())
-            });
-        self.position_counts
-            .drop_loaded(|identity| identity.matches_invalidation_scope(parent, target.identity()));
-        self.results
-            .lock()
-            .expect("search result cache poisoned")
-            .retain(|key, _| {
-                !key.identity
-                    .matches_invalidation_scope(parent, target.identity())
-            });
-        let evicted = self
-            .indexes
-            .lock()
-            .expect("search index cache poisoned")
-            .retain(|identity, _| !identity.matches_invalidation_scope(parent, target.identity()));
-        drop(evicted);
-    }
-
-    /// Evicts every cached mapped index inside `scope`, so the cache itself holds no `.ecsi`
-    /// mapping there. Results and position stats hold no mapping and are keyed by the old
-    /// parent identity, so a moved database never reads them again.
-    fn evict_mappings_in_scope(&self, scope: &db::quiesce::QuiesceScope) {
-        self.invalidation_counter.fetch_add(1, Ordering::SeqCst);
-        let in_scope = |identity: &SearchIndexIdentity| scope.covers_parent(identity.parent_object);
-        let evicted = self
-            .indexes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .retain(|identity, _| !in_scope(identity));
-        drop(evicted);
-    }
-
-    /// Installs a barrier over `scope` (a database folder being moved or renamed, or the whole
-    /// root during a Settings folder switch): refuses new mappings there, evicts every cached
-    /// mapping there, and waits until no reader of a mapping there remains (an in-flight position
-    /// scan finishes with its own mapping). Windows refuses to rename a directory while a file
-    /// below it is open, whatever its share mode. A single database's own delete or move needs no
-    /// drain: its `.ecsi` is opened with FILE_SHARE_DELETE, so readers keep their mapped
-    /// generation across the unlink or rename (d-20261005-06). A reader that outlives [`SEARCH_READER_DRAIN_TIMEOUT`]
-    /// refuses with the retryable `databaseBusy` conflict before the caller renames anything.
-    /// Lifted on `Drop`, including every error return.
-    pub(crate) fn quiesce_scope(
-        &self,
-        scope: &db::quiesce::QuiesceScope,
-        cancellation: &CancellationToken,
-    ) -> Result<SearchCacheQuiesceGuard<'_>, Error> {
-        self.quiesce_scope_until(
-            scope,
-            Instant::now() + SEARCH_READER_DRAIN_TIMEOUT,
-            cancellation,
-        )
-    }
-
-    fn quiesce_scope_until(
-        &self,
-        scope: &db::quiesce::QuiesceScope,
-        deadline: Instant,
-        cancellation: &CancellationToken,
-    ) -> Result<SearchCacheQuiesceGuard<'_>, Error> {
-        let guard = {
-            let mut barrier = self
-                .barrier
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            barrier.next_id = barrier.next_id.wrapping_add(1);
-            let id = barrier.next_id;
-            barrier.scopes.push((id, scope.clone()));
-            SearchCacheQuiesceGuard { cache: self, id }
-        };
-        self.evict_mappings_in_scope(scope);
-        loop {
-            let readers_remain = {
-                let mut barrier = self
-                    .barrier
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                barrier
-                    .readers
-                    .retain(|reader| reader.mapping.strong_count() > 0);
-                barrier
-                    .readers
-                    .iter()
-                    .any(|reader| scope.covers_parent(reader.parent))
-            };
-            if !readers_remain {
-                return Ok(guard);
-            }
-            if cancellation.is_cancelled() {
-                return Err(Error::Cancellation);
-            }
-            if Instant::now() >= deadline {
-                return Err(Error::Conflict(error::DATABASE_QUIESCED.into()));
-            }
-            std::thread::sleep(SEARCH_READER_DRAIN_POLL);
-        }
-    }
-}
-
-#[derive(Clone)]
-pub struct AppState {
-    pub(crate) database_repository: Arc<db::DatabaseRepository>,
-    new_request: Arc<Semaphore>,
-    pub(crate) search_cache: Arc<SearchCache>,
-    pub pgn_repository: crate::pgn::PgnRepository,
-    pub pgn_path_authority: crate::infra::path_authority::SharedPathAuthority,
-    pub(crate) folder_switch: crate::infra::path_authority::FolderSwitchCoordinator,
-    pub(crate) workspace_mutation: Arc<std::sync::Mutex<()>>,
-    /// Told once the renderer's owners were reconciled; the photo sweep waits for it.
-    startup_owners_reconciled: Arc<tokio::sync::Notify>,
-
-    engine_supervisor: Arc<EngineSupervisor>,
-    auth: Arc<AuthLifecycle>,
-    credentials: Arc<crate::credentials::CredentialManager>,
-    pub(crate) chessriddle: Arc<std::sync::OnceLock<crate::chessriddle::AccountOwner>>,
-    pub(crate) library_sync: Arc<std::sync::OnceLock<crate::library_sync::LibrarySyncOwner>>,
-    pub(crate) coach: Arc<std::sync::OnceLock<crate::coach::Coach>>,
-    pub(crate) review_cache: Arc<crate::coach::ReviewCache>,
-    pub(crate) notebook: Arc<crate::coach::NotebookStore>,
-    pub(crate) material_files: Arc<crate::coach::MaterialFileStore>,
-    /// The practice session records the Coach reads (f-20261212-03).
-    pub(crate) practice_sessions: Arc<crate::coach::PracticeSessionStore>,
-    /// The Coach's saved conversations (2026-12-15).
-    pub(crate) saved_conversations: Arc<crate::coach::SavedConversationStore>,
-    /// At most two book helper children at a time over the process.
-    pub(crate) book_helpers: Arc<crate::book::BookHelpers>,
-    game_manager: Arc<GameManager>,
-    progress_state: progress::ProgressStore,
-    pub(crate) operations: OperationRegistry,
-    puzzle_cache: Arc<tokio::sync::Mutex<crate::puzzle::PuzzleCache>>,
-    pub http_transport: Arc<dyn crate::infra::net::DownloadTransport>,
-    pub(crate) json_http_client: Arc<reqwest::Client>,
-    /// The recordings of the voice output.
-    pub(crate) voice: Arc<crate::voice::VoiceStore>,
-    pub(crate) speech: Arc<crate::speech::SpeechService>,
-    /// Game links accepted from the operating system that the renderer has not taken yet.
-    pub(crate) game_links: Arc<infra::game_link::PendingGameLinks>,
-    /// Whether the one-shot database atomic-orphan sweep has been scheduled in this process.
-    pub(crate) database_atomic_orphan_sweep_scheduled: Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl AppState {
-    fn try_new(credentials: Arc<crate::credentials::CredentialManager>) -> Result<Self, Error> {
-        Self::try_new_with_builders(
-            credentials,
-            reqwest::Client::builder(),
-            reqwest::Client::builder(),
-        )
-    }
-
-    fn try_new_with_builders(
-        credentials: Arc<crate::credentials::CredentialManager>,
-        download_builder: reqwest::ClientBuilder,
-        json_builder: reqwest::ClientBuilder,
-    ) -> Result<Self, Error> {
-        let http_transport = Arc::new(crate::infra::net::ProdTransport::new(download_builder)?);
-        let json_http_client = Arc::new(crate::infra::net::native_json_http_client(json_builder)?);
-        let operations = OperationRegistry::default();
-        let folder_switch = crate::infra::path_authority::FolderSwitchCoordinator::default();
-        let engine_supervisor =
-            Arc::new(EngineSupervisor::with_folder_switch(folder_switch.clone()));
-        Ok(Self {
-            database_repository: Arc::new(db::DatabaseRepository::with_operations(
-                operations.clone(),
-            )),
-            new_request: Arc::new(Semaphore::new(2)),
-            search_cache: Arc::new(SearchCache::default()),
-            pgn_repository: Default::default(),
-            pgn_path_authority: crate::infra::path_authority::SharedPathAuthority::uninitialized(),
-            folder_switch,
-            workspace_mutation: Arc::new(std::sync::Mutex::new(())),
-            startup_owners_reconciled: Arc::default(),
-            engine_supervisor,
-            auth: Arc::new(AuthLifecycle::default()),
-            credentials,
-            chessriddle: Arc::new(std::sync::OnceLock::new()),
-            library_sync: Arc::new(std::sync::OnceLock::new()),
-            coach: Arc::new(std::sync::OnceLock::new()),
-            review_cache: Arc::new(crate::coach::ReviewCache::new()),
-            material_files: Arc::new(crate::coach::MaterialFileStore::new()),
-            practice_sessions: Arc::new(crate::coach::PracticeSessionStore::new()),
-            saved_conversations: Arc::new(crate::coach::SavedConversationStore::new()),
-            notebook: Arc::new(crate::coach::NotebookStore::new()),
-            book_helpers: Arc::default(),
-            game_manager: Arc::new(GameManager::default()),
-            progress_state: Default::default(),
-            operations,
-            puzzle_cache: Arc::new(tokio::sync::Mutex::new(crate::puzzle::PuzzleCache::new())),
-            http_transport,
-            json_http_client,
-            voice: Arc::default(),
-            speech: Arc::default(),
-            game_links: Arc::default(),
-            database_atomic_orphan_sweep_scheduled: Arc::new(std::sync::atomic::AtomicBool::new(
-                false,
-            )),
-        })
-    }
-}
-
-#[tauri::command]
-#[specta::specta]
-fn prepare_native_read(
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> Result<String, Error> {
-    state.operations.prepare_read(window.label())
-}
-
-#[tauri::command]
-#[specta::specta]
-fn cancel_native_read(
-    ticket: String,
-    window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> Result<(), Error> {
-    state.operations.cancel_read(&ticket, window.label())
-}
-
-/// Parks a prepared reservation ticket (read, analysis, download, or conversion) on a startup
-/// migration gate, awaits the gate under that ticket's cancellation token, and refreshes the
-/// reservation's `created_at` on exit so long migrations never cause spurious TTL expiry.
-pub(crate) async fn wait_for_reserved_migration(
-    state: &AppState,
-    kind: crate::infra::path_authority::FolderSwitchKind,
-    ticket: Option<&str>,
-    owner: &str,
-    reservation: crate::infra::operations::ReservationKind<'_>,
-) -> Result<(), Error> {
-    let parked = match ticket {
-        Some(ticket) => state
-            .operations
-            .park_reserved_for_migration(ticket, owner, reservation)?,
-        None => None,
-    };
-    let (cancellation, _park_guard) = match parked {
-        Some((token, guard)) => (Some(token), Some(guard)),
-        None => (None, None),
-    };
-    state
-        .folder_switch
-        .wait_for_migration(kind, cancellation.as_ref())
-        .await
-}
-
-pub(crate) async fn wait_for_read_migration(
-    state: &AppState,
-    kind: crate::infra::path_authority::FolderSwitchKind,
-    ticket: Option<&str>,
-    owner: &str,
-) -> Result<(), Error> {
-    wait_for_reserved_migration(
-        state,
-        kind,
-        ticket,
-        owner,
-        crate::infra::operations::ReservationKind::Read,
-    )
-    .await
-}
-
-pub(crate) fn native_read_operation(
-    ticket: Option<String>,
-    window: &WebviewWindow,
-    state: &AppState,
-    label: &str,
-) -> Result<OperationLease, Error> {
-    native_read_operation_for_owner(ticket, window.label(), state, label)
-}
-
-fn native_read_operation_for_owner(
-    ticket: Option<String>,
-    owner: &str,
-    state: &AppState,
-    label: &str,
-) -> Result<OperationLease, Error> {
-    match ticket {
-        Some(ticket) => state.operations.claim_read(&ticket, owner, label),
-        None => state.operations.accept(label),
-    }
-}
-
-fn cancel_destroyed_window_operations(state: &AppState, label: &str) {
+fn cancel_destroyed_window_operations(state: &StudioState, label: &str) {
     cancel_destroyed_window_operations_in_registry(
         &state.operations,
         &state.engine_supervisor,
@@ -977,7 +171,7 @@ fn cancel_destroyed_window_operations_in_registry(
 #[specta::specta]
 async fn release_previous_document_operations(
     window: WebviewWindow,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), Error> {
     let label = window.label();
     let released = release_previous_document_operations_in_registry(
@@ -1029,14 +223,6 @@ fn signal_cancelled_analyses(
         .map(|operation| operation.id.as_str())
         .collect::<Vec<_>>()
         .join(",")
-}
-
-#[cfg(test)]
-impl Default for AppState {
-    fn default() -> Self {
-        Self::try_new(Arc::new(crate::credentials::CredentialManager::default()))
-            .expect("test AppState HTTP clients must be constructible")
-    }
 }
 
 mod window_cloak {
@@ -1243,7 +429,7 @@ fn accept_game_link<R: tauri::Runtime>(
     raw: &str,
 ) -> infra::game_link::Intake {
     use tauri_specta::Event as _;
-    let Some(state) = app.try_state::<AppState>() else {
+    let Some(state) = app.try_state::<StudioState>() else {
         log::warn!("dropped a game link: the application state is not managed yet");
         return infra::game_link::Intake::Refused;
     };
@@ -1357,69 +543,10 @@ fn arm_main_window_reveal_fallback<R: tauri::Runtime>(app: tauri::AppHandle<R>) 
 
 #[tauri::command]
 #[specta::specta]
-async fn reconcile_startup_path_owners<'a>(
-    owners: crate::infra::path_authority::StartupPathOwners,
-    state: tauri::State<'a, AppState>,
-) -> Result<(), Error> {
-    let reconciled = reconcile_startup_path_owners_core(owners, state.inner()).await;
-    // Also after a failure: no entry is held then, so the sweep keeps every file and root folder.
-    state.startup_owners_reconciled.notify_one();
-    reconciled
-}
-
-pub(crate) async fn reconcile_startup_path_owners_core(
-    owners: crate::infra::path_authority::StartupPathOwners,
-    state: &AppState,
-) -> Result<(), Error> {
-    state
-        .folder_switch
-        .wait_for_migration(crate::infra::path_authority::FolderSwitchKind::Engine, None)
-        .await?;
-    let authority = state.pgn_path_authority.clone();
-    let pgn_repository = state.pgn_repository.clone();
-    crate::infra::operations::run_accepted_blocking(
-        &state.operations,
-        "reconcile_startup_path_owners",
-        move || {
-            // Versions and the history switch are keyed by an entry's storage key and no renderer
-            // owner reports them. Without a readable store every candidate entry is kept.
-            let tracked = pgn_repository
-                .version_store()
-                .and_then(|store| store.map(|store| store.tracked_keys()).transpose())
-                .unwrap_or_else(|error| {
-                    log::warn!(
-                        "startup path owners: version history is unreadable, keeping its files: {}",
-                        error.diagnostic()
-                    );
-                    None
-                });
-            let keeps_storage_key =
-                |key: &str| tracked.as_ref().is_none_or(|tracked| tracked.contains(key));
-            authority.with_paths_unasked(|authority| {
-                crate::infra::path_authority::require_durable(
-                    authority.reconcile_startup_owners(owners, &keeps_storage_key)?,
-                )?;
-                // Owner reconciliation already committed. Maintenance failure must retain retry
-                // state without rejecting unrelated startup ownership work.
-                if let Err(error) = authority.collect_catalog_installs() {
-                    log::warn!(
-                        "catalog install startup cleanup failed: {}",
-                        error.diagnostic()
-                    );
-                }
-                Ok(())
-            })?
-        },
-    )
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
 async fn reconcile_engine_attachments(
     action: crate::infra::path_authority::EngineAttachmentAction,
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>, // caller's managed state
+    state: tauri::State<'_, StudioState>, // caller's managed state
 ) -> Result<(), Error> {
     state
         .folder_switch
@@ -1462,7 +589,7 @@ const APP_LOG_FILE_NAME: &str = concat!(app_log_file_stem!(), ".log");
 #[tauri::command]
 #[specta::specta]
 async fn open_app_log(app: tauri::AppHandle) -> Result<(), Error> {
-    let operations = app.state::<AppState>().operations.clone();
+    let operations = app.state::<StudioState>().operations.clone();
     crate::infra::operations::run_accepted_blocking(&operations, "open_app_log", move || {
         open_app_log_blocking(app)
     })
@@ -1479,7 +606,7 @@ fn open_app_log_blocking(app: tauri::AppHandle) -> Result<(), Error> {
 #[specta::specta]
 async fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), Error> {
     let parsed = crate::infra::external_url::validate_external_url(&url)?;
-    let operations = app.state::<AppState>().operations.clone();
+    let operations = app.state::<StudioState>().operations.clone();
     crate::infra::operations::run_accepted_blocking(&operations, "open_external_url", move || {
         open_external_url_blocking(app, parsed)
     })
@@ -1592,10 +719,6 @@ fn print_failure(error: tauri::Error) -> Error {
     Error::from(error)
 }
 
-/// Whole-process budget for shutdown cleanup. Independent resources are reaped
-/// concurrently; this remains a backstop for a teardown that never completes.
-const SHUTDOWN_BUDGET: Duration = Duration::from_secs(15);
-
 const EXIT_IDLE: u8 = 0;
 const EXIT_RUNNING: u8 = 1;
 const EXIT_DONE: u8 = 2;
@@ -1630,232 +753,8 @@ impl ExitGuard {
     }
 }
 
-struct SoundServerLifecycle {
-    shutdown: sound::SoundShutdownTx,
-    join: tokio::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
-}
-
-impl SoundServerLifecycle {
-    // One loopback sound route on every platform; setup publishes either a live lifecycle or a
-    // disabled one, so this is constructed in production wherever the app starts.
-    fn new(
-        shutdown: Option<tokio::sync::oneshot::Sender<()>>,
-        join: Option<tauri::async_runtime::JoinHandle<()>>,
-    ) -> Self {
-        Self {
-            shutdown: sound::SoundShutdownTx(std::sync::Mutex::new(shutdown)),
-            join: tokio::sync::Mutex::new(join),
-        }
-    }
-
-    async fn shutdown_and_join(&self) -> Result<(), String> {
-        let shutdown = self
-            .shutdown
-            .0
-            .lock()
-            .map_err(|_| "sound shutdown lock was poisoned".to_string())?
-            .take();
-        if let Some(shutdown) = shutdown {
-            let _ = shutdown.send(());
-            // `scripts/verify-app.mjs` asserts this line: it is the only externally
-            // observable evidence that the signal was sent rather than the sender
-            // merely dropped. `b663a122` moved this teardown inside the shutdown
-            // budget and deleted the log with the block it replaced, while adding
-            // the assertion for it, so the check has been failing ever since.
-            log::info!("Sound server shutdown signalled");
-        }
-        let join = self.join.lock().await.take();
-        if let Some(join) = join {
-            join.await
-                .map_err(|error| format!("sound server join failed: {error}"))?;
-        }
-        Ok(())
-    }
-}
-
-/// Every teardown the process owns. Awaited before the event loop is allowed to
-/// exit, because tao exits the process from inside `run()` — no `Drop` runs
-/// afterwards and any child that was not reaped here is re-parented to init.
-async fn shutdown_backend_with_attachments<F, L>(
-    supervisor: &EngineSupervisor,
-    games: &GameManager,
-    sound: Option<&SoundServerLifecycle>,
-    operations: &OperationRegistry,
-    attachments: F,
-    launch_reclaim: L,
-    budget: Duration,
-) -> bool
-where
-    F: std::future::Future<Output = Result<(), String>>,
-    L: std::future::Future<Output = Result<(), String>>,
-{
-    log::info!("Shutdown requested: terminating engines and live games");
-    let seal_failure = operations
-        .seal_and_request_cancellation()
-        .err()
-        .map(|error| format!("native operation admission seal failed: {error}"));
-    let operations_for_drain = operations.clone();
-    let cleanup = async {
-        let engines = supervisor.terminate_all();
-        // Reserve half of the process-wide budget for the direct engine
-        // fallback used when a game loop ignores its shutdown signal.
-        let games = games.shutdown_all(budget / 2);
-        let sound = async {
-            if let Some(sound) = sound {
-                sound.shutdown_and_join().await
-            } else {
-                Ok(())
-            }
-        };
-        let native_operations =
-            tokio::task::spawn_blocking(move || operations_for_drain.wait_for_drain(budget));
-        let (engines, games, sound, attachments, native_operations) =
-            tokio::join!(engines, games, sound, attachments, native_operations);
-        let mut failures = seal_failure.into_iter().collect::<Vec<_>>();
-        if let Err(error) = engines {
-            failures.push(format!("engine teardown failed: {error}"));
-        }
-        if let Err(error) = games {
-            failures.push(format!("game teardown failed: {error}"));
-        }
-        if let Err(error) = sound {
-            failures.push(error);
-        }
-        if let Err(error) = attachments {
-            failures.push(format!("engine attachment teardown failed: {error}"));
-        }
-        match native_operations {
-            Ok(Ok(true)) => {}
-            Ok(Ok(false)) => failures.push("native operation drain timed out".into()),
-            Ok(Err(error)) => failures.push(format!("native operation drain failed: {error}")),
-            Err(error) => failures.push(format!("native operation drain task failed: {error}")),
-        }
-        if let Err(error) = launch_reclaim.await {
-            failures.push(format!("engine launch-root teardown failed: {error}"));
-        }
-        failures
-    };
-    match tokio::time::timeout(budget, cleanup).await {
-        Ok(failures) if failures.is_empty() => {
-            log::info!("Shutdown cleanup finished");
-            true
-        }
-        Ok(failures) => {
-            log::error!("Shutdown cleanup failed: {}", failures.join("; "));
-            false
-        }
-        Err(_) => {
-            log::error!(
-                "Shutdown budget of {budget:?} elapsed with native operations {:?}",
-                operations
-                    .outstanding_diagnostics()
-                    .unwrap_or_else(|error| vec![format!("diagnostics unavailable: {error}")])
-            );
-            false
-        }
-    }
-}
-
-/// One process-wide deadline includes the post-teardown durable catalog clear. A false,
-/// timed-out or panicked teardown never invokes it. Cancel queued native access on every exit.
-async fn shutdown_with_catalog_clear<T, C, F>(teardown: T, clear: F, budget: Duration) -> bool
-where
-    T: std::future::Future<Output = bool>,
-    C: std::future::Future<Output = Result<(), Error>>,
-    F: FnOnce(tokio_util::sync::CancellationToken) -> C,
-{
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    let _cancel_on_exit = cancellation.clone().drop_guard();
-    let mut phase = "teardown";
-    let cleanup = async {
-        if !teardown.await {
-            return false;
-        }
-        phase = "catalog install session clear";
-        match clear(cancellation).await {
-            Ok(()) => true,
-            Err(error) => {
-                log::error!(
-                    "catalog install session clear failed: {}",
-                    error.diagnostic()
-                );
-                false
-            }
-        }
-    };
-    match tokio::time::timeout(budget, cleanup).await {
-        Ok(success) => success,
-        Err(error) => {
-            log::error!("shutdown {phase} exceeded {budget:?}: {error}");
-            false
-        }
-    }
-}
-
-/// Production shutdown boundary shared by RunEvent and durable catalog integration tests.
-async fn shutdown_with_catalog_authority<T>(
-    teardown: T,
-    authority: crate::infra::path_authority::SharedPathAuthority,
-    budget: Duration,
-) -> bool
-where
-    T: std::future::Future<Output = bool>,
-{
-    shutdown_with_catalog_clear(
-        teardown,
-        |cancellation| async move {
-            BLOCKING_GATEWAY
-                .spawn(move || {
-                    authority.with_mut_cancellable(&cancellation, |authority| {
-                        if cancellation.is_cancelled() {
-                            return Err(Error::Cancellation);
-                        }
-                        authority.clear_catalog_session_use()
-                    })??
-                })
-                .await
-        },
-        budget,
-    )
-    .await
-}
-
-async fn shutdown_engine_launch_root(
-    authority: crate::infra::path_authority::SharedPathAuthority,
-) -> Result<(), Error> {
-    #[cfg(target_os = "macos")]
-    {
-        let report = BLOCKING_GATEWAY
-            .spawn(move || {
-                authority.with_mut(|authority| Ok(authority.engine_launch_root()?.reclaim()))?
-            })
-            .await?;
-        for (leaf, error) in &report.failed {
-            log::error!(
-                "engine launch leaf reclaim failed at exit for key={} engine_id={} category={}",
-                leaf.engine_key,
-                leaf.engine_id,
-                error.category()
-            );
-        }
-        if report.failed.is_empty() {
-            Ok(())
-        } else {
-            Err(Error::Conflict(format!(
-                "{} engine launch leaves could not be reclaimed",
-                report.failed.len()
-            )))
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = authority;
-        Ok(())
-    }
-}
-
 async fn shutdown_engine_attachments(app: tauri::AppHandle) -> Result<(), Error> {
-    let authority = app.state::<AppState>().pgn_path_authority.clone();
+    let authority = app.state::<StudioState>().pgn_path_authority.clone();
     seal_and_drain_engine_image_issuances(authority.clone()).await?;
     BLOCKING_GATEWAY
         .spawn(move || {
@@ -1869,22 +768,6 @@ async fn shutdown_engine_attachments(app: tauri::AppHandle) -> Result<(), Error>
             })?
         })
         .await
-}
-
-async fn seal_and_drain_engine_image_issuances(
-    authority: crate::infra::path_authority::SharedPathAuthority,
-) -> Result<(), Error> {
-    let authority_for_seal = authority.clone();
-    let active_issuances = BLOCKING_GATEWAY
-        .spawn(move || {
-            authority_for_seal.with_mut(|authority| {
-                authority.seal_engine_attachments();
-                Ok::<_, Error>(authority.active_image_issuances())
-            })?
-        })
-        .await?;
-    active_issuances.wait_for_zero().await;
-    Ok(())
 }
 
 /// Native log sinks. The webview is absent on purpose: a diagnostic that names a
@@ -2032,11 +915,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             second_window::focus_second_window,
             second_window::second_window_screen_connected,
             verify_signed_bytes,
-            prepare_native_read,
-            cancel_native_read,
+            app_state::prepare_native_read,
+            app_state::cancel_native_read,
             release_previous_document_operations,
             prepare_analysis,
-            reconcile_startup_path_owners,
+            startup_owners::reconcile_startup_path_owners,
             reconcile_engine_attachments,
             issue_pgn_workspace,
             issue_import_workspace,
@@ -2519,7 +1402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // leaves that feature unavailable for this run instead of keeping the application
             // from starting (f-20261201-05); its registry stays on disk for the next start.
             if let Err(error) = app
-                .state::<AppState>()
+                .state::<StudioState>()
                 .credentials
                 .initialize(&app_data)
             {
@@ -2532,7 +1415,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let authority_registry = app.path().app_config_dir()?.join("path-authority.json");
             match crate::chessriddle::initialize(app.handle()) {
                 Ok(chessriddle) => app
-                    .state::<AppState>()
+                    .state::<StudioState>()
                     .chessriddle
                     .set(chessriddle)
                     .map_err(|_| "ChessRiddle token owner was already initialized")?,
@@ -2542,7 +1425,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             match crate::coach::initialize(app.handle()) {
                 Ok(coach) => app
-                    .state::<AppState>()
+                    .state::<StudioState>()
                     .coach
                     .set(coach)
                     .map_err(|_| "Coach was already initialized")?,
@@ -2550,35 +1433,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "Coach connection storage could not be initialized, Coach is unavailable: {error:?}"
                 ),
             }
-            app.state::<AppState>()
+            app.state::<StudioState>()
                 .review_cache
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
-            app.state::<AppState>()
+            app.state::<StudioState>()
                 .notebook
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
-            app.state::<AppState>()
+            app.state::<StudioState>()
                 .material_files
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
-            app.state::<AppState>()
+            app.state::<StudioState>()
                 .practice_sessions
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
             if app_data_locked {
                 // Bounded by its two stores: their shutdown ends it.
-                let state = app.state::<AppState>();
+                let state = app.state::<StudioState>();
                 tauri::async_runtime::spawn(coach::puzzle_notes::copy_old_notes_at_start(
                     Arc::clone(&state.practice_sessions),
                     Arc::clone(&state.notebook),
                 ));
             }
-            app.state::<AppState>()
+            app.state::<StudioState>()
                 .saved_conversations
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
-            app.state::<AppState>().pgn_repository.initialize_practice(
+            app.state::<StudioState>().pgn_repository.initialize_practice(
                 crate::infra::path_authority::ensure_app_owned_default_dir(
                     &app_data,
                     crate::infra::path_authority::AppOwnedDefaultRoot::Practice,
@@ -2596,10 +1479,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .ok()
                 .map(|directory| Arc::new(crate::version_history::store::VersionStore::open(directory)));
             if let Some(store) = version_store.clone() {
-                app.state::<AppState>()
+                app.state::<StudioState>()
                     .pgn_repository
                     .initialize_version_history(Arc::clone(&store))?;
-                app.state::<AppState>()
+                app.state::<StudioState>()
                     .database_repository
                     .initialize_version_history(store);
             }
@@ -2610,7 +1493,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 crate::infra::path_authority::AppOwnedDefaultRoot::PositionStatistics,
             ) {
                 Ok(directory) => app
-                    .state::<AppState>()
+                    .state::<StudioState>()
                     .search_cache
                     .position_counts
                     .attach_directory(directory),
@@ -2625,7 +1508,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ) {
                 Ok(directory) => {
                     let directory = Arc::new(directory);
-                    app.state::<AppState>()
+                    app.state::<StudioState>()
                         .voice
                         .attach_directory(Arc::clone(&directory));
                     Some(directory)
@@ -2665,28 +1548,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .map_err(|error| format!("folder switch recovery failed: {error}"))?;
             let pending_legacy_migrations = app
-                .state::<AppState>()
+                .state::<StudioState>()
                 .folder_switch
                 .raise_migration_gates(legacy_migrations);
-            app.state::<AppState>()
+            app.state::<StudioState>()
                 .pgn_path_authority
                 .install(authority)
                 .map_err(|_| "path authority lock poisoned")?;
             app.manage(coach::ScoresheetPhotoSweep::start(
                 app.handle(),
-                app.state::<AppState>().pgn_path_authority.clone(),
-                app.state::<AppState>().folder_switch.clone(),
-                Arc::clone(&app.state::<AppState>().startup_owners_reconciled),
+                app.state::<StudioState>().pgn_path_authority.clone(),
+                app.state::<StudioState>().folder_switch.clone(),
+                Arc::clone(&app.state::<StudioState>().startup_owners_reconciled),
                 version_store,
                 startup_sweeps_enabled,
             ));
             infra::archive_staging_sweep::start(
                 crate::infra::path_authority::AppDataDir::for_app(app.handle()),
-                &app.state::<AppState>(),
+                &app.state::<StudioState>(),
                 startup_sweeps_enabled,
             );
             if !pending_legacy_migrations.is_empty() {
-                let migration_state = app.state::<AppState>().inner().clone();
+                let migration_state = app.state::<StudioState>().core.clone();
                 let migration_dirs =
                     crate::infra::path_authority::DefaultDirSource::App(app.handle().clone());
                 let handle = tauri::async_runtime::spawn(async move {
@@ -2697,11 +1580,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     )
                     .await;
                 });
-                app.state::<AppState>()
+                app.state::<StudioState>()
                     .folder_switch
                     .set_migration_task(handle);
             }
-            db::linked_collections::initialize(app.handle(), &app.state::<AppState>())
+            db::linked_collections::initialize(app.handle(), &app.state::<StudioState>())
                 .map_err(|error| format!("collection service initialization failed: {error}"))?;
 
             // #[cfg(any(windows, target_os = "macos"))]
@@ -2710,9 +1593,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             specta_builder.mount_events(app);
 
             let library_sync =
-                crate::library_sync::initialize(app.handle(), &app.state::<AppState>())
+                crate::library_sync::initialize(app.handle(), &app.state::<StudioState>())
                     .map_err(|error| format!("Library sync initialization failed: {error}"))?;
-            app.state::<AppState>()
+            app.state::<StudioState>()
                 .library_sync
                 .set(library_sync)
                 .map_err(|_| "Library sync was already initialized")?;
@@ -2811,7 +1694,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The OS credential manager is shared by every build on the machine, so the store is
     // constructed with the running bundle identifier. Build the application and its logging
     // plugin before the process-lifetime clients so startup can record construction failures.
-    let app_state = AppState::try_new(Arc::new(crate::credentials::CredentialManager::new(
+    let app_state = StudioState::try_new(Arc::new(crate::credentials::CredentialManager::new(
         Arc::new(crate::credentials::OsCredentialStore::new(
             &app.config().identifier,
         )),
@@ -2820,7 +1703,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         log::error!("application state could not be initialized: {error}");
         error
     })?;
-    app.manage(app_state);
+    manage_state(&app, app_state);
     // The endgame trainer's tablebase service; its tables are built on first use, and its
     // downloaded sets are read from the app-owned endgame-tables directory.
     let endgame_handle = app.handle().clone();
@@ -2838,7 +1721,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ..
             } = &event
             {
-                cancel_destroyed_window_operations(&app.state::<AppState>(), label);
+                cancel_destroyed_window_operations(&app.state::<StudioState>(), label);
                 second_window::end_with_main_window(app, label);
             }
             // macOS delivers a clicked link to the running or starting application as an event,
@@ -2882,7 +1765,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         if let Some(sweep) = app_handle.try_state::<coach::ScoresheetPhotoSweep>() {
                             sweep.shutdown().await;
                         }
-                        let state = app_handle.state::<AppState>();
+                        let state = app_handle.state::<StudioState>();
                         state.folder_switch.cancel_migrations();
                         shutdown_with_catalog_authority(
                             shutdown_backend_with_attachments(
@@ -2955,636 +1838,6 @@ fn is_bmi2_compatible() -> bool {
 fn memory_size() -> u32 {
     let total_bytes = sysinfo::System::new_all().total_memory();
     (total_bytes / 1024 / 1024) as u32
-}
-
-#[cfg(test)]
-mod search_cache_tests {
-    use super::*;
-    use crate::db::SearchIndexChunk;
-    use std::hash::Hash;
-    use tempfile::tempdir;
-
-    fn assert_clear_keeps_the_live_lock<K: Clone + Eq + Hash + Send + Sync>(
-        cache: &Arc<SearchCache>,
-        registry: fn(&SearchCache) -> &KeyedLocks<K, parking_lot::Mutex<()>>,
-        key: K,
-    ) {
-        let holder = registry(cache).lease(key.clone());
-        let held = holder.lock();
-        let worker_cache = Arc::clone(cache);
-        let worker_key = key.clone();
-        let (waiting_tx, waiting_rx) = std::sync::mpsc::sync_channel(1);
-        let (acquired_tx, acquired_rx) = std::sync::mpsc::sync_channel(1);
-        let cancellation = tokio_util::sync::CancellationToken::new();
-        let worker_cancellation = cancellation.clone();
-
-        std::thread::scope(|scope| {
-            let worker = scope.spawn(move || {
-                let worker_lease = registry(&worker_cache).lease(worker_key);
-                let _ = waiting_tx.send(());
-                let acquired = worker_lease.lock_cancellable(&worker_cancellation).is_ok();
-                let _ = acquired_tx.send(acquired);
-            });
-
-            waiting_rx
-                .recv_timeout(Duration::from_secs(5))
-                .expect("second thread takes its lease before waiting");
-            cache.clear();
-            let third = registry(cache).lease(key);
-            assert!(third.try_lock().is_none());
-            drop(held);
-            assert!(acquired_rx
-                .recv_timeout(Duration::from_secs(5))
-                .expect("second thread acquires after the holder releases"));
-            worker.join().expect("second lease holder must finish");
-            drop(third);
-        });
-
-        drop(holder);
-        assert_eq!(registry(cache).len(), 0);
-    }
-
-    fn generation_registry(cache: &SearchCache) -> &KeyedLocks<(u64, u64), parking_lot::Mutex<()>> {
-        &cache.generation_locks
-    }
-
-    fn collision_registry(
-        cache: &SearchCache,
-    ) -> &KeyedLocks<(GameQuery, (u64, u64)), parking_lot::Mutex<()>> {
-        &cache.collisions
-    }
-
-    #[test]
-    fn bounded_cache_evicts_the_oldest_key() {
-        let mut cache = BoundedSearchCache::default();
-        cache.insert("first", 1, 2);
-        cache.insert("second", 2, 2);
-        cache.insert("third", 3, 2);
-        assert_eq!(cache.get(&"first"), None);
-        assert_eq!(cache.get(&"second"), Some(2));
-        assert_eq!(cache.get(&"third"), Some(3));
-    }
-
-    #[test]
-    fn weighted_cache_preserves_lru_and_accounts_for_replacement_and_retention() {
-        let mut cache = WeightedSearchCache::default();
-        cache.insert("first", 1, 4, 2, 10);
-        cache.insert("second", 2, 4, 2, 10);
-        assert_eq!(cache.get(&"first"), Some(1));
-        cache.insert("third", 3, 4, 2, 10);
-        assert_eq!(cache.get(&"second"), None);
-        assert_eq!(cache.get(&"first"), Some(1));
-        assert_eq!(cache.bytes, 8);
-
-        // Replacement releases its old weight and refreshes recency.
-        cache.insert("third", 30, 6, 2, 10);
-        assert_eq!(cache.bytes, 10);
-        cache.insert("third", 300, 11, 2, 10);
-        assert_eq!(cache.get(&"third"), Some(30));
-        assert_eq!(cache.bytes, 10);
-        cache.insert("fourth", 4, 7, 2, 10);
-        assert_eq!(cache.get(&"first"), None);
-        assert_eq!(cache.get(&"third"), None);
-        assert_eq!(cache.get(&"fourth"), Some(4));
-        assert_eq!(cache.bytes, 7);
-
-        cache.insert("fifth", 5, 3, 2, 10);
-        cache.retain(|key, _| *key == "fifth");
-        assert_eq!(cache.get(&"fourth"), None);
-        assert_eq!(cache.bytes, 3);
-        cache.insert("sixth", 6, 7, 2, 10);
-        assert_eq!(cache.get(&"fifth"), Some(5));
-        assert_eq!(cache.get(&"sixth"), Some(6));
-        assert_eq!(cache.bytes, 10);
-    }
-
-    #[test]
-    fn database_and_index_revisions_do_not_share_cache_identity() {
-        let directory = tempdir().unwrap();
-        let first_database = directory.path().join("first.db");
-        let second_database = directory.path().join("second.db");
-        std::fs::write(&first_database, []).unwrap();
-        std::fs::write(&second_database, []).unwrap();
-        SearchIndexChunk::default()
-            .write_to(db::get_index_path(&first_database))
-            .unwrap();
-        let mut changed = SearchIndexChunk::default();
-        changed.entries.push(crate::db::SearchGameEntry {
-            id: 1,
-            white_id: 1,
-            black_id: 2,
-            date: None,
-            result: Default::default(),
-            pawn_home: 0,
-            white_material: 0,
-            black_material: 0,
-            white_elo: 0,
-            black_elo: 0,
-            fen: None,
-            moves: vec![],
-            time_classes: crate::db::time_class::NO_CLUE_TIME_CLASSES,
-        });
-        changed
-            .write_to(db::get_index_path(&second_database))
-            .unwrap();
-
-        let first = SearchIndexIdentity::for_test_database(
-            &first_database,
-            IndexSource::from_database(&first_database, 0).unwrap(),
-        )
-        .unwrap();
-        let second = SearchIndexIdentity::for_test_database(
-            &second_database,
-            IndexSource::from_database(&second_database, 0).unwrap(),
-        )
-        .unwrap();
-        assert_ne!(first, second);
-        assert_ne!(first.source.object, second.source.object);
-        assert_eq!(first.parent_object, second.parent_object);
-    }
-
-    #[test]
-    fn identity_uses_only_the_preferred_sidecar_descriptor() {
-        let directory = tempdir().unwrap();
-        let database = directory.path().join("legacy.db");
-        std::fs::write(&database, []).unwrap();
-        let legacy = database.with_extension("ecsi");
-        std::fs::write(&legacy, [0_u8; 3]).unwrap();
-
-        let absent = SearchIndexIdentity::for_test_database(
-            &database,
-            IndexSource::from_database(&database, 0).unwrap(),
-        );
-        assert!(absent.is_err());
-
-        let preferred = db::get_index_path(&database);
-        SearchIndexChunk::default().write_to(&preferred).unwrap();
-        let identity = SearchIndexIdentity::for_test_database(
-            &database,
-            IndexSource::from_database(&database, 0).unwrap(),
-        )
-        .unwrap();
-        let preferred_file = std::fs::File::open(&preferred).unwrap();
-        assert_eq!(
-            identity.sidecar_object,
-            crate::infra::path_authority::opened_file_identity(&preferred_file).unwrap()
-        );
-        assert_eq!(identity.length, preferred_file.metadata().unwrap().len());
-        assert_ne!(
-            identity.sidecar_object,
-            crate::infra::path_authority::opened_file_identity(
-                &std::fs::File::open(&legacy).unwrap()
-            )
-            .unwrap()
-        );
-    }
-
-    #[test]
-    fn invalidation_matches_replaced_database_at_the_same_path() {
-        let (directory, cache, database, identity, key) = invalidation_fixture();
-        std::fs::rename(&database, directory.path().join("old.db")).unwrap();
-        std::fs::write(&database, b"replacement").unwrap();
-        let target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&database).unwrap();
-        assert_ne!(identity.source.object, target.identity());
-        assert_eq!(
-            identity.parent_object,
-            search_parent_identity(&target).unwrap()
-        );
-        cache.invalidate_database(&target);
-        assert!(
-            cache.get_index(&identity).is_none(),
-            "same-path replacement must evict the index"
-        );
-        assert!(
-            cache.get_result(&key).is_none(),
-            "same-path replacement must evict results"
-        );
-    }
-
-    #[test]
-    fn invalidation_matches_the_database_object_through_a_hard_link() {
-        let (directory, cache, database, identity, key) = invalidation_fixture();
-        let other_parent = directory.path().join("other-parent");
-        std::fs::create_dir(&other_parent).unwrap();
-        let alias = other_parent.join("alias.db");
-        std::fs::hard_link(&database, &alias).unwrap();
-        let target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&alias).unwrap();
-        assert_eq!(identity.source.object, target.identity());
-        assert_ne!(
-            identity.parent_object,
-            search_parent_identity(&target).unwrap()
-        );
-        cache.invalidate_database(&target);
-        assert!(
-            cache.get_index(&identity).is_none(),
-            "hard-link alias must evict the index"
-        );
-        assert!(
-            cache.get_result(&key).is_none(),
-            "hard-link alias must evict results"
-        );
-    }
-
-    #[test]
-    fn invalidation_keeps_another_database_object_at_another_path() {
-        let (directory, cache, _database, identity, key) = invalidation_fixture();
-        let other_parent = directory.path().join("other-parent");
-        std::fs::create_dir(&other_parent).unwrap();
-        let other = other_parent.join("other.db");
-        std::fs::write(&other, b"other").unwrap();
-        let target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&other).unwrap();
-        assert_ne!(identity.source.object, target.identity());
-        assert_ne!(
-            identity.parent_object,
-            search_parent_identity(&target).unwrap()
-        );
-        cache.invalidate_database(&target);
-        assert!(
-            cache.get_index(&identity).is_some(),
-            "unrelated database must keep the index"
-        );
-        assert!(
-            cache.get_result(&key).is_some(),
-            "unrelated database must keep results"
-        );
-    }
-
-    #[test]
-    fn scope_barrier_waits_for_an_active_reader_and_refuses_new_mappings() {
-        let directory = tempdir().unwrap();
-        let nested = directory.path().join("folder/inner");
-        std::fs::create_dir_all(&nested).unwrap();
-        let cache = Arc::new(SearchCache::default());
-        let (identity, _) = seed_database(&cache, &nested.join("cached.db"));
-        let reader = cache.get_index(&identity).unwrap();
-        let root = crate::infra::path_authority::open_directory_for_identity_probe(
-            &directory.path().join("folder"),
-        )
-        .unwrap();
-        let scope = db::quiesce::QuiesceScope::for_tree(&root, &CancellationToken::new()).unwrap();
-
-        // A reader that outlives the bound refuses with the retryable busy conflict and leaves
-        // no barrier behind.
-        let refused = cache
-            .quiesce_scope_until(&scope, Instant::now(), &CancellationToken::new())
-            .err()
-            .expect("an active reader must hold the barrier");
-        assert!(refused.is_database_busy());
-        assert!(!cache.barrier.lock().unwrap().covers(&identity));
-
-        // The barrier returns only after the in-flight reader released its mapping.
-        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
-        std::thread::scope(|threads| {
-            let barrier_cache: &SearchCache = &cache;
-            let scope = scope.clone();
-            let waiter = threads.spawn(move || {
-                let guard = barrier_cache
-                    .quiesce_scope(&scope, &CancellationToken::new())
-                    .unwrap();
-                let _ = entered_tx.send(());
-                guard
-            });
-            assert!(
-                entered_rx.recv_timeout(Duration::from_millis(200)).is_err(),
-                "the barrier must not return while a reader holds the mapping"
-            );
-            drop(reader);
-            entered_rx
-                .recv_timeout(Duration::from_secs(5))
-                .expect("the barrier returns once the reader is gone");
-            let guard = waiter.join().unwrap();
-            assert_eq!(cache.cached_index_count(), 0);
-            let fresh =
-                MmapSearchIndex::open(db::get_index_path(&nested.join("cached.db"))).unwrap();
-            assert!(cache
-                .insert_index(identity.clone(), fresh, cache.invalidation_snapshot())
-                .unwrap_err()
-                .is_database_busy());
-            drop(guard);
-        });
-        let fresh = MmapSearchIndex::open(db::get_index_path(&nested.join("cached.db"))).unwrap();
-        cache
-            .insert_index(identity.clone(), fresh, cache.invalidation_snapshot())
-            .expect("mapping is admitted again after the barrier lifts");
-    }
-
-    #[test]
-    fn scope_barrier_keeps_mappings_outside_its_scope() {
-        let directory = tempdir().unwrap();
-        std::fs::create_dir_all(directory.path().join("moved")).unwrap();
-        std::fs::create_dir_all(directory.path().join("kept")).unwrap();
-        let cache = SearchCache::default();
-        let (kept, _) = seed_database(&cache, &directory.path().join("kept/kept.db"));
-        let _held_reader = cache.get_index(&kept).unwrap();
-        let moved = crate::infra::path_authority::open_directory_for_identity_probe(
-            &directory.path().join("moved"),
-        )
-        .unwrap();
-        let scope = db::quiesce::QuiesceScope::for_tree(&moved, &CancellationToken::new()).unwrap();
-        let guard = cache
-            .quiesce_scope_until(&scope, Instant::now(), &CancellationToken::new())
-            .expect("a reader outside the scope never holds the barrier");
-        assert!(cache.get_index(&kept).is_some());
-        drop(guard);
-    }
-
-    fn invalidation_fixture() -> (
-        tempfile::TempDir,
-        SearchCache,
-        PathBuf,
-        SearchIndexIdentity,
-        SearchResultKey,
-    ) {
-        let directory = tempdir().unwrap();
-        let database = directory.path().join("cached.db");
-        let cache = SearchCache::default();
-        let (identity, key) = seed_database(&cache, &database);
-        (directory, cache, database, identity, key)
-    }
-
-    fn seed_database(
-        cache: &SearchCache,
-        database: &Path,
-    ) -> (SearchIndexIdentity, SearchResultKey) {
-        std::fs::write(database, b"database").unwrap();
-        let preferred = db::get_index_path(database);
-        let source = IndexSource::from_database(database, 0).unwrap();
-        SearchIndexChunk::default()
-            .write_to_with_source(&preferred, source.clone())
-            .unwrap()
-            .expect_durable();
-        let identity = SearchIndexIdentity::for_test_database(database, source).unwrap();
-        let index = MmapSearchIndex::open(&preferred).unwrap();
-        let key = SearchResultKey::new(GameQuery::new(), identity.clone());
-        cache
-            .insert_index(identity.clone(), index, cache.invalidation_snapshot())
-            .unwrap();
-        cache.insert_result(key.clone(), (Vec::new(), Vec::new()));
-        (identity, key)
-    }
-
-    #[test]
-    fn invalidation_matches_replacement_with_changed_spelling_and_keeps_readers() {
-        let (directory, cache, database, identity, key) = invalidation_fixture();
-        let reader = cache.get_index(&identity).unwrap();
-        let snapshot = cache.invalidation_snapshot();
-        std::fs::rename(&database, directory.path().join("old.db")).unwrap();
-        let replacement = directory.path().join("CACHED.db");
-        std::fs::write(&replacement, b"replacement").unwrap();
-        let target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&replacement).unwrap();
-        assert_ne!(identity.source.object, target.identity());
-        assert_ne!(database.file_name(), replacement.file_name());
-        cache.invalidate_database(&target);
-        assert!(
-            cache.get_index(&identity).is_none(),
-            "changed object and spelling must evict index"
-        );
-        assert!(
-            cache.get_result(&key).is_none(),
-            "changed object and spelling must evict result"
-        );
-        assert_eq!(
-            reader.source(),
-            &identity.source,
-            "readers retain the mapped generation"
-        );
-        cache
-            .insert_index(identity.clone(), reader, snapshot)
-            .unwrap();
-        assert!(
-            cache.get_index(&identity).is_none(),
-            "late insertion must remain uncached"
-        );
-    }
-
-    #[test]
-    fn invalidation_evicts_other_objects_in_the_same_parent_only() {
-        let (directory, cache, database, identity, key) = invalidation_fixture();
-        let (sibling, sibling_key) = seed_database(&cache, &directory.path().join("sibling.db"));
-        let unrelated = tempdir().unwrap();
-        let (other, other_key) = seed_database(&cache, &unrelated.path().join("other.db"));
-        let target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&database).unwrap();
-        assert_ne!(sibling.source.object, target.identity());
-        cache.invalidate_database(&target);
-        for (identity, key) in [(&identity, &key), (&sibling, &sibling_key)] {
-            assert!(
-                cache.get_index(identity).is_none(),
-                "same parent must evict index"
-            );
-            assert!(
-                cache.get_result(key).is_none(),
-                "same parent must evict result"
-            );
-        }
-        assert!(
-            cache.get_index(&other).is_some(),
-            "different directory keeps index"
-        );
-        assert!(
-            cache.get_result(&other_key).is_some(),
-            "different directory keeps result"
-        );
-    }
-
-    #[test]
-    fn parent_metadata_failure_evicts_both_caches_and_rejects_late_insertion() {
-        let (_directory, cache, database, identity, key) = invalidation_fixture();
-        let unrelated = tempdir().unwrap();
-        let (other, other_key) = seed_database(&cache, &unrelated.path().join("other.db"));
-        let reader = cache.get_index(&identity).unwrap();
-        let snapshot = cache.invalidation_snapshot();
-        let target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&database).unwrap();
-        FAIL_NEXT_SEARCH_PARENT_IDENTITY.with(|fail| fail.set(true));
-        cache.invalidate_database(&target);
-        assert!(
-            cache.invalidation_snapshot() > snapshot,
-            "failed metadata still advances invalidation"
-        );
-        for (identity, key) in [(&identity, &key), (&other, &other_key)] {
-            assert!(
-                cache.get_index(identity).is_none(),
-                "metadata failure must clear every index"
-            );
-            assert!(
-                cache.get_result(key).is_none(),
-                "metadata failure must clear every result"
-            );
-        }
-        cache
-            .insert_index(identity.clone(), reader, snapshot)
-            .unwrap();
-        assert!(
-            cache.get_index(&identity).is_none(),
-            "metadata failure must reject late insertion"
-        );
-    }
-
-    fn assert_alias_shares_cache_and_leases(
-        database: &Path,
-        alias: &Path,
-        cache: &SearchCache,
-        identity: &SearchIndexIdentity,
-        key: &SearchResultKey,
-    ) {
-        use crate::infra::path_authority::DatabaseFileTarget;
-        let original = DatabaseFileTarget::for_test_path(database).unwrap();
-        let aliased = DatabaseFileTarget::for_test_path(alias).unwrap();
-        assert_ne!(original.path(), aliased.path());
-        assert_eq!(original.identity(), aliased.identity());
-        let alias_identity =
-            SearchIndexIdentity::for_test_database(alias, identity.source.clone()).unwrap();
-        assert_eq!(
-            &alias_identity, identity,
-            "aliases mapping one sidecar must have equal identities"
-        );
-        assert!(
-            cache.get_index(&alias_identity).is_some(),
-            "alias must reuse cached index"
-        );
-        let alias_key = SearchResultKey::new(key.query.clone(), alias_identity.clone());
-        assert!(
-            cache.get_result(&alias_key).is_some(),
-            "alias must reuse cached result"
-        );
-        // A competing mapping with distinct provenance proves insert returns the existing mapping.
-        let alternate = database.with_extension("alternate.ecsi");
-        let mut alternate_source = identity.source.clone();
-        alternate_source.revision += 1;
-        SearchIndexChunk::default()
-            .write_to_with_source(&alternate, alternate_source)
-            .unwrap()
-            .expect_durable();
-        let shared = cache
-            .insert_index(
-                alias_identity,
-                MmapSearchIndex::open(alternate).unwrap(),
-                cache.invalidation_snapshot(),
-            )
-            .unwrap();
-        assert_eq!(
-            shared.source(),
-            &identity.source,
-            "alias insertion must deduplicate the mapped index"
-        );
-        assert_eq!(cache.cached_index_count(), 1);
-        let generation = cache.generation_lock(&original);
-        let alias_generation = cache.generation_lock(&aliased);
-        let held = generation.lock();
-        assert!(
-            alias_generation.try_lock().is_none(),
-            "aliases share generation exclusion"
-        );
-        drop(held);
-        let collision = cache.collision_lock(key.query.clone(), &original);
-        let alias_collision = cache.collision_lock(key.query.clone(), &aliased);
-        let held = collision.lock();
-        assert!(
-            alias_collision.try_lock().is_none(),
-            "aliases share collision exclusion"
-        );
-        let mut other_query = key.query.clone();
-        other_query.player1 = Some(1);
-        assert!(cache
-            .collision_lock(other_query, &aliased)
-            .try_lock()
-            .is_some());
-        drop(held);
-    }
-
-    #[test]
-    fn hard_link_aliases_share_identity_cache_and_leases() {
-        let (directory, cache, database, identity, key) = invalidation_fixture();
-        let alias = directory.path().join("alias.db");
-        std::fs::hard_link(&database, &alias).unwrap();
-        std::fs::hard_link(db::get_index_path(&database), db::get_index_path(&alias)).unwrap();
-        assert_alias_shares_cache_and_leases(&database, &alias, &cache, &identity, &key);
-    }
-
-    #[test]
-    fn native_case_aliases_share_identity_cache_and_leases() {
-        let (directory, cache, database, identity, key) = invalidation_fixture();
-        let alias = directory.path().join("CACHED.db");
-        if let Err(error) = std::fs::metadata(&alias) {
-            assert_eq!(error.kind(), io::ErrorKind::NotFound);
-            writeln!(
-                std::io::stderr().lock(),
-                "CASE_ALIAS_APPLICABLE=false: alternate spelling is absent on this volume"
-            )
-            .unwrap();
-            return;
-        }
-        writeln!(
-            std::io::stderr().lock(),
-            "CASE_ALIAS_APPLICABLE=true: alternate spelling resolves on this volume"
-        )
-        .unwrap();
-        assert_alias_shares_cache_and_leases(&database, &alias, &cache, &identity, &key);
-        std::fs::rename(&database, directory.path().join("old.db")).unwrap();
-        std::fs::write(&alias, b"replacement").unwrap();
-        let target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&alias).unwrap();
-        assert_ne!(identity.source.object, target.identity());
-        cache.invalidate_database(&target);
-        assert!(
-            cache.get_index(&identity).is_none(),
-            "native alias replacement evicts index"
-        );
-        assert!(
-            cache.get_result(&key).is_none(),
-            "native alias replacement evicts result"
-        );
-    }
-
-    #[test]
-    fn parent_metadata_failure_during_identity_construction_propagates() {
-        let (_directory, _cache, database, identity, _key) = invalidation_fixture();
-        FAIL_NEXT_SEARCH_PARENT_IDENTITY.with(|fail| fail.set(true));
-        let result = SearchIndexIdentity::for_test_database(&database, identity.source);
-        assert!(
-            matches!(result, Err(Error::Io(_))),
-            "parent metadata error must propagate before publication"
-        );
-    }
-
-    #[test]
-    fn generation_lock_is_shared_only_for_the_same_object() {
-        let (directory, cache, database, _identity, _key) = invalidation_fixture();
-        let other_database = directory.path().join("other.db");
-        seed_database(&cache, &other_database);
-        let target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&database).unwrap();
-        let other_target =
-            crate::infra::path_authority::DatabaseFileTarget::for_test_path(&other_database)
-                .unwrap();
-        assert_ne!(target.identity(), other_target.identity());
-        let first = cache.generation_lock(&target);
-        let same = cache.generation_lock(&target);
-        let other = cache.generation_lock(&other_target);
-        let held = first.lock();
-        assert!(same.try_lock().is_none());
-        assert!(other.try_lock().is_some());
-        drop(held);
-        let first_collision = cache.collision_lock(GameQuery::new(), &target);
-        let same_collision = cache.collision_lock(GameQuery::new(), &target);
-        let other_collision = cache.collision_lock(GameQuery::new(), &other_target);
-        let held = first_collision.lock();
-        assert!(same_collision.try_lock().is_none());
-        assert!(other_collision.try_lock().is_some());
-        drop(held);
-    }
-
-    #[test]
-    fn clear_keeps_generation_and_collision_locks_with_live_leases() {
-        let cache = Arc::new(SearchCache::default());
-        assert_clear_keeps_the_live_lock(&cache, generation_registry, (1, 1));
-        assert_clear_keeps_the_live_lock(&cache, collision_registry, (GameQuery::new(), (1, 1)));
-    }
 }
 
 #[cfg(test)]
@@ -3757,7 +2010,7 @@ mod native_window_operation_wiring_tests {
         assert!(event_loop.contains("cancel_destroyed_window_operations"));
         assert!(event_loop.contains(", label);"));
         assert!(!event_loop
-            .contains("cancel_destroyed_window_operations(&app.state::<AppState>(), \"main\")"));
+            .contains("cancel_destroyed_window_operations(&app.state::<StudioState>(), \"main\")"));
     }
 
     #[tokio::test]
@@ -3827,86 +2080,11 @@ mod native_window_operation_wiring_tests {
             .unwrap()
             .contains(&"held worker".to_string()));
     }
-
-    #[test]
-    fn raw_read_claims_reject_wrong_owner_duplicate_and_expired_without_accepted_fallback() {
-        let mut state = AppState::default();
-        let ticket = state.operations.prepare_read("owner").unwrap();
-        assert!(
-            native_read_operation_for_owner(Some(ticket.clone()), "wrong", &state, "raw read")
-                .is_err()
-        );
-        assert!(state.operations.outstanding_labels().unwrap().is_empty());
-        let lease =
-            native_read_operation_for_owner(Some(ticket.clone()), "owner", &state, "raw read")
-                .unwrap();
-        assert!(
-            native_read_operation_for_owner(Some(ticket), "owner", &state, "raw read").is_err()
-        );
-        drop(lease);
-
-        state.operations = OperationRegistry::with_reservation_ttl(Duration::ZERO);
-        let expired = state.operations.prepare_read("owner").unwrap();
-        assert!(
-            native_read_operation_for_owner(Some(expired), "owner", &state, "raw read").is_err()
-        );
-        assert!(state.operations.outstanding_labels().unwrap().is_empty());
-
-        let accepted =
-            native_read_operation_for_owner(None, "owner", &state, "accepted read").unwrap();
-        assert_eq!(
-            state.operations.outstanding_labels().unwrap(),
-            vec!["accepted read"]
-        );
-        drop(accepted);
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn estimated_search_result_includes_recency_allocations(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let mut result = (
-            vec![PositionStats {
-                move_: "e4".into(),
-                white: 3,
-                draw: 0,
-                black: 0,
-                unknown: 0,
-                last_played: None,
-                year_counts: vec![],
-                recent: vec![],
-                rating_bands: Vec::new(),
-            }],
-            vec![],
-        );
-        let empty_recency = estimated_search_result_bytes(&result);
-        let mut date = String::with_capacity(32);
-        date.push_str("2026.11.08");
-        result.0[0].last_played = Some(date);
-        assert_eq!(estimated_search_result_bytes(&result), empty_recency + 32);
-        result.0[0].year_counts = serde_json::from_str(r#"[{"year":2026,"count":3}]"#)?;
-        result.0[0].year_counts.reserve(5);
-        let year_bytes =
-            result.0[0].year_counts.capacity() * std::mem::size_of_val(&result.0[0].year_counts[0]);
-        assert_eq!(
-            estimated_search_result_bytes(&result),
-            empty_recency + 32 + year_bytes
-        );
-        result.0[0].recent = serde_json::from_str(r#"[{"date":"2026.11.08","game_id":7}]"#)?;
-        result.0[0].recent.reserve(4);
-        let recent_bytes = result.0[0].recent.capacity()
-            * std::mem::size_of_val(&result.0[0].recent[0])
-            + result.0[0].recent[0].date.capacity();
-        assert_eq!(
-            estimated_search_result_bytes(&result),
-            empty_recency + 32 + year_bytes + recent_bytes
-        );
-        Ok(())
-    }
 
     #[test]
     fn native_picker_conversions_use_the_shared_redacting_helper() {
@@ -4049,39 +2227,6 @@ mod tests {
         );
     }
 
-    fn test_credentials() -> Arc<crate::credentials::CredentialManager> {
-        Arc::new(crate::credentials::CredentialManager::default())
-    }
-
-    fn failing_client_builder() -> reqwest::ClientBuilder {
-        reqwest::Client::builder().user_agent("\n")
-    }
-
-    #[test]
-    fn app_state_constructs_both_http_clients() {
-        assert!(AppState::try_new(test_credentials()).is_ok());
-    }
-
-    #[test]
-    fn app_state_propagates_download_client_construction_failure() {
-        assert!(AppState::try_new_with_builders(
-            test_credentials(),
-            failing_client_builder(),
-            reqwest::Client::builder(),
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn app_state_propagates_json_client_failure_after_download_client_succeeds() {
-        assert!(AppState::try_new_with_builders(
-            test_credentials(),
-            reqwest::Client::builder(),
-            failing_client_builder(),
-        )
-        .is_err());
-    }
-
     #[test]
     fn exit_requests_are_blocked_until_cleanup_is_done() {
         let guard = ExitGuard::default();
@@ -4095,566 +2240,6 @@ mod tests {
         );
         guard.finish();
         assert!(matches!(guard.request(), ExitDecision::AllowExit));
-    }
-
-    #[tokio::test]
-    async fn catalog_install_shutdown_clear_runs_after_complete_success() {
-        let supervisor = EngineSupervisor::default();
-        let games = GameManager::new();
-        let operations = OperationRegistry::default();
-        let order = std::cell::RefCell::new(Vec::new());
-        assert!(
-            shutdown_with_catalog_clear(
-                async {
-                    let success = shutdown_backend_with_attachments(
-                        &supervisor,
-                        &games,
-                        None,
-                        &operations,
-                        std::future::ready(Ok(())),
-                        std::future::ready(Ok(())),
-                        Duration::from_secs(1),
-                    )
-                    .await;
-                    order.borrow_mut().push("teardown complete");
-                    success
-                },
-                |_| async {
-                    assert_eq!(*order.borrow(), vec!["teardown complete"]);
-                    assert!(operations.prepare_download("sealed").is_err());
-                    order.borrow_mut().push("clear complete");
-                    Ok(())
-                },
-                Duration::from_secs(1)
-            )
-            .await
-        );
-        assert_eq!(*order.borrow(), vec!["teardown complete", "clear complete"]);
-    }
-
-    #[tokio::test]
-    async fn catalog_install_shutdown_false_teardown_never_clears() {
-        let supervisor = EngineSupervisor::default();
-        let games = GameManager::new();
-        let operations = OperationRegistry::default();
-        assert!(
-            !shutdown_with_catalog_clear(
-                shutdown_backend_with_attachments(
-                    &supervisor,
-                    &games,
-                    None,
-                    &operations,
-                    std::future::ready(Err("catalog teardown refusal".into())),
-                    std::future::ready(Ok(())),
-                    Duration::from_secs(1),
-                ),
-                |_| async { panic!("false teardown cannot clear markers") },
-                Duration::from_secs(1)
-            )
-            .await
-        );
-    }
-
-    #[tokio::test]
-    async fn catalog_install_shutdown_pending_clear_is_bounded_and_cancels_access() {
-        let token = std::cell::RefCell::new(None);
-        let capture = crate::error::LogCaptureScope::start();
-        let success = tokio::time::timeout(
-            Duration::from_secs(1),
-            shutdown_with_catalog_clear(
-                std::future::ready(true),
-                |cancellation| {
-                    *token.borrow_mut() = Some(cancellation);
-                    std::future::pending::<Result<(), Error>>()
-                },
-                Duration::from_millis(20),
-            ),
-        )
-        .await
-        .expect("pending clear cannot prevent exit");
-        assert!(!success);
-        assert!(token.borrow().as_ref().unwrap().is_cancelled());
-        assert!(capture.records().iter().any(|record| {
-            record
-                .message
-                .contains("catalog install session clear exceeded")
-        }));
-    }
-
-    #[tokio::test]
-    async fn catalog_install_shutdown_clear_failure_is_returned_and_logged() {
-        let capture = crate::error::LogCaptureScope::start();
-        assert!(
-            !shutdown_with_catalog_clear(
-                std::future::ready(true),
-                |_| async { Err(Error::InvalidInput("catalog-clear-proof-failure".into())) },
-                Duration::from_secs(1)
-            )
-            .await
-        );
-        assert!(capture
-            .records()
-            .iter()
-            .any(|record| record.message.contains("catalog-clear-proof-failure")));
-    }
-
-    #[tokio::test]
-    async fn catalog_install_shutdown_timed_out_or_panicked_teardown_never_clears() {
-        assert!(
-            !shutdown_with_catalog_clear(
-                std::future::pending::<bool>(),
-                |_| async { panic!("timed-out teardown cannot clear markers") },
-                Duration::from_millis(20)
-            )
-            .await
-        );
-        let panic = tokio::spawn(shutdown_with_catalog_clear(
-            async { panic!("catalog teardown panic") },
-            |_| async { panic!("panicked teardown cannot clear markers") },
-            Duration::from_secs(1),
-        ))
-        .await
-        .unwrap_err();
-        assert!(panic.is_panic());
-    }
-
-    #[tokio::test]
-    async fn shutdown_with_nothing_running_is_a_no_op_and_repeatable() {
-        let supervisor = EngineSupervisor::default();
-        let games = GameManager::new();
-        let operations = OperationRegistry::default();
-        assert!(
-            shutdown_backend_with_attachments(
-                &supervisor,
-                &games,
-                None,
-                &operations,
-                std::future::ready(Ok(())),
-                std::future::ready(Ok(())),
-                Duration::from_secs(30),
-            )
-            .await
-        );
-        assert!(
-            shutdown_backend_with_attachments(
-                &supervisor,
-                &games,
-                None,
-                &operations,
-                std::future::ready(Ok(())),
-                std::future::ready(Ok(())),
-                Duration::from_secs(30),
-            )
-            .await
-        );
-    }
-
-    #[tokio::test]
-    async fn retained_cleanup_native_shutdown_reports_production_game_failure_within_budget() {
-        let supervisor = Arc::new(EngineSupervisor::default());
-        let games = Arc::new(GameManager::new());
-        games
-            .install_failed_production_cleanup_test_session(
-                supervisor.clone(),
-                "retained-native-shutdown",
-            )
-            .await;
-        let operations = OperationRegistry::default();
-        let result = tokio::time::timeout(
-            SHUTDOWN_BUDGET,
-            shutdown_backend_with_attachments(
-                &supervisor,
-                &games,
-                None,
-                &operations,
-                std::future::ready(Ok(())),
-                std::future::ready(Ok(())),
-                SHUTDOWN_BUDGET,
-            ),
-        )
-        .await
-        .expect("retained failed game cannot extend process shutdown budget");
-        assert!(
-            !result,
-            "native shutdown must report the production loop's retained failure after supervisor recovery"
-        );
-        let key =
-            game::game_side_engine_key("retained-native-shutdown", 1, "white", "failed-shutdown")
-                .unwrap();
-        assert!(supervisor.get_exact(&key).is_none());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[tokio::test(flavor = "current_thread")]
-    async fn shutdown_engine_launch_root_reclaims_released_leaves_and_reports_failure() {
-        use crate::infra::path_authority::{EngineLaunchRoot, PathAuthority};
-
-        let directory = tempfile::tempdir().unwrap();
-        let root = EngineLaunchRoot::for_test(directory.path()).unwrap();
-        let source = directory.path().join("source");
-        std::fs::write(&source, b"released").unwrap();
-        let mut leaf = root
-            .reserve_leaves(1, "shutdown:success", "shutdown-engine")
-            .unwrap()
-            .pop()
-            .unwrap();
-        leaf.create_from(
-            &std::fs::File::open(&source).unwrap(),
-            crate::infra::path_authority::ENGINE_RESOURCE_LEAF_MODE,
-            &|| false,
-        )
-        .unwrap();
-        let leaf_path = leaf.path();
-        drop(leaf);
-        let authority = crate::infra::path_authority::SharedPathAuthority::installed(
-            PathAuthority::open_with_launch_root(
-                directory.path().join("registry.json"),
-                Vec::new(),
-                root.clone(),
-            )
-            .unwrap(),
-        );
-        let supervisor = EngineSupervisor::default();
-        let games = GameManager::new();
-        let operations = OperationRegistry::default();
-        assert!(
-            shutdown_backend_with_attachments(
-                &supervisor,
-                &games,
-                None,
-                &operations,
-                std::future::ready(Ok::<(), String>(())),
-                async move {
-                    shutdown_engine_launch_root(authority)
-                        .await
-                        .map_err(|error| error.to_string())
-                },
-                Duration::from_secs(2),
-            )
-            .await
-        );
-        assert!(!leaf_path.exists());
-
-        let failure_directory = tempfile::tempdir().unwrap();
-        let failure_root = EngineLaunchRoot::for_test(failure_directory.path()).unwrap();
-        let failure_source = failure_directory.path().join("source");
-        std::fs::write(&failure_source, b"retained").unwrap();
-        let mut failure_leaf = failure_root
-            .reserve_leaves(1, "shutdown:failure", "shutdown-engine")
-            .unwrap()
-            .pop()
-            .unwrap();
-        failure_leaf
-            .create_from(
-                &std::fs::File::open(&failure_source).unwrap(),
-                crate::infra::path_authority::ENGINE_RESOURCE_LEAF_MODE,
-                &|| false,
-            )
-            .unwrap();
-        drop(failure_leaf);
-        let failure_authority = crate::infra::path_authority::SharedPathAuthority::installed(
-            PathAuthority::open_with_launch_root(
-                failure_directory.path().join("registry.json"),
-                Vec::new(),
-                failure_root,
-            )
-            .unwrap(),
-        );
-        crate::infra::fs::set_test_removal_injector(Some(Arc::new(
-            crate::infra::fs::RemovalFault(crate::infra::fs::RemovalFaultPoint::BeforeTopOpen),
-        )));
-        let capture = crate::error::LogCaptureScope::start();
-        let failed = shutdown_backend_with_attachments(
-            &EngineSupervisor::default(),
-            &GameManager::new(),
-            None,
-            &OperationRegistry::default(),
-            std::future::ready(Ok::<(), String>(())),
-            async move {
-                shutdown_engine_launch_root(failure_authority)
-                    .await
-                    .map_err(|error| error.to_string())
-            },
-            Duration::from_secs(2),
-        )
-        .await;
-        crate::infra::fs::set_test_removal_injector(None);
-        assert!(!failed);
-        assert!(capture
-            .messages()
-            .iter()
-            .any(|message| message.contains("engine launch-root teardown failed")));
-    }
-
-    #[tokio::test]
-    async fn shutdown_seals_cancels_and_drains_a_real_native_owned_tail() {
-        let supervisor = EngineSupervisor::default();
-        let games = GameManager::new();
-        let operations = OperationRegistry::default();
-        let read_ticket = operations.prepare_read("main").unwrap();
-        let read = operations
-            .claim_read(&read_ticket, "main", "shutdown read")
-            .unwrap();
-        let read_token = read.token();
-        let accepted = operations.accept("shutdown tail").unwrap();
-        let accepted_token = accepted.token();
-        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
-        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
-        let caller = tokio::spawn(crate::infra::operations::run_native_operation(
-            accepted,
-            "shutdown tail",
-            async move {
-                let _ = entered_tx.send(());
-                let _ = release_rx.await;
-                Ok::<(), Error>(())
-            },
-        ));
-        tokio::time::timeout(Duration::from_secs(1), entered_rx)
-            .await
-            .unwrap()
-            .unwrap();
-        caller.abort();
-        let release = tokio::spawn(async move {
-            accepted_token.cancelled().await;
-            assert!(read_token.is_cancelled());
-            drop(read);
-            release_tx.send(()).unwrap();
-        });
-
-        assert!(
-            shutdown_backend_with_attachments(
-                &supervisor,
-                &games,
-                None,
-                &operations,
-                std::future::ready(Ok(())),
-                std::future::ready(Ok(())),
-                Duration::from_secs(2),
-            )
-            .await
-        );
-        tokio::time::timeout(Duration::from_secs(1), release)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(operations.accept("late mutation").is_err());
-        assert!(operations.prepare_read("main").is_err());
-        assert!(operations.wait_for_drain(Duration::ZERO).unwrap());
-    }
-
-    #[tokio::test]
-    async fn shutdown_aggregates_attachment_failure_without_skipping_other_teardown() {
-        let supervisor = EngineSupervisor::default();
-        let games = GameManager::new();
-        let operations = OperationRegistry::default();
-        let (sound_shutdown, sound_signal) = tokio::sync::oneshot::channel();
-        let sound_joined = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let sound_joined_clone = sound_joined.clone();
-        let sound_join = tauri::async_runtime::spawn(async move {
-            let _ = sound_signal.await;
-            sound_joined_clone.store(true, std::sync::atomic::Ordering::SeqCst);
-        });
-        let sound = SoundServerLifecycle::new(Some(sound_shutdown), Some(sound_join));
-        assert!(
-            !shutdown_backend_with_attachments(
-                &supervisor,
-                &games,
-                Some(&sound),
-                &operations,
-                std::future::ready(Err("cleanup failed".into())),
-                std::future::ready(Ok(())),
-                Duration::from_secs(30),
-            )
-            .await
-        );
-        assert!(sound_joined.load(std::sync::atomic::Ordering::SeqCst));
-    }
-
-    #[tokio::test]
-    async fn poisoned_operation_registry_does_not_skip_independent_shutdown_cleanup() {
-        let supervisor = EngineSupervisor::default();
-        let key = engine::EngineKey::new("shutdown".into(), "poisoned-registry".into()).unwrap();
-        let (actor, _) = engine::EngineActor::recording_test_actor(&[]);
-        supervisor
-            .replace_handle(
-                key.clone(),
-                actor,
-                "test-engine".into(),
-                crate::infra::path_authority::PathRef {
-                    id: "shutdown-test-engine".into(),
-                },
-            )
-            .await
-            .unwrap();
-        let games = GameManager::new();
-        let operations = OperationRegistry::default();
-        operations.poison_for_test();
-        let (sound_shutdown, sound_signal) = tokio::sync::oneshot::channel();
-        let sound_joined = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let sound_joined_clone = Arc::clone(&sound_joined);
-        let sound_join = tauri::async_runtime::spawn(async move {
-            let _ = sound_signal.await;
-            sound_joined_clone.store(true, std::sync::atomic::Ordering::SeqCst);
-        });
-        let sound = SoundServerLifecycle::new(Some(sound_shutdown), Some(sound_join));
-        let attachments_ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let attachments_ran_clone = Arc::clone(&attachments_ran);
-
-        assert!(
-            !shutdown_backend_with_attachments(
-                &supervisor,
-                &games,
-                Some(&sound),
-                &operations,
-                async move {
-                    attachments_ran_clone.store(true, std::sync::atomic::Ordering::SeqCst);
-                    Ok(())
-                },
-                std::future::ready(Ok(())),
-                Duration::from_secs(2),
-            )
-            .await
-        );
-        assert!(sound_joined.load(std::sync::atomic::Ordering::SeqCst));
-        assert!(attachments_ran.load(std::sync::atomic::Ordering::SeqCst));
-        assert!(supervisor.get_exact(&key).is_none());
-    }
-
-    #[tokio::test]
-    async fn shutdown_timeout_still_runs_sound_teardown_when_attachments_are_pending() {
-        let supervisor = EngineSupervisor::default();
-        let games = GameManager::new();
-        let operations = OperationRegistry::default();
-        let (sound_shutdown, sound_signal) = tokio::sync::oneshot::channel();
-        let (sound_seen_tx, sound_seen_rx) = tokio::sync::oneshot::channel();
-        let sound_join = tauri::async_runtime::spawn(async move {
-            if sound_signal.await.is_ok() {
-                let _ = sound_seen_tx.send(());
-            }
-        });
-        let sound = SoundServerLifecycle::new(Some(sound_shutdown), Some(sound_join));
-        // Pending attachment forces the 5 ms timeout path; join/shutdown slots and the oneshot prove sound teardown without racing the budget.
-        assert!(
-            !shutdown_backend_with_attachments(
-                &supervisor,
-                &games,
-                Some(&sound),
-                &operations,
-                std::future::pending::<Result<(), String>>(),
-                std::future::ready(Ok(())),
-                Duration::from_millis(5),
-            )
-            .await
-        );
-        assert!(
-            sound.join.try_lock().unwrap().is_none(),
-            "sound teardown took its join handle"
-        );
-        assert!(
-            sound.shutdown.0.lock().unwrap().is_none(),
-            "sound teardown took its shutdown sender"
-        );
-        assert_eq!(
-            tokio::time::timeout(Duration::from_secs(10), sound_seen_rx).await,
-            Ok(Ok(()))
-        );
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn shutdown_drains_real_image_issue_before_seal_rejection_cleanup() {
-        let directory = tempfile::tempdir().unwrap();
-        let registry = directory.path().join("registry.json");
-        let app_data = directory.path().join("app-data");
-        let source = directory.path().join("source.png");
-        let late_source = directory.path().join("late.png");
-        let png = b"\x89PNG\r\n\x1a\n";
-        std::fs::write(&source, png).unwrap();
-        std::fs::write(&late_source, png).unwrap();
-        let authority = crate::infra::path_authority::SharedPathAuthority::installed(
-            crate::infra::path_authority::PathAuthority::open(registry, vec![]).unwrap(),
-        );
-        let entered = Arc::new(Barrier::new(2));
-        let release = Arc::new(Barrier::new(2));
-        *workspace_commands::IMAGE_ISSUANCE_TEST_GATE
-            .get_or_init(|| Mutex::new(None))
-            .lock()
-            .unwrap() = Some(workspace_commands::ImageIssuanceTestGate {
-            entered: entered.clone(),
-            release: release.clone(),
-        });
-        let app = tauri::test::mock_app();
-        let issuing_authority = authority.clone();
-        let issuing_app = app.handle().clone();
-        let issuing = tokio::spawn(workspace_commands::issue_engine_image_blocking_async(
-            issuing_authority,
-            issuing_app,
-            source,
-            Some(crate::infra::path_authority::AppDataDir::for_test(
-                &app_data,
-            )),
-        ));
-        // The production blocking issuer has acquired its RAII lease but has not copied bytes.
-        entered.wait();
-
-        let mut draining = tokio::spawn(seal_and_drain_engine_image_issuances(authority.clone()));
-        tokio::time::timeout(Duration::from_secs(1), async {
-            loop {
-                if authority
-                    .raw_for_test()
-                    .lock()
-                    .unwrap()
-                    .as_ref()
-                    .unwrap()
-                    .engine_attachments_are_sealed()
-                {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("shutdown seals while the real copy is paused");
-        assert!(!app_data.join("engine-images").exists());
-
-        assert!(
-            tokio::time::timeout(Duration::from_millis(10), &mut draining)
-                .await
-                .is_err()
-        );
-        issuing.abort();
-        assert!(issuing
-            .await
-            .expect_err("issuer awaiter must be cancelled")
-            .is_cancelled());
-        assert!(
-            tokio::time::timeout(Duration::from_millis(10), &mut draining)
-                .await
-                .is_err(),
-            "cancelling the async caller must not release the blocking issuance lease"
-        );
-        let refusal = workspace_commands::issue_engine_image_blocking_async(
-            authority.clone(),
-            app.handle().clone(),
-            late_source,
-            Some(crate::infra::path_authority::AppDataDir::for_test(
-                &app_data,
-            )),
-        )
-        .await
-        .expect_err("new image work must refuse before opening or copying after seal");
-        assert!(matches!(refusal, Error::Conflict(message) if message.contains("sealed")));
-        assert!(!app_data.join("engine-images").exists());
-
-        // Let the already-leased production issue finish. Registration now observes the seal,
-        // and its real orphan-cleanup path must remove the copied UUID leaf before the drain ends.
-        release.wait();
-        draining.await.unwrap().unwrap();
-        let image_dir = crate::infra::path_authority::ensure_app_owned_default_dir(
-            &crate::infra::path_authority::AppDataDir::for_test(&app_data),
-            crate::infra::path_authority::AppOwnedDefaultRoot::EngineImages,
-        )
-        .unwrap();
-        assert_eq!(std::fs::read_dir(image_dir.path()).unwrap().count(), 0);
     }
 }
 
@@ -5005,8 +2590,7 @@ mod blocking_offload_scans {
 
         // The opponent import claims under its ticket, which is also its progress id.
         let opponents = include_str!("infra/operations/opponents.rs");
-        let opponent_command =
-            body_at_indent(opponents, "pub(crate) async fn import_opponent_games(");
+        let opponent_command = body_at_indent(opponents, "pub async fn import_opponent_games(");
         assert_eq!(
             opponent_command.matches("window.label()").count(),
             1,
@@ -5421,7 +3005,7 @@ mod blocking_offload_scans {
             .expect("Lichess failure arm");
         assert_eq!(
             head[opener..].split_whitespace().collect::<String>(),
-            "ifletErr(error)=app.state::<AppState>()"
+            "ifletErr(error)=app.state::<StudioState>()"
         );
         // Each failure arm logs the cause in `Debug` form and lets setup continue.
         assert_eq!(stores.matches("{error:?}\"").count(), 3, "{stores}");
@@ -6606,12 +4190,12 @@ mod blocking_offload_scans {
         );
         // The report's positions run through the shared analysis session, whose `analyze` owns the
         // production UCI position loop and whose `terminate` goes through the registration guard.
-        let session_search = body_at_indent(chess, "pub(crate) async fn analyze(");
+        let session_search = body_at_indent(chess, "pub async fn analyze(");
         assert!(
             session_search.contains("analyze_position_with_owner("),
             "{session_search}"
         );
-        let session_terminate = body_at_indent(chess, "pub(crate) async fn terminate(self)");
+        let session_terminate = body_at_indent(chess, "pub async fn terminate(self)");
         assert!(
             session_terminate.contains("terminate_now()"),
             "{session_terminate}"
@@ -7307,10 +4891,8 @@ mod blocking_offload_scans {
         );
         assert_gate_precedes_claims("db/search.rs::dispatch_position_search", dispatch_search);
 
-        let coach_stats_search = body_at_indent(
-            &db_search_src,
-            "pub(crate) async fn position_stats_for_operation<",
-        );
+        let coach_stats_search =
+            body_at_indent(&db_search_src, "pub async fn position_stats_for_operation<");
         assert!(
             coach_stats_search.contains("wait_for_migration(")
                 && coach_stats_search.contains("FolderSwitchKind::Database"),
@@ -7376,7 +4958,7 @@ mod blocking_offload_scans {
         let main_src = read_rel("main.rs");
         let reconcile = body_at_indent(
             &main_src,
-            "pub(crate) async fn reconcile_startup_path_owners_core(",
+            "pub async fn reconcile_startup_path_owners_core(",
         );
         assert!(
             reconcile.contains("wait_for_migration(")
@@ -9061,7 +6643,7 @@ mod close_splashscreen_tests {
 
 #[cfg(test)]
 mod authority_unavailable_command_tests {
-    use super::{reconcile_startup_path_owners, AppState};
+    use super::{startup_owners::reconcile_startup_path_owners, StudioState};
     use tauri::Manager;
 
     #[tokio::test]
@@ -9073,25 +6655,27 @@ mod authority_unavailable_command_tests {
             AuthorityUnavailable::Poisoned,
             AuthorityUnavailable::Uninitialized,
         ] {
-            let state = AppState::default();
+            let state = StudioState::default();
             match unavailable {
                 AuthorityUnavailable::Poisoned => state.pgn_path_authority.poison(),
                 AuthorityUnavailable::Uninitialized => state.pgn_path_authority.uninstall(),
             }
             let app = tauri::test::mock_app();
-            app.manage(state);
+            crate::studio_state::manage_state(&app, state);
             let accepted = reconcile_startup_path_owners(
                 StartupPathOwners {
                     retained_ids: vec![],
                     trusted_families: vec![],
                 },
-                app.state::<AppState>(),
+                app.state::<chessriddle_studio::AppState>(),
             )
             .await
             .unwrap_err();
             tokio::time::timeout(
                 std::time::Duration::from_secs(5),
-                app.state::<AppState>().startup_owners_reconciled.notified(),
+                app.state::<StudioState>()
+                    .startup_owners_reconciled
+                    .notified(),
             )
             .await
             .expect("the photo sweep is told, also after a failure");
@@ -9099,7 +6683,7 @@ mod authority_unavailable_command_tests {
                 DatabaseHandle::new(PathRef {
                     id: "unavailable-database".into(),
                 }),
-                app.state::<AppState>(),
+                app.state::<chessriddle_studio::AppState>(),
             )
             .await
             .unwrap_err();
@@ -9118,7 +6702,7 @@ mod authority_unavailable_command_tests {
                 );
             }
             assert!(app
-                .state::<AppState>()
+                .state::<StudioState>()
                 .operations
                 .outstanding_labels()
                 .unwrap()
@@ -9130,7 +6714,7 @@ mod authority_unavailable_command_tests {
 #[cfg(test)]
 mod game_link_intake_tests {
     use super::{
-        accept_game_link, revealed_main_window, AppState, GameLinkHandoff, MainWindowReveal,
+        accept_game_link, revealed_main_window, GameLinkHandoff, MainWindowReveal, StudioState,
     };
     use crate::infra::blocking::source_scan::body_at_indent;
     use crate::infra::game_link::{GameLinkPending, Intake};
@@ -9150,7 +6734,7 @@ mod game_link_intake_tests {
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events!(GameLinkPending))
             .mount_events(&app);
-        app.manage(AppState::default());
+        crate::studio_state::manage_state(&app, StudioState::default());
         app.manage(MainWindowReveal::default());
         tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
@@ -9168,7 +6752,7 @@ mod game_link_intake_tests {
         app: &tauri::App<tauri::test::MockRuntime>,
     ) -> Vec<crate::infra::game_link::GameLink> {
         tauri::async_runtime::block_on(crate::infra::game_link::take_pending_game_links(
-            app.state::<AppState>(),
+            app.state::<chessriddle_studio::AppState>(),
         ))
         .expect("the drain command is infallible")
     }

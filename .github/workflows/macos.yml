@@ -53,6 +53,10 @@ jobs:
       - name: Clippy all Rust targets
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
 
+      # Building tests turns on the library's test-support feature, so this checks it as shipped.
+      - name: Clippy the shipped configuration
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings
+
   rust-macos-test:
     runs-on: macos-26-intel
     # A run without a build cache compiles for about 73 minutes and then tests for up to about 35

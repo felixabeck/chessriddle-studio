@@ -73,6 +73,8 @@ const INITIAL_GATE_REGION_BASELINE = Object.freeze([
   }),
 ]);
 const GATE_REGION_BASELINE = INITIAL_GATE_REGION_BASELINE;
+// The library and the application built on it (f-20261227-07).
+const CRATE_ROOTS = Object.freeze(["src-tauri/src/lib.rs", "src-tauri/src/main.rs"]);
 const BUILD_SCRIPT_SHA256 = "487059eaf8a947b80f20a9aacac038a5047b2ad69d2401b827376c67d6fe847f";
 
 const INJECTION_NAME = /(?:FaultPoint|Injector|_with_injector)/i;
@@ -584,9 +586,9 @@ function suppressionForms(attributeText, masked = maskRustSource(attributeText))
   return forms;
 }
 
-function exactMainTestAllowance(path, innerAttribute, maskCache) {
+function exactCrateRootTestAllowance(path, innerAttribute, maskCache) {
   return (
-    path === "src-tauri/src/main.rs" &&
+    CRATE_ROOTS.includes(path) &&
     innerAttribute.root &&
     normaliseRustText(
       innerAttribute.attribute.maskedText ??
@@ -667,7 +669,7 @@ function inspectAttributeControls({
   const crateRootException =
     suppressionApplies &&
     allowCrateRootException &&
-    exactMainTestAllowance(
+    exactCrateRootTestAllowance(
       path,
       {
         root: isCrateRootAttribute,
@@ -1365,7 +1367,7 @@ export function checkGateInvisibleRegions(
       const pinnedRootAttribute =
         inner.root &&
         ["cfg", "cfg_attr"].includes(inner.attribute.details?.kind) &&
-        !exactMainTestAllowance(path, inner, maskCache);
+        !exactCrateRootTestAllowance(path, inner, maskCache);
       if (!allExcluded && !pinnedRootAttribute) continue;
       const identity = regionIdentity(path, inner.text, inner.text, maskCache);
       actualRegions.push(identity);
@@ -1420,7 +1422,9 @@ export function checkGateInvisibleRegions(
 }
 
 function scanToml(contents, isPackageManifest = false) {
-  const approvedVendoredPatches = [
+  const approvedPathDependencies = [
+    // The library's test helpers for the application's tests, see testSupportViolations.
+    ["dev-dependencies", TEST_SUPPORT_DEPENDENCY],
     ["patch.crates-io", 'pgn-reader = { path = "vendor/pgn-reader" }'],
     ["patch.crates-io", 'tempfile = { path = "vendor/tempfile" }'],
     ["patch.crates-io", 'scid_parse = { path = "vendor/scid_parse" }'],
@@ -1559,16 +1563,16 @@ function scanToml(contents, isPackageManifest = false) {
         while (boundary > 0 && !/[{,]/.test(line[boundary - 1])) boundary -= 1;
         const keyText = line.slice(boundary, endAt);
         const segments = parseSegments(keyText);
-        // These reviewed third-party patches are outside the application's source scope.
+        // Reviewed: the third-party patches, and the package's own dev-dependency on itself.
         // Keep every other path key subject to R5, including changes to these destinations.
-        const approvedPatchPath =
+        const approvedPath =
           isPackageManifest &&
-          approvedVendoredPatches.some(
+          approvedPathDependencies.some(
             ([table, entry]) => tableSegments.join(".") === table && line.trim() === entry,
           ) &&
           segments.length === 1 &&
           segments[0] === "path";
-        if (!approvedPatchPath) keySegments.push(...segments);
+        if (!approvedPath) keySegments.push(...segments);
         if (
           tableSegments.join(".") === approvedProfileTable &&
           line.slice(0, comment).trim() !== approvedProfileEntry
@@ -1588,8 +1592,32 @@ function scanToml(contents, isPackageManifest = false) {
   };
 }
 
+// A dependency is built without `cfg(test)`, so the application's tests reach the library's test
+// helpers through this feature. The gates read it as test-only code, which holds only while nothing
+// that ships can enable it: the declaration and this one dev-dependency may name it.
+const TEST_SUPPORT_DECLARATION = "test-support = []";
+const TEST_SUPPORT_DEPENDENCY = 'chessriddle-studio = { path = ".", features = ["test-support"] }';
+
+function testSupportViolations(path, contents) {
+  let table = "";
+  return contents.split("\n").flatMap((line, index) => {
+    const text = line.trim();
+    if (text.startsWith("#")) return [];
+    if (text.startsWith("[")) table = text;
+    if (!text.includes("test-support")) return [];
+    const approved =
+      (table === "[features]" && text === TEST_SUPPORT_DECLARATION) ||
+      (table === "[dev-dependencies]" && text === TEST_SUPPORT_DEPENDENCY);
+    return approved
+      ? []
+      : [
+          `${path}:${index + 1}: R5: only the empty declaration and the self dev-dependency may name the test-support feature`,
+        ];
+  });
+}
+
 function manifestViolations(path, contents, packageManifest) {
-  const violations = [];
+  const violations = testSupportViolations(path, contents);
   const scanned = scanToml(contents, packageManifest);
   const keys = new Set(scanned.keySegments);
   // scanToml records both bare and quoted TOML keys in keySegments.
@@ -1694,7 +1722,7 @@ function checkRepositoryInputs({ workspaceRoot, runGit = spawnSync }) {
     ["src-tauri/src", "directory"],
     ["src-tauri/Cargo.toml", "file"],
     ["src-tauri/build.rs", "file"],
-    ["src-tauri/src/main.rs", "file"],
+    ...CRATE_ROOTS.map((path) => [path, "file"]),
     ["src-tauri/clippy.toml", "file"],
   ];
   for (const [path, kind] of fixedRoots) {

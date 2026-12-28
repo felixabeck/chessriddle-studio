@@ -1,12 +1,12 @@
 use crate::error::Error;
 use base64::Engine as _;
 
-pub(crate) const PNG_SIGNATURE: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-pub(crate) const JPEG_SIGNATURE: &[u8] = &[0xFF, 0xD8, 0xFF];
+pub const PNG_SIGNATURE: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+pub const JPEG_SIGNATURE: &[u8] = &[0xFF, 0xD8, 0xFF];
 const GIF87A_SIGNATURE: &[u8] = b"GIF87a";
 const GIF89A_SIGNATURE: &[u8] = b"GIF89a";
-pub(crate) const WEBP_RIFF: &[u8] = b"RIFF";
-pub(crate) const WEBP_WEBP: &[u8] = b"WEBP";
+pub const WEBP_RIFF: &[u8] = b"RIFF";
+pub const WEBP_WEBP: &[u8] = b"WEBP";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RasterFormat {

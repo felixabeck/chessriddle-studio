@@ -240,7 +240,8 @@ fn copy_mode_verifies_and_rebinds_ecsi_and_integrity_headers() {
     let src_db_identity = repo
         .database_identity_expected(&src_target, src_target.identity(), None)
         .unwrap();
-    let src_index_source = crate::IndexSource::from_database_identity(&src_db_identity).unwrap();
+    let src_index_source =
+        crate::db::IndexSource::from_database_identity(&src_db_identity).unwrap();
     let chunk = crate::db::SearchIndexChunk::new();
     let _ = chunk
         .write_to_with_source(source.join("indexed.db3.ecsi"), src_index_source.clone())
@@ -301,7 +302,8 @@ fn copy_mode_verifies_and_rebinds_ecsi_and_integrity_headers() {
     let dst_db_identity = repo
         .database_identity_expected(&resolved, resolved.identity(), None)
         .unwrap();
-    let expected_dst_source = crate::IndexSource::from_database_identity(&dst_db_identity).unwrap();
+    let expected_dst_source =
+        crate::db::IndexSource::from_database_identity(&dst_db_identity).unwrap();
     assert_ne!(expected_dst_source.object, src_index_source.object);
 
     let opened = crate::db::open_valid_preferred(
@@ -363,7 +365,7 @@ fn sidecar_rebind_followed_by_commit_failure_rolls_back_completely() {
     let src_id = repo
         .database_identity_expected(&src_target, src_target.identity(), None)
         .unwrap();
-    let src_index_source = crate::IndexSource::from_database_identity(&src_id).unwrap();
+    let src_index_source = crate::db::IndexSource::from_database_identity(&src_id).unwrap();
     let _ = crate::db::SearchIndexChunk::new()
         .write_to_with_source(source.join("rebind.db3.ecsi"), src_index_source)
         .unwrap();
@@ -464,7 +466,7 @@ fn mismatched_or_corrupt_source_sidecar_is_not_rebound_on_move() {
 
     let mut bogus_id = real_id;
     bogus_id.object = (999_999, 888_888);
-    let bogus_source = crate::IndexSource::from_database_identity(&bogus_id).unwrap();
+    let bogus_source = crate::db::IndexSource::from_database_identity(&bogus_id).unwrap();
     let _ = crate::db::SearchIndexChunk::new()
         .write_to_with_source(source.join("stale.db3.ecsi"), bogus_source)
         .unwrap();
@@ -511,7 +513,7 @@ fn mismatched_or_corrupt_source_sidecar_is_not_rebound_on_move() {
     let dst_stale_id = repo
         .database_identity_expected(&dst_stale, dst_stale.identity(), None)
         .unwrap();
-    let expected_src = crate::IndexSource::from_database_identity(&dst_stale_id).unwrap();
+    let expected_src = crate::db::IndexSource::from_database_identity(&dst_stale_id).unwrap();
     assert!(
         crate::db::open_valid_preferred(&dst_stale, &expected_src, &CancellationToken::new(), None)
             .unwrap()
@@ -2092,7 +2094,7 @@ fn database_and_puzzle_quiesce_barriers_caches_and_operations() {
     repo.remove_tombstone_for_test(&db_dir.join("q.db3"));
 
     // Populate SearchCache with a real MmapSearchIndex before quiescing!
-    let index_source = crate::IndexSource::from_database_identity(&db_id).unwrap();
+    let index_source = crate::db::IndexSource::from_database_identity(&db_id).unwrap();
     let _ = crate::db::SearchIndexChunk::new()
         .write_to_with_source(db_dir.join("q.db3.ecsi"), index_source.clone())
         .unwrap();
@@ -2937,7 +2939,7 @@ async fn legacy_default_migration_gate_waits_for_commands_and_engine_admissions(
     // 3. Real startup reconciliation (`reconcile_startup_path_owners_core`) waits on Engine gate.
     let state_reconcile = state.clone();
     let reconcile_waiter = tokio::spawn(async move {
-        crate::reconcile_startup_path_owners_core(
+        crate::startup_owners::reconcile_startup_path_owners_core(
             StartupPathOwners {
                 retained_ids: Vec::new(),
                 trusted_families: Vec::new(),
@@ -4571,7 +4573,7 @@ fn a_copied_nested_database_keeps_its_index_and_stamp_valid() {
     let source_identity = repo
         .database_identity_expected(&source_target, source_target.identity(), None)
         .unwrap();
-    let source_index = crate::IndexSource::from_database_identity(&source_identity).unwrap();
+    let source_index = crate::db::IndexSource::from_database_identity(&source_identity).unwrap();
     let _ = crate::db::SearchIndexChunk::new()
         .write_to_with_source(
             tree.source.join("Online games/2025/archive.db3.ecsi"),
@@ -4593,7 +4595,7 @@ fn a_copied_nested_database_keeps_its_index_and_stamp_valid() {
     let copied_identity = repo
         .database_identity_expected(&resolved, resolved.identity(), None)
         .unwrap();
-    let copied_index = crate::IndexSource::from_database_identity(&copied_identity).unwrap();
+    let copied_index = crate::db::IndexSource::from_database_identity(&copied_identity).unwrap();
     assert_ne!(copied_index.object, source_index.object);
     assert!(
         crate::db::open_valid_preferred(&resolved, &copied_index, &CancellationToken::new(), None)
@@ -5339,7 +5341,7 @@ fn each_rebound_sidecar_is_journaled_before_the_next_one_is_replaced() {
     let identity = repo
         .database_identity_expected(&file, file.identity(), None)
         .unwrap();
-    let index_source = crate::IndexSource::from_database_identity(&identity).unwrap();
+    let index_source = crate::db::IndexSource::from_database_identity(&identity).unwrap();
     let _ = crate::db::SearchIndexChunk::new()
         .write_to_with_source(source.join("a.db3.ecsi"), index_source)
         .unwrap();

@@ -9,7 +9,7 @@ use super::listing::DirectoryListingSnapshot;
 use super::*;
 
 /// Same bound as the PGN workspace listing.
-pub(crate) const MAX_DATABASE_TREE_DEPTH: usize = 64;
+pub const MAX_DATABASE_TREE_DEPTH: usize = 64;
 
 /// A folder the app files its own downloads into, created on demand directly below the Databases
 /// root with a fixed English name on disk (the Library shows it translated).
@@ -85,7 +85,7 @@ impl PathAuthority {
     /// Returns the databases and folders below a root and reconciles newly discovered native
     /// entries into persistent opaque handles. File and folder names are backend-derived display
     /// metadata only; callers cannot feed them back as paths.
-    pub(crate) fn list_database_children_cancellable(
+    pub fn list_database_children_cancellable(
         &mut self,
         root: &DatabaseRootHandle,
         cancellation: &CancellationToken,

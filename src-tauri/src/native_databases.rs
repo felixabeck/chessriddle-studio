@@ -32,7 +32,8 @@ mod import_tests;
 mod scid_tests;
 
 pub(crate) use pgn_stream::ReadReport;
-pub(crate) use staging::{DatabaseSet, StagingRoot, SWEPT_PREFIXES};
+pub use staging::SWEPT_PREFIXES;
+pub(crate) use staging::{DatabaseSet, StagingRoot};
 
 /// Every ChessBase file extension. The pickers list them so a ChessBase file is recognised rather
 /// than hidden; only [`import_kind`]'s subset can be imported.
@@ -146,7 +147,7 @@ pub(crate) fn grant_import_source(
 /// Sent to the main window when native database files are dropped on it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, specta::Type, Event)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum NativeDatabaseSelected {
+pub enum NativeDatabaseSelected {
     /// The first importable file of the drop, granted for an import; `skipped` counts the
     /// drop's other importable database files, which are not granted.
     Import {
@@ -162,7 +163,7 @@ pub(crate) enum NativeDatabaseSelected {
 /// Handles native window `DragDrop` events next to `pgn_drop::handle_drop`. Returns at once: the
 /// grant runs off the event loop as an accepted operation, and its task always ends by emitting
 /// `Import` or `Failed`.
-pub(crate) fn handle_drop<R: tauri::Runtime>(
+pub fn handle_drop<R: tauri::Runtime>(
     window: &tauri::Window<R>,
     event: &tauri::DragDropEvent,
 ) -> tauri::Result<()> {

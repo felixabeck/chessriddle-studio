@@ -2,22 +2,22 @@
 
 /// What became of the paths of one drop.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct CappedGrants<T> {
+pub struct CappedGrants<T> {
     /// Grants in path order.
-    pub(crate) granted: Vec<T>,
+    pub granted: Vec<T>,
     /// Paths over the limit, which were not tried.
-    pub(crate) skipped: u32,
+    pub skipped: u32,
     /// Paths that were tried and refused.
-    pub(crate) failed: u32,
+    pub failed: u32,
 }
 
-pub(crate) fn saturating_u32(value: usize) -> u32 {
+pub fn saturating_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
 /// Grants the first `max` paths in order. A refused path is counted, never fatal; a caller that
 /// wants the cause logs it inside `grant`.
-pub(crate) fn grant_capped<P, T, E>(
+pub fn grant_capped<P, T, E>(
     paths: Vec<P>,
     max: usize,
     mut grant: impl FnMut(P) -> Result<T, E>,

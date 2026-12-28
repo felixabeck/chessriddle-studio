@@ -8,7 +8,7 @@ use tauri::Manager as _;
 /// can name only a directory the application itself defines; the declared mode is the other half.
 /// [`AppDataDir`] fixes the parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AppOwnedDefaultRoot {
+pub enum AppOwnedDefaultRoot {
     Collections,
     Databases,
     Engines,
@@ -113,7 +113,7 @@ impl AppOwnedDefaultRoot {
 /// One of the visible per-user default folders under the OS home directory.
 /// English leaves are fixed so a language switch never moves data (d-20261125-23).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum VisibleDefaultKind {
+pub enum VisibleDefaultKind {
     Databases,
     Puzzles,
     Engines,
@@ -142,13 +142,13 @@ impl VisibleDefaultKind {
 
 /// Lookups for the visible-default resolver: the closed home parent and the
 /// legacy app-data parent. Callers pass closures so idle status can skip both.
-pub(crate) struct DefaultDirLookups<'a> {
+pub struct DefaultDirLookups<'a> {
     pub home: &'a dyn Fn() -> Result<HomeDir, Error>,
     pub app_data: &'a dyn Fn() -> Result<AppDataDir, Error>,
 }
 
 impl<'a> DefaultDirLookups<'a> {
-    pub(crate) fn new(
+    pub fn new(
         home: &'a dyn Fn() -> Result<HomeDir, Error>,
         app_data: &'a dyn Fn() -> Result<AppDataDir, Error>,
     ) -> Self {
@@ -156,7 +156,7 @@ impl<'a> DefaultDirLookups<'a> {
     }
 }
 
-pub(crate) fn with_app_default_lookups<R, T, F>(app: &tauri::AppHandle<R>, f: F) -> Result<T, Error>
+pub fn with_app_default_lookups<R, T, F>(app: &tauri::AppHandle<R>, f: F) -> Result<T, Error>
 where
     R: tauri::Runtime,
     F: FnOnce(&DefaultDirLookups<'_>) -> Result<T, Error>,
@@ -186,30 +186,30 @@ fn studio_leaf_for_identifier(identifier: &str) -> &'static str {
 /// relative to that held descriptor. The canonical pathname and retained descriptor are used to
 /// materialise registered paths. The requested spelling is retained only to name the location a
 /// fresh startup resolves; it never derives a registered path.
-pub(crate) struct AppDataDir {
+pub struct AppDataDir {
     pub(super) path: PathBuf,
     requested: PathBuf,
     pub(super) directory: fs::File,
 }
 
-pub(crate) struct InstanceLockGuard {
+pub struct InstanceLockGuard {
     pub(super) _files: Vec<OwnedFile>,
     app_data_locked: bool,
 }
 
 impl InstanceLockGuard {
-    pub(crate) fn app_data_locked(&self) -> bool {
+    pub fn app_data_locked(&self) -> bool {
         self.app_data_locked
     }
 }
 
-pub(crate) enum InstanceAdmission {
+pub enum InstanceAdmission {
     Owned(InstanceLockGuard),
     Unguarded,
     HeldElsewhere,
 }
 
-pub(crate) fn admit_instance<R: tauri::Runtime>(
+pub fn admit_instance<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     app_data: &AppDataDir,
 ) -> Result<InstanceAdmission, Error> {
@@ -408,7 +408,7 @@ impl AppDataDir {
     /// The production constructor, and the only one outside tests. Generic over
     /// `R: tauri::Runtime`, matching how `puzzle.rs` and `db/mod.rs` spell that bound, so the
     /// workspace helpers stay reachable from `tauri::test::mock_app()`.
-    pub(crate) fn for_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Self, Error> {
+    pub fn for_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Self, Error> {
         use tauri::Manager as _;
         Self::acquire(&app.path().app_data_dir()?)
     }
@@ -417,13 +417,13 @@ impl AppDataDir {
     /// arbitrary path is precisely the escape hatch this type exists to remove, so it must not
     /// compile into the shipped binary at all. The tests need it because a real
     /// `app_data_dir()` resolves against the user directory of the machine running them.
-    #[cfg(test)]
-    pub(crate) fn for_test(path: &Path) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(path: &Path) -> Self {
         Self::try_for_test(path).expect("test application data directory is acquirable")
     }
 
     /// The fallible form of [`AppDataDir::for_test`], for tests that drive a failing construction.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn try_for_test(path: &Path) -> Result<Self, Error> {
         Self::acquire(path)
     }
@@ -451,7 +451,7 @@ impl AppDataDir {
     }
 
     /// Precedes every identity this process keeps, see `infra::volume_numbers`.
-    pub(crate) fn load_volume_numbers(&self) -> Result<(), Error> {
+    pub fn load_volume_numbers(&self) -> Result<(), Error> {
         crate::infra::volume_numbers::initialize(&self.path)
     }
 
@@ -468,7 +468,7 @@ impl AppDataDir {
 /// materialised under. Production construction resolves home natively and bakes the
 /// studio folder name from the app identifier (`.dev` → `ChessRiddle Studio Dev`).
 /// There is no arbitrary-path constructor in the shipped binary.
-pub(crate) struct HomeDir {
+pub struct HomeDir {
     path: PathBuf,
     directory: fs::File,
     studio_leaf: &'static str,
@@ -487,12 +487,12 @@ impl HomeDir {
         Self::acquire(&home, studio_leaf_for_identifier(&app.config().identifier))
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_test(path: &Path, identifier: &str) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(path: &Path, identifier: &str) -> Self {
         Self::try_for_test(path, identifier).expect("test home directory is acquirable")
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn try_for_test(path: &Path, identifier: &str) -> Result<Self, Error> {
         Self::acquire(path, studio_leaf_for_identifier(identifier))
     }
@@ -533,10 +533,10 @@ impl DefaultRootLocation {
 }
 
 /// Bundled resource directory whose production constructor fixes the parent directory.
-pub(crate) struct ResourceDir(PathBuf);
+pub struct ResourceDir(PathBuf);
 
 impl ResourceDir {
-    pub(crate) fn for_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Self, Error> {
+    pub fn for_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Self, Error> {
         Ok(Self(app.path().resource_dir()?))
     }
 
@@ -715,7 +715,7 @@ fn home_owned_default_dir(
 /// The refusal is built as an `std::io::Error`, so it reaches the renderer as `Error::Io` —
 /// fixed text plus the MissingResource/Permission/Io discrimination. `Error::InvalidInput`
 /// would render its string verbatim and put a native path on the wire.
-pub(crate) fn ensure_app_owned_default_dir(
+pub fn ensure_app_owned_default_dir(
     app_data_dir: &AppDataDir,
     root: AppOwnedDefaultRoot,
 ) -> Result<AuthorizedDir, Error> {
@@ -728,7 +728,7 @@ pub(crate) fn ensure_app_owned_default_dir(
 /// are created and opened no-follow and spelled as they are on disk
 /// ([`on_disk_child_name`]). A link-like or non-directory component is refused with the
 /// same path-free `Error::Io` text as [`ensure_app_owned_default_dir`].
-pub(crate) fn ensure_home_owned_default_dir(
+pub fn ensure_home_owned_default_dir(
     home: &HomeDir,
     kind: VisibleDefaultKind,
 ) -> Result<AuthorizedDir, Error> {
@@ -741,7 +741,7 @@ pub(crate) fn ensure_home_owned_default_dir(
 /// permission error, I/O error) is returned so fail-closed callers can abort.
 /// Callers that remove leaves inside the directory pass `writable = true` so Windows parent
 /// directory flushes (`FlushFileBuffers`) succeed.
-pub(crate) fn open_existing_app_owned_default_dir(
+pub fn open_existing_app_owned_default_dir(
     app_data_dir: &AppDataDir,
     root: AppOwnedDefaultRoot,
     writable: bool,
@@ -756,7 +756,7 @@ pub(crate) fn open_existing_app_owned_default_dir(
 /// Read-only counterpart of [`resolve_visible_default_dir`]: opens the visible home default
 /// folder without creating it. Returns `Ok(None)` when absent, and fails closed if the home
 /// directory cannot be resolved or if the studio/kind leaf is unreadable.
-pub(crate) fn open_existing_visible_default_dir(
+pub fn open_existing_visible_default_dir(
     lookups: &DefaultDirLookups<'_>,
     kind: VisibleDefaultKind,
 ) -> Result<Option<AuthorizedDir>, Error> {
@@ -903,9 +903,7 @@ fn default_root_refusal(path: &Path, error: Error) -> Error {
 
 const SOUND_ROOT_LEAF: &str = "sound";
 
-pub(crate) fn open_app_owned_resource_dir(
-    resource_dir: &ResourceDir,
-) -> Result<AuthorizedDir, Error> {
+pub fn open_app_owned_resource_dir(resource_dir: &ResourceDir) -> Result<AuthorizedDir, Error> {
     let path = resource_dir.as_path().join(SOUND_ROOT_LEAF);
     authorize_existing_dir(&path)
 }

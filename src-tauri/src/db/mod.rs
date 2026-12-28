@@ -5,7 +5,7 @@ use crate::infra::path_authority::Place;
 use crate::progress::ProgressUpdateHook;
 #[cfg(all(test, unix))]
 pub(crate) mod allocation_probe;
-pub(crate) mod bound_sqlite;
+pub mod bound_sqlite;
 mod database_folders;
 pub use database_folders::{
     create_database_folder, delete_database_folder, move_database_entry, rename_database_folder,
@@ -13,7 +13,7 @@ pub use database_folders::{
 pub(crate) mod deletion;
 mod export;
 mod game_selection;
-pub(crate) mod import;
+pub mod import;
 mod merge;
 mod online_game;
 mod player_elo_fill;
@@ -22,7 +22,7 @@ mod player_statistics;
 mod player_tournaments;
 mod queries;
 mod renumber;
-pub(crate) mod same_game;
+pub mod same_game;
 mod tournament_cross_table;
 pub use self::deletion::*;
 pub use self::export::*;
@@ -47,20 +47,21 @@ pub(crate) use content_validation::{
     seed_failure_for_test as seed_content_validation_failure_for_test, write_stamp_for_test,
 };
 /// Schema version written by fixtures that build a database from `create.sql`.
-#[cfg(test)]
-pub(crate) const TEST_DATABASE_VERSION: &str = migrations::CURRENT_DATABASE_VERSION;
-pub(crate) mod coach_game_details;
-pub(crate) mod coach_game_write;
-pub(crate) mod coach_repertoire;
+#[cfg(any(test, feature = "test-support"))]
+pub const TEST_DATABASE_VERSION: &str = migrations::CURRENT_DATABASE_VERSION;
+pub mod coach_game_details;
+pub mod coach_game_write;
+pub mod coach_repertoire;
 pub(crate) mod derived_writes;
-pub(crate) mod encoding;
+pub mod encoding;
 mod event_editions;
 mod event_summaries;
-pub(crate) mod linked_collections;
+pub mod linked_collections;
 mod migrations;
 mod models;
-pub(crate) use models::{BoardOrientation, InsertedDbGame};
-pub(crate) use models::{Outcome, Player};
+pub use models::BoardOrientation;
+pub(crate) use models::InsertedDbGame;
+pub use models::{Outcome, Player};
 mod game_comments;
 mod name_identity;
 mod ops;
@@ -75,28 +76,31 @@ pub(crate) mod position_counts;
 mod position_signature;
 mod schema;
 mod search;
-#[cfg(test)]
-pub(crate) use search::imported_search_tests::imported_search_database;
+#[cfg(any(test, feature = "test-support"))]
+pub use search::imported_search_fixture::imported_search_database;
 #[cfg(test)]
 pub(crate) use search::open_valid_preferred;
 pub(crate) use search::{is_position_in_db_cancellable, ExcludedGame};
-pub(crate) mod game_patterns;
+pub mod game_comment_edit;
+pub mod game_patterns;
 mod search_index;
-pub(crate) mod version_restore;
+pub mod version_restore;
 pub(crate) use search_index::{
     integrity_stamp_leaf, preferred_sidecar_leaf, rebind_index_source_at, SidecarFileStamp,
 };
-pub(crate) mod sqlite_cancellation;
-pub(crate) mod sync_export;
-pub(crate) mod time_class;
+pub mod scoresheet_photo_tag;
+pub mod sqlite_cancellation;
+pub mod sync_export;
+pub mod time_class;
+pub use time_class::ReviewTimeClass;
 mod write_transaction;
 
 /// Shared with the non-engine start positions of `engine::parse_fen_to_position`, which keeps
 /// its FEN text through `database_fen_to_chess`.
-pub(crate) use encoding::database_fen_to_chess;
+pub use encoding::database_fen_to_chess;
 /// Shared with the Coach's reading of a position from a picture, which accepts a FEN only under
 /// the import policy.
-pub(crate) use encoding::database_setup_to_chess;
+pub use encoding::database_setup_to_chess;
 
 use crate::{
     cancellable_read::{map_read_error, CancellableRead, SourceRead, SourceReadState},
@@ -176,7 +180,7 @@ pub use self::schema::puzzle_themes;
 pub use self::schema::puzzles;
 pub use self::schema::themes;
 pub(crate) use self::search::ExactPositionIdentity;
-pub(crate) use self::search::{
+pub use self::search::{
     position_stats_for_operation, IndexBuild, PositionStatsFilter, GAME_ENDED_MOVE,
 };
 pub use self::search::{search_position, PositionQueryJs, PositionStats};
@@ -217,7 +221,7 @@ fn cancellation_check(cancellation: &CancellationToken) -> Result<(), Error> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const CREATE_TABLES_SQL: &str = include_str!("create.sql");
 
 const WHITE_PAWN: Piece = Piece {
@@ -364,7 +368,7 @@ fn publish_pending_content_stamp(
 /// The sole database capability boundary.  Native repository code receives a
 /// checked path only after the opaque handle and the exact requested operation
 /// have been validated; no renderer path is ever parsed here.
-pub(crate) fn resolve_database(
+pub fn resolve_database(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     handle: &DatabaseHandle,
     operation: PathOperation,
@@ -733,7 +737,7 @@ impl TempGame {
         if let Some(photos) = self
             .scoresheet_photos
             .as_deref()
-            .and_then(crate::coach::scoresheet_photo_store::validate_scoresheet_photos_tag)
+            .and_then(crate::db::scoresheet_photo_tag::validate_scoresheet_photos_tag)
         {
             upsert_scoresheet_photos(db, game_id, photos)?;
         }
@@ -884,7 +888,7 @@ pub(crate) fn decode_pgn_text(bytes: &[u8]) -> Cow<'_, str> {
 /// otherwise each line (line ends kept byte for byte) goes through [`decode_pgn_text`] on its own,
 /// so the UTF-8 lines of a file mixing encodings stay intact. Used wherever the file library turns
 /// game bytes into text (d-20261203-14), and for the text files the Coach reads.
-pub(crate) fn decode_text_lines(bytes: &[u8]) -> Cow<'_, str> {
+pub fn decode_text_lines(bytes: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return Cow::Borrowed(text);
     }
@@ -1085,11 +1089,11 @@ impl Visitor for Importer {
             self.game.orientation = BoardOrientation::from_pgn(&value).map(|_| value.into_owned());
         } else if key == b"Annotator" {
             self.game.annotator = annotator_name(&decode_pgn_text(&value.decode()));
-        } else if key == crate::coach::scoresheet_photo_store::SCORESHEET_PHOTOS_TAG.as_bytes() {
+        } else if key == crate::db::scoresheet_photo_tag::SCORESHEET_PHOTOS_TAG.as_bytes() {
             let decoded = value.decode();
             let value = decode_pgn_text(&decoded);
             self.game.scoresheet_photos =
-                crate::coach::scoresheet_photo_store::validate_scoresheet_photos_tag(&value)
+                crate::db::scoresheet_photo_tag::validate_scoresheet_photos_tag(&value)
                     .map(str::to_owned);
         } else if key == b"FEN" {
             if value.as_bytes() == b"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" {
@@ -1743,7 +1747,7 @@ static CONVERSION_BEFORE_REVISION: crate::infra::test_hooks::KeyedTestHooks<Stri
 static CONVERSION_AFTER_COMMIT: crate::infra::test_hooks::KeyedTestHooks<String> =
     crate::infra::test_hooks::KeyedTestHooks::new();
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn create_schema_database_file(
     dir: &std::path::Path,
     file_stem: &str,
@@ -1762,7 +1766,7 @@ pub(crate) fn create_schema_database_file(
     database
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn import_pgn_into_app_database(
     app: &tauri::AppHandle<tauri::test::MockRuntime>,
     dir: &std::path::Path,
@@ -3007,7 +3011,7 @@ fn write_parsed_db_game(
                 if let Some(photos) = temp_game
                     .scoresheet_photos
                     .as_deref()
-                    .and_then(crate::coach::scoresheet_photo_store::validate_scoresheet_photos_tag)
+                    .and_then(crate::db::scoresheet_photo_tag::validate_scoresheet_photos_tag)
                 {
                     upsert_scoresheet_photos(db, game_id, photos)?;
                 } else {
@@ -3625,8 +3629,8 @@ mod tests {
         assert_eq!(
             query.time_classes,
             Some(vec![
-                crate::coach::review_cache::ReviewTimeClass::Blitz,
-                crate::coach::review_cache::ReviewTimeClass::Rapid,
+                crate::db::ReviewTimeClass::Blitz,
+                crate::db::ReviewTimeClass::Rapid,
             ])
         );
         assert_eq!(query.include_unknown_results, Some(false));
@@ -4699,7 +4703,7 @@ mod tests {
             assert!(!merge.contains(forbidden), "{forbidden}");
         }
         let resolver = production
-            .split("pub(crate) fn resolve_database(")
+            .split("pub fn resolve_database(")
             .nth(1)
             .unwrap()
             .split("fn update_info_count")
@@ -12382,8 +12386,8 @@ mod tests {
                 (&[][..], true, 1),
                 (
                     &[
-                        crate::coach::review_cache::ReviewTimeClass::Blitz,
-                        crate::coach::review_cache::ReviewTimeClass::Rapid,
+                        crate::db::ReviewTimeClass::Blitz,
+                        crate::db::ReviewTimeClass::Rapid,
                     ][..],
                     false,
                     1

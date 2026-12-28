@@ -450,7 +450,7 @@ fn finish(outcome: ParseOutcome<Reply>) -> Result<BookMoves, CoachError> {
 pub(crate) async fn read_book_moves(
     input: BookMovesInput,
     ticket: Option<String>,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
 ) -> Result<BookMoves, CoachError> {
     // The Coach check and the ticket answer before a bad input does, as in the position read.

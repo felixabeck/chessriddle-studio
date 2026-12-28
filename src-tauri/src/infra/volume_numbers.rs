@@ -22,8 +22,8 @@
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{has_made_up_inodes, initialize, is_lasting, is_stand_in, stable_identity};
 
-#[cfg(all(test, target_os = "linux"))]
-pub(crate) use linux::test_support;
+#[cfg(all(any(test, feature = "test-support"), target_os = "linux"))]
+pub use linux::test_support;
 
 /// Only Linux renumbers devices in a way Studio can recognise.
 #[cfg(all(unix, not(target_os = "linux")))]

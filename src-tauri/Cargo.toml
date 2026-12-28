@@ -125,8 +125,12 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 # Opt-in real signed catalog downloads and native UCI verification.
 catalog-network-tests = []
+# The library's test helpers, for the tests of `main.rs`: a dependency is built without `cfg(test)`.
+# Only the self dev-dependency below may enable it.
+test-support = []
 
 [dev-dependencies]
+chessriddle-studio = { path = ".", features = ["test-support"] }
 tauri = { version = "2.10.2", features = ["test"] }
 tokio = { version = "1.33", features = ["test-util"] }
 # Reseeds the generator vendor/tempfile names from, to prove the vendored seeding patch.

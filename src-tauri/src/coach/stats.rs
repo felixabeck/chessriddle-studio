@@ -8,7 +8,7 @@ use crate::{
     db::{PositionStats, GAME_ENDED_MOVE},
     error::Error,
     infra::path_authority::DatabaseHandle,
-    AppState,
+    StudioState,
 };
 
 /// Moves of a position that are passed on, most played first.
@@ -90,7 +90,7 @@ pub(crate) fn stats_document(stats: &[MoveStats]) -> Value {
 /// The reference database the user chose, searched through the existing stats-only position
 /// search with its cache, under the turn's cancellation.
 pub(crate) struct DatabaseStatistics<R: tauri::Runtime> {
-    state: AppState,
+    state: StudioState,
     app: tauri::AppHandle<R>,
     /// The id the search reports its progress under: the turn's id, which no view listens to.
     progress_id: String,
@@ -100,7 +100,7 @@ pub(crate) struct DatabaseStatistics<R: tauri::Runtime> {
 
 impl<R: tauri::Runtime> DatabaseStatistics<R> {
     pub(crate) fn new(
-        state: AppState,
+        state: StudioState,
         app: tauri::AppHandle<R>,
         progress_id: String,
         database: DatabaseHandle,

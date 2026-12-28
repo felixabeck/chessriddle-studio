@@ -1,7 +1,7 @@
 use super::*;
 
 impl PathAuthority {
-    pub(crate) fn active_database_root(&mut self) -> Result<Option<DatabaseRootHandle>, Error> {
+    pub fn active_database_root(&mut self) -> Result<Option<DatabaseRootHandle>, Error> {
         if self.has_unresolved_journal(FolderSwitchKind::Database) {
             return Err(Self::interrupted_move_root_error());
         }
@@ -108,7 +108,7 @@ impl PathAuthority {
         Ok(storage_key)
     }
 
-    pub(crate) fn practice_storage_key(&self, id: &PathRef) -> Result<String, Error> {
+    pub fn practice_storage_key(&self, id: &PathRef) -> Result<String, Error> {
         Ok(practice_storage_key(self.live_practice_stored(id)?).to_owned())
     }
 
@@ -164,10 +164,7 @@ impl PathAuthority {
             .practice_key = Some(key.into());
     }
 
-    pub(crate) fn set_active_database_root(
-        &mut self,
-        root: &DatabaseRootHandle,
-    ) -> Result<(), Error> {
+    pub fn set_active_database_root(&mut self, root: &DatabaseRootHandle) -> Result<(), Error> {
         let _ = self
             .database_root_path(root)
             .map_err(Error::label_root_failure)?;
@@ -633,7 +630,7 @@ impl PathAuthority {
         )
     }
 
-    pub(crate) fn database_file_target(
+    pub fn database_file_target(
         &mut self,
         handle: &DatabaseHandle,
         operation: PathOperation,

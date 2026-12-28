@@ -55,7 +55,7 @@ const ABSENT_FILE_DECK_EPOCH: &str = "absent";
 /// through the file's deck map) or the file's own deck.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum PracticeDeckAddress {
+pub enum PracticeDeckAddress {
     Game { ordinal: i32 },
     File,
 }
@@ -63,7 +63,7 @@ pub(crate) enum PracticeDeckAddress {
 /// One per-game deck the renderer read to build a file deck, as it read it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeFileDeckSource {
+pub struct PracticeFileDeckSource {
     pub ordinal: i32,
     pub generation: u32,
     pub revision: u32,
@@ -71,7 +71,7 @@ pub(crate) struct PracticeFileDeckSource {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum PracticeFileDeckCreationStatus {
+pub enum PracticeFileDeckCreationStatus {
     /// This call wrote the file deck.
     Created,
     /// A healthy file deck already existed; nothing was written.
@@ -80,7 +80,7 @@ pub(crate) enum PracticeFileDeckCreationStatus {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeFileDeckCreation {
+pub struct PracticeFileDeckCreation {
     pub status: PracticeFileDeckCreationStatus,
     /// The file deck's epoch after the call.
     pub epoch: String,
@@ -88,7 +88,7 @@ pub(crate) struct PracticeFileDeckCreation {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeFileDeckIdentity {
+pub struct PracticeFileDeckIdentity {
     pub file_id: String,
 }
 
@@ -145,21 +145,21 @@ struct PendingDelete {
 
 #[derive(Clone, Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeDeckLoad {
+pub struct PracticeDeckLoad {
     pub epoch: String,
     pub deck: Option<PracticeDeckSnapshot>,
 }
 
 #[derive(Clone, Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeEpoch {
+pub struct PracticeEpoch {
     pub epoch: String,
     pub legacy_superseded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeDeckSnapshot {
+pub struct PracticeDeckSnapshot {
     pub positions_document: String,
     pub revision: u32,
     pub generation: u32,
@@ -170,14 +170,14 @@ pub(crate) struct PracticeDeckSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeReviewPage {
+pub struct PracticeReviewPage {
     pub entries: Vec<PracticeReviewEntry>,
     pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeReviewEntry {
+pub struct PracticeReviewEntry {
     pub id: String,
     pub entry: String,
 }
@@ -185,7 +185,7 @@ pub(crate) struct PracticeReviewEntry {
 /// One rating's optimistic snapshot and review entry, authorized by the command's epoch.
 #[derive(Clone, Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeReviewWrite {
+pub struct PracticeReviewWrite {
     /// Reset generation of the deck used to compute this rating.
     pub generation: u32,
     /// Latest committed revision the write expects to replace.
@@ -202,14 +202,14 @@ pub(crate) struct PracticeReviewWrite {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeDeckIdentity {
+pub struct PracticeDeckIdentity {
     pub file_id: String,
     pub game: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
-pub(crate) enum PracticeStoreAnomalyKind {
+pub enum PracticeStoreAnomalyKind {
     OrphanShard,
     DamagedDeck,
     IdentityMismatch,
@@ -220,7 +220,7 @@ pub(crate) enum PracticeStoreAnomalyKind {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeStoreAnomaly {
+pub struct PracticeStoreAnomaly {
     pub kind: PracticeStoreAnomalyKind,
     pub leaf: String,
     pub file_id: Option<String>,
@@ -234,7 +234,7 @@ pub(crate) struct PracticeStoreAnomaly {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PracticeDeckInventory {
+pub struct PracticeDeckInventory {
     /// Per-game decks, by game ordinal.
     pub decks: Vec<PracticeDeckIdentity>,
     /// Files that have their own deck.

@@ -11,7 +11,7 @@ use crate::error::Error;
 /// The number of entries is at most the number of distinct keys with a held,
 /// waiting, or not-yet-locked lease, and returns to zero after quiescence. The
 /// `DashMap` allocation itself may retain its peak capacity.
-pub(crate) struct KeyedLocks<K: Eq + Hash, M = Mutex<()>> {
+pub struct KeyedLocks<K: Eq + Hash, M = Mutex<()>> {
     locks: DashMap<K, Arc<M>>,
     #[cfg(test)]
     between_count_and_remove_hook: parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -60,7 +60,7 @@ where
 
 /// A non-cloneable claim on one keyed mutex. A guard borrows the lease or travels with it in a
 /// [`HeldKeyedLock`], so it never outlives the claim.
-pub(crate) struct KeyedLockLease<'a, K: Clone + Eq + Hash, M = Mutex<()>> {
+pub struct KeyedLockLease<'a, K: Clone + Eq + Hash, M = Mutex<()>> {
     registry: &'a KeyedLocks<K, M>,
     key: K,
     lock: Option<Arc<M>>,

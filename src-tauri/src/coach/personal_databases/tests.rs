@@ -5,6 +5,21 @@ use tauri::Manager;
 use super::*;
 use crate::{coach::personal::PersonalActivitySource, db::Outcome, infra::path_authority::PathRef};
 
+/// The library's imported database, in an app that manages the application's own state too.
+fn imported_search_database(
+    pgn: &str,
+) -> (
+    tempfile::TempDir,
+    tauri::AppHandle<tauri::test::MockRuntime>,
+    DatabaseHandle,
+    std::path::PathBuf,
+) {
+    let (dir, app, handle, path) = crate::db::imported_search_database(pgn);
+    let core = app.state::<chessriddle_studio::AppState>().inner().clone();
+    app.manage(StudioState::over(core));
+    (dir, app, handle, path)
+}
+
 pub(crate) fn handle(id: &str) -> DatabaseHandle {
     DatabaseHandle::new(PathRef { id: id.into() })
 }
@@ -936,9 +951,9 @@ async fn the_native_look_ups_count_every_match_and_read_a_start_position() {
         "[Event \"Study\"]\n[White \"Smith, Sam\"]\n[Black \"Roe, Rick\"]\n[Result \"*\"]\n\
          [SetUp \"1\"]\n[FEN \"{STUDY_FEN}\"]\n\n40... Kd5 41. Kd2 *\n"
     ));
-    let (_dir, app, db, _path) = crate::db::imported_search_database(&pgn);
+    let (_dir, app, db, _path) = imported_search_database(&pgn);
     let access: Arc<dyn LookupDatabases> = Arc::new(NativeLookupDatabases::new(
-        app.state::<AppState>().inner().clone(),
+        app.state::<StudioState>().inner().clone(),
         app.clone(),
         "coach:test".into(),
     ));
@@ -1346,8 +1361,8 @@ fn number_after(text: &str, key: &str) -> i32 {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_native_look_ups_read_a_real_database_without_writing_next_to_it() {
-    let (dir, app, db, _path) = crate::db::imported_search_database(PGN);
-    let state = app.state::<AppState>().inner().clone();
+    let (dir, app, db, _path) = imported_search_database(PGN);
+    let state = app.state::<StudioState>().inner().clone();
     // The explorer builds the search index the first time it is opened; the Coach never does.
     crate::db::position_stats_for_operation(
         &state,
@@ -1469,8 +1484,8 @@ async fn the_native_look_ups_read_a_real_database_without_writing_next_to_it() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn move_statistics_of_a_database_without_an_index_answer_not_indexed_and_build_none() {
     // A database just imported has no search index, as one never opened in the explorer.
-    let (dir, app, db, _path) = crate::db::imported_search_database(PGN);
-    let state = app.state::<AppState>().inner().clone();
+    let (dir, app, db, _path) = imported_search_database(PGN);
+    let state = app.state::<StudioState>().inner().clone();
     let before = snapshot(dir.path());
 
     let access: Arc<dyn LookupDatabases> = Arc::new(NativeLookupDatabases::new(
@@ -1567,8 +1582,8 @@ async fn the_turn_leaves_out_a_database_that_does_not_resolve_and_keeps_the_othe
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_handle_the_path_authority_does_not_know_is_left_out_natively() {
-    let (_dir, app, db, _path) = crate::db::imported_search_database(PGN);
-    let state = app.state::<AppState>().inner().clone();
+    let (_dir, app, db, _path) = imported_search_database(PGN);
+    let state = app.state::<StudioState>().inner().clone();
     let access: Arc<dyn LookupDatabases> = Arc::new(NativeLookupDatabases::new(
         state,
         app.clone(),
@@ -1589,7 +1604,7 @@ async fn a_handle_the_path_authority_does_not_know_is_left_out_natively() {
 
 #[test]
 fn a_turn_reads_the_databases_natively_exactly_when_the_app_state_is_managed() {
-    let (_dir, app, _db, _path) = crate::db::imported_search_database(PGN);
+    let (_dir, app, _db, _path) = imported_search_database(PGN);
     assert!(crate::coach::personal::native_lookup_access(&app, "t").is_some());
     let bare = tauri::test::mock_app();
     assert!(crate::coach::personal::native_lookup_access(bare.handle(), "t").is_none());

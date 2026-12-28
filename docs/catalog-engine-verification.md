@@ -137,7 +137,8 @@ installer, authority, network, operation and engine paths. Include
 `src-tauri/src/infra/path_authority/**`, `src-tauri/src/infra/fs.rs`,
 `src-tauri/src/infra/net.rs`, `src-tauri/src/infra/operations.rs`,
 `src-tauri/src/infra/blocking.rs`, `src-tauri/src/engine/**`,
-`src-tauri/src/chess.rs`, `src-tauri/src/main.rs` and release public-key inputs.
+`src-tauri/src/chess.rs`, `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`,
+`src-tauri/src/shutdown.rs` and release public-key inputs.
 Changes to launcher helpers `scripts/child-supervisor.mjs` and
 `scripts/gate-logs.mjs` also exercise this command. Keep the network job separate
 from ordinary per-push heavyweight gates and default coverage.
@@ -327,7 +328,7 @@ This checkpoint preserves the earlier attempts and argued native failure gaps ab
 The focused regression command was:
 
 ```text
-cargo test --manifest-path src-tauri/Cargo.toml --locked --bin chessriddle-studio --features catalog-network-tests fs::tests::catalog_network::cleanup_failure_retains_case_owners_until_process_exit -- --exact --nocapture --test-threads=1
+cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --features catalog-network-tests fs::tests::catalog_network::cleanup_failure_retains_case_owners_until_process_exit -- --exact --nocapture --test-threads=1
 ```
 
 | Proof | Actual result | Output under the repair evidence directory |

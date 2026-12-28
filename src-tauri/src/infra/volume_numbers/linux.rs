@@ -81,7 +81,7 @@ pub(crate) fn is_stand_in(inode: u64) -> bool {
 
 /// `None` before [`initialize`].
 fn with_numbers<T>(read: impl Fn(&mut VolumeNumbers) -> T) -> Option<T> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(value) = test_support::with_numbers(&read) {
         return Some(value);
     }
@@ -543,7 +543,7 @@ fn by_uuid_links(directory: &Path) -> HashMap<u64, String> {
 }
 
 fn block_device(path: &Path) -> Option<u64> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(device) = test_support::fake_block_device(path) {
         return Some(device);
     }
@@ -613,8 +613,10 @@ fn btrfs_volume(
     Ok((device, format!("btrfs:{uuid}:{subvolume}")))
 }
 
-#[cfg(test)]
-pub(crate) mod test_support {
+#[cfg(any(test, feature = "test-support"))]
+// The application's tests use only part of it.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
+pub mod test_support {
     use super::*;
     use std::cell::RefCell;
 
@@ -648,7 +650,7 @@ pub(crate) mod test_support {
     }
 
     /// Numbers used by this thread until it is dropped.
-    pub(crate) struct ScopedNumbers;
+    pub struct ScopedNumbers;
 
     impl Drop for ScopedNumbers {
         fn drop(&mut self) {
@@ -658,7 +660,7 @@ pub(crate) mod test_support {
 
     /// Gives this thread the numbers stored in `app_data`, as a new run would load them, with
     /// `device` mounted as the volume `identity`.
-    pub(crate) fn start_with_volume(app_data: &Path, device: u64, identity: &str) -> ScopedNumbers {
+    pub fn start_with_volume(app_data: &Path, device: u64, identity: &str) -> ScopedNumbers {
         start_with(app_data, one_mount(device, identity), "")
     }
 
@@ -701,7 +703,7 @@ pub(crate) mod test_support {
     }
 
     /// Stores `number` as the one given to the volume `identity` in an earlier run.
-    pub(crate) fn store_number(app_data: &Path, identity: &str, number: u64) {
+    pub fn store_number(app_data: &Path, identity: &str, number: u64) {
         write_numbers(
             &app_data.join(FILE_NAME),
             &BTreeMap::from([(identity.to_owned(), number)]),

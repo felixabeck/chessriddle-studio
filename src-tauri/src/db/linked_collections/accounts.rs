@@ -68,7 +68,7 @@ pub(super) const ACCOUNT_COLLECTION_FOLDER: &str =
 
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AccountCollectionPreparation {
+pub struct AccountCollectionPreparation {
     pub collection: Option<CollectionDescriptor>,
     pub migration_required: bool,
     pub destination: authority::PathRef,
@@ -77,7 +77,7 @@ pub(crate) struct AccountCollectionPreparation {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn prepare_account_collection(
+pub async fn prepare_account_collection(
     workspace: FileWorkspaceHandle,
     account: AccountIdentity,
     legacy_database: Option<DatabaseHandle>,
@@ -347,7 +347,7 @@ pub(crate) fn account_sync_cursor(
 impl CollectionService {
     /// Returns the handles and relative locators of non-trashed account-linked collection files
     /// in `workspace`. Read-only; acquires only the collection registry lock.
-    pub(crate) fn account_linked_files(
+    pub fn account_linked_files(
         &self,
         authority: &SharedPathAuthority,
         workspace: &FileWorkspaceHandle,

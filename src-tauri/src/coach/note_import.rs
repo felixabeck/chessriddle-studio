@@ -121,7 +121,7 @@ pub(crate) fn markers_kept(text: &str, drawings: usize, cut: bool) -> usize {
 pub(crate) async fn pick_document(
     app: tauri::AppHandle,
     ticket: Option<String>,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
 ) -> Result<ImportedDocument, CoachError> {
     pick_document_with(state, window, ticket, move || {
@@ -131,7 +131,7 @@ pub(crate) async fn pick_document(
 }
 
 async fn pick_document_with<F, E>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     ticket: Option<String>,
     pick: F,
@@ -801,7 +801,7 @@ where
 
 /// The Coach check and the ticket answer before a bad input does, as in the scoresheet read.
 pub(crate) fn require_coach_and_ticket(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     ticket: Option<&str>,
 ) -> Result<(), CoachError> {
     coach(state)?;
@@ -815,7 +815,7 @@ pub(crate) fn require_coach_and_ticket(
 pub(crate) async fn read_part(
     input: ImportPartInput,
     ticket: Option<String>,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
 ) -> Result<ImportPartProposals, CoachError> {
     require_coach_and_ticket(state, ticket.as_deref())?;
@@ -1194,7 +1194,7 @@ fn compare_read_error(error: NotebookError) -> CoachError {
 pub(crate) async fn compare_proposals(
     input: ImportCompareInput,
     ticket: Option<String>,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
 ) -> Result<ImportComparison, CoachError> {
     require_coach_and_ticket(state, ticket.as_deref())?;
@@ -1209,7 +1209,7 @@ pub(crate) async fn compare_proposals(
 /// The comparison after the claim: the notebook read (`read`), the cancellation check after it,
 /// the empty answer or the call. Every exit drops `claimed`, which releases the reservation.
 async fn compare_claimed(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     claimed: ClaimedModelCall<NoteImportCalls>,
     input: ImportCompareInput,
     lines: &str,
@@ -1270,16 +1270,13 @@ pub(crate) mod tests {
     fn import_state(
         authority: SharedPathAuthority,
         enabled: Option<bool>,
-    ) -> (crate::AppState, Option<tempfile::TempDir>) {
+    ) -> (crate::StudioState, Option<tempfile::TempDir>) {
         use crate::{
             coach::Coach,
             credentials::{CoachCredentials, MemoryCredentialStore},
         };
         use std::sync::Arc;
-        let state = crate::AppState {
-            pgn_path_authority: authority,
-            ..Default::default()
-        };
+        let state = crate::StudioState::with_paths(authority);
         let directory = enabled.map(|flag| {
             let (credentials, directory) =
                 CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
@@ -1293,7 +1290,7 @@ pub(crate) mod tests {
     }
 
     async fn pick_path(
-        state: &crate::AppState,
+        state: &crate::StudioState,
         path: &Path,
     ) -> Result<ImportedDocument, CoachError> {
         let path = path.to_path_buf();
@@ -3168,7 +3165,7 @@ pub(crate) mod tests {
     async fn compare_state(
         entries: &[(NotebookEntryKind, &str, bool)],
     ) -> (
-        crate::AppState,
+        crate::StudioState,
         tempfile::TempDir,
         Option<tempfile::TempDir>,
     ) {

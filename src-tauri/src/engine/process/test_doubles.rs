@@ -2,13 +2,13 @@
 
 use super::*;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) struct ReadObservation {
     pub(super) started: Option<Arc<AtomicBool>>,
     pub(super) attempts: Option<Arc<std::sync::atomic::AtomicUsize>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) struct FakeIo {
     pub(super) writes: Arc<Mutex<Vec<String>>>,
     pub(super) write_completions: Arc<Mutex<Vec<(String, Instant)>>>,
@@ -31,14 +31,14 @@ pub(super) struct FakeIo {
     pub(super) termination_gate: Option<Arc<TerminationReplyGate>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone)]
 pub(super) enum ExchangePoint {
     Write(String),
     ReadAfter(String),
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl FakeIo {
     pub(super) fn new(
         writes: Arc<Mutex<Vec<String>>>,
@@ -71,7 +71,7 @@ impl FakeIo {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[async_trait]
 impl UciIo for FakeIo {
     async fn write_line(&mut self, line: &str) -> Result<(), Error> {
@@ -179,14 +179,14 @@ impl UciIo for FakeIo {
             .map_or(Ok(()), |error| Err(Error::Shared(error)))
     }
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(super) struct GameCleanupTestIo {
     pub(super) started: Arc<AtomicBool>,
     pub(super) delay: Option<Duration>,
     pub(super) error: Option<String>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[async_trait]
 impl UciIo for GameCleanupTestIo {
     async fn write_line(&mut self, _: &str) -> Result<(), Error> {

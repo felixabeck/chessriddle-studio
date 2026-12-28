@@ -21,7 +21,7 @@ use super::{
     NotebookStore, StoreOpError, StoredCoachChangeRow, UndoStop,
 };
 use crate::coach::conversation_text::passage_range;
-use crate::AppState;
+use crate::StudioState;
 
 /// Most characters of one of the short profile fields.
 pub(crate) const MAX_PROFILE_FIELD_CHARS: usize = 600;
@@ -592,7 +592,7 @@ pub(super) fn undo_profile_change(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_get_player_profile(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<PlayerProfile, NotebookError> {
     state.notebook.get_player_profile().await
 }
@@ -603,7 +603,7 @@ pub(crate) async fn notebook_set_player_profile_field(
     field: ProfileField,
     text: String,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<PlayerProfile, NotebookError> {
     state
         .notebook

@@ -4,10 +4,10 @@
 //! helper, tells an answer's language, plays the audio and records the microphone.
 
 mod audio;
-pub(crate) mod capture;
+pub mod capture;
 pub(crate) mod helper;
 mod language;
-pub(crate) mod playback;
+pub mod playback;
 mod session;
 // The frames between Studio and the helper. The helper compiles this same file, so both sides of
 // the pipe share one source; Studio never reads requests outside its tests.
@@ -124,7 +124,7 @@ pub async fn speech_remove(
 /// The Coach's voice for the whole app: the helper supervisor, the audio device and the running
 /// reading job. The threads start on first use.
 #[derive(Default)]
-pub(crate) struct SpeechService {
+pub struct SpeechService {
     supervisor: std::sync::OnceLock<helper::HelperSupervisor>,
     audio: std::sync::OnceLock<audio::AudioDevice>,
     pub(crate) playback: playback::PlaybackRegistry,
@@ -141,7 +141,7 @@ impl SpeechService {
     }
 
     /// Ends the reading and the voice input a window's page started: the page is gone.
-    pub(crate) fn end_window_sessions(&self, window: &str) {
+    pub fn end_window_sessions(&self, window: &str) {
         self.playback.stop_window(window);
         self.voice.cancel_window(window);
     }
@@ -161,7 +161,7 @@ impl SpeechService {
     }
 
     /// Stops everything for good: the app is exiting.
-    pub(crate) async fn shutdown(&self) {
+    pub async fn shutdown(&self) {
         self.end_sessions();
         if let Some(supervisor) = self.supervisor.get() {
             supervisor.shutdown().await;

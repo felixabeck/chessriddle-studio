@@ -269,7 +269,7 @@ fn fold_characters(characters: impl Iterator<Item = char>) -> String {
 /// Gives `push` what one character is compared as: its letters and digits in lower case without
 /// accents, a printed ligature as its letters, any other sign as itself.
 #[inline]
-pub(crate) fn fold_character(character: char, mut push: impl FnMut(char)) {
+pub fn fold_character(character: char, mut push: impl FnMut(char)) {
     if character.is_ascii() {
         push(character.to_ascii_lowercase());
         return;
@@ -289,18 +289,18 @@ pub(crate) fn fold_character(character: char, mut push: impl FnMut(char)) {
 }
 
 /// Apostrophes, and the quotes and accents people type or paste in their place.
-pub(crate) fn is_apostrophe(character: char) -> bool {
+pub fn is_apostrophe(character: char) -> bool {
     matches!(character, '\'' | '’' | '‘' | 'ʼ' | '`' | '´')
 }
 
 /// The folded text of a query, or of a name as one searches for it: case, accents and
 /// punctuation folded, apostrophes dropped, so `King's` and `Kings` are the same word.
-pub(crate) fn fold_without_apostrophes(text: &str) -> String {
+pub fn fold_without_apostrophes(text: &str) -> String {
     fold_characters(text.chars().filter(|&character| !is_apostrophe(character)))
 }
 
 /// The words of a name search, which match in any order.
-pub(crate) fn name_words(query: &str) -> impl Iterator<Item = &str> {
+pub fn name_words(query: &str) -> impl Iterator<Item = &str> {
     query
         .split(|character: char| character.is_whitespace() || character == ',')
         .filter(|token| !token.is_empty())

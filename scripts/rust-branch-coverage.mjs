@@ -31,7 +31,9 @@
  * 13  no new profiles               Rust coverage produced no raw profiles         rejected promise
  * 14  dependencies / readdir        ENOENT: ... scandir '<target>/missing-deps'     rejected promise
  * 15  executable / stat             EACCES: ... stat '<deps>/chessriddle_studio-deadbeef'   rejected promise
- * 16  executable selection          Rust coverage test executable was not found    rejected promise
+ * 16  executable selection          Rust coverage test executable of <crate root>    rejected promise
+ *                                  was not found (each root staged)
+ * 16a dep-info / readFile           ENOENT: ... open '<executable>.d'               rejected promise
  * 17  configuration / readFile      ENOENT: ... open '<root>/missing-config.json'   rejected promise
  * 18  configuration / JSON.parse    Expected property name ... in JSON ...         rejected promise
  * 19  configuration / exclusion     Cannot read properties ... (sources, some,     rejected promise
@@ -115,9 +117,10 @@ export function coverageTools(runCommand = run) {
   };
 }
 
-// Cargo names a binary's test executable after the crate name with hyphens
-// replaced by underscores, so package `chessriddle-studio` produces
-// `deps/chessriddle_studio-<hash>`.
+// Cargo names a test executable after its crate with hyphens replaced by underscores, so the
+// library's and the binary's are both `deps/chessriddle_studio-<hash>`. The dep-info file beside
+// each one names the crate root it was built from.
+const COVERAGE_CRATE_ROOTS = ["src/lib.rs", "src/main.rs"];
 const COVERAGE_EXECUTABLE_PREFIX = "chessriddle_studio-";
 
 export function isCoverageExecutable(name, details, platform = process.platform) {
@@ -130,22 +133,122 @@ export function isCoverageExecutable(name, details, platform = process.platform)
   );
 }
 
+/**
+ * The newest test executable of each crate. Only this script builds into the coverage target, always
+ * with the same arguments, so an older executable comes from older sources or an older toolchain.
+ */
+async function coverageExecutables(dependencies) {
+  const newest = new Map();
+  for (const entry of await readdir(dependencies)) {
+    if (!entry.startsWith(COVERAGE_EXECUTABLE_PREFIX)) continue;
+    const path = resolve(dependencies, entry);
+    const details = await stat(path);
+    if (!isCoverageExecutable(entry, details)) continue;
+    const depInfo = await readFile(path.replace(/(?:\.exe)?$/u, ".d"), "utf8");
+    const inputs = depInfo.split("\n", 1)[0].replaceAll("\\", "/").split(/\s+/u);
+    // The first input is the crate root; a test can include the other crate's root as text.
+    const root = COVERAGE_CRATE_ROOTS.find(
+      (candidate) => inputs[1] === candidate || inputs[1]?.endsWith(`/${candidate}`),
+    );
+    if (root !== undefined && !(newest.get(root)?.modified > details.mtimeMs))
+      newest.set(root, { path, modified: details.mtimeMs });
+  }
+  return COVERAGE_CRATE_ROOTS.map((root) => {
+    if (!newest.has(root))
+      throw new Error(`Rust coverage test executable of ${root} was not found`);
+    return newest.get(root).path;
+  });
+}
+
+const PACKAGE_BUILD = /Cs[0-9A-Za-z]+_(?=18chessriddle_studio)/gu;
+// A crate hash is matched as a whole, because it can end like a back reference. Two digits reach
+// the first 3,906 bytes of a name; a longer match would start inside an identifier.
+const HASH_OR_BACK_REFERENCE = /Cs[0-9A-Za-z]+_|B([0-9A-Za-z]{0,2})_/gu;
+const BASE_62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/**
+ * A mangled (v0) name without this package's crate hashes. A back reference `B<number>_` is the
+ * offset of an earlier part of the name, so it moves back by the hashes removed before that part.
+ * A reference with one digit more in one build than in the other shifts everything behind it, so
+ * such a name can stay counted twice: 2 of 57,663 functions on 2026-12-28.
+ */
+export function nameWithoutBuild(name) {
+  const start = name.indexOf("_R") + 2;
+  const hashes = [...name.matchAll(PACKAGE_BUILD)].map(({ index, 0: text }) => ({
+    offset: index - start,
+    length: text.length,
+  }));
+  return name.replace(HASH_OR_BACK_REFERENCE, (text, digits, index) => {
+    if (digits === undefined)
+      return hashes.some(({ offset }) => offset === index - start) ? "" : text;
+    const value = [...digits].reduce((sum, digit) => sum * 62 + BASE_62.indexOf(digit), 0);
+    const target = digits === "" ? 0 : value + 1;
+    // Only an earlier part can be referenced; anything else is a piece of an identifier.
+    if (target >= index - start) return text;
+    const removed = hashes.filter(({ offset }) => offset < target);
+    return `B<${removed.reduce((offset, { length }) => offset - length, target)}>`;
+  });
+}
+
+/**
+ * The library is in both executables, built once with its tests and once for the application, and
+ * its functions carry a different crate hash in each. Record such a function once, with the calls
+ * of both, as the lines and branches already are. Only names with one declaration followed by one
+ * count are merged and every other line stays as exported, so that the report still refuses a
+ * malformed one. The FNF and FNH totals no longer hold and are dropped.
+ */
+export function mergeLibraryBuilds(lcov) {
+  return lcov.replaceAll("\r\n", "\n").replace(/^SF:[\s\S]*?^end_of_record$/gmu, (record) => {
+    const lines = record.split("\n").filter((line) => !/^FN[FH]:/u.test(line));
+    const functions = new Map();
+    for (const [index, line] of lines.entries()) {
+      const [, kind, number, name] = /^(FN|FNDA):(\d+),(.+)$/u.exec(line) ?? [];
+      if (name === undefined || name.search(PACKAGE_BUILD) < 0) continue;
+      const entry = functions.get(name) ?? { FN: [], FNDA: [] };
+      entry[kind].push({ index, number });
+      functions.set(name, entry);
+    }
+    const kept = new Map();
+    const removed = new Set();
+    for (const [name, { FN, FNDA }] of functions) {
+      const wellFormed =
+        FN.length === 1 &&
+        FNDA.length === 1 &&
+        FN[0].index < FNDA[0].index &&
+        /^(?:0|[1-9]\d*)$/u.test(FNDA[0].number);
+      if (!wellFormed) continue;
+      const calls = Number(FNDA[0].number);
+      const key = `${FN[0].number},${nameWithoutBuild(name)}`;
+      const first = kept.get(key);
+      if (first === undefined) {
+        kept.set(key, { name, calls, index: FNDA[0].index });
+        continue;
+      }
+      first.calls += calls;
+      lines[first.index] = `FNDA:${first.calls},${first.name}`;
+      removed.add(FN[0].index).add(FNDA[0].index);
+    }
+    return lines.filter((_, index) => !removed.has(index)).join("\n");
+  });
+}
+
 /** One argv for both the bulk export and the per-source crash probe. */
-export function llvmCovExportArgs(profilePath, executable, sources) {
+export function llvmCovExportArgs(profilePath, [executable, ...objects], sources) {
   return [
     "export",
     "-format=lcov",
     `-instr-profile=${profilePath}`,
     executable,
+    ...objects.flatMap((object) => ["-object", object]),
     "-sources",
     ...sources,
   ];
 }
 
-export function probeCrashingSources(runAttempt, llvmCov, profilePath, executable, sources) {
+export function probeCrashingSources(runAttempt, llvmCov, profilePath, executables, sources) {
   return sources.filter(
     (source) =>
-      runAttempt(llvmCov, llvmCovExportArgs(profilePath, executable, [source])).signal != null,
+      runAttempt(llvmCov, llvmCovExportArgs(profilePath, executables, [source])).signal != null,
   );
 }
 
@@ -162,13 +265,13 @@ export function exportLcovOrDiagnose(
   runAttempt,
   llvmCov,
   profilePath,
-  executable,
+  executables,
   sources,
   { toRelativePath = (source) => source } = {},
 ) {
-  const exported = runAttempt(llvmCov, llvmCovExportArgs(profilePath, executable, sources));
+  const exported = runAttempt(llvmCov, llvmCovExportArgs(profilePath, executables, sources));
   if (exported.signal) {
-    const offenders = probeCrashingSources(runAttempt, llvmCov, profilePath, executable, sources);
+    const offenders = probeCrashingSources(runAttempt, llvmCov, profilePath, executables, sources);
     if (offenders.length > 0) {
       throw new Error(formatExportCrashMessage(offenders, toRelativePath));
     }
@@ -228,6 +331,7 @@ export async function runBranchCoverage({
       "llvm-cov",
       "--manifest-path",
       manifestPath,
+      "--lib",
       "--bin",
       "chessriddle-studio",
       "--locked",
@@ -241,18 +345,7 @@ export async function runBranchCoverage({
   if (profiles.length === 0) throw new Error("Rust coverage produced no raw profiles");
   runCommand(llvmProfdata, ["merge", "-sparse", "-o", profilePath, ...profiles]);
 
-  const executableCandidates = [];
-  for (const entry of await readdir(dependencies)) {
-    if (!entry.startsWith(COVERAGE_EXECUTABLE_PREFIX)) continue;
-    const path = resolve(dependencies, entry);
-    const details = await stat(path);
-    if (isCoverageExecutable(entry, details))
-      executableCandidates.push({ path, modified: details.mtimeMs });
-  }
-  if (executableCandidates.length === 0)
-    throw new Error("Rust coverage test executable was not found");
-  executableCandidates.sort((left, right) => right.modified - left.modified);
-  const executable = executableCandidates[0].path;
+  const executables = await coverageExecutables(dependencies);
 
   // Under --branch coverage, llvm-cov segfaults in
   // CoverageMapping::getInstantiationGroups on certain sources, so those have to stay
@@ -278,9 +371,10 @@ export async function runBranchCoverage({
   // Name the sources that actually crash instead of failing with a bare "exited with
   // status null": re-probing each one costs well under a second and runs only on this
   // path. It reports what crashed, without assuming why.
-  const lcov = exportLcovOrDiagnose(runAttempt, llvmCov, profilePath, executable, sources, {
+  const exported = exportLcovOrDiagnose(runAttempt, llvmCov, profilePath, executables, sources, {
     toRelativePath: (source) => normalisePath(source, root),
   });
+  const lcov = mergeLibraryBuilds(exported);
   const sourceCount = lcov.match(/^SF:/gm)?.length ?? 0;
   if (sourceCount === 0) throw new Error("Rust branch coverage export was empty");
   await writeFile(outputPath, `${lcov.trimEnd()}\n`);

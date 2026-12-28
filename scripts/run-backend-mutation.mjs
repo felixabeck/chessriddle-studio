@@ -38,9 +38,9 @@ const mutationMarker = "~ changed by cargo-mutants ~";
 const terminationTimeoutMs = 8_000;
 // Give each cargo-mutants test at least this many seconds before timing it out.
 const minimumTestTimeoutSeconds = 30;
-// The unit tests live in this one target. Without a target filter cargo also builds the
-// application itself for the integration test, a second compile of the whole crate per mutant.
-const testTargetCargoArguments = ["--bin", "chessriddle-studio"];
+// Every package mutates the library, so its unit tests are the only target. Without a target filter
+// cargo also builds the application and its tests, two further compiles per mutant.
+const testTargetCargoArguments = ["--lib"];
 const encodingAddressSpaceLimit = "2147483648";
 const suppressMutationCoreEnvironment = "CHESSFABLE_ENCODING_MUTATION_SUPPRESS_CORE";
 

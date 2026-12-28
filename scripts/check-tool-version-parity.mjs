@@ -69,6 +69,9 @@ const RUST_PLATFORM_JOBS = [
 ];
 const RUST_PLATFORM_CLIPPY =
   "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings";
+// The library without its test-support feature, which --all-targets turns on.
+const RUST_SHIPPED_CLIPPY =
+  "cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings";
 const MACOS_RUST_TEST_COMMAND = "cargo test --manifest-path src-tauri/Cargo.toml --all-targets";
 // The build step lists the test binaries it compiled; the test step runs exactly those and never
 // invokes a cargo build, which rebuilt the whole crate inside the test bound (f-20261207-08).
@@ -450,9 +453,10 @@ function checkTargetCoverage(workflows, findings) {
         `${workflow}: (5a) rust-platform must not contain a cargo check step; clippy covers every target`,
       );
     }
-    if (!platformSteps.some((step) => step.run === RUST_PLATFORM_CLIPPY)) {
+    for (const command of [RUST_PLATFORM_CLIPPY, RUST_SHIPPED_CLIPPY]) {
+      if (platformSteps.some((step) => step.run === command)) continue;
       findings.push(
-        `${workflow}: (5b) rust-platform is missing the exact cargo clippy step: ${RUST_PLATFORM_CLIPPY}`,
+        `${workflow}: (5b) rust-platform is missing the exact cargo clippy step: ${command}`,
       );
     }
   }

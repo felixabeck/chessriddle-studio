@@ -5,7 +5,7 @@ use super::{blocking_database_case, insert_db_game_from_reader, resolve_database
 #[cfg(unix)]
 use crate::file_workspace::WorkspaceFileType;
 use crate::{
-    coach::game_comment_edit::{edit_game, Author, CommentOperation, MoveRef},
+    db::game_comment_edit::{edit_game, Author, CommentOperation, MoveRef},
     error::Error,
     infra::path_authority::{DatabaseHandle, PathOperation},
     AppState,

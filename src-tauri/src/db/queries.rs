@@ -402,7 +402,7 @@ pub struct GameQuery {
     /// Position search only: the time classes a game must count as (`db::time_class`); at
     /// least one. `None` applies no filter.
     #[specta(optional)]
-    pub time_classes: Option<Vec<crate::coach::review_cache::ReviewTimeClass>>,
+    pub time_classes: Option<Vec<crate::db::ReviewTimeClass>>,
     #[specta(optional)]
     pub include_unknown_results: Option<bool>,
     #[specta(optional)]
@@ -553,7 +553,7 @@ async fn run_coach_db_query<T: Send + 'static>(
 
 /// Players whose name matches `name` (exactly, or containing its words), most games first, and how
 /// many there are in all.
-pub(crate) async fn coach_find_players(
+pub async fn coach_find_players(
     state: &AppState,
     file: DatabaseHandle,
     name: String,
@@ -585,7 +585,7 @@ pub(crate) async fn coach_find_players(
 
 /// Whether each of `files` resolves as a database to read, in order. A database that does not is
 /// logged and answers `false`; the turn leaves it out (step 18, E).
-pub(crate) async fn coach_readable_databases(
+pub async fn coach_readable_databases(
     state: &AppState,
     files: Vec<DatabaseHandle>,
     cancellation: &CancellationToken,
@@ -617,7 +617,7 @@ pub(crate) async fn coach_readable_databases(
 }
 
 /// One player's games, as the game query asks for them, with the count when it asks for it.
-pub(crate) async fn coach_player_games(
+pub async fn coach_player_games(
     state: &AppState,
     file: DatabaseHandle,
     query: GameQuery,
@@ -630,7 +630,7 @@ pub(crate) async fn coach_player_games(
 }
 
 /// One game of a database by its id.
-pub(crate) async fn coach_read_game(
+pub async fn coach_read_game(
     state: &AppState,
     file: DatabaseHandle,
     game_id: i32,
@@ -643,7 +643,7 @@ pub(crate) async fn coach_read_game(
 }
 
 /// The side a game's board opens from, as [`infer_game_orientation`] tells the renderer.
-pub(crate) async fn coach_game_orientation(
+pub async fn coach_game_orientation(
     state: &AppState,
     file: DatabaseHandle,
     game_id: i32,
@@ -2108,7 +2108,7 @@ fn normalize_games(
             let raw_photos = scoresheet_photos.get(&game.id).map(String::as_str);
             let stamp = game_row_stamp_with_photos(&game, raw_photos);
             let valid_photos = raw_photos
-                .and_then(crate::coach::scoresheet_photo_store::validate_scoresheet_photos_tag)
+                .and_then(crate::db::scoresheet_photo_tag::validate_scoresheet_photos_tag)
                 .map(str::to_owned);
             let fen: Fen = game
                 .fen

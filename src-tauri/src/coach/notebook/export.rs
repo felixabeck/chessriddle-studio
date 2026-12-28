@@ -10,7 +10,7 @@ use super::*;
 #[specta::specta]
 pub(crate) async fn notebook_export_markdown(
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     let files = summaries_or_unavailable(&state.material_files, &state.notebook, None).await?;
     let markdown =

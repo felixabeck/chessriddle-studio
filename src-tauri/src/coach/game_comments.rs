@@ -52,7 +52,7 @@ use crate::{
     error::Error,
     infra::path_authority::{DatabaseHandle, FileWorkspaceHandle},
     pgn::game_stamp,
-    AppState,
+    StudioState,
 };
 
 /// A Coach write or restore changed a stored game: open views of it read it again. A plain
@@ -141,18 +141,18 @@ pub(crate) trait CoachGameStore: Send + Sync {
 
 /// The app's game stores, with the app to tell open views.
 pub(crate) struct NativeCoachGames<R: tauri::Runtime> {
-    state: AppState,
+    state: StudioState,
     app: tauri::AppHandle<R>,
 }
 
 impl<R: tauri::Runtime> NativeCoachGames<R> {
-    pub(crate) fn new(state: AppState, app: tauri::AppHandle<R>) -> Self {
+    pub(crate) fn new(state: StudioState, app: tauri::AppHandle<R>) -> Self {
         Self { state, app }
     }
 
     /// The app's stores, when the app state is managed.
     pub(crate) fn of(app: &tauri::AppHandle<R>) -> Option<Arc<dyn CoachGameStore>> {
-        let state = tauri::Manager::try_state::<AppState>(app)?;
+        let state = tauri::Manager::try_state::<StudioState>(app)?;
         Some(Arc::new(Self::new(state.inner().clone(), app.clone())))
     }
 

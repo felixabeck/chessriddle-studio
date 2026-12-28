@@ -38,7 +38,7 @@ struct RawCheapInfo {
 
 /// Result of a cheap read-only Info probe that never enters schema upgrades or `validate_content`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum CheapDatabaseInfo {
+pub enum CheapDatabaseInfo {
     Eligible {
         identity: DatabaseIdentity,
         /// Non-blank trimmed `Info.Title`, or `None` when missing/blank so callers can fall back.
@@ -62,7 +62,7 @@ pub(crate) enum CheapDatabaseInfo {
 
 /// Result of a bounded deterministic PGN export (`order_by_id = true`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum BoundedDatabaseExport {
+pub enum BoundedDatabaseExport {
     Exported {
         bytes: Vec<u8>,
         sha256: String,
@@ -80,7 +80,7 @@ pub(crate) enum BoundedDatabaseExport {
 
 /// Returns true for transient database contention or conflict errors that should defer rather than
 /// mark a database permanently unreadable.
-pub(crate) fn is_deferred_database_error(error: &Error) -> bool {
+pub fn is_deferred_database_error(error: &Error) -> bool {
     error.is_database_busy() || matches!(error.unlabelled(), Error::Conflict(_))
 }
 
@@ -165,7 +165,7 @@ fn classify_database_open_error<T>(
 /// Probes database identity (including `Info.DataRevision`) and reads `Info.Title` / `Info.GameCount`
 /// through a read-only bound connection without invoking `schema_access`, `get_db_info`,
 /// `get_db_or_create`, `validate_content`, or `pragma_integrity_check`.
-pub(crate) fn read_cheap_database_info(
+pub fn read_cheap_database_info(
     repository: &DatabaseRepository,
     target: &DatabaseFileTarget,
     max_games: usize,
@@ -277,7 +277,7 @@ fn read_cheap_info_from_connection(
 
 /// Opens a selected in-cap database through `DatabaseRepository::connection` and exports its games
 /// deterministically (`order_by_id = true`) with hard game-count and byte-size bounds.
-pub(crate) fn export_database_pgn_bounded(
+pub fn export_database_pgn_bounded(
     repository: &DatabaseRepository,
     target: &DatabaseFileTarget,
     max_games: usize,

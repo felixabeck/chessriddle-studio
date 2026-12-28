@@ -40,7 +40,7 @@ impl AuthorityUnavailable {
 }
 
 impl SharedPathAuthority {
-    pub(crate) fn collections(
+    pub fn collections(
         &self,
     ) -> Result<Option<Arc<crate::db::linked_collections::CollectionService>>, Error> {
         Ok(self
@@ -50,7 +50,7 @@ impl SharedPathAuthority {
             .clone())
     }
 
-    pub(crate) fn install_collections(
+    pub fn install_collections(
         &self,
         service: crate::db::linked_collections::CollectionService,
     ) -> Result<(), Error> {
@@ -104,7 +104,7 @@ impl SharedPathAuthority {
     ///   answer.
     ///
     /// `path_authority::section_tests` pins every use.
-    pub(crate) fn with_paths_unasked<T>(
+    pub fn with_paths_unasked<T>(
         &self,
         access: impl FnOnce(&mut PathAuthority) -> T,
     ) -> Result<T, AuthorityUnavailable> {
@@ -140,7 +140,7 @@ impl SharedPathAuthority {
     ///
     /// The section still proves every entry itself, under the lock. One that was removed, rebound
     /// or moved during the wait is refused there.
-    pub(crate) fn with_paths<T>(
+    pub fn with_paths<T>(
         &self,
         places: &[Place<'_>],
         access: impl FnOnce(&mut PathAuthority) -> T,
@@ -173,10 +173,10 @@ impl SharedPathAuthority {
             authority.adopt_late_checks();
             let now = authority.whereabouts(places);
             if now == asked {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 authority.name_places(places, &now);
                 let result = access(authority);
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 authority.name_nothing();
                 return Ok(result);
             }
@@ -272,8 +272,8 @@ impl SharedPathAuthority {
     }
 
     /// Creates an owner with an installed authority for tests.
-    #[cfg(test)]
-    pub(crate) fn installed(authority: PathAuthority) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn installed(authority: PathAuthority) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Some(authority))),
             answers: Answers::new(),
@@ -305,8 +305,8 @@ impl SharedPathAuthority {
     }
 
     /// Really poisons the mutex by panicking inside a held guard on a scoped thread.
-    #[cfg(test)]
-    pub(crate) fn poison(&self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn poison(&self) {
         std::thread::scope(|scope| {
             assert!(scope
                 .spawn(|| {
@@ -319,14 +319,14 @@ impl SharedPathAuthority {
     }
 
     /// Removes the installed authority for tests of uninitialized access.
-    #[cfg(test)]
-    pub(crate) fn uninstall(&self) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn uninstall(&self) {
         *self.inner.lock().unwrap() = None;
     }
 
     /// Exposes the mutex only for tests that prove locking behavior.
-    #[cfg(test)]
-    pub(crate) fn raw_for_test(&self) -> &Mutex<Option<PathAuthority>> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn raw_for_test(&self) -> &Mutex<Option<PathAuthority>> {
         &self.inner
     }
 }

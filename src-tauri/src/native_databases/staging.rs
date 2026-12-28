@@ -27,7 +27,7 @@ pub(crate) const STAGING_PREFIX: &str = ".database-import";
 /// leftovers under it.
 const FORMER_STAGING_PREFIX: &str = ".chessbase-import";
 /// What the root sweep looks for.
-pub(crate) const SWEPT_PREFIXES: [&str; 2] = [STAGING_PREFIX, FORMER_STAGING_PREFIX];
+pub const SWEPT_PREFIXES: [&str; 2] = [STAGING_PREFIX, FORMER_STAGING_PREFIX];
 /// Stem every staged member is written under, whatever the database was called.
 const STEM: &str = "db";
 /// Bytes copied between two cancellation checks.

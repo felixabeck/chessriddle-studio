@@ -3,7 +3,7 @@ use super::*;
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn collection_for_database(
+pub async fn collection_for_database(
     file: DatabaseHandle,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
@@ -40,7 +40,7 @@ pub(crate) async fn collection_for_database(
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LinkedGameLocator {
+pub struct LinkedGameLocator {
     pub collection: String,
     pub generation: String,
     pub ordinal: i32,
@@ -52,7 +52,7 @@ const LISTED_SOURCE_BATCH: usize = 500;
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn list_linked_collections(
+pub async fn list_linked_collections(
     workspace: Option<FileWorkspaceHandle>,
     ticket: Option<String>,
     window: tauri::WebviewWindow,
@@ -137,7 +137,7 @@ pub(crate) async fn list_linked_collections_core(
 
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct OpenedLinkedGame {
+pub struct OpenedLinkedGame {
     pub locator: LinkedGameLocator,
     pub file: FileWorkspaceHandle,
     pub name: String,
@@ -330,18 +330,18 @@ pub(crate) struct SourceGame {
 
 /// The end of a linked collection's PGN file, where a new game goes.
 #[derive(Clone, Debug)]
-pub(crate) struct CollectionEnd {
-    pub(crate) collection: Uuid,
-    pub(crate) file: FileWorkspaceHandle,
+pub struct CollectionEnd {
+    pub collection: Uuid,
+    pub file: FileWorkspaceHandle,
     /// The place after the file's last game.
-    pub(crate) ordinal: i32,
+    pub ordinal: i32,
     /// The file as it was read: an append that names it fails when the file changed since.
-    pub(crate) revision: String,
+    pub revision: String,
 }
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn resolve_linked_game(
+pub async fn resolve_linked_game(
     file: DatabaseHandle,
     game_id: i32,
     locator: Option<LinkedGameLocator>,
@@ -417,7 +417,7 @@ impl CollectionService {
     }
 
     /// The search index of the linked collection whose source is `file`.
-    pub(crate) fn database_of_source(
+    pub fn database_of_source(
         &self,
         file: &FileWorkspaceHandle,
         token: &CancellationToken,

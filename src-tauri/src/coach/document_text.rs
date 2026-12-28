@@ -164,7 +164,7 @@ pub(crate) struct PickedFile {
 /// dialog can be closed from here, and the dialog ends with the process or when answered, its
 /// late answer discarded unread.
 pub(crate) async fn pick_and_run<T, F, E, W, Fut>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     ticket: Option<String>,
     command: &'static str,

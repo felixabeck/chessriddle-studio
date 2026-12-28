@@ -492,7 +492,7 @@ pub(super) fn read_import_games(
 
 /// Why a Library sync download cannot be used.
 #[derive(Debug)]
-pub(crate) enum DownloadImportError {
+pub enum DownloadImportError {
     /// No game, more than `max_games`, or a game skipped or kept with lost content.
     Invalid,
     Failed(Error),
@@ -506,7 +506,7 @@ impl From<Error> for DownloadImportError {
 
 /// Reads `pgn` like an import without writing anything and refuses it unless every game imports
 /// completely and there are 1 to `max_games` games. Returns the game count.
-pub(crate) fn check_download_pgn(
+pub fn check_download_pgn(
     pgn: &[u8],
     max_games: usize,
     cancellation: &CancellationToken,
@@ -528,7 +528,7 @@ pub(crate) fn check_download_pgn(
 /// Imports `pgn` strictly (as [`check_download_pgn`]) into `target`, a new scratch database file
 /// outside the Library, titled `title`, and returns the hash of the database exported again as
 /// PGN, read in the same write lock so nothing changes in between.
-pub(crate) fn import_download_into_scratch(
+pub fn import_download_into_scratch(
     repository: &DatabaseRepository,
     target: &crate::infra::path_authority::DatabaseFileTarget,
     title: &str,

@@ -34,7 +34,7 @@ pub(crate) static DELETE_FAILURE: crate::infra::test_hooks::KeyedTestValues<Stri
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum AccountImportTarget {
+pub enum AccountImportTarget {
     Linked {
         collection: String,
     },
@@ -46,7 +46,7 @@ pub(crate) enum AccountImportTarget {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AccountImportRequest {
+pub struct AccountImportRequest {
     pub provider: String,
     pub account: String,
     pub account_handle: Option<LichessAccountHandle>,
@@ -87,13 +87,13 @@ impl AccountImportRequest {
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AccountImportResult {
+pub struct AccountImportResult {
     pub collection_notice: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AccountCompletion {
+pub struct AccountCompletion {
     pub id: String,
     pub request: AccountImportRequest,
     pub progress_id: String,
@@ -261,7 +261,7 @@ impl OperationRegistry {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn pending_account_completions(
+pub fn pending_account_completions(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<AccountCompletion>, Error> {
@@ -270,7 +270,7 @@ pub(crate) fn pending_account_completions(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn acknowledge_account_completion(
+pub fn acknowledge_account_completion(
     id: String,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
@@ -282,7 +282,7 @@ pub(crate) fn acknowledge_account_completion(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn import_account_games(
+pub async fn import_account_games(
     request: AccountImportRequest,
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,

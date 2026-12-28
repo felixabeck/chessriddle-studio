@@ -105,13 +105,13 @@ pub fn local_streaming_http_client(
         .build()
 }
 
-pub(crate) enum BoundedBodyError {
+pub enum BoundedBodyError {
     Transport(reqwest::Error),
     TooLarge,
 }
 
 /// Reads a response body up to `max_bytes` and fails beyond it without buffering the excess.
-pub(crate) async fn read_bounded_body(
+pub async fn read_bounded_body(
     response: reqwest::Response,
     max_bytes: usize,
 ) -> Result<Vec<u8>, BoundedBodyError> {
@@ -311,7 +311,7 @@ mod tests {
                     ))
                 }),
             );
-        let server = crate::coach::test_server::serve(router);
+        let server = crate::infra::test_server::serve(router);
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
         for (path, announced, max_bytes, fits) in [
             ("/sized/1000", true, 1000, true),
@@ -415,7 +415,7 @@ mod tests {
 
         let (chunks, body) = tokio::sync::mpsc::unbounded_channel::<&'static str>();
         let body = Arc::new(std::sync::Mutex::new(Some(body)));
-        let server = crate::coach::test_server::serve(Router::new().route(
+        let server = crate::infra::test_server::serve(Router::new().route(
             "/slow",
             get(move || async move {
                 let body = body.lock().unwrap().take().expect("one request");

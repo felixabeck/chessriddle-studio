@@ -51,7 +51,7 @@ use crate::infra::{
     validation::{detect_allowed_raster_format, RasterFormat},
 };
 
-pub(crate) const MAX_SCORESHEET_PHOTOS: usize = 4;
+pub(crate) use crate::db::scoresheet_photo_tag::MAX_SCORESHEET_PHOTOS;
 /// Pictures one Coach or Assistant question carries at most; the renderer states the same number.
 pub(crate) const MAX_CHAT_PICTURES: usize = 3;
 pub(crate) const MAX_INPUT_FILE_BYTES: usize = 32 * 1024 * 1024;
@@ -501,7 +501,7 @@ fn handle_drop_with<R: tauri::Runtime>(
     let Some(over) = DropWindow::of(window.label()) else {
         return Ok(());
     };
-    let Some(state) = window.app_handle().try_state::<crate::AppState>() else {
+    let Some(state) = window.app_handle().try_state::<crate::StudioState>() else {
         return Ok(());
     };
     let Ok(coach_state) = coach(&state) else {
@@ -549,7 +549,7 @@ fn stage_dropped_paths(
     Some(id)
 }
 
-pub(crate) fn clear_window_dropped_photos(state: &crate::AppState, window: &str) {
+pub(crate) fn clear_window_dropped_photos(state: &crate::StudioState, window: &str) {
     if let Some(coach) = state.coach.get() {
         coach.dropped_photos.clear_window(window);
     }
@@ -559,7 +559,7 @@ pub(crate) fn clear_window_dropped_photos(state: &crate::AppState, window: &str)
 /// into at most 4 scoresheet images.
 pub(crate) async fn pick_photos(
     app: tauri::AppHandle,
-    state: &crate::AppState,
+    state: &crate::StudioState,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     pick_photos_with(
         state,
@@ -573,7 +573,7 @@ pub(crate) async fn pick_photos(
 /// the chosen files into the pictures of a question; the rest are counted as skipped.
 pub(crate) async fn pick_chat_pictures(
     app: tauri::AppHandle,
-    state: &crate::AppState,
+    state: &crate::StudioState,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     pick_photos_with(
         state,
@@ -601,7 +601,7 @@ fn pick_files(
 }
 
 async fn pick_photos_with<F, E>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     pick: F,
     rules: BatchRules,
 ) -> Result<ScoresheetPhotoBatch, CoachError>
@@ -631,17 +631,19 @@ where
 }
 
 /// Reads an image from the native system clipboard and processes it into a JPEG data URL.
-pub(crate) async fn paste_photo(state: &crate::AppState) -> Result<ScoresheetPhoto, CoachError> {
+pub(crate) async fn paste_photo(state: &crate::StudioState) -> Result<ScoresheetPhoto, CoachError> {
     paste_with(state, MAX_LONG_EDGE, read_clipboard_photo).await
 }
 
 /// One picture from the system clipboard, at most [`MAX_PICTURE_LONG_EDGE`] on its long edge.
-pub(crate) async fn paste_picture(state: &crate::AppState) -> Result<ScoresheetPhoto, CoachError> {
+pub(crate) async fn paste_picture(
+    state: &crate::StudioState,
+) -> Result<ScoresheetPhoto, CoachError> {
     paste_picture_with(state, read_clipboard_photo).await
 }
 
 async fn paste_picture_with<R>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     read: R,
 ) -> Result<ScoresheetPhoto, CoachError>
 where
@@ -652,7 +654,7 @@ where
 
 /// Runs the clipboard read `read` with `long_edge` off the UI thread.
 async fn paste_with<R>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     long_edge: u32,
     read: R,
 ) -> Result<ScoresheetPhoto, CoachError>
@@ -672,7 +674,7 @@ where
 /// most [`MAX_PICTURE_LONG_EDGE`] on its long edge. A dismissed picker is `Cancelled`.
 pub(crate) async fn pick_picture(
     app: tauri::AppHandle,
-    state: &crate::AppState,
+    state: &crate::StudioState,
 ) -> Result<ScoresheetPhoto, CoachError> {
     pick_picture_with(state, move || {
         app.dialog()
@@ -685,7 +687,7 @@ pub(crate) async fn pick_picture(
 }
 
 async fn pick_picture_with<F, E>(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     pick: F,
 ) -> Result<ScoresheetPhoto, CoachError>
 where
@@ -737,7 +739,7 @@ fn read_clipboard_photo(long_edge: u32) -> Result<ScoresheetPhoto, CoachError> {
 pub(crate) async fn take_dropped_photos(
     drop: String,
     window_label: &str,
-    state: &crate::AppState,
+    state: &crate::StudioState,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     take_dropped(drop, window_label, state, SCORESHEET_BATCH).await
 }
@@ -747,7 +749,7 @@ pub(crate) async fn take_dropped_photos(
 pub(crate) async fn take_dropped_chat_pictures(
     drop: String,
     window_label: &str,
-    state: &crate::AppState,
+    state: &crate::StudioState,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     take_dropped(drop, window_label, state, CHAT_BATCH).await
 }
@@ -756,7 +758,7 @@ pub(crate) async fn take_dropped_chat_pictures(
 async fn take_dropped(
     drop: String,
     window_label: &str,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     rules: BatchRules,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     let coach_state = coach(state)?;
@@ -1461,12 +1463,9 @@ pub(super) mod tests {
                 PgnFileDrag
             ))
             .mount_events(&app);
-        let state = crate::AppState {
-            pgn_path_authority: authority,
-            ..Default::default()
-        };
+        let state = crate::StudioState::with_paths(authority);
         assert!(state.coach.set(coach_state).is_ok());
-        app.manage(state);
+        crate::studio_state::manage_state(&app, state);
 
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
         let window = webview.as_ref().window();
@@ -1498,7 +1497,7 @@ pub(super) mod tests {
         handle_chessbase_drop(&window, &drop_event(vec![img.clone()]))?;
         let emitted = photo_drops.lock().unwrap().clone();
         assert_eq!(emitted.len(), 1);
-        let app_state = app.state::<crate::AppState>();
+        let app_state = app.state::<crate::StudioState>();
         let slot = app_state
             .coach
             .get()
@@ -1565,7 +1564,7 @@ pub(super) mod tests {
         use std::sync::Arc;
 
         for enabled in [None, Some(false)] {
-            let state = crate::AppState::default();
+            let state = crate::StudioState::default();
             let _cred_dir = enabled.map(|flag| {
                 let (credentials, dir) =
                     CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
@@ -1613,10 +1612,7 @@ pub(super) mod tests {
             tauri_specta::Builder::<tauri::test::MockRuntime>::new()
                 .events(tauri_specta::collect_events!(ScoresheetPhotosDropped))
                 .mount_events(&app);
-            let state = crate::AppState {
-                pgn_path_authority: authority,
-                ..Default::default()
-            };
+            let state = crate::StudioState::with_paths(authority);
             let _cred_dir = enabled.map(|flag| {
                 let (credentials, cred_dir) =
                     CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
@@ -1624,7 +1620,7 @@ pub(super) mod tests {
                 assert!(state.coach.set(coach_state).is_ok());
                 cred_dir
             });
-            app.manage(state);
+            crate::studio_state::manage_state(&app, state);
 
             let webview =
                 tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
@@ -1646,7 +1642,7 @@ pub(super) mod tests {
             )?;
 
             assert!(photo_drops.lock().unwrap().is_empty());
-            if let Some(coach_state) = app.state::<crate::AppState>().coach.get() {
+            if let Some(coach_state) = app.state::<crate::StudioState>().coach.get() {
                 assert!(coach_state.dropped_photos.slots.lock().unwrap().is_empty());
             }
             window.unlisten(listener);
@@ -1654,7 +1650,7 @@ pub(super) mod tests {
         Ok(())
     }
 
-    fn coach_state_with(authority: SharedPathAuthority) -> (crate::AppState, tempfile::TempDir) {
+    fn coach_state_with(authority: SharedPathAuthority) -> (crate::StudioState, tempfile::TempDir) {
         use crate::{
             coach::Coach,
             credentials::{CoachCredentials, MemoryCredentialStore},
@@ -1663,10 +1659,7 @@ pub(super) mod tests {
         let (credentials, cred_dir) =
             CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
         let coach_state = Coach::new(true, Arc::new(credentials)).expect("coach");
-        let state = crate::AppState {
-            pgn_path_authority: authority,
-            ..Default::default()
-        };
+        let state = crate::StudioState::with_paths(authority);
         assert!(state.coach.set(coach_state).is_ok());
         (state, cred_dir)
     }
@@ -1767,7 +1760,7 @@ pub(super) mod tests {
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events!(ScoresheetPhotosDropped))
             .mount_events(&app);
-        app.manage(state);
+        crate::studio_state::manage_state(&app, state);
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
         let window = webview.as_ref().window();
         let positions: Arc<Mutex<Vec<PgnFileDragPosition>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1821,7 +1814,7 @@ pub(super) mod tests {
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events!(ScoresheetPhotosDropped))
             .mount_events(&app);
-        app.manage(state);
+        crate::studio_state::manage_state(&app, state);
         let webview = tauri::WebviewWindowBuilder::new(&app, MAIN_WINDOW_LABEL, Default::default())
             .build()?;
         let (sender, events) = mpsc::channel();
@@ -1855,7 +1848,7 @@ pub(super) mod tests {
         assert!(handler_returned_first, "the handler waited for the files");
 
         // The take asks for them and counts the one that is not there.
-        let state = app.state::<crate::AppState>();
+        let state = app.state::<crate::StudioState>();
         let batch = take_dropped_photos(dropped.drop, MAIN_WINDOW_LABEL, &state)
             .await
             .expect("the drop is staged");
@@ -1876,7 +1869,7 @@ pub(super) mod tests {
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events!(ScoresheetPhotosDropped))
             .mount_events(&app);
-        app.manage(state);
+        crate::studio_state::manage_state(&app, state);
         let main = tauri::WebviewWindowBuilder::new(&app, MAIN_WINDOW_LABEL, Default::default())
             .build()?;
         let second = tauri::WebviewWindowBuilder::new(
@@ -1899,7 +1892,7 @@ pub(super) mod tests {
         )?;
         let dropped = events.recv_timeout(std::time::Duration::from_secs(10))?;
         assert_eq!(dropped.position.window, DropWindow::Second);
-        let state = app.state::<crate::AppState>();
+        let state = app.state::<crate::StudioState>();
         let batch = take_dropped_chat_pictures(dropped.drop, MAIN_WINDOW_LABEL, &state)
             .await
             .expect("the main window takes it");
@@ -1922,10 +1915,7 @@ pub(super) mod tests {
         let (credentials, _cred_dir) =
             CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
         let coach_state = Coach::new(true, Arc::new(credentials)).expect("coach");
-        let state = crate::AppState {
-            pgn_path_authority: authority,
-            ..Default::default()
-        };
+        let state = crate::StudioState::with_paths(authority);
         assert!(state.coach.set(coach_state).is_ok());
 
         // take_dropped_photos: empty slot, wrong id, and foreign window all answer NotFound.
@@ -1993,16 +1983,13 @@ pub(super) mod tests {
     fn picture_state(
         authority: SharedPathAuthority,
         enabled: Option<bool>,
-    ) -> (crate::AppState, Option<tempfile::TempDir>) {
+    ) -> (crate::StudioState, Option<tempfile::TempDir>) {
         use crate::{
             coach::Coach,
             credentials::{CoachCredentials, MemoryCredentialStore},
         };
         use std::sync::Arc;
-        let state = crate::AppState {
-            pgn_path_authority: authority,
-            ..Default::default()
-        };
+        let state = crate::StudioState::with_paths(authority);
         let directory = enabled.map(|flag| {
             let (credentials, directory) =
                 CoachCredentials::for_test(Arc::new(MemoryCredentialStore::default()));
@@ -2016,7 +2003,7 @@ pub(super) mod tests {
     }
 
     async fn pick_path(
-        state: &crate::AppState,
+        state: &crate::StudioState,
         path: &Path,
     ) -> Result<ScoresheetPhoto, CoachError> {
         let path = path.to_path_buf();

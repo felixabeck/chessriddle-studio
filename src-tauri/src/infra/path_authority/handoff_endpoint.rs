@@ -31,7 +31,7 @@ pub(crate) struct HandoffEndpoint {
 
 /// A descriptor of the application data directory, held for the endpoint file alone.
 #[derive(Debug)]
-pub(crate) struct HandoffDirectory(File);
+pub struct HandoffDirectory(File);
 
 /// The file this process published, so that only that file is removed again. The file identity
 /// alone does not name it: once a later owner has removed this file, the filesystem may hand
@@ -43,7 +43,7 @@ pub(crate) struct PublishedEndpoint {
 }
 
 impl AppDataDir {
-    pub(crate) fn handoff_directory(&self) -> Result<HandoffDirectory, Error> {
+    pub fn handoff_directory(&self) -> Result<HandoffDirectory, Error> {
         Ok(HandoffDirectory(self.directory.try_clone()?))
     }
 }

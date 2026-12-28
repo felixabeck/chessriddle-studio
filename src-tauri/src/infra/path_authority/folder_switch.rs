@@ -188,7 +188,7 @@ impl LegacyMigrationGates {
 
 /// RAII guard for one kind's startup legacy-migration gate. Releases the gate on explicit
 /// `release()` or on `Drop` (including panic unwind), without ever panicking.
-pub(crate) struct MigrationGateGuard {
+pub struct MigrationGateGuard {
     gates: Arc<LegacyMigrationGates>,
     kind: FolderSwitchKind,
     released: bool,
@@ -220,17 +220,17 @@ impl Drop for MigrationGateGuard {
 /// One kind selected synchronously at startup for one-time migration from the legacy app-data
 /// default to the visible home default.
 #[derive(Clone, Debug)]
-pub(crate) struct LegacyMigrationCandidate {
-    pub(crate) kind: FolderSwitchKind,
-    pub(crate) source_root: PathRef,
-    pub(crate) source_path: PathBuf,
-    pub(crate) source_identity: (u64, u64),
-    pub(crate) engine_descendants: HashSet<PathRef>,
+pub struct LegacyMigrationCandidate {
+    pub kind: FolderSwitchKind,
+    pub source_root: PathRef,
+    pub source_path: PathBuf,
+    pub source_identity: (u64, u64),
+    pub engine_descendants: HashSet<PathRef>,
 }
 
 /// Source of default-directory lookups for async folder moves and startup migrations.
 /// Production uses `App(AppHandle)`; tests may supply custom home/app-data lookups.
-pub(crate) enum DefaultDirSource<R: tauri::Runtime> {
+pub enum DefaultDirSource<R: tauri::Runtime> {
     App(tauri::AppHandle<R>),
     #[cfg(test)]
     Custom {
@@ -308,7 +308,7 @@ impl FolderSwitchCoordinator {
         })
     }
 
-    pub(crate) fn raise_migration_gate(
+    pub fn raise_migration_gate(
         &self,
         kind: FolderSwitchKind,
         engine_descendants: HashSet<PathRef>,
@@ -325,7 +325,7 @@ impl FolderSwitchCoordinator {
         }
     }
 
-    pub(crate) fn raise_migration_gates(
+    pub fn raise_migration_gates(
         &self,
         candidates: Vec<LegacyMigrationCandidate>,
     ) -> Vec<(LegacyMigrationCandidate, MigrationGateGuard)> {
@@ -348,11 +348,11 @@ impl FolderSwitchCoordinator {
         self.migration.shutdown.clone()
     }
 
-    pub(crate) fn cancel_migrations(&self) {
+    pub fn cancel_migrations(&self) {
         self.migration.shutdown.cancel();
     }
 
-    pub(crate) fn set_migration_task(&self, handle: tauri::async_runtime::JoinHandle<()>) {
+    pub fn set_migration_task(&self, handle: tauri::async_runtime::JoinHandle<()>) {
         let mut slot = self
             .migration
             .task
@@ -361,7 +361,7 @@ impl FolderSwitchCoordinator {
         *slot = Some(handle);
     }
 
-    pub(crate) async fn shutdown_migrations(&self, budget: Duration) {
+    pub async fn shutdown_migrations(&self, budget: Duration) {
         self.cancel_migrations();
         let handle = {
             let mut slot = self
@@ -387,7 +387,7 @@ impl FolderSwitchCoordinator {
         }
     }
 
-    pub(crate) async fn wait_for_migration(
+    pub async fn wait_for_migration(
         &self,
         kind: FolderSwitchKind,
         cancellation: Option<&CancellationToken>,
@@ -396,7 +396,7 @@ impl FolderSwitchCoordinator {
             .await
     }
 
-    pub(crate) async fn wait_for_migration_with_timeout(
+    pub async fn wait_for_migration_with_timeout(
         &self,
         kind: FolderSwitchKind,
         cancellation: Option<&CancellationToken>,
@@ -1792,7 +1792,7 @@ impl PathAuthority {
         Ok((executable_refs, resource_refs))
     }
 
-    pub(crate) fn journal_path(&self, kind: FolderSwitchKind) -> PathBuf {
+    pub fn journal_path(&self, kind: FolderSwitchKind) -> PathBuf {
         self.registry_path
             .parent()
             .unwrap_or_else(|| Path::new("."))
@@ -1818,7 +1818,7 @@ impl PathAuthority {
     /// have the legacy app-data default active while the resolver's visible default is a different
     /// directory. Kinds with an unresolved journal, custom roots, unset roots, or where the
     /// resolver falls back to the legacy leaf are skipped.
-    pub(crate) fn plan_legacy_default_migrations(
+    pub fn plan_legacy_default_migrations(
         &self,
         lookups: &DefaultDirLookups<'_>,
     ) -> Vec<LegacyMigrationCandidate> {
@@ -1935,7 +1935,7 @@ impl PathAuthority {
     /// switch could delete the wrong copies. A half-done rename, an unreadable journal or an
     /// unknown active folder marks the kind unresolved, so it surfaces as
     /// `RootFailure::InterruptedMove` and retries on the next start.
-    pub(crate) fn recover_folder_switch_journals(&mut self, lookups: &DefaultDirLookups<'_>) {
+    pub fn recover_folder_switch_journals(&mut self, lookups: &DefaultDirLookups<'_>) {
         for kind in FolderSwitchKind::ALL {
             let path = self.journal_path(kind);
             if !path.exists() {
@@ -2656,7 +2656,7 @@ impl PathAuthority {
         Ok(status)
     }
 
-    pub(crate) fn mark_unresolved_journal(&mut self, kind: FolderSwitchKind) {
+    pub fn mark_unresolved_journal(&mut self, kind: FolderSwitchKind) {
         self.unresolved_journals.insert(kind);
     }
 }

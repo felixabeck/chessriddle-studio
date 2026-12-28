@@ -10,11 +10,40 @@
 //! The same reading of the tag gives the length the game list's Time column sorts by
 //! (`time_control_seconds`, an SQL function).
 
-use crate::coach::review_cache::ReviewTimeClass;
 use diesel::{
     prelude::*,
     sql_types::{BigInt, Nullable, Text},
 };
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewTimeClass {
+    Bullet,
+    Blitz,
+    Rapid,
+    Classical,
+}
+
+impl ReviewTimeClass {
+    pub fn from_stored(stored: &str) -> Option<Self> {
+        [Self::Bullet, Self::Blitz, Self::Rapid, Self::Classical]
+            .into_iter()
+            .find(|class| class.as_str() == stored)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bullet => "bullet",
+            Self::Blitz => "blitz",
+            Self::Rapid => "rapid",
+            Self::Classical => "classical",
+        }
+    }
+}
 
 /// Every class, in display order.
 pub(crate) const TIME_CLASSES: [ReviewTimeClass; 4] = [
@@ -38,7 +67,7 @@ pub(crate) const fn time_class_bit(class: ReviewTimeClass) -> u8 {
 pub(crate) const NO_CLUE_TIME_CLASSES: u8 = time_class_bit(ReviewTimeClass::Classical);
 
 /// The classes in a bit set, in display order.
-pub(crate) fn time_classes_in(mask: u8) -> Vec<ReviewTimeClass> {
+pub fn time_classes_in(mask: u8) -> Vec<ReviewTimeClass> {
     TIME_CLASSES
         .into_iter()
         .filter(|class| mask & time_class_bit(*class) != 0)
@@ -46,7 +75,7 @@ pub(crate) fn time_classes_in(mask: u8) -> Vec<ReviewTimeClass> {
 }
 
 /// The bit set of `classes`.
-pub(crate) fn time_class_mask(classes: &[ReviewTimeClass]) -> u8 {
+pub fn time_class_mask(classes: &[ReviewTimeClass]) -> u8 {
     classes
         .iter()
         .fold(0, |mask, class| mask | time_class_bit(*class))
@@ -275,7 +304,7 @@ pub(super) fn register(conn: &mut SqliteConnection) -> QueryResult<()> {
 /// * Otherwise a word naming a speed ("Rapid"), see [`TIME_CONTROL_WORDS`].
 ///
 /// A length below 180 s is bullet, below 480 s blitz, below 1,500 s rapid, otherwise classical.
-pub(crate) fn classify_time_control(time_control: &str) -> Option<ReviewTimeClass> {
+pub fn classify_time_control(time_control: &str) -> Option<ReviewTimeClass> {
     if let Some(seconds) = estimated_seconds(time_control) {
         return Some(class_for_seconds(seconds));
     }
@@ -301,10 +330,7 @@ pub(crate) fn game_time_class_mask(time_control: Option<&str>, event_name: Optio
 }
 
 /// [`game_time_class_mask`] of a game whose time control was classified before.
-pub(crate) fn known_time_class_mask(
-    class: Option<ReviewTimeClass>,
-    event_name: Option<&str>,
-) -> u8 {
+pub fn known_time_class_mask(class: Option<ReviewTimeClass>, event_name: Option<&str>) -> u8 {
     if let Some(class) = class {
         return time_class_bit(class);
     }

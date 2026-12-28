@@ -27,13 +27,13 @@ use super::{
     settled_player_name, sort_name, Copy, EvidenceSide, Groups, IdentityEvidence, PlayerLinker,
     ProviderGame, SidePlayer, DUPLICATE_MIN_PLIES,
 };
-use crate::coach::scoresheet_photo::MAX_SCORESHEET_PHOTOS;
-use crate::coach::scoresheet_photo_store::validate_scoresheet_photos_tag;
 use crate::db::encoding::{
     read_comment, skip_nag, try_iter_mainline_move_bytes_cancellable, COMMENT_MARKER, NAG_MARKER,
     VARIATION_END_MARKER, VARIATION_START_MARKER,
 };
 use crate::db::queries::SignatureField;
+use crate::db::scoresheet_photo_tag::validate_scoresheet_photos_tag;
+use crate::db::scoresheet_photo_tag::MAX_SCORESHEET_PHOTOS;
 use crate::error::Error;
 
 mod tournaments;

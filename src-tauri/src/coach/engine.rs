@@ -10,7 +10,7 @@ use crate::{
     engine::{EngineKey, EngineOption, GoMode},
     error::Error,
     infra::path_authority::EngineHandle,
-    AppState,
+    StudioState,
 };
 
 /// An engine evaluation from White's point of view.
@@ -55,7 +55,7 @@ pub(crate) trait Analyst: Send {
 
 /// The user's chosen local engine, run as a private process under the turn's analysis key.
 pub(crate) struct EngineAnalyst {
-    state: AppState,
+    state: StudioState,
     key: EngineKey,
     engine: EngineHandle,
     engine_id: String,
@@ -83,7 +83,7 @@ fn engine_failure(error: &Error) -> CoachError {
 
 impl EngineAnalyst {
     pub(crate) fn new(
-        state: AppState,
+        state: StudioState,
         key: EngineKey,
         engine: EngineHandle,
         engine_id: String,
@@ -200,7 +200,7 @@ mod tests {
             || std::fs::read_to_string(directory.path().join("capture.log")).unwrap_or_default();
         let cancellation = CancellationToken::new();
         let mut analyst = EngineAnalyst::new(
-            app.state::<AppState>().inner().clone(),
+            StudioState::over(app.state::<chessriddle_studio::AppState>().inner().clone()),
             EngineKey::new("analysis".into(), "coach-engine-test".into()).unwrap(),
             engine,
             "coach-engine".into(),

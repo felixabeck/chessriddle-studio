@@ -1449,7 +1449,7 @@ fn open_or_recreate(
 pub(crate) async fn coach_practice_session_append(
     session: PracticeSessionStart,
     attempts: Vec<PracticeAttemptInput>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<PracticeAppendResult, CoachError> {
     append_session(&state.practice_sessions, session, attempts).await
 }
@@ -1481,7 +1481,7 @@ pub(crate) async fn append_session(
 #[specta::specta]
 pub(crate) async fn coach_practice_session_end(
     id: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<bool, CoachError> {
     end_and_log(&state.practice_sessions, &state.notebook, id, now_ms()).await
 }
@@ -1508,7 +1508,7 @@ pub(crate) async fn end_and_log(
 pub(crate) async fn coach_practice_session_run(
     id: String,
     run: PracticeRun,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<bool, CoachError> {
     describe_run(&state.practice_sessions, id, run).await
 }

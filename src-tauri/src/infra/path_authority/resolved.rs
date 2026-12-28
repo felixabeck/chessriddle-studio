@@ -646,7 +646,7 @@ impl ResolvedPath {
         }
     }
 
-    pub(crate) fn pgn_snapshot(&self) -> Result<PgnSnapshot, Error> {
+    pub fn pgn_snapshot(&self) -> Result<PgnSnapshot, Error> {
         self.pgn_allowed()?;
         let file = self
             .file
@@ -923,7 +923,7 @@ impl ResolvedPath {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct PgnSnapshotIdentity(super::Identity);
+pub struct PgnSnapshotIdentity(super::Identity);
 impl PgnSnapshotIdentity {
     pub(crate) fn pair(&self) -> (u64, u64) {
         (self.0.a, self.0.b)
@@ -938,12 +938,12 @@ impl PgnSnapshotIdentity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct PgnSnapshotRevision {
+pub struct PgnSnapshotRevision {
     pub size: u64,
     pub mtime_nanos: i128,
     pub ctime_nanos: i128,
 }
-pub(crate) struct PgnSnapshot {
+pub struct PgnSnapshot {
     pub file: OwnedFile,
     pub identity: PgnSnapshotIdentity,
     pub revision: PgnSnapshotRevision,

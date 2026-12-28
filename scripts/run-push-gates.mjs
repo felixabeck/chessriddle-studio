@@ -100,6 +100,10 @@ export const PUSH_GATE_SCHEDULE = Object.freeze({
         heavyGateCommand(
           "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
         ),
+        // The library as it ships: building tests turns its `test-support` feature on.
+        heavyGateCommand(
+          "cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings",
+        ),
         heavyGateCommand("pnpm rust:windows:check"),
       ]),
       blocks: Object.freeze(["rust"]),
@@ -404,6 +408,7 @@ function isVitestCoveredPath(path) {
 /**
  * The test filter for a changed Rust file. A file without tests of its own, such as one split out of
  * a larger module, is covered by the tests of its parent module: its own filter would run nothing.
+ * A crate's top-level file without tests has no such parent, so it returns null: run everything.
  */
 function rustTestFilter(rustModule, root) {
   const segments = rustModule.replace(/\/mod$/u, "").split("/");
@@ -413,7 +418,8 @@ function rustTestFilter(rustModule, root) {
     /#\[(?:tokio::)?test\b/u.test(
       readFileSync(resolve(root, `src-tauri/src/${rustModule}.rs`), "utf8"),
     );
-  if (!hasTests && segments.length > 1) segments.pop();
+  if (!hasTests && segments.length === 1) return null;
+  if (!hasTests) segments.pop();
   return `${segments.join("::")}::`;
 }
 
@@ -437,23 +443,25 @@ export function buildRelatedTestCommands(changedPaths, { root = process.cwd() } 
     );
   }
 
-  let runFullRustBins = false;
+  let runFullRustSuite = false;
   const rustFilters = new Set();
   for (const path of existingPaths) {
     if (RUST_FULL_SUITE_PATHS.has(path)) {
-      runFullRustBins = true;
+      runFullRustSuite = true;
       continue;
     }
     const rustModule = /^src-tauri\/src\/(.+)\.rs$/u.exec(path)?.[1];
     if (!rustModule) continue;
-    rustFilters.add(rustTestFilter(rustModule, root));
+    const filter = rustTestFilter(rustModule, root);
+    if (filter === null) runFullRustSuite = true;
+    else rustFilters.add(filter);
   }
 
-  if (runFullRustBins) {
+  if (runFullRustSuite) {
     commands.push(
       commandSpec(
         "cargo",
-        ["test", "--manifest-path", "src-tauri/Cargo.toml", "--locked", "--bins"],
+        ["test", "--manifest-path", "src-tauri/Cargo.toml", "--locked", "--lib", "--bins"],
         { heavyGateSlot: true },
       ),
     );
@@ -466,6 +474,7 @@ export function buildRelatedTestCommands(changedPaths, { root = process.cwd() } 
           "--manifest-path",
           "src-tauri/Cargo.toml",
           "--locked",
+          "--lib",
           "--bins",
           "--",
           ...[...rustFilters].sort(),

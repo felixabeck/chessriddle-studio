@@ -100,7 +100,7 @@ impl LichessRevocationOutcome {
     }
 }
 
-pub trait OAuthServices: Send + Sync + 'static {
+pub(crate) trait OAuthServices: Send + Sync + 'static {
     async fn exchange_code(
         &self,
         client: &BasicClient,
@@ -518,7 +518,7 @@ async fn migrate_legacy_token_internal<S: OAuthServices>(
         .await
 }
 
-pub async fn authenticate_internal<O, E, S>(
+pub(crate) async fn authenticate_internal<O, E, S>(
     username: String,
     lifecycle: Arc<AuthLifecycle>,
     open_browser: O,

@@ -446,16 +446,16 @@ pub struct BestMovesPayload {
 }
 
 impl BestMoves {
-    pub(crate) fn depth(&self) -> u32 {
+    pub fn depth(&self) -> u32 {
         self.depth
     }
 
     /// The evaluation from White's point of view.
-    pub(crate) fn score(&self) -> &Score {
+    pub fn score(&self) -> &Score {
         &self.score
     }
 
-    pub(crate) fn san_moves(&self) -> &[String] {
+    pub fn san_moves(&self) -> &[String] {
         &self.san_moves
     }
 }
@@ -1083,7 +1083,7 @@ fn analysis_search_deadline(go_mode: &GoMode, grace: Duration) -> Option<Duratio
 /// Coach share it: `start` admits, resolves and spawns under the caller's key, `analyze` runs one
 /// bounded search, and the owner ends it with `terminate` (or hands the guard to its own cleanup
 /// through `into_guard`). Dropping it without either leaves the guard's detached cleanup.
-pub(crate) struct AnalysisSession {
+pub struct AnalysisSession {
     proc: EngineProcess,
     supervised: SupervisedEngine,
     guard: RegistrationGuard,
@@ -1098,7 +1098,7 @@ pub(crate) struct AnalysisSession {
 }
 
 impl AnalysisSession {
-    pub(crate) async fn start(
+    pub async fn start(
         state: &AppState,
         key: EngineKey,
         engine: EngineHandle,
@@ -1154,12 +1154,12 @@ impl AnalysisSession {
     }
 
     /// Whether the owner cancelled the operation or the supervisor cancelled this engine.
-    pub(crate) fn ensure_active(&self) -> Result<(), Error> {
+    pub fn ensure_active(&self) -> Result<(), Error> {
         ensure_analysis_owner_active(&self.supervised, &self.cancellation)
     }
 
     /// One search of the position after `moves` from `fen` with `lines` principal variations.
-    pub(crate) async fn analyze(
+    pub async fn analyze(
         &mut self,
         fen: &str,
         moves: &[String],
@@ -1211,7 +1211,7 @@ impl AnalysisSession {
         }
     }
 
-    pub(crate) async fn terminate(self) -> Result<(), Error> {
+    pub async fn terminate(self) -> Result<(), Error> {
         self.guard.terminate_now().await
     }
 
@@ -1255,7 +1255,7 @@ pub async fn cancel_analysis(
     cancel_analysis_engine(&state.engine_supervisor, &id)
 }
 
-pub(crate) fn cancel_analysis_engine(
+pub fn cancel_analysis_engine(
     supervisor: &crate::engine::EngineSupervisor,
     id: &str,
 ) -> Result<(), Error> {
@@ -2190,18 +2190,192 @@ pub(crate) async fn get_engine_config_core(
 /// at +0.08) and plays `bestmove` once a file named `release` exists in the returned directory;
 /// every line it is sent is appended to `capture.log` there as `wire=<line>`, and each start of
 /// the process as `pid=<pid>`.
-#[cfg(all(test, unix))]
-pub(crate) fn scripted_analysis_engine() -> (
+#[cfg(all(any(test, feature = "test-support"), unix))]
+pub fn scripted_analysis_engine() -> (
     tempfile::TempDir,
     tauri::AppHandle<tauri::test::MockRuntime>,
     EngineHandle,
 ) {
-    let (directory, app, engine, _) = tests::resource_engine_fixture();
+    let (directory, app, engine, _) = test_engine::resource_engine_fixture();
     (directory, app, engine)
+}
+
+/// The scripted engine behind [`scripted_analysis_engine`] and this module's own tests.
+#[cfg(any(test, feature = "test-support"))]
+// The application's tests use only part of it, and its shell scripts run only on Unix.
+#[cfg_attr(not(all(test, unix)), allow(dead_code))]
+mod test_engine {
+    use super::*;
+    use tauri::Manager;
+
+    pub(super) fn engine_test_app() -> tauri::AppHandle<tauri::test::MockRuntime> {
+        let app = tauri::test::mock_app();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events!(
+                BestMovesPayload,
+                crate::progress::ProgressEvent
+            ))
+            .mount_events(&app);
+        app.manage(AppState::default());
+        app.handle().clone()
+    }
+
+    #[cfg(unix)]
+    pub(super) fn resource_engine_fixture() -> (
+        tempfile::TempDir,
+        tauri::AppHandle<tauri::test::MockRuntime>,
+        EngineHandle,
+        crate::infra::path_authority::EngineResourceHandle,
+    ) {
+        resource_engine_fixture_with_quit(false)
+    }
+
+    #[cfg(unix)]
+    pub(super) fn resource_engine_fixture_with_quit(
+        hold_quit: bool,
+    ) -> (
+        tempfile::TempDir,
+        tauri::AppHandle<tauri::test::MockRuntime>,
+        EngineHandle,
+        crate::infra::path_authority::EngineResourceHandle,
+    ) {
+        use crate::infra::path_authority::{EngineResourceHandleKind, PathClass};
+
+        let directory = tempfile::tempdir().unwrap();
+        if hold_quit {
+            std::fs::write(directory.path().join("hold-quit"), b"").unwrap();
+        }
+        let script = directory.path().join("resource-flow-engine.sh");
+        crate::infra::test_executable::publish_test_executable(
+            &script,
+            r#"#!/bin/sh
+capture="$PWD/capture.log"
+printf 'pid=%s\n' "$$" >> "$capture"
+while IFS= read -r line; do
+    printf 'wire=%s\n' "$line" >> "$capture"
+    case "$line" in
+        uci)
+            echo uciok
+            ;;
+        isready)
+            if [ -f "$PWD/silent-ready" ]; then
+                continue
+            fi
+            if [ -f "$PWD/slow-ready" ]; then
+                sleep 0.2
+            fi
+            echo readyok
+            ;;
+        setoption\ name\ EvalFile\ value\ *)
+            value=${line#*value }
+            printf 'eval=%s\n' "$value" >> "$capture"
+            if [ "$(cat "$value" 2>/dev/null)" = "resource-bytes" ]; then
+                printf 'read=resource-bytes\n' >> "$capture"
+            else
+                printf 'read=unreadable\n' >> "$capture"
+            fi
+            child=
+            case "$value" in
+                /proc/self/fd/*)
+                    for fd in /proc/$$/fd/[0-9]*; do
+                        if [ -f "$fd" ] && [ "$(cat "$fd" 2>/dev/null)" = "resource-bytes" ]; then
+                            child="/proc/self/fd/${fd##*/}"
+                            break
+                        fi
+                    done
+                    ;;
+                *) child="$value" ;;
+            esac
+            printf 'child=%s\n' "$child" >> "$capture"
+            echo "$line"
+            ;;
+        setoption*)
+            printf 'option=%s\n' "$line" >> "$capture"
+            echo "$line"
+            ;;
+        go*)
+            if [ -f "$PWD/fail-search" ]; then
+                exit 0
+            fi
+            if [ -f "$PWD/illegal-pv" ]; then
+                echo "info depth 1 multipv 1 score cp 12 nodes 1 pv e2e5"
+                echo "info depth 2 multipv 1 score cp 15 nodes 2 pv d2d5"
+                echo "bestmove e2e4"
+                continue
+            fi
+            echo "info depth 1 multipv 1 score cp 12 nodes 1 pv e2e4"
+            echo "info depth 1 multipv 2 score cp 8 nodes 1 pv d2d4"
+            printf 'go-ready\n' >> "$capture"
+            while [ ! -f "$PWD/release" ]; do
+                sleep 0.01
+            done
+            echo "bestmove e2e4"
+            ;;
+        quit)
+            if [ ! -f "$PWD/hold-quit" ]; then
+                exit 0
+            fi
+            ;;
+    esac
+done
+"#,
+            0o700,
+        )
+        .unwrap();
+        let resource_path = directory.path().join("weights.nnue");
+        std::fs::write(&resource_path, b"resource-bytes").unwrap();
+
+        let (mut authority, engine) =
+            fixture_engine_authority(&directory, &script, "resource-flow-engine");
+        let grant = authority
+            .grant_dialog(
+                &resource_path,
+                "weights",
+                PathClass::SingleDialogGrant,
+                PathOperation::EngineResourceRead,
+                std::time::Duration::from_secs(30),
+                1,
+            )
+            .unwrap();
+        let resource = authority
+            .promote_engine_resource(&grant, EngineResourceHandleKind::File, "weights")
+            .unwrap();
+
+        let app = engine_test_app();
+        app.state::<AppState>()
+            .pgn_path_authority
+            .install(authority)
+            .unwrap();
+        (directory, app, engine, resource)
+    }
+
+    #[cfg(unix)]
+    pub(super) fn fixture_engine_authority(
+        directory: &tempfile::TempDir,
+        script: &std::path::Path,
+        label: &str,
+    ) -> (crate::infra::path_authority::PathAuthority, EngineHandle) {
+        #[cfg(target_os = "macos")]
+        let mut authority = crate::infra::path_authority::PathAuthority::open_with_launch_root(
+            directory.path().join("registry.json"),
+            Vec::new(),
+            crate::infra::path_authority::EngineLaunchRoot::for_test(directory.path()).unwrap(),
+        )
+        .unwrap();
+        #[cfg(not(target_os = "macos"))]
+        let mut authority = crate::infra::path_authority::PathAuthority::open(
+            directory.path().join("registry.json"),
+            Vec::new(),
+        )
+        .unwrap();
+        let engine = authority.register_engine_file(script, label).unwrap();
+        (authority, engine)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::test_engine::*;
     use super::*;
     use crate::db::TEST_STALL_BOUND;
     #[cfg(unix)]
@@ -2844,170 +3018,6 @@ mod tests {
             resources: Vec::new(),
             resource_values: Vec::new(),
         }
-    }
-
-    fn engine_test_app() -> tauri::AppHandle<tauri::test::MockRuntime> {
-        let app = tauri::test::mock_app();
-        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
-            .events(tauri_specta::collect_events!(
-                BestMovesPayload,
-                crate::progress::ProgressEvent
-            ))
-            .mount_events(&app);
-        app.manage(AppState::default());
-        app.handle().clone()
-    }
-
-    #[cfg(unix)]
-    pub(super) fn resource_engine_fixture() -> (
-        tempfile::TempDir,
-        tauri::AppHandle<tauri::test::MockRuntime>,
-        EngineHandle,
-        crate::infra::path_authority::EngineResourceHandle,
-    ) {
-        resource_engine_fixture_with_quit(false)
-    }
-
-    #[cfg(unix)]
-    fn resource_engine_fixture_with_quit(
-        hold_quit: bool,
-    ) -> (
-        tempfile::TempDir,
-        tauri::AppHandle<tauri::test::MockRuntime>,
-        EngineHandle,
-        crate::infra::path_authority::EngineResourceHandle,
-    ) {
-        use crate::infra::path_authority::{EngineResourceHandleKind, PathClass};
-
-        let directory = tempfile::tempdir().unwrap();
-        if hold_quit {
-            std::fs::write(directory.path().join("hold-quit"), b"").unwrap();
-        }
-        let script = directory.path().join("resource-flow-engine.sh");
-        crate::infra::test_executable::publish_test_executable(
-            &script,
-            r#"#!/bin/sh
-capture="$PWD/capture.log"
-printf 'pid=%s\n' "$$" >> "$capture"
-while IFS= read -r line; do
-    printf 'wire=%s\n' "$line" >> "$capture"
-    case "$line" in
-        uci)
-            echo uciok
-            ;;
-        isready)
-            if [ -f "$PWD/silent-ready" ]; then
-                continue
-            fi
-            if [ -f "$PWD/slow-ready" ]; then
-                sleep 0.2
-            fi
-            echo readyok
-            ;;
-        setoption\ name\ EvalFile\ value\ *)
-            value=${line#*value }
-            printf 'eval=%s\n' "$value" >> "$capture"
-            if [ "$(cat "$value" 2>/dev/null)" = "resource-bytes" ]; then
-                printf 'read=resource-bytes\n' >> "$capture"
-            else
-                printf 'read=unreadable\n' >> "$capture"
-            fi
-            child=
-            case "$value" in
-                /proc/self/fd/*)
-                    for fd in /proc/$$/fd/[0-9]*; do
-                        if [ -f "$fd" ] && [ "$(cat "$fd" 2>/dev/null)" = "resource-bytes" ]; then
-                            child="/proc/self/fd/${fd##*/}"
-                            break
-                        fi
-                    done
-                    ;;
-                *) child="$value" ;;
-            esac
-            printf 'child=%s\n' "$child" >> "$capture"
-            echo "$line"
-            ;;
-        setoption*)
-            printf 'option=%s\n' "$line" >> "$capture"
-            echo "$line"
-            ;;
-        go*)
-            if [ -f "$PWD/fail-search" ]; then
-                exit 0
-            fi
-            if [ -f "$PWD/illegal-pv" ]; then
-                echo "info depth 1 multipv 1 score cp 12 nodes 1 pv e2e5"
-                echo "info depth 2 multipv 1 score cp 15 nodes 2 pv d2d5"
-                echo "bestmove e2e4"
-                continue
-            fi
-            echo "info depth 1 multipv 1 score cp 12 nodes 1 pv e2e4"
-            echo "info depth 1 multipv 2 score cp 8 nodes 1 pv d2d4"
-            printf 'go-ready\n' >> "$capture"
-            while [ ! -f "$PWD/release" ]; do
-                sleep 0.01
-            done
-            echo "bestmove e2e4"
-            ;;
-        quit)
-            if [ ! -f "$PWD/hold-quit" ]; then
-                exit 0
-            fi
-            ;;
-    esac
-done
-"#,
-            0o700,
-        )
-        .unwrap();
-        let resource_path = directory.path().join("weights.nnue");
-        std::fs::write(&resource_path, b"resource-bytes").unwrap();
-
-        let (mut authority, engine) =
-            fixture_engine_authority(&directory, &script, "resource-flow-engine");
-        let grant = authority
-            .grant_dialog(
-                &resource_path,
-                "weights",
-                PathClass::SingleDialogGrant,
-                PathOperation::EngineResourceRead,
-                std::time::Duration::from_secs(30),
-                1,
-            )
-            .unwrap();
-        let resource = authority
-            .promote_engine_resource(&grant, EngineResourceHandleKind::File, "weights")
-            .unwrap();
-
-        let app = engine_test_app();
-        app.state::<AppState>()
-            .pgn_path_authority
-            .install(authority)
-            .unwrap();
-        (directory, app, engine, resource)
-    }
-
-    #[cfg(unix)]
-    fn fixture_engine_authority(
-        directory: &tempfile::TempDir,
-        script: &std::path::Path,
-        label: &str,
-    ) -> (crate::infra::path_authority::PathAuthority, EngineHandle) {
-        #[cfg(target_os = "macos")]
-        let mut authority = crate::infra::path_authority::PathAuthority::open_with_launch_root(
-            directory.path().join("registry.json"),
-            Vec::new(),
-            crate::infra::path_authority::EngineLaunchRoot::for_test(directory.path()).unwrap(),
-        )
-        .unwrap();
-        #[cfg(not(target_os = "macos"))]
-        let mut authority = crate::infra::path_authority::PathAuthority::open(
-            directory.path().join("registry.json"),
-            Vec::new(),
-        )
-        .unwrap();
-        let engine = authority.register_engine_file(script, label).unwrap();
-        (authority, engine)
     }
 
     /// A UCI engine that answers each position from `responses` (`"<moves>|<info line>"`, the
@@ -6908,10 +6918,7 @@ done
             ("pub async fn analyze_game(", "analyze_game_core("),
             ("async fn analyze_game_core<", "AnalysisSession::start("),
             ("async fn analyze_game_core<", ".analyze("),
-            (
-                "pub(crate) async fn analyze(",
-                "analyze_position_with_owner(",
-            ),
+            ("pub async fn analyze(", "analyze_position_with_owner("),
             ("async fn analyze_position_with_owner(", "ingest_info_line("),
         ] {
             let body = crate::infra::blocking::source_scan::body_at_indent(production, function);

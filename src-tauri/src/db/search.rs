@@ -52,7 +52,7 @@ use crate::{
 };
 
 use super::{queries::site_time_control_filter, GameQuery, SampleOrder, SiteTimeControls};
-use crate::coach::review_cache::ReviewTimeClass;
+use crate::db::ReviewTimeClass;
 
 const MAX_SAMPLES: usize = 500;
 
@@ -384,7 +384,7 @@ fn run_after_fast_identity_probe_hook() {
 /// Whether loading a search index may build its sidecar (step 18, F): the Coach's
 /// look-ups never write next to a database, so they refuse with [`Error::NotIndexed`] instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum IndexBuild {
+pub enum IndexBuild {
     Allowed,
     Refused,
 }
@@ -1225,7 +1225,7 @@ fn invalid_move_stream(game_id: i32, error: Error) -> Error {
 }
 
 /// The "move" a game that ended in the searched position is counted under.
-pub(crate) const GAME_ENDED_MOVE: &str = "*";
+pub const GAME_ENDED_MOVE: &str = "*";
 
 fn matched_position_continuation(
     game_id: i32,
@@ -2209,7 +2209,7 @@ where
 // The operation's app, progress id, file, position, filter, build mode and token are each a
 // caller's choice, and the two callers choose them differently.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn position_stats_for_operation<R: tauri::Runtime>(
+pub async fn position_stats_for_operation<R: tauri::Runtime>(
     state: &AppState,
     app: tauri::AppHandle<R>,
     progress_id: String,
@@ -2927,7 +2927,7 @@ mod descriptor_identity_tests {
         );
         assert_eq!(
             identity.parent_object,
-            crate::search_parent_identity(&target).unwrap()
+            crate::search_cache::search_parent_identity(&target).unwrap()
         );
         assert_eq!(index.source(), &source, "mapping must retain A's bytes");
         assert_eq!(
@@ -2939,7 +2939,7 @@ mod descriptor_identity_tests {
     #[test]
     fn descriptor_stamp_failure_propagates_from_open() {
         let (_dir, _app, _handle, target, source) = descriptor_fixture();
-        crate::FAIL_NEXT_SIDECAR_STAMP.with(|fail| fail.set(true));
+        crate::search_cache::FAIL_NEXT_SIDECAR_STAMP.with(|fail| fail.set(true));
         let opened = open_valid_preferred(&target, &source, &CancellationToken::new(), None);
         assert!(
             matches!(opened, Err(Error::Io(ref error)) if error.to_string() == "injected sidecar descriptor stamp failure"),
@@ -2956,7 +2956,7 @@ mod descriptor_identity_tests {
     #[test]
     fn descriptor_stamp_failure_propagates_from_loader_without_cache_publication() {
         let (_dir, app, handle, _target, _source) = descriptor_fixture();
-        crate::FAIL_NEXT_SIDECAR_STAMP.with(|fail| fail.set(true));
+        crate::search_cache::FAIL_NEXT_SIDECAR_STAMP.with(|fail| fail.set(true));
         let state = app.state::<AppState>();
         let loaded = load_search_index_cancellable(
             &state.pgn_path_authority,
@@ -3332,18 +3332,13 @@ fn exact_position_query(fen: &str) -> GameQuery {
     })
 }
 
-#[cfg(test)]
-pub(crate) mod imported_search_tests {
+#[cfg(any(test, feature = "test-support"))]
+pub mod imported_search_fixture {
     use super::*;
-
-    const NINE_PAWN_FEN: &str = "4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1";
-    const KINGS_FEN: &str = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
-    const AFTER_E4_FEN: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
-    const ABSENT_FEN: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
 
     /// A database imported from `pgn` into a fresh app, with its search index (also the
     /// Coach's look-up tests, step 18).
-    pub(crate) fn imported_search_database(
+    pub fn imported_search_database(
         pgn: &str,
     ) -> (
         tempfile::TempDir,
@@ -3371,6 +3366,17 @@ pub(crate) mod imported_search_tests {
             super::super::import_pgn_into_app_database(&app, dir.path(), "imported-search", pgn);
         (dir, app, handle, database)
     }
+}
+
+#[cfg(test)]
+pub(crate) mod imported_search_tests {
+    use super::imported_search_fixture::imported_search_database;
+    use super::*;
+
+    const NINE_PAWN_FEN: &str = "4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1";
+    const KINGS_FEN: &str = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
+    const AFTER_E4_FEN: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+    const ABSENT_FEN: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
 
     /// One batch search on the test thread under `build` (also the unix batch tests).
     pub(crate) fn run_batch_built(
@@ -4854,7 +4860,7 @@ mod batch_tests {
 
 1. e4 1-0
 "#;
-        let (dir, app, handle, path) = imported_search_tests::imported_search_database(pgn);
+        let (dir, app, handle, path) = imported_search_fixture::imported_search_database(pgn);
         let mut chess = Chess::default();
         let mut fens = vec![Fen::from_position(chess.clone(), EnPassantMode::Legal).to_string()];
         for san in ["Nf3", "Nf6", "Nc3", "Nc6", "e4"] {
@@ -4999,7 +5005,7 @@ mod batch_tests {
 
 2. e6 0-1
 "#;
-        let (_dir, app, handle, _path) = imported_search_tests::imported_search_database(pgn);
+        let (_dir, app, handle, _path) = imported_search_fixture::imported_search_database(pgn);
         let state = app.state::<AppState>();
         let _instrument = tests::SearchInstrument::start();
         let token = CancellationToken::new();
@@ -5283,7 +5289,7 @@ mod batch_tests {
 
 1. e4 e5 2. Bc4 Nf6 0-1
 "#;
-        let (_dir, app, handle, path) = imported_search_tests::imported_search_database(pgn);
+        let (_dir, app, handle, path) = imported_search_fixture::imported_search_database(pgn);
         let mut connection = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
         let player_id = |conn: &mut SqliteConnection, name: &str| -> i32 {
             players::table
@@ -5822,15 +5828,16 @@ mod batch_tests {
             key.identity.source.revision = revision as u64;
             key
         };
-        for revision in 0..crate::POSITION_STATS_CACHE_CAPACITY {
+        for revision in 0..crate::search_cache::POSITION_STATS_CACHE_CAPACITY {
             state
                 .search_cache
                 .insert_position_stats(key(revision), vec![]);
         }
         assert!(state.search_cache.get_position_stats(&key(0)).is_some());
-        state
-            .search_cache
-            .insert_position_stats(key(crate::POSITION_STATS_CACHE_CAPACITY), vec![]);
+        state.search_cache.insert_position_stats(
+            key(crate::search_cache::POSITION_STATS_CACHE_CAPACITY),
+            vec![],
+        );
         assert!(state.search_cache.get_position_stats(&key(0)).is_some());
         assert!(state.search_cache.get_position_stats(&key(1)).is_none());
         state.search_cache.clear();
@@ -5847,23 +5854,27 @@ mod batch_tests {
                 rating_bands: Vec::new(),
             }]
         };
-        state
-            .search_cache
-            .insert_position_stats(key(0), stats(crate::POSITION_STATS_CACHE_MAX_BYTES));
+        state.search_cache.insert_position_stats(
+            key(0),
+            stats(crate::search_cache::POSITION_STATS_CACHE_MAX_BYTES),
+        );
         assert!(state.search_cache.get_position_stats(&key(0)).is_none());
-        state
-            .search_cache
-            .insert_position_stats(key(1), stats(crate::POSITION_STATS_CACHE_MAX_BYTES / 2));
-        state
-            .search_cache
-            .insert_position_stats(key(2), stats(crate::POSITION_STATS_CACHE_MAX_BYTES / 2));
+        state.search_cache.insert_position_stats(
+            key(1),
+            stats(crate::search_cache::POSITION_STATS_CACHE_MAX_BYTES / 2),
+        );
+        state.search_cache.insert_position_stats(
+            key(2),
+            stats(crate::search_cache::POSITION_STATS_CACHE_MAX_BYTES / 2),
+        );
         assert!(state.search_cache.get_position_stats(&key(1)).is_none());
         assert!(state.search_cache.get_position_stats(&key(2)).is_some());
         // Replacing a large entry must release its old weight before another insert.
         state.search_cache.insert_position_stats(key(2), vec![]);
-        state
-            .search_cache
-            .insert_position_stats(key(3), stats(crate::POSITION_STATS_CACHE_MAX_BYTES / 2));
+        state.search_cache.insert_position_stats(
+            key(3),
+            stats(crate::search_cache::POSITION_STATS_CACHE_MAX_BYTES / 2),
+        );
         assert!(state.search_cache.get_position_stats(&key(2)).is_some());
         assert!(state.search_cache.get_position_stats(&key(3)).is_some());
         let target = super::super::resolve_database(
@@ -5874,9 +5885,10 @@ mod batch_tests {
         .unwrap();
         state.search_cache.invalidate_database(&target);
         assert_eq!(state.search_cache.position_stats.lock().unwrap().bytes, 0);
-        state
-            .search_cache
-            .insert_position_stats(key(4), stats(crate::POSITION_STATS_CACHE_MAX_BYTES / 2));
+        state.search_cache.insert_position_stats(
+            key(4),
+            stats(crate::search_cache::POSITION_STATS_CACHE_MAX_BYTES / 2),
+        );
         assert!(state.search_cache.get_position_stats(&key(4)).is_some());
         state.search_cache.clear();
         assert_eq!(state.search_cache.position_stats.lock().unwrap().bytes, 0);
@@ -9968,7 +9980,7 @@ mod signature_scan_tests {
     #[test]
     fn the_explorer_visits_the_listed_games_and_shows_what_the_full_scan_shows() {
         let (_dir, app, handle, _path) =
-            imported_search_tests::imported_search_database(EXPLORER_PGN);
+            imported_search_fixture::imported_search_database(EXPLORER_PGN);
         let state = app.state::<AppState>();
         let fen = "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2";
         let _instrument = super::tests::SearchInstrument::start();
@@ -10019,7 +10031,7 @@ mod signature_scan_tests {
             game("both strong", Some((2700, 2800))),
         ]
         .concat();
-        let (_dir, app, handle, _path) = imported_search_tests::imported_search_database(&pgn);
+        let (_dir, app, handle, _path) = imported_search_fixture::imported_search_database(&pgn);
         let result = run_position_search(
             &app,
             &handle,

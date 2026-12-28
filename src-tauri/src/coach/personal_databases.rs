@@ -44,7 +44,7 @@ use crate::{
     },
     error::Error,
     infra::path_authority::DatabaseHandle,
-    AppState,
+    StudioState,
 };
 
 mod game_page;
@@ -380,14 +380,14 @@ pub(crate) trait LookupDatabases: Send + Sync {
 
 /// The app's databases, read as the Library reads them; move statistics never build an index.
 pub(crate) struct NativeLookupDatabases<R: tauri::Runtime> {
-    state: AppState,
+    state: StudioState,
     app: tauri::AppHandle<R>,
     /// The id the statistics report their progress under, which no view listens to.
     progress_id: String,
 }
 
 impl<R: tauri::Runtime> NativeLookupDatabases<R> {
-    pub(crate) fn new(state: AppState, app: tauri::AppHandle<R>, progress_id: String) -> Self {
+    pub(crate) fn new(state: StudioState, app: tauri::AppHandle<R>, progress_id: String) -> Self {
         Self {
             state,
             app,

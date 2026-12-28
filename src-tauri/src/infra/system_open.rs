@@ -19,19 +19,13 @@ use tauri_plugin_opener::OpenerExt;
 
 /// Opens `url` in the user's program for its scheme: the browser, or the mail program for
 /// `mailto:`.
-pub(crate) fn open_url(
-    app: &tauri::AppHandle,
-    url: &str,
-) -> Result<(), tauri_plugin_opener::Error> {
+pub fn open_url(app: &tauri::AppHandle, url: &str) -> Result<(), tauri_plugin_opener::Error> {
     open_or_else(OsStr::new(url), || app.opener().open_url(url, None::<&str>))
 }
 
 /// Opens `path` with the desktop's handler for it: a folder in the file manager, a file in its
 /// program.
-pub(crate) fn open_path(
-    app: &tauri::AppHandle,
-    path: &Path,
-) -> Result<(), tauri_plugin_opener::Error> {
+pub fn open_path(app: &tauri::AppHandle, path: &Path) -> Result<(), tauri_plugin_opener::Error> {
     open_or_else(path.as_os_str(), || {
         app.opener().open_path(path.to_string_lossy(), None::<&str>)
     })

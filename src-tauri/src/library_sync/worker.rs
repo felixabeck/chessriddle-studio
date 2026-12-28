@@ -642,7 +642,7 @@ impl LibrarySyncOwner {
 
 pub(crate) fn initialize(
     app: &tauri::AppHandle,
-    state: &crate::AppState,
+    state: &crate::StudioState,
 ) -> Result<LibrarySyncOwner, crate::error::Error> {
     let app_handle = app.clone();
     let (state_dir, initial_state) = tauri::async_runtime::block_on(
@@ -683,7 +683,7 @@ pub(crate) fn initialize(
     ))
 }
 
-pub(crate) async fn shutdown(state: &crate::AppState) {
+pub(crate) async fn shutdown(state: &crate::StudioState) {
     if let Some(owner) = state.library_sync.get() {
         owner.shutdown().await;
     }

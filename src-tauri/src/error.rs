@@ -401,8 +401,8 @@ pub enum RootFailure {
     InterruptedMove,
 }
 
-pub(crate) const WORKSPACE_FILE_NAME_TAKEN: &str = "workspace file already exists";
-pub(crate) const DATABASE_FILENAME_TAKEN: &str = "database filename already exists";
+pub const WORKSPACE_FILE_NAME_TAKEN: &str = "workspace file already exists";
+pub const DATABASE_FILENAME_TAKEN: &str = "database filename already exists";
 /// A database folder can be deleted only when it holds nothing.
 pub(crate) const DATABASE_FOLDER_NOT_EMPTY: &str = "database folder is not empty";
 /// A database or database folder moves only by renaming on the same drive, never by copying.
@@ -761,7 +761,7 @@ impl Error {
 
 impl Error {
     /// Keeps the native picker conversion cause in native diagnostics, outside the public message.
-    pub(crate) fn native_selection(
+    pub fn native_selection(
         kind: &'static str,
         cause: impl std::error::Error + Send + Sync + 'static,
     ) -> Self {
@@ -866,7 +866,7 @@ impl Error {
         }
     }
 
-    pub(crate) fn unlabelled(&self) -> &Self {
+    pub fn unlabelled(&self) -> &Self {
         match self {
             Self::Shared(error) => error.unlabelled(),
             Self::RootFailure { error, .. } => error.unlabelled(),
@@ -875,7 +875,7 @@ impl Error {
     }
 
     /// Returns the local diagnostic without changing the message exposed on the wire.
-    pub(crate) fn diagnostic(&self) -> String {
+    pub fn diagnostic(&self) -> String {
         if let Self::EngineFailure { cause, cleanup, .. } = self {
             return match cleanup {
                 Some(cleanup) => format!(
@@ -1645,32 +1645,32 @@ impl Type for Error {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Debug)]
-pub(crate) struct CapturedLogRecord {
+pub struct CapturedLogRecord {
     pub level: log::Level,
     pub message: String,
 }
 
-#[cfg(test)]
-pub(crate) struct LogCaptureScope {
+#[cfg(any(test, feature = "test-support"))]
+pub struct LogCaptureScope {
     prev: Option<Vec<CapturedLogRecord>>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct CapturingLogger;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static CAPTURING_LOGGER: CapturingLogger = CapturingLogger;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static LOGGER_INIT: std::sync::Once = std::sync::Once::new();
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static LOCAL_CAPTURE: std::cell::RefCell<Option<Vec<CapturedLogRecord>>> = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl log::Log for CapturingLogger {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
         metadata.level() <= log::Level::Info
@@ -1693,7 +1693,7 @@ impl log::Log for CapturingLogger {
     fn flush(&self) {}
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn install_capturing_logger() {
     LOGGER_INIT.call_once(|| {
         log::set_logger(&CAPTURING_LOGGER)
@@ -1702,15 +1702,15 @@ fn install_capturing_logger() {
     });
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl LogCaptureScope {
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         install_capturing_logger();
         let prev = LOCAL_CAPTURE.with(|cell| cell.borrow_mut().replace(Vec::new()));
         Self { prev }
     }
 
-    pub(crate) fn records(&self) -> Vec<CapturedLogRecord> {
+    pub fn records(&self) -> Vec<CapturedLogRecord> {
         LOCAL_CAPTURE.with(|cell| {
             cell.borrow()
                 .as_ref()
@@ -1719,12 +1719,12 @@ impl LogCaptureScope {
         })
     }
 
-    pub(crate) fn messages(&self) -> Vec<String> {
+    pub fn messages(&self) -> Vec<String> {
         self.records().into_iter().map(|r| r.message).collect()
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for LogCaptureScope {
     fn drop(&mut self) {
         LOCAL_CAPTURE.with(|cell| {

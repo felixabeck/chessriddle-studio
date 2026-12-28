@@ -175,10 +175,10 @@ echo "== convert ${#PGNS[@]} file(s) into $DB"
 export CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3
 (
   cd "$REPO/src-tauri"
-  agent-gate cargo test --bins catalog_conversion --no-run
+  agent-gate cargo test --lib catalog_conversion --no-run
   CATALOG_PGN="$(printf '%s\n' "${PGNS[@]}")" CATALOG_DB="$DB" CATALOG_TITLE="$TITLE" \
     CATALOG_RELEASE="$RELEASE" CATALOG_DESCRIPTION="$DESCRIPTION" CATALOG_KEEP_EVENTS="$KEEP_EVENTS" CATALOG_STRIP_COMMANDS="$STRIP_COMMANDS" \
-    agent-gate cargo test --bins catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
+    agent-gate cargo test --lib catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
 ) | tee "$WORK/conversion.log"
 # What the same-game cleanup removed (one JSON line printed by the conversion).
 CLEANUP="$(sed -n 's/^CATALOG_CLEANUP //p' "$WORK/conversion.log" | tail -n 1)"

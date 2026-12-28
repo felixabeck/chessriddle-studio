@@ -14,7 +14,7 @@ use crate::{
 /// A keyring whose reads can be made to fail, as when the secret service does not answer, and
 /// that can be made to refuse writes.
 #[derive(Default)]
-pub(crate) struct FaultyStore {
+pub struct FaultyStore {
     inner: MemoryCredentialStore,
     pub silent: AtomicBool,
     pub refuse_writes: AtomicBool,
@@ -43,16 +43,16 @@ impl CredentialStore for FaultyStore {
 
 /// An address nobody answers. A port that was free a moment ago is no substitute: another test's
 /// server may take it. The system never hands out port 1.
-pub(crate) const UNREACHABLE_ORIGIN: &str = "http://127.0.0.1:1";
+pub const UNREACHABLE_ORIGIN: &str = "http://127.0.0.1:1";
 
-pub(crate) struct TestServer {
+pub struct TestServer {
     origin: String,
     shutdown: Option<oneshot::Sender<()>>,
 }
 
 impl TestServer {
     /// `http://127.0.0.1:<port>` followed by `path`.
-    pub(crate) fn url(&self, path: &str) -> String {
+    pub fn url(&self, path: &str) -> String {
         format!("{}{path}", self.origin)
     }
 }
@@ -70,7 +70,7 @@ impl Drop for TestServer {
 /// The drop only signals the shutdown, and nothing may wait for its end without a bound: hyper 0.14
 /// keeps a connection that never carried a request open through a graceful shutdown, and an HTTP
 /// client that is still alive can hold one in its pool for good (f-20261218-08).
-pub(crate) fn serve(router: Router) -> TestServer {
+pub fn serve(router: Router) -> TestServer {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("loopback port");
     listener
         .set_nonblocking(true)

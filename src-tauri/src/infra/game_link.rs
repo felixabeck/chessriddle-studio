@@ -53,7 +53,7 @@ pub enum GameLink {
 /// Signals the main window that [`take_pending_game_links`] has something to return. It carries
 /// nothing: a link that arrives before the renderer listens is found by the drain at startup.
 #[derive(Clone, Debug, Serialize, Deserialize, Type, Event)]
-pub(crate) struct GameLinkPending {}
+pub struct GameLinkPending {}
 
 /// Parses a complete link. Everything that is not exactly one of the two canonical game URLs
 /// inside the one accepted outer form is refused.
@@ -108,7 +108,7 @@ fn parse_game_url(game_url: &str) -> Option<GameLink> {
 
 /// The link this process was started with: exactly one argument after the binary name, and that
 /// argument is an accepted link. Any other command line carries no link.
-pub(crate) fn launch_link(arguments: impl IntoIterator<Item = OsString>) -> Option<String> {
+pub fn launch_link(arguments: impl IntoIterator<Item = OsString>) -> Option<String> {
     let mut arguments = arguments.into_iter().skip(1);
     let only = arguments.next()?;
     if arguments.next().is_some() {
@@ -120,7 +120,7 @@ pub(crate) fn launch_link(arguments: impl IntoIterator<Item = OsString>) -> Opti
 
 /// What happened to one offered link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Intake {
+pub enum Intake {
     /// Accepted and waiting for the renderer.
     Queued,
     /// Not an accepted link.
@@ -132,11 +132,11 @@ pub(crate) enum Intake {
 /// The accepted links the renderer has not taken yet, oldest first. Owned by [`AppState`] for
 /// the lifetime of the process and bounded by [`MAX_PENDING_LINKS`].
 #[derive(Debug, Default)]
-pub(crate) struct PendingGameLinks(Mutex<VecDeque<GameLink>>);
+pub struct PendingGameLinks(Mutex<VecDeque<GameLink>>);
 
 impl PendingGameLinks {
     /// Parses and enqueues. Neither refusal echoes the input into the log.
-    pub(crate) fn offer(&self, raw: &str) -> Intake {
+    pub fn offer(&self, raw: &str) -> Intake {
         let Some(link) = parse(raw) else {
             log::warn!("refused a game link: it is not a supported chess.com or Lichess game link");
             return Intake::Refused;
@@ -164,7 +164,7 @@ impl PendingGameLinks {
 /// Hands every waiting link to the renderer, oldest first, and forgets them.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn take_pending_game_links(
+pub async fn take_pending_game_links(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<GameLink>, Error> {
     Ok(state.game_links.take_all())

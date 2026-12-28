@@ -30,7 +30,7 @@ fn with_unread<'a, T>(
 }
 
 impl PathAuthority {
-    #[cfg(any(test, not(target_os = "macos")))]
+    #[cfg(any(test, feature = "test-support", not(target_os = "macos")))]
     pub fn open(registry_path: PathBuf, app_roots: Vec<AppOwnedRoot>) -> Result<Self, Error> {
         Self::open_with_clock(
             registry_path,
@@ -60,7 +60,7 @@ impl PathAuthority {
 
     /// The production entry point, so startup does not assemble a clock and a capacity at the
     /// call site.
-    pub(crate) fn open_for_app(
+    pub fn open_for_app(
         registry_path: PathBuf,
         app_roots: Vec<AppOwnedRoot>,
         launch_root: LaunchRootArgument,
@@ -78,7 +78,7 @@ impl PathAuthority {
     /// Test-only since the startup branches moved to `open_for_app`: its remaining callers
     /// are the macOS engine-launch tests, so it is gated on them rather than carrying
     /// `allow(dead_code)` into the shipped binary.
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(any(test, feature = "test-support"), target_os = "macos"))]
     pub(crate) fn open_with_launch_root(
         registry_path: PathBuf,
         app_roots: Vec<AppOwnedRoot>,
@@ -94,7 +94,7 @@ impl PathAuthority {
         )
     }
 
-    #[cfg(any(test, not(target_os = "macos")))]
+    #[cfg(any(test, feature = "test-support", not(target_os = "macos")))]
     pub fn open_with_clock(
         registry_path: PathBuf,
         app_roots: Vec<AppOwnedRoot>,
@@ -194,7 +194,7 @@ impl PathAuthority {
             unread,
             registry_set_aside: set_aside,
             startup_checks: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             named: None,
             attachments_sealed: false,
             registry_durability_pending: false,
@@ -223,7 +223,7 @@ impl PathAuthority {
         }
     }
     pub(super) fn refresh_persistent_id(&mut self, id: &PathRef) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(entry) = self.persistent.get(&id.id) {
             self.assert_named(&entry.stored);
         }

@@ -180,7 +180,7 @@ impl PathAuthority {
                 "workspace does not permit this operation".into(),
             ));
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.assert_named(&entry.stored);
         let acquired = acquire_stored_target(
             &entry.stored,
@@ -412,7 +412,7 @@ impl PathAuthority {
 
     /// Checks the current registry location without opening the file or consulting collections.
     /// Workspace membership is path-based, as it is for workspace moves and descendant removal.
-    pub(crate) fn ensure_pgn_not_trashed(&self, handle: &FileWorkspaceHandle) -> Result<(), Error> {
+    pub fn ensure_pgn_not_trashed(&self, handle: &FileWorkspaceHandle) -> Result<(), Error> {
         let Some(entry) = self.persistent.get(&handle.path_ref().id) else {
             return Ok(());
         };
@@ -915,7 +915,7 @@ impl PathAuthority {
     /// Snapshot of every currently registered PGN workspace, PGN file, database root, and
     /// database file in this authority. Used by the scoresheet photo sweep so every registered
     /// target is opened back through the authority, never by a stored path.
-    pub(crate) fn photo_sweep_snapshot(&self) -> Result<PhotoSweepAuthoritySnapshot, Error> {
+    pub fn photo_sweep_snapshot(&self) -> Result<PhotoSweepAuthoritySnapshot, Error> {
         if self.has_unresolved_journal(FolderSwitchKind::Database) {
             return Err(Self::interrupted_move_root_error());
         }
@@ -995,7 +995,7 @@ impl PathAuthority {
     /// Opens a registered entry for the photo sweep; `None` when it is provably gone, so that it
     /// holds no references. Reading an entry in the background is no use of it: it may still be
     /// dropped as unused.
-    pub(crate) fn open_for_photo_sweep<T>(
+    pub fn open_for_photo_sweep<T>(
         &mut self,
         id: &PathRef,
         open: impl FnOnce(&mut Self) -> Result<T, Error>,
@@ -1074,7 +1074,7 @@ impl PathAuthority {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn entry_at_for_test(&mut self, path: &Path) -> &mut StoredEntry {
         self.persistent
             .values_mut()
@@ -1083,20 +1083,20 @@ impl PathAuthority {
             .expect("a registered path")
     }
 
-    #[cfg(test)]
-    pub(crate) fn id_at_for_test(&mut self, path: &Path) -> PathRef {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn id_at_for_test(&mut self, path: &Path) -> PathRef {
         self.entry_at_for_test(path).id.clone()
     }
 
-    #[cfg(test)]
-    pub(crate) fn save_registry_for_test(&mut self) -> Result<(), Error> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn save_registry_for_test(&mut self) -> Result<(), Error> {
         self.retry_registry_durability()
     }
 
     /// Makes an entry look recorded on `volume`, as on a drive that is not connected now. Returns
     /// the number it had.
-    #[cfg(test)]
-    pub(crate) fn set_recorded_volume_for_test(&mut self, path: &Path, volume: u64) -> u64 {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_recorded_volume_for_test(&mut self, path: &Path, volume: u64) -> u64 {
         let stored = self.entry_at_for_test(path);
         if let Some(parent) = &mut stored.parent_identity {
             parent.a = volume;
@@ -1131,14 +1131,14 @@ impl PathAuthority {
         }))
     }
 
-    pub(crate) fn open_pgn_workspace_for_sweep(
+    pub fn open_pgn_workspace_for_sweep(
         &mut self,
         handle: &FileWorkspaceHandle,
     ) -> Result<SweepDirectory, Error> {
         self.open_registered_dir_for_sweep(handle.path_ref(), PathOperation::ReadPgn)
     }
 
-    pub(crate) fn open_database_root_for_sweep(
+    pub fn open_database_root_for_sweep(
         &mut self,
         handle: &DatabaseRootHandle,
     ) -> Result<SweepDirectory, Error> {
@@ -1173,27 +1173,27 @@ impl PathAuthority {
 /// One folder of a mark-and-sweep walk, open for reading only: a registered workspace or database
 /// folder opened through [`PathAuthority`], a default folder, or a folder below either. Holding one
 /// does not say that the folder is registered, and it carries no write or removal capability.
-pub(crate) struct SweepDirectory {
+pub struct SweepDirectory {
     directory: fs::File,
     identity: (u64, u64),
     path: PathBuf,
 }
 
 impl SweepDirectory {
-    pub(crate) fn descriptor(&self) -> &fs::File {
+    pub fn descriptor(&self) -> &fs::File {
         &self.directory
     }
 
-    pub(crate) fn identity(&self) -> (u64, u64) {
+    pub fn identity(&self) -> (u64, u64) {
         self.identity
     }
 
-    pub(crate) fn database_target(&self, leaf: &OsStr) -> Result<DatabaseFileTarget, Error> {
+    pub fn database_target(&self, leaf: &OsStr) -> Result<DatabaseFileTarget, Error> {
         database_target_in(&self.directory, &self.path, leaf)
     }
 
     /// Opens the folder `leaf` of this folder without following a link.
-    pub(crate) fn open_child(&self, leaf: &OsStr) -> Result<Self, Error> {
+    pub fn open_child(&self, leaf: &OsStr) -> Result<Self, Error> {
         let directory = crate::infra::fs::open_directory_at(&self.directory, leaf, false)?;
         let identity = opened_file_identity(&directory)?;
         Ok(Self {
@@ -1206,7 +1206,7 @@ impl SweepDirectory {
 
 impl AuthorizedDir {
     /// This folder as the start of a mark-and-sweep enumeration.
-    pub(crate) fn sweep_directory(&self) -> Result<SweepDirectory, Error> {
+    pub fn sweep_directory(&self) -> Result<SweepDirectory, Error> {
         Ok(SweepDirectory {
             directory: self.directory.as_file().try_clone()?,
             identity: self.identity,
@@ -1216,13 +1216,13 @@ impl AuthorizedDir {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct PhotoSweepAuthoritySnapshot {
-    pub(crate) pgn_workspaces: Vec<FileWorkspaceHandle>,
-    pub(crate) pgn_files: Vec<FileWorkspaceHandle>,
-    pub(crate) database_roots: Vec<DatabaseRootHandle>,
-    pub(crate) database_files: Vec<DatabaseHandle>,
+pub struct PhotoSweepAuthoritySnapshot {
+    pub pgn_workspaces: Vec<FileWorkspaceHandle>,
+    pub pgn_files: Vec<FileWorkspaceHandle>,
+    pub database_roots: Vec<DatabaseRootHandle>,
+    pub database_files: Vec<DatabaseHandle>,
     /// Which of these entries have no owner and wait for `drop_swept_entries`.
-    pub(crate) held: BTreeSet<String>,
+    pub held: BTreeSet<String>,
 }
 
 /// An entry with one of these operations is in `photo_sweep_snapshot`.

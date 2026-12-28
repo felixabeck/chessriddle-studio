@@ -317,7 +317,7 @@ impl PathAuthority {
     /// Promotes a picked book's `PdfBookRead` dialog grant to a persistent `PdfBook` capability.
     /// Like every promotion it re-acquires the target and refuses with `Conflict` when the file
     /// or its parent is no longer the object the grant captured (the one that was read).
-    pub(crate) fn promote_pdf_book(
+    pub fn promote_pdf_book(
         &mut self,
         dialog: &PathRef,
         display_name: String,
@@ -352,13 +352,13 @@ impl PathAuthority {
     }
 
     /// Drops a dialog grant that will not be used (a picked book that failed to open).
-    pub(crate) fn revoke_dialog(&mut self, dialog: &PathRef) {
+    pub fn revoke_dialog(&mut self, dialog: &PathRef) {
         self.dialogs.remove(&dialog.id);
     }
 
     /// Dialog grants still held, for tests that prove a failed flow leaves none behind.
-    #[cfg(test)]
-    pub(crate) fn dialog_grant_count(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn dialog_grant_count(&self) -> usize {
         self.dialogs.len()
     }
 

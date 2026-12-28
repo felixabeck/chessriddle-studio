@@ -1876,8 +1876,8 @@ mod tests {
         let games = crate::game::GameManager::new();
         let operations = crate::infra::operations::OperationRegistry::default();
         assert!(
-            crate::shutdown_with_catalog_authority(
-                crate::shutdown_backend_with_attachments(
+            crate::shutdown::shutdown_with_catalog_authority(
+                crate::shutdown::shutdown_backend_with_attachments(
                     &supervisor,
                     &games,
                     None,
@@ -5847,7 +5847,7 @@ mod tests {
             } else {
                 Duration::from_secs(5)
             };
-            let teardown = crate::shutdown_backend_with_attachments(
+            let teardown = crate::shutdown::shutdown_backend_with_attachments(
                 &supervisor,
                 &games,
                 None,
@@ -5863,7 +5863,12 @@ mod tests {
                 budget,
             );
             assert_eq!(
-                crate::shutdown_with_catalog_authority(teardown, authority.clone(), budget).await,
+                crate::shutdown::shutdown_with_catalog_authority(
+                    teardown,
+                    authority.clone(),
+                    budget
+                )
+                .await,
                 outcome == "success"
             );
             assert!(operations.prepare_download("after-shutdown").is_err());
@@ -6709,7 +6714,7 @@ mod tests {
         state.pgn_path_authority.install(f.authority).unwrap();
         let app = tauri::test::mock_app();
         app.manage(state.clone());
-        crate::reconcile_startup_path_owners(
+        crate::startup_owners::reconcile_startup_path_owners(
             StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![PathOwnerFamily::Engines],
@@ -6729,7 +6734,7 @@ mod tests {
             })
             .unwrap();
         fs::rename(detached, &f.root).unwrap();
-        crate::reconcile_startup_path_owners(
+        crate::startup_owners::reconcile_startup_path_owners(
             StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![PathOwnerFamily::Engines],

@@ -8,7 +8,9 @@ import { maskRustSourceWithSpans } from "./rust-source-mask.mjs";
 
 const WORD = /[A-Za-z0-9_]/;
 const IDENTIFIER = /^(?:r#)?[A-Za-z_][A-Za-z0-9_]*/;
-const DEFAULT_ATOM_VALUATION = Object.freeze({ test: false });
+// The `test-support` feature stands for `test` in the library when the application's tests use it;
+// check-rust-release-surface.mjs refuses every manifest that could ship it.
+const DEFAULT_ATOM_VALUATION = Object.freeze({ test: false, 'feature="test-support"': false });
 
 export function lineAt(source, offset) {
   let line = 1;

@@ -2112,7 +2112,7 @@ mod tool {
                 game_comments::{CoachGameChanged, NativeCoachGames},
                 personal_databases::NativeLookupDatabases,
             },
-            db::linked_collections::tests::{game as source_game, Fixture},
+            db::linked_collections::fixture::{game as source_game, Fixture},
             file_workspace::WorkspaceFileType,
         };
 
@@ -2164,7 +2164,7 @@ mod tool {
                 heard.lock().unwrap().push(event.payload);
             });
             let store = Arc::new(NativeCoachGames::new(
-                fixture.state.clone(),
+                crate::StudioState::over(fixture.state.clone()),
                 app.handle().clone(),
             ));
             Club {
@@ -2199,7 +2199,7 @@ mod tool {
                     CancellationToken::new(),
                 );
                 tools.access = Some(Arc::new(NativeLookupDatabases::new(
-                    self.fixture.state.clone(),
+                    crate::StudioState::over(self.fixture.state.clone()),
                     self.app.handle().clone(),
                     "test".into(),
                 )));

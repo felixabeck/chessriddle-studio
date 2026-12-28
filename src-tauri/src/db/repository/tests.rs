@@ -1657,7 +1657,7 @@ fn data_changed_overflow_is_error() {
 fn identity_from_probe_source_has_no_pool() {
     let source = include_str!("../repository.rs");
     let body = source
-        .split("pub(crate) fn identity_from_probe")
+        .split("pub fn identity_from_probe")
         .nth(1)
         .unwrap()
         .split("fn tombstone_conflict")

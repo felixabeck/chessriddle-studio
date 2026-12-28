@@ -1723,14 +1723,14 @@ pub(crate) fn initialize(app: &tauri::AppHandle) -> Result<AccountOwner, Account
     Ok(AccountOwner::start(credentials, endpoints, http_client()?))
 }
 
-fn owner(state: &crate::AppState) -> Result<&AccountOwner, AccountError> {
+fn owner(state: &crate::StudioState) -> Result<&AccountOwner, AccountError> {
     state.chessriddle.get().ok_or(AccountError::Unavailable)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_available(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<bool, AccountError> {
     Ok(owner(&state).is_ok_and(|owner| owner.available))
 }
@@ -1738,7 +1738,7 @@ pub(crate) async fn chessriddle_training_available(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_next(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     request: TrainingNextRequest,
 ) -> Result<Option<TrainingPuzzle>, AccountError> {
     match owner(&state)?.request(Action::Next(request)).await? {
@@ -1750,7 +1750,7 @@ pub(crate) async fn chessriddle_training_next(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_mistake_count(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<u32, AccountError> {
     match owner(&state)?.request(Action::MistakeCount).await? {
         Reply::MistakeCount(value) => Ok(value),
@@ -1761,7 +1761,7 @@ pub(crate) async fn chessriddle_mistake_count(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_submit(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     request: TrainingSubmission,
 ) -> Result<TrainingVerdict, AccountError> {
     match owner(&state)?.request(Action::Submit(request)).await? {
@@ -1773,7 +1773,7 @@ pub(crate) async fn chessriddle_training_submit(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_hint(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     request: TrainingHintRequest,
 ) -> Result<Option<String>, AccountError> {
     match owner(&state)?.request(Action::Hint(request)).await? {
@@ -1785,7 +1785,7 @@ pub(crate) async fn chessriddle_training_hint(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_solving_aid(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     puzzle_id: i32,
 ) -> Result<(), AccountError> {
     match owner(&state)?
@@ -1800,7 +1800,7 @@ pub(crate) async fn chessriddle_training_solving_aid(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_classify(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     request: TrainingClassifyRequest,
 ) -> Result<TrainingClassification, AccountError> {
     match owner(&state)?.request(Action::Classify(request)).await? {
@@ -1812,7 +1812,7 @@ pub(crate) async fn chessriddle_training_classify(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_coordinates_submit(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     request: CoordinatesSubmission,
 ) -> Result<CoordinatesSaved, AccountError> {
     match owner(&state)?
@@ -1834,7 +1834,7 @@ fn browser_opener(app: tauri::AppHandle) -> BrowserOpener {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_settings(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<TrainingSettings, AccountError> {
     match owner(&state)?.request(Action::Settings(None)).await? {
         Reply::Settings(value) => Ok(value),
@@ -1845,7 +1845,7 @@ pub(crate) async fn chessriddle_training_settings(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_save_training_settings(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     change: TrainingSettingsChange,
 ) -> Result<TrainingSettings, AccountError> {
     match owner(&state)?
@@ -1860,7 +1860,7 @@ pub(crate) async fn chessriddle_save_training_settings(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_motifs(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Vec<String>, AccountError> {
     match owner(&state)?.request(Action::Motifs).await? {
         Reply::Motifs(value) => Ok(value),
@@ -1871,7 +1871,7 @@ pub(crate) async fn chessriddle_training_motifs(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_openings(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Vec<TrainingOpening>, AccountError> {
     match owner(&state)?.request(Action::Openings).await? {
         Reply::Openings(value) => Ok(value),
@@ -1883,7 +1883,7 @@ pub(crate) async fn chessriddle_training_openings(
 #[specta::specta]
 pub(crate) async fn chessriddle_open_page(
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     page: WebsitePage,
 ) -> Result<(), AccountError> {
     match owner(&state)?
@@ -1898,7 +1898,7 @@ pub(crate) async fn chessriddle_open_page(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_active_run(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Option<TrainingRun>, AccountError> {
     match owner(&state)?
         .request(Action::Run(RunRequest::Active))
@@ -1912,7 +1912,7 @@ pub(crate) async fn chessriddle_active_run(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_training_plans(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Vec<RunPlan>, AccountError> {
     match owner(&state)?
         .request(Action::Run(RunRequest::Plans))
@@ -1926,7 +1926,7 @@ pub(crate) async fn chessriddle_training_plans(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_start_run(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     start: RunStart,
     idempotency_key: String,
 ) -> Result<TrainingRun, AccountError> {
@@ -1945,7 +1945,7 @@ pub(crate) async fn chessriddle_start_run(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_read_run(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     run_id: i32,
 ) -> Result<TrainingRun, AccountError> {
     match owner(&state)?
@@ -1960,7 +1960,7 @@ pub(crate) async fn chessriddle_read_run(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_submit_run(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     request: RunSubmission,
 ) -> Result<RunPosition, AccountError> {
     match owner(&state)?
@@ -1975,7 +1975,7 @@ pub(crate) async fn chessriddle_submit_run(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_abort_run(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     run_id: i32,
 ) -> Result<TrainingRun, AccountError> {
     match owner(&state)?
@@ -1990,7 +1990,7 @@ pub(crate) async fn chessriddle_abort_run(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_run_feedback(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     run_id: i32,
     feedback: RunFeedback,
 ) -> Result<TrainingRun, AccountError> {
@@ -2006,7 +2006,7 @@ pub(crate) async fn chessriddle_run_feedback(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn chessriddle_account(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<AccountStatus, AccountError> {
     match owner(&state)?.request(Action::Status).await? {
         Reply::Status(status) => Ok(status),
@@ -2020,7 +2020,7 @@ pub(crate) async fn connect_chessriddle(
     attempt: String,
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<AccountStatus, AccountError> {
     let opener = sign_in_opener(app, window.label().to_owned(), attempt);
     match owner(&state)?.request(Action::Connect(opener)).await? {
@@ -2042,7 +2042,7 @@ pub(crate) async fn connect_chessriddle(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn disconnect_chessriddle(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<DisconnectOutcome, AccountError> {
     match owner(&state)?.request(Action::Disconnect).await? {
         Reply::Disconnect(outcome) => {
@@ -2061,8 +2061,8 @@ pub(crate) async fn disconnect_chessriddle(
 mod tests {
     use super::*;
     use crate::chessriddle_training::{TrainingMode, TrainingPuzzleType, TrainingSettingField};
-    use crate::coach::test_server::{self, TestServer};
     use crate::credentials::{CredentialStore, MemoryCredentialStore};
+    use crate::infra::test_server::{self, TestServer};
 
     #[test]
     fn credential_store_failures_log_their_cause() {
@@ -3650,7 +3650,7 @@ mod tests {
         use tauri::Manager;
 
         let app = tauri::test::mock_app();
-        app.manage(crate::AppState::default());
+        crate::studio_state::manage_state(&app, crate::StudioState::default());
         assert_eq!(chessriddle_training_available(app.state()).await, Ok(false));
 
         for available in [false, true] {
@@ -3670,10 +3670,10 @@ mod tests {
                 owner.request(Action::Status).await,
                 Err(AccountError::Busy)
             ));
-            let state = crate::AppState::default();
+            let state = crate::StudioState::default();
             assert!(state.chessriddle.set(owner).is_ok());
             let app = tauri::test::mock_app();
-            app.manage(state);
+            crate::studio_state::manage_state(&app, state);
             assert_eq!(
                 chessriddle_training_available(app.state()).await,
                 Ok(available)

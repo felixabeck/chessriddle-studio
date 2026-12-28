@@ -5,7 +5,7 @@ use crate::infra::path_authority::Place;
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn migrate_linked_collection(
+pub async fn migrate_linked_collection(
     request_id: String,
     workspace: FileWorkspaceHandle,
     database: DatabaseHandle,
@@ -145,7 +145,7 @@ pub(crate) async fn migrate_linked_collection(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn restore_collection_archive(
+pub async fn restore_collection_archive(
     collection: String,
     destination: DatabaseHandle,
     state: tauri::State<'_, AppState>,

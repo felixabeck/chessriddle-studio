@@ -420,7 +420,7 @@ fn finish(outcome: ParseOutcome<Reply>) -> Result<PositionReading, CoachError> {
 pub(crate) async fn read_position(
     read: PositionReadInput,
     ticket: Option<String>,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
 ) -> Result<PositionReading, CoachError> {
     // The Coach check and the ticket answer before a bad input does, as in the scoresheet read.

@@ -24,7 +24,7 @@ pub(crate) mod document_text;
 pub(crate) mod driver;
 pub(crate) mod engine;
 pub(crate) mod error;
-pub(crate) mod game_comment_edit;
+pub(crate) use crate::db::game_comment_edit;
 pub(crate) mod game_comment_tools;
 pub(crate) mod game_comments;
 #[cfg(test)]
@@ -87,7 +87,7 @@ pub(crate) mod studio_tools;
 #[cfg(test)]
 mod studio_tools_tests;
 #[cfg(test)]
-pub(crate) mod test_server;
+pub(crate) use crate::infra::test_server;
 pub(crate) mod tool_result;
 pub(crate) mod tools;
 pub(crate) mod tracking_sheet_import;
@@ -782,7 +782,7 @@ pub(crate) fn initialize(app: &tauri::AppHandle) -> Result<Coach, CoachError> {
 }
 
 /// Every Coach command goes through here, so a build with the switch off refuses all of them.
-fn coach(state: &crate::AppState) -> Result<&Coach, CoachError> {
+fn coach(state: &crate::StudioState) -> Result<&Coach, CoachError> {
     state
         .coach
         .get()
@@ -793,7 +793,7 @@ fn coach(state: &crate::AppState) -> Result<&Coach, CoachError> {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_available(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<bool, CoachError> {
     Ok(coach(&state).is_ok())
 }
@@ -803,7 +803,7 @@ pub(crate) async fn coach_available(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_connection_handles(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Vec<CoachConnectionHandle>, CoachError> {
     coach(&state)?.connections.handles().await
 }
@@ -811,7 +811,7 @@ pub(crate) async fn coach_connection_handles(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_connections(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Vec<ConnectionSummary>, CoachError> {
     coach(&state)?.connections.list().await
 }
@@ -820,7 +820,7 @@ pub(crate) async fn coach_connections(
 #[specta::specta]
 pub(crate) async fn coach_save_api_connection(
     connection: ApiConnectionInput,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ConnectionSaved, CoachError> {
     coach(&state)?.save_api(connection).await
 }
@@ -829,7 +829,7 @@ pub(crate) async fn coach_save_api_connection(
 #[specta::specta]
 pub(crate) async fn coach_remove_connection(
     handle: CoachConnectionHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ConnectionRemoved, CoachError> {
     coach(&state)?.remove(handle).await
 }
@@ -847,7 +847,7 @@ fn browser_opener(app: tauri::AppHandle) -> BrowserOpener {
 #[specta::specta]
 pub(crate) async fn coach_sign_in_chatgpt(
     attempt: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
 ) -> Result<ConnectionSaved, CoachError> {
@@ -857,7 +857,7 @@ pub(crate) async fn coach_sign_in_chatgpt(
 
 async fn start_chatgpt_sign_in(
     attempt: &str,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     opener: BrowserOpener,
 ) -> Result<ConnectionSaved, CoachError> {
@@ -871,7 +871,7 @@ async fn start_chatgpt_sign_in(
 #[specta::specta]
 pub(crate) async fn coach_begin_grok_sign_in(
     attempt: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
 ) -> Result<GrokCode, CoachError> {
@@ -880,7 +880,7 @@ pub(crate) async fn coach_begin_grok_sign_in(
 
 async fn begin_grok_sign_in(
     attempt: String,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     opener: BrowserOpener,
 ) -> Result<GrokCode, CoachError> {
@@ -901,7 +901,7 @@ async fn begin_grok_sign_in(
 #[specta::specta]
 pub(crate) async fn coach_finish_grok_sign_in(
     attempt: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ConnectionSaved, CoachError> {
     coach(&state)?.grok_sign_in.finish(&attempt).await
 }
@@ -911,7 +911,7 @@ pub(crate) async fn coach_finish_grok_sign_in(
 #[specta::specta]
 pub(crate) async fn coach_cancel_sign_in(
     attempt: String,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<(), CoachError> {
     coach(&state)?.sign_ins.cancel(&attempt);
     Ok(())
@@ -921,7 +921,7 @@ pub(crate) async fn coach_cancel_sign_in(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_open_usage(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     app: tauri::AppHandle,
 ) -> Result<(), CoachError> {
     open_usage(&state, &browser_opener(app))
@@ -931,7 +931,7 @@ pub(crate) async fn coach_open_usage(
 #[specta::specta]
 pub(crate) async fn scoresheet_pick_photos(
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     scoresheet_photo::pick_photos(app, &state).await
 }
@@ -939,7 +939,7 @@ pub(crate) async fn scoresheet_pick_photos(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn scoresheet_paste_photo(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhoto, CoachError> {
     scoresheet_photo::paste_photo(&state).await
 }
@@ -953,7 +953,7 @@ pub(crate) async fn personal_tool_answer<R: tauri::Runtime>(
     call: String,
     outcome: personal_bridge::PersonalToolOutcome,
     window: tauri::WebviewWindow<R>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<(), CoachError> {
     coach(&state)?
         .tool_requests
@@ -965,7 +965,7 @@ pub(crate) async fn personal_tool_answer<R: tauri::Runtime>(
 pub(crate) async fn scoresheet_take_dropped_photos(
     drop: String,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     scoresheet_photo::take_dropped_photos(drop, window.label(), &state).await
 }
@@ -975,7 +975,7 @@ pub(crate) async fn scoresheet_take_dropped_photos(
 pub(crate) async fn scoresheet_read(
     read: ScoresheetReadInput,
     ticket: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<ScoresheetGame, CoachError> {
     scoresheet::read_scoresheet(read, ticket, &state, window.label()).await
@@ -985,7 +985,7 @@ pub(crate) async fn scoresheet_read(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn coach_paste_picture(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhoto, CoachError> {
     scoresheet_photo::paste_picture(&state).await
 }
@@ -996,7 +996,7 @@ pub(crate) async fn coach_paste_picture(
 #[specta::specta]
 pub(crate) async fn coach_choose_picture(
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhoto, CoachError> {
     scoresheet_photo::pick_picture(app, &state).await
 }
@@ -1008,7 +1008,7 @@ pub(crate) async fn coach_choose_picture(
 #[specta::specta]
 pub(crate) async fn coach_chat_choose_pictures(
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     scoresheet_photo::pick_chat_pictures(app, &state).await
 }
@@ -1020,7 +1020,7 @@ pub(crate) async fn coach_chat_choose_pictures(
 pub(crate) async fn coach_chat_take_dropped_pictures(
     drop: String,
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ScoresheetPhotoBatch, CoachError> {
     scoresheet_photo::take_dropped_chat_pictures(drop, window.label(), &state).await
 }
@@ -1032,7 +1032,7 @@ pub(crate) async fn coach_chat_take_dropped_pictures(
 pub(crate) async fn coach_pick_document(
     ticket: Option<String>,
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<ImportedDocument, CoachError> {
     note_import::pick_document(app, ticket, &state, window.label()).await
@@ -1045,7 +1045,7 @@ pub(crate) async fn coach_pick_document(
 pub(crate) async fn coach_import_part(
     input: ImportPartInput,
     ticket: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<ImportPartProposals, CoachError> {
     note_import::read_part(input, ticket, &state, window.label()).await
@@ -1058,7 +1058,7 @@ pub(crate) async fn coach_import_part(
 pub(crate) async fn coach_read_game_note(
     input: GameNoteReadInput,
     ticket: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<PersonalGameNoteProposal, CoachError> {
     game_note_import::read_game_note(input, ticket, &state, window.label()).await
@@ -1071,7 +1071,7 @@ pub(crate) async fn coach_read_game_note(
 pub(crate) async fn coach_read_tracking_sheet_part(
     input: tracking_sheet_import::TrackingSheetPartInput,
     ticket: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<tracking_sheet_import::TrackingSheetPart, CoachError> {
     tracking_sheet_import::read_part(input, ticket, &state, window.label()).await
@@ -1084,7 +1084,7 @@ pub(crate) async fn coach_read_tracking_sheet_part(
 pub(crate) async fn coach_import_compare(
     input: ImportCompareInput,
     ticket: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<ImportComparison, CoachError> {
     note_import::compare_proposals(input, ticket, &state, window.label()).await
@@ -1096,7 +1096,7 @@ pub(crate) async fn coach_import_compare(
 pub(crate) async fn coach_read_position(
     read: PositionReadInput,
     ticket: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<PositionReading, CoachError> {
     picture_position::read_position(read, ticket, &state, window.label()).await
@@ -1108,7 +1108,7 @@ pub(crate) async fn coach_read_position(
 pub(crate) async fn coach_read_book_moves(
     input: book_moves::BookMovesInput,
     ticket: Option<String>,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<book_moves::BookMoves, CoachError> {
     book_moves::read_book_moves(input, ticket, &state, window.label()).await
@@ -1135,7 +1135,7 @@ pub(crate) async fn scoresheet_store_photos(
 
 async fn read_scoresheet_photos_with<F, Fut>(
     ticket: Option<String>,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     window: &str,
     run: F,
 ) -> Result<Vec<StoredPhotoRead>, CoachError>
@@ -1179,7 +1179,7 @@ pub(crate) async fn scoresheet_read_photos(
     ids: Vec<String>,
     ticket: Option<String>,
     app: tauri::AppHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     window: tauri::WebviewWindow,
 ) -> Result<Vec<StoredPhotoRead>, CoachError> {
     read_scoresheet_photos_with(ticket, &state, window.label(), move |cancellation| {
@@ -1188,19 +1188,19 @@ pub(crate) async fn scoresheet_read_photos(
     .await
 }
 
-fn open_usage(state: &crate::AppState, opener: &BrowserOpener) -> Result<(), CoachError> {
+fn open_usage(state: &crate::StudioState, opener: &BrowserOpener) -> Result<(), CoachError> {
     coach(state)?.chatgpt.open_usage(opener)
 }
 
 /// Ends the sign-ins a window started: it was destroyed, or its document was replaced.
-pub(crate) fn cancel_window_sign_ins(state: &crate::AppState, window: &str) {
+pub(crate) fn cancel_window_sign_ins(state: &crate::StudioState, window: &str) {
     if let Some(coach) = state.coach.get() {
         coach.sign_ins.cancel_window(window);
     }
 }
 
 /// Ends every sign-in and waits until each is over. Called at exit, inside its budget.
-pub(crate) async fn shutdown_sign_ins(state: &crate::AppState) {
+pub(crate) async fn shutdown_sign_ins(state: &crate::StudioState) {
     if let Some(coach) = state.coach.get() {
         coach.sign_ins.shutdown().await;
     }
@@ -1210,7 +1210,7 @@ pub(crate) async fn shutdown_sign_ins(state: &crate::AppState) {
 #[specta::specta]
 pub(crate) async fn coach_models(
     handle: CoachConnectionHandle,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<ModelList, CoachError> {
     coach(&state)?.models(handle).await
 }
@@ -1226,7 +1226,7 @@ pub(crate) async fn assistant_turn(
     id: String,
     ticket: String,
     turn: AssistantTurnInput,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
 ) -> Result<AssistantTurnUpdate, CoachError> {
@@ -1237,7 +1237,7 @@ async fn start_assistant_turn<R: tauri::Runtime>(
     id: String,
     ticket: String,
     turn: AssistantTurnInput,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     app: tauri::AppHandle<R>,
     window: &str,
 ) -> Result<AssistantTurnUpdate, CoachError> {
@@ -1277,7 +1277,7 @@ async fn start_assistant_turn<R: tauri::Runtime>(
 /// Waits for a migration of the reference database reserved under the analysis reservation
 /// `ticket` of `tab`, with the board's own turn's mapping of the outcome (step 4, K1).
 async fn wait_for_board_database_migration(
-    state: &crate::AppState,
+    state: &crate::StudioState,
     ticket: &str,
     window: &str,
     tab: &str,
@@ -1319,7 +1319,7 @@ pub(crate) async fn personal_turn(
     id: String,
     ticket: String,
     turn: PersonalTurnInput,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
 ) -> Result<PersonalTurnUpdate, CoachError> {
@@ -1347,7 +1347,7 @@ async fn start_personal_turn<R: tauri::Runtime>(
     id: String,
     ticket: String,
     turn: PersonalTurnInput,
-    state: &crate::AppState,
+    state: &crate::StudioState,
     app: tauri::AppHandle<R>,
     window: &str,
 ) -> Result<PersonalTurnUpdate, CoachError> {
@@ -1498,16 +1498,16 @@ mod tests {
         use tauri::Manager;
         let (coach, _dir) = test_coach(true);
         let app = tauri::test::mock_app();
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
-        app.manage(state);
+        crate::studio_state::manage_state(&app, state);
         let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
         let other = tauri::WebviewWindowBuilder::new(&app, "other", Default::default())
             .build()
             .unwrap();
-        let requests = Arc::clone(&the_coach(&app.state::<crate::AppState>()).tool_requests);
+        let requests = Arc::clone(&the_coach(&app.state::<crate::StudioState>()).tool_requests);
         let (call, receiver, _guard) = requests.register("main", "turn-1").unwrap();
         let ok = || personal_bridge::PersonalToolOutcome::Ok {
             text: "due 2".into(),
@@ -1518,7 +1518,7 @@ mod tests {
                 call.to_owned(),
                 ok(),
                 window.clone(),
-                app.state::<crate::AppState>(),
+                app.state::<crate::StudioState>(),
             )
         };
         assert_eq!(
@@ -1607,7 +1607,7 @@ mod tests {
 
     #[tokio::test]
     async fn scoresheet_read_photos_claims_tickets_handles_accept_and_maps_errors() {
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         let ok_result = vec![StoredPhotoRead::Ok {
             data_url: "data:image/jpeg;base64,AAAA".into(),
         }];
@@ -1687,7 +1687,7 @@ mod tests {
         assert_eq!(read_res, Err(CoachError::Cancelled));
 
         // 6. Sealed/shutdown registry admission maps Conflict to PhotoStorage (not InvalidInput).
-        let shutdown_state = crate::AppState::default();
+        let shutdown_state = crate::StudioState::default();
         shutdown_state
             .operations
             .seal_and_request_cancellation()
@@ -1699,7 +1699,7 @@ mod tests {
         );
 
         // 7. Saturated operation registry maps Error::ResourceLimit to CoachError::Busy.
-        let busy_state = crate::AppState::default();
+        let busy_state = crate::StudioState::default();
         let _held_leases: Vec<_> = (0..crate::infra::operations::MAX_ACCEPTED_OPERATIONS)
             .map(|i| busy_state.operations.accept(&format!("held-{i}")).unwrap())
             .collect();
@@ -1720,12 +1720,12 @@ mod tests {
         };
         for coach in [None, Some(test_coach(false))] {
             let app = tauri::test::mock_app();
-            let state = crate::AppState::default();
+            let state = crate::StudioState::default();
             let _directory = coach.map(|(coach, directory)| {
                 assert!(state.coach.set(coach).is_ok());
                 directory
             });
-            app.manage(state);
+            crate::studio_state::manage_state(&app, state);
 
             assert_eq!(coach_available(app.state()).await, Ok(false));
             assert_eq!(
@@ -1754,7 +1754,7 @@ mod tests {
             );
             // No browser is opened and no listener started for a Coach that is off.
             let no_browser: BrowserOpener = Arc::new(|_| panic!("the Coach is off"));
-            let state = app.state::<crate::AppState>();
+            let state = app.state::<crate::StudioState>();
             assert_eq!(
                 start_chatgpt_sign_in("attempt", &state, "main", no_browser.clone())
                     .await
@@ -1815,7 +1815,7 @@ mod tests {
     fn signed_in_coach(
         provider: &crate::coach::chatgpt::tests::Provider,
     ) -> (
-        crate::AppState,
+        crate::StudioState,
         Arc<test_server::FaultyStore>,
         tempfile::TempDir,
     ) {
@@ -1828,12 +1828,12 @@ mod tests {
             provider.chatgpt(Duration::from_secs(30)),
             crate::coach::grok::tests::grok(&provider.server),
         );
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
         (state, store, directory)
     }
 
-    fn the_coach(state: &crate::AppState) -> &Coach {
+    fn the_coach(state: &crate::StudioState) -> &Coach {
         coach(state).unwrap()
     }
 
@@ -1905,7 +1905,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_move_stands_when_the_old_connection_cannot_be_removed_or_only_uncertainly() {
-        use crate::credentials::tests::RecordingPersistence;
+        use crate::credentials::recording_persistence::RecordingPersistence;
         const CONVERSATION: &str = "00000000-0000-4000-8000-000000000001";
         for old_stays in [true, false] {
             let registry = Arc::new(RecordingPersistence::default());
@@ -2003,7 +2003,7 @@ mod tests {
     async fn chatgpt_connection(
         provider: &crate::coach::chatgpt::tests::Provider,
     ) -> (
-        crate::AppState,
+        crate::StudioState,
         Arc<test_server::FaultyStore>,
         tempfile::TempDir,
         CoachConnectionHandle,
@@ -2218,7 +2218,7 @@ mod tests {
         let provider = crate::coach::chatgpt::tests::Provider::start();
         let (state, store, _directory) = signed_in_coach(&provider);
         let app = tauri::test::mock_app();
-        app.manage(state.clone());
+        crate::studio_state::manage_state(&app, state.clone());
         let (opening, mut opened) = tokio::sync::mpsc::unbounded_channel::<String>();
         let opener: BrowserOpener = Arc::new(move |url: &str| {
             let _ = opening.send(url.to_owned());
@@ -2438,7 +2438,7 @@ mod tests {
     /// Starts a sign-in whose user never comes back from the browser; resolves once the browser
     /// was opened.
     async fn waiting_sign_in(
-        state: &crate::AppState,
+        state: &crate::StudioState,
         attempt: &'static str,
         window: &'static str,
     ) -> (
@@ -2487,7 +2487,7 @@ mod tests {
         let provider = crate::coach::chatgpt::tests::Provider::start();
         let (state, _store, _directory) = signed_in_coach(&provider);
         let app = tauri::test::mock_app();
-        app.manage(state.clone());
+        crate::studio_state::manage_state(&app, state.clone());
 
         // The user's cancel, by the attempt's id; another id ends nothing.
         let (running, redirect) = waiting_sign_in(&state, "by-id", "main").await;
@@ -2536,9 +2536,9 @@ mod tests {
     async fn an_available_coach_answers_its_commands() {
         let (coach, _directory) = test_coach(true);
         let app = tauri::test::mock_app();
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
-        app.manage(state);
+        crate::studio_state::manage_state(&app, state);
 
         assert_eq!(coach_available(app.state()).await, Ok(true));
         assert_eq!(coach_connections(app.state()).await, Ok(vec![]));
@@ -2764,9 +2764,9 @@ mod tests {
         let (credentials, _dir) = CoachCredentials::for_test(store.clone());
         let coach = Coach::new(true, Arc::new(credentials)).unwrap();
         let app = tauri::test::mock_app();
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
-        app.manage(state);
+        crate::studio_state::manage_state(&app, state);
 
         // Empty registry -> empty list, zero keyring reads.
         assert_eq!(coach_connection_handles(app.state()).await, Ok(vec![]));
@@ -2774,7 +2774,7 @@ mod tests {
 
         // Add one connection -> list with that handle, still zero keyring reads.
         let handle = local_connection(
-            app.state::<crate::AppState>().coach.get().unwrap(),
+            app.state::<crate::StudioState>().coach.get().unwrap(),
             "http://127.0.0.1:9/v1",
             Some("sk-test"),
         )
@@ -2790,9 +2790,9 @@ mod tests {
         broken_credentials.poison_registry_for_test();
         let broken_coach = Coach::new(true, Arc::new(broken_credentials)).unwrap();
         let broken_app = tauri::test::mock_app();
-        let broken_state = crate::AppState::default();
+        let broken_state = crate::StudioState::default();
         assert!(broken_state.coach.set(broken_coach).is_ok());
-        broken_app.manage(broken_state);
+        crate::studio_state::manage_state(&broken_app, broken_state);
         assert_eq!(
             coach_connection_handles(broken_app.state()).await,
             Err(CoachError::Storage)
@@ -2924,7 +2924,7 @@ mod tests {
             .any(|seen| seen == ticket)
     }
 
-    fn slots_are_free(state: &crate::AppState) -> bool {
+    fn slots_are_free(state: &crate::StudioState) -> bool {
         let coach = state.coach.get().unwrap();
         coach.turns.0.lock().unwrap().is_empty()
             && coach.personal_turns.0.lock().unwrap().is_empty()
@@ -2952,7 +2952,7 @@ mod tests {
             }),
         ));
         let handle = local_connection(&coach, &model.url("/v1"), Some("sk-test")).await;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
         let start = |ticket: String, input: PersonalTurnInput| {
             start_personal_turn(
@@ -3107,7 +3107,7 @@ mod tests {
 
         // Switch off / uninitialized -> Unavailable.
         for coach in [None, Some(test_coach(false))] {
-            let state = crate::AppState::default();
+            let state = crate::StudioState::default();
             let _dir = coach.map(|(c, d)| {
                 assert!(state.coach.set(c).is_ok());
                 d
@@ -3128,7 +3128,7 @@ mod tests {
 
         let (coach, _dir) = test_coach(true);
         let handle = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-test")).await;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
 
         // Invalid turn id -> InvalidInput.
@@ -3339,7 +3339,7 @@ mod tests {
                 }),
             ));
             let handle = local_connection(&coach, &server.url("/v1"), Some("sk-cmd-1")).await;
-            let mut state = crate::AppState::default();
+            let mut state = crate::StudioState::default();
             assert!(state.coach.set(coach).is_ok());
             state.notebook = Arc::clone(&notebook);
             let ticket = state.operations.prepare_read("main").unwrap();
@@ -3418,7 +3418,7 @@ mod tests {
                 }),
             ));
             let handle = local_connection(&coach, &server.url("/v1"), Some("sk-cmd-2")).await;
-            let mut state = crate::AppState::default();
+            let mut state = crate::StudioState::default();
             assert!(state.coach.set(coach).is_ok());
             state.notebook = Arc::clone(&notebook);
             let ticket = state.operations.prepare_read("main").unwrap();
@@ -3463,7 +3463,7 @@ mod tests {
 
         // Switch off / uninitialized -> Unavailable.
         for coach in [None, Some(test_coach(false))] {
-            let state = crate::AppState::default();
+            let state = crate::StudioState::default();
             let _dir = coach.map(|(coach, dir)| {
                 assert!(state.coach.set(coach).is_ok());
                 dir
@@ -3484,7 +3484,7 @@ mod tests {
 
         let (coach, _dir) = test_coach(true);
         let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
 
         // Bounds refused before connection or ticket is checked (unknown connection + unknown ticket).
@@ -3676,7 +3676,7 @@ mod tests {
 
         let (coach, _dir) = test_coach(true);
         let connection = local_connection(&coach, &server.url("/v1"), None).await;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
         let ticket = state.operations.prepare_read("main").unwrap();
 
@@ -3777,7 +3777,7 @@ mod tests {
         ));
         let (coach, _directory) = test_coach(true);
         let connection = local_connection(&coach, &server.url("/v1"), None).await;
-        let mut state = crate::AppState::default();
+        let mut state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
         // Step 8, R1.5: the comparison reads the notebook; the Coach's own note about the player
         // and an archived entry are never sent.
@@ -3916,7 +3916,7 @@ mod tests {
 
         // 1. Kill switch off / uninitialized -> Unavailable.
         for coach in [None, Some(test_coach(false))] {
-            let state = crate::AppState::default();
+            let state = crate::StudioState::default();
             let _dir = coach.map(|(coach, dir)| {
                 assert!(state.coach.set(coach).is_ok());
                 dir
@@ -3984,7 +3984,7 @@ mod tests {
         let ok_conn = local_connection(&coach, &ok_server.url("/v1"), None).await;
         let err_conn = local_connection(&coach, &err_server.url("/v1"), None).await;
         let hang_conn = local_connection(&coach, &hang_server.url("/v1"), None).await;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
 
         // 2. Missing or blank ticket -> InvalidInput.
@@ -4128,9 +4128,9 @@ mod tests {
 
         let (coach, _directory) = test_coach(true);
         let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
-        let running = |state: &crate::AppState| slots_of(the_coach(state)).running();
+        let running = |state: &crate::StudioState| slots_of(the_coach(state)).running();
         let target = || CallTarget {
             connection: connection.clone(),
             model: "m".into(),
@@ -4320,7 +4320,7 @@ mod tests {
 
         // The Coach off or not set up answers before anything else.
         for coach in [None, Some(test_coach(false))] {
-            let state = crate::AppState::default();
+            let state = crate::StudioState::default();
             let _dir = coach.map(|(coach, dir)| {
                 assert!(state.coach.set(coach).is_ok());
                 dir
@@ -4340,7 +4340,7 @@ mod tests {
 
         let (coach, _directory) = test_coach(true);
         let answers = local_connection(&coach, &answering.url("/v1"), None).await;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
         let ticket = || Some(state.operations.prepare_read("main").unwrap());
 
@@ -4444,7 +4444,7 @@ mod tests {
         let (coach, _directory) = test_coach(true);
         let answers = local_connection(&coach, &answering.url("/v1"), None).await;
         let refuses = local_connection(&coach, &refusing.url("/v1"), None).await;
-        let state = crate::AppState::default();
+        let state = crate::StudioState::default();
         assert!(state.coach.set(coach).is_ok());
         let ticket = || Some(state.operations.prepare_read("main").unwrap());
 

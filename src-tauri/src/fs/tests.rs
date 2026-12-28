@@ -602,7 +602,7 @@ mod catalog_network {
                 })
                 .await?;
             if initialized {
-                crate::shutdown_engine_launch_root(authority).await?;
+                crate::shutdown::shutdown_engine_launch_root(authority).await?;
             }
             Ok::<_, Error>(initialized)
         }
@@ -7002,7 +7002,7 @@ async fn catalog_install_publication_retains_provenance_without_registration() {
         .pgn_path_authority
         .install(test_path_authority(&dir))
         .unwrap();
-    crate::reconcile_startup_path_owners(
+    crate::startup_owners::reconcile_startup_path_owners(
         crate::infra::path_authority::StartupPathOwners {
             retained_ids: vec![],
             trusted_families: vec![crate::infra::path_authority::PathOwnerFamily::Engines],
@@ -7095,7 +7095,7 @@ async fn catalog_install_committed_cancel_and_refused_save_are_collected_by_star
             .pgn_path_authority
             .install(test_path_authority(&dir))
             .unwrap();
-        crate::reconcile_startup_path_owners(
+        crate::startup_owners::reconcile_startup_path_owners(
             crate::infra::path_authority::StartupPathOwners {
                 retained_ids: vec![],
                 trusted_families: vec![crate::infra::path_authority::PathOwnerFamily::Engines],

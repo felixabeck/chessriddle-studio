@@ -1633,7 +1633,7 @@ async fn spawn_configured_game_engine_with_executable(
     .await
 }
 
-pub(crate) fn game_side_engine_key(
+pub fn game_side_engine_key(
     game_id: &str,
     session: u64,
     side: &str,

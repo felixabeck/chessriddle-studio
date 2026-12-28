@@ -21,7 +21,7 @@ const MAX_ROOT_ENTRIES: usize = crate::infra::fs::MAX_DIRECTORY_LISTING_ENTRIES.
 
 /// Starts the sweep in the background. It is an accepted operation: shutdown cancels it and waits
 /// for it. Without the application-data lock another process may be installing, so nothing runs.
-pub(crate) fn start(
+pub fn start(
     app_data: Result<AppDataDir, Error>,
     state: &AppState,
     app_data_locked: bool,

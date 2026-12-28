@@ -10,9 +10,12 @@ before trusting any line here, and correct the line rather than writing a third 
 
 ## 1. Backend state
 
-`AppState` in `src-tauri/src/main.rs` is registered with `.manage(…)`. It holds no bare
-collections: each concern is behind a type that owns its own cleanup. The struct is the list of
-its fields. The ones to know first:
+The backend is two crates of one package: the library (`src-tauri/src/lib.rs`) and the application on
+top of it (`main.rs`, with `coach`, `library_sync`, `chessriddle`, `book` and a few small modules).
+`AppState` (`app_state.rs`) is the library's state. The application's `StudioState` (`studio_state.rs`)
+holds that same `AppState` and adds the Coach's stores and the account owners; `manage_state` registers
+both. They hold no bare collections: each concern is behind a type that owns its own cleanup. The
+structs are the list of their fields. The ones to know first:
 
 - `DatabaseRepository` (SQLite pools), `SearchCache`, `PgnRepository` (the byte-offset index over PGN
   files) and `SharedPathAuthority` (path grants and the linked collection service).

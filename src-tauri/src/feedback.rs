@@ -9,7 +9,7 @@ use crate::infra::validation::{JPEG_SIGNATURE, PNG_SIGNATURE, WEBP_RIFF, WEBP_WE
 use crate::{
     error::Error,
     infra::validation::{validate_image_data_url, RasterFormat},
-    AppState,
+    StudioState,
 };
 #[cfg(test)]
 use base64::Engine;
@@ -282,7 +282,7 @@ pub async fn submit_feedback(
     contact_email: Option<String>,
     idempotency_key: String,
     image: Option<String>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<FeedbackOutcome, Error> {
     let upload_client = crate::infra::net::native_upload_http_client(reqwest::Client::builder())?;
     submit_feedback_request(

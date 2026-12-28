@@ -23,10 +23,12 @@
 
 /// macOS and Windows register the `chessriddle-studio://` scheme through their installers.
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn reconcile_in_background() {}
+pub fn reconcile_in_background() {}
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{reconcile_in_background, running_appdir};
+pub use linux::reconcile_in_background;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::running_appdir;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -70,7 +72,7 @@ mod linux {
     const REFRESH_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
     /// Starts the one-shot reconciliation on a dedicated background thread.
-    pub(crate) fn reconcile_in_background() {
+    pub fn reconcile_in_background() {
         let spawn = std::thread::Builder::new()
             .name("appimage-handler".into())
             .spawn(|| {

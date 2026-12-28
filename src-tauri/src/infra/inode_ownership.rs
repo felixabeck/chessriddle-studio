@@ -457,7 +457,7 @@ impl Registry {
 /// A regular descriptor with an inseparable capability or SQLite-sidecar owner.
 /// Directory carriers are untracked. No consuming raw File escape outside SQLite handoff.
 #[derive(Debug)]
-pub(crate) struct OwnedFile {
+pub struct OwnedFile {
     file: Option<File>,
     identity: (u64, u64),
     tracked: bool,
@@ -498,10 +498,10 @@ impl OwnedFile {
             .as_ref()
             .ok_or_else(|| io::Error::other("file descriptor was transferred"))
     }
-    pub(crate) fn metadata(&self) -> io::Result<std::fs::Metadata> {
+    pub fn metadata(&self) -> io::Result<std::fs::Metadata> {
         self.file()?.metadata()
     }
-    pub(crate) fn sync_all(&self) -> io::Result<()> {
+    pub fn sync_all(&self) -> io::Result<()> {
         crate::infra::fs::sync_file(self.file()?)
     }
     #[cfg(all(test, windows))]
@@ -645,7 +645,7 @@ impl std::os::windows::io::AsRawHandle for OwnedFile {
 }
 
 /// Metadata is shared without exposing a File that could mint an unowned duplicate.
-pub(crate) trait FileMetadata {
+pub trait FileMetadata {
     fn metadata(&self) -> io::Result<std::fs::Metadata>;
     #[cfg(windows)]
     fn native_handle(&self) -> std::os::windows::io::RawHandle;

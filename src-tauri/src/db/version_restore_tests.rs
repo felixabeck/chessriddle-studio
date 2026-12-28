@@ -387,7 +387,7 @@ async fn restart_without_owners(state: &AppState, registry: &std::path::Path) {
         *authority = None;
         *authority = Some(PathAuthority::open(registry.to_owned(), vec![]).unwrap());
     }
-    crate::reconcile_startup_path_owners_core(
+    crate::startup_owners::reconcile_startup_path_owners_core(
         StartupPathOwners {
             retained_ids: vec![],
             trusted_families: vec![

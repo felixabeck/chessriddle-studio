@@ -74,8 +74,8 @@ the repository (e.g. `~/.cache/lumbra-catalog/$R`), `$W` the checkout.
 
    ```bash
    cd "$W/src-tauri"
-   CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --bins catalog_conversion --no-run
-   CATALOG_PGN="$D/pgn/LumbrasGigabase_OTB_Complete.pgn" CATALOG_DB="$D/LumbrasGigabase-$R.db3" CATALOG_TITLE="Lumbra's Gigabase" CATALOG_RELEASE="$R" CATALOG_DESCRIPTION="…" CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --bins catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
+   CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --lib catalog_conversion --no-run
+   CATALOG_PGN="$D/pgn/LumbrasGigabase_OTB_Complete.pgn" CATALOG_DB="$D/LumbrasGigabase-$R.db3" CATALOG_TITLE="Lumbra's Gigabase" CATALOG_RELEASE="$R" CATALOG_DESCRIPTION="…" CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --lib catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
    ```
 
    `CATALOG_RELEASE` is the build id (`YYYY-MM` or `YYYY-MM.N`, see "Re-issuing a release"). It is
@@ -212,7 +212,7 @@ title is a new download and earlier copies keep working). Within the same year k
 
    ```bash
    cd "$W/src-tauri"
-   PUZZLE_CSV_ZST="$D/lichess_db_puzzle.csv.zst" PUZZLE_DB="$D/LichessPuzzles-$R.db3" CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --bins puzzle_catalog_conversion -- --ignored --nocapture
+   PUZZLE_CSV_ZST="$D/lichess_db_puzzle.csv.zst" PUZZLE_DB="$D/LichessPuzzles-$R.db3" CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --lib puzzle_catalog_conversion -- --ignored --nocapture
    ```
 
    It writes the schema `puzzle.rs` reads, checks integrity, vacuums, and prints the puzzle and
@@ -242,13 +242,13 @@ bytes, sha256 `ffb6404e5836d3d650b2cd69e379af6564632da80bac45bceb97da4f1a619c16`
 2. **Build the set** with the developer test (the same input always gives the same bytes):
 
    ```bash
-   ENDGAME_SET_SOURCE=<dir> ENDGAME_SET_NAMES=KQRvKR.rtbw,KRBvKR.rtbw,KRNvKR.rtbw,KRPvKR.rtbw,KRPvKR.rtbz,KRRvKR.rtbw ENDGAME_SET_OUT=<dir>/krpkr.tables agent-gate cargo test --bins -- --ignored --exact endgame::builder::endgame_build_table_set
+   ENDGAME_SET_SOURCE=<dir> ENDGAME_SET_NAMES=KQRvKR.rtbw,KRBvKR.rtbw,KRNvKR.rtbw,KRPvKR.rtbw,KRPvKR.rtbz,KRRvKR.rtbw ENDGAME_SET_OUT=<dir>/krpkr.tables agent-gate cargo test --lib -- --ignored --exact endgame::builder::endgame_build_table_set
    ```
 
 3. **Pools and checks.** The rook pools are built with the set
    (`ENDGAME_ROOK_SET=<file> ENDGAME_POOL_TECHNIQUES=lucena,philidor,vancura,short-side`, see
    `src-tauri/src/endgame/builder.rs`), and the rook verification tests run against it:
-   `ENDGAME_ROOK_SET=<file> agent-gate cargo test --bins -- --ignored endgame_rook_`.
+   `ENDGAME_ROOK_SET=<file> agent-gate cargo test --lib -- --ignored endgame_rook_`.
 4. **Host** it as a data release, never an app release:
    `gh release create data-endgames-<id>-<YYYY-MM> <file> -R felixabeck/chessriddle-studio --prerelease --latest=false --title "Data: … (for ChessRiddle Studio)" --notes-file <notes>`.
    The notes credit Ronald de Man and name the tables, the source and the sha256. Then check that

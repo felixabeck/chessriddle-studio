@@ -115,7 +115,7 @@ pub(crate) async fn judged_attempt(
 pub(crate) async fn coach_practice_attempt_note_read(
     session: String,
     attempt: u32,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<Option<StoredPuzzleNote>, NotebookError> {
     read_note(&state.practice_sessions, &state.notebook, session, attempt).await
 }
@@ -157,7 +157,7 @@ pub(crate) async fn coach_practice_attempt_note(
     attempt: u32,
     note: Option<PracticeAttemptNote>,
     base: EditBase,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<(), NotebookError> {
     let (practice, notebook) = (&state.practice_sessions, &state.notebook);
     write_note(practice, notebook, (session, attempt), note, base).await
@@ -188,7 +188,7 @@ pub(crate) async fn write_note(
 pub(crate) async fn coach_practice_puzzle(
     session: String,
     attempt: u32,
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<PracticePuzzleRecord, CoachError> {
     recorded_puzzle(&state.practice_sessions, &state.notebook, session, attempt).await
 }

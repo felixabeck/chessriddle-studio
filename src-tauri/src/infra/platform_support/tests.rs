@@ -805,7 +805,7 @@ use std::{
 #[test]
 fn unix_regular_file_probe_uses_only_eaccess_for_access_check() {
     let source = source_for("infra/fs.rs");
-    let body = compact(&source[braced_body(source, "pub(crate) fn probe_regular_file_at(")]);
+    let body = compact(&source[braced_body(source, "pub fn probe_regular_file_at(")]);
     let message = "probe access check must pass exactly AT_EACCESS: rustix 1.1.4 has no faccessat fallback for other flag sets on Linux < 5.8 (f-20260929-11)";
     assert!(body.contains("statat"), "{message}");
     assert!(
@@ -920,7 +920,7 @@ fn probe_error_caller_rows_keep_the_split_explicit() {
     let authority = compact(
         &source_for("infra/path_authority/mod.rs")[braced_body(
             source_for("infra/path_authority/mod.rs"),
-            "pub(crate) fn probe_current(",
+            "pub fn probe_current(",
         )],
     );
     assert!(
@@ -1141,7 +1141,9 @@ fn post_rename_identity_comes_from_the_retained_handle() {
         "post-rename identity query must read the retained temporary handle; {body}"
     );
     assert!(
-        body.contains("#[cfg(not(test))]letmetadata=adapter.metadata(&temp);"),
+        body.contains(
+            "#[cfg(not(any(test,feature=\"test-support\")))]letmetadata=adapter.metadata(&temp);"
+        ),
         "the non-test path must read the retained temporary handle too; {body}"
     );
     // Re-opening by pathname must not come back in either arm.
@@ -1735,11 +1737,10 @@ fn windows_listing_classifies_reparse_entries_as_other_and_stays_cancellable() {
 #[test]
 fn directory_listing_bound_options_survive_platform_wrappers() {
     let source = source_for("infra/fs.rs");
-    let starts = function_starts(source, "pub(crate) fn read_directory_entries_at(");
+    let starts = function_starts(source, "pub fn read_directory_entries_at(");
     assert_eq!(starts.len(), 2);
     let unix_source = &source[starts[0]..];
-    let unix =
-        compact(&unix_source[braced_body(unix_source, "pub(crate) fn read_directory_entries_at(")]);
+    let unix = compact(&unix_source[braced_body(unix_source, "pub fn read_directory_entries_at(")]);
     assert!(source[..starts[0]].trim_end().ends_with("#[cfg(unix)]"));
     assert!(unix.contains("read_directory_entries_with_stat_errors("));
     let unix = compact(&source[braced_body(source, "fn read_directory_entries_with_stat_errors(")]);
@@ -1762,9 +1763,8 @@ fn directory_listing_bound_options_survive_platform_wrappers() {
     assert!(walk.contains("visit(bytes,ino,entry.file_type())?;"));
     assert!(!walk.contains("Vec") && !walk.contains(".push("));
     let windows_source = &source[starts[1]..];
-    let windows = compact(
-        &windows_source[braced_body(windows_source, "pub(crate) fn read_directory_entries_at(")],
-    );
+    let windows =
+        compact(&windows_source[braced_body(windows_source, "pub fn read_directory_entries_at(")]);
     assert!(windows.contains("win::read_directory_entries(dir,cancellation,limit,keep)"));
     let read = compact(&source[braced_body(source, "pub(super) fn read_directory_entries(")]);
     assert!(read.contains("enumerate_directory(dir,cancellation,limit)?"));
@@ -2243,8 +2243,7 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
     let authority_production = crate::infra::path_authority::test_source_files::production_source();
     let fs_source = source_for("infra/fs.rs");
     let database = compact(
-        &authority_production
-            [braced_body(authority_production, "pub(crate) fn database_file_target(")],
+        &authority_production[braced_body(authority_production, "pub fn database_file_target(")],
     );
     let dialog = compact(
         &authority_production[braced_body(authority_production, "pub fn grant_dialog_operations(")],
@@ -2252,7 +2251,7 @@ fn phase_a_parent_access_predicate_and_call_sites_are_explicit() {
     let promote =
         compact(&authority_production[braced_body(authority_production, "pub fn promote_dialog(")]);
     let registration = compact(&authority[braced_body(authority, "fn registration_target(")]);
-    let current = compact(&authority[braced_body(authority, "pub(crate) fn probe_current(")]);
+    let current = compact(&authority[braced_body(authority, "pub fn probe_current(")]);
     let retained = compact(
         &authority_production[braced_body(authority_production, "fn retained_workspace_target(")],
     );
@@ -2444,10 +2443,7 @@ fn phase_a_removed_rows_have_one_ungated_definition_without_refusals() {
     assert_removed_rows_are_ungated(
         "Phase A",
         &[
-            (
-                "infra/path_authority/mod.rs",
-                "pub(crate) fn probe_current(",
-            ),
+            ("infra/path_authority/mod.rs", "pub fn probe_current("),
             (
                 "infra/path_authority/listing.rs",
                 "pub(crate) fn capability_directory(",
@@ -2458,7 +2454,7 @@ fn phase_a_removed_rows_have_one_ungated_definition_without_refusals() {
             ),
             (
                 "infra/path_authority/databases.rs",
-                "pub(crate) fn database_file_target(",
+                "pub fn database_file_target(",
             ),
         ],
     );
@@ -2487,7 +2483,7 @@ fn phase_c_removed_rows_have_one_ungated_definition_without_refusals() {
         "Phase C",
         &[
             ("db/deletion.rs", "fn unlink_database_files("),
-            ("db/repository.rs", "pub(crate) fn identity_from_probe("),
+            ("db/repository.rs", "pub fn identity_from_probe("),
         ],
     );
 }
@@ -2508,15 +2504,15 @@ fn phase_e_removed_rows_have_one_ungated_definition_without_refusals() {
             ),
             (
                 "infra/path_authority/mod.rs",
-                "pub(crate) fn open_regular_relative(",
+                "pub fn open_regular_relative(",
             ),
             (
                 "infra/path_authority/mod.rs",
-                "pub(crate) fn remove_leaf_identified(",
+                "pub fn remove_leaf_identified(",
             ),
             (
                 "infra/path_authority/default_dirs.rs",
-                "pub(crate) fn ensure_app_owned_default_dir(",
+                "pub fn ensure_app_owned_default_dir(",
             ),
         ],
     );
@@ -2543,15 +2539,15 @@ fn phase_f_removed_rows_have_one_ungated_definition_without_refusals() {
             ("db/export.rs", "pub async fn export_to_pgn("),
             (
                 "db/linked_collections/migration.rs",
-                "pub(crate) async fn migrate_linked_collection(",
+                "pub async fn migrate_linked_collection(",
             ),
             (
                 "db/linked_collections/edits.rs",
-                "pub(crate) async fn edit_linked_collection(",
+                "pub async fn edit_linked_collection(",
             ),
             (
                 "db/linked_collections/edits.rs",
-                "pub(crate) async fn reselect_linked_collection(",
+                "pub async fn reselect_linked_collection(",
             ),
             (
                 "db/linked_collections/batch.rs",
@@ -2559,7 +2555,7 @@ fn phase_f_removed_rows_have_one_ungated_definition_without_refusals() {
             ),
             (
                 "db/linked_collections/batch.rs",
-                "pub(crate) async fn append_collection_games(",
+                "pub async fn append_collection_games(",
             ),
         ],
     );
@@ -2687,6 +2683,7 @@ fn source_for(file: &str) -> &'static str {
         "native_databases.rs" => include_str!("../../native_databases.rs"),
         "chesscom.rs" => include_str!("../../chesscom.rs"),
         "credentials.rs" => include_str!("../../credentials.rs"),
+        "search_cache.rs" => include_str!("../../search_cache.rs"),
         "main.rs" => include_str!("../../main.rs"),
         "oauth.rs" => include_str!("../../oauth.rs"),
         "puzzle.rs" => include_str!("../../puzzle.rs"),
@@ -2714,7 +2711,7 @@ fn source_for(file: &str) -> &'static str {
 
 fn module_source(file: &str) -> &'static str {
     match file {
-        "main.rs" => include_str!("../../main.rs"),
+        "lib.rs" => include_str!("../../lib.rs"),
         "infra/mod.rs" => include_str!("../mod.rs"),
         "infra/path_authority/mod.rs" => include_str!("../path_authority/mod.rs"),
         "db/mod.rs" => include_str!("../../db/mod.rs"),
@@ -2725,43 +2722,49 @@ fn module_source(file: &str) -> &'static str {
 
 fn module_declarations(file: &str) -> &'static [(&'static str, &'static str)] {
     match file {
-        "fs.rs" => &[("main.rs", "mod fs;")],
-        "native_databases.rs" => &[("main.rs", "mod native_databases;")],
-        "chesscom.rs" => &[("main.rs", "mod chesscom;")],
-        "oauth.rs" => &[("main.rs", "mod oauth;")],
-        "puzzle.rs" => &[("main.rs", "mod puzzle;")],
-        "infra/fs.rs" => &[("main.rs", "mod infra;"), ("infra/mod.rs", "pub mod fs;")],
+        "fs.rs" => &[("lib.rs", "pub mod fs;")],
+        "native_databases.rs" => &[("lib.rs", "pub mod native_databases;")],
+        "chesscom.rs" => &[("lib.rs", "pub mod chesscom;")],
+        "oauth.rs" => &[("lib.rs", "pub mod oauth;")],
+        "puzzle.rs" => &[("lib.rs", "pub mod puzzle;")],
+        "infra/fs.rs" => &[
+            ("lib.rs", "pub mod infra;"),
+            ("infra/mod.rs", "pub mod fs;"),
+        ],
         "infra/path_authority/mod.rs" => &[
-            ("main.rs", "mod infra;"),
+            ("lib.rs", "pub mod infra;"),
             ("infra/mod.rs", "pub mod path_authority;"),
         ],
         "infra/path_authority/resolved.rs" => &[
-            ("main.rs", "mod infra;"),
+            ("lib.rs", "pub mod infra;"),
             ("infra/mod.rs", "pub mod path_authority;"),
             ("infra/path_authority/mod.rs", "mod resolved;"),
         ],
-        "file_workspace.rs" => &[("main.rs", "mod file_workspace;")],
-        "pgn.rs" => &[("main.rs", "mod pgn;")],
-        "workspace_commands.rs" => &[("main.rs", "mod workspace_commands;")],
-        "db/mod.rs" => &[("main.rs", "mod db;")],
-        "db/repository.rs" => &[("main.rs", "mod db;"), ("db/mod.rs", "mod repository;")],
-        "db/search.rs" => &[("main.rs", "mod db;"), ("db/mod.rs", "mod search;")],
-        "db/import.rs" => &[("main.rs", "mod db;"), ("db/mod.rs", "mod import;")],
-        "db/deletion.rs" => &[("main.rs", "mod db;"), ("db/mod.rs", "mod deletion;")],
-        "db/export.rs" => &[("main.rs", "mod db;"), ("db/mod.rs", "mod export;")],
+        "file_workspace.rs" => &[("lib.rs", "pub mod file_workspace;")],
+        "pgn.rs" => &[("lib.rs", "pub mod pgn;")],
+        "workspace_commands.rs" => &[("lib.rs", "pub mod workspace_commands;")],
+        "db/mod.rs" => &[("lib.rs", "pub mod db;")],
+        "db/repository.rs" => &[("lib.rs", "pub mod db;"), ("db/mod.rs", "mod repository;")],
+        "db/search.rs" => &[("lib.rs", "pub mod db;"), ("db/mod.rs", "mod search;")],
+        "db/import.rs" => &[("lib.rs", "pub mod db;"), ("db/mod.rs", "pub mod import;")],
+        "db/deletion.rs" => &[
+            ("lib.rs", "pub mod db;"),
+            ("db/mod.rs", "pub(crate) mod deletion;"),
+        ],
+        "db/export.rs" => &[("lib.rs", "pub mod db;"), ("db/mod.rs", "mod export;")],
         "db/linked_collections/batch.rs" => &[
-            ("main.rs", "mod db;"),
-            ("db/mod.rs", "pub(crate) mod linked_collections;"),
-            ("db/linked_collections.rs", "pub(crate) mod batch;"),
+            ("lib.rs", "pub mod db;"),
+            ("db/mod.rs", "pub mod linked_collections;"),
+            ("db/linked_collections.rs", "pub mod batch;"),
         ],
         "db/linked_collections/edits.rs" => &[
-            ("main.rs", "mod db;"),
-            ("db/mod.rs", "pub(crate) mod linked_collections;"),
+            ("lib.rs", "pub mod db;"),
+            ("db/mod.rs", "pub mod linked_collections;"),
             ("db/linked_collections.rs", "mod edits;"),
         ],
         "db/linked_collections/migration.rs" => &[
-            ("main.rs", "mod db;"),
-            ("db/mod.rs", "pub(crate) mod linked_collections;"),
+            ("lib.rs", "pub mod db;"),
+            ("db/mod.rs", "pub mod linked_collections;"),
             ("db/linked_collections.rs", "mod migration;"),
         ],
         other => panic!("unknown module declaration chain for {other}"),
@@ -3570,6 +3573,7 @@ fn search_index_deletion_unlinks_once_between_invalidations() {
 fn assert_no_mapping_gate_symbols() {
     for file in [
         "main.rs",
+        "search_cache.rs",
         "workspace_commands.rs",
         "db/mod.rs",
         "db/import.rs",
@@ -3648,7 +3652,7 @@ fn search_index_loader_snapshots_only_in_the_attempt_probe() {
 /// increment precedes both eviction locks, and displaced mappings drop afterwards.
 #[test]
 fn search_index_insert_checks_invalidation_under_the_indexes_mutex() {
-    let source = source_for("main.rs");
+    let source = source_for("search_cache.rs");
     let body = compact(&source[braced_body(source, "pub(crate) fn insert_index(")]);
     assert_in_order(
         &body,

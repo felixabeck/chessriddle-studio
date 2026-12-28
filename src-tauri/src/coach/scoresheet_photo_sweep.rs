@@ -1714,8 +1714,9 @@ mod tests {
     use crate::{
         coach::{
             scoresheet_photo::encode_jpeg_data_url,
-            scoresheet_photo_store::{store_photos_in_app_data, PHOTO_ID_HEX_LEN},
+            scoresheet_photo_store::store_photos_in_app_data,
         },
+        db::scoresheet_photo_tag::PHOTO_ID_HEX_LEN,
         infra::path_authority::{
             ensure_app_owned_default_dir, ensure_home_owned_default_dir, AuthorizedDir, HomeDir,
             LegacyMigrationCandidate, PathClass, PathOwnerFamily, StartupPathOwners,

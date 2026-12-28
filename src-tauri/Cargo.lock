@@ -885,6 +885,7 @@ dependencies = [
  "caseless",
  "cbvault",
  "cbvault-format",
+ "chessriddle-studio",
  "chrono",
  "csv",
  "ctor",

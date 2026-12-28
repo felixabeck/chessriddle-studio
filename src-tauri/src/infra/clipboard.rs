@@ -5,7 +5,7 @@
 
 /// Why a clipboard read produced nothing usable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ClipboardReadError {
+pub enum ClipboardReadError {
     /// The clipboard holds nothing of the requested kind.
     Empty,
     /// The clipboard holds content of the requested kind that cannot be converted.
@@ -33,14 +33,14 @@ fn open(what: &str) -> Result<arboard::Clipboard, ClipboardReadError> {
 }
 
 /// The clipboard's text.
-pub(crate) fn read_text() -> Result<String, ClipboardReadError> {
+pub fn read_text() -> Result<String, ClipboardReadError> {
     open("text")?
         .get_text()
         .map_err(|error| map_read_error(error, "text"))
 }
 
 /// The clipboard's image as RGBA pixels.
-pub(crate) fn read_image() -> Result<arboard::ImageData<'static>, ClipboardReadError> {
+pub fn read_image() -> Result<arboard::ImageData<'static>, ClipboardReadError> {
     open("image")?
         .get_image()
         .map_err(|error| map_read_error(error, "image"))

@@ -822,7 +822,7 @@ impl EngineSupervisor {
             .await
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn replace_handle(
         &self,
         key: EngineKey,
@@ -1941,7 +1941,7 @@ impl EngineSupervisor {
         self.pending_actors.len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn track_pending_actor(
         &self,
         key: EngineKey,

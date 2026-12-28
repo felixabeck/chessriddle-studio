@@ -13,11 +13,7 @@ use specta::Type;
 use super::{address::Address, error::CoachError};
 use crate::credentials::{CoachConnectionHandle, CoachCredentials, MAX_KEYRING_SECRET_UTF16_UNITS};
 
-/// How many connections the user may add.
-pub(crate) const MAX_CONNECTIONS: usize = 16;
-/// How many the credential registry holds: one more, because a connection that moves to another
-/// provider is stored as a new one before the old one is removed.
-pub(crate) const MAX_STORED_CONNECTIONS: usize = MAX_CONNECTIONS + 1;
+pub(crate) use crate::credentials::{MAX_CONNECTIONS, MAX_STORED_CONNECTIONS};
 /// The labels of the sign-in connections, of which there is one each. The account is shown
 /// beside the label.
 const CHATGPT_LABEL: &str = "ChatGPT";
@@ -912,7 +908,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_keyring_that_does_not_answer_is_a_storage_error_and_changes_nothing() {
-        let store = Arc::new(crate::coach::test_server::FaultyStore::default());
+        let store = Arc::new(crate::infra::test_server::FaultyStore::default());
         let (credentials, _directory) = CoachCredentials::for_test(store.clone());
         let connections = Connections::new(Arc::new(credentials));
         let hosted = connections

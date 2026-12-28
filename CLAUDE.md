@@ -9,7 +9,7 @@ project's name.
 
 | Path | What lives there |
 | --- | --- |
-| `src-tauri/src/` | Rust: commands, engine supervision, SQLite/Diesel database, PGN parsing, OAuth |
+| `src-tauri/src/` | Rust: commands, engine supervision, SQLite/Diesel database, PGN parsing, OAuth. Two crates: the library `lib.rs` and the application `main.rs` on top of it (`gate-tooling.md`) |
 | `src-tauri/src/coach/` | Coach, the AI chat about the position: connections and their secrets, sign-in, provider traffic, the turn loop (`docs/coach.md`) |
 | `src/` | React renderer: components, state, utils |
 | `src/components/assistant/` | Assistant docked panel, link target registry, and lazily loaded help topics (`topics/`) |
@@ -37,7 +37,7 @@ project's name.
 | `ipc-events.md` | any `#[tauri::command]`, emit, listen, progress report, or capability scope | `src-tauri/src/{main,progress}.rs`, `db/search.rs`, `src/platform/**`, `src/bindings/**`, `capabilities/**`, `tauri.conf.json` |
 | `persisted-state.md` | anything written to session/local storage, persisted atoms, tab lifecycle | `src/state/**`, `src/hooks/**`, `src/utils/tabs.ts`, `src/components/tabs/**` |
 | `pgn-scanning.md` | PGN boundaries, the byte-offset index, move encoding, search predicates, imports | `src-tauri/src/{pgn,lexer,opening,puzzle}.rs`, `pgn/**`, `db/**`, `ImportModal.tsx`, `src/utils/db.ts` |
-| `gate-tooling.md` | running, changing or recovering a gate, including a gate command typed before any file is opened | `scripts/**`, `.github/workflows/**`, `package.json`, `pnpm-workspace.yaml`, `stryker.config.mjs`, `*coverage-*.json`, `bundle-budgets.json`, `.claude/skills/push/**`, `mutants.out/**` |
+| `gate-tooling.md` | running, changing or recovering a gate, including a gate command typed before any file is opened | `scripts/**`, `.github/workflows/**`, `package.json`, `pnpm-workspace.yaml`, `stryker.config.mjs`, `*coverage-*.json`, `bundle-budgets.json`, `.claude/skills/push/**`, `mutants.out/**`, `src-tauri/Cargo.toml`, `src-tauri/src/lib.rs` |
 | `desktop-installation.md` | installing the desktop app, its desktop entry, launcher identity or the game-link scheme registration | `scripts/install-local*`, `src-tauri/tauri.conf.json`, `src-tauri/icons/**`, `src-tauri/linux/**`, `src-tauri/src/infra/appimage_handler.rs`, `.claude/skills/push/**` |
 | `coach-access.md` | any feature the player uses by hand, and the personal Coach's tools: what the Coach may do, the closed list, a tool or a named gap with every feature | `src/components/**`, `src/state/**`, `src/utils/coach/**`, `src-tauri/src/coach/**`, `docs/coach.md` |
 

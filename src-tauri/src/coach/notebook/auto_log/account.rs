@@ -254,7 +254,7 @@ pub(crate) async fn log_account_training(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_log_account_training(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<u32, NotebookError> {
     log_account_training(
         Some(&state.chessriddle),

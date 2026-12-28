@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   chmod,
   lstat,
@@ -28,6 +28,7 @@ import {
   writeShim,
 } from "./mutation-runner-test-harness.mjs";
 import {
+  backendMutationPackages,
   encodingCargoArguments,
   fencePath,
   mutationCacheRelativePath,
@@ -460,9 +461,11 @@ test("a normal clean run holds the fence for the run and removes it afterwards",
   assert.ok(argumentsList.includes("--baseline=run"));
   assert.ok(argumentsList.includes("--caught"));
   assert.ok(argumentsList.includes("--unviable"));
-  const target = argumentsList.indexOf("--cargo-arg=--bin");
-  assert.notEqual(target, -1, "every build must be limited to the unit-test target");
-  assert.equal(argumentsList[target + 1], "--cargo-arg=chessriddle-studio");
+  assert.ok(
+    argumentsList.includes("--cargo-arg=--lib"),
+    "every build must be limited to the library's unit-test target",
+  );
+  assert.ok(!argumentsList.includes("--cargo-arg=--bin"));
   if (process.platform === "linux") {
     const host = nativeRustHost();
     const containmentStart = argumentsList.indexOf("--cargo-arg=--target");
@@ -985,6 +988,15 @@ test("a failing git status is a refusal rather than a clean tree", async () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /git status failed with exit 2/);
   await assert.rejects(() => readFile(join(state, "started")));
+});
+
+test("every mutated file belongs to the library, whose unit tests are the only target", () => {
+  const library = readFileSync(new URL("../src-tauri/src/lib.rs", import.meta.url), "utf8");
+  for (const { id, files } of backendMutationPackages)
+    for (const file of files) {
+      const module = /^src\/(\w+)/u.exec(file)[1];
+      assert.match(library, new RegExp(`^pub mod ${module};$`, "mu"), `${id}: ${file}`);
+    }
 });
 
 test("--list-packages preserves the manifest and creates no fence", async () => {

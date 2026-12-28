@@ -19,7 +19,7 @@ pub(crate) struct NotebookDamagedStatus {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_damaged_status(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<NotebookDamagedStatus, NotebookError> {
     state.notebook.damaged_status().await
 }
@@ -27,7 +27,7 @@ pub(crate) async fn notebook_damaged_status(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_restore_backup(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.restore_backup().await
 }
@@ -35,7 +35,7 @@ pub(crate) async fn notebook_restore_backup(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_start_empty(
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.start_empty().await
 }

@@ -24,7 +24,7 @@ const CANCELLATION_POLL: Duration = Duration::from_millis(25);
 
 /// What a section is about to touch.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Place<'a> {
+pub enum Place<'a> {
     /// A stored entry or a dialog grant. An unknown id is not asked for; the section refuses it.
     Stored(&'a PathRef),
     ActiveRoot(FolderSwitchKind),
@@ -400,7 +400,7 @@ impl PathAuthority {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl PathAuthority {
     /// Lets the section that starts now touch only what it named, or what is above or below that.
     /// The default folder that a missing active root is replaced by is not known before.

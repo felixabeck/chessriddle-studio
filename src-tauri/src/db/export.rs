@@ -116,11 +116,11 @@ impl PgnGame {
         if let Some(photos) = self
             .scoresheet_photos
             .as_deref()
-            .and_then(crate::coach::scoresheet_photo_store::validate_scoresheet_photos_tag)
+            .and_then(crate::db::scoresheet_photo_tag::validate_scoresheet_photos_tag)
         {
             write_decoded_pgn_tag(
                 writer,
-                crate::coach::scoresheet_photo_store::SCORESHEET_PHOTOS_TAG,
+                crate::db::scoresheet_photo_tag::SCORESHEET_PHOTOS_TAG,
                 photos,
             )?;
         }

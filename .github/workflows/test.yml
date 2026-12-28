@@ -48,6 +48,10 @@ jobs:
       - name: Clippy all Rust targets
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
 
+      # Building tests turns on the library's test-support feature, so this checks it as shipped.
+      - name: Clippy the shipped configuration
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings
+
   rust-windows-test:
     runs-on: windows-latest
     # Above the sum of the bounded steps (install 12 + build 30 + tests 46), so a step bound
@@ -309,6 +313,7 @@ jobs:
       - name: Check and lint all Rust targets
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings
 
       - name: Install pinned Rust coverage tool
         run: cargo install cargo-llvm-cov --version 0.8.7 --locked

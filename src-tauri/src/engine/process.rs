@@ -88,21 +88,23 @@ mod child;
 mod logs;
 mod registration;
 mod supervisor;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
+// The application's tests use only part of it.
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
 mod test_doubles;
 #[cfg(test)]
 mod tests;
 
 // Production siblings reach `actor` and `supervisor` items only through the re-exports below;
 // the tests and the test doubles also use their private items.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use actor::*;
 use child::*;
 use logs::*;
 use registration::*;
 #[cfg(test)]
 use supervisor::*;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use test_doubles::*;
 
 pub(crate) use actor::verify_option_resources;

@@ -64,7 +64,7 @@ fn is_valid_mailto_address(address: &str) -> bool {
 /// - `http` or `https` with a host and no username or password;
 /// - `mailto` with no authority (`cannot_be_a_base`), a non-empty RFC 6068 address part, no
 ///   fragment, and query headers restricted to the RFC 6068 allowlist.
-pub(crate) fn validate_external_url(raw: &str) -> Result<url::Url, Error> {
+pub fn validate_external_url(raw: &str) -> Result<url::Url, Error> {
     if raw.is_empty() {
         return Err(invalid("external URL is empty"));
     }

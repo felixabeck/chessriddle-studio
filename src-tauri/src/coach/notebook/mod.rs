@@ -105,7 +105,7 @@ use crate::{
             open_existing_app_owned_default_dir, AppDataDir, AppOwnedDefaultRoot, AuthorizedDir,
         },
     },
-    workspace_commands, AppState,
+    workspace_commands, StudioState,
 };
 
 const NOTEBOOK_FILE_NAME: &str = "notebook.db3";

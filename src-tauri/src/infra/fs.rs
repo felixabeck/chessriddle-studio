@@ -16,7 +16,7 @@ use crate::{
 // `temp.flush()` in replace_at_driver is platform-neutral, so this trait must be in scope on
 // every target, not only unix.
 use std::io::Write;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
 use std::{
     ffi::{OsStr, OsString},
@@ -218,7 +218,7 @@ pub(crate) fn windows_test_junction(link: &Path, target: &Path) {
 
 /// The file kind observed by descriptor-relative directory enumeration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DirectoryEntryKind {
+pub enum DirectoryEntryKind {
     Directory,
     RegularFile,
     Other,
@@ -226,10 +226,10 @@ pub(crate) enum DirectoryEntryKind {
 
 /// Metadata for a verified regular file without retaining a readable leaf descriptor.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct RegularFileMetadata {
-    pub(crate) identity: (u64, u64),
-    pub(crate) length: u64,
-    pub(crate) modified: SystemTime,
+pub struct RegularFileMetadata {
+    pub identity: (u64, u64),
+    pub length: u64,
+    pub modified: SystemTime,
 }
 
 #[cfg(all(test, unix))]
@@ -254,10 +254,10 @@ fn run_regular_file_probe_after_access_hook() {
 
 /// A directory entry snapshot carrying no pathname.
 #[derive(Clone, Debug)]
-pub(crate) struct DirectoryEntry {
-    pub(crate) name: OsString,
-    pub(crate) kind: DirectoryEntryKind,
-    pub(crate) identity: (u64, u64),
+pub struct DirectoryEntry {
+    pub name: OsString,
+    pub kind: DirectoryEntryKind,
+    pub identity: (u64, u64),
     /// Seconds since the Unix epoch. On Windows the enumerated `LastWriteTime` is a FILETIME —
     /// 100-nanosecond ticks since 1601-01-01 — and is converted here, because the renderer reads
     /// `WorkspaceEntry.lastModified` as Unix seconds.
@@ -305,7 +305,7 @@ pub(crate) fn set_listing_child_stat_hook(hook: Option<ListingChildStatHook>) {
 }
 
 #[cfg(unix)]
-pub(crate) fn read_directory_entries_at(
+pub fn read_directory_entries_at(
     dir: &File,
     cancellation: &CancellationToken,
     limit: Option<usize>,
@@ -471,7 +471,7 @@ pub(crate) fn visit_directory_entries_at(
 
 /// Windows counterpart of the unix descriptor-relative read.
 #[cfg(windows)]
-pub(crate) fn read_directory_entries_at(
+pub fn read_directory_entries_at(
     dir: &File,
     cancellation: &CancellationToken,
     limit: Option<usize>,
@@ -511,7 +511,7 @@ pub(crate) fn held_matches_path(held: &impl std::os::fd::AsFd, path: &Path) -> R
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RegularFileAccess {
+pub enum RegularFileAccess {
     ReadOnly,
     ReadWrite,
 }
@@ -525,7 +525,7 @@ pub(crate) enum ParentAccess {
     Writable,
 }
 
-pub(crate) fn read_bounded_bytes<R: Read>(
+pub fn read_bounded_bytes<R: Read>(
     reader: &mut R,
     declared: u64,
     max_bytes: usize,
@@ -666,7 +666,7 @@ pub(crate) fn map_atomic_file_outcome(
 /// Maps a committed outcome to a result, logging the cause and reporting uncertain durability
 /// as `Error::CommittedDurabilityUncertain(stage)`. A terminal caller propagates the result.
 /// An intermediate caller must retain uncertainty and complete dependent work before reporting it.
-pub(crate) fn require_durable(
+pub fn require_durable(
     outcome: AtomicFileOutcome,
     stage: crate::error::DurabilityStage,
 ) -> Result<(), Error> {
@@ -686,14 +686,14 @@ pub struct AtomicInstalledFile {
     pub modified_seconds: i64,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 // The fault points are one cross-platform vocabulary, but no single target constructs all of
 // them: `DaclCapture` and `DaclApply` are injected only inside `mod win`, so a unix test build
 // never constructs them, and the Windows adapter likewise skips the unix-only permission path.
 // The allow covers that platform asymmetry; it is not a licence for a fault point nothing injects.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AtomicFileFaultPoint {
+pub enum AtomicFileFaultPoint {
     ParentOpen,
     TempfileCreate,
     Write,
@@ -711,8 +711,8 @@ pub(crate) enum AtomicFileFaultPoint {
     Cleanup,
 }
 
-#[cfg(test)]
-pub(crate) trait AtomicWriterInjector {
+#[cfg(any(test, feature = "test-support"))]
+pub trait AtomicWriterInjector {
     fn inject(&self, _: AtomicFileFaultPoint) -> std::io::Result<()> {
         Ok(())
     }
@@ -730,10 +730,10 @@ pub(crate) trait AtomicWriterInjector {
 
 /// Test injector that fails only the parent-directory sync, producing
 /// `AtomicFileOutcome::CommittedDurabilityUncertain` with the given cause.
-#[cfg(test)]
-pub(crate) struct ParentSyncFault(pub(crate) &'static str);
+#[cfg(any(test, feature = "test-support"))]
+pub struct ParentSyncFault(pub &'static str);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl AtomicWriterInjector for ParentSyncFault {
     fn inject(&self, point: AtomicFileFaultPoint) -> std::io::Result<()> {
         if point == AtomicFileFaultPoint::ParentSync {
@@ -744,32 +744,32 @@ impl AtomicWriterInjector for ParentSyncFault {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 std::thread_local! {
     static TEST_ATOMIC_FILE_INJECTOR: std::cell::RefCell<
         Option<Arc<dyn AtomicWriterInjector + Send + Sync>>,
     > = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn set_test_atomic_file_injector(
     injector: Option<Arc<dyn AtomicWriterInjector + Send + Sync>>,
 ) {
     TEST_ATOMIC_FILE_INJECTOR.with(|current| *current.borrow_mut() = injector);
 }
 
-#[cfg(test)]
-pub(crate) struct AtomicInjectorReset;
+#[cfg(any(test, feature = "test-support"))]
+pub struct AtomicInjectorReset;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for AtomicInjectorReset {
     fn drop(&mut self) {
         set_test_atomic_file_injector(None);
     }
 }
 
-#[cfg(test)]
-pub(crate) fn install_test_atomic_file_injector(
+#[cfg(any(test, feature = "test-support"))]
+pub fn install_test_atomic_file_injector(
     injector: Arc<dyn AtomicWriterInjector + Send + Sync>,
 ) -> AtomicInjectorReset {
     set_test_atomic_file_injector(Some(injector));
@@ -797,7 +797,7 @@ impl AtomicWriterInjector for CancelAtomicFileAt {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn current_test_atomic_file_injector(
 ) -> Option<Arc<dyn AtomicWriterInjector + Send + Sync>> {
     TEST_ATOMIC_FILE_INJECTOR.with(|current| current.borrow().clone())
@@ -818,7 +818,7 @@ fn operation_and_cleanup_error(temp_name: &OsStr, primary: Error, cleanup: Error
     Error::with_cleanup(primary, Err(cleanup))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn inject_atomic_file(point: AtomicFileFaultPoint) -> Result<(), Error> {
     current_test_atomic_file_injector()
         .map_or(Ok(()), |injector| injector.inject(point).map_err(io))
@@ -838,7 +838,7 @@ fn record_durability(label: &'static str) {
 #[cfg(not(test))]
 fn record_durability(_: &'static str) {}
 
-#[cfg(all(test, windows))]
+#[cfg(all(any(test, feature = "test-support"), windows))]
 fn inspect_test_atomic_temp(temp: &OwnedFile) -> Result<(), Error> {
     current_test_atomic_file_injector()
         .map_or(Ok(()), |injector| injector.inspect_temp(temp).map_err(io))
@@ -870,7 +870,7 @@ struct TempMetadata {
 /// (f-20261222-14). On Windows this governs atomically published files: an entry created in
 /// place there inherits the folder's entries whatever the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NewEntryAccess<'a> {
+pub enum NewEntryAccess<'a> {
     /// Only the current user.
     Private,
     /// Whatever the folder gives a new entry: its default ACL or the umask on Unix, its
@@ -1168,7 +1168,7 @@ where
     let target_name_ref = target_name.as_os_str();
     let original = initial_atomic_target(&adapter, &dir, target_name_ref, mode)?;
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     inject_atomic_file(AtomicFileFaultPoint::TempfileCreate)?;
     let (temp_name, mut temp, final_access) =
         adapter.create_temp(&dir, original.as_ref(), access)?;
@@ -1178,13 +1178,13 @@ where
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::Write) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    #[cfg(all(test, windows))]
+    #[cfg(all(any(test, feature = "test-support"), windows))]
     if let Err(error) = inspect_test_atomic_temp(&temp) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
@@ -1195,7 +1195,7 @@ where
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::Flush) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
@@ -1208,7 +1208,7 @@ where
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::FileSync) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
@@ -1221,7 +1221,7 @@ where
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::PermissionCopy) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
@@ -1235,13 +1235,13 @@ where
         ));
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::PreCommitRevalidate) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
         ));
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::TargetStat) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
@@ -1304,7 +1304,7 @@ where
         ));
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::TempMetadata) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
@@ -1322,7 +1322,7 @@ where
             ))
         }
     };
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::Rename) {
         return Err(cleanup_with_adapter(
             &adapter, &dir, &temp_name, &mut temp, error,
@@ -1357,13 +1357,13 @@ where
         ));
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let metadata = match inject_atomic_file(AtomicFileFaultPoint::PostRenameMetadata) {
         Ok(()) => adapter.metadata(&temp),
         Err(Error::Io(error)) => Err(*error),
         Err(_) => unreachable!("atomic file injectors only produce I/O errors"),
     };
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     let metadata = adapter.metadata(&temp);
     let metadata = match metadata {
         Ok(metadata) => metadata,
@@ -1378,7 +1378,7 @@ where
         }
     };
     drop(temp);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Err(error) = inject_atomic_file(AtomicFileFaultPoint::ParentSync) {
         let Error::Io(error) = error else {
             unreachable!("atomic file injectors only produce I/O errors")
@@ -1426,7 +1426,7 @@ mod unix {
     };
     #[cfg(target_os = "linux")]
     use std::io::Read;
-    #[cfg(any(test, target_os = "linux"))]
+    #[cfg(any(test, feature = "test-support", target_os = "linux"))]
     use std::os::unix::io::AsRawFd;
     use std::{
         ffi::OsStr,
@@ -1447,7 +1447,7 @@ mod unix {
     #[cfg(target_os = "linux")]
     const MAX_FDINFO_RECORD_BYTES: u64 = 4096;
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum RemovalFaultPoint {
         BeforeTopOpen,
@@ -1459,7 +1459,7 @@ mod unix {
         ParentSync,
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) trait RemovalInjector {
         fn inject(&self, _: RemovalFaultPoint) -> std::io::Result<Option<u64>> {
             Ok(None)
@@ -1516,21 +1516,21 @@ mod unix {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     std::thread_local! {
         static TEST_REMOVAL_INJECTOR: std::cell::RefCell<
             Option<Arc<dyn RemovalInjector + Send + Sync>>,
         > = const { std::cell::RefCell::new(None) };
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_test_removal_injector(
         injector: Option<Arc<dyn RemovalInjector + Send + Sync>>,
     ) {
         TEST_REMOVAL_INJECTOR.with(|current| *current.borrow_mut() = injector);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn current_test_removal_injector() -> Option<Arc<dyn RemovalInjector + Send + Sync>>
     {
         TEST_REMOVAL_INJECTOR.with(|current| current.borrow().clone())
@@ -1556,7 +1556,7 @@ mod unix {
         TestRemovalInjectorGuard(previous)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn inject_removal(point: RemovalFaultPoint) -> Result<Option<u64>, Error> {
         current_test_removal_injector()
             .map_or(Ok(None), |injector| injector.inject(point).map_err(io))
@@ -1668,7 +1668,7 @@ mod unix {
 
     #[cfg(not(target_os = "linux"))]
     fn mount_path_evidence(file: &File) -> Result<Vec<u8>, Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(buffer) = current_test_removal_injector()
             .and_then(|injector| injector.mount_path_buffer(file.as_raw_fd()))
         {
@@ -1680,7 +1680,7 @@ mod unix {
 
     #[cfg(not(target_os = "linux"))]
     fn mount_flags(file: &File) -> Result<u32, Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(flags) = current_test_removal_injector()
             .and_then(|injector| injector.mount_flags(file.as_raw_fd()))
         {
@@ -1701,7 +1701,7 @@ mod unix {
     ) -> Result<(), Error> {
         #[cfg(not(target_os = "linux"))]
         refuse_union_mount(dir)?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         inject_removal(RemovalFaultPoint::BeforeDirOpen)?;
         let opened = fs::openat(
             dir,
@@ -1716,13 +1716,13 @@ mod unix {
             let bytes = entry.file_name().to_bytes();
             if bytes != b"." && bytes != b".." {
                 let ino = entry.ino();
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 let ino = current_test_removal_injector()
                     .map_or(ino, |injector| injector.directory_entry_ino(ino));
                 visit(bytes, ino, entry.file_type())?;
             }
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         inject_removal(RemovalFaultPoint::AfterDirectoryWalk)?;
         Ok(())
     }
@@ -1981,7 +1981,7 @@ mod unix {
 
     #[cfg(target_os = "linux")]
     pub(crate) fn read_fdinfo_mount_id(file: &File) -> Result<u64, Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(record) = current_test_removal_injector()
             .and_then(|injector| injector.fdinfo_record(file.as_raw_fd()))
         {
@@ -1999,7 +1999,7 @@ mod unix {
 
     #[cfg(target_os = "linux")]
     fn statx_mount_attributes(file: &File) -> Result<(u64, u64), Error> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(attributes) = current_test_removal_injector()
             .and_then(|injector| injector.statx_mount_attributes(file.as_raw_fd()))
         {
@@ -2129,9 +2129,9 @@ mod unix {
         TestTempNamesGuard(previous)
     }
     fn cleanup(dir: &File, temp: &OsStr, primary: Error) -> Error {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let injected = inject_atomic_file(AtomicFileFaultPoint::Cleanup).err();
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let injected: Option<Error> = None;
         let unlink = fs::unlinkat(dir, temp, AtFlags::empty())
             .err()
@@ -2347,7 +2347,7 @@ mod unix {
         F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
         P: FnOnce() -> Result<(), Error>,
     {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         inject_atomic_file(AtomicFileFaultPoint::ParentOpen)?;
         let dir = open_parent(target)?;
         let dir_identity = dir.metadata().map_err(io)?;
@@ -2460,18 +2460,18 @@ mod unix {
                 // reach the kernel's type-confined `unlinkat` behavior, never an outside target.
                 fs::unlinkat(parent, name, AtFlags::empty()).map_err(|e| io(e.into()))?;
                 *removed_entries += 1;
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 inject_removal(RemovalFaultPoint::AfterEntryRemoved)?;
                 Ok(())
             }
             FileType::Directory => {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 let compared_parent_dev = if depth == 0 {
                     parent_dev
                 } else {
                     inject_removal(RemovalFaultPoint::BeforeChildOpen)?.unwrap_or(parent_dev)
                 };
-                #[cfg(not(test))]
+                #[cfg(not(any(test, feature = "test-support")))]
                 let compared_parent_dev = parent_dev;
                 let child = File::from(
                     fs::openat(
@@ -2521,7 +2521,7 @@ mod unix {
                     // stays the parent's: a file mounted from another device is still refused.
                     let listed = fs::statat(&child, name, AtFlags::SYMLINK_NOFOLLOW)
                         .map_err(|e| io(e.into()))?;
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "test-support"))]
                     inject_removal(RemovalFaultPoint::BeforeChildStat)?;
                     remove_tree_at(
                         &child,
@@ -2539,7 +2539,7 @@ mod unix {
                 // directory.
                 fs::unlinkat(parent, name, AtFlags::REMOVEDIR).map_err(|e| io(e.into()))?;
                 *removed_entries += 1;
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 inject_removal(RemovalFaultPoint::AfterEntryRemoved)?;
                 Ok(())
             }
@@ -4883,9 +4883,9 @@ mod win {
     }
 
     fn cleanup(temp: &mut OwnedFile, temp_name: &OsStr, primary: Error) -> Error {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let injected = inject_atomic_file(AtomicFileFaultPoint::Cleanup).err();
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let injected: Option<Error> = None;
         let removal = injected.or_else(|| delete_temp(temp).err());
         match removal {
@@ -5175,10 +5175,10 @@ mod win {
             let Some(original) = original else {
                 return Ok(());
             };
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             inject_atomic_file(AtomicFileFaultPoint::DaclCapture)?;
             let descriptor = capture_security_descriptor(&original.handle)?;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             inject_atomic_file(AtomicFileFaultPoint::DaclApply)?;
             set_kernel_object_security(temp, &descriptor)
         }
@@ -5304,7 +5304,7 @@ mod win {
         F: FnOnce(&mut OwnedFile) -> Result<(), Error>,
         P: FnOnce() -> Result<(), Error>,
     {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         inject_atomic_file(AtomicFileFaultPoint::ParentOpen)?;
         let logical_parent = target.parent().unwrap_or_else(|| Path::new("."));
         let dir = open_directory_path(logical_parent, true)?;
@@ -5323,7 +5323,7 @@ mod win {
             move || {
                 let current = open_directory_path(logical_parent, false)?;
                 let current_identity = opened_file_identity(&current)?;
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 let current_identity = current_test_atomic_file_injector()
                     .map(|injector| injector.parent_revalidation_identity(current_identity))
                     .unwrap_or(current_identity);
@@ -5366,16 +5366,15 @@ mod win {
 pub(crate) use unix::read_fdinfo_mount_id;
 #[cfg(all(test, unix))]
 pub(crate) use unix::scoped_test_removal_injector;
-#[cfg(all(test, unix))]
-pub(crate) use unix::{
-    current_test_removal_injector, set_test_removal_injector, RemovalFault, RemovalFaultPoint,
-    RemovalInjector,
-};
+#[cfg(all(any(test, feature = "test-support"), unix))]
+pub(crate) use unix::{current_test_removal_injector, set_test_removal_injector, RemovalInjector};
 #[cfg(unix)]
 pub(crate) use unix::{
     metadata_identity, raw_libc_stat_identity, raw_mode_from, raw_stat_identity,
     MAX_REMOVE_TREE_DEPTH,
 };
+#[cfg(all(test, unix))]
+pub(crate) use unix::{RemovalFault, RemovalFaultPoint};
 #[cfg(all(test, windows))]
 pub(crate) use win::TestTargetSecurityGuard;
 #[cfg(windows)]
@@ -5413,7 +5412,7 @@ where
 /// replaced: the caller is a check that must not pass on an uncertain write.
 /// Rebuilt durability errors preserve missing-entry classification and other I/O kinds.
 #[cfg(any(debug_assertions, test))]
-pub(crate) fn write_if_changed(target: &Path, contents: &str) -> Result<(), Error> {
+pub fn write_if_changed(target: &Path, contents: &str) -> Result<(), Error> {
     match std::fs::read(target) {
         Ok(existing) if existing == contents.as_bytes() => return Ok(()),
         Ok(_) => {}
@@ -5686,11 +5685,7 @@ pub(crate) fn entry_observation_at(
 }
 
 #[cfg(any(unix, windows))]
-pub(crate) fn entry_identity_at(
-    parent: &File,
-    name: &OsStr,
-    dir: bool,
-) -> Result<(u64, u64), Error> {
+pub fn entry_identity_at(parent: &File, name: &OsStr, dir: bool) -> Result<(u64, u64), Error> {
     entry_observation_at(parent, name, dir).map(|(identity, _)| identity)
 }
 
@@ -5727,7 +5722,7 @@ fn take_entry_observation_fault() -> Result<(), Error> {
 /// Flushes a file or directory to its volume. Every sync of a user-chosen location goes through
 /// here: on macOS `File::sync_all` issues only `F_FULLFSYNC`, which SMB shares answer with
 /// `ENOTSUP`, and plain `fsync` is then the strongest flush the volume offers.
-pub(crate) fn sync_file(file: &File) -> std::io::Result<()> {
+pub fn sync_file(file: &File) -> std::io::Result<()> {
     let full = file.sync_all();
     #[cfg(all(test, unix))]
     let full = volume_fault(|faults| faults.full_sync).map_or(full, |error| Err(error.into()));
@@ -5840,13 +5835,13 @@ fn rename_noreplace_at(
 }
 
 fn parent_sync_as_atomic_outcome(parent: &File) -> AtomicFileOutcome {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let sync_result = match inject_atomic_file(AtomicFileFaultPoint::ParentSync) {
         Ok(()) => sync_file(parent),
         Err(Error::Io(error)) => Err(*error),
         Err(_) => unreachable!("atomic file injectors only produce I/O errors"),
     };
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     let sync_result = sync_file(parent);
     match sync_result {
         Ok(()) => AtomicFileOutcome::DurableCommit,
@@ -5975,10 +5970,7 @@ pub(crate) fn open_directory_at(
 /// (f-20260929-11). On Windows, the corresponding probe opens and closes a read handle, whose
 /// byte-range locks are handle-scoped.
 #[cfg(unix)]
-pub(crate) fn probe_regular_file_at(
-    parent: &File,
-    name: &OsStr,
-) -> Result<RegularFileMetadata, Error> {
+pub fn probe_regular_file_at(parent: &File, name: &OsStr) -> Result<RegularFileMetadata, Error> {
     use rustix::fs::{self as rfs, Access, AtFlags, FileType};
 
     single_leaf(name)?;
@@ -6046,10 +6038,7 @@ pub(crate) fn probe_regular_file_at(
 }
 
 #[cfg(windows)]
-pub(crate) fn probe_regular_file_at(
-    parent: &File,
-    name: &OsStr,
-) -> Result<RegularFileMetadata, Error> {
+pub fn probe_regular_file_at(parent: &File, name: &OsStr) -> Result<RegularFileMetadata, Error> {
     let file = open_regular_at(parent, name, RegularFileAccess::ReadOnly)?;
     let metadata = file.metadata()?;
     Ok(RegularFileMetadata {
@@ -6060,7 +6049,7 @@ pub(crate) fn probe_regular_file_at(
 }
 
 #[cfg(unix)]
-pub(crate) fn open_regular_at(
+pub fn open_regular_at(
     parent: &File,
     name: &OsStr,
     access: RegularFileAccess,
@@ -6074,7 +6063,7 @@ pub(crate) fn open_regular_at(
 }
 
 #[cfg(windows)]
-pub(crate) fn open_regular_at(
+pub fn open_regular_at(
     parent: &File,
     name: &OsStr,
     access: RegularFileAccess,
@@ -6152,7 +6141,7 @@ pub(crate) fn open_or_create_regular_at(
 
 /// Exclusive creates retain ownership even after the new leaf becomes reachable by SQLite.
 #[cfg(unix)]
-pub(crate) fn create_regular_at(
+pub fn create_regular_at(
     parent: &File,
     name: &OsStr,
     access: NewEntryAccess,
@@ -6169,7 +6158,7 @@ pub(crate) fn create_regular_at(
 }
 
 #[cfg(windows)]
-pub(crate) fn create_regular_at(
+pub fn create_regular_at(
     parent: &File,
     name: &OsStr,
     access: NewEntryAccess,
@@ -6403,7 +6392,7 @@ pub(crate) fn remove_entry_at_counted(
     use rustix::fs::{self as rfs, AtFlags};
     single_leaf(name)?;
     assert_entry_identity(parent, name, expected, is_dir)?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     unix::inject_removal(unix::RemovalFaultPoint::BeforeTopOpen)?;
     let mut removed_entries = 0;
     if is_dir {
@@ -6437,7 +6426,7 @@ pub(crate) fn remove_entry_at_counted(
 }
 
 fn sync_parent_after_workspace_removal(parent: &File) -> Result<(), Error> {
-    #[cfg(all(test, unix))]
+    #[cfg(all(any(test, feature = "test-support"), unix))]
     if let Err(error) = unix::inject_removal(unix::RemovalFaultPoint::ParentSync) {
         log::warn!("workspace removal parent sync failed: {error}");
         return Err(Error::CommittedDurabilityUncertain(
@@ -6462,7 +6451,7 @@ pub(crate) fn remove_empty_directory_at(
     use rustix::fs::{self as rfs, AtFlags};
     single_leaf(name)?;
     assert_entry_identity(parent, name, expected, true)?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     unix::inject_removal(unix::RemovalFaultPoint::BeforeTopOpen)?;
     rfs::unlinkat(parent, name, AtFlags::REMOVEDIR)
         .map_err(|error| Error::Io(Box::new(error.into())))?;
@@ -6514,7 +6503,7 @@ pub(crate) fn remove_optional_regular_at(parent: &File, name: &OsStr) -> Result<
 pub(crate) const ATOMIC_TEMP_PREFIX: &str = ".atomic-";
 
 /// Matches an atomic-publish temporary leaf name: `.atomic-` followed by a parseable UUID.
-pub(crate) fn is_atomic_temp_name(name: &OsStr) -> bool {
+pub fn is_atomic_temp_name(name: &OsStr) -> bool {
     name.to_str()
         .and_then(|name| name.strip_prefix(ATOMIC_TEMP_PREFIX))
         .is_some_and(|suffix| uuid::Uuid::parse_str(suffix).is_ok())
@@ -6522,7 +6511,7 @@ pub(crate) fn is_atomic_temp_name(name: &OsStr) -> bool {
 
 /// Outcome of attempting to remove one listed crash-orphaned `.atomic-<UUID>` temporary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AtomicTempSweepOutcome {
+pub enum AtomicTempSweepOutcome {
     Removed,
     Kept,
     /// Constructed only on unix, where the helper takes an advisory lock before unlinking;
@@ -6575,7 +6564,7 @@ pub(crate) fn scoped_test_writer_temp_lock_failure() -> WriterTempLockFailureGua
 /// Removes one listed `.atomic-<UUID>` regular file if it is at least `min_age` old and no live
 /// writer holds it. Never panics and never propagates errors to commands; callers decide how to
 /// log `LockUnsupported` (once per sweep) and `Failed(category)` (per entry).
-pub(crate) fn remove_atomic_temp_orphan_at(
+pub fn remove_atomic_temp_orphan_at(
     dir: &File,
     entry: &DirectoryEntry,
     now: SystemTime,

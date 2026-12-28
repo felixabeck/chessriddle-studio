@@ -15,7 +15,7 @@ const ANNOTATION_CHECKPOINT_BYTES: usize = 4 * 1024;
 /// Reconstructs database setups with the same policy used when importing PGN headers.
 /// An en-passant square shakmaty's `EnPassant::from_setup` rejects is dropped, matching the
 /// renderer's `dropInvalidEpSquare` (`src/utils/chessops.ts`).
-pub(crate) fn database_setup_to_chess(setup: Setup) -> Result<Chess, Error> {
+pub fn database_setup_to_chess(setup: Setup) -> Result<Chess, Error> {
     let castling_mode = CastlingMode::detect(&setup);
     Chess::from_setup(setup, castling_mode)
         .or_else(PositionError::ignore_too_much_material)
@@ -27,7 +27,7 @@ pub(crate) fn database_setup_to_chess(setup: Setup) -> Result<Chess, Error> {
 /// The position a stored game starts from: its `Games.Fen` through the import policy, or the
 /// standard start when the column is null. Position search and player statistics replay
 /// stored moves from it, so they decode against the setup and `CastlingMode` the importer used.
-pub(crate) fn database_start_position(game_id: i32, fen: Option<&str>) -> Result<Chess, Error> {
+pub fn database_start_position(game_id: i32, fen: Option<&str>) -> Result<Chess, Error> {
     if let Some(fen) = fen {
         let fen = Fen::from_ascii(fen.as_bytes()).map_err(|error| {
             Error::InvalidInput(format!("game {game_id} has invalid FEN: {error}"))
@@ -43,7 +43,7 @@ pub(crate) fn database_start_position(game_id: i32, fen: Option<&str>) -> Result
 /// `database_setup_to_chess` for a FEN whose text the caller keeps. The returned text is
 /// `fen_text` unchanged, or with its en-passant field rewritten to `-` when the policy dropped
 /// the square, so the kept text and the position agree.
-pub(crate) fn database_fen_to_chess(fen: Fen, fen_text: String) -> Result<(Chess, String), Error> {
+pub fn database_fen_to_chess(fen: Fen, fen_text: String) -> Result<(Chess, String), Error> {
     let had_ep_square = fen.as_setup().ep_square.is_some();
     let position = database_setup_to_chess(fen.into_setup())?;
     let fen_text = if had_ep_square && position.ep_square(EnPassantMode::Always).is_none() {

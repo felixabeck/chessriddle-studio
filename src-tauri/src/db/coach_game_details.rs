@@ -42,20 +42,20 @@ use crate::{
 /// removes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub(crate) struct DetailsChange {
-    pub(crate) white: Option<String>,
-    pub(crate) black: Option<String>,
-    pub(crate) event: Option<String>,
-    pub(crate) site: Option<String>,
-    pub(crate) round: Option<String>,
-    pub(crate) date: Option<String>,
-    pub(crate) result: Option<String>,
-    pub(crate) white_elo: Option<i32>,
-    pub(crate) black_elo: Option<i32>,
+pub struct DetailsChange {
+    pub white: Option<String>,
+    pub black: Option<String>,
+    pub event: Option<String>,
+    pub site: Option<String>,
+    pub round: Option<String>,
+    pub date: Option<String>,
+    pub result: Option<String>,
+    pub white_elo: Option<i32>,
+    pub black_elo: Option<i32>,
 }
 
 impl DetailsChange {
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
 }
@@ -91,12 +91,12 @@ struct NameIds {
 }
 
 /// A details write, with what its undo writes back.
-pub(crate) struct PreparedDetails {
-    pub(crate) write: PreparedWrite,
-    pub(crate) previous: Vec<u8>,
+pub struct PreparedDetails {
+    pub write: PreparedWrite,
+    pub previous: Vec<u8>,
 }
 
-pub(crate) enum DetailsOutcome {
+pub enum DetailsOutcome {
     Prepared(Box<PreparedDetails>),
     /// The game already holds exactly this.
     Unchanged,
@@ -105,7 +105,7 @@ pub(crate) enum DetailsOutcome {
 }
 
 /// Checks `change` and builds its write. A value out of bounds is `InvalidInput`, naming the field.
-pub(crate) async fn prepare_details(
+pub async fn prepare_details(
     state: &AppState,
     game: &GameForEdit,
     change: &DetailsChange,
@@ -391,7 +391,7 @@ pub(super) async fn mutate_row<T: Send + 'static>(
 
 /// Where a new game goes when the database is the index of a linked collection, whose games live
 /// in its PGN file; `None` for a plain database.
-pub(crate) async fn collection_end(
+pub async fn collection_end(
     state: &AppState,
     database: &DatabaseHandle,
     cancellation: &CancellationToken,
@@ -410,16 +410,16 @@ pub(crate) async fn collection_end(
 
 /// A game added to a linked collection's PGN file: what the write could tell of it.
 #[derive(Clone, Debug)]
-pub(crate) struct AddedSourceGame {
-    pub(crate) stamp: Option<String>,
+pub struct AddedSourceGame {
+    pub stamp: Option<String>,
     /// The game's id in the search index, which the write brought up to date.
-    pub(crate) game_id: Option<i32>,
+    pub game_id: Option<i32>,
 }
 
 /// Adds one game after the last one of a linked collection's PGN file, while the file is still as
 /// `end` read it. The game is stored once this succeeds: an id that cannot be read is only
 /// missing.
-pub(crate) async fn append_to_collection(
+pub async fn append_to_collection(
     state: &AppState,
     end: &CollectionEnd,
     pgn: String,
@@ -472,7 +472,7 @@ async fn added_game_id(
 }
 
 /// Adds one game to a plain database, as the by-hand insert does.
-pub(crate) async fn insert_game(
+pub async fn insert_game(
     state: &AppState,
     database: DatabaseHandle,
     pgn: String,
@@ -500,7 +500,7 @@ pub(crate) async fn insert_game(
 // ---------------------------------------------------------------------------
 
 /// The tags a change writes, with their escaped values; `None` removes the tag (a rating).
-pub(crate) fn changed_tags(
+pub fn changed_tags(
     change: &DetailsChange,
     stored_date: Option<&str>,
 ) -> Result<Vec<(&'static str, Option<String>)>, Error> {

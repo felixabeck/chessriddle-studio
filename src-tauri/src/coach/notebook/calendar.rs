@@ -37,7 +37,7 @@ use super::{
     validate_required_short, EditBase, NotebookError, NotebookStore, StoreOpError,
     TrainingActivity, TrainingRefTable, MAX_SESSION_MINUTES,
 };
-use crate::AppState;
+use crate::StudioState;
 
 /// Most tasks in the notebook.
 pub(crate) const MAX_TRAINING_TASKS: usize = 20_000;
@@ -1879,7 +1879,7 @@ pub(super) fn append_markdown_calendar(
 #[specta::specta]
 pub(crate) async fn notebook_list_calendar(
     query: CalendarRangeQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<CalendarRange, NotebookError> {
     state.notebook.list_calendar(query).await
 }
@@ -1888,7 +1888,7 @@ pub(crate) async fn notebook_list_calendar(
 #[specta::specta]
 pub(crate) async fn notebook_create_tasks(
     input: CreateTrainingTasksInput,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<TrainingTask>, NotebookError> {
     state.notebook.create_tasks(input).await
 }
@@ -1898,7 +1898,7 @@ pub(crate) async fn notebook_create_tasks(
 pub(crate) async fn notebook_update_task(
     input: UpdateTrainingTaskInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingTask, NotebookError> {
     state.notebook.update_task(input, base).await
 }
@@ -1909,7 +1909,7 @@ pub(crate) async fn notebook_set_task_done(
     id: String,
     done: bool,
     minutes: Option<u32>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingTask, NotebookError> {
     state.notebook.set_task_done(id, done, minutes).await
 }
@@ -1920,7 +1920,7 @@ pub(crate) async fn notebook_set_task_comment(
     id: String,
     comment: String,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingTask, NotebookError> {
     state.notebook.set_task_comment(id, comment, base).await
 }
@@ -1930,7 +1930,7 @@ pub(crate) async fn notebook_set_task_comment(
 pub(crate) async fn notebook_delete_task(
     id: String,
     scope: TaskDeleteScope,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_task(id, scope).await
 }
@@ -1939,7 +1939,7 @@ pub(crate) async fn notebook_delete_task(
 #[specta::specta]
 pub(crate) async fn notebook_add_proposed_tasks(
     tasks: Vec<AddProposedTaskInput>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<TrainingTask>, NotebookError> {
     state.notebook.add_proposed_tasks(tasks).await
 }
@@ -1948,7 +1948,7 @@ pub(crate) async fn notebook_add_proposed_tasks(
 #[specta::specta]
 pub(crate) async fn notebook_create_event(
     input: CalendarEventInput,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<CalendarEvent, NotebookError> {
     state.notebook.create_event(input).await
 }
@@ -1959,7 +1959,7 @@ pub(crate) async fn notebook_update_event(
     id: String,
     input: CalendarEventInput,
     base: EditBase,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<CalendarEvent, NotebookError> {
     state.notebook.update_event(id, input, base).await
 }
@@ -1969,7 +1969,7 @@ pub(crate) async fn notebook_update_event(
 pub(crate) async fn notebook_skip_event_day(
     id: String,
     day: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.skip_event_day(id, day).await
 }
@@ -1978,7 +1978,7 @@ pub(crate) async fn notebook_skip_event_day(
 #[specta::specta]
 pub(crate) async fn notebook_delete_event(
     id: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_event(id).await
 }
@@ -1987,7 +1987,7 @@ pub(crate) async fn notebook_delete_event(
 #[specta::specta]
 pub(crate) async fn notebook_export_calendar(
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), NotebookError> {
     let ics = state.notebook.export_calendar_ics().await?;
     crate::workspace_commands::save_native_export(

@@ -138,7 +138,7 @@ impl PendingBatch {
 
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct AppendOutcome {
+pub struct AppendOutcome {
     pub appended: i32,
     pub committed: bool,
     pub index_ready: bool,
@@ -931,7 +931,7 @@ pub(crate) async fn append_collection_batch(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn append_collection_games(
+pub async fn append_collection_games(
     collection: String,
     source: FileWorkspaceHandle,
     state: tauri::State<'_, AppState>,

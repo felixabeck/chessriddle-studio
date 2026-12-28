@@ -2,7 +2,7 @@
 //!
 //! Lives at `reviews.db3` inside the private app-owned `coach` root (`0o700` on Unix). All opens
 //! are descriptor-bound through [`AuthorizedDir`] and [`BoundDatabase`]; no open by path name.
-//! One owner lives in [`crate::AppState`], opens lazily on first use, requires the application-data
+//! One owner lives in [`crate::StudioState`], opens lazily on first use, requires the application-data
 //! instance lock, runs every statement as cancellable work on [`BLOCKING_GATEWAY`], and holds no
 //! lock across `.await`.
 
@@ -30,7 +30,7 @@ use crate::{
     db::{bound_sqlite::BoundConnection, sqlite_cancellation},
     error::Error,
     infra::path_authority::{AppDataDir, AuthorizedDir},
-    AppState,
+    StudioState,
 };
 
 const CACHE_FILE_NAME: &str = "reviews.db3";
@@ -333,33 +333,7 @@ impl GameSummaryState {
     }
 }
 
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
-)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum ReviewTimeClass {
-    Bullet,
-    Blitz,
-    Rapid,
-    Classical,
-}
-
-impl ReviewTimeClass {
-    pub(crate) fn from_stored(stored: &str) -> Option<Self> {
-        [Self::Bullet, Self::Blitz, Self::Rapid, Self::Classical]
-            .into_iter()
-            .find(|class| class.as_str() == stored)
-    }
-
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Bullet => "bullet",
-            Self::Blitz => "blitz",
-            Self::Rapid => "rapid",
-            Self::Classical => "classical",
-        }
-    }
-}
+pub(crate) use crate::db::ReviewTimeClass;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -2878,7 +2852,7 @@ pub(crate) async fn review_cache_reconcile_source(
     sheet_version: u32,
     seen: Vec<SeenGameInput>,
     listing_complete: bool,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<ReconcileSourceResult, ReviewCacheError> {
     state
         .review_cache
@@ -2898,7 +2872,7 @@ pub(crate) async fn review_cache_settled_games(
     source_id: String,
     rules_version: u32,
     content_ids: Vec<String>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Vec<SettledGame>, ReviewCacheError> {
     state
         .review_cache
@@ -2911,7 +2885,7 @@ pub(crate) async fn review_cache_settled_games(
 pub(crate) async fn review_cache_prune_sources(
     active_source_ids: Vec<String>,
     rules_version: u32,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<ReviewCacheCounts, ReviewCacheError> {
     state
         .review_cache
@@ -2924,7 +2898,7 @@ pub(crate) async fn review_cache_prune_sources(
 pub(crate) async fn review_cache_get_analysis(
     analysis_key: String,
     rules_version: u32,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<Option<String>, ReviewCacheError> {
     state
         .review_cache
@@ -2938,7 +2912,7 @@ pub(crate) async fn review_cache_put_analysis(
     analysis_key: String,
     rules_version: u32,
     document: String,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), ReviewCacheError> {
     state
         .review_cache
@@ -2950,7 +2924,7 @@ pub(crate) async fn review_cache_put_analysis(
 #[specta::specta]
 pub(crate) async fn review_cache_put_game_summary(
     input: PutGameSummaryInput,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<ReviewCacheCounts, ReviewCacheError> {
     state.review_cache.put_game_summary(input).await
 }
@@ -2961,7 +2935,7 @@ pub(crate) async fn review_cache_report_invalid(
     kind: InvalidDocumentKind,
     key: String,
     source_id: Option<String>,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<(), ReviewCacheError> {
     state
         .review_cache
@@ -2973,7 +2947,7 @@ pub(crate) async fn review_cache_report_invalid(
 #[specta::specta]
 pub(crate) async fn review_cache_query_reviewed_window(
     query: ReviewedWindowQuery,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<ReviewedWindowResult, ReviewCacheError> {
     state.review_cache.query_reviewed_window(query).await
 }
@@ -2983,7 +2957,7 @@ pub(crate) async fn review_cache_query_reviewed_window(
 pub(crate) async fn review_cache_lookup_by_analysis_key(
     analysis_key: String,
     rules_version: u32,
-    state: tauri::State<'_, AppState>,
+    state: tauri::State<'_, StudioState>,
 ) -> Result<AnalysisKeyLookupResult, ReviewCacheError> {
     state
         .review_cache

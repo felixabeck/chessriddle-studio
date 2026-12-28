@@ -166,7 +166,7 @@ impl DatabaseCounts {
 
 /// See the module documentation.
 #[derive(Default)]
-pub(crate) struct PositionCountsStore {
+pub struct PositionCountsStore {
     /// Loaded maps, least recently used first.
     maps: parking_lot::Mutex<Vec<Arc<DatabaseCounts>>>,
     /// The store directory, if it could be created; `None` keeps counts in memory only.
@@ -190,7 +190,7 @@ impl PositionCountsStore {
             .collect()
     }
 
-    pub(crate) fn attach_directory(&self, directory: AuthorizedDir) {
+    pub fn attach_directory(&self, directory: AuthorizedDir) {
         *self.disk.lock() = Some(directory);
     }
 

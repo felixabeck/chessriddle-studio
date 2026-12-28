@@ -1,7 +1,7 @@
 //! The trash of a PGN folder: moving entries in, listing, restoring and deleting them.
 use super::*;
 
-pub(crate) const TRASH_DIRECTORY: &str = ".en-croissant-trash";
+pub const TRASH_DIRECTORY: &str = ".en-croissant-trash";
 pub(super) const MAX_TRASH_ORIGIN_BYTES: usize = 64 * 1024;
 pub(super) const TRASH_PAGE_SIZE: usize = 64;
 
@@ -521,7 +521,7 @@ pub async fn trash_workspace_entry(
     .await
 }
 
-pub(crate) fn trash_entry(
+pub fn trash_entry(
     pgn_path_authority: &SharedPathAuthority,
     workspace_mutation: &Mutex<()>,
     workspace: &FileWorkspaceHandle,
@@ -706,7 +706,9 @@ pub async fn restore_workspace_trash_item(
     .await
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
+// Its caller, the linked-collections fixture, exists only on Unix.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn restore_entry(
     pgn_path_authority: &SharedPathAuthority,
     workspace_mutation: &Mutex<()>,

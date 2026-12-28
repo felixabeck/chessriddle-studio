@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use tokio::sync::Notify;
 
 /// Counts complete blocking image issuances so shutdown cannot clean up before they settle.
-pub(crate) struct ActiveImageIssuances {
+pub struct ActiveImageIssuances {
     pub(super) active: AtomicUsize,
     pub(super) notify: Notify,
 }
@@ -23,7 +23,7 @@ impl ActiveImageIssuances {
         }
     }
 
-    pub(crate) async fn wait_for_zero(&self) {
+    pub async fn wait_for_zero(&self) {
         loop {
             // Arm the notification before observing the count. Otherwise a release between
             // the check and `notified().await` can leave shutdown asleep forever.
@@ -581,7 +581,7 @@ impl PathAuthority {
         is_attachment_purpose(entry.stored.purpose)
     }
 
-    pub(crate) fn seal_engine_attachments(&mut self) {
+    pub fn seal_engine_attachments(&mut self) {
         self.attachments_sealed = true;
     }
 
@@ -601,7 +601,7 @@ impl PathAuthority {
         })
     }
 
-    pub(crate) fn active_image_issuances(&self) -> Arc<ActiveImageIssuances> {
+    pub fn active_image_issuances(&self) -> Arc<ActiveImageIssuances> {
         Arc::clone(&self.active_image_issuances)
     }
 
@@ -612,7 +612,7 @@ impl PathAuthority {
 
     /// Applies one validated whole attachment transaction. Retired entries remain resolvable only
     /// in this process; only the authority and cleanup intent are written to the registry.
-    pub(crate) fn reconcile_engine_attachments(
+    pub fn reconcile_engine_attachments(
         &mut self,
         action: EngineAttachmentAction,
     ) -> Result<(), Error> {
@@ -770,13 +770,13 @@ impl PathAuthority {
         }
     }
 
-    pub(crate) fn set_engine_image_sweep_root(&mut self, root: Option<AppDataDir>) {
+    pub fn set_engine_image_sweep_root(&mut self, root: Option<AppDataDir>) {
         self.engine_image_sweep_root = root;
     }
 
     /// Seals attachment mutations before process teardown. Cleanup never follows a stored path:
     /// intents use the caller's directory, and the orphan sweep uses the retained admitted root.
-    pub(crate) fn cleanup_engine_images(
+    pub fn cleanup_engine_images(
         &mut self,
         image_dir: &AuthorizedDir,
         seal: bool,
@@ -1045,7 +1045,7 @@ impl PathAuthority {
 
 /// Takes the process-wide authority lock only long enough to open and bound an
 /// image descriptor. The guard is dropped before this function returns.
-pub(crate) fn image_reader_for(
+pub fn image_reader_for(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     path: &PathRef,
     max_bytes: usize,
@@ -1057,7 +1057,7 @@ pub(crate) fn image_reader_for(
 
 /// Takes the process-wide authority lock only long enough to open and bound a picked document's
 /// descriptor (Coach 5a). The guard is dropped before this function returns.
-pub(crate) fn document_reader_for(
+pub fn document_reader_for(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     path: &PathRef,
     max_bytes: usize,
@@ -1069,7 +1069,7 @@ pub(crate) fn document_reader_for(
 
 /// Takes the process-wide authority lock only long enough to open and bound a chess book's
 /// descriptor. The guard is dropped before this function returns.
-pub(crate) fn pdf_book_reader_for(
+pub fn pdf_book_reader_for(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     path: &PathRef,
     max_bytes: usize,
@@ -1081,7 +1081,7 @@ pub(crate) fn pdf_book_reader_for(
 
 /// Consumes a picked document's no-follow descriptor like [`read_verified_image_bytes`], and
 /// stops with [`Error::Cancellation`] between chunks once `cancellation` is cancelled.
-pub(crate) fn read_verified_document_bytes(
+pub fn read_verified_document_bytes(
     file: VerifiedFile,
     declared: u64,
     max_bytes: usize,
@@ -1105,7 +1105,7 @@ pub(crate) fn read_verified_document_bytes(
 
 /// Consumes the no-follow descriptor. `declared` is capped before it sizes the allocation, and
 /// each read is limited to the remaining allowance plus one byte used to detect excess.
-pub(crate) fn read_verified_image_bytes(
+pub fn read_verified_image_bytes(
     file: VerifiedFile,
     declared: u64,
     max_bytes: usize,
@@ -1153,7 +1153,7 @@ pub(crate) const ENGINE_LAUNCH_LOCK_MODE: u32 = 0o600;
 
 #[cfg(target_os = "macos")]
 #[derive(Debug, Clone)]
-pub(crate) struct EngineLaunchRoot {
+pub struct EngineLaunchRoot {
     pub(super) inner: Arc<EngineLaunchRootInner>,
 }
 
@@ -1421,7 +1421,7 @@ impl EngineLaunchRoot {
         (registry.live, registry.released.clone())
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn for_test(temp_dir: &Path) -> Result<Self, Error> {
         initialize_engine_launch_root(&AppDataDir::for_test(temp_dir))
     }
@@ -1546,9 +1546,7 @@ pub(super) fn sweep_engine_launch_root(
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn initialize_engine_launch_root(
-    app_data: &AppDataDir,
-) -> Result<EngineLaunchRoot, Error> {
+pub fn initialize_engine_launch_root(app_data: &AppDataDir) -> Result<EngineLaunchRoot, Error> {
     let root = ensure_app_owned_default_dir(app_data, AppOwnedDefaultRoot::EngineLaunch)?;
     let id = Uuid::new_v4().to_string();
     let lock_name = OsString::from(format!("{id}.lock"));

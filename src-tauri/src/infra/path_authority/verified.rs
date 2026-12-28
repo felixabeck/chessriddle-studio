@@ -1,7 +1,7 @@
 /// The field is private to this submodule so a pathname-opened `File` cannot be
 /// substituted at the `main.rs` call sites.
 mod mint {
-    pub(crate) struct VerifiedFile(crate::infra::inode_ownership::OwnedFile);
+    pub struct VerifiedFile(crate::infra::inode_ownership::OwnedFile);
 
     impl VerifiedFile {
         pub(super) fn from_resolved(resolved: &mut super::super::ResolvedPath) -> Option<Self> {

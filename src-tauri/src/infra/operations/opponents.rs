@@ -32,7 +32,7 @@ const EXPORT_PROGRESS_SHARE: f32 = 80.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum OpponentProvider {
+pub enum OpponentProvider {
     Lichess,
     Chesscom,
 }
@@ -50,7 +50,7 @@ impl OpponentProvider {
 /// asked for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum OpponentTimeControl {
+pub enum OpponentTimeControl {
     Bullet,
     Blitz,
     Rapid,
@@ -82,7 +82,7 @@ impl OpponentTimeControl {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct OpponentAccount {
+pub struct OpponentAccount {
     pub provider: OpponentProvider,
     pub username: String,
 }
@@ -109,7 +109,7 @@ impl OpponentAccount {
 
 #[derive(Clone, Debug, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct OpponentImportRequest {
+pub struct OpponentImportRequest {
     pub root: DatabaseRootHandle,
     pub filename: String,
     // The folder the new database goes into: `Opponents` for a new opponent, the previous
@@ -157,14 +157,14 @@ impl OpponentImportRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct OpponentAccountGames {
+pub struct OpponentAccountGames {
     pub account: OpponentAccount,
     pub games: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum OpponentImportOutcome {
+pub enum OpponentImportOutcome {
     // `database` is absent when no game matched: the operation then leaves no file behind.
     // `merged` is false when linked usernames met each other and stayed separate players.
     #[serde(rename_all = "camelCase")]
@@ -183,7 +183,7 @@ pub(crate) enum OpponentImportOutcome {
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn import_opponent_games(
+pub async fn import_opponent_games(
     request: OpponentImportRequest,
     ticket: String,
     app: tauri::AppHandle,

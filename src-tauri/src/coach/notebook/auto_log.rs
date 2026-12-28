@@ -806,7 +806,7 @@ pub(crate) async fn log_for_training_page(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_log_pending_sessions(
-    state: tauri::State<'_, crate::AppState>,
+    state: tauri::State<'_, crate::StudioState>,
 ) -> Result<u32, NotebookError> {
     log_for_training_page(&state.practice_sessions, &state.notebook).await
 }
