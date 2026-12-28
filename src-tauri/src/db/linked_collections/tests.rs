@@ -8893,7 +8893,14 @@ mod native_tests {
         };
         let app = fixture.app();
         let database_path = fixture.directory.path().join("legacy-account.db3");
-        let prior_database = std::fs::read(&database_path).unwrap();
+        let games = || {
+            rusqlite::Connection::open(&database_path)
+                .unwrap()
+                .query_row("SELECT count(*) FROM Games", [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        };
+        let mark = || crate::db::online_history::stored_for_test(&database_path);
+        assert_eq!(mark(), None);
         let prior_files: std::collections::BTreeSet<_> =
             std::fs::read_dir(fixture.directory.path().join("library"))
                 .unwrap()
@@ -8924,7 +8931,17 @@ mod native_tests {
             after_files, prior_files,
             "legacy preparation created a replacement PGN"
         );
-        assert_eq!(std::fs::read(&database_path).unwrap(), prior_database);
+        assert_eq!(games(), 1);
+        assert_eq!(
+            mark().as_deref(),
+            Some("own"),
+            "an open link question keeps the history out of Library sync"
+        );
+        // As for a user who declined before Studio marked such a database.
+        rusqlite::Connection::open(&database_path)
+            .unwrap()
+            .execute("DELETE FROM Info WHERE Name = 'OnlineHistory'", [])
+            .unwrap();
         assert!(migrate_linked_collection(
             Uuid::new_v4().to_string(),
             fixture.workspace.clone(),
@@ -8954,7 +8971,8 @@ mod native_tests {
             "a remembered decline was offered again"
         );
         assert!(fixture.list().is_empty());
-        assert_eq!(std::fs::read(&database_path).unwrap(), prior_database);
+        assert_eq!(games(), 1);
+        assert_eq!(mark().as_deref(), Some("own"));
         let linked = migrate_linked_collection(
             Uuid::new_v4().to_string(),
             fixture.workspace.clone(),
@@ -8970,6 +8988,77 @@ mod native_tests {
         .unwrap();
         assert_eq!(fixture.rows(&linked).len(), 1);
         assert_eq!(fixture.list().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_history_whose_link_is_unfinished_is_not_marked_so_that_the_link_can_go_on() {
+        use tauri::Manager;
+        let fixture = Fixture::new();
+        let database = fixture.reference("legacy-account", &game(Some("123"), "e4 e5", "kept"));
+        let intent = fixture.migration(database.clone(), None, MigrationChoice::Database);
+        let app = fixture.app();
+        let prepared = prepare_account_collection(
+            fixture.workspace.clone(),
+            intent.account.clone().unwrap(),
+            Some(database.clone()),
+            app.state::<AppState>(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(prepared.migration_required);
+        assert_eq!(
+            crate::db::online_history::stored_for_test(
+                &fixture.directory.path().join("legacy-account.db3")
+            ),
+            None
+        );
+        let target = resolve_database(
+            &fixture.state.pgn_path_authority,
+            &database,
+            PathOperation::DatabaseRead,
+        )
+        .unwrap();
+        let revision = fixture
+            .service
+            .repository
+            .database_identity(&target)
+            .unwrap()
+            .data_revision;
+        assert_eq!(revision, intent.database_revision);
+    }
+
+    #[tokio::test]
+    async fn a_history_that_cannot_be_marked_still_asks_the_link_question() {
+        use tauri::Manager;
+        let fixture = Fixture::new();
+        let database = fixture.reference("legacy-account", &game(Some("123"), "e4 e5", "kept"));
+        let database_path = fixture.directory.path().join("legacy-account.db3");
+        rusqlite::Connection::open(&database_path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER refuse_mark BEFORE INSERT ON Info
+                 WHEN NEW.Name = 'OnlineHistory' BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+        let app = fixture.app();
+        let prepared = prepare_account_collection(
+            fixture.workspace.clone(),
+            AccountIdentity {
+                provider: "chesscom".into(),
+                account: "player".into(),
+            },
+            Some(database),
+            app.state::<AppState>(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(prepared.migration_required);
+        assert_eq!(
+            crate::db::online_history::stored_for_test(&database_path),
+            None
+        );
     }
 
     #[test]

@@ -434,6 +434,9 @@ fn copy_adds_the_selection_to_another_database_in_list_order() {
         .events(tauri_specta::collect_events!(ConvertProgress))
         .mount_events(&source.app);
     let state = source.state();
+    source.with_db(|db| {
+        online_history::mark_online_history(db, online_history::OnlineHistory::Own).unwrap()
+    });
     let target_path = source.dir.path().join("target.db3");
     std::fs::write(&target_path, b"").unwrap();
     let target = grant_database(&source.app, &target_path);
@@ -455,6 +458,11 @@ fn copy_adds_the_selection_to_another_database_in_list_order() {
     )
     .unwrap();
     assert_eq!(copied, 2);
+    assert_eq!(
+        online_history::stored_for_test(&target_path),
+        None,
+        "copied games are the user's own database"
+    );
     let target_case = Case {
         dir: tempfile::tempdir().unwrap(),
         app: source.app.clone(),

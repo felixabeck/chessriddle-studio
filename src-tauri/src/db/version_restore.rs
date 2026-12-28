@@ -8,7 +8,9 @@
 
 use super::{
     bound_sqlite::{open_bound_rusqlite, SqliteMode},
-    content_validation, guard_database_mutation, DatabaseRepository,
+    content_validation, guard_database_mutation,
+    online_history::ONLINE_HISTORY_INFO,
+    DatabaseRepository,
 };
 use crate::infra::path_authority::Place;
 use crate::{
@@ -146,6 +148,9 @@ pub(crate) fn restore_database_version_blocking(
                     return Err(Error::InvalidInput("unknown version".into()));
                 }
                 let previous = live_data_revision(target);
+                // The version may be older than the mark, or carry one the file never had. A
+                // damaged file has no readable mark, so the version's own stays.
+                let mark = read_info(target, &[ONLINE_HISTORY_INFO]).ok();
                 if skip_safety_version {
                     // Only "Restore anyway" reaches a file the safety capture could not read.
                     reset_unreadable_database(target)?;
@@ -155,6 +160,9 @@ pub(crate) fn restore_database_version_blocking(
                     target,
                     cancellation,
                 )?;
+                if let Some(mark) = mark {
+                    write_info(target, &mark)?;
+                }
                 publish_revision_above(target, previous)
             })
         },
@@ -261,19 +269,19 @@ pub fn copy_download_into_database(
     if previous.unwrap_or(0) != expected_revision {
         return Err(Error::StaleGame);
     }
-    let kept = read_title_and_description(target)?;
+    let kept = read_info(target, &["Title", "Description"])?;
     crate::db::bound_sqlite::backup_bound_database(source, target, cancellation)?;
-    write_title_and_description(target, &kept)?;
+    write_info(target, &kept)?;
     publish_revision_above(target, previous)
 }
 
-const KEPT_INFO_NAMES: [&str; 2] = ["Title", "Description"];
-
-fn read_title_and_description(
+/// The values of the `Info` rows `names`; `None` for a row the database does not have.
+fn read_info(
     target: &DatabaseFileTarget,
+    names: &[&'static str],
 ) -> Result<Vec<(&'static str, Option<String>)>, Error> {
     let connection = open_bound_rusqlite(target, SqliteMode::ReadOnly, "database")?;
-    KEPT_INFO_NAMES
+    names
         .iter()
         .map(|name| {
             connection
@@ -292,12 +300,13 @@ fn read_title_and_description(
         .collect()
 }
 
-fn write_title_and_description(
+/// Writes `Info` rows; a `None` value removes the row.
+fn write_info(
     target: &DatabaseFileTarget,
-    kept: &[(&'static str, Option<String>)],
+    values: &[(&'static str, Option<String>)],
 ) -> Result<(), Error> {
     let connection = open_bound_rusqlite(target, SqliteMode::ReadWrite, "database")?;
-    for (name, value) in kept {
+    for (name, value) in values {
         let result = match value {
             Some(value) => connection.execute(
                 "INSERT INTO Info (Name, Value) VALUES (?1, ?2)
@@ -341,6 +350,8 @@ pub(crate) fn copy_database_version_blocking(
                 created,
                 cancellation,
             )?;
+            // The copy is the user's own database, also when the version holds downloaded games.
+            write_info(created, &[(ONLINE_HISTORY_INFO, None)])?;
             crate::version_history::set_database_title(created, title)
         },
     )

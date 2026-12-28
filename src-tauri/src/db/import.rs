@@ -383,6 +383,7 @@ impl AccountImporter {
         if linked_collections::coverage_cursor_advances_without_gap(self.context.since_ms, stored) {
             update_info_count(db, "AccountSyncCursor", cursor)?;
         }
+        super::online_history::mark_online_history(db, super::online_history::OnlineHistory::Own)?;
         db.batch_execute("DELETE FROM temp.AccountFingerprints;")?;
         Ok(())
     }

@@ -16,6 +16,7 @@ mod game_selection;
 pub mod import;
 mod merge;
 mod online_game;
+pub mod online_history;
 mod player_elo_fill;
 mod player_ratings;
 mod player_statistics;
@@ -15776,6 +15777,45 @@ mod unlinked_account_tests {
             .map(|time| format!("[UTCTime \"{time}\"]\n"))
             .unwrap_or_default();
         format!("[White \"Player\"]\n[Black \"Opponent\"]\n[Date \"{date}\"]\n{identity}{time}\n1. e4 e5 *\n\n")
+    }
+
+    #[test]
+    fn an_account_import_marks_its_database_also_without_new_games_and_sync_leaves_it_out() {
+        let cheap_info = |fixture: &Fixture| {
+            crate::db::sync_export::read_cheap_database_info(
+                &fixture.app.state::<AppState>().database_repository,
+                &test_target(&fixture.path),
+                5_000,
+                &CancellationToken::new(),
+            )
+            .unwrap()
+        };
+        let body = game("lichess", "game0001", "2026.09.01", Some("12:00:00"));
+
+        let own = Fixture::new();
+        own.convert(&body, None, &CancellationToken::new()).unwrap();
+        assert_eq!(online_history::stored_for_test(&own.path), None);
+        assert!(matches!(
+            cheap_info(&own),
+            crate::db::sync_export::CheapDatabaseInfo::Eligible { game_count: 1, .. }
+        ));
+
+        // The history of an older Studio: the next download marks it, though it brings nothing.
+        own.convert(
+            "",
+            Some(own.context("lichess", None)),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(own.count("Games"), 1);
+        assert_eq!(
+            online_history::stored_for_test(&own.path).as_deref(),
+            Some("own")
+        );
+        assert_eq!(
+            cheap_info(&own),
+            crate::db::sync_export::CheapDatabaseInfo::OnlineHistory
+        );
     }
 
     #[test]

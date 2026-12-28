@@ -3,7 +3,9 @@
 use crate::infra::path_authority::{FolderSwitchKind, Place};
 use crate::{
     db::{
-        is_retired_database, resolve_database,
+        is_retired_database,
+        online_history::is_opponent_download_name,
+        resolve_database,
         sync_export::{
             export_database_pgn_bounded, is_deferred_database_error, read_cheap_database_info,
             BoundedDatabaseExport, CheapDatabaseInfo,
@@ -123,6 +125,13 @@ impl ScannedCandidate {
     /// reference databases (e.g. Mega Database) do not raise Attention on every launch.
     pub(crate) fn fails_cheap_gate(&self) -> bool {
         self.source == SyncSource::Database && (self.too_many_games || self.oversized || self.empty)
+    }
+
+    /// Whether a candidate without an entry gets none yet: the database is in use, or cannot be
+    /// read, as while a new one is being filled. Its gate status, and with it the default tick, is
+    /// known only once it was read.
+    pub(crate) fn awaits_first_read(&self) -> bool {
+        self.deferred || (self.source == SyncSource::Database && self.unreadable)
     }
 
     pub(crate) fn default_selected(&self) -> bool {
@@ -386,7 +395,7 @@ fn hash_file_bounded(
 
 /// Walks the Library folder under `workspace_mutation`, excludes account-linked collection
 /// histories, hashes files outside the lock only when their revision changed, and lists standalone
-/// game databases from the active Databases root.
+/// game databases from the active Databases root except those holding downloaded online games.
 ///
 /// A PGN walk error still fails the whole scan (yielding `FolderUnavailable`). A database-root
 /// listing error or failed migration wait omits database candidates and says why in `databases`
@@ -678,6 +687,12 @@ fn scan_databases_into(
                 }
             };
 
+        // Downloaded online games stay on this computer. This name finds an opponent's download from
+        // before the mark `CheapDatabaseInfo::OnlineHistory` reports.
+        if is_opponent_download_name(target.leaf()) {
+            continue;
+        }
+
         let mut locator = database_folder_chain(&folders, descriptor.parent.as_ref());
         locator.push(target.leaf().to_os_string());
         let handle = LibrarySyncHandle::Database(descriptor.handle.clone());
@@ -819,6 +834,7 @@ fn scan_databases_into(
                 revision = Some(database_revision_string(&identity));
                 too_many_games = true;
             }
+            CheapDatabaseInfo::OnlineHistory => continue,
             CheapDatabaseInfo::Deferred => {
                 deferred = true;
             }
@@ -1193,11 +1209,11 @@ pub(crate) fn match_candidates_to_entries(
         }
     }
 
-    // Pass 5: mint a new UUID v4 entry for each remaining candidate, skipping deferred candidates
-    // until cheap-info/export observes their real gate status.
+    // Pass 5: mint a new UUID v4 entry for each remaining candidate, skipping databases until
+    // cheap-info/export observes their real gate status.
     for (idx, candidate) in candidates.iter().enumerate() {
         if matched_ids[idx].is_some()
-            || candidate.deferred
+            || candidate.awaits_first_read()
             || state.entries.len() >= MAX_STATE_ENTRIES
         {
             continue;
@@ -2170,6 +2186,99 @@ mod tests {
                 assert_eq!(incomplete.databases.reach, DatabaseReach::Unavailable);
             }
         }
+    }
+
+    #[test]
+    fn databases_of_downloaded_online_games_are_no_candidates_wherever_they_are() {
+        use diesel::{connection::SimpleConnection, Connection, SqliteConnection};
+
+        let (temp, authority, workspace) = setup_workspace(&[]);
+        let db_dir = temp.path().join("databases");
+        std::fs::create_dir_all(db_dir.join("Moved")).unwrap();
+        let seed = |place: &str, games: usize, mark: Option<&str>| {
+            let mut conn =
+                SqliteConnection::establish(db_dir.join(place).to_str().unwrap()).unwrap();
+            conn.batch_execute(include_str!("../db/create.sql"))
+                .unwrap();
+            conn.batch_execute(&format!(
+                "INSERT OR REPLACE INTO Info (Name, Value) VALUES
+                    ('Version', '{}'), ('GameCount', '{games}');",
+                crate::db::TEST_DATABASE_VERSION
+            ))
+            .unwrap();
+            if let Some(mark) = mark {
+                conn.batch_execute(&format!(
+                    "INSERT INTO Info (Name, Value) VALUES ('{}', '{mark}');",
+                    crate::db::online_history::ONLINE_HISTORY_INFO
+                ))
+                .unwrap();
+            }
+        };
+        seed("me_lichess.db3", 1, Some("own"));
+        seed("Moved/renamed.db3", LIBRARY_MAX_GAMES + 1, Some("own"));
+        seed("Moved/no games.db3", 0, Some("own"));
+        seed("opponent.db3", 1, Some("opponent"));
+        // Downloaded before the mark existed.
+        seed(
+            "Moved/opponent-0b9c1f2e-1111-4222-8333-444455556666-0a1b2c3d.db3",
+            1,
+            None,
+        );
+        // The user's own files, though they are named like downloads.
+        seed("x_lichess.db3", 1, None);
+        seed("opponent-notes.db3", 1, None);
+        activate_database_root(&authority, &db_dir);
+
+        let result = scan_workspace_blocking(
+            &authority,
+            &Mutex::new(()),
+            &workspace,
+            &DatabaseRepository::default(),
+            true,
+            DatabaseExportPolicy::CheapInfoOnly,
+            &HashMap::new(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+
+        assert!(
+            result.databases.complete(),
+            "copies already on the website go by the ordinary absence rule"
+        );
+        let mut found: Vec<_> = result
+            .candidates
+            .iter()
+            .map(|candidate| candidate.locator.clone())
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                vec![OsString::from("opponent-notes.db3")],
+                vec![OsString::from("x_lichess.db3")],
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unreadable_database_gets_no_entry_yet_but_keeps_one_it_has() {
+        let unreadable = |mut candidate: ScannedCandidate| {
+            candidate.unreadable = true;
+            candidate
+        };
+        let mut state = SyncState::off();
+        let database = unreadable(database_cand("new", "new.db3", None));
+        let file = unreadable(cand("file", "file.pgn", None));
+        let matched = match_in_root(&mut state, "root-a", &[database, file], &[]);
+        assert_eq!(matched[0], None);
+        assert!(matched[1].is_some(), "PGN files stay as they are");
+        assert_eq!(state.entries.len(), 1);
+
+        let mut state = synced_database_state(true);
+        let known = unreadable(database_cand("known", "club.db3", None));
+        let matched = match_in_root(&mut state, "root-a", &[known], &[website_row(DB_ID)]);
+        assert_eq!(matched, [Some(DB_ID.to_owned())]);
+        assert!(state.entries[DB_ID].selected);
     }
 
     #[test]

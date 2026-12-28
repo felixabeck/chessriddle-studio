@@ -515,6 +515,14 @@ fn the_merged_database_names_its_sources_and_carries_no_catalog_release() {
             .unwrap();
         db.batch_execute("INSERT INTO Info (Name, Value) VALUES ('CatalogRelease', '2026-12');")
             .unwrap();
+        for path in [&case.base_path, &case.source_path] {
+            let mut db = state
+                .database_repository
+                .connection(&crate::db::repository::test_target(path), None)
+                .unwrap();
+            online_history::mark_online_history(&mut db, online_history::OnlineHistory::Own)
+                .unwrap();
+        }
     }
     let frames = {
         let frames = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -527,6 +535,11 @@ fn the_merged_database_names_its_sources_and_carries_no_catalog_release() {
 
     merge(&case);
 
+    assert_eq!(
+        online_history::stored_for_test(&case.target_path),
+        None,
+        "a merge of downloaded games is the user's own database"
+    );
     let info = target_info(&case);
     assert_eq!(info.catalog_release, None);
     assert_eq!(

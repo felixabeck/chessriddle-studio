@@ -2368,3 +2368,12 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** a database counts as moved along when Studio knows it or its content is equal. A different database of the same name does not count, because it would replace the website copy. Going back to the old folder ends the pause without a question. A folder that cannot be read gets a note of its own and never raises the question.
 - **Ruled out:** Leaving the copies online without a word, because they count against the 100 files. Deleting them after a warning in the folder dialog, because no dialog appears when the old folder is missing.
 - **Date:** 2026-12-28.
+
+## 2026-12-28 — Library sync leaves an opponent's downloaded games on this computer
+
+- **Question:** Should the downloaded games of opponents go to the website with Library sync?
+- **Choice (Felix, 2026-12-28, accepting the recommendation):** No. They stay on this computer, like the player's own downloaded Lichess and Chess.com games, and are not in the sync list. An opponent has to be downloaded again on a second computer.
+- **Felix's words (verbatim, 2026-12-28):** "I like all of your decisions for the five questions, all your recommendations."
+- **Decided by the implementing session (not Felix's words):** the download marks its database, so the rule also holds after the file is moved or renamed, and for the player's own history where it is a plain database (Windows, or not linked to a file). Copies already on the website are removed by the next scans. A merge, a copy of selected games and "Restore as copy" make a database of the user's own, which syncs like any other.
+- **Ruled out:** Listing them unticked, and syncing them with a changed text: both need new sentences, and the dialog already promises that downloaded histories stay local.
+- **Date:** 2026-12-28.

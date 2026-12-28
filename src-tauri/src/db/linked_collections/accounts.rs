@@ -149,15 +149,22 @@ pub async fn prepare_account_collection(
                         }));
                     }
                     if let Some(database) = legacy_database.as_ref().filter(|_| !recovering) {
-                        if CollectionService::state(&mut *service.lock(token)?)?
+                        let choices: Vec<_> = CollectionService::state(&mut *service.lock(token)?)?
                             .migrations
                             .iter()
-                            .any(|intent| {
-                                intent.database == *database
-                                    && intent.account.as_ref() == Some(&account)
-                                    && intent.choice == MigrationChoice::Decline
-                            })
+                            .filter(|intent| intent.database == *database)
+                            .map(|intent| (intent.choice.clone(), intent.account.clone()))
+                            .collect();
+                        // An unfinished link continues only from the revision it started with.
+                        if choices
+                            .iter()
+                            .all(|(choice, _)| *choice == MigrationChoice::Decline)
                         {
+                            service.mark_own_history(&authority, database, token)?;
+                        }
+                        if choices.iter().any(|(choice, linked)| {
+                            *choice == MigrationChoice::Decline && linked.as_ref() == Some(&account)
+                        }) {
                             return Ok(None);
                         }
                         return Ok(Some(AccountCollectionPreparation {
@@ -345,6 +352,33 @@ pub(crate) fn account_sync_cursor(
 }
 
 impl CollectionService {
+    /// Keeps an account database that is not linked to a file out of Library sync, also while the
+    /// link question is open and no import has marked it yet. A failure is tried again at the next
+    /// download and never stops this one or the question; only a cancellation is passed on.
+    fn mark_own_history(
+        &self,
+        authority: &SharedPathAuthority,
+        database: &DatabaseHandle,
+        cancellation: &CancellationToken,
+    ) -> Result<(), Error> {
+        match super::super::online_history::mark_own_history_blocking(
+            authority,
+            &self.repository,
+            &self.search_cache,
+            database,
+            cancellation,
+        ) {
+            Err(error) if !matches!(error.unlabelled(), Error::Cancellation) => {
+                log::warn!(
+                    "an account database could not be marked as downloaded games: {}",
+                    error.diagnostic()
+                );
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
     /// Returns the handles and relative locators of non-trashed account-linked collection files
     /// in `workspace`. Read-only; acquires only the collection registry lock.
     pub fn account_linked_files(

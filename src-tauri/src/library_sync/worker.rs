@@ -2047,26 +2047,26 @@ impl SyncActor {
             self.last_complete_db_scan_at = Some(now);
         }
         if scan.complete() {
-            let deferred_unmatched_handles: HashSet<&LibrarySyncHandle> = scan
+            let unread_unmatched_handles: HashSet<&LibrarySyncHandle> = scan
                 .candidates
                 .iter()
                 .zip(matched_ids.iter())
-                .filter_map(|(c, id)| (c.deferred && id.is_none()).then_some(&c.handle))
+                .filter_map(|(c, id)| (c.awaits_first_read() && id.is_none()).then_some(&c.handle))
                 .collect();
-            let deferred_unmatched_locators: HashSet<&Vec<OsString>> = scan
+            let unread_unmatched_locators: HashSet<&Vec<OsString>> = scan
                 .candidates
                 .iter()
                 .zip(matched_ids.iter())
-                .filter_map(|(c, id)| (c.deferred && id.is_none()).then_some(&c.locator))
+                .filter_map(|(c, id)| (c.awaits_first_read() && id.is_none()).then_some(&c.locator))
                 .collect();
             working_state
                 .pending_deselected_locators
-                .retain(|stored| deferred_unmatched_locators.contains(&stored.0));
+                .retain(|stored| unread_unmatched_locators.contains(&stored.0));
             working_state
                 .pending_selected_locators
-                .retain(|stored| deferred_unmatched_locators.contains(&stored.0));
-            next_pending_deselected.retain(|handle| deferred_unmatched_handles.contains(handle));
-            next_pending_selected.retain(|handle| deferred_unmatched_handles.contains(handle));
+                .retain(|stored| unread_unmatched_locators.contains(&stored.0));
+            next_pending_deselected.retain(|handle| unread_unmatched_handles.contains(handle));
+            next_pending_selected.retain(|handle| unread_unmatched_handles.contains(handle));
         } else {
             let matched_handles: HashSet<&LibrarySyncHandle> = scan
                 .candidates
@@ -2491,10 +2491,12 @@ impl SyncActor {
         }
 
         // Compute final overall state: never publish `Synced` while any file remains pending.
+        // An item without an entry is not synced yet, so there is nothing to act on.
         let attention_count = self
             .build_files_view()
             .iter()
-            .filter(|f| f.selected && f.status.is_attention())
+            .zip(&self.last_matched_ids)
+            .filter(|(f, id)| id.is_some() && f.selected && f.status.is_attention())
             .count()
             .min(u32::MAX as usize) as u32;
         // The folder notes come before the file count: the list shows each file's own problem, but
@@ -6791,6 +6793,8 @@ mod tests {
             SqliteConnection,
         };
         let mut conn = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+        // A running worker may be reading the file while it is written.
+        conn.batch_execute("PRAGMA busy_timeout = 10000;").unwrap();
         conn.batch_execute(include_str!("../db/create.sql"))
             .unwrap();
         sql_query("INSERT OR REPLACE INTO Info (Name, Value) VALUES ('Version', ?)")
@@ -7863,6 +7867,136 @@ mod tests {
         );
 
         drop(conn);
+        harness.owner.shutdown().await;
+    }
+
+    fn database_entries(harness: &TestHarness) -> Vec<SyncEntry> {
+        SyncState::load(&harness.state_dir)
+            .entries
+            .into_values()
+            .filter(|entry| entry.source == SyncSource::Database)
+            .collect()
+    }
+
+    /// Sync is on and a new database file is there, created but not filled yet.
+    async fn harness_with_database_being_filled(
+        server: &Arc<MockServerState>,
+    ) -> (TestHarness, std::path::PathBuf, LibrarySyncHandle) {
+        let origin = start_mock_server(Arc::clone(server)).await;
+        let harness = build_harness(&origin, SyncState::off(), true).await;
+        activate_test_db_root(&harness);
+        let path = harness.db_dir.join("importing.db3");
+        std::fs::File::create_new(&path).unwrap();
+        harness
+            .owner
+            .turn_on(harness.workspace.clone(), vec![])
+            .await
+            .unwrap();
+        let snapshot = wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+        })
+        .await;
+        let row = snapshot
+            .files
+            .iter()
+            .find(|f| matches!(f.handle, LibrarySyncHandle::Database(_)))
+            .expect("the database is listed while it is filled");
+        assert_eq!(row.status, LibrarySyncFileStatus::Unreadable);
+        assert!(database_entries(&harness).is_empty());
+        let handle = row.handle.clone();
+        (harness, path, handle)
+    }
+
+    /// Syncs until the only database is listed with `status` and nothing is left to do.
+    async fn sync_until_database_is(
+        harness: &TestHarness,
+        status: LibrarySyncFileStatus,
+    ) -> LibrarySyncSnapshot {
+        harness
+            .owner
+            .sync_now(harness.workspace.clone())
+            .await
+            .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Synced
+                && s.files.iter().any(|f| {
+                    matches!(f.handle, LibrarySyncHandle::Database(_)) && f.status == status
+                })
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_large_database_seen_while_it_is_filled_is_not_ticked_afterwards() {
+        let server = MockServerState::new("acct-1");
+        let (harness, path, handle) = harness_with_database_being_filled(&server).await;
+        seed_test_db(&path, Some("Large"), Some("5001"), 0);
+        let filled = sync_until_database_is(&harness, LibrarySyncFileStatus::TooManyGames).await;
+        let row = filled.files.iter().find(|f| f.handle == handle).unwrap();
+        assert!(!row.selected);
+        assert!(!database_entries(&harness)[0].selected);
+        harness.owner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_small_database_seen_while_it_is_filled_uploads_unless_unticked_meanwhile() {
+        for unticked in [false, true] {
+            let server = MockServerState::new("acct-1");
+            let (harness, path, handle) = harness_with_database_being_filled(&server).await;
+            let puts = server.put_count.load(Ordering::SeqCst);
+            if unticked {
+                let lists = server.list_count.load(Ordering::SeqCst);
+                harness
+                    .owner
+                    .set_file_selected(harness.workspace.clone(), handle.clone(), false)
+                    .await
+                    .unwrap();
+                wait_for_count(&server.list_count, "the first run", |n| n > lists).await;
+                // The next run starts only after that one, which could not read the database, has
+                // ended, and it still knows the choice.
+                let lists = server.list_count.load(Ordering::SeqCst);
+                harness
+                    .owner
+                    .sync_now(harness.workspace.clone())
+                    .await
+                    .unwrap();
+                wait_for_count(&server.list_count, "the next run", |n| n > lists).await;
+            }
+            seed_test_db(&path, Some("Small"), Some("10"), 10);
+            let expected = if unticked {
+                LibrarySyncFileStatus::NotSelected
+            } else {
+                LibrarySyncFileStatus::Synced
+            };
+            sync_until_database_is(&harness, expected).await;
+            assert_eq!(database_entries(&harness)[0].selected, !unticked);
+            assert_eq!(
+                server.put_count.load(Ordering::SeqCst) - puts,
+                u32::from(!unticked)
+            );
+            harness.owner.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_synced_database_that_becomes_unreadable_needs_attention() {
+        let server = MockServerState::new("acct-1");
+        let (harness, path, _) = harness_with_database_being_filled(&server).await;
+        seed_test_db(&path, Some("Club"), Some("2"), 2);
+        sync_until_database_is(&harness, LibrarySyncFileStatus::Synced).await;
+        let moved = path.with_extension("old");
+        std::fs::rename(&path, &moved).unwrap();
+        std::fs::write(&path, b"damaged").unwrap();
+        harness
+            .owner
+            .sync_now(harness.workspace.clone())
+            .await
+            .unwrap();
+        wait_for_state(&harness.owner, &harness.workspace, |s| {
+            s.state == LibrarySyncState::Attention { count: 1 }
+        })
+        .await;
+        assert_eq!(database_entries(&harness).len(), 1);
         harness.owner.shutdown().await;
     }
 

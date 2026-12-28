@@ -7,6 +7,7 @@
 
 use crate::{
     credentials::LichessAccountHandle,
+    db::online_history::{mark_online_history, OnlineHistory},
     error::{Error, ErrorPayload},
     infra::{
         blocking::DATABASE_SCAN_BLOCKING_GATEWAY,
@@ -492,7 +493,10 @@ fn import_staged_blocking<R: tauri::Runtime>(
         None,
         progress_id,
         cancellation,
-        |db| crate::db::merge_players_named(db, &usernames),
+        |db| {
+            mark_online_history(db, OnlineHistory::Opponent)?;
+            crate::db::merge_players_named(db, &usernames)
+        },
     );
     let remove_created = |cause: &str| {
         // Cancellation must not stop the removal of what this operation created.
@@ -1145,6 +1149,11 @@ mod tests {
         assert_eq!(games, [2, 1]);
         assert!(merged);
         let path = fixture.database_path();
+        assert_eq!(
+            crate::db::online_history::stored_for_test(&path).as_deref(),
+            Some("opponent"),
+            "Library sync leaves an opponent's games out by this mark"
+        );
         assert_eq!(
             count(
                 &path,

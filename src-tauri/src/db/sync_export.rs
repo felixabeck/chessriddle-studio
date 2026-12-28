@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    db::{DatabaseIdentity, DatabaseRepository},
+    db::{online_history::ONLINE_HISTORY_INFO, DatabaseIdentity, DatabaseRepository},
     error::Error,
     infra::path_authority::DatabaseFileTarget,
 };
@@ -34,6 +34,7 @@ struct InfoEntryRow {
 struct RawCheapInfo {
     title: Option<String>,
     game_count: u64,
+    online_history: bool,
 }
 
 /// Result of a cheap read-only Info probe that never enters schema upgrades or `validate_content`.
@@ -54,6 +55,8 @@ pub enum CheapDatabaseInfo {
         title: Option<String>,
         game_count: u64,
     },
+    /// Downloaded online games (`Info.OnlineHistory`), whatever their number: never synced.
+    OnlineHistory,
     /// Transient contention (`is_database_busy()` or any `Error::Conflict`); retry on next scan.
     Deferred,
     /// Corrupt, non-SQLite, or uninitialized database.
@@ -162,8 +165,8 @@ fn classify_database_open_error<T>(
     }
 }
 
-/// Probes database identity (including `Info.DataRevision`) and reads `Info.Title` / `Info.GameCount`
-/// through a read-only bound connection without invoking `schema_access`, `get_db_info`,
+/// Probes database identity (including `Info.DataRevision`) and reads `Info.Title`, `Info.GameCount`
+/// and `Info.OnlineHistory` through a read-only bound connection without invoking `schema_access`, `get_db_info`,
 /// `get_db_or_create`, `validate_content`, or `pragma_integrity_check`.
 pub fn read_cheap_database_info(
     repository: &DatabaseRepository,
@@ -202,7 +205,9 @@ pub fn read_cheap_database_info(
         }
     };
 
-    if info.game_count > max_games as u64 {
+    if info.online_history {
+        Ok(CheapDatabaseInfo::OnlineHistory)
+    } else if info.game_count > max_games as u64 {
         Ok(CheapDatabaseInfo::TooManyGames {
             identity,
             title: info.title,
@@ -236,9 +241,12 @@ fn read_cheap_info_from_connection(
     }
 
     let rows: Vec<InfoEntryRow> = sql_query(
-        "SELECT Name AS name, Value AS value FROM Info WHERE Name IN ('Title', 'GameCount')",
+        "SELECT Name AS name, Value AS value FROM Info WHERE Name IN ('Title', 'GameCount', ?)",
     )
+    .bind::<Text, _>(ONLINE_HISTORY_INFO)
     .load(conn)?;
+
+    let online_history = rows.iter().any(|row| row.name == ONLINE_HISTORY_INFO);
 
     let title = rows
         .iter()
@@ -272,7 +280,11 @@ fn read_cheap_info_from_connection(
         }
     };
 
-    Ok(Some(RawCheapInfo { title, game_count }))
+    Ok(Some(RawCheapInfo {
+        title,
+        game_count,
+        online_history,
+    }))
 }
 
 /// Opens a selected in-cap database through `DatabaseRepository::connection` and exports its games

@@ -337,6 +337,91 @@ fn a_database_version_is_copied_with_its_title_and_a_failed_copy_is_removed() {
 }
 
 #[test]
+fn a_restore_in_place_keeps_the_current_online_history_mark_and_a_copy_has_none() {
+    let (dir, app, handle, database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let store = store_for(dir.path(), &state);
+    let key = key_of(&state, &handle);
+    let mark = || {
+        online_history::mark_own_history_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            &handle,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    };
+    let restore = |id: &str| {
+        restore_database_version_blocking(
+            &store,
+            &state.database_repository,
+            &state.search_cache,
+            &state.pgn_path_authority,
+            &handle,
+            &key,
+            id,
+            false,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    };
+    insert_game(&state, &handle, "First");
+    store.set_database_enabled(&key, true).unwrap();
+    // The version taken before the mark holds an unmarked database.
+    mark();
+    let unmarked = store.list(&key).unwrap().remove(0);
+    let revision = data_revision(&state, &database);
+    mark();
+    assert_eq!(
+        data_revision(&state, &database),
+        revision,
+        "a marked database is not written again"
+    );
+
+    restore(&unmarked.id);
+    assert_eq!(
+        online_history::stored_for_test(&database).as_deref(),
+        Some("own")
+    );
+
+    // The restore saved the marked state it replaced.
+    let marked = store
+        .list(&key)
+        .unwrap()
+        .into_iter()
+        .find(|version| version.reason == VersionReason::BeforeRestore)
+        .unwrap();
+    let (root_path, root) = database_root(&state, dir.path());
+    crate::version_history::commands::restore_version_as_copy_blocking(
+        &store,
+        &copy_context(&state),
+        &crate::version_history::commands::VersionSource::Database {
+            file: handle.clone(),
+        },
+        &marked.id,
+        database_copy(&root, "copy.db3"),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        online_history::stored_for_test(&root_path.join("copy.db3")),
+        None
+    );
+
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute("DELETE FROM Info WHERE Name = 'OnlineHistory'", [])
+        .unwrap();
+    restore(&marked.id);
+    assert_eq!(
+        online_history::stored_for_test(&database),
+        None,
+        "a database that is no download does not become one"
+    );
+}
+
+#[test]
 fn the_overview_lists_only_versions_whose_file_is_gone() {
     let (dir, app, handle, _database) = blocking_database_case();
     let state = app.state::<AppState>();
