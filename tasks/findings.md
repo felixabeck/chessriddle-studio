@@ -41882,7 +41882,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The split into two crates left `rust` and `rust-windows-test` red on master
 
-* **ID:** f-20261228-04 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-04 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 3307a880-e38b-4005-b841-db078e224c6d
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, `pnpm ci:remote:check` before the f-20261228-02 push.
@@ -41893,3 +41893,6 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Defect:** two causes. (1) `studio_state::tests::only_manage_state_builds_and_manages_the_state` compares the sources in the order `read_dir` returns them, which differs between machines: the runner lists `studio_state.rs` before `main.rs`. (2) The library's own test program aborts at load with `0xc0000139` (entry point not found), so no Windows test runs. `tauri-build` 2.5.5 links the Common Controls manifest into application binaries only, and the library had no test program before the split.
 * **Failure scenario:** every push is refused by `ci:remote:check`, and no test runs on Windows.
 * **Proof:** both jobs are `success` on the pushed repair.
+* **Resolved (2026-12-28, drain session 38fc0a3c-1ce6-4158-833a-1e6f81863918):** repaired by d6610600e, which was pushed before this session; this session changed no code. (1) `rust_source_paths` now sorts its list, with a test for the order, and `infra/fs.rs` uses it instead of its own directory walk. (2) `src-tauri/build.rs` lets the MSVC linker embed the Common Controls manifest into every program, so the library's test program starts (d-20261228-02).
+* **Proof:** `Test` run 52222965788 on ebec1da70, which contains d6610600e: every job is `success`. In `rust` both test programs pass (4721 and 2133 tests). `rust-windows-test` runs 5247 tests again. `only_manage_state_builds_and_manages_the_state` passes in both jobs.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"50a4d34a9e1550aeb7cf9c036c90eac97a64f8c8ae0baa231fcebbed65ad4105","header_sha256":"9a2bd9d767c14e5a8bf0142729770e04981a285a6fad106dd9bdfbf7221c4550","header_status":"handled","input_sha256":"aa617d17928b1d63e6d89b07e5c3ccb7b3a3695c4c4af43ca7757a5b88e6bb49","kind":"mutation-receipt","operation":"623fd5b4aa50d452dab93a66ff9e7c0e64b7a3d6d6fd990621301355d7a5b86d","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-04"],"target":"f-20261228-04","v":1} -->
