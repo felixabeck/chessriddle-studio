@@ -206,8 +206,11 @@ export async function fetchChessComGamePgn(gameType: string, gameId: string): Pr
 
 /** The import dialog's entry point: a pasted URL in, a PGN or a shown notification out. */
 export async function getChesscomGame(gameURL: string) {
-  const regex = /.*\/game\/(?:(live|daily)\/)?(\d+)/;
-  const match = gameURL.match(regex);
+  // The kind stands after `/game/` (`/game/daily/1`) or before it (`/daily/game/1`,
+  // `/play/daily/game/1`, `/play/online/game/1`). Without one, and for `online`, it is a live game.
+  const match = new URL(gameURL).pathname.match(
+    /(?:\/(live|daily))?\/game\/(?:(live|daily)\/)?(\d+)(?:\/|$)/,
+  );
 
   if (!match) {
     const eventRegex = /chess.com\/events/;
@@ -231,8 +234,9 @@ export async function getChesscomGame(gameURL: string) {
     return null;
   }
 
+  const [, kindBefore, kindAfter, gameId] = match;
   try {
-    return await fetchChessComGamePgn(match[1] || "live", match[2]);
+    return await fetchChessComGamePgn(kindAfter ?? kindBefore ?? "live", gameId);
   } catch (cause) {
     if (!(cause instanceof ChessComGameResponseError)) throw cause;
     error(cause.message);

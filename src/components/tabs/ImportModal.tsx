@@ -70,6 +70,30 @@ function gameUrlHost(link: string): "chess.com" | "lichess" | null {
   return null;
 }
 
+/** Lichess pages named by as many letters as a game id: those of `RESERVED` in browser-extension/src/core.js. */
+const RESERVED_LICHESS_PAGES = new Set([
+  "analysis",
+  "training",
+  "practice",
+  "insights",
+  "features",
+  "password",
+  "streamer",
+  "timeline",
+  "security",
+]);
+
+/**
+ * The 8-character id of the game at a Lichess path, or `null` for any other page. A player's own link
+ * carries four more characters, which are dropped.
+ */
+function lichessGameId(pathname: string): string | null {
+  const id = pathname.match(
+    /^\/(?:game\/(?:export\/)?|embed\/game\/)?([a-zA-Z0-9]{8})(?:[a-zA-Z0-9]{4})?(?:\/(?:white|black))?\/?$/,
+  )?.[1];
+  return id && !RESERVED_LICHESS_PAGES.has(id) ? id : null;
+}
+
 export default function ImportModal({
   ownerId,
   openModal,
@@ -300,10 +324,7 @@ export default function ImportModal({
           }
           linkPgn = res;
         } else if (host === "lichess") {
-          const excludedPathParts = ["game", "export", "white", "black"];
-          const gameId = new URL(link).pathname
-            .split("/")
-            .find((x) => x && !excludedPathParts.includes(x));
+          const gameId = lichessGameId(new URL(link).pathname);
           if (!gameId) {
             setSubmitError(t("Import.UnsupportedGameUrl"));
             return;

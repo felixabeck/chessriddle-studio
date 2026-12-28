@@ -279,6 +279,11 @@ describe("getChesscomGame", () => {
     test.each([
         ["https://www.chess.com/game/123", "live"],
         ["https://www.chess.com/game/daily/123", "daily"],
+        ["https://www.chess.com/analysis/game/daily/123/analysis", "daily"],
+        ["https://www.chess.com/daily/game/123", "daily"],
+        ["https://www.chess.com/play/daily/game/123", "daily"],
+        ["https://www.chess.com/live/game/123", "live"],
+        ["https://www.chess.com/play/online/game/123", "live"],
     ])("fetches the correct game type for %s", async (url, gameType) => {
         mockGame("mC");
 
@@ -290,13 +295,15 @@ describe("getChesscomGame", () => {
         });
     });
 
-    test.each(["https://www.chess.com/events/some-event", "https://www.chess.com/member/player"])(
-        "rejects %s without fetching",
-        async (url) => {
-            await expect(getChesscomGame(url)).resolves.toBeNull();
-            expect(mocks.getPublicChessComJson).not.toHaveBeenCalled();
-        },
-    );
+    test.each([
+        "https://www.chess.com/events/some-event",
+        "https://www.chess.com/member/player",
+        "https://www.chess.com/member/player?next=/daily/game/42",
+        "https://www.chess.com/game/live/42abc",
+    ])("rejects %s without fetching", async (url) => {
+        await expect(getChesscomGame(url)).resolves.toBeNull();
+        expect(mocks.getPublicChessComJson).not.toHaveBeenCalled();
+    });
 });
 
 describe("getChessComProfile", () => {

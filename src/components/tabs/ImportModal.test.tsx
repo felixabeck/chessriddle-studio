@@ -1118,6 +1118,27 @@ test("reports a thrown transaction after the modal unmounts", async () => {
 test.each([
   ["an unsupported host", "https://example.org/game/42"],
   ["a lichess URL without a game id", "https://lichess.org/"],
+  ["a lichess study", "https://lichess.org/study/abcdefgh"],
+  ["a lichess study chapter", "https://lichess.org/study/abcdefgh/ijklmnop"],
+  ["a lichess broadcast", "https://lichess.org/broadcast/some-event/round-1/abcdefgh/ijklmnop"],
+  ["a lichess puzzle", "https://lichess.org/training/abcde"],
+  ["a lichess player", "https://lichess.org/@/abcdefgh"],
+  ["a lichess id that is too short", "https://lichess.org/abcdefg"],
+  ["a lichess id that is too long", "https://lichess.org/abcdefghi"],
+  ["a lichess id longer than a player's link", "https://lichess.org/abcdefgh12345"],
+  ["a lichess id with another character", "https://lichess.org/abc-defg"],
+  ["a page below a lichess game", "https://lichess.org/abcdefgh/review"],
+  ...[
+    "analysis",
+    "training",
+    "practice",
+    "insights",
+    "features",
+    "password",
+    "streamer",
+    "timeline",
+    "security",
+  ].map((page) => [`the lichess page ${page}`, `https://lichess.org/${page}`]),
   [
     "a host that only contains chess.com in its path",
     "https://evil.invalid/chess.com/game/live/123",
@@ -1137,10 +1158,17 @@ test.each([
   expect(fixtures.replaceNewTab).not.toHaveBeenCalled();
 });
 
-test("Link import fetches a lichess game by the id in its URL", async () => {
+test.each([
+  "https://lichess.org/abcdefgh",
+  "https://lichess.org/abcdefgh/black",
+  "https://lichess.org/abcdefgh1234",
+  "https://lichess.org/game/abcdefgh/white",
+  "https://lichess.org/game/export/abcdefgh",
+  "https://lichess.org/embed/game/abcdefgh?theme=auto",
+])("Link import fetches the lichess game %s names", async (url) => {
   await renderModal("lichess-owner");
   await chooseType("Link");
-  await setInputValue(input("Import.GameURL"), "https://lichess.org/abcdefgh/black");
+  await setInputValue(input("Import.GameURL"), url);
   await clickSubmit();
   await vi.waitFor(() => expect(fixtures.replaceNewTab).toHaveBeenCalledOnce());
 
