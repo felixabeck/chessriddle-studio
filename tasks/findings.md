@@ -42100,7 +42100,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### While the Databases folder is not reachable, sync shows "0 of 0" without a reason and fetches changes from other devices only every 15 minutes
 
-* **ID:** f-20261228-17 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261228-17 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/library_sync/scan.rs:514-582`; `src-tauri/src/library_sync/worker.rs:2119-2130`, `:2334-2349`, `:1611-1636`; `src/components/library/LibrarySyncControl.tsx` (`librarySyncBadge`); `src/components/library/LibrarySyncDialog.tsx:409-417`
@@ -42109,6 +42109,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** let the scan say why the database side is incomplete instead of a bare `bool`. A running folder move or a busy database stays as today. A folder that cannot be read, also in part, ends the run as done, so the 20-second scan and the one-minute website check go on, with a state of its own: Databases folder not available, nothing was removed. `Library.Sync.Status.FolderUnavailable` speaks of the Library folder and does not fit. Needs state enum, bindings, badge, dialog and catalogues. After or together with the entry on changing the Databases folder, which needs the same place for its pause.
 * **Proof:** worker: a synced database, root renamed away, long backoff base, short website check: the new state and not `Syncing { total: 0 }`, and a PGN changed by another device arrives within a few checks (both red). Controls: a busy database still waits with backoff; `delete_count` stays 0; after the root returns the state is `Synced`; the test at `worker.rs:7263` stays green.
 * **Prior art:** f854236bf introduced it; `database_migration_wait_error_and_root_listing_failure_isolate_from_pgn_and_prevent_delete`.
+* **Closed:** 2026-12-28, commit `eca051fdb`. The scan says complete, busy or unavailable instead of a bool. A folder that cannot be read, also in part, ends the run as done with the state `databaseFolderUnavailable`, so the 20-second scan and the website check go on; a running or interrupted folder move and a busy database still wait with backoff. The cause is logged once. Worker test with a backoff that never ends: a PGN changed by another device arrives while the folder is away (red before), nothing is deleted, `Synced` after it returns. Left as it was: a single listed database that fails to resolve counts as busy.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1d2319a9762e7ed9a4a1413389d6a9855a749b88531167cb34f1a62909833249","header_sha256":"d28992e99335c8f628c1234a1fb8903465fb77a2cc295bf649fc37277f0e4056","header_status":"handled","input_sha256":"6ce7608c9aed90e1f0f0ad7b8d98284fdce2ed10fe4ad8242297a83b3f84bad6","kind":"mutation-receipt","operation":"b44905fdf89a049f5b5d5236194d7a0344d52245e5507a21900e972f7644f1d6","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-17"],"target":"f-20261228-17","v":1} -->
 
 ### After a dropped connection during an upload, Studio takes its own upload for a change from another device
 
