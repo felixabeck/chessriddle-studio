@@ -680,6 +680,15 @@ describe("help topics", () => {
         expect(topic).toContain("roughly how strong you are, unless it already knows");
     });
 
+    test("the Guide says when new account games are fetched and where they are kept", () => {
+        // The translations carry the same source hash (checked below).
+        const topic = englishTopicSources["./topics/online-accounts.md"];
+        expect(topic).toContain(
+            "when it starts, when you come back to its window and every half hour while it is open",
+        );
+        expect(topic).toContain('in the "Online games" folder of [[page:library]]');
+    });
+
     describe("localized topic translations", () => {
         test("every required non-English locale translates every English topic with matching refs and source hash", async () => {
             expect(REQUIRED_TRANSLATED_LOCALES.length).toBe(supportedLocales.length - 2);

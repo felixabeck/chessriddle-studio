@@ -2,7 +2,7 @@
 id: online-accounts
 title: オンラインアカウントと対戦相手への準備
 summary: Lichess と Chess.com のアカウントを追加して対局をダウンロードし、データベースのプレイヤーにオンラインアカウントを関連付けて、相手のオープニングを研究します。
-source: 4de88fe6f6163af4
+source: f8cc59c4a98cbd30
 ---
 
 Lichess と Chess.com のアカウントは [[page:accounts]]（{{label:SideBar.Accounts}}）で管理します。
@@ -17,7 +17,8 @@ Lichess と Chess.com のアカウントは [[page:accounts]]（{{label:SideBar.
 [[page:accounts]] の各アカウントカードでは、次の操作ができます。
 - 「{{label:Home.Accounts.UpdateStats}}」をクリックすると、レーティングと統計を更新します。
 - ダウンロードボタンをクリックすると、対局をローカルのデータベースにダウンロードします（2 回目以降は、前回のダウンロードより後の新しい対局だけを取得します）。
-- 最初のダウンロードの後は、Studio が起動するたびに新しい対局を自動で取得します。
+- 最初のダウンロードの後は、Studio が新しい対局を自動で取得します。起動したとき、Studio のウィンドウに戻ったとき、そして開いている間は 30 分ごとに取得します。
+- Linux と macOS では、ダウンロードした対局は PGN ファイルに保存されます。このファイルは、最初のダウンロードのときに [[page:library]] の「Online games」フォルダーに作成されます。
 - 「{{label:Home.Accounts.RemoveAccount}}」をクリックすると、アカウントを削除します。
 - 対局をダウンロードすると、[[page:accounts]] の右側に自分の統計（{{label:Home.Personal.Overview}}、{{label:Home.Personal.Ratings}}、{{label:Home.Personal.Openings}}）が表示されます。
 

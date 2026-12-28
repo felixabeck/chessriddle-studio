@@ -2,7 +2,7 @@
 id: online-accounts
 title: Çevrimiçi hesaplar ve rakip hazırlığı
 summary: Lichess ve Chess.com hesapları ekleyin, oyunlarınızı indirin ve bir rakibin açılışlarını incelemek için çevrimiçi hesapları veritabanı oyuncularına bağlayın.
-source: 4de88fe6f6163af4
+source: f8cc59c4a98cbd30
 ---
 
 Lichess ve Chess.com hesaplarınızı [[page:accounts]] ({{label:SideBar.Accounts}}) sayfasından yönetin.
@@ -17,7 +17,8 @@ Hesap eklemek için:
 [[page:accounts]] sayfasındaki her hesap kartında:
 - Puanlarınızı ve istatistiklerinizi yenilemek için {{label:Home.Accounts.UpdateStats}} düğmesine tıklayın.
 - Oyunlarınızı yerel bir veritabanına indirmek için indirme düğmesine tıklayın (sonraki indirmeler yalnızca son indirmeden bu yana oynanan yeni oyunları alır).
-- İlk indirmeden sonra Studio, her açılışında yeni oyunlarınızı kendiliğinden getirir.
+- İlk indirmeden sonra Studio yeni oyunlarınızı kendiliğinden getirir: açılışta, penceresine geri döndüğünüzde ve açık olduğu sürece her yarım saatte bir.
+- Linux ve macOS’ta indirilen oyunlarınız, ilk indirmenin [[page:library]] sayfasındaki "Online games" klasöründe oluşturduğu bir PGN dosyasında tutulur.
 - Hesabı kaldırmak için {{label:Home.Accounts.RemoveAccount}} düğmesine tıklayın.
 - Oyunlar indirildikten sonra [[page:accounts]] sayfasının sağ tarafı kişisel istatistiklerinizi ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} ve {{label:Home.Personal.Openings}}) gösterir.
 

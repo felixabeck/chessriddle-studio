@@ -2,7 +2,7 @@
 id: online-accounts
 title: 온라인 계정과 상대 분석 준비
 summary: Lichess 및 Chess.com 계정 추가, 내 대국 다운로드, 데이터베이스 선수와 온라인 계정을 연결해 상대의 오프닝 연구하기.
-source: 4de88fe6f6163af4
+source: f8cc59c4a98cbd30
 ---
 
 [[page:accounts]] ({{label:SideBar.Accounts}}) 페이지에서 Lichess 및 Chess.com 계정을 관리하세요.
@@ -17,7 +17,8 @@ source: 4de88fe6f6163af4
 [[page:accounts]]의 각 계정 카드에서:
 - {{label:Home.Accounts.UpdateStats}}을(를) 클릭해 레이팅과 통계를 새로 고칩니다.
 - 다운로드 버튼을 클릭해 내 대국을 로컬 데이터베이스에 저장합니다(이후 다운로드에서는 마지막 다운로드 이후의 새 대국만 가져옵니다).
-- 첫 다운로드 이후에는 Studio가 시작할 때마다 새 게임을 스스로 가져옵니다.
+- 첫 다운로드 이후에는 Studio가 새 대국을 스스로 가져옵니다. 시작할 때, Studio 창으로 돌아올 때, 그리고 열려 있는 동안 30분마다 가져옵니다.
+- Linux와 macOS에서는 다운로드한 대국이 PGN 파일에 저장되며, 이 파일은 첫 다운로드 때 [[page:library]]의 "Online games" 폴더에 만들어집니다.
 - 계정을 제거하려면 {{label:Home.Accounts.RemoveAccount}}을(를) 클릭합니다.
 - 대국을 다운로드하고 나면 [[page:accounts]] 오른쪽에 개인 통계({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}}, {{label:Home.Personal.Openings}})가 표시됩니다.
 

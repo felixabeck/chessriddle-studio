@@ -2,7 +2,7 @@
 id: online-accounts
 title: Cuentas en línea y preparación contra rivales
 summary: Añade cuentas de Lichess y Chess.com, descarga tus partidas y vincula cuentas en línea a jugadores de una base de datos para estudiar las aperturas de un rival.
-source: 4de88fe6f6163af4
+source: f8cc59c4a98cbd30
 ---
 
 Gestiona tus cuentas de Lichess y Chess.com en [[page:accounts]] ({{label:SideBar.Accounts}}).
@@ -17,7 +17,8 @@ Para añadir una cuenta:
 En cada tarjeta de cuenta de [[page:accounts]]:
 - Haz clic en {{label:Home.Accounts.UpdateStats}} para actualizar tus puntuaciones y estadísticas.
 - Haz clic en el botón de descarga para descargar tus partidas a una base de datos local (las descargas posteriores obtienen solo las partidas nuevas desde la última descarga).
-- Después de la primera descarga, Studio obtiene por sí mismo tus partidas nuevas cada vez que se inicia.
+- Después de la primera descarga, Studio obtiene por sí mismo tus partidas nuevas: al iniciarse, cuando vuelves a su ventana y cada media hora mientras está abierto.
+- En Linux y macOS, tus partidas descargadas se guardan en un archivo PGN que la primera descarga crea en la carpeta «Online games» de [[page:library]].
 - Haz clic en {{label:Home.Accounts.RemoveAccount}} para eliminar la cuenta.
 - Una vez descargadas las partidas, el lado derecho de [[page:accounts]] muestra tus estadísticas personales ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} y {{label:Home.Personal.Openings}}).
 

@@ -27,6 +27,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -114,5 +115,40 @@ test("fetches every half hour, only while the window is visible", async () => {
   await pass(1);
   expect(mocks.sync).toHaveBeenCalledTimes(3);
   await act(async () => root.unmount());
-  visibility.mockRestore();
+});
+
+test("a window hidden when the start delay ends fetches as soon as the player comes back", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  await pass(10 * 60_000);
+  expect(mocks.sync).not.toHaveBeenCalled();
+
+  visibility.mockReturnValue("visible");
+  document.dispatchEvent(new Event("visibilitychange"));
+  await pass(1);
+  expect(mocks.sync).toHaveBeenCalledOnce();
+
+  // The five minutes between two fetches count from this one.
+  await pass(60_000);
+  window.dispatchEvent(new Event("focus"));
+  await pass(1);
+  expect(mocks.sync).toHaveBeenCalledOnce();
+  await pass(4 * 60_000);
+  expect(mocks.sync).toHaveBeenCalledTimes(2);
+  await act(async () => root.unmount());
+});
+
+test("a window hidden and shown again during the start delay fetches when the delay ends", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  await pass(2_000);
+  visibility.mockReturnValue("visible");
+  document.dispatchEvent(new Event("visibilitychange"));
+  await pass(2_000);
+  expect(mocks.sync).not.toHaveBeenCalled();
+  await pass(1_000);
+  expect(mocks.sync).toHaveBeenCalledOnce();
+  await act(async () => root.unmount());
 });

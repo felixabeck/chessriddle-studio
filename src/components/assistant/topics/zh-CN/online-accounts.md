@@ -2,7 +2,7 @@
 id: online-accounts
 title: 在线账户与对手备战
 summary: 添加 Lichess 和 Chess.com 账户、下载您的对局，并将在线账户关联到数据库棋手以研究对手开局。
-source: 4de88fe6f6163af4
+source: f8cc59c4a98cbd30
 ---
 
 在 [[page:accounts]] ({{label:SideBar.Accounts}}) 页面管理您的 Lichess 和 Chess.com 账户。
@@ -17,7 +17,8 @@ source: 4de88fe6f6163af4
 在 [[page:accounts]] 上的每个账户卡片中：
 - 点击 {{label:Home.Accounts.UpdateStats}} 刷新您的等级分和统计信息。
 - 点击下载按钮将您的对局下载到本地数据库（之后的下载只会获取自上次下载以来的新对局）。
-- 首次下载之后，Studio 每次启动时都会自动获取你的新对局。
+- 首次下载之后，Studio 会自动获取你的新对局：启动时、你回到它的窗口时，以及打开期间每半小时一次。
+- 在 Linux 和 macOS 上，下载的对局保存在一个 PGN 文件中，该文件由首次下载在 [[page:library]] 的“Online games”文件夹中创建。
 - 点击 {{label:Home.Accounts.RemoveAccount}} 移除该账户。
 - 下载对局后，[[page:accounts]] 右侧会显示您的个人统计信息（{{label:Home.Personal.Overview}}、{{label:Home.Personal.Ratings}} 和 {{label:Home.Personal.Openings}}）。
 

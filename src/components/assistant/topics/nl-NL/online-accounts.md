@@ -2,7 +2,7 @@
 id: online-accounts
 title: Onlineaccounts en voorbereiding op tegenstanders
 summary: Voeg Lichess- en Chess.com-accounts toe, download je partijen en koppel onlineaccounts aan spelers in een database om de openingen van een tegenstander te bestuderen.
-source: 4de88fe6f6163af4
+source: f8cc59c4a98cbd30
 ---
 
 Beheer je Lichess- en Chess.com-accounts op [[page:accounts]] ({{label:SideBar.Accounts}}).
@@ -17,7 +17,8 @@ Zo voeg je een account toe:
 Op elke accountkaart op [[page:accounts]]:
 - Klik op {{label:Home.Accounts.UpdateStats}} om je ratings en statistieken te vernieuwen.
 - Klik op de downloadknop om je partijen naar een lokale database te downloaden (volgende downloads halen alleen de partijen op die sinds de vorige download nieuw zijn).
-- Na de eerste download haalt Studio je nieuwe partijen bij elke start vanzelf op.
+- Na de eerste download haalt Studio je nieuwe partijen vanzelf op: bij het starten, wanneer je terugkeert naar het venster en elk half uur zolang het geopend is.
+- Op Linux en macOS staan je gedownloade partijen in een PGN-bestand dat de eerste download aanmaakt in de map "Online games" van [[page:library]].
 - Klik op {{label:Home.Accounts.RemoveAccount}} om het account te verwijderen.
 - Zodra er partijen zijn gedownload, toont de rechterkant van [[page:accounts]] je persoonlijke statistieken ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} en {{label:Home.Personal.Openings}}).
 

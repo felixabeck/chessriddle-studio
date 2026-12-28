@@ -2,7 +2,7 @@
 id: online-accounts
 title: Contas em linha e preparação contra adversários
 summary: Adicione contas do Lichess e Chess.com, transfira as suas partidas e associe contas em linha a jogadores da base de dados para estudar as aberturas de um adversário.
-source: 4de88fe6f6163af4
+source: f8cc59c4a98cbd30
 ---
 
 Faça a gestão das suas contas do Lichess e Chess.com em [[page:accounts]] ({{label:SideBar.Accounts}}).
@@ -17,7 +17,8 @@ Para adicionar uma conta:
 Em cada cartão de conta em [[page:accounts]]:
 - Clique em {{label:Home.Accounts.UpdateStats}} para atualizar as suas classificações e estatísticas.
 - Clique no botão de transferência para transferir as suas partidas para uma base de dados local (as transferências seguintes obtêm apenas as novas partidas desde a última vez).
-- Depois da primeira transferência, o Studio obtém sozinho as suas novas partidas sempre que é iniciado.
+- Depois da primeira transferência, o Studio obtém sozinho as suas novas partidas: quando é iniciado, quando regressa à janela dele e a cada meia hora enquanto está aberto.
+- No Linux e no macOS, as partidas transferidas ficam num ficheiro PGN que a primeira transferência cria na pasta «Online games» de [[page:library]].
 - Clique em {{label:Home.Accounts.RemoveAccount}} para remover a conta.
 - Depois de transferir as partidas, o lado direito de [[page:accounts]] mostra as suas estatísticas pessoais ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} e {{label:Home.Personal.Openings}}).
 

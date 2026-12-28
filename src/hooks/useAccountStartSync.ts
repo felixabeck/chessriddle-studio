@@ -24,12 +24,14 @@ export function useAccountStartSync() {
         const controller = new AbortController();
         let timer: ReturnType<typeof setTimeout>;
         let lastStart = Number.NEGATIVE_INFINITY;
+        let startDelayOver = false;
         let fetching = false;
         const arm = (delay: number) => {
             clearTimeout(timer);
             timer = setTimeout(fetchNow, delay);
         };
         const fetchNow = () => {
+            startDelayOver = true;
             // Without a visible window there is no one to fetch for; the return fetches.
             if (fetching || document.visibilityState !== "visible") {
                 arm(VISIBLE_INTERVAL_MS);
@@ -53,8 +55,8 @@ export function useAccountStartSync() {
         };
         arm(START_DELAY_MS);
         const stopWatching = onWindowReturn(() => {
-            // Before the first fetch the start's own delay stands.
-            if (fetching || lastStart === Number.NEGATIVE_INFINITY) return;
+            if (fetching || !startDelayOver) return;
+            // With no fetch yet, `lastStart` is minus infinity and the fetch starts at once.
             arm(Math.max(0, lastStart + MIN_INTERVAL_MS - Date.now()));
         });
         return () => {
