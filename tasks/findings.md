@@ -42562,3 +42562,33 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 * **Handled (2026-12-28, drain session 9a848540-2e73-43eb-a79d-a58bdc780322):** two causes. The missing busy timeout was fixed in cc6a0a7b1, and `rust` is green since run 52270141157. The rename that Windows refuses was fixed in 5fb80fad0; both review lenses found no other test in the file that does this. The Library sync tests pass on Linux; Windows is confirmed only by the CI run of this push.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"bd8381a255cf40bfda49b3c8efda751b6f0c0c21de9141ba73aacc7713cf2936","header_sha256":"7abc6c7af3824f0f15aacc6797d494653236047cabaed98af3a79c0b5bc77fe2","header_status":"handled","input_sha256":"c2531ac8783a7292d220e10ae919dccc59ecb06ca05205e6d9078ecd8cb47055","kind":"mutation-receipt","operation":"35beac68db00de4923455473b03f820e4d6abf0b15746cbcd6622e92f7dcb2e7","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-40"],"target":"f-20261228-40","v":1} -->
+
+---
+
+## 2026-12-28 — filed through the inbox spool
+
+### A changed Guide topic runs no test in the push gate or before a commit, so a broken translation shows up only in CI
+
+* **ID:** f-20261228-41 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 62788bd8-60d7-40e4-8ca3-7cbb41674853
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-28, tests lens on the fix of f-20261228-30.
+* **Where:** `scripts/run-push-gates.mjs` (`VITEST_SOURCE_EXTENSIONS`, `isVitestCoveredPath`); `.claude/skills/push/SKILL.md` "Related tests"
+* **Defect:** the `related-tests` lane passes only code and JSON files to Vitest. The Guide topics `src/components/assistant/topics/**/*.md` are left out, although `src/components/assistant/topics.test.ts` checks their source hash, labels and links. Adding `.md` to the extensions is not enough: `vitest related` on a topic file answers "No test files found" (measured 2026-12-28), because the test reads the topics through `import.meta.glob`.
+* **Failure scenario:** a session changes an English topic and forgets one translation or its `source:` value. The local gates are green, `master` turns red in the `frontend` job, and every other session's push is refused until it is repaired.
+* **Fix direction:** map a changed topic file to `src/components/assistant/topics.test.ts` among the paths given to `vitest related`, and say so in the push skill's "Related tests".
+* **Proof:** a runner test: a range with only a topic file selects `topics.test.ts` (red today). Control: another Markdown file selects nothing.
+* **Prior art:** f-20261216-05 (the same gap for JSON files).
+
+### On Linux and macOS the Library shows the "Online games" folder of the account files in English in every language
+
+* **ID:** f-20261228-42 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 62788bd8-60d7-40e4-8ca3-7cbb41674853
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-28, root-cause and code-quality lenses on the fix of f-20261228-30. Read in the code, not seen in the running app.
+* **Where:** `src/components/library/databaseTree.ts` (`databaseFolderDisplayName`, used for the Databases tree only); `src/components/files/file.ts`, `src/components/files/FolderOverview.tsx`; `src/components/assistant/topics/library-and-files.md` and `online-accounts.md` with their translations
+* **Defect:** the decision of 2026-11-30 in `docs/context/PRODUCT-DECISIONS.md` says that the folders the app files downloads into keep English names on disk and are shown translated, and names the PGN folder on Linux and macOS. Only the Databases tree does so; the Files tree shows the name on disk.
+* **Failure scenario:** a German player on Linux reads in the Guide that own online games go into "Online-Partien" (`library-and-files`), and finds a folder "Online games" in the Library.
+* **Fix direction:** one shared display name for a top-level folder of either tree, used wherever the Files side shows a folder. Then `online-accounts.md` names the folder with `{{label:Library.Folders.OnlineGames}}` instead of the literal name, in all 19 languages, and the assertion on it in `topics.test.ts` changes along.
+* **Proof:** a Files tree test in German: the top-level folder "Online games" is shown as "Online-Partien" (red). Controls: a nested folder of that name and every other folder keep the name on disk; rename and move still use the name on disk.
+* **Prior art:** f-20261228-30, decision of 2026-11-30 "Folders for game databases in the Library".
