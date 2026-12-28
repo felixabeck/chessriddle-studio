@@ -41869,3 +41869,21 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** `frontend-mutation (workspace-storage)` ended "The job has exceeded the maximum execution time of 2h0m0s" in runs 51550566187, 52084699008 and 52182514330. The two runs that finished took 107 and 113 minutes. A cancelled job counts as no result, so a survivor can stay unseen for days, and the package publishes no baseline. `tree-path` took 103 minutes in the same run and is next.
 * **Defect:** the package has grown to the job limit.
 * **Proof:** `frontend-mutation (workspace-storage)` ends with a result and clear room under its limit in the next run.
+
+---
+
+## 2026-12-28 — filed through the inbox spool
+
+### The split into two crates left `rust` and `rust-windows-test` red on master
+
+* **ID:** f-20261228-04 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 3307a880-e38b-4005-b841-db078e224c6d
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-28, `pnpm ci:remote:check` before the f-20261228-02 push.
+* **CI run:** 52214637036 (newest red; also 52214025710 and 52213743352)
+* **Repair owner:** 3307a880-e38b-4005-b841-db078e224c6d on tuxedo-atlas, 2026-12-28T03:39:03Z
+* **First red:** run 52213743352 on `22590422b`, the first run after 923081839 (f-20261227-07, d-20261228-01).
+* **Where:** `src-tauri/src/infra/blocking.rs` `rust_source_paths`; `src-tauri/build.rs`.
+* **Defect:** two causes. (1) `studio_state::tests::only_manage_state_builds_and_manages_the_state` compares the sources in the order `read_dir` returns them, which differs between machines: the runner lists `studio_state.rs` before `main.rs`. (2) The library's own test program aborts at load with `0xc0000139` (entry point not found), so no Windows test runs. `tauri-build` 2.5.5 links the Common Controls manifest into application binaries only, and the library had no test program before the split.
+* **Failure scenario:** every push is refused by `ci:remote:check`, and no test runs on Windows.
+* **Proof:** both jobs are `success` on the pushed repair.
