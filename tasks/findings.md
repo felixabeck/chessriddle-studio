@@ -42184,7 +42184,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A file removed from ChessRiddle on one computer is uploaded again by the user's other computer, and the Guide says the opposite
 
-* **ID:** f-20261228-23 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261228-23 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. Read from source, not reproduced in the running app.
 * **Where:** `src-tauri/src/library_sync/planner.rs:196-207`; `src-tauri/src/library_sync/worker.rs` `execute_removing_run`, `:2150-2166`; `src/components/library/LibrarySyncDialog.tsx:229-300` and the turn-off choice; `src/translation/en-US.json:3441`; `src/components/assistant/topics/library-and-files.md:27` and its 18 translations
@@ -42202,6 +42202,15 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Product impact:** with (a) removed files come back and Studio says so, with (b) they stay away from the website, with (c) they disappear everywhere.
   * **Session:** full review "Library sync and accounts", Claude Code, 2026-12-28 (0d471593-84ac-4156-9eab-a04943934e58)
 * **Decision made:** (b) the removal holds on the website, and the other computers keep their file — Felix: Felix, 2026-12-28: "I like all of your decisions for the five questions, all your recommendations." Reviewed by three Antigravity lenses first, as he asked; all agree with the choice. Unticking counts as a removal too, because by the decision of 2026-11-24 it removes the website copy.
+* **Approved design (2026-12-28):** plan reviewed by Antigravity in two rounds (plan, root cause, minimalism, persisted state, error handling), all approved. Build it as written; settle names and test details yourself. State version stays 1 and every new persisted field is optional.
+  * Answers the open question. The website keeps the removed file's id and time in `library_studio_removals` (at most 200 per account, at most 400 days) and lists the ids as `removed_studio_file_ids` in `GET /library/studio-files`. A new upload of an id clears it. A deletion on the website records nothing. The website half is built in the chess-tactics-app repository by the session that wrote this note, so do not build it here; its deploy needs Felix. Older Studio versions ignore the field.
+  * This entry is the Studio half. Read the field as optional: without it everything stays as today, so it can ship before the website's deploy. `src-tauri/src/library_sync_samples/list.json` must equal the website's `backend/tests/fixtures/desktop_library/list.json` byte for byte, in its new version with the field.
+  * A ticked entry whose row is missing and whose id is listed as removed is not created again. Its status is `removedElsewhere` and counts as attention.
+  * "Upload again" is ticking the file again: the entry remembers `uploadAgain` until the row exists on the website or the file is unticked. Ticking a file again that was unticked on this computer sets it too.
+  * Unticking such a file sends nothing and counts as already removed by untick (`removed_by_deselect`), so a row another computer creates again later is never deleted from here.
+  * "Move to trash" for a PGN file uses the Library's one trash function (`useFileWorkspace`, `confirmTrash`), handed down from `LibraryPage` through `LibrarySyncControl`. Databases have no trash in Studio, so they get "Upload again" only.
+  * Nothing is ever moved to the trash without a click. Texts in all catalogues and the Guide topic `library-and-files.md` in every language; dated entry in `docs/context/PRODUCT-DECISIONS.md`.
+<!-- ledger-meta {"command":"set-header","effect_lines":8,"effect_sha256":"1064c0846d87e61fcf906cad8309624b219cea890696c59ddc6880f07f41adce","header_sha256":"923ca44e251769909ed00ec50523aaddd3f9ba8c36d72569e24f42ae2a20563b","header_status":"open","input_sha256":"73ec4666a38a79f30fff0403ae48c47e3344a490919099719c9e06f5d0a3b13a","kind":"mutation-receipt","operation":"78757a904232e7b1afb3a7ae1370ee97b5e86ffc294046f694c82c5a88c441cb","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261228-23"],"target":"f-20261228-23","v":1} -->
 
 ### A Lichess or ChessRiddle browser sign-in cannot be cancelled: the Lichess dialog locks the window for up to five minutes, and the ChessRiddle card can vanish for up to three
 
