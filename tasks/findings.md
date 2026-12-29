@@ -42792,7 +42792,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After "Undo all" of several Coach changes to one database game, the open board can stay on a version in between
 
-* **ID:** f-20261229-11 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-11 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/state/coachGameTabs.ts:131-190`, `:199-222`; senders `src-tauri/src/coach/game_comments.rs` (`write_stored_game`, `undo_planned`)
@@ -42801,6 +42801,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** one reload at a time per database and game; an event during a running reload makes it read once more afterwards, as `requestFileReconcile` does for files. Drop the entry when the last reload ends, also on error. Do not loosen `changedDuringCheck`: it protects a real save.
 * **Proof:** `src/state/coachGameTabs.test.ts`: two overlapping `refreshCoachGameTabs` calls answering v1 then v2 end on v2 (red today). Controls: one after the other; a save by the player during the read still wins.
 * **Prior art:** f-20261221-03, d-20261221-06 (introduced `changedDuringCheck`), d-20261210-01.
+* **Handled 2026-12-29** (drain session 702fcd22, with f-20261229-01 and f-20261229-02, same file). Reloads of one database's board tabs now run one after the other (`afterRunningReloads` in `src/state/coachGameTabs.ts`), so the later one starts from what the earlier installed. One queue per database instead of one per game, because a replaced database also reloads its tabs. `changedDuringCheck` is unchanged.
+* **Proof:** `coachGameTabs.test.ts`: two overlapping refreshes answering v1 then v2 end on v2 (red without the queue). A save by the player during the read still wins, and a failed reload does not block the next one.
+* **Commit:** "fix(coach): keep the Coach's board write and open boards on the right game". **Decision:** d-20261229-02.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"6c0fc7249856b42f5092efa8e477520889fea02a11b40b98425082077d936f29","header_sha256":"7f7fc6e7f3e432bca4573dc6ac397a4cf7ff5d5a288517819011d66993de908f","header_status":"handled","input_sha256":"2af36a25ff21d456a511f656391d4f6a7a0e18a2131e1511cf7480e49b5e7390","kind":"mutation-receipt","operation":"8b026582a947a5a0e2041234e1d23ed71ff4b9a9cc7da92363285e593ab46e5a","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-11"],"target":"f-20261229-11","v":1} -->
 
 ### After an undo by hand, other change lines of the Coach keep a wrong undo state, and a refused one stays refused
 
