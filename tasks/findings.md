@@ -42753,7 +42753,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### "Explain" on a key moment replaces the text typed for the Coach, and is not asked while an answer runs
 
-* **ID:** f-20261229-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-07 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/assistant/personalCoachStart.tsx:408-411` (`BoardCoachRequests`), `src/components/assistant/PersonalCoachPanel.tsx:1199-1208`, `src/components/assistant/usePersonalCoachSend.ts:179-188` (`wait`), `src/state/personalCoachTurns.ts:514-560`
@@ -42766,6 +42766,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * (4) Update the doc comment of `BoardCoachRequests`, the comment of `wait`, and `docs/coach.md:134-136`.
 * **Proof:** red today: a running turn, draft "my long typed text", an `explain` request: the draft must be unchanged. Red today: two Explains during a turn, both texts in `personalWaitingQuestionAtom`. Red today: the same draft with the notice not accepted. Controls: nothing blocks, the question is sent and the draft stays; `PersonalCoachDebrief.test.tsx:436` (empty draft, no model) stays green.
 * **Prior art:** d-20261127-14 and -16 (request path and 30 s lifetime), d-20261202-15, commits ec051847f, 4f2412f6e, 3332f85fc. No finding on this.
+* **Handled:** 2026-12-29, commit 67b26417e. Explain no longer writes over a typed draft. While an answer runs it goes to `wait`, so several Explains and a typed question go out together when the answer ends. It does not join a question waiting from another tab, another game or the dock. In that case, for every other block and when `wait` refuses, it fills an empty draft only (`fillEmptyDraft`, shared with Plan it with the Coach) and shows the block's line or the refusal. It still asks no "new conversation?" question.
+* **Proof:** `PersonalCoachDebrief.test.tsx`, "Explain and what the composer holds"; the overwrite, waiting, other-game, refusal and notice cases were red with the three production files at the old state. Not driven in the running app.
+* **Kept:** two Explains of one game join although only the newest board goes out, as this entry's proof asks. Rejected: a new text for "another game's question is waiting"; "the Coach is still answering" is true and names what to wait for.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"98ed4ee1d0d5a8875d4b39f709bed06cb4b915fe9d89f5d83da70baba492e197","header_sha256":"62888d6127ec21ae112b9e722427cdfaf7f20d330eae9625a1ab232530a18562","header_status":"handled","input_sha256":"04ea63828351200857aff8ec780709886f8dba8cc9d650e18747541c12627c5d","kind":"mutation-receipt","operation":"8dab912cd9cac99f4cab0c733fc80650919116ec7dcb3b84f615bbd2e81cffdc","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-07"],"target":"f-20261229-07","v":1} -->
 
 ### The Coach goes on reading the old answer aloud when a new question comes from a button
 
