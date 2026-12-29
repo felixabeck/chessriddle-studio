@@ -43087,7 +43087,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Annotated games the model found nothing in, or whose note the player declined, are sent and paid for again at every later import
 
-* **ID:** f-20261229-26 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-26 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/utils/coach/gameHistory.ts:253-279,315-329`; `src/state/gameNoteImport.ts` (`gameNoteAnswered`, `stopGameNoteRun`, `unreadGames`); `src/components/coach/GameNoteImportDialog.tsx:572-618`; texts `Coach.GameImport.Qualify`, `Coach.GameImport.MaxReached`; Guide topic `coach-notebook`
@@ -43106,6 +43106,14 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Decision made:** (a) leave out games already read without a stored note, say how many, and offer to include them — Felix: Felix, 2026-12-29: "About the two open decisions. Do everything as you recommend and only save those decisions."
 * **With the repair:** add a dated entry with the decision above to `docs/context/PRODUCT-DECISIONS.md` in the same change.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"762a7dc19c66b5516b7d3d8497b77eac09dc7b7e72793cdad28c6a86cb7ee0c2","input_sha256":"63866aa04da3d11802c8fb268685e674e150f56d13f1bf40198720609dfb8363","kind":"mutation-receipt","operation":"55a9c09033f03120690aa6745dca05a6061df5e18c2372aa128f99396c0f2185","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-26"],"target":"f-20261229-26","v":1} -->
+
+* **Handled:** 2026-12-29, commit 35a5d86ae, by Claude Code (Opus 5.6) in a drain session. Option (a) as decided.
+  * A successful save, or closing a review with no note switched on and no open editor, keeps the games read without a stored note as digests of the sent text on this computer. The next listing leaves them out, names their number under "Left out" and offers "Include the games read before". Failed and unread games, a discarded review, a refused save and a changed comment qualify again.
+  * The texts "no game qualifies" and "one run reads at most" and the Guide topic were wrong with the new rule and are changed in every language.
+  * Not done: "read the remaining games" in the review of a stopped run, which the finding names as separate and optional. The next run reads them.
+* **Proof:** gameHistory, gameNoteImport and GameNoteImportDialog tests, five of them red without the filter; a browser test over a reload at 1440 and 320 px in e2e/coach-page.spec.ts. Not driven in the real application with a live provider.
+* **Decision record:** d-20261229-20; PRODUCT-DECISIONS 2026-12-29.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"6ce6c62da7b9326afdecf3b6e0e2a602d3763b0f98ec2e72fd105a5a13de15e5","header_sha256":"ec7b925df5a17507424193024c8a7d9119c0586ddaaaddfe0524192c492a4886","header_status":"handled","input_sha256":"964f55c458f8161f23ee3b2209c530280fb8c060b914815d64e81b594bc30885","kind":"mutation-receipt","operation":"1cf05e2304038f55330f4413d896db8ab20190700c47b9a9f891db863c5e560c","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-26"],"target":"f-20261229-26","v":1} -->
 
 ### Two Coach imports keep sending while "Discard?" is open
 
