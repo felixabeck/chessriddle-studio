@@ -42971,7 +42971,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Annotated games the model found nothing in, or whose note the player declined, are sent and paid for again at every later import
 
-* **ID:** f-20261229-26 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261229-26 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/utils/coach/gameHistory.ts:253-279,315-329`; `src/state/gameNoteImport.ts` (`gameNoteAnswered`, `stopGameNoteRun`, `unreadGames`); `src/components/coach/GameNoteImportDialog.tsx:572-618`; texts `Coach.GameImport.Qualify`, `Coach.GameImport.MaxReached`; Guide topic `coach-notebook`
@@ -42987,6 +42987,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** a. The strongest case against it: a player who has since chosen a better model must click "include" to try those games again.
   * **Product impact:** with (a) a later import sends and charges only what is new, with (b) declined games come back each time, with (c) every import goes on sending the same games.
   * **Session:** full review "Coach UI", Claude Code, 2026-12-29 (7f260212-b9b2-4795-8173-3e74284037fc)
+* **Decision made:** (a) leave out games already read without a stored note, say how many, and offer to include them — Felix: Felix, 2026-12-29: "About the two open decisions. Do everything as you recommend and only save those decisions."
 
 ### Two Coach imports keep sending while "Discard?" is open
 
@@ -43233,7 +43234,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Insights compares a game with the repertoire only once, so it goes on naming departures the repertoire now holds
 
-* **ID:** f-20261229-45 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **ID:** f-20261229-45 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `src/utils/coach/backgroundReviewer.ts:866-874`; `src/utils/coach/reviewDocuments.ts:577-618`; `src/utils/coach/insights.ts:323-352`; `src/utils/coach/gameSheet.ts:198-200`; `src-tauri/src/coach/review_cache.rs:1110-1137`; `src/components/coach/InsightsCard.tsx:411-415`
@@ -43248,6 +43249,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Recommend:** a. Opening the same game already compares with today's repertoire, so Studio would give one answer instead of two. The strongest case against it: the history "how often did I leave my repertoire back then" is lost when the repertoire grows.
   * **Product impact:** with (a) the figure and the list of departures follow every repertoire change, with (b) they stay as they were on the day of the review.
   * **Session:** full review "Coach UI", Claude Code, 2026-12-29 (7f260212-b9b2-4795-8173-3e74284037fc)
+* **Decision made:** (a) compare with today's repertoire: after a repertoire change the reviewed games are compared again, without the engine — Felix: Felix, 2026-12-29: "About the two open decisions. Do everything as you recommend and only save those decisions."
 
 ### Insights says "You left your repertoire first in 0 games" when no game was compared with a repertoire
 
