@@ -37,7 +37,7 @@ use super::{
     review_cache::{normalized_game_id, GAME_ID_LENGTH, MAX_FOUND_GAMES},
     tool_result::{bound_tool_result, coded_error_result, invalid_arguments, tool_arguments},
 };
-use crate::infra::path_authority::DatabaseHandle;
+use crate::infra::path_authority::{DatabaseHandle, FileWorkspaceHandle};
 
 pub(crate) const REPERTOIRE_LOOKUP: &str = "repertoire_lookup";
 pub(crate) const OPPONENT_PREPARATION: &str = "opponent_preparation";
@@ -51,6 +51,9 @@ pub(crate) const OPENING_BOOKS: &str = "opening_books";
 pub(crate) const TOOL_ANSWER_DEADLINE: Duration = Duration::from_secs(25);
 /// Most bytes of an answer's text or links; must match `MAX_TOOL_ANSWER_BYTES` in the renderer.
 pub(crate) const MAX_TOOL_ANSWER_BYTES: usize = 24 * 1024;
+/// Most bytes of the chapters in [`PersonalToolOutcome::TrainingPauses`], as JSON; must match
+/// `MAX_PAUSE_CHAPTERS_BYTES` in the renderer. The model never reads them.
+pub(crate) const MAX_PAUSE_CHAPTERS_BYTES: usize = 1024 * 1024;
 /// Most requests waiting for an answer across every window; a turn runs its calls one at a time.
 const MAX_PENDING_REQUESTS: usize = 16;
 /// Most characters of the player's name in `opponent_preparation`.
@@ -156,6 +159,61 @@ pub(crate) enum PersonalToolCall {
         color: PersonalColor,
         pgn: String,
     },
+    /// Which own move each position of a repertoire file keeps in training (`train_one_move`).
+    /// The window decides on the file as it is and writes nothing.
+    #[serde(rename_all = "camelCase")]
+    TrainOneMove {
+        file: FileWorkspaceHandle,
+        request: TrainOneMoveRequest,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase", tag = "action")]
+pub(crate) enum TrainOneMoveRequest {
+    /// The positions with several own moves in training, after the first `offset`.
+    #[serde(rename_all = "camelCase")]
+    List { offset: u32 },
+    /// The pauses that leave one: the moves of `keep`, elsewhere the main move; the positions of
+    /// `leave` stay as they are.
+    #[serde(rename_all = "camelCase")]
+    Apply {
+        keep: Vec<KeptMove>,
+        leave: Vec<String>,
+    },
+}
+
+/// A position (its FEN) and the own move (SAN) it keeps in training.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct KeptMove {
+    pub fen: String,
+    #[serde(rename = "move")]
+    pub san: String,
+}
+
+/// The pause marks to write into one chapter.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ChapterPauses {
+    /// The chapter's number, counted from 1 as in `<alias>:<chapter>`.
+    pub chapter: i32,
+    /// The stamp of the chapter the marks were decided on.
+    pub stamp: String,
+    pub moves: Vec<PauseMove>,
+}
+
+/// A move of a chapter as [`MoveRef`](crate::db::game_comment_edit::MoveRef) names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PauseMove {
+    pub move_number: u32,
+    pub side: PersonalColor,
+    #[serde(rename = "move")]
+    pub san: String,
+    pub line: Vec<String>,
+    /// `false` takes the move's own pause off.
+    pub paused: bool,
 }
 
 /// Emitted to the window that started the turn.
@@ -220,20 +278,32 @@ pub(crate) enum PersonalToolOutcome {
     RepertoireLinks {
         links: Vec<ResolvedRepertoireLink>,
     },
+    /// The answer to [`TrainOneMoveRequest::Apply`]: what was decided, for the model, and the
+    /// marks per chapter in the order to write them. Nothing is written yet.
+    TrainingPauses {
+        text: String,
+        chapters: Vec<ChapterPauses>,
+    },
     Error {
         code: PersonalToolErrorCode,
     },
 }
 
 impl PersonalToolOutcome {
-    /// The bytes [`MAX_TOOL_ANSWER_BYTES`] bounds: an answer's text, or its links as JSON.
-    fn size(&self) -> usize {
+    /// Whether the answer keeps its bounds: [`MAX_TOOL_ANSWER_BYTES`] for its text or its links as
+    /// JSON, [`MAX_PAUSE_CHAPTERS_BYTES`] for chapters as JSON.
+    fn fits(&self) -> bool {
+        fn json_len<T: Serialize>(value: &T) -> usize {
+            serde_json::to_string(value).map_or(usize::MAX, |json| json.len())
+        }
         match self {
-            Self::Ok { text } => text.len(),
-            Self::RepertoireLinks { links } => {
-                serde_json::to_string(links).map_or(usize::MAX, |json| json.len())
+            Self::Ok { text } => text.len() <= MAX_TOOL_ANSWER_BYTES,
+            Self::RepertoireLinks { links } => json_len(links) <= MAX_TOOL_ANSWER_BYTES,
+            Self::TrainingPauses { text, chapters } => {
+                text.len() <= MAX_TOOL_ANSWER_BYTES
+                    && json_len(chapters) <= MAX_PAUSE_CHAPTERS_BYTES
             }
-            Self::Error { .. } => 0,
+            Self::Error { .. } => true,
         }
     }
 }
@@ -303,7 +373,7 @@ impl ToolRequests {
     }
 
     /// Delivers `window`'s answer to a pending call of `turn`. Refused (and logged) for an
-    /// unknown or finished call, another window, or an answer over [`MAX_TOOL_ANSWER_BYTES`]; an
+    /// unknown or finished call, another window, or an answer that does not [`fit`](PersonalToolOutcome::fits); an
     /// oversized answer still ends the call, as unavailable, so the turn does not wait for it.
     pub(crate) fn answer(
         &self,
@@ -331,11 +401,11 @@ impl ToolRequests {
             }
         };
         drop(pending);
-        let oversized = outcome.size() > MAX_TOOL_ANSWER_BYTES;
-        if oversized {
+        if !outcome.fits() {
             log::warn!(
                 "personal_coach: the answer to tool call {call} of turn {turn} was refused: over \
-                 {MAX_TOOL_ANSWER_BYTES} bytes"
+                 {MAX_TOOL_ANSWER_BYTES} bytes of text or links, or {MAX_PAUSE_CHAPTERS_BYTES} of \
+                 chapters"
             );
             let _ = entry.answer.send(PersonalToolOutcome::Error {
                 code: PersonalToolErrorCode::Unavailable,
@@ -976,10 +1046,11 @@ pub(super) async fn ask_window(
     match bridge.ask(request, cancellation).await {
         Ok(PersonalToolOutcome::Ok { text }) => Ok(bound_tool_result(tag, &text)),
         Ok(PersonalToolOutcome::Error { code }) => Ok(error_code_result(code)),
-        // No tool the model calls is answered with links.
-        Ok(PersonalToolOutcome::RepertoireLinks { .. }) => {
-            Ok(error_code_result(PersonalToolErrorCode::Unavailable))
-        }
+        // No tool asked this way is answered with links or chapters.
+        Ok(
+            PersonalToolOutcome::RepertoireLinks { .. }
+            | PersonalToolOutcome::TrainingPauses { .. },
+        ) => Ok(error_code_result(PersonalToolErrorCode::Unavailable)),
         Err(BridgeFailure::Unavailable) => {
             Ok(error_code_result(PersonalToolErrorCode::Unavailable))
         }
@@ -1003,7 +1074,7 @@ pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
         PersonalToolCall::UnreviewedGames { .. } | PersonalToolCall::RequestReviews { .. } => {
             PersonalActivity::finding_games()
         }
-        PersonalToolCall::CreateRepertoire { .. } => {
+        PersonalToolCall::CreateRepertoire { .. } | PersonalToolCall::TrainOneMove { .. } => {
             PersonalActivity::with_text(PersonalActivitySource::WritingRepertoire, None)
         }
         PersonalToolCall::OpenInStudio { .. }

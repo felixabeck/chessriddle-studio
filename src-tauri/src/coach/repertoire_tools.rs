@@ -11,13 +11,13 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use shakmaty::fen::Fen;
+use shakmaty::{fen::Fen, Color};
 
 use super::{
     backend::ToolSpec,
     error::CoachError,
     game_comment_edit::{
-        coach_readable_movetext, edit_game, in_line_text, Author, CommentOperation,
+        coach_readable_movetext, edit_game, in_line_text, Author, CommentOperation, MoveRef,
         MAX_VARIATION_PLIES,
     },
     game_comment_tools::{
@@ -32,8 +32,8 @@ use super::{
     lines::normalize_move_token,
     personal::{PersonalActivity, PersonalActivitySource},
     personal_bridge::{
-        activity_of, BridgeFailure, PersonalColor, PersonalToolCall, PersonalToolErrorCode,
-        PersonalToolOutcome,
+        activity_of, BridgeFailure, ChapterPauses, KeptMove, PersonalColor, PersonalToolCall,
+        PersonalToolErrorCode, PersonalToolOutcome, TrainOneMoveRequest,
     },
     prompt,
     repertoire_files::{chapter_ref, find_file, RepertoireFile},
@@ -57,6 +57,7 @@ use crate::{
 pub(crate) const READ_REPERTOIRE: &str = "read_repertoire";
 pub(crate) const WRITE_REPERTOIRE: &str = "write_repertoire";
 pub(crate) const CREATE_REPERTOIRE: &str = "create_repertoire";
+pub(crate) const TRAIN_ONE_MOVE: &str = "train_one_move";
 
 /// The lines one `write_repertoire` call adds at most.
 const MAX_ADDED_LINES: usize = 20;
@@ -69,10 +70,14 @@ const MAX_LINE_FROM_START: usize = 120;
 const MAX_CHAPTER_PLIES: usize = MAX_VARIATION_PLIES;
 const MAX_FILE_NAME_CHARS: usize = 100;
 const MAX_TITLE_CHARS: usize = 200;
+/// The positions one `train_one_move` call names at most, in `keep` and in `leave`.
+const MAX_NAMED_POSITIONS: usize = 100;
 /// The starts a refusal names at most.
 const MAX_LISTED_STARTS: usize = 5;
 /// The fence of what `read_repertoire` answers.
 const READ_RESULT_TAG: &str = "repertoire_result";
+/// The fence of what `train_one_move` answers.
+const TRAIN_RESULT_TAG: &str = "train_one_move_result";
 /// What stands after a chapter too long for one result.
 const CHAPTER_GOES_ON_LINE: &str = "(The chapter goes on after this: what is missing here is not \
     missing in the chapter. repertoire_lookup with a line of moves from the start, or with a FEN, \
@@ -211,6 +216,54 @@ pub(super) fn write_specs() -> Vec<ToolSpec> {
                 "additionalProperties": false
             }),
         },
+        ToolSpec {
+            name: TRAIN_ONE_MOVE,
+            description:
+                "Keep one move of the player's own per position in opening training, when \
+                          the player asks for it: where a repertoire file holds several own moves, \
+                          one stays and the others are paused with everything after them, in every \
+                          chapter at once. Paused lines stay in the repertoire and leave opponent \
+                          preparation too. list names the positions with several own moves in \
+                          training, with their FEN, their moves and the main move, and writes \
+                          nothing. apply settles all of them: keep names other moves than the main \
+                          ones, leave names positions to leave as they are. Positions the player \
+                          confirmed with all their moves are left out, and so are the player's \
+                          first moves of the game, which often stand for whole repertoires, unless \
+                          keep names one. The result has a change id per chapter for undo_changes.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "file": { "type": "string", "description": "The file's alias." },
+                    "action": { "type": "string", "enum": ["list", "apply"] },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "With list: number of positions to skip, for paging (default 0)."
+                    },
+                    "keep": {
+                        "type": "array",
+                        "maxItems": MAX_NAMED_POSITIONS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "fen": { "type": "string", "description": "The position's FEN from list." },
+                                "move": { "type": "string", "description": "The move to keep, in SAN as list has it." }
+                            },
+                            "required": ["fen", "move"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "leave": {
+                        "type": "array",
+                        "maxItems": MAX_NAMED_POSITIONS,
+                        "items": { "type": "string" },
+                        "description": "FENs from list of positions that keep several moves in training."
+                    }
+                },
+                "required": ["file", "action"],
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
@@ -240,6 +293,26 @@ struct CreateArgs {
     name: String,
     color: PersonalColor,
     chapters: Vec<ChapterArg>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TrainAction {
+    List,
+    Apply,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrainArgs {
+    file: String,
+    action: TrainAction,
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    keep: Vec<KeptMove>,
+    #[serde(default)]
+    leave: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -584,7 +657,7 @@ impl CommentWriteTools<'_> {
             .into_iter()
             .map(|(chapter, lines)| {
                 let name = format!("{}:{chapter}", file.alias);
-                (name, lines.map(GameEdit::Comments))
+                (name, lines.map(GameEdit::Comments), None)
             })
             .collect();
         let (mut items, go_on) = self
@@ -782,9 +855,12 @@ impl CommentWriteTools<'_> {
                 }
                 _ => refused("the file could not be created."),
             },
-            // Creating is never answered with links: the window was asked, what it did is not
-            // known.
-            Ok(PersonalToolOutcome::RepertoireLinks { .. }) => unconfirmed(),
+            // Creating is never answered with links or chapters: the window was asked, what it did
+            // is not known.
+            Ok(
+                PersonalToolOutcome::RepertoireLinks { .. }
+                | PersonalToolOutcome::TrainingPauses { .. },
+            ) => unconfirmed(),
             // The window was never asked.
             Err(BridgeFailure::Unavailable) => {
                 refused("Studio's Library cannot be reached in this question.")
@@ -793,4 +869,126 @@ impl CommentWriteTools<'_> {
             Err(BridgeFailure::Cancelled) => Err(CoachError::Cancelled),
         }
     }
+
+    /// `train_one_move`: the window decides which move each position keeps, on the file as it is;
+    /// the marks are written here, one change per chapter.
+    pub(super) async fn train_one_move(
+        &self,
+        store: &dyn CoachGameStore,
+        arguments: &str,
+        on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
+    ) -> Result<String, CoachError> {
+        let args: TrainArgs = match tool_arguments(
+            arguments,
+            "expected { file: alias, action: list|apply, offset?: integer from 0, keep?: \
+             [{ fen, move }], leave?: [fen] }.",
+        ) {
+            Ok(args) => args,
+            Err(refusal) => return Ok(refusal),
+        };
+        if args.keep.len() > MAX_NAMED_POSITIONS || args.leave.len() > MAX_NAMED_POSITIONS {
+            return Ok(invalid_arguments(&format!(
+                "keep and leave name up to {MAX_NAMED_POSITIONS} positions each."
+            )));
+        }
+        let request = match args.action {
+            TrainAction::List if !args.keep.is_empty() || !args.leave.is_empty() => {
+                return Ok(invalid_arguments("keep and leave belong to apply."))
+            }
+            TrainAction::List => TrainOneMoveRequest::List {
+                offset: args.offset,
+            },
+            TrainAction::Apply => TrainOneMoveRequest::Apply {
+                keep: args.keep,
+                leave: args.leave,
+            },
+        };
+        let file = match self.repertoire_file(&args.file) {
+            Ok(file) => file,
+            Err(answer) => return Ok(answer),
+        };
+        let refused = |reason: &str| Ok(error_result(&format!("Nothing was written: {reason}")));
+        let Some(bridge) = self.bridge.clone() else {
+            return refused("the repertoire cannot be read in this question.");
+        };
+        let call = PersonalToolCall::TrainOneMove {
+            file: file.handle.clone(),
+            request,
+        };
+        on_activity(activity_of(&call));
+        // The window only decides: until its answer is here, nothing is written.
+        let (text, chapters) = match bridge.ask(call, &self.cancellation).await {
+            Ok(PersonalToolOutcome::TrainingPauses { text, chapters }) => (text, chapters),
+            Ok(PersonalToolOutcome::Ok { text }) => {
+                return Ok(bound_tool_result(TRAIN_RESULT_TAG, &text))
+            }
+            Err(BridgeFailure::Cancelled) => return Err(CoachError::Cancelled),
+            Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::TooSlow,
+            })
+            | Err(BridgeFailure::TooSlow) => {
+                return refused("the repertoire took too long to read; try again.")
+            }
+            Ok(PersonalToolOutcome::Error { .. } | PersonalToolOutcome::RepertoireLinks { .. })
+            | Err(BridgeFailure::Unavailable | BridgeFailure::Lost) => {
+                return refused("the repertoire file could not be read.")
+            }
+        };
+        let total = chapters.len();
+        let mut items = Vec::with_capacity(total);
+        for (index, chapter) in chapters.into_iter().enumerate() {
+            let name = format!("{}:{}", file.alias, chapter.chapter);
+            let stamp = chapter.stamp.clone();
+            let edit = GameEdit::Comments(vec![pauses_operation(chapter)]);
+            let (written, _) = self
+                .write_game_items(store, TRAIN_ONE_MOVE, vec![(name, Ok(edit), Some(stamp))])
+                .await?;
+            let done = written
+                .iter()
+                .all(|item| matches!(item["outcome"].as_str(), Some("written" | "unchanged")));
+            items.extend(written);
+            // A position's pauses never go ahead of the resume of its kept move, which stands in
+            // an earlier chapter: the first chapter that is not written ends the call.
+            if !done {
+                let left = total - index - 1;
+                if left > 0 {
+                    items.push(json!({
+                    "outcome": "notAttempted", "chapters": left,
+                    "reason": "Repeat the call with the same keep and leave once the reason above \
+                               is gone; what is written already stays and is skipped.",
+                }));
+                }
+                break;
+            }
+        }
+        // With an outcome like every item: a shortened answer keeps the items only then.
+        items.insert(0, json!({ "outcome": "decided", "positions": text }));
+        Ok(written_items_result(
+            TRAIN_RESULT_TAG,
+            "chapters",
+            READ_BACK,
+            items,
+        ))
+    }
+}
+
+/// The pause marks of one chapter as one edit.
+fn pauses_operation(chapter: ChapterPauses) -> CommentOperation {
+    let moves = chapter
+        .moves
+        .into_iter()
+        .map(|place| {
+            let at = MoveRef {
+                move_number: place.move_number,
+                side: match place.side {
+                    PersonalColor::White => Color::White,
+                    PersonalColor::Black => Color::Black,
+                },
+                san: place.san,
+                line: place.line,
+            };
+            (at, place.paused)
+        })
+        .collect();
+    CommentOperation::SetTrainingPauses { moves }
 }

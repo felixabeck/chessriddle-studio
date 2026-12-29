@@ -474,6 +474,8 @@ pub(crate) struct GameWrite<'a> {
     pub busy: &'a [BusyGameInput],
     /// The stored game must still have this main line.
     pub expected_line: Option<&'a ExpectedLine>,
+    /// The stored game must still be exactly the one the edit was decided on.
+    pub expected_stamp: Option<&'a str>,
 }
 
 /// The main line a stored game must have to be written: numbers name another game after a sync
@@ -497,6 +499,8 @@ const TURN_LIMIT: &str = "This answer has written as many games as one answer ma
                           was written.";
 const STALE: &str = "The game changed while it was being written; nothing was changed. Read it \
                      again.";
+const CHANGED_SINCE_READ: &str =
+    "The game changed after it was read; nothing was changed. Try the call once more.";
 const STALE_PLACE: &str =
     "The file changed while the game was being added; nothing was added. Try \
                            it once more.";
@@ -587,6 +591,12 @@ pub(crate) async fn write_stored_game(
     }
     if is_busy(write.busy, &game.location, &game.stamp) {
         return refused(BUSY);
+    }
+    if write
+        .expected_stamp
+        .is_some_and(|stamp| stamp != game.stamp)
+    {
+        return refused(CHANGED_SINCE_READ);
     }
     let (prepared, previous, touched) = match write.edit {
         GameEdit::Comments(operations) => {

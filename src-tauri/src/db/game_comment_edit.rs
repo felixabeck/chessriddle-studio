@@ -369,6 +369,9 @@ pub enum CommentOperation {
     SetSymbols { at: MoveRef, symbols: Vec<String> },
     /// Pauses the training from a repertoire move on, or takes that move's own pause off.
     SetTrainingPause { at: MoveRef, paused: bool },
+    /// Several of these at once, all or nothing, without a place to read back: what Studio decided
+    /// for a whole chapter (`train_one_move`). Its caller bounds them.
+    SetTrainingPauses { moves: Vec<(MoveRef, bool)> },
     /// Adds a variation as an alternative to a move. `comments` go after variation moves, by
     /// index into `moves`, as the author's comments; a Coach line carries the line mark.
     AddVariation {
@@ -407,7 +410,14 @@ impl CommentOperation {
                 | Self::ContinueVariation { .. }
                 | Self::RemoveVariation { .. }
                 | Self::AddLine { .. }
+                | Self::SetTrainingPauses { .. }
         )
+    }
+
+    /// Whether the operation's caller bounds it: neither [`MAX_COMMENT_OPERATIONS`] nor
+    /// [`MAX_VARIATION_OPERATIONS`] counts it. Never one that `counts_as_comment`.
+    fn bounded_by_caller(&self) -> bool {
+        matches!(self, Self::AddLine { .. } | Self::SetTrainingPauses { .. })
     }
 }
 
@@ -950,13 +960,12 @@ pub fn edit_game(
         .iter()
         .filter(|op| op.counts_as_comment())
         .count();
-    // `write_repertoire` bounds the lines of its call itself.
-    let lines = operations
+    let bounded = operations
         .iter()
-        .filter(|op| matches!(op, CommentOperation::AddLine { .. }))
+        .filter(|op| op.bounded_by_caller())
         .count();
     if comments > MAX_COMMENT_OPERATIONS
-        || operations.len() - comments - lines > MAX_VARIATION_OPERATIONS
+        || operations.len() - comments - bounded > MAX_VARIATION_OPERATIONS
     {
         return Ok(Err(EditRefusal::TooManyOperations));
     }
@@ -975,7 +984,7 @@ pub fn edit_game(
         if cancellation.is_cancelled() {
             return Err(Error::Cancellation);
         }
-        match apply(&mut nodes, start, operation)? {
+        match apply(&mut nodes, start, operation, cancellation)? {
             Ok(place) => places.push(place),
             Err(refusal) => {
                 return Ok(Err(match operation {
@@ -1022,6 +1031,7 @@ fn apply(
     nodes: &mut Vec<RawGameNode>,
     start: &Chess,
     operation: &CommentOperation,
+    cancellation: &CancellationToken,
 ) -> Result<Result<Place, EditRefusal>, Error> {
     let at = match operation {
         CommentOperation::SetGameComment { text } => {
@@ -1052,6 +1062,21 @@ fn apply(
             comments,
             ..
         } => return add_line(nodes, start, *author, moves, comments),
+        CommentOperation::SetTrainingPauses { moves } => {
+            for (at, paused) in moves {
+                if cancellation.is_cancelled() {
+                    return Err(Error::Cancellation);
+                }
+                let one = CommentOperation::SetTrainingPause {
+                    at: at.clone(),
+                    paused: *paused,
+                };
+                if let Err(refusal) = apply(nodes, start, &one, cancellation)? {
+                    return Ok(Err(refusal));
+                }
+            }
+            return Ok(Ok(Place::Unread));
+        }
     };
     let target = match locate(nodes, start, at)? {
         Ok(target) => target,
@@ -1175,7 +1200,8 @@ fn apply(
         // Answered above.
         CommentOperation::AddVariation { .. }
         | CommentOperation::SetGameComment { .. }
-        | CommentOperation::AddLine { .. } => Ok(here),
+        | CommentOperation::AddLine { .. }
+        | CommentOperation::SetTrainingPauses { .. } => Ok(here),
     };
     Ok(applied)
 }
@@ -2452,6 +2478,65 @@ mod tests {
                 stored: "e4".into()
             })
         );
+    }
+
+    /// One chapter's marks are one operation: more than a model may write one by one, and all or
+    /// nothing.
+    #[test]
+    fn a_chapters_training_pauses_are_one_operation_of_any_length() {
+        let start = Chess::default();
+        let shuffle = ["Nf3", "Nf6", "Ng1", "Ng8"];
+        let line: Vec<&str> = shuffle.iter().copied().cycle().take(44).collect();
+        let bytes = stream(&start, &line);
+        let mut moves: Vec<(MoveRef, bool)> = line
+            .iter()
+            .enumerate()
+            .map(|(ply, san)| {
+                let side = [Color::White, Color::Black][ply % 2];
+                (at(ply as u32 / 2 + 1, side, san), true)
+            })
+            .collect();
+        assert!(moves.len() > MAX_COMMENT_OPERATIONS);
+        let pauses = |moves: &[(MoveRef, bool)]| CommentOperation::SetTrainingPauses {
+            moves: moves.to_vec(),
+        };
+        let edited = edit(&start, &bytes, &[pauses(&moves)]).unwrap();
+        assert!(edited.changed && edited.touched.is_empty());
+        let text = render(START, &edited.moves);
+        assert_eq!(text.matches("[%crpause]").count(), 44, "{text}");
+        // Pausing again changes nothing; resuming the first leaves the others.
+        assert!(
+            !edit(&start, &edited.moves, &[pauses(&moves)])
+                .unwrap()
+                .changed
+        );
+        moves[0].1 = false;
+        let resumed = edit(&start, &edited.moves, &[pauses(&moves)]).unwrap();
+        let text = render(START, &resumed.moves);
+        assert_eq!(text.matches("[%crpause]").count(), 43, "{text}");
+        // A Black move deep in a variation is named by the main-line move and the line from it.
+        let deep = stream(
+            &start,
+            &["e4", "e5", "(", "c5", "Nf3", "d6", "(", "Nc6", ")", ")"],
+        );
+        let nc6 = (at_line(1, Color::Black, "e5", &["c5", "Nf3", "Nc6"]), true);
+        let edited = edit(&start, &deep, &[pauses(&[nc6])]).unwrap();
+        let text = render(START, &edited.moves);
+        assert!(text.contains("Nc6 {[%crpause]}"), "{text}");
+        // A stopped question ends between two marks.
+        let stopped = CancellationToken::new();
+        stopped.cancel();
+        let mut nodes = parse_raw_game(&bytes, start.clone(), &CancellationToken::new()).unwrap();
+        assert!(matches!(
+            apply(&mut nodes, &start, &pauses(&moves), &stopped),
+            Err(Error::Cancellation)
+        ));
+        // One wrong move refuses them all.
+        moves[43].0.san = "e4".into();
+        assert!(matches!(
+            edit(&start, &bytes, &[pauses(&moves[1..])]),
+            Err(EditRefusal::SanMismatch { .. })
+        ));
     }
 
     #[test]

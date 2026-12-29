@@ -477,6 +477,7 @@ async fn write_edit(
             edit,
             busy,
             expected_line: None,
+            expected_stamp: None,
         },
         &CancellationToken::new(),
     )
@@ -961,6 +962,7 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
             edit: &GameEdit::Comments(comment("No source.")),
             busy: &[],
             expected_line: None,
+            expected_stamp: None,
         },
         &CancellationToken::new(),
     )
@@ -992,9 +994,10 @@ fn the_write_tools_are_offered_only_while_the_player_allows_it() {
     use super::{
         game_comment_tools::{tool_specs, WRITE_GAME_COMMENTS},
         game_detail_tools::{CREATE_GAME, WRITE_GAME_DETAILS},
-        repertoire_tools::{CREATE_REPERTOIRE, READ_REPERTOIRE, WRITE_REPERTOIRE},
+        repertoire_tools::{CREATE_REPERTOIRE, READ_REPERTOIRE, TRAIN_ONE_MOVE, WRITE_REPERTOIRE},
     };
     let names = |writes| -> Vec<&str> { tool_specs(writes).iter().map(|spec| spec.name).collect() };
+    assert!(super::prompt::PERSONAL_COACH_SYSTEM_PROMPT.contains(TRAIN_ONE_MOVE));
     // Reading the repertoire files writes nothing.
     assert_eq!(names(false), [READ_REPERTOIRE]);
     assert_eq!(
@@ -1005,7 +1008,8 @@ fn the_write_tools_are_offered_only_while_the_player_allows_it() {
             WRITE_GAME_DETAILS,
             CREATE_GAME,
             WRITE_REPERTOIRE,
-            CREATE_REPERTOIRE
+            CREATE_REPERTOIRE,
+            TRAIN_ONE_MOVE
         ]
     );
 }
@@ -2541,14 +2545,16 @@ mod tool {
             coach::game_comment_edit::MAX_VARIATION_PLIES,
             coach::{
                 personal_bridge::{
-                    tests::FakeBridge, BridgeFailure, PersonalColor, PersonalToolBridge,
-                    PersonalToolCall, PersonalToolErrorCode, PersonalToolOutcome,
+                    tests::FakeBridge, BridgeFailure, ChapterPauses, KeptMove, PauseMove,
+                    PersonalColor, PersonalToolBridge, PersonalToolCall, PersonalToolErrorCode,
+                    PersonalToolOutcome, TrainOneMoveRequest,
                 },
                 repertoire_files::{
                     validate_repertoire_files, RepertoireFile, RepertoireFileInput,
                 },
                 repertoire_tools::{
-                    write_specs, CREATE_REPERTOIRE, READ_REPERTOIRE, WRITE_REPERTOIRE,
+                    write_specs, CREATE_REPERTOIRE, READ_REPERTOIRE, TRAIN_ONE_MOVE,
+                    WRITE_REPERTOIRE,
                 },
             },
             db::coach_repertoire::ChapterHead,
@@ -2906,6 +2912,196 @@ mod tool {
                 answer,
                 asked: StdMutex::default(),
             })
+        }
+
+        const TWO_REPLIES: &str = "[White \"Open games\"]\n\n1. e4 e5 2. Nf3 (2. Nc3) *\n";
+
+        /// What the window decided for a chapter: 2. Nc3 leaves training.
+        fn pause_nc3(chapter: i32, stamp: String) -> ChapterPauses {
+            ChapterPauses {
+                chapter,
+                stamp,
+                moves: vec![PauseMove {
+                    move_number: 2,
+                    side: PersonalColor::White,
+                    san: "Nf3".into(),
+                    line: vec!["Nc3".into()],
+                    paused: true,
+                }],
+            }
+        }
+
+        /// The window decides; each chapter is one undoable change, written only on the chapter the
+        /// window read, and the first that is not written ends the call.
+        #[tokio::test]
+        async fn one_move_per_position_is_written_chapter_by_chapter_until_one_fails() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            *s.games.file_text.lock().unwrap() = Some(TWO_REPLIES.into());
+            let stamp = crate::pgn::game_stamp(TWO_REPLIES.as_bytes());
+            let fake = bridge(Ok(PersonalToolOutcome::TrainingPauses {
+                text: "after 1.e4 e5: Nf3 kept, Nc3 paused".into(),
+                chapters: vec![
+                    pause_nc3(1, stamp.clone()),
+                    pause_nc3(2, "read before a change".into()),
+                    pause_nc3(3, stamp),
+                ],
+            }));
+            let window: Arc<dyn PersonalToolBridge> = fake.clone();
+            let tools = s.tools(true, false).with_repertoire(&files, Some(window));
+            let apply = json!({ "file": alias, "action": "apply",
+                "keep": [{ "fen": "f", "move": "Nf3" }], "leave": ["g"] });
+            let answer = call_text(&tools, TRAIN_ONE_MOVE, apply).await;
+            assert_eq!(
+                fake.asked.lock().unwrap().as_slice(),
+                [PersonalToolCall::TrainOneMove {
+                    file: files[0].handle.clone(),
+                    request: TrainOneMoveRequest::Apply {
+                        keep: vec![KeptMove {
+                            fen: "f".into(),
+                            san: "Nf3".into()
+                        }],
+                        leave: vec!["g".into()],
+                    },
+                }]
+            );
+            assert!(answer.contains("Nf3 kept, Nc3 paused"), "{answer}");
+            assert_eq!(answer.matches("change_id").count(), 1, "{answer}");
+            assert!(answer.contains(&format!("{alias}:1")), "{answer}");
+            assert!(answer.contains("changed after it was read"), "{answer}");
+            // Each item has an outcome or a change id, so a shortened answer keeps them all.
+            let json = &answer[answer.find('{').unwrap()..=answer.rfind('}').unwrap()];
+            let json: Value = serde_json::from_str(json).unwrap();
+            let items = json["chapters"].as_array().unwrap();
+            assert_eq!(items.len(), 4, "{answer}");
+            assert!(items.iter().all(|item| item.get("outcome").is_some()));
+            assert!(!answer.contains(&format!("{alias}:3")), "{answer}");
+            assert!(
+                answer.contains("\"notAttempted\"") && answer.contains("\"chapters\": 1"),
+                "{answer}"
+            );
+            let written = String::from_utf8(s.games.moves()).unwrap();
+            assert_eq!(
+                written,
+                "[White \"Open games\"]\n\n1. e4 e5 2. Nf3 (2. Nc3 {[%crpause]}) *\n"
+            );
+            let undone = undo_turn(&s.games, &s.notebook).await;
+            assert_eq!(undone, (1, 0, 0));
+            let restored = s.games.file_text.lock().unwrap().clone();
+            assert_eq!(restored.as_deref(), Some(TWO_REPLIES));
+
+            // The last chapter failing leaves none that was not tried.
+            let stale = bridge(Ok(PersonalToolOutcome::TrainingPauses {
+                text: "t".into(),
+                chapters: vec![pause_nc3(1, "read before a change".into())],
+            }));
+            let window: Arc<dyn PersonalToolBridge> = stale;
+            let tools = s.tools(true, false).with_repertoire(&files, Some(window));
+            let apply = json!({ "file": alias, "action": "apply" });
+            let answer = call_text(&tools, TRAIN_ONE_MOVE, apply).await;
+            assert!(answer.contains("changed after it was read"), "{answer}");
+            assert!(!answer.contains("notAttempted"), "{answer}");
+        }
+
+        /// Marks that are there already do not end the call: repeating it is safe.
+        #[tokio::test]
+        async fn one_move_per_position_goes_on_after_an_unchanged_chapter() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let marked = TWO_REPLIES.replace("2. Nc3", "2. Nc3 {[%crpause]}");
+            *s.games.file_text.lock().unwrap() = Some(marked.clone());
+            let stamp = crate::pgn::game_stamp(marked.as_bytes());
+            let black = ChapterPauses {
+                chapter: 2,
+                stamp: stamp.clone(),
+                moves: vec![PauseMove {
+                    move_number: 1,
+                    side: PersonalColor::Black,
+                    san: "e5".into(),
+                    line: Vec::new(),
+                    paused: true,
+                }],
+            };
+            let fake = bridge(Ok(PersonalToolOutcome::TrainingPauses {
+                text: "t".into(),
+                chapters: vec![pause_nc3(1, stamp), black],
+            }));
+            let window: Arc<dyn PersonalToolBridge> = fake;
+            let tools = s.tools(true, false).with_repertoire(&files, Some(window));
+            let apply = json!({ "file": files[0].alias, "action": "apply" });
+            let answer = call_text(&tools, TRAIN_ONE_MOVE, apply).await;
+            assert!(answer.contains("\"unchanged\""), "{answer}");
+            assert!(answer.contains("\"written\""), "{answer}");
+            assert!(!answer.contains("notAttempted"), "{answer}");
+            assert!(String::from_utf8(s.games.moves())
+                .unwrap()
+                .contains("e5 {[%crpause]}"));
+        }
+
+        /// Text from the window (a list, a refusal) and every failure to ask it write nothing.
+        #[tokio::test]
+        async fn one_move_per_position_writes_nothing_without_the_windows_marks() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let alias = files[0].alias.clone();
+            *s.games.file_text.lock().unwrap() = Some(TWO_REPLIES.into());
+            let list = json!({ "file": alias, "action": "list", "offset": 40 });
+            for (answer, expected) in [
+                (
+                    Ok(PersonalToolOutcome::Ok {
+                        text: "Positions 41 to 50".into(),
+                    }),
+                    "Positions 41 to 50",
+                ),
+                (
+                    Ok(PersonalToolOutcome::Error {
+                        code: PersonalToolErrorCode::Unavailable,
+                    }),
+                    "Nothing was written: the repertoire file could not be read",
+                ),
+                (Err(BridgeFailure::Lost), "Nothing was written"),
+                (Err(BridgeFailure::Unavailable), "Nothing was written"),
+                (
+                    Err(BridgeFailure::TooSlow),
+                    "Nothing was written: the repertoire took too long",
+                ),
+            ] {
+                let fake = bridge(answer);
+                let window: Arc<dyn PersonalToolBridge> = fake.clone();
+                let tools = s.tools(true, false).with_repertoire(&files, Some(window));
+                let text = call_text(&tools, TRAIN_ONE_MOVE, list.clone()).await;
+                assert!(text.contains(expected), "{expected}: {text}");
+                assert!(matches!(
+                    fake.asked.lock().unwrap().as_slice(),
+                    [PersonalToolCall::TrainOneMove {
+                        request: TrainOneMoveRequest::List { offset: 40 },
+                        ..
+                    }]
+                ));
+            }
+            // Refused before the window is asked: another file, keep with list, the switch off.
+            let fake = bridge(Err(BridgeFailure::Lost));
+            for (writes, arguments, expected) in [
+                (
+                    true,
+                    json!({ "file": "r000", "action": "apply" }),
+                    "no repertoire file",
+                ),
+                (
+                    true,
+                    json!({ "file": alias, "action": "list", "leave": ["f"] }),
+                    "belong to apply",
+                ),
+                (false, list.clone(), "switched off"),
+            ] {
+                let window: Arc<dyn PersonalToolBridge> = fake.clone();
+                let tools = s.tools(writes, false).with_repertoire(&files, Some(window));
+                let text = call_text(&tools, TRAIN_ONE_MOVE, arguments).await;
+                assert!(text.contains(expected), "{expected}: {text}");
+            }
+            assert!(fake.asked.lock().unwrap().is_empty());
+            assert_eq!(s.games.moves(), e4_e5());
         }
 
         #[tokio::test]

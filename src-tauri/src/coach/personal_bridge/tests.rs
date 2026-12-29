@@ -91,6 +91,24 @@ fn an_oversized_answer_ends_the_call_as_unavailable_and_the_bound_refuses_more()
     assert_eq!(requests.answer("main", "t", &call, links(10)), Ok(()));
     assert_eq!(receiver.try_recv().unwrap(), links(10));
 
+    // Chapters never reach the model: they have a bound of their own, beside the text's.
+    let pauses = |text: usize, stamp: usize| PersonalToolOutcome::TrainingPauses {
+        text: "x".repeat(text),
+        chapters: vec![ChapterPauses {
+            chapter: 1,
+            stamp: "s".repeat(stamp),
+            moves: Vec::new(),
+        }],
+    };
+    for (outcome, fits) in [
+        (pauses(10, MAX_TOOL_ANSWER_BYTES + 1), true),
+        (pauses(10, MAX_PAUSE_CHAPTERS_BYTES), false),
+        (pauses(MAX_TOOL_ANSWER_BYTES + 1, 10), false),
+    ] {
+        let (call, _receiver, _guard) = requests.register("main", "t").unwrap();
+        assert_eq!(requests.answer("main", "t", &call, outcome).is_ok(), fits);
+    }
+
     let held: Vec<_> = (0..MAX_PENDING_REQUESTS)
         .map(|_| requests.register("main", "t").unwrap())
         .collect();

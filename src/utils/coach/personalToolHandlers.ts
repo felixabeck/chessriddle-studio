@@ -17,6 +17,7 @@ import { reconcileWorkspaceListing } from "@/utils/workspaceListing";
 import { openingBooks } from "@/utils/coach/openingBooksTool";
 import { ownGames } from "@/utils/coach/ownGamesTool";
 import { openInStudio, studioSettings } from "@/utils/coach/studioTools";
+import { trainOneMove } from "@/utils/coach/trainOneMoveTool";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Atoms } from "@/state/aiTurnController";
 import { isLookupOn, lookupSourceOf } from "@/state/coachLookup";
@@ -800,6 +801,13 @@ export async function answerPersonalTool(
                     return await answerReviewTool(atoms, request, controller.signal);
                 case "createRepertoire":
                     return await createRepertoire(atoms, workspace, request);
+                case "trainOneMove":
+                    return await trainOneMove(
+                        atoms,
+                        request.file,
+                        request.request,
+                        controller.signal,
+                    );
                 case "openInStudio":
                     return await openInStudio(atoms, request.target, controller.signal, (handle) =>
                         repertoireFileOf(workspace, handle),

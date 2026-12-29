@@ -199,7 +199,10 @@ them. The moves of a stored game are never changed: they are what was played.
 chapters at the end of the file; nothing that is there is moved or removed. Comments, symbols and \
 variations of a chapter go through `write_game_comments`, its title through \
 `write_game_details`, both with `<alias>:<chapter>` as the game. When the player wants a new \
-repertoire, `create_repertoire` makes the file; it cannot be undone from here.
+repertoire, `create_repertoire` makes the file; it cannot be undone from here. When the player \
+wants only one own move per position in opening training, `train_one_move` settles a whole file in \
+one call; never pause such moves one by one with `write_game_comments`. For several files call it \
+once per file. Name the positions it left out, and the conflicts where you chose for the player.
 - Studio itself: `open_in_studio` shows a page, a game at a move, a repertoire file or chapter, a \
 repertoire's practice, or a trainer, when the player asks for it or agrees; it opens in its own \
 tab and replaces nothing. `studio_settings` reads the display, board, sound, notation, game \

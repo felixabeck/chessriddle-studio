@@ -185,7 +185,7 @@ Each tool validates its arguments; except for the board's two tools and `trainin
 | --- | --- | --- |
 | Notebook | `search_notebook`, `read_notebook`, `read_background` | `write_note`, `change_note`, `archive_note`, `restore_note`, `set_focus`, `write_mistake_kinds`, `delete_items`, `update_profile`, `save_background`, `write_lessons` |
 | Game notes and games | `find_games`, `read_game`, `unreviewed_games` | `write_game_notes` (switch *Game notes*); `write_game_comments`, `write_game_details`, `create_game` (switch *Games and repertoires*); `request_reviews` |
-| Repertoire | `read_repertoire`, `repertoire_lookup`, `practice_results` | `write_repertoire`, `create_repertoire` (switch *Games and repertoires*) |
+| Repertoire | `read_repertoire`, `repertoire_lookup`, `practice_results` | `write_repertoire`, `create_repertoire`, `train_one_move` (switch *Games and repertoires*) |
 | Databases and books | `find_player`, `player_games`, `read_db_game`, `position_stats`, `opponent_preparation`, `opening_books` | |
 | Training | `training_log`, `read_training_plan`, `reviews`, `training_options`, `training_overview`, `practice_sessions`, `account_puzzle` | `write_plan`, `write_calendar`, `write_review`, `write_puzzle_notes` (switch *Training*); with the switch off `propose_plan` and `propose_tasks` instead |
 | Materials | `materials`, `material_contents`, `read_material`, `search_materials`, `read_picture_positions` | `create_material`; `edit_material`, `sort_materials` (switch *Training*) |
@@ -220,6 +220,7 @@ Felix, 2026-12-20: "I want the coach to have god-like access to create everythin
 - A game with unsaved changes in an open tab is not written (`busyGames`), and a file with such a tab gets no new chapter or game. Clean tabs that show a written game move to the new version.
 - `board` names the stored game only while the tab still holds the game the question was asked about, and its main line goes along (`mainlineKey`): the native side refuses a stored game with other moves, because a sync download or a restored version numbers games anew. Two games with the same moves cannot be told apart this way.
 - A created repertoire file has no undo.
+- **One own move per position in training** (`train_one_move`, `d-20261229-08`): the window decides on the file's document by the rules of the Repertoire panel's list (`trainOneMoveTool.ts`, `oneReplyTraining.ts`) and writes nothing; native code writes the pause marks, one change per chapter, each only on the chapter the window read. A chapter with a resume comes first, and the first chapter that is not written ends the call, so no position is left without a trained move. Confirmed positions and the player's first move of the game are left out unless the call names them.
 
 **Lessons.** `write_note` and `change_note` give a lesson a position from a FEN or from a move of a stored game, a line that is replayed for legality, a source and an orientation. The position check accepts and repairs exactly what the lesson dialog does; one shared fixture pins both sides. A lesson from a game remembers where it came from by the look-up identity of its database, so renaming a standalone database file breaks that link (known limit, as for game notes). Pictures stay the player's.
 

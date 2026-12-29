@@ -35,7 +35,7 @@ use super::{
     },
     picture_lessons::WRITE_LESSONS,
     prompt,
-    repertoire_tools::{CREATE_REPERTOIRE, WRITE_REPERTOIRE},
+    repertoire_tools::{CREATE_REPERTOIRE, TRAIN_ONE_MOVE, WRITE_REPERTOIRE},
     studio_tools::OPEN_IN_STUDIO,
     tool_result::READ_BACK_LEFT_OUT,
     tools::{ANALYSE, OPENING_STATS},
@@ -491,16 +491,16 @@ impl LookupRecord {
                 keeps_status: true,
             },
             // The writes that read back what they stored keep their answer whole, and leave its
-            // items once it is too long or gives way to newer ones.
+            // items once it is too long or gives way to newer ones. `train_one_move` stores marks
+            // only and also lists; its change ids stay the same way.
             WRITE_GAME_NOTES | WRITE_GAME_COMMENTS | WRITE_GAME_DETAILS | WRITE_REPERTOIRE
-            | WRITE_PLAN | WRITE_CALENDAR | WRITE_REVIEW | EDIT_MATERIAL | WRITE_PUZZLE_NOTES => {
-                Noted {
-                    call: call_text,
-                    result: (result.len() <= MAX_KEPT_RESULT_BYTES).then(|| result.to_owned()),
-                    line: Line::status(result),
-                    keeps_status: true,
-                }
-            }
+            | TRAIN_ONE_MOVE | WRITE_PLAN | WRITE_CALENDAR | WRITE_REVIEW | EDIT_MATERIAL
+            | WRITE_PUZZLE_NOTES => Noted {
+                call: call_text,
+                result: (result.len() <= MAX_KEPT_RESULT_BYTES).then(|| result.to_owned()),
+                line: Line::status(result),
+                keeps_status: true,
+            },
             _ if result.len() > MAX_KEPT_RESULT_BYTES => Noted {
                 call: call_text,
                 result: None,
@@ -1142,6 +1142,7 @@ mod tests {
             WRITE_GAME_COMMENTS,
             WRITE_GAME_DETAILS,
             WRITE_REPERTOIRE,
+            TRAIN_ONE_MOVE,
             WRITE_PLAN,
             WRITE_CALENDAR,
             WRITE_REVIEW,

@@ -41,7 +41,9 @@ use super::{
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
     personal_game_links::ResolvedTurnGames,
     repertoire_files::{chapter_ref, find_chapter, RepertoireFile},
-    repertoire_tools::{self, CREATE_REPERTOIRE, READ_REPERTOIRE, WRITE_REPERTOIRE},
+    repertoire_tools::{
+        self, CREATE_REPERTOIRE, READ_REPERTOIRE, TRAIN_ONE_MOVE, WRITE_REPERTOIRE,
+    },
     review_cache::ReviewCache,
     tool_result::{error_result, tool_arguments, written_items_result},
 };
@@ -586,6 +588,7 @@ impl<'a> CommentWriteTools<'a> {
             READ_REPERTOIRE,
             WRITE_REPERTOIRE,
             CREATE_REPERTOIRE,
+            TRAIN_ONE_MOVE,
         ]
         .contains(&name)
         {
@@ -610,6 +613,7 @@ impl<'a> CommentWriteTools<'a> {
             CREATE_GAME => self.create_game(&*store, arguments, on_activity).await,
             READ_REPERTOIRE => self.read_repertoire(&*store, arguments, on_activity).await,
             WRITE_REPERTOIRE => self.write_repertoire(&*store, arguments, on_activity).await,
+            TRAIN_ONE_MOVE => self.train_one_move(&*store, arguments, on_activity).await,
             _ => self.write_comments(&*store, arguments, on_activity).await,
         })
     }
@@ -668,6 +672,10 @@ impl<'a> CommentWriteTools<'a> {
         tool: &'static str,
         edits: Vec<(String, Result<GameEdit, String>)>,
     ) -> Result<String, CoachError> {
+        let edits = edits
+            .into_iter()
+            .map(|(name, edit)| (name, edit, None))
+            .collect();
         let (items, _) = self.write_game_items(store, tool, edits).await?;
         Ok(written_items_result(
             &format!("{tool}_result"),
@@ -678,16 +686,16 @@ impl<'a> CommentWriteTools<'a> {
     }
 
     /// The outcome of each edit of [`Self::write_games`], and whether more may be written: not
-    /// after the change log failed.
+    /// after the change log failed. An edit may name the stamp of the game it was decided on.
     pub(super) async fn write_game_items(
         &self,
         store: &dyn CoachGameStore,
         tool: &'static str,
-        edits: Vec<(String, Result<GameEdit, String>)>,
+        edits: Vec<(String, Result<GameEdit, String>, Option<String>)>,
     ) -> Result<(Vec<Value>, bool), CoachError> {
         let total = edits.len();
         let mut items = Vec::with_capacity(total);
-        for (index, (name, edit)) in edits.into_iter().enumerate() {
+        for (index, (name, edit, expected_stamp)) in edits.into_iter().enumerate() {
             if self.cancellation.is_cancelled() {
                 return Err(CoachError::Cancelled);
             }
@@ -718,6 +726,7 @@ impl<'a> CommentWriteTools<'a> {
                     edit: &edit,
                     busy: self.busy,
                     expected_line: named.expected_line.as_ref(),
+                    expected_stamp: expected_stamp.as_deref(),
                 },
                 &self.cancellation,
             )

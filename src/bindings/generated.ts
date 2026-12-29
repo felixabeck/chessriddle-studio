@@ -4209,6 +4209,18 @@ trained: TrainedMinutes[];
  */
 truncated: boolean }
 export type CalendarRangeQuery = { startDate: string; endDate: string }
+/**
+ * The pause marks to write into one chapter.
+ */
+export type ChapterPauses = { 
+/**
+ * The chapter's number, counted from 1 as in `<alias>:<chapter>`.
+ */
+chapter: number; 
+/**
+ * The stamp of the chapter the marks were decided on.
+ */
+stamp: string; moves: PauseMove[] }
 export type ChessComGameType = "live" | "daily"
 /**
  * This handle has no conversion into a Lichess handle at the provider boundary.
@@ -5361,6 +5373,10 @@ export type InsertedDbGame = { id: number; stamp: string }
 export type InstalledEngineResult = { handle: EngineHandle; config: EngineConfig; filename: string }
 export type InvalidDocumentKind = "analysis" | "gameSummary"
 /**
+ * A position (its FEN) and the own move (SAN) it keeps in training.
+ */
+export type KeptMove = { fen: string; move: string }
+/**
  * A proposal that says what an entry already in the notebook says, by meaning (step 8, R1.5):
  * the proposal's number, the notebook entry's full title, and why the model paired them. The
  * entry's number in the call and its identifier never leave the native side.
@@ -5887,6 +5903,14 @@ export type PatternIndexStatus =
  */
 "alreadyRunning"
 /**
+ * A move of a chapter as [`MoveRef`](crate::db::game_comment_edit::MoveRef) names it.
+ */
+export type PauseMove = { moveNumber: number; side: PersonalColor; move: string; line: string[]; 
+/**
+ * `false` takes the move's own pause off.
+ */
+paused: boolean }
+/**
  * Squares that may hold no pawn of one colour, or that must hold one.
  */
 export type PawnConstraint = { 
@@ -6288,7 +6312,12 @@ export type PersonalToolCall =
  * Creates a repertoire file in the Library's root (`d-20261220-20`). Native code built and
  * checked its chapters; `pgn` is the whole file.
  */
-{ kind: "createRepertoire"; name: string; color: PersonalColor; pgn: string }
+{ kind: "createRepertoire"; name: string; color: PersonalColor; pgn: string } | 
+/**
+ * Which own move each position of a repertoire file keeps in training (`train_one_move`).
+ * The window decides on the file as it is and writes nothing.
+ */
+{ kind: "trainOneMove"; file: FileWorkspaceHandle; request: TrainOneMoveRequest }
 /**
  * Emitted to the same window when native code stops waiting for a call.
  */
@@ -6344,7 +6373,12 @@ export type PersonalToolOutcome = { kind: "ok"; text: string } |
 /**
  * The answer to [`PersonalToolCall::RepertoireLinks`]; a code that names nothing is left out.
  */
-{ kind: "repertoireLinks"; links: ResolvedRepertoireLink[] } | { kind: "error"; code: PersonalToolErrorCode }
+{ kind: "repertoireLinks"; links: ResolvedRepertoireLink[] } | 
+/**
+ * The answer to [`TrainOneMoveRequest::Apply`]: what was decided, for the model, and the
+ * marks per chapter in the order to write them. Nothing is written yet.
+ */
+{ kind: "trainingPauses"; text: string; chapters: ChapterPauses[] } | { kind: "error"; code: PersonalToolErrorCode }
 /**
  * Emitted to the window that started the turn.
  */
@@ -7714,6 +7748,16 @@ number: number;
  * How many parts the sheet has.
  */
 total: number }
+export type TrainOneMoveRequest = 
+/**
+ * The positions with several own moves in training, after the first `offset`.
+ */
+{ action: "list"; offset: number } | 
+/**
+ * The pauses that leave one: the moves of `keep`, elsewhere the main move; the positions of
+ * `leave` stay as they are.
+ */
+{ action: "apply"; keep: KeptMove[]; leave: string[] }
 /**
  * What was trained on a day in one area, counted as the week's summary counts it.
  */

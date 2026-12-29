@@ -39,10 +39,15 @@ export function error(
     return { kind: "error", code };
 }
 
-/** An answer of whole lines within the native bound; a cut one says so. */
-export function ok(text: string): PersonalToolOutcome {
+/** The whole lines of `text` within the native bound of an answer; a cut one says so. */
+export function fittingText(text: string): string {
     const { text: shown, cut } = within(text.split("\n"), MAX_TOOL_ANSWER_BYTES - CUT_NOTE_BYTES);
-    return { kind: "ok", text: cut ? `${shown}\n(cut to fit)` : shown };
+    return cut ? `${shown}\n(cut to fit)` : shown;
+}
+
+/** An answer of whole lines within the native bound. */
+export function ok(text: string): PersonalToolOutcome {
+    return { kind: "ok", text: fittingText(text) };
 }
 
 /** The first `links` whose JSON array stays within the native bound; a warning says if one did not. */
