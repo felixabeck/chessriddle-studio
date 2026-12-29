@@ -1,3 +1,4 @@
+import { playingReading } from "@/tests/coachReading";
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
 import { act, type ReactElement } from "react";
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   reviewCacheQueryReviewedWindow: vi.fn(),
   prepareAnalysis: vi.fn(),
   cancelAnalysis: vi.fn(),
+  speechPlaybackControl: vi.fn(),
   repertoireContext: vi.fn(),
   computeAnalysisKeyFromRoot: vi.fn(),
   navigate: vi.fn(),
@@ -62,6 +64,7 @@ vi.mock("@/platform/tauri", () => ({
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
     prepareAnalysis: mocks.prepareAnalysis,
     cancelAnalysis: mocks.cancelAnalysis,
+    speechPlaybackControl: mocks.speechPlaybackControl,
   },
 }));
 
@@ -106,6 +109,7 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+import { coachReadingAtom } from "./coachReading";
 import PersonalCoachPanel from "./PersonalCoachPanel";
 
 const CONN_1: ConnectionSummary = {
@@ -171,6 +175,7 @@ beforeEach(() => {
   mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
   mocks.prepareAnalysis.mockResolvedValue("analysis-ticket");
   mocks.cancelAnalysis.mockResolvedValue(undefined);
+  mocks.speechPlaybackControl.mockResolvedValue(true);
   mocks.repertoireContext.mockResolvedValue({ text: null, partial: false });
   mocks.computeAnalysisKeyFromRoot.mockResolvedValue(KEY);
   mocks.personalTurn.mockResolvedValue({
@@ -448,6 +453,31 @@ describe("the Coach page's start request in the dock (step 4, K5)", () => {
     expect(input.work).toBe("reviewTalk");
     expect(input.digest.kind).not.toBe("packet");
     expect(input.question).toBe("Let's talk through my weekly review for Nov 23 – 29, 2026.");
+  });
+
+  test("a review talk continued in the conversation ends the reading of the last answer", async () => {
+    const store = await readyStore();
+    store.set(personalConversationAtom, {
+      id: "c",
+      messages: [{ id: "q1", role: "user" as const, text: "Earlier" }],
+    });
+    await mount(dock(), store);
+    await act(async () => {
+      store.set(coachReadingAtom, playingReading());
+      store.set(personalStartRequestAtom, {
+        id: "review-1",
+        clickedAt: Date.now(),
+        question: "Let's talk through my weekly review.",
+        kind: "reviewTalk",
+      });
+    });
+    await vi.waitFor(() => expect(button("personal-coach-start-continue")).not.toBeNull());
+    // Nothing is asked yet, so the reading goes on.
+    expect(store.get(coachReadingAtom)).not.toBeNull();
+    await click(button("personal-coach-start-continue"));
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    expect(store.get(coachReadingAtom)).toBeNull();
+    expect(mocks.speechPlaybackControl).toHaveBeenCalledWith("job-1", "stop");
   });
 
   test("a cancelled games read starts nothing and says the games could not be read", async () => {

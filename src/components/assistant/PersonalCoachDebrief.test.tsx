@@ -1,3 +1,4 @@
+import { playingReading } from "@/tests/coachReading";
 import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
@@ -6,14 +7,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ConnectionSummary, TrainingPlanState } from "@/bindings";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
-import { coachConnectionsAtom, coachModelsAtom, coachSelectionAtom } from "@/state/coach";
+import {
+  coachConnectionsAtom,
+  coachModelsAtom,
+  coachSelectionAtom,
+  MAX_QUESTION_CHARS,
+} from "@/state/coach";
 import {
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
   personalDraftAtom,
   personalRunningTurnAtom,
+  personalWaitingQuestionAtom,
 } from "@/state/personalCoach";
-import { resetPersonalTurnForTests } from "@/state/personalCoachTurns";
+import { addWaitingQuestion, resetPersonalTurnForTests } from "@/state/personalCoachTurns";
 import { COACH_EXPLAIN_REQUEST_MAX_AGE_MS, coachExplainRequestFamily } from "@/state/atoms";
 import type { PersonalTurnInput } from "@/bindings";
 import enUS from "@/translation/en-US.json";
@@ -36,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   reviewCacheQueryReviewedWindow: vi.fn(),
   prepareAnalysis: vi.fn(),
   cancelAnalysis: vi.fn(),
+  speechPlaybackControl: vi.fn(),
   repertoireContext: vi.fn(),
   computeAnalysisKeyFromRoot: vi.fn(),
   navigate: vi.fn(),
@@ -65,6 +73,7 @@ vi.mock("@/platform/tauri", () => ({
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
     prepareAnalysis: mocks.prepareAnalysis,
     cancelAnalysis: mocks.cancelAnalysis,
+    speechPlaybackControl: mocks.speechPlaybackControl,
   },
 }));
 
@@ -114,6 +123,7 @@ import { closeTreeStore, createTreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { defaultTree } from "@/utils/treeReducer";
 import type { LocalEngine } from "@/utils/engines";
+import { coachReadingAtom } from "./coachReading";
 import PersonalCoachPanel from "./PersonalCoachPanel";
 import type { PersonalCoachBoardContext } from "./usePersonalCoachSend";
 
@@ -180,6 +190,7 @@ beforeEach(() => {
   mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows: [], cut: false });
   mocks.prepareAnalysis.mockResolvedValue("analysis-ticket");
   mocks.cancelAnalysis.mockResolvedValue(undefined);
+  mocks.speechPlaybackControl.mockResolvedValue(true);
   mocks.repertoireContext.mockResolvedValue({ text: null, partial: false });
   mocks.computeAnalysisKeyFromRoot.mockResolvedValue(KEY);
   mocks.personalTurn.mockResolvedValue({
@@ -678,6 +689,202 @@ describe("a model list read before the panel mounts (plan 13, T1 and T2)", () =>
     await settleFor(20);
     expect(status(el)).toBe(translations["PersonalCoach.Start.NotReadyInTime"]);
     expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("Explain and what the composer holds (f-20261229-07, f-20261229-08)", () => {
+  function explainRequest(tree: ReturnType<typeof createTreeStore>, question: string) {
+    return {
+      ...debriefRequest(tree),
+      kind: "explain" as const,
+      analysisKey: undefined,
+      question,
+    };
+  }
+
+  /** The panel at a board with an answer running that ends only through `end`. */
+  async function whileAnswering() {
+    const store = await readyStore();
+    const answer = deferred<object>();
+    mocks.personalTurn.mockReturnValueOnce(answer.promise);
+    const { tab, tree } = boardTab();
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    const explain = (question: string) =>
+      act(async () => store.set(coachExplainRequestFamily(tab), explainRequest(tree, question)));
+    await explain("Explain A.");
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    const end = () =>
+      act(async () =>
+        answer.resolve({
+          type: "completed",
+          text: "Done.",
+          segments: [{ type: "text", text: "Done." }],
+        }),
+      );
+    return { store, el, tab, tree, explain, end };
+  }
+
+  const waitingText = (store: ReturnType<typeof createStore>) =>
+    store.get(personalWaitingQuestionAtom)?.request.question;
+
+  test("during an answer every Explain waits, the typed draft stays, and they go out by themselves", async () => {
+    const { store, el, explain, end } = await whileAnswering();
+    await act(async () => store.set(personalDraftAtom, "my long typed text"));
+    await explain("Explain B.");
+    await explain("Explain C.");
+    expect(store.get(personalDraftAtom)).toBe("my long typed text");
+    expect(waitingText(store)).toBe("Explain B.\n\nExplain C.");
+    expect(status(el)).toBeNull();
+
+    await end();
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+    expect((mocks.personalTurn.mock.calls[1][2] as PersonalTurnInput).question).toBe(
+      "Explain B.\n\nExplain C.",
+    );
+    expect(store.get(personalDraftAtom)).toBe("my long typed text");
+  });
+
+  test.each(["", "typed"])(
+    "an Explain does not join a question waiting from another game (draft: %j)",
+    async (draft) => {
+      const { store, el, tab, explain } = await whileAnswering();
+      await explain("Explain B.");
+      const waiting = store.get(personalWaitingQuestionAtom)!;
+      for (const elsewhere of [
+        { tab: "another-tab", documentId: waiting.request.board!.documentId },
+        { tab, documentId: -1 },
+        // Asked in the dock.
+        null,
+      ]) {
+        const board = elsewhere ? { ...waiting.request.board!, ...elsewhere } : undefined;
+        const other = { ...waiting, request: { ...waiting.request, board } };
+        await act(async () => {
+          store.set(personalWaitingQuestionAtom, other);
+          store.set(personalDraftAtom, draft);
+        });
+        await explain("Explain C.");
+        expect(store.get(personalWaitingQuestionAtom)).toBe(other);
+        expect(store.get(personalDraftAtom)).toBe(draft || "Explain C.");
+        expect(status(el)).toBe(translations["PersonalCoach.Start.Running"]);
+      }
+    },
+  );
+
+  test("an Explain that no longer fits the waiting question says so and fills an empty draft only", async () => {
+    const { store, el, explain } = await whileAnswering();
+    await explain("Explain B.");
+    const { request } = store.get(personalWaitingQuestionAtom)!;
+    act(() => {
+      addWaitingQuestion(store, { ...request, question: "x".repeat(MAX_QUESTION_CHARS - 20) });
+    });
+    const before = store.get(personalWaitingQuestionAtom);
+    await explain("Explain C, which is too long.");
+    expect(store.get(personalWaitingQuestionAtom)).toBe(before);
+    expect(store.get(personalDraftAtom)).toBe("Explain C, which is too long.");
+    expect(el.querySelector('[data-testid="personal-coach-waiting-refused"]')?.textContent).toBe(
+      translations["PersonalCoach.Waiting.TooLong"],
+    );
+    await explain("Explain D, which is too long.");
+    expect(store.get(personalDraftAtom)).toBe("Explain C, which is too long.");
+  });
+
+  test("the line of an earlier Explain goes when a later one waits or meets another block", async () => {
+    const { store, el, explain } = await whileAnswering();
+    const refused = () => el.querySelector('[data-testid="personal-coach-waiting-refused"]');
+    await explain("Explain B.");
+    const waiting = store.get(personalWaitingQuestionAtom)!;
+    const elsewhere = { ...waiting, request: { ...waiting.request, board: undefined } };
+    const full = {
+      ...waiting,
+      request: { ...waiting.request, question: "x".repeat(MAX_QUESTION_CHARS) },
+    };
+
+    await act(async () => store.set(personalWaitingQuestionAtom, elsewhere));
+    await explain("Explain C.");
+    expect(status(el)).toBe(translations["PersonalCoach.Start.Running"]);
+    await act(async () => store.set(personalWaitingQuestionAtom, full));
+    await explain("Explain D.");
+    expect(status(el)).toBeNull();
+    expect(refused()).not.toBeNull();
+    await act(async () => store.set(personalWaitingQuestionAtom, elsewhere));
+    await explain("Explain E.");
+    expect(refused()).toBeNull();
+    expect(status(el)).toBe(translations["PersonalCoach.Start.Running"]);
+    await act(async () => store.set(personalWaitingQuestionAtom, waiting));
+    await explain("Explain F.");
+    expect(waitingText(store)).toBe("Explain B.\n\nExplain F.");
+    expect(status(el)).toBeNull();
+  });
+
+  test("with the notice not accepted the typed draft stays and the line names the block until it is gone", async () => {
+    const store = await readyStore();
+    store.set(personalCoachNoticeAcceptedAtom, []);
+    store.set(personalDraftAtom, "my long typed text");
+    const { tab, tree } = boardTab();
+    store.set(coachExplainRequestFamily(tab), explainRequest(tree, "Explain A."));
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() =>
+      expect(status(el)).toBe(translations["PersonalCoach.Start.NoticeNotAccepted"]),
+    );
+    expect(store.get(personalDraftAtom)).toBe("my long typed text");
+    await act(async () => store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]));
+    expect(status(el)).toBeNull();
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
+  test("when nothing blocks it is sent into the conversation, asks nothing and leaves the draft", async () => {
+    const store = await readyStore();
+    store.set(personalConversationAtom, {
+      id: "c",
+      messages: [{ id: "q1", role: "user" as const, text: "Earlier" }],
+    });
+    store.set(personalDraftAtom, "my long typed text");
+    const { tab, tree } = boardTab();
+    store.set(coachExplainRequestFamily(tab), explainRequest(tree, "Explain A."));
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    expect(button(el, "personal-coach-start-new")).toBeNull();
+    expect(store.get(personalDraftAtom)).toBe("my long typed text");
+  });
+
+  test("an Explain that is sent ends the reading of the last answer", async () => {
+    const store = await readyStore();
+    const { tab, tree } = boardTab();
+    await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await act(async () => store.set(coachReadingAtom, playingReading()));
+    await act(async () =>
+      store.set(coachExplainRequestFamily(tab), explainRequest(tree, "Explain A.")),
+    );
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    expect(store.get(coachReadingAtom)).toBeNull();
+    expect(mocks.speechPlaybackControl).toHaveBeenCalledWith("job-1", "stop");
+  });
+
+  test("a waiting Explain ends the reading when it is asked, not when it goes out by itself", async () => {
+    const { store, explain, end } = await whileAnswering();
+    await act(async () => store.set(coachReadingAtom, playingReading()));
+    await explain("Explain B.");
+    expect(store.get(coachReadingAtom)).toBeNull();
+    expect(mocks.speechPlaybackControl).toHaveBeenCalledWith("job-1", "stop");
+
+    const next = playingReading({ jobId: "job-2" });
+    await act(async () => store.set(coachReadingAtom, next));
+    await end();
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+    expect(store.get(coachReadingAtom)).toMatchObject({ jobId: "job-2" });
+  });
+
+  test("an Explain that is not asked leaves the reading alone", async () => {
+    const store = await readyStore();
+    store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null });
+    const { tab, tree } = boardTab();
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await act(async () => store.set(coachReadingAtom, playingReading()));
+    await act(async () =>
+      store.set(coachExplainRequestFamily(tab), explainRequest(tree, "Explain A.")),
+    );
+    await vi.waitFor(() => expect(status(el)).toBe(translations["PersonalCoach.Start.NoModel"]));
+    expect(store.get(coachReadingAtom)).toMatchObject({ jobId: "job-1" });
   });
 });
 

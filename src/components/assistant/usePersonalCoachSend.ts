@@ -18,6 +18,7 @@ import type { TreeStore } from "@/state/store/tree";
 import { pageKindOf } from "@/utils/coach/pageKind";
 import type { LocalEngine } from "@/utils/engines";
 import { gameOriginKey } from "@/utils/tabs";
+import { stopReading } from "./coachReading";
 
 /**
  * Where the Coach is shown in a board panel (step 4, K1): the tab and its game, the Coach's engine
@@ -46,15 +47,16 @@ export type PersonalCoachSend = {
     /** A personal Coach turn is running in this window. */
     running: boolean;
     /**
-     * Sends `text` into the current conversation; does nothing unless `ready` and idle. At the
-     * board, `debrief` marks the debrief's first message (K3), and `boardSend` is a board part the
-     * start procedure already built (K5).
+     * Sends `text` into the current conversation and ends the reading of an earlier answer; does
+     * nothing unless `ready` and idle. At the board, `debrief` marks the debrief's first message
+     * (K3), and `boardSend` is a board part the start procedure already built (K5).
      */
     send: (text: string, options?: PersonalSendOptions) => void;
     /**
-     * Lets a question from the composer wait for the running answer (2026-12-10); it goes out
-     * when that answer ends. Returns why it could not wait, or `null` when it waits. A board
-     * question carries the board as it is now, or `boardSend` when it was asked earlier.
+     * Lets a question from the composer or from Explain wait for the running answer (2026-12-10);
+     * it goes out when that answer ends. Returns why it could not wait, or `null` when it waits,
+     * which also ends the reading of an earlier answer. A board question carries the board as it
+     * is now, or `boardSend` when it was asked earlier.
      */
     wait: (
         text: string,
@@ -171,6 +173,7 @@ export function usePersonalCoachSend(
             if (running) return;
             const request = requestOf(text, options);
             if (!request) return;
+            stopReading(atoms);
             void sendPersonalCoachMessage(atoms, request);
             board?.onSent?.();
         },
@@ -182,8 +185,10 @@ export function usePersonalCoachSend(
             const request = requestOf(text, { pictures, boardSend });
             if (!request) return "notReady" as const;
             const refusal = addWaitingQuestion(atoms, request);
-            if (refusal === null) board?.onSent?.();
-            return refusal;
+            if (refusal !== null) return refusal;
+            stopReading(atoms);
+            board?.onSent?.();
+            return null;
         },
         [atoms, board, requestOf],
     );

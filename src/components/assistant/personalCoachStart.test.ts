@@ -7,6 +7,7 @@ import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSel
 import type { LocalEngine } from "@/utils/engines";
 
 vi.mock("@/platform/tauri", () => ({ tauri: {} }));
+vi.mock("./coachReading", () => ({ stopReading: vi.fn() }));
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
 }));

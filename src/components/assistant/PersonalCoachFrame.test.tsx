@@ -1,3 +1,4 @@
+import { playingReading } from "@/tests/coachReading";
 import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
@@ -715,17 +716,7 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
     const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
     await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
-    store.set(coachReadingAtom, {
-      jobId: "job-1",
-      messageId: "a0",
-      status: "playing",
-      marker: null,
-      chunk: null,
-      sources: [],
-      speed: 1,
-      voice: null,
-      byItself: false,
-    });
+    store.set(coachReadingAtom, playingReading());
 
     await act(async () => typeDraft(el, "And now?"));
     await click(el.querySelector('button[aria-label="Send"]'));

@@ -49,7 +49,7 @@ import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { CoachReadAloud } from "./CoachReadAloud";
 import { CoachReadingBar } from "./CoachReadingBar";
 import { CoachVoiceOffer } from "./CoachVoiceOffer";
-import { coachReadingAtom, spokenRanges, stopReading } from "./coachReading";
+import { coachReadingAtom, spokenRanges } from "./coachReading";
 import { markAskedByVoice } from "./coachVoiceInput";
 import { useCoachVoiceInput } from "./useCoachVoiceInput";
 import { questionBefore, useCoachReading } from "./useCoachReading";
@@ -959,8 +959,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     if (!ready || start.starting || !asksSomething) return;
     // A clicked Send goes away or is disabled now; the question field keeps the keyboard.
     questionInput.current?.focus();
-    // A new question ends the reading of the last answer and a recording.
-    stopReading(atoms);
+    // A new question ends a recording; sending it, or letting it wait, ends the reading of the
+    // last answer.
     voice.cancel();
     const byVoice = voice.askedByVoice();
     const pictures = [...attachments.pictures];
@@ -1202,7 +1202,9 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               settled={requestsSettled}
               blocker={blocker}
               send={sendMessageText}
-              setDraft={setDraft}
+              wait={waitWithQuestion}
+              reportWaitRefusal={setWaitRefusal}
+              reportBlocker={start.reportBlocker}
               begin={start.begin}
               reportNotReadyInTime={start.reportNotReadyInTime}
             />

@@ -14,15 +14,20 @@ import {
   personalDraftAtom,
   personalRunningTurnAtom,
   personalStartRequestAtom,
+  personalWaitingQuestionAtom,
 } from "@/state/personalCoach";
 import { loadGamesPacket } from "@/utils/coach/gamesDigest";
 import { useTabAtom } from "@/state/tabScope";
 import { warnSafely } from "@/platform/errors";
-import { personalBoardAbandoned, startNewPersonalConversation } from "@/state/personalCoachTurns";
+import {
+  personalBoardAbandoned,
+  startNewPersonalConversation,
+  type WaitingQuestionRefusal,
+} from "@/state/personalCoachTurns";
 import type { PersonalBoardSend } from "@/state/personalCoachBoard";
 import {
   type PersonalCoachBoardContext,
-  type PersonalSendOptions,
+  type PersonalCoachSend,
   personalBoardSend,
 } from "./usePersonalCoachSend";
 
@@ -230,7 +235,24 @@ export function useStartProcedure({
     [setNotice, t],
   );
 
-  return { starting, notice: notice?.text ?? null, question, begin, reportNotReadyInTime };
+  /**
+   * For a question that does not go through `begin`: names what blocks it until nothing does, or
+   * takes an older line away with `null`.
+   */
+  const reportBlocker = useCallback(
+    (blocked: StartBlocker | null) =>
+      setNotice(blocked && startBlockerText(t, blocked), "untilUnblocked"),
+    [setNotice, t],
+  );
+
+  return {
+    starting,
+    notice: notice?.text ?? null,
+    question,
+    begin,
+    reportNotReadyInTime,
+    reportBlocker,
+  };
 }
 
 /** The question with three answers before a piece of work replaces or joins a conversation. */
@@ -340,7 +362,7 @@ function useTakeRequest<R extends { id: string; clickedAt: number }>({
 function practiceFeedbackWork(
   session: string,
   text: string,
-  send: (text: string, options?: PersonalSendOptions) => void,
+  send: PersonalCoachSend["send"],
   t: TFunction,
 ): StartWork {
   return {
@@ -351,29 +373,41 @@ function practiceFeedbackWork(
   };
 }
 
+/** Puts a question that cannot be sent now into the composer, never over what the player typed. */
+function fillEmptyDraft(atoms: ReturnType<typeof useAtomStore>, question: string) {
+  atoms.set(personalDraftAtom, (draft) => (draft.trim() === "" ? question : draft));
+}
+
 /**
  * Consumes a request for the board's Coach panel (step 4, K3) once the lists have settled: the
  * Review panel's Explain and debrief, dropped when the document or the position changed or the
  * request outlived its lifetime, and Practice's feedback on a stored session, which only the
- * lifetime drops. Explain is an ordinary question with the board part, or the draft when it
- * cannot be sent now; a debrief starts through the start procedure, and its moves must still have
- * the request's analysis key; practice feedback starts through the start procedure with
- * {@link practiceFeedbackWork}. Rendered only in a board panel.
+ * lifetime drops. Explain is an ordinary question with the board part: while an answer runs it
+ * waits for it like a typed question, but joins only a question already waiting from this game,
+ * because the joined question carries one board. When it can neither be sent nor wait, it fills an
+ * empty composer, never over a typed draft, and a line says why. A debrief starts through the
+ * start procedure, and its moves must still have the request's analysis key; practice feedback
+ * starts through the start procedure with {@link practiceFeedbackWork}. Rendered only in a board
+ * panel.
  */
 export function BoardCoachRequests({
   board,
   settled,
   blocker,
   send,
-  setDraft,
+  wait,
+  reportWaitRefusal,
+  reportBlocker,
   begin,
   reportNotReadyInTime,
 }: {
   board: PersonalCoachBoardContext;
   settled: boolean;
   blocker: StartBlocker | null;
-  send: (text: string, options?: PersonalSendOptions) => void;
-  setDraft: (text: string) => void;
+  send: PersonalCoachSend["send"];
+  wait: PersonalCoachSend["wait"];
+  reportWaitRefusal: (refusal: WaitingQuestionRefusal | null) => void;
+  reportBlocker: (blocker: StartBlocker | null) => void;
   begin: (work: StartWork) => Promise<void>;
   reportNotReadyInTime: () => void;
 }) {
@@ -381,6 +415,30 @@ export function BoardCoachRequests({
   const atoms = useAtomStore();
   const documentId = useStore(board.tree, (state) => state.documentId);
   const currentFen = useStore(board.tree, (state) => state.currentNode().fen);
+
+  const explain = (text: string) => {
+    // The lines of an earlier Explain are over.
+    reportWaitRefusal(null);
+    reportBlocker(null);
+    if (!blocker) {
+      send(text);
+      return;
+    }
+    const waiting = atoms.get(personalWaitingQuestionAtom)?.request;
+    const joinsThisGame =
+      !waiting || (waiting.board?.tab === board.tab && waiting.board.documentId === documentId);
+    if (blocker === "running" && joinsThisGame) {
+      const refusal = wait(text);
+      if (refusal === null) return;
+      if (refusal !== "notReady") {
+        reportWaitRefusal(refusal);
+        fillEmptyDraft(atoms, text);
+        return;
+      }
+    }
+    fillEmptyDraft(atoms, text);
+    reportBlocker(blocker);
+  };
 
   useTakeRequest({
     requestAtom: useTabAtom(coachExplainRequestFamily),
@@ -406,8 +464,7 @@ export function BoardCoachRequests({
       const text = request.question.trim();
       if (text === "") return;
       if (request.kind !== "debrief") {
-        if (blocker) setDraft(text);
-        else send(text);
+        explain(text);
         return;
       }
       const tree = board.tree;
@@ -466,7 +523,7 @@ export function CoachPageStartRequests({
 }: {
   settled: boolean;
   blocker: StartBlocker | null;
-  send: (text: string, options?: PersonalSendOptions) => void;
+  send: PersonalCoachSend["send"];
   begin: (work: StartWork) => Promise<void>;
   reportNotReadyInTime: () => void;
 }) {
@@ -484,9 +541,7 @@ export function CoachPageStartRequests({
       if (request.kind === "planWithCoach") {
         // While the Coach cannot send yet, the question waits in an empty composer, never over a
         // draft the player typed; the procedure then names what blocks it (step 8, R3.3).
-        if (blocker && atoms.get(personalDraftAtom).trim() === "") {
-          atoms.set(personalDraftAtom, request.question);
-        }
+        if (blocker) fillEmptyDraft(atoms, request.question);
         void begin({
           stillValid: () => true,
           prepare: async () => "ready",

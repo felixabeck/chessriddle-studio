@@ -9,6 +9,7 @@ import type { PersonalCoachSend } from "./usePersonalCoachSend";
 const mocks = vi.hoisted(() => ({
   sendPersonalCoachMessage: vi.fn(),
   addWaitingQuestion: vi.fn(),
+  stopReading: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -24,6 +25,8 @@ vi.mock("@/state/personalCoachTurns", () => ({
   sendPersonalCoachMessage: mocks.sendPersonalCoachMessage,
   addWaitingQuestion: mocks.addWaitingQuestion,
 }));
+
+vi.mock("./coachReading", () => ({ stopReading: mocks.stopReading }));
 
 const { usePersonalCoachSend } = await import("./usePersonalCoachSend");
 const { personalCoachNoticeAcceptedAtom, personalRunningTurnAtom } =
@@ -124,6 +127,7 @@ describe("usePersonalCoachSend", () => {
     act(() => latest.send("Hello"));
 
     expect(mocks.sendPersonalCoachMessage).not.toHaveBeenCalled();
+    expect(mocks.stopReading).not.toHaveBeenCalled();
   });
 
   test("pictures alone are sent and wait; empty text without pictures does neither", async () => {
@@ -166,11 +170,14 @@ describe("usePersonalCoachSend", () => {
       language: "de-DE",
       page: "coach",
     });
+    // Only a question that really waits ends the reading of the last answer.
+    expect(mocks.stopReading).toHaveBeenCalledExactlyOnceWith(store);
     expect(latest.wait("Too long")).toBe("tooLong");
     expect(mocks.sendPersonalCoachMessage).not.toHaveBeenCalled();
 
     await render(selection(null));
     expect(latest.wait("No model")).toBe("notReady");
+    expect(mocks.stopReading).toHaveBeenCalledOnce();
     expect(mocks.addWaitingQuestion).toHaveBeenCalledTimes(2);
   });
 });
