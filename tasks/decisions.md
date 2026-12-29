@@ -24112,3 +24112,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** 544 B of Entry are the English texts, the rest is the bundler's split of the chess library into a chunk of its own, which the lazy runner shares. The total holds about 600 B of texts per language, the runner with its host, notice and line, and the same split. Reversal path: restore the ceilings of d-20261229-05 when the check is removed.
 * **Decided by:** Claude Code (Opus 5.6), build of the ChessDB check, 2026-12-29 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"b6597cd1a1ebe6f171ea3e46a2a4b7b3941b97c2f9a1bea15a65a4a78c94cfdc","input_sha256":"b6d40389de067e7bbb2968c43772182daf744e2a6007c74fc9b6c8ca1ac3625d","kind":"mutation-receipt","operation":"0264c8afb87fd5362bda76da65535ada5ccdff3b37fa48ef064be092e915322f","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261229-10 — Which total ceiling holds the Coach's tools of the ChessDB check?
+
+* **Question:** The Coach's four tools of the ChessDB check (d-20261229-06), the moves kept on purpose, two new strings in each of the 20 languages and a paragraph in the help page of 19 languages exceed the total ceiling of d-20261229-07.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 5,471,000 B; keep Entry 687,000 B and largest lazy 938,000 B. Base, the candidate of d-20261229-07: 685,642 B Entry, 937,367 B largest lazy (`src/routes/index.lazy.tsx`), 5,453,261 B total; candidate: 685,851 B Entry, 937,776 B largest lazy (same route), 5,466,401 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +209 B Entry, +409 B largest lazy, +13,140 B total.
+* **Rejected:** Leaving the help paragraph out of the translated pages: a player who reads Studio in another language would not learn that the check exists or what it sends.
+* **Reason:** Most of the total is text in 20 languages; the tools load with the Coach's turn. No library was added. Reversal path: restore the ceilings of d-20261229-05 when the check is removed.
+* **Decided by:** Claude Code (Opus 5.6), build of the ChessDB check, 2026-12-29 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"657331fc0bdd01bfb3a7b7f0ae0f6c38ee71cca91a4a6f4fb647fdba2cf9699b","input_sha256":"2a431efe647b1a88d056b4a238a5a6ff3feaea50618178a5c323360f5a686424","kind":"mutation-receipt","operation":"745e6eeefaa838e98abcaecae528a36b0c0a2f4070209d81b4a0909842335b0c","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-10"],"target":"decisions-ledger","v":1} -->
