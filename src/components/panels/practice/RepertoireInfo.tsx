@@ -92,7 +92,13 @@ import {
   type PartCount,
 } from "@/utils/repertoireCounts";
 import { lineCardPositions } from "@/utils/repertoireFolders";
-import { severalReplies, tableMovesAt, transposingMovesAt } from "@/utils/repertoireLines";
+import { nodesOfPausedChapters, type PauseChange } from "@/utils/oneReplyTraining";
+import {
+  isOpenEntry,
+  severalReplies,
+  tableMovesAt,
+  transposingMovesAt,
+} from "@/utils/repertoireLines";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
 import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
@@ -624,6 +630,31 @@ function RepertoireView() {
     [atoms, currentTab, position, store],
   );
 
+  // The merged tree does not show which chapters are paused, and so which moves no active chapter
+  // trains; the file's document does.
+  const mergedDocument =
+    treeTab && repertoireDocument?.status === "ready" && repertoireDocument.tree !== null
+      ? repertoireDocument
+      : null;
+  const inactive = useMemo(
+    () => (mergedDocument ? nodesOfPausedChapters(root, mergedDocument) : undefined),
+    [mergedDocument, root],
+  );
+  const chapterOnly =
+    !treeTab && isFileBackedTab(currentTab) && currentTab.gameOrigin.file.numGames > 1;
+  // Only a stored repertoire is trained. In a tree tab the paused chapters must be known first.
+  const canPause =
+    getTabStoredFile(currentTab) !== undefined &&
+    !commandSaving &&
+    (!treeTab || mergedDocument !== null);
+  const pauseUnavailable = treeTab && repertoireDocument !== null && mergedDocument === null;
+  const pauseTraining = useCallback(
+    (changes: PauseChange[]) => {
+      if (isSettledCurrent()) store.getState().setTrainingPauses(changes);
+    },
+    [store, isSettledCurrent],
+  );
+
   if (!currentTab) return null;
 
   if (folders || shownView !== "table") {
@@ -667,7 +698,18 @@ function RepertoireView() {
           <RetryableLazyPanel
             key="replies"
             load={() => import("./SeveralRepliesList")}
-            panelProps={{ root, orientation, goToMove, goToMoveWithSound, onBack: back }}
+            panelProps={{
+              root,
+              orientation,
+              startPath,
+              inactive,
+              chapterOnly,
+              pauseUnavailable,
+              goToMove,
+              goToMoveWithSound,
+              onPause: canPause ? pauseTraining : undefined,
+              onBack: back,
+            }}
             operation="repertoire-several-replies-load"
             logLabel="Several replies list failed to load"
             loadFailedText={t("Board.Repertoire.ListLoadFailed")}
@@ -911,6 +953,7 @@ function RepertoireView() {
             store={store}
             root={root}
             orientation={orientation}
+            inactive={inactive}
             onOpenReplies={() => setShownView("replies")}
             importButton={isEmptyTree ? null : importPgnButton}
           />
@@ -1594,19 +1637,22 @@ function PanelRow({
 
 /**
  * The end of the panel: what the user may want to look over in the repertoire (positions with
- * several own moves that are not confirmed yet, and open variations), then the tree's counts beside
+ * several own moves in training that are not confirmed, and open variations), then the tree's counts beside
  * the import button.
  */
 function RepertoireFooter({
   store,
   root,
   orientation,
+  inactive,
   onOpenReplies,
   importButton,
 }: {
   store: TreeStore;
   root: TreeNode;
   orientation: "white" | "black";
+  /** The nodes no active chapter trains (`nodesOfPausedChapters`). */
+  inactive: ReadonlySet<TreeNode> | undefined;
   onOpenReplies: () => void;
   importButton: ReactNode;
 }) {
@@ -1615,12 +1661,12 @@ function RepertoireFooter({
   const deferred = useTreeViewDeferred(store);
   const confirmed = useAtomValue(confirmedRepliesAtom);
   const replies = useMemo(
-    () => (deferred ? [] : severalReplies(root, orientation)),
-    [deferred, orientation, root],
+    () => (deferred ? [] : severalReplies(root, orientation, inactive)),
+    [deferred, orientation, root, inactive],
   );
-  const unconfirmed = useMemo(() => {
+  const openReplies = useMemo(() => {
     const keys = new Set(confirmed);
-    return replies.filter((entry) => !keys.has(entry.key)).length;
+    return replies.filter((entry) => isOpenEntry(entry, keys)).length;
   }, [confirmed, replies]);
   const { openVariations } = figures.stats;
   return (
@@ -1632,8 +1678,8 @@ function RepertoireFooter({
             <PanelRow
               label={t("Board.Repertoire.Replies.Open")}
               detail={t("Board.Repertoire.Check.RepliesDesc")}
-              count={unconfirmed}
-              // With every entry confirmed the list still offers to show them.
+              count={openReplies}
+              // With every entry settled the list still offers to show them.
               onClick={replies.length > 0 ? onOpenReplies : undefined}
               data-open-several-replies
             />

@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將章節顯示為單一樹狀結構或清單、將變化歸入分組、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: c5ce50009ede23c8
+source: 823173e541355d87
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫檔案中的對局稱為章節，例如每個變例一章。開啟開局庫檔案時，其所有章節會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -43,7 +43,7 @@ source: c5ce50009ede23c8
 樹上的清單：
 - 單一章節的 {{label:Board.Tabs.Repertoire}} 分頁中，表格下方的 {{label:Board.Repertoire.Lines.Open}} 會列出目前局面下的每個變化，每列一個：從此處編號的著法、其中最深的名稱以及著法數。換序標誌表示該變化以另一種著法順序儲存，或在樹的其他位置繼續。按兩下某個變化或按 Enter，可在新的分析棋盤中開啟它；在那裡的變更不會改變開局庫。
 - 按一下變化以選取（Shift+按一下選取範圍，或使用 {{label:Board.Repertoire.Lines.SelectAll}}），然後一起刪除。確認框會說明將刪除多少變化和著法；{{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`) 可以將其復原。你也可以這樣刪除示範對局或其他不想留在樹中的變化。
-- {{label:Board.Repertoire.Replies.Open}} 列出你的開局庫中有不只一步己方著法的局面；標記為 ?、?? 或 ?! 的著法不計入。按一下某個局面或其中一步著法即可前往；清單保持開啟，因此你可以在棋譜中修改或刪除著法後繼續。{{label:Board.Repertoire.Replies.Confirm}} 只會在此清單中隱藏項目：你的檔案和練習保持不變，當其著法改變時項目會再次出現。{{label:Board.Repertoire.Check.Title}} 下的對應列會顯示你尚未確認的局面數。
+- {{label:Board.Repertoire.Replies.Open}} 列出你的開局庫中有不只一步己方著法的局面；標記為 ?、?? 或 ?! 的著法不計入。按一下某個局面或其中一步著法即可前往；清單保持開啟，因此你可以在棋譜中修改或刪除著法後繼續。{{label:Board.Repertoire.Replies.TrainOnly}} 會將你選擇的著法保留在訓練中，並暫停其他著法及其後的所有內容；它們也會從對手準備中移除。{{label:Board.Repertoire.Replies.TrainMainMoves}} 會一次處理清單中的所有局面：預覽會顯示每個局面保留哪一步，點擊另一步即可改為保留它，取消勾選的局面保持不變。你在對局中的第一步起初未勾選，因為它往往代表整個開局庫。復原一次即可還原整個操作。在開局庫的樹中，這涵蓋所有章節；在某一章節的分頁中，僅涵蓋該章節。{{label:Board.Repertoire.Replies.Confirm}} 只會在此清單中隱藏項目：你的檔案和練習保持不變，當其著法改變時項目會再次出現。{{label:Board.Repertoire.Check.Title}} 下的對應列會顯示仍有多個未確認著法在訓練中的局面數。
 
 開局庫的樹與章節：
 - 從 [[page:library]] 或 [[page:new-tab]] 開啟開局庫時會開啟它的樹：每個檔案對應一個分頁，其中所有屬於開局庫棋色的章節都會合併成一棵樹。再次開啟該檔案會回到該分頁。

@@ -166,6 +166,20 @@ describe("Read mode", () => {
         expect(store.getState().deleteMoves([[0, 0, 1]])).toBe(1);
     });
 
+    test("setTrainingPauses is a command in Read: it runs, and is refused while one is being saved", () => {
+        const store = readRepertoire();
+        const steps = store.getState().history.past.length;
+        const paused = () => store.getState().getNode([0])?.trainingPaused === true;
+        store.setState({ readCommandSave: {} as TreeStoreState["readCommandSave"] });
+        store.getState().setTrainingPauses([{ path: [0], paused: true }]);
+        expect(paused()).toBe(false);
+        store.setState({ readCommandSave: null });
+        store.getState().setTrainingPauses([{ path: [0], paused: true }]);
+        expect(paused()).toBe(true);
+        expect(store.getState().dirty).toBe(true);
+        expect(store.getState().history.past).toHaveLength(steps + 1);
+    });
+
     test("setFolderMarks is a command in Read: one undo step, all or nothing", () => {
         const store = readRepertoire();
         const steps = store.getState().history.past.length;

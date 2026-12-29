@@ -10,6 +10,7 @@ import { persist, type PersistStorage } from "zustand/middleware";
 import type { GameAnalysis, Outcome, Score } from "@/bindings";
 import i18n from "@/i18n";
 import { writeClipboardText } from "@/utils/clipboard";
+import type { PauseChange } from "@/utils/oneReplyTraining";
 import { persistStorageWriteError } from "../storageWriteError";
 import {
     prepareTreeForStorage,
@@ -292,6 +293,12 @@ export interface TreeStoreState extends TreeState {
      * One undo step; in Read a command, saved at once.
      */
     setTrainingPaused: (path: number[], paused: boolean) => void;
+    /**
+     * Sets or takes off the training pause of each move in `changes` itself, in order: a pause also
+     * takes off the marks below it, a resume leaves them. All or nothing, so one unresolved path
+     * changes nothing. One undo step; in Read a command, saved at once.
+     */
+    setTrainingPauses: (changes: readonly PauseChange[]) => void;
     /** Replays remaining moves from the scoresheet after a stop or a mid-game correction. One undo step. */
     continueScoresheet: () => void;
     /**
@@ -985,7 +992,15 @@ type TreeMarkupActions = Pick<
     | "setPositionOrder"
     | "setFolderMarks"
     | "setTrainingPaused"
+    | "setTrainingPauses"
 >;
+
+/** Takes the pause marks off `top` and every move below it. */
+function clearTrainingPauses(top: TreeNode) {
+    for (const { node } of treeIterator(top)) {
+        if (node.trainingPaused) delete node.trainingPaused;
+    }
+}
 
 /**
  * The `set` producer for nextBranch (`1`) / previousBranch (`-1`): steps to the adjacent sibling,
@@ -2003,10 +2018,27 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         if (top.trainingPaused) break;
                     }
                     if ((top.trainingPaused === true) === paused) return;
-                    for (const { node } of treeIterator(top)) {
-                        if (node.trainingPaused) delete node.trainingPaused;
-                    }
+                    clearTrainingPauses(top);
                     if (paused) top.trainingPaused = true;
+                }),
+            ),
+
+        setTrainingPauses: (changes) =>
+            set(
+                produce((state) => {
+                    const resolves = ({ path }: PauseChange) =>
+                        path.length > 0 && getResolvedPathLength(state.root, path) === path.length;
+                    if (!changes.every(resolves)) return;
+                    for (const { path, paused } of changes) {
+                        const node = getNodeAtPath(state.root, path);
+                        if ((node.trainingPaused === true) === paused) continue;
+                        if (paused) {
+                            clearTrainingPauses(node);
+                            node.trainingPaused = true;
+                        } else {
+                            delete node.trainingPaused;
+                        }
+                    }
                 }),
             ),
     };
@@ -2053,6 +2085,7 @@ export const UNDOABLE_EDITS = [
     "setPositionOrder",
     "setFolderMarks",
     "setTrainingPaused",
+    "setTrainingPauses",
 ] as const;
 
 /**
@@ -2267,6 +2300,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     setPositionOrder: "command",
     setFolderMarks: "command",
     setTrainingPaused: "command",
+    setTrainingPauses: "command",
     makeMove: "move",
     makeMoves: "move",
     addReadMoves: "command",

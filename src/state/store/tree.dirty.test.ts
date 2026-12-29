@@ -120,6 +120,7 @@ const WITHOUT_EFFECT: Record<Exclude<Edit, "setFen" | "applyPgnEdit">, Call> = {
     setPositionOrder: (state) => state.setPositionOrder([[1], [0]]),
     setFolderMarks: (state) => state.setFolderMarks([{ path: [0], folder: "Open games" }]),
     setTrainingPaused: (state) => state.setTrainingPaused([0], false),
+    setTrainingPauses: (state) => state.setTrainingPauses([{ path: [0], paused: false }]),
 };
 
 /**
@@ -166,6 +167,7 @@ const WITH_EFFECT: Record<
     setPositionOrder: (state) => state.setPositionOrder([[0], [1]]),
     setFolderMarks: (state) => state.setFolderMarks([{ path: [0], folder: undefined }]),
     setTrainingPaused: (state) => state.setTrainingPaused([0], true),
+    setTrainingPauses: (state) => state.setTrainingPauses([{ path: [0], paused: true }]),
 };
 
 describe("the unsaved flag of an edit", () => {

@@ -5,6 +5,7 @@ import { act, useContext, useLayoutEffect } from "react";
 import { useStore } from "zustand";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { buildDocument } from "@/state/repertoireDocument";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
@@ -172,6 +173,10 @@ Object.defineProperty(window, "ResizeObserver", {
 });
 
 const askedRevisions = vi.hoisted(() => [] as unknown[]);
+/** The document the panel reads in place of the file's, while a test sets one. */
+const documentOverride = vi.hoisted(() => ({
+  current: undefined as import("@/state/repertoireDocument").RepertoireDocument | undefined,
+}));
 vi.mock("./useRepertoireDocument", async (original) => {
   const actual = await original<typeof import("./useRepertoireDocument")>();
   return {
@@ -180,7 +185,8 @@ vi.mock("./useRepertoireDocument", async (original) => {
       ...args: Parameters<typeof actual.useTabRepertoireDocument>
     ): ReturnType<typeof actual.useTabRepertoireDocument> => {
       askedRevisions.push(args[3]);
-      return actual.useTabRepertoireDocument(...args);
+      const document = actual.useTabRepertoireDocument(...args);
+      return documentOverride.current ?? document;
     },
   };
 });
@@ -2693,6 +2699,127 @@ test("on a move played beside the repertoire the lines list numbers its lines fr
   expect(text).not.toMatch(/2\.\.\.[\s\u00a0]Nf3/);
 });
 
+describe("training one move per position from the panel", () => {
+  // The virtualised list needs a height.
+  const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute("data-replies-scroll") ? 400 : 60;
+      },
+    });
+  });
+  afterEach(() => {
+    documentOverride.current = undefined;
+    if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+  });
+
+  const chapter = (index: number, lines: string[][], paused = false) => {
+    const tree = defaultTree();
+    tree.root = treeFromLines(lines);
+    tree.headers.orientation = "white";
+    if (paused) tree.headers.other = { Training: "paused" };
+    return { index, stamp: `s${index}`, parsed: { tree, losses: [] } };
+  };
+  // 2. Nf3 and 2. Nc3 stand in active chapters, 2. Bc4 and 1. d4 only in a paused one.
+  const fileDocument = () =>
+    buildDocument(
+      "r",
+      [
+        chapter(0, [["e4", "e5", "Nf3"]]),
+        chapter(1, [["e4", "e5", "Nc3"]]),
+        chapter(2, [["e4", "e5", "Bc4"], ["d4"]], true),
+      ],
+      null,
+    );
+  const open = async (
+    kind: "repertoireTree" | "file" | "none",
+    shown: import("@/state/repertoireDocument").RepertoireDocument,
+  ) => {
+    documentOverride.current = shown;
+    const initial = structuredClone(fileDocument().tree!);
+    initial.headers.orientation = "white";
+    let tree!: TreeStore;
+    const { file } = repertoireFileOrigin(3) as Extract<Tab["gameOrigin"], { kind: "file" }>;
+    const origin: Tab["gameOrigin"] =
+      kind === "file" ? { kind, file, gameNumber: 0 } : kind === "none" ? { kind } : { kind, file };
+    await renderRepertoireInfo(
+      initial,
+      `one-move-${kind}-${shown.status}`,
+      (value) => {
+        tree = value;
+      },
+      undefined,
+      origin,
+    );
+    await flush();
+    const count = host.querySelector("[data-open-several-replies]")?.textContent;
+    await act(async () => host.querySelector<HTMLElement>("[data-open-several-replies]")!.click());
+    await vi.waitFor(() => expect(host.querySelector("[data-several-replies]")).not.toBeNull());
+    return { tree, count };
+  };
+  const trainMain = () => host.querySelector<HTMLElement>("[data-replies-train-main]");
+
+  test("a tree tab leaves paused chapters' moves out, pauses the others and counts what is open", async () => {
+    const { tree, count } = await open("repertoireTree", fileDocument());
+    expect(count).toMatch(/1$/);
+    expect(host.textContent).not.toContain("Replies.ChapterOnly");
+    // While a Read command is being saved nothing can be paused.
+    const saving = { readCommandSave: {} } as unknown as Partial<ReturnType<TreeStore["getState"]>>;
+    await act(async () => tree.setState(saving));
+    expect(trainMain()).toBeNull();
+    await act(async () => tree.setState({ readCommandSave: null }));
+    await act(async () => trainMain()!.click());
+    // An edit the panel has not drawn yet: its paths are another tree's, so nothing is written.
+    await act(async () => {
+      tree.getState().setPositionName([0], "Open");
+      host.querySelector<HTMLElement>("[data-replies-apply]")!.click();
+    });
+    const knight = () => tree.getState().root.children[0].children[0].children[1];
+    expect([knight().san, knight().trainingPaused]).toEqual(["Nc3", undefined]);
+    await act(async () => trainMain()!.click());
+    await act(async () => host.querySelector<HTMLElement>("[data-replies-apply]")!.click());
+    const replies = tree.getState().root.children[0].children[0].children;
+    expect(replies.map((node) => [node.san, node.trainingPaused === true])).toEqual([
+      ["Nf3", false],
+      ["Nc3", true],
+      ["Bc4", false],
+    ]);
+    await act(async () => host.querySelector<HTMLElement>("[data-repertoire-list-back]")!.click());
+    expect(host.querySelector("[data-open-several-replies]")?.textContent).toMatch(/0$/);
+  });
+
+  test("a tree tab whose file cannot be read as a tree pauses nothing and says so", async () => {
+    await open("repertoireTree", {
+      ...fileDocument(),
+      tree: null,
+      noTree: { reason: "bound", bound: "games" },
+    });
+    expect(trainMain()).toBeNull();
+    expect(host.textContent).toContain("Replies.PauseUnavailable");
+  });
+
+  test("a chapter's own tab says that it covers this chapter only", async () => {
+    const { count } = await open("file", fileDocument());
+    expect(trainMain()).not.toBeNull();
+    expect(host.textContent).toContain("Replies.ChapterOnly");
+    // Its own practice ignores a chapter's pause, and so does the list: 1. d4 and 2. Bc4 count.
+    expect(count).toMatch(/2$/);
+  });
+
+  test("a chapter's tab pauses without the file's tree, a board without a file never", async () => {
+    await open("file", { ...fileDocument(), tree: null, noTree: { reason: "starts" } });
+    expect(trainMain()).not.toBeNull();
+    expect(host.textContent).not.toContain("Replies.PauseUnavailable");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await open("none", fileDocument());
+    expect(trainMain()).toBeNull();
+    expect(host.querySelector("[data-replies-train-only]")).toBeNull();
+  });
+});
+
 test("the lists open from the panel and go back to it; a confirmed position leaves the count of several replies", async () => {
   const initial = defaultTree();
   initial.root = treeFromLines([
@@ -2704,7 +2831,7 @@ test("the lists open from the panel and go back to it; a confirmed position leav
   await renderRepertoireInfo(initial, "repertoire-info-lists");
   await flush();
   const pane = () => host.querySelector("[data-repertoire-pane]")!;
-  expect(pane().textContent).not.toMatch(/Replies\.(Desc|ShowConfirmed|Empty)/);
+  expect(pane().textContent).not.toMatch(/Replies\.(Desc|ShowSettled|Empty)/);
   expect(host.querySelector("[data-several-replies]")).toBeNull();
   // The start (1. e4, 1. d4) and after 1. e4 e5 (2. Nf3, 2. Bc4).
   const repliesRow = () => host.querySelector("[data-open-several-replies]")?.textContent;

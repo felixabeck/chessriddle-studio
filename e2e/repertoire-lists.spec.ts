@@ -165,7 +165,7 @@ test("repertoire-lists: Several replies goes to a position, and a confirmed entr
     await mockScenario({ commands: commands() });
     await openRepertoire(page);
     // Before the list is opened its row shows only the count.
-    await expect(panel(page)).not.toContainText("Show confirmed");
+    await expect(panel(page)).not.toContainText("Show settled");
     const repliesRow = panel(page).locator("[data-open-several-replies]");
     await expect(repliesRow).toContainText("Positions with several moves of yours");
     // The start and the position after 1. e4 e5.
@@ -184,7 +184,7 @@ test("repertoire-lists: Several replies goes to a position, and a confirmed entr
     await expect(entries).toHaveCount(2);
     await afterE5.locator("[data-replies-confirm]").click();
     await expect(entries).toHaveCount(1);
-    await expect(list.locator("input[data-replies-show-confirmed]")).toHaveCount(1);
+    await expect(list.locator("input[data-replies-show-settled]")).toHaveCount(1);
     await list.locator("[data-repertoire-list-back]").click();
     // The table shows White's moves after 1. e4 e5.
     await expect(panel(page).locator('[data-repertoire-row="Nf3"]')).toHaveCount(1);
@@ -196,4 +196,48 @@ test("repertoire-lists: Several replies goes to a position, and a confirmed entr
     await panel(page).locator("[data-open-several-replies]").click();
     await expect(panel(page).locator("[data-replies-entry]")).toHaveCount(1);
     await expect(panel(page).locator('[data-replies-entry="0.0"]')).toHaveCount(0);
+});
+
+test("repertoire-lists: Train only the main moves previews, pauses and undoes in one step", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: commands() });
+    await openRepertoire(page);
+    await panel(page).locator("[data-open-several-replies]").click();
+    const list = panel(page).locator("[data-several-replies]");
+    const entry = (path: string) => list.locator(`[data-replies-entry="${path}"]`);
+    await list.locator("[data-replies-train-main]").click();
+
+    // The first move is left to the player; after 1. e4 e5 the main move stays.
+    await expect(entry("").locator("input[data-replies-tick]")).not.toBeChecked();
+    await expect(entry("0.0").locator("input[data-replies-tick]")).toBeChecked();
+    await expect(entry("0.0").locator('[data-replies-reply="Nf3"]')).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await expect(list.locator("[data-replies-apply]")).toHaveText("Pause 1 move");
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(list).toHaveScreenshot("repertoire-several-replies-preview.png");
+
+    await list.locator("[data-replies-apply]").click();
+    await expect(list.locator("[data-replies-entry]")).toHaveCount(1);
+    const paused = page.locator("#bottomRight [data-notation-training-paused]");
+    await expect(paused).toHaveCount(1);
+    await page.keyboard.press("Control+z");
+    await expect(paused).toHaveCount(0);
+    await expect(list.locator("[data-replies-entry]")).toHaveCount(2);
+
+    // One position by its menu: the other move stays, and the settled entry shows the paused one.
+    await entry("0.0").locator("[data-replies-train-only]").click();
+    await page.locator('[data-replies-keep="Bc4"]').click();
+    await expect(list.locator("[data-replies-entry]")).toHaveCount(1);
+    await list.locator("input[data-replies-show-settled]").click({ force: true });
+    await expect(entry("0.0").locator('[data-replies-reply="Nf3"]')).toHaveAttribute(
+        "data-replies-paused",
+        "true",
+    );
+    await page.mouse.move(0, 0);
+    await expect(list).toHaveScreenshot("repertoire-several-replies-settled.png");
 });

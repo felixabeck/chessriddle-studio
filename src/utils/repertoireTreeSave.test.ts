@@ -14,8 +14,15 @@ import { PGN_TEXT_MAX } from "@/state/store/tabStorage";
 import { createTreeStore } from "@/state/store/tree";
 import { formatPgnEval, parsePGNWithLossReport } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
+import { decideOneReply, firstMovePositions, pauseChangesFor } from "@/utils/oneReplyTraining";
 import { compareRepertoireTrees, planTreeSave } from "@/utils/repertoireTreeSave";
-import { createNode, getBoardState, type TreeNode, type TreeState } from "@/utils/treeReducer";
+import {
+    createNode,
+    defaultTree,
+    getBoardState,
+    type TreeNode,
+    type TreeState,
+} from "@/utils/treeReducer";
 
 type Ready = Extract<RepertoireDocument, { status: "ready" }>;
 
@@ -366,6 +373,28 @@ describe("planTreeSave", () => {
                 delete at(root, "e4", "e5").trainingPaused;
             });
             expect(resumed).toEqual({ written: [0, 1], roots: [[], [], []] });
+        });
+
+        test("one move kept in the tree is kept in every chapter, whichever holds the others", async () => {
+            const texts = [
+                W("1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4)"),
+                W("1. e4 e5 2. Nc3 (2. Nf3 Nc6 3. d4)"),
+                W("1. d4 d5"),
+            ];
+            const { written, roots } = await save(texts, (root) => {
+                const store = createTreeStore(undefined, { ...defaultTree(), root });
+                const firstMoves = firstMovePositions(root, "white");
+                const decisions = decideOneReply(root, {
+                    color: "white",
+                    decides: (position) => !firstMoves.has(position),
+                });
+                store
+                    .getState()
+                    .setTrainingPauses(pauseChangesFor(root, "white", decisions).changes);
+                root.children = structuredClone(store.getState().root.children);
+            });
+            expect(written).toEqual([0, 1]);
+            expect(roots).toEqual([["e4 e5 Nf3 Nc6 Bc4"], ["e4 e5 Nf3 Nc6 d4", "e4 e5 Nc3"], []]);
         });
 
         test("a line resumed below a move its chapter pauses leaves the lines beside it paused", async () => {

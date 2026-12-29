@@ -108,6 +108,7 @@
           "src/utils/moveNotation.ts",
           "src/utils/namedPositionLines.ts",
           "src/utils/namedPositionNesting.ts",
+          "src/utils/oneReplyTraining.ts",
           "src/utils/onlineSite.ts",
           "src/utils/openBook.ts",
           "src/utils/pgnComment.ts",

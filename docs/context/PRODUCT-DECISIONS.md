@@ -2421,3 +2421,13 @@ finding ids and date.
 - **Ruled out:** Only saying that the file comes back, because the button then does not do what it says. Moving the file to the trash on every computer, because a wrongly detected removal would spread.
 - **Finding:** f-20261228-23.
 - **Date:** 2026-12-28.
+
+## 2026-12-29 — Training only one own move per position
+
+- **Question:** Where a repertoire holds a main move and an alternative of the player's own, practice accepts both and trains the lines after both. Should the Coach pause the alternatives one by one, or should Studio do it?
+- **Choice (Felix, 2026-12-29, accepting the recommendation):** Studio does it. The list of positions with several own moves gets "Train only one move" per position and "Train only the main moves" for all of them after a preview, over all chapters in the repertoire's tree. The Coach gets the same as one tool. A position is settled, and leaves the list, once one move is in training or the player confirmed several; a new alternative brings it back.
+- **Felix's words (verbatim, 2026-12-29):** "sometimes I have in my variations in my repertoire two moves for me. I have one as the main line and one where I always say alternative or something like this. And for the training, for the spaced repetition, I only want one option all the time, because otherwise it gets confusing for me if I see both options." On the proposal: "Do everything as you recommend."
+- **In the recommendation Felix answered:** the first move in training is kept, not simply the first; deliberate choices such as 1.e4 and 1.d4 are caught by the preview; chapters that hold different moves are shown and chosen; a paused alternative also leaves opponent preparation, as every pause does.
+- **Ruled out:** a second kind of pause for training alone; letting the Coach go through the chapters by reading them.
+- **Decided by the implementing session (not Felix's words):** the player's first move of the game starts unticked, because it often stands for a whole repertoire; the switch "Show confirmed" became "Show settled"; "Confirm" keeps all moves in training, as before; nothing is paused by itself when a new alternative is added. Technical record: `d-20261229-08`.
+- **Date:** 2026-12-29.

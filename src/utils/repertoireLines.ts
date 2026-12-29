@@ -16,6 +16,7 @@ import {
     getNodeAtPath,
     getResolvedPathLength,
     repertoireNodeSet,
+    trainedNodes,
     type TreeNode,
 } from "./treeReducer";
 
@@ -255,7 +256,13 @@ export function lineDeletion(
 }
 
 /** An own reply held at a position, where a click on it goes. */
-export type HeldReply = { san: string; node: TreeNode; path: number[] };
+export type HeldReply = {
+    san: string;
+    node: TreeNode;
+    path: number[];
+    /** In training at one of the places that hold it at least. */
+    trained: boolean;
+};
 
 /** A position where the repertoire holds several own replies. */
 export type SeveralRepliesEntry = {
@@ -270,24 +277,52 @@ export type SeveralRepliesEntry = {
     name?: string;
 };
 
+/** Whether several of the entry's moves are in training, so practice asks and accepts more than one. */
+export function trainsSeveral(entry: SeveralRepliesEntry): boolean {
+    return entry.replies.filter((reply) => reply.trained).length > 1;
+}
+
+/** Whether the entry still asks for a choice: several moves in training the player did not confirm. */
+export function isOpenEntry(entry: SeveralRepliesEntry, confirmed: ReadonlySet<string>): boolean {
+    return trainsSeveral(entry) && !confirmed.has(entry.key);
+}
+
 /**
  * Every position of `root` where `color` is to move and the tree holds two or more own replies,
  * over all occurrences of the position in the repertoire (`repertoireNodeSet`: a reply marked ?, ?? or
  * ?! is a "why not" line, and neither it nor a position below it counts, d-20261202-79). One entry
- * per position at its first such occurrence, in tree order.
+ * per position at its first such occurrence, in tree order. A paused reply stays in the entry, not
+ * `trained`; `inactive` nodes are not trained either (`nodesOfPausedChapters`).
  */
-export function severalReplies(root: TreeNode, color: "white" | "black"): SeveralRepliesEntry[] {
+export function severalReplies(
+    root: TreeNode,
+    color: "white" | "black",
+    inactive?: ReadonlySet<TreeNode>,
+): SeveralRepliesEntry[] {
     const entries: SeveralRepliesEntry[] = [];
     const held = repertoireNodeSet(root, color);
+    const trained = new Set<TreeNode>();
+    for (const { node } of trainedNodes(root, color)) if (!inactive?.has(node)) trained.add(node);
     for (const [boardState, places] of Object.entries(getMemoizedBoardStateMap(root, []))) {
         const occurrences = places.filter((place) => held.has(place.node));
         const replies: HeldReply[] = [];
-        const seen = new Set<string>();
+        const seen = new Map<string, HeldReply>();
         for (const occurrence of occurrences) {
             occurrence.node.children.forEach((child, index) => {
-                if (child.san === null || seen.has(child.san) || hasMistakeNag(child.nags)) return;
-                seen.add(child.san);
-                replies.push({ san: child.san, node: child, path: [...occurrence.path, index] });
+                if (child.san === null || hasMistakeNag(child.nags)) return;
+                const known = seen.get(child.san);
+                if (known) {
+                    known.trained ||= trained.has(child);
+                    return;
+                }
+                const reply = {
+                    san: child.san,
+                    node: child,
+                    path: [...occurrence.path, index],
+                    trained: trained.has(child),
+                };
+                seen.set(child.san, reply);
+                replies.push(reply);
             });
         }
         if (replies.length < 2) continue;

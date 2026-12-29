@@ -110,6 +110,11 @@ with `isTrainedMove`; the workspace index has `onPausedLine`. Coverage, gaps, li
 keep `repertoireNodes`. The mark covers the subtree, so ask `isPausedLine`, never the node's own
 field, whether a move is paused.
 
+Leaving one own move per position in training goes through `decideOneReply` and `pauseChangesFor`
+(`src/utils/oneReplyTraining.ts`, `d-20261229-08`), for the panel and the Coach alike. A merged tree
+does not show a chapter's `[Training "paused"]`: pass `nodesOfPausedChapters` as `inactive`, or a
+paused chapter's move is kept and the active one paused.
+
 ## DO
 
 * Anchor every move number, side to move and annotation colour to the root FEN. Mentally run new

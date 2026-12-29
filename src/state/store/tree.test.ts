@@ -3794,6 +3794,37 @@ test("setTrainingPaused pauses a line and resumes it from any of its moves, as o
     expect(marks()).toEqual([false, true, false]);
 });
 
+test("setTrainingPauses sets several marks as one undo step, all or nothing", () => {
+    const initial = defaultTree();
+    addMove(initial.root, "e2e4");
+    addMove(initial.root, "d2d4");
+    const [e4, d4] = initial.root.children;
+    addMove(e4, "e7e5");
+    addMove(d4, "d7d5");
+    e4.trainingPaused = true;
+    e4.children[0].trainingPaused = true;
+    d4.children[0].trainingPaused = true;
+    const store = createTreeStore(undefined, initial);
+    const marks = () =>
+        store
+            .getState()
+            .root.children.flatMap((node) => [node, node.children[0]])
+            .map((node) => node.trainingPaused === true);
+    const resume = { path: [0], paused: false };
+    const pause = { path: [1], paused: true };
+    store.getState().setTrainingPauses([resume, { path: [7], paused: true }]);
+    store.getState().setTrainingPauses([resume, { path: [], paused: true }]);
+    expect(marks()).toEqual([true, true, false, true]);
+    expect(store.getState().history.past).toHaveLength(0);
+
+    // A resume takes off the move's own mark only; a pause covers what follows.
+    store.getState().setTrainingPauses([resume, pause]);
+    expect(marks()).toEqual([false, true, true, false]);
+    expect(store.getState().history.past).toHaveLength(1);
+    store.getState().undo();
+    expect(marks()).toEqual([true, true, false, true]);
+});
+
 test("a Coach line mark leaves a move that becomes its parent's first child", () => {
     const tree = defaultTree();
     tree.root.children = [
