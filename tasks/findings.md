@@ -43201,7 +43201,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A voice download that ends after the player moved on reads the old answer aloud, with no visible Stop
 
-* **ID:** f-20261229-33 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-33 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/assistant/SpeechDownloads.tsx:33-36`; `src/components/assistant/CoachReadAloud.tsx:64-72`; `src/components/assistant/SpeechEntryRow.tsx:104-114`; `src/components/assistant/coachReading.ts:385-391`
@@ -43210,6 +43210,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** keep the wish in state beside the `needsDownload` problem, clear it in `stopReading` (which already runs on a new question, a change of conversation and closing the Coach), and have `onReady` read only while the wish stands. Do not clear the problem itself, or the running download's row disappears. The composer's `onReady` (`useCoachVoiceInput.tsx:232`) only clears a problem and needs no change.
 * **Proof:** component test: start the install, change the conversation, resolve the install, expect no `speechPlay`; the same for a new question. Control: the player stays and the answer is read.
 * **Prior art:** 1ff676774 (a picked voice takes over once installed). `docs/coach.md` (Voice): another conversation, a new question and closing the Coach end a reading.
+* **Done (2026-12-29, d7bf8ab50):** the wish is `readOnceDownloadedAtom` in `coachReading.ts`, cleared by `stopReading`; the download row stays. `SpeechDownloads` no longer reports from the row that ran the install: the shown request reads the installed list natively when it appears and when the shared list changes. So an answer asked for meanwhile is read too, also after an install in the settings.
+* **Rejected:** deciding from the cached list (SWR): an outdated one asked for the download again without end in a test. Checking the installing row's own entries: it missed another answer that needed fewer of them.
+* **Known and left:** when reading the installed list fails right after an install succeeded, the row only stays as it was (as before this change); Read then shows the failure.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"0a190ac4518db82e0aae4dfb165aeade1f8fea8df66fcafee29bc365bc78b040","header_sha256":"0d81a30c0ad1726e0ff310046da083f7459ab9425d1d138f131c934aa39ab145","header_status":"handled","input_sha256":"fed94b9b9ba9b1d23f2dde595264cbfd4a4fe8c8a8cfbcfb770ee0c8a6d2afe7","kind":"mutation-receipt","operation":"b76fb794a68cf332c8a51ff983c2aba162b93521f8f8ee18665b2d92cb582c18","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-33"],"target":"f-20261229-33","v":1} -->
 
 ### Reading aloud garbles large numbers, dates and times of day, and pauses in the middle of "21. Dezember"
 
