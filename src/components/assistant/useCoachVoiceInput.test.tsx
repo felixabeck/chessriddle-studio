@@ -77,6 +77,8 @@ function render(conversationId = "c1", initial = "") {
   );
 }
 
+const microphone = () =>
+  host.querySelector('[data-testid="coach-voice-input"]') as HTMLButtonElement;
 const field = () => host.querySelector("textarea") as HTMLTextAreaElement;
 
 /** Starts a session and returns its id. */
@@ -114,10 +116,23 @@ afterEach(() => {
 describe("useCoachVoiceInput", () => {
   test("recognized text goes into the draft at the cursor", async () => {
     render("c1", "Erst dann");
-    const id = await record();
+    act(() => field().focus());
     field().setSelectionRange(4, 4);
+    // The microphone button takes the focus; the cursor stays where it was.
+    act(() => microphone().focus());
+    const id = await record();
     send(id, text("Sf3"));
     expect(field().value).toBe("Erst Sf3 dann");
+  });
+
+  test("recognized text goes to the end of a draft whose field had no focus yet", async () => {
+    render("c1", "What about the endgame?");
+    act(() => microphone().focus());
+    const id = await record();
+    // What a field reports when it was just mounted.
+    field().setSelectionRange(0, 0);
+    send(id, text("And the opening?"));
+    expect(field().value).toBe("What about the endgame? And the opening?");
   });
 
   test("a question counts as asked by voice until its draft is empty, also after an edit", async () => {

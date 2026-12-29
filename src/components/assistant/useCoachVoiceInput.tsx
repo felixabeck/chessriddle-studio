@@ -70,7 +70,8 @@ function errorText(t: TFunction, error: VoiceInputError): string {
 
 /**
  * Asking the Coach by voice (O9): the microphone starts a recording, the microphone or Enter
- * stops it, and what was said goes into the draft at the cursor, never sent. Closing the Coach,
+ * stops it, and what was said goes into the draft at the cursor (at its end while the field was
+ * not focused yet), never sent. Closing the Coach,
  * changing the conversation and sending a question cancel a recording. A question whose draft got
  * recognized text counts as asked by voice, also after an edit, so its answer is read aloud under
  * "When I asked by voice".
@@ -105,6 +106,18 @@ export function useCoachVoiceInput({
   /** The subscription to the events: a recording starts only once it stands. */
   const listening = useRef<Promise<unknown>>(Promise.resolve());
   const spokenDraft = useRef(false);
+  /**
+   * The field that had the focus last. A field that was just mounted reports its cursor at 0, which
+   * nobody chose: its selection counts only once it had the focus.
+   */
+  const focusedInput = useRef<EventTarget | null>(null);
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target === inputRef.current) focusedInput.current = event.target;
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [inputRef]);
   useEffect(() => {
     if (draft.trim() === "") spokenDraft.current = false;
   }, [draft]);
@@ -119,7 +132,9 @@ export function useCoachVoiceInput({
       const next = insertRecognized(
         draftRef.current,
         text,
-        input ? { start: input.selectionStart, end: input.selectionEnd } : null,
+        input && input === focusedInput.current
+          ? { start: input.selectionStart, end: input.selectionEnd }
+          : null,
       );
       spokenDraft.current = true;
       setDraftRef.current(next.draft);
