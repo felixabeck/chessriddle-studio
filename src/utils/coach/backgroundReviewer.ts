@@ -1,3 +1,4 @@
+import { INITIAL_FEN } from "chessops/fen";
 import type { createStore } from "jotai";
 import type {
     DatabaseHandle,
@@ -89,6 +90,7 @@ import {
     MAX_REVIEW_MAINLINE_PLIES,
     MAX_STORED_GAME_TIME_BYTES,
     MIN_REVIEW_MAINLINE_PLIES,
+    newestGamesFirst,
     parseUsableStoredAnalysis,
 } from "./reviewDocuments";
 import { buildGameSheet, GAME_SHEET_VERSION, type SheetAnalysisSource } from "./gameSheet";
@@ -113,7 +115,10 @@ export const BACKGROUND_MAX_HASH_MIB = 128;
 export const AFTER_ENGINE_GAME_DELAY_MS = 2_000;
 export const IDLE_POLL_INTERVAL_MS = 10 * 60 * 1000;
 export const NO_ENGINE_BATCH_SIZE = 5;
+/** So many games in a row may fail with an engine that still answers the check position. */
 const MAX_CONSECUTIVE_ENGINE_FAILURES = 3;
+/** The limit of the check whether the engine works at all (`BackgroundReviewer.checkEngine`). */
+const ENGINE_CHECK_GO_MODE: ReportGoMode = { t: "Time", c: 100 };
 
 export interface BackgroundReviewerStore {
     getSettings(): BackgroundReviewSettings;
@@ -376,6 +381,9 @@ interface PassContext {
 }
 
 interface QueuedGame {
+    source: ResolvedReviewSource;
+    /** The unreadable rows of the listing the game comes from, for its source's status. */
+    unreadableRows: number;
     item: ListedOwnGame;
     priorFailedAttempts: number;
     reason: PendingReason;
@@ -383,8 +391,8 @@ interface QueuedGame {
 
 /** What a pass does with a source once its stored reviews are in line with the listing. */
 type SourceWork =
-    /** Reviews the pending games inside the review window. */
-    | { kind: "automatic" }
+    /** Adds the pending games inside the review window to `queue`, which the pass then reviews. */
+    | { kind: "automatic"; queue: QueuedGame[] }
     /** Reviews the games of these requests, whatever their age or failed tries. */
     | { kind: "requested"; requests: readonly ReviewRequest[] }
     /** Only writes again what a stored analysis covers: no engine. */
@@ -412,6 +420,13 @@ type GameOutcome =
     | { status: "stop" }
     | { status: "retryLater" }
     | { status: "sourceFailed"; code: string };
+
+type EngineRun =
+    | { status: "ok"; analysis: GameAnalysis }
+    /** The engine was started for this run and failed. */
+    | { status: "failed"; error: unknown }
+    /** Says nothing about the engine: the run was stopped, or could not begin. */
+    | { status: "ended"; outcome: GameOutcome };
 
 export class BackgroundReviewer {
     private readonly startupDelayMs: number;
@@ -447,6 +462,11 @@ export class BackgroundReviewer {
     private runningAutomatic = false;
     /** Keys of the requests seen so far, to tell a new request from a removed one. */
     private knownRequests: ReadonlySet<string> = new Set();
+    /**
+     * Keys (`reviewRequestKey`) of the games that failed in this pass or in the ones it goes on
+     * from without a break. Automatic work leaves them alone until the next pass that starts anew.
+     */
+    private readonly failedInRun = new Set<string>();
     private consecutiveEngineFailures = 0;
     private engineFailed = false;
     private storeUnavailable = false;
@@ -767,8 +787,10 @@ export class BackgroundReviewer {
         return !this.disposed && token === this.runToken && !this.storeUnavailable;
     }
 
-    private launchPass(kind: "review" | "rebuild"): void {
+    /** `goesOn`: the pass takes over from one that ended this moment. */
+    private launchPass(kind: "review" | "rebuild", goesOn = false): void {
         if (this.disposed || this.activeRunPromise) return;
+        if (!goesOn) this.failedInRun.clear();
         this.pendingPassRequested = false;
         const token = ++this.runToken;
         const abort = new AbortController();
@@ -804,7 +826,7 @@ export class BackgroundReviewer {
                 this.getBlockedPhase() === null
             ) {
                 this.clearTimer();
-                this.launchPass("review");
+                this.launchPass("review", true);
             } else if (kind === "review") {
                 // The pass was blocked before it reached every source.
                 this.launchRebuildIfDue();
@@ -1028,14 +1050,26 @@ export class BackgroundReviewer {
 
         const automatic = kind === "review" && this.store.getSettings().enabled;
         this.runningAutomatic = automatic;
+        const queue: QueuedGame[] = [];
         for (const source of resolvedSources.resolved) {
             // With automatic review off, only what is open: after a change, all sources.
             const visit =
                 automatic || (this.openSources.has(source.sourceId) && this.openSourcesAreDue());
             if (!visit) continue;
-            const work: SourceWork = { kind: automatic ? "automatic" : "rebuild" };
+            const work: SourceWork = automatic ? { kind: "automatic", queue } : { kind: "rebuild" };
             if (!(await this.reviewSource(pass, source, work))) return;
         }
+        // Over all sources, so that a new game in one never waits for the old games of another.
+        const reviewed = await this.processQueue(
+            pass,
+            newestGamesFirst(queue, ({ item }) => item.game),
+            {
+                withEngine: true,
+                namesGames: true,
+                endsForPendingPass: true,
+            },
+        );
+        if (reviewed === "stop") return;
 
         if (!this.isTokenCurrent(token)) return;
         this.updateState({ sources: { ...sourceStatuses } }, token);
@@ -1145,8 +1179,8 @@ export class BackgroundReviewer {
 
     /**
      * Lists one source, brings its stored reviews in line with the listing, writes again what a
-     * stored analysis covers, and then does the engine's part of `work`. Answers whether the pass
-     * goes on; when not, it has ended itself.
+     * stored analysis covers, and then reviews the requested games or queues the pending ones, as
+     * `work` says. Answers whether the pass goes on; when not, it has ended itself.
      */
     private async reviewSource(
         pass: PassContext,
@@ -1249,10 +1283,11 @@ export class BackgroundReviewer {
         );
 
         const listedById = new Map(listing.ownGames.map((g) => [g.contentId, g]));
+        const { unreadableRows } = listing;
         const pending = reconcile.pending.flatMap(
             ({ contentId, priorFailedAttempts, reason }): QueuedGame[] => {
                 const item = listedById.get(contentId);
-                return item ? [{ item, priorFailedAttempts, reason }] : [];
+                return item ? [{ source, unreadableRows, item, priorFailedAttempts, reason }] : [];
             },
         );
 
@@ -1266,7 +1301,7 @@ export class BackgroundReviewer {
         // What failed here waits for the next pass. The engine cannot help, and an edited game that
         // counts as failed twice would never be rebuilt.
         const failed = new Set<string>();
-        const goesOn = await this.processQueue(pass, source, listing, rebuilds, {
+        const goesOn = await this.processQueue(pass, rebuilds, {
             withEngine: false,
             namesGames: work.kind !== "rebuild",
             onOutcome: ({ item }, outcome) => {
@@ -1280,22 +1315,34 @@ export class BackgroundReviewer {
         if (failed.size === 0 && !pending.some(waits)) this.openSources.delete(source.sourceId);
         if (work.kind === "rebuild") return true;
 
-        const requested = work.kind === "requested";
-        const due = requested
-            ? this.requestedGames(source.sourceId, requestedIds, listing, listedById, pending, [
-                  ...settled.filter((game) => game.state !== "failed").map((g) => g.contentId),
-                  ...rebuilt,
-              ])
-            : this.pendingGames(pending, inputs);
-        const queue = due.filter(
-            ({ item }) => !rebuilt.has(item.contentId) && !failed.has(item.contentId),
-        );
-        const reviewed = await this.processQueue(pass, source, listing, queue, {
+        const isLeft = ({ item }: QueuedGame) =>
+            !rebuilt.has(item.contentId) && !failed.has(item.contentId);
+        if (work.kind === "automatic") {
+            work.queue.push(
+                ...this.pendingGames(pending, inputs).filter(
+                    (game) =>
+                        isLeft(game) &&
+                        !this.failedInRun.has(
+                            reviewRequestKey({
+                                sourceId: source.sourceId,
+                                contentId: game.item.contentId,
+                            }),
+                        ),
+                ),
+            );
+            return true;
+        }
+
+        const due = this.requestedGames(source, requestedIds, listing, listedById, pending, [
+            ...settled.filter((game) => game.state !== "failed").map((g) => g.contentId),
+            ...rebuilt,
+        ]);
+        const reviewed = await this.processQueue(pass, due.filter(isLeft), {
             withEngine: true,
             namesGames: true,
             onOutcome: ({ item }, outcome) => {
                 // The answer is stored even when the pass was stopped a moment later.
-                if (requested && outcome.status === "done") {
+                if (outcome.status === "done") {
                     this.dropRequests([{ sourceId: source.sourceId, contentId: item.contentId }]);
                 }
             },
@@ -1305,28 +1352,35 @@ export class BackgroundReviewer {
 
     /**
      * Works through `queue` in its order. `stop` means that the pass has ended itself,
-     * `sourceFailed` that the source can not be read any further.
+     * `sourceFailed` that a source could not be read any further and its other games were left out.
      */
     private async processQueue(
         pass: PassContext,
-        source: ResolvedReviewSource,
-        listing: Extract<ListingOutcome, { status: "ok" }>,
         queue: readonly QueuedGame[],
         {
             withEngine,
             namesGames,
+            endsForPendingPass = false,
             onOutcome,
         }: {
             withEngine: boolean;
             /** Whether the status line names the games. */
             namesGames: boolean;
-            onOutcome: (game: QueuedGame, outcome: GameOutcome) => void;
+            /**
+             * Whether the pass ends after a game the engine reviewed when another pass is asked
+             * for: only a new pass lists the games that arrived meanwhile.
+             */
+            endsForPendingPass?: boolean;
+            onOutcome?: (game: QueuedGame, outcome: GameOutcome) => void;
         },
     ): Promise<"next" | "sourceFailed" | "stop"> {
         const { token, signal, repertoireSnapshot, sourceStatuses } = pass;
+        const failedSources = new Set<string>();
         let noEngineSinceYield = 0;
         for (const [idx, game] of queue.entries()) {
             if (!this.isTokenCurrent(token)) return "stop";
+            const { source, unreadableRows, item, priorFailedAttempts } = game;
+            if (failedSources.has(source.sourceId)) continue;
             let engine: LocalEngine | null = null;
             if (withEngine) {
                 engine = this.pickCurrentEngine();
@@ -1337,7 +1391,6 @@ export class BackgroundReviewer {
                 this.activeEngineFingerprint = engineFingerprint(engine);
             }
 
-            const { item, priorFailedAttempts } = game;
             if (namesGames) {
                 this.updateState(
                     {
@@ -1363,7 +1416,7 @@ export class BackgroundReviewer {
                 token,
                 signal,
             );
-            onOutcome(game, outcome);
+            onOutcome?.(game, outcome);
             if (!this.isTokenCurrent(token)) return "stop";
 
             if (outcome.status === "stop") {
@@ -1377,16 +1430,21 @@ export class BackgroundReviewer {
                 sourceStatuses[source.sourceId] = {
                     kind: "failed",
                     code: outcome.code,
-                    unreadableRows: listing.unreadableRows,
+                    unreadableRows,
                 };
                 this.updateState({ sources: { ...sourceStatuses } }, token);
-                return "sourceFailed";
+                failedSources.add(source.sourceId);
+                continue;
             }
 
             if (outcome.status === "done" && outcome.usedEngine) {
                 noEngineSinceYield = 0;
                 const ok = await this.sleepCancellable(this.afterEngineGameDelayMs, token);
                 if (!ok) return "stop";
+                if (endsForPendingPass && this.pendingPassRequested) {
+                    this.finishPassToIdle(token);
+                    return "stop";
+                }
             } else {
                 noEngineSinceYield += 1;
                 if (noEngineSinceYield >= this.noEngineBatchSize) {
@@ -1396,10 +1454,10 @@ export class BackgroundReviewer {
                 }
             }
         }
-        return "next";
+        return failedSources.size > 0 ? "sourceFailed" : "next";
     }
 
-    /** The pending games automatic review covers: inside the review window, newest first. */
+    /** The pending games automatic review covers: inside the review window. */
     private pendingGames(pending: readonly QueuedGame[], inputs: PassInputs): QueuedGame[] {
         const now = this.timers.now();
         return pending.filter(
@@ -1421,13 +1479,14 @@ export class BackgroundReviewer {
      * listing with gaps it waits. A game given up after failed tries is tried again.
      */
     private requestedGames(
-        sourceId: string,
+        source: ResolvedReviewSource,
         requested: readonly string[],
         listing: Extract<ListingOutcome, { status: "ok" }>,
         listedById: ReadonlyMap<string, ListedOwnGame>,
         pending: readonly QueuedGame[],
         finished: readonly string[],
     ): QueuedGame[] {
+        const { sourceId } = source;
         const pendingById = new Map(pending.map((game) => [game.item.contentId, game]));
         const queue: QueuedGame[] = [];
         const over: { sourceId: string; contentId: string }[] = [];
@@ -1438,6 +1497,8 @@ export class BackgroundReviewer {
             } else if (item) {
                 queue.push(
                     pendingById.get(contentId) ?? {
+                        source,
+                        unreadableRows: listing.unreadableRows,
                         item,
                         priorFailedAttempts: 0,
                         reason: "review",
@@ -1508,7 +1569,87 @@ export class BackgroundReviewer {
         const stored = await this.storeFailedSummary(source, item, code, attempts, token);
         if (stored === "stop") return { status: "stop" };
         if (stored === "retryLater") return { status: "retryLater" };
+        this.failedInRun.add(
+            reviewRequestKey({ sourceId: source.sourceId, contentId: item.contentId }),
+        );
         return { status: "done", usedEngine };
+    }
+
+    /**
+     * Has the engine analyse one line, as an operation that `stopActiveRun` can cancel. A run whose
+     * pass was stopped meanwhile is `ended`, whatever the engine answered.
+     */
+    private async runEngine(
+        engine: LocalEngine,
+        goMode: ReportGoMode,
+        line: { fen: string; moves: string[] },
+        token: number,
+        signal: AbortSignal,
+    ): Promise<EngineRun> {
+        const ended = (status: "stop" | "retryLater"): EngineRun => ({
+            status: "ended",
+            outcome: { status },
+        });
+        let operationId: string;
+        try {
+            operationId = await this.native.prepareAnalysis(BACKGROUND_REVIEW_TAB, { signal });
+        } catch (error) {
+            if (!this.isTokenCurrent(token)) return ended("stop");
+            // No engine was started and no game was looked at.
+            if (!isCancelledError(error) && !isEngineRetiredError(error)) {
+                warnSafely(
+                    `background reviewer: an analysis could not be prepared (${failureCodeOf(error)})`,
+                );
+            }
+            return ended("retryLater");
+        }
+
+        if (!this.isTokenCurrent(token)) {
+            try {
+                await this.native.cancelAnalysis(operationId);
+            } catch {
+                // Best-effort cleanup of superseded reservation.
+            }
+            return ended("stop");
+        }
+
+        this.activeOperationId = operationId;
+        try {
+            const analysis = await this.native.analyzeGame(
+                operationId,
+                BACKGROUND_REVIEW_TAB,
+                engine.handle,
+                engine.id,
+                goMode,
+                { ...line, annotateNovelties: false, referenceDb: null },
+                buildBackgroundEngineOptions(engine.settings),
+            );
+            return this.isTokenCurrent(token) ? { status: "ok", analysis } : ended("stop");
+        } catch (error) {
+            if (!this.isTokenCurrent(token)) return ended("stop");
+            if (isCancelledError(error) || isEngineRetiredError(error)) return ended("retryLater");
+            return { status: "failed", error };
+        } finally {
+            if (this.activeOperationId === operationId) this.activeOperationId = null;
+        }
+    }
+
+    /**
+     * Tells after a failed analysis whether the game or the engine is at fault: a very short
+     * analysis of the starting position, with the same engine and options.
+     */
+    private checkEngine(
+        engine: LocalEngine,
+        token: number,
+        signal: AbortSignal,
+    ): Promise<EngineRun> {
+        return this.runEngine(
+            engine,
+            ENGINE_CHECK_GO_MODE,
+            { fen: INITIAL_FEN, moves: [] },
+            token,
+            signal,
+        );
     }
 
     /**
@@ -1678,85 +1819,43 @@ export class BackgroundReviewer {
         // 5. Run engine analysis when no valid cached analysis exists.
         if (stored === null) {
             if (!engine) return { status: "needsEngine" };
-            let operationId: string;
-            try {
-                operationId = await this.native.prepareAnalysis(BACKGROUND_REVIEW_TAB, { signal });
-            } catch (error) {
-                if (!this.isTokenCurrent(token)) return { status: "stop" };
-                if (isCancelledError(error) || isEngineRetiredError(error)) {
-                    return { status: "retryLater" };
-                }
-                return fail(failureCodeOf(error), false);
-            }
-
-            if (!this.isTokenCurrent(token)) {
-                try {
-                    await this.native.cancelAnalysis(operationId);
-                } catch {
-                    // Best-effort cleanup of superseded reservation.
-                }
-                return { status: "stop" };
-            }
-
-            this.activeOperationId = operationId;
-            usedEngine = true;
-            const uciOptions = buildBackgroundEngineOptions(engine.settings);
             const goMode =
                 this.store.getSettings().strength === "own"
                     ? this.store.getReportSettings().goMode
                     : BACKGROUND_ANALYSIS_GO_MODE;
-            let analysisResult: GameAnalysis;
-            try {
-                analysisResult = await this.native.analyzeGame(
-                    operationId,
-                    BACKGROUND_REVIEW_TAB,
-                    engine.handle,
-                    engine.id,
-                    goMode,
-                    {
-                        fen: parsed.root.fen,
-                        moves: getPlayedLine(parsed.root),
-                        annotateNovelties: false,
-                        referenceDb: null,
-                    },
-                    uciOptions,
-                );
-            } catch (error) {
-                if (this.activeOperationId === operationId) {
-                    this.activeOperationId = null;
+            const line = { fen: parsed.root.fen, moves: getPlayedLine(parsed.root) };
+            const run = await this.runEngine(engine, goMode, line, token, signal);
+            if (run.status === "ended") return run.outcome;
+            usedEngine = true;
+            if (run.status === "failed") {
+                const code = failureCodeOf(run.error);
+                const check = await this.checkEngine(engine, token, signal);
+                if (check.status !== "ok") {
+                    warnSafely(
+                        `background reviewer: the analysis of ${shortGameId(item.contentId)} failed (${code}) and is not counted as a try`,
+                    );
                 }
-                if (!this.isTokenCurrent(token)) return { status: "stop" };
-                if (isCancelledError(error) || isEngineRetiredError(error)) {
-                    return { status: "retryLater" };
+                if (check.status === "ended") return check.outcome;
+                if (check.status === "failed") {
+                    // The engine is at fault: the game keeps its tries.
+                    warnSafely(
+                        `background reviewer: the engine does not work (${failureCodeOf(check.error)})`,
+                    );
+                    this.markEngineFailed();
+                    return { status: "stop" };
                 }
-
+                const recorded = await fail(code, true);
+                if (recorded.status !== "done") return recorded;
                 this.consecutiveEngineFailures += 1;
-                const failedWrite = await this.storeFailedSummary(
-                    source,
-                    item,
-                    failureCodeOf(error),
-                    priorFailedAttempts + 1,
-                    token,
-                );
-                if (failedWrite === "stop") return { status: "stop" };
-                if (failedWrite === "retryLater") return { status: "retryLater" };
-
                 if (this.consecutiveEngineFailures >= MAX_CONSECUTIVE_ENGINE_FAILURES) {
                     this.markEngineFailed();
                     return { status: "stop" };
                 }
-                return { status: "done", usedEngine: true };
-            }
-
-            if (this.activeOperationId === operationId) {
-                this.activeOperationId = null;
-            }
-            if (!this.isTokenCurrent(token)) {
-                return { status: "stop" };
+                return recorded;
             }
 
             this.consecutiveEngineFailures = 0;
-            const derived = deriveReport(analysisResult.positions, mainlineNodes);
+            const derived = deriveReport(run.analysis.positions, mainlineNodes);
             const analysisSource: SheetAnalysisSource = {
                 engine: engine.name,
                 goMode,

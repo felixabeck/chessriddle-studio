@@ -531,6 +531,10 @@ class FakeHarness {
         return { reviewed, failed };
     }
 
+    notifyDbWrite(): void {
+        for (const l of this.dbWriteListeners) l();
+    }
+
     notifyStore(): void {
         for (const l of this.storeListeners) l();
     }
@@ -1008,60 +1012,277 @@ describe("BackgroundReviewer (O7)", () => {
         await driver2.dispose();
     });
 
-    test("attempt counting: failed game offered once more, stopped at two; engine-retired and cancel are not attempts; 3 engine failures stop driver", async () => {
-        // 1. engine-retired and cancellation do not count as attempts.
-        const h1 = new FakeHarness();
-        h1.gamesByDb.set("db-mine", [makeGame(1)]);
-        h1.analyzeGameMock.mockRejectedValueOnce({
-            tag: "backend-error",
-            category: "engine-retired",
-            message: "retired",
-        });
-        const d1 = h1.createDriver();
-        d1.start();
-        await d1.waitForIdle();
-        expect(h1.putGameSummaryMock).not.toHaveBeenCalled();
-        expect(h1.state.phase).not.toBe("engineFailed");
-        await d1.dispose();
+    const ENGINE_ERROR = { tag: "backend-error", category: "engine-failure", message: "boom" };
 
-        // 2. Three engine failures in a row stop the driver in engineFailed; failed attempts increment.
-        const h2 = new FakeHarness();
-        h2.gamesByDb.set("db-mine", [
-            makeGame(1, { date: "2026.11.20" }),
-            makeGame(2, { date: "2026.11.21" }),
-            makeGame(3, { date: "2026.11.22" }),
-            makeGame(4, { date: "2026.11.23" }),
+    /** The analysis fails for the games `fails` names; the engine check (no moves) works. */
+    function failGames(h: FakeHarness, fails: (moves: string[]) => boolean = () => true): void {
+        h.analyzeGameMock.mockImplementation(async (_id, _tab, _engine, _engineId, _go, line) => {
+            if (line.moves.length > 0 && fails(line.moves)) throw ENGINE_ERROR;
+            return makeFakeAnalysis(line.moves.length);
+        });
+    }
+
+    test("a retired engine, a cancellation and an analysis that cannot be prepared are no tries", async () => {
+        const retired = { tag: "backend-error", category: "engine-retired", message: "retired" };
+        for (const step of ["analyze", "prepare", "analyzeCheck", "prepareCheck"] as const) {
+            const errors = [retired, CANCELLED_ANALYSIS];
+            if (step.startsWith("prepare")) errors.push(ENGINE_ERROR);
+            for (const error of errors) {
+                const h = new FakeHarness();
+                h.gamesByDb.set("db-mine", [makeGame(1), makeGame(2, { black: "Other" })]);
+                if (step.endsWith("Check")) h.analyzeGameMock.mockRejectedValueOnce(ENGINE_ERROR);
+                if (step === "prepareCheck") h.prepareAnalysisMock.mockResolvedValueOnce("op");
+                const mock = step.startsWith("analyze") ? h.analyzeGameMock : h.prepareAnalysisMock;
+                mock.mockRejectedValueOnce(error);
+                const driver = h.createDriver();
+                driver.start();
+                await driver.waitForIdle();
+                // The pass ends: the second game is not tried either.
+                expect(h.prepareAnalysisMock).toHaveBeenCalledTimes(step.endsWith("Check") ? 2 : 1);
+                expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+                expect(h.state.phase).toBe("idle");
+                await driver.dispose();
+            }
+        }
+    });
+
+    test.each([1, 5])(
+        "a broken engine costs none of %i waiting games a try, and all are reviewed once it works",
+        async (count) => {
+            const h = new FakeHarness();
+            h.gamesByDb.set(
+                "db-mine",
+                Array.from({ length: count }, (_, i) => makeGame(i + 1, { black: `Opp${i}` })),
+            );
+            h.analyzeGameMock.mockRejectedValue(ENGINE_ERROR);
+            const driver = h.createDriver();
+            driver.start();
+            await driver.waitForIdle();
+            h.notifyResume();
+            await driver.waitForIdle();
+
+            // Each pass: the newest game, then the check with the same engine.
+            expect(h.analyzeGameMock).toHaveBeenCalledTimes(4);
+            const [game, check] = h.analyzeGameMock.mock.calls;
+            expect(check[4]).toEqual({ t: "Time", c: 100 });
+            expect(check[5]).toMatchObject({ fen: INITIAL_FEN, moves: [] });
+            expect([check[2], check[3], check[6]]).toEqual([game[2], game[3], game[6]]);
+            expect(check[0]).not.toBe(game[0]);
+            expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+            expect(h.state.phase).toBe("engineFailed");
+
+            h.analyzeGameMock.mockImplementation(async (_id, _tab, _e, _eId, _go, line) =>
+                makeFakeAnalysis(line.moves.length),
+            );
+            h.notifyResume();
+            await driver.waitForIdle();
+            expect(h.state).toMatchObject({ phase: "idle", reviewedCount: count, failedCount: 0 });
+            await driver.dispose();
+        },
+    );
+
+    test("a game that fails with a working engine is given up after two tries", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        failGames(h);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        for (let pass = 0; pass < 2; pass++) {
+            expect(h.state.phase).toBe("idle");
+            driver.requestPassNow();
+            await driver.waitForIdle();
+        }
+        const attempts = h.putGameSummaryMock.mock.calls.map(([input]) => input.failedAttempts);
+        expect(attempts).toEqual([1, 2]);
+        await driver.dispose();
+    });
+
+    test("three games in a row that fail with an engine that passes the check stop the reviewer", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set(
+            "db-mine",
+            [1, 2, 3, 4].map((id) => makeGame(id, { black: `Opp${id}` })),
+        );
+        failGames(h);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.state).toMatchObject({ phase: "engineFailed", failedCount: 3 });
+        await driver.dispose();
+    });
+
+    test("a pause during the engine check cancels it and stores no try", async () => {
+        const h = new FakeHarness();
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        let failCheck!: (error: unknown) => void;
+        h.analyzeGameMock.mockRejectedValueOnce(ENGINE_ERROR).mockImplementationOnce(
+            () =>
+                new Promise<GameAnalysis>((_, reject) => {
+                    failCheck = reject;
+                }),
+        );
+        const driver = h.createDriver();
+        driver.start();
+        await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(2));
+        h.paused = true;
+        h.notifyStore();
+        expect(h.cancelAnalysisMock).toHaveBeenCalledWith("op-2");
+        // The late failure of the stopped check says nothing about the engine.
+        failCheck(ENGINE_ERROR);
+        await vi.waitFor(() => expect(h.state.phase).toBe("paused"));
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+        h.paused = false;
+        h.notifyStore();
+        await vi.waitFor(() => expect(h.state).toMatchObject({ phase: "idle", reviewedCount: 1 }));
+        await driver.dispose();
+    });
+
+    /** The opponents of the games whose review or failed try was stored, in that order. */
+    async function storedOpponents(h: FakeHarness): Promise<string[]> {
+        const names = new Map<string, string>();
+        for (const game of Array.from(h.gamesByDb.values()).flat()) {
+            names.set(await computeGameContentId(game), game.black);
+        }
+        return h.putGameSummaryMock.mock.calls.map(([input]) => names.get(input.contentId)!);
+    }
+
+    /** Twelve plies that end with `last`, so that no other game's stored analysis covers them. */
+    const movesEndingWith = (last: string) => OTHER_12_PLY_MOVES.replace("h6", last);
+
+    /** The listings, analyses and stored games, in their order. */
+    const workOf = (h: FakeHarness) =>
+        h.events
+            .map((e) => e.split(":")[0])
+            .filter((e) => /^(getGames|analyzeGame|putSummary)$/.test(e));
+
+    test("a game that arrives during automatic work is reviewed next, also in another source", async () => {
+        for (const [db, source] of [
+            ["db-mine", MINE_SOURCE],
+            ["db-other", OTHER_SOURCE],
+        ] as const) {
+            const h = new FakeHarness();
+            h.dbHandles.set("other.db3", makeDbHandle("db-other"));
+            h.identity = { ...h.identity, sources: [MINE_SOURCE, OTHER_SOURCE] };
+            const old = (id: number, last: string) =>
+                makeGame(id, {
+                    date: `2026.11.1${9 - id}`,
+                    black: `Old${id}`,
+                    moves: movesEndingWith(last),
+                });
+            h.gamesByDb.set("db-mine", [old(1, "h6"), old(3, "a6"), old(4, "b6")]);
+            h.gamesByDb.set("db-other", [old(2, "c6")]);
+            h.analyzeGameMock.mockImplementationOnce(async (_id, _tab, _e, _eId, _go, line) => {
+                const played = makeGame(9, { date: "2026.11.27", black: "New" });
+                h.gamesByDb.set(db, [played, ...h.gamesByDb.get(db)!]);
+                h.notifyDbWrite();
+                return makeFakeAnalysis(line.moves.length);
+            });
+            const driver = h.createDriver();
+            driver.start();
+            await driver.waitForIdle();
+            expect([source.fileName, await storedOpponents(h)]).toEqual([
+                source.fileName,
+                ["Old1", "New", "Old2", "Old3", "Old4"],
+            ]);
+            // One new listing for the write, none for the other analyses.
+            expect(h.analyzeGameMock).toHaveBeenCalledTimes(5);
+            expect(h.listSourcesMock).toHaveBeenCalledTimes(2);
+            await driver.dispose();
+        }
+    });
+
+    test("a write ends the pass neither after a review without the engine nor between requests", async () => {
+        const cached = new FakeHarness();
+        cached.gamesByDb.set(
+            "db-mine",
+            ["A", "B", "C"].map((black, i) => makeGame(i + 1, { black })),
+        );
+        const store = cached.putGameSummaryMock.getMockImplementation()!;
+        cached.putGameSummaryMock.mockImplementation(async (input) => {
+            // The second game takes the stored analysis of the first.
+            if (cached.putGameSummaryMock.mock.calls.length === 2) cached.notifyDbWrite();
+            return store(input);
+        });
+        const first = cached.createDriver();
+        first.start();
+        await first.waitForIdle();
+        expect(workOf(cached)).toEqual([
+            "getGames",
+            "analyzeGame",
+            "putSummary",
+            "putSummary",
+            "putSummary",
+            "getGames",
         ]);
-        h2.analyzeGameMock.mockRejectedValue({
-            tag: "backend-error",
-            category: "engine-failure",
-            message: "boom",
+        await first.dispose();
+
+        const requested = new FakeHarness();
+        requested.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
+        const games = ["h6", "a6"].map((last, i) =>
+            makeGame(i + 1, { moves: movesEndingWith(last) }),
+        );
+        requested.gamesByDb.set("db-mine", games);
+        for (const game of games) await requested.request(game);
+        const analyze = requested.analyzeGameMock.getMockImplementation()!;
+        requested.analyzeGameMock.mockImplementationOnce(async (...args) => {
+            requested.notifyDbWrite();
+            return analyze(...args);
         });
-        const d2 = h2.createDriver();
-        d2.start();
-        await d2.waitForIdle();
+        const second = requested.createDriver();
+        second.start();
+        await second.waitForIdle();
+        expect(workOf(requested)).toEqual([
+            "getGames",
+            "analyzeGame",
+            "putSummary",
+            "analyzeGame",
+            "putSummary",
+        ]);
+        await second.dispose();
+    });
 
-        expect(h2.analyzeGameMock).toHaveBeenCalledTimes(3);
-        expect(h2.state.phase).toBe("engineFailed");
-        expect(h2.state.failedCount).toBe(3);
+    test("a game that failed is not tried again by the pass a write asked for, but by a later one", async () => {
+        for (const others of [[], ["B", "C"]]) {
+            const h = new FakeHarness();
+            h.gamesByDb.set("db-mine", [
+                makeGame(1, { date: "2026.11.20", black: "Fails" }),
+                ...others.map((black, i) =>
+                    makeGame(i + 2, { date: "2026.11.19", black, moves: OTHER_12_PLY_MOVES }),
+                ),
+            ]);
+            failGames(h, (moves) => {
+                h.notifyDbWrite();
+                return moves[0] === "e2e4";
+            });
+            const driver = h.createDriver();
+            driver.start();
+            await driver.waitForIdle();
+            expect(await storedOpponents(h)).toEqual(["Fails", ...others]);
+            driver.requestPassNow();
+            await driver.waitForIdle();
+            expect(await storedOpponents(h)).toEqual(["Fails", ...others, "Fails"]);
+            await driver.dispose();
+        }
+    });
 
-        // Resume: games 1..3 have 1 attempt (offered again), fail a second time (attempts = 2).
-        h2.notifyResume();
-        await d2.waitForIdle();
-        expect(h2.state.phase).toBe("engineFailed");
-        const attemptsForGame1 = h2.putGameSummaryMock.mock.calls
-            .filter(([arg]) => arg.rowNumberHint === 1)
-            .map(([arg]) => arg.failedAttempts);
-        expect(attemptsForGame1).toEqual([1, 2]);
-
-        // Resume again: games 1..3 now have 2 attempts and are NOT offered; only game 4 is tried.
-        h2.analyzeGameMock.mockReset();
-        h2.analyzeGameMock.mockResolvedValue(makeFakeAnalysis(12));
-        h2.notifyResume();
-        await d2.waitForIdle();
-        expect(h2.analyzeGameMock).toHaveBeenCalledTimes(1);
-        expect(h2.state.reviewedCount).toBe(1);
-        await d2.dispose();
+    test("a source that fails during the merged queue leaves the games of the others", async () => {
+        const h = new FakeHarness();
+        h.dbHandles.set("other.db3", makeDbHandle("db-other"));
+        h.identity = { ...h.identity, sources: [MINE_SOURCE, OTHER_SOURCE] };
+        h.gamesByDb.set("db-mine", [
+            makeGame(1, { date: "2026.11.20", black: "A" }),
+            makeGame(2, { date: "2026.11.18", black: "C" }),
+        ]);
+        h.gamesByDb.set("db-other", [makeGame(3, { date: "2026.11.19", black: "B" })]);
+        h.getDbGameMock.mockRejectedValueOnce(new Error("read"));
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(await storedOpponents(h)).toEqual(["B"]);
+        expect(h.state.sources[MINE_SOURCE_ID]).toMatchObject({ kind: "failed" });
+        expect(h.state.sources[OTHER_SOURCE_ID]).toMatchObject({ kind: "ok" });
+        await driver.dispose();
     });
 
     test("unavailable and storage stop driver; tooLarge and invalidInput fail one game only", async () => {
@@ -1666,8 +1887,8 @@ describe("BackgroundReviewer (O7)", () => {
             const h = new FakeHarness();
             addOtherSource(h);
             h.identity = { excluded: [], names: ["Felix"], sources: [MINE_SOURCE, OTHER_SOURCE] };
-            h.gamesByDb.set("db-mine", [makeGame(1)]);
-            // The game of mine.db3 is reviewed, the game of other.db3 is under analysis.
+            h.gamesByDb.set("db-mine", [makeGame(1, { date: "2026.11.22" })]);
+            // The game of mine.db3 is reviewed, the older one of other.db3 is under analysis.
             const held = holdAnalysis(h, 2);
 
             const driver = h.createDriver();
@@ -2898,7 +3119,7 @@ describe("requested reviews", () => {
             await driver.waitForIdle();
             expect([failure, h.requests.length, h.state.phase]).toEqual([
                 failure,
-                1,
+                failure === "engine" ? 3 : 1,
                 failure === "engine" ? "engineFailed" : "off",
             ]);
             await driver.dispose();

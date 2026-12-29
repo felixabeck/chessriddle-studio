@@ -33,6 +33,7 @@ import { shortGameId } from "./gamesDigest";
 import { clean, error, ok } from "./personalToolAnswer";
 import {
     computeReviewDateKey,
+    newestGamesFirst,
     computeStoredAnalysisKey,
     isWithinReviewWindow,
     truncateUtf8CodePoints,
@@ -298,19 +299,16 @@ async function unreviewedGames(
     if (signal.aborted) return error("tooSlow");
     const requested = new Set(atoms.get(reviewRequestsAtom).map(reviewRequestKey));
     const now = new Date();
-    const open = listing.games
-        .filter((game) => states.get(game.contentId) !== "reviewed")
-        .map((game) => ({ game, dateKey: computeReviewDateKey(game.game.date) ?? "" }))
-        .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
-        .map(({ game }) => {
-            const state = states.get(game.contentId);
-            if (requested.has(reviewRequestKey(game))) {
-                return gameLine(game, "a review is requested and waits");
-            }
-            if (state === "skipped") return gameLine(game, SKIPPED_REASON);
-            if (state === "failed") return gameLine(game, FAILED_REASON);
-            return gameLine(game, openReason(atoms, game, now));
-        });
+    const unreviewed = listing.games.filter((game) => states.get(game.contentId) !== "reviewed");
+    const open = newestGamesFirst(unreviewed, ({ game }) => game).map((game) => {
+        const state = states.get(game.contentId);
+        if (requested.has(reviewRequestKey(game))) {
+            return gameLine(game, "a review is requested and waits");
+        }
+        if (state === "skipped") return gameLine(game, SKIPPED_REASON);
+        if (state === "failed") return gameLine(game, FAILED_REASON);
+        return gameLine(game, openReason(atoms, game, now));
+    });
     const shown = open.slice(0, request.limit);
     const text = [
         `${listing.games.length} of the player's own games match; ${listing.games.length - open.length} of them are reviewed (find_games finds those), ${open.length} are not.`,

@@ -377,6 +377,24 @@ export function computeReviewDateKey(raw: string | null | undefined): string | n
 }
 
 /**
+ * Newest game first, by date and then time, as a database lists them (`GameSort::Newest`); games
+ * without a date come last and equal ones keep their order.
+ */
+export function newestGamesFirst<T>(
+    items: readonly T[],
+    gameOf: (item: T) => Pick<NormalizedGame, "date" | "time">,
+): T[] {
+    const descending = (a: string, b: string) => (a === b ? 0 : a < b ? 1 : -1);
+    return items
+        .map((item) => {
+            const { date, time } = gameOf(item);
+            return { item, dateKey: computeReviewDateKey(date) ?? "", time: time ?? "" };
+        })
+        .sort((a, b) => descending(a.dateKey, b.dateKey) || descending(a.time, b.time))
+        .map(({ item }) => item);
+}
+
+/**
  * Returns `true` iff `dateKey` is a full eight-digit `yyyymmdd` date key (neither month nor
  * day is `00`). Partial date keys (`yyyymm00`, `yyyy0000`) belong to no review period and carry
  * no dated rating.

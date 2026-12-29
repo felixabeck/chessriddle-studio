@@ -47,13 +47,14 @@ const CACHE_REQUIRED_TABLES: &[&str] = &[
     "FormerGameIds",
     "SwitchedOffSources",
 ];
-const SCHEMA_VERSION: i32 = 7;
+const SCHEMA_VERSION: i32 = 8;
 const SCHEMA_VERSION_V1: i32 = 1;
 const SCHEMA_VERSION_V2: i32 = 2;
 const SCHEMA_VERSION_V3: i32 = 3;
 const SCHEMA_VERSION_V4: i32 = 4;
 const SCHEMA_VERSION_V5: i32 = 5;
 const SCHEMA_VERSION_V6: i32 = 6;
+const SCHEMA_VERSION_V7: i32 = 7;
 /// Tables a version-1 file must hold before it migrates (kept apart from
 /// [`CACHE_REQUIRED_TABLES`], which names the tables of [`SCHEMA_VERSION`]).
 const CACHE_V1_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
@@ -69,6 +70,14 @@ const CACHE_V5_REQUIRED_TABLES: &[&str] =
 /// Tables a version-6 file must hold before it migrates.
 const CACHE_V6_REQUIRED_TABLES: &[&str] =
     &["Analyses", "GameSummaries", "GameSheets", "FormerGameIds"];
+/// Tables a version-7 file must hold before it migrates.
+const CACHE_V7_REQUIRED_TABLES: &[&str] = &[
+    "Analyses",
+    "GameSummaries",
+    "GameSheets",
+    "FormerGameIds",
+    "SwitchedOffSources",
+];
 /// Version 2 adds the player's rating, the opponent's rating and the platform per game (step 3c).
 const V2_ADDITIONS_SQL: &str = "ALTER TABLE GameSummaries ADD COLUMN UserRating INTEGER; \
      ALTER TABLE GameSummaries ADD COLUMN OpponentRating INTEGER; \
@@ -153,6 +162,17 @@ fn reclassify_unclassified_summaries(connection: &Connection) -> rusqlite::Resul
 /// ("90+30") counted as seconds and a tag in words ("Rapid") had no class.
 fn reclassify_all_summaries(connection: &Connection) -> rusqlite::Result<()> {
     reclassify_summaries(connection, false)
+}
+
+/// Version 8 offers every failed game again: before f-20261229-42 a broken engine used up the tries
+/// of the games it was started for.
+fn reset_failed_attempts(connection: &Connection) -> rusqlite::Result<()> {
+    connection
+        .execute(
+            "UPDATE GameSummaries SET FailedAttempts = 0 WHERE State = 'failed'",
+            [],
+        )
+        .map(|_| ())
 }
 
 /// Stores the class [`crate::db::time_class::classify_time_control`], the renderer's rule, gives
@@ -260,10 +280,17 @@ const CACHE_MIGRATION_STEPS: &[CacheMigrationStep] = &[
     },
     CacheMigrationStep {
         from_version: SCHEMA_VERSION_V6,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V7,
         from_required_tables: CACHE_V6_REQUIRED_TABLES,
         additions_sql: SWITCHED_OFF_SOURCES_SQL,
         repair: None,
+    },
+    CacheMigrationStep {
+        from_version: SCHEMA_VERSION_V7,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: CACHE_V7_REQUIRED_TABLES,
+        additions_sql: "",
+        repair: Some(reset_failed_attempts),
     },
 ];
 /// Maximum failed attempts before a game stops being offered again until `rules_version` changes (O7).
@@ -5140,8 +5167,8 @@ mod tests {
         assert_eq!(window.rows[0].user_rating, None);
         assert_eq!(window.rows[0].platform, None);
         // A reconcile at the current rules version right after the migration offers the reviewed
-        // row once more, for its sheet only (its analysis is stored, so no engine runs); nothing
-        // for the skipped row, and nothing for the failed row (it has used up its attempts).
+        // row once more, for its sheet only (its analysis is stored, so no engine runs), and the
+        // failed row, whose used-up tries the last step reset; nothing for the skipped row.
         let rec = cache
             .reconcile_source(
                 "src".into(),
@@ -5164,11 +5191,18 @@ mod tests {
             .unwrap();
         assert_eq!(
             rec.pending,
-            vec![PendingGame {
-                content_id: hex_key('1'),
-                prior_failed_attempts: 0,
-                reason: PendingReason::Sheet,
-            }]
+            vec![
+                PendingGame {
+                    content_id: hex_key('1'),
+                    prior_failed_attempts: 0,
+                    reason: PendingReason::Sheet,
+                },
+                PendingGame {
+                    content_id: hex_key('3'),
+                    prior_failed_attempts: 0,
+                    reason: PendingReason::Review,
+                },
+            ]
         );
         assert_eq!(rec.counts.reviewed, 1);
         // The next_seq continues after the stored rows.
@@ -6001,21 +6035,27 @@ mod tests {
             CACHE_V5_REQUIRED_TABLES
         );
         assert_eq!(CACHE_MIGRATION_STEPS[5].from_version, SCHEMA_VERSION_V6);
-        assert_eq!(CACHE_MIGRATION_STEPS[5].to_version, SCHEMA_VERSION);
+        assert_eq!(CACHE_MIGRATION_STEPS[5].to_version, SCHEMA_VERSION_V7);
         assert_eq!(
             CACHE_MIGRATION_STEPS[5].from_required_tables,
             CACHE_V6_REQUIRED_TABLES
         );
         assert!(!CACHE_V6_REQUIRED_TABLES.contains(&"SwitchedOffSources"));
         assert!(CACHE_REQUIRED_TABLES.contains(&"SwitchedOffSources"));
-        assert_eq!(CACHE_MIGRATION_STEPS.len(), 6);
+        assert_eq!(CACHE_MIGRATION_STEPS[6].from_version, SCHEMA_VERSION_V7);
+        assert_eq!(CACHE_MIGRATION_STEPS[6].to_version, SCHEMA_VERSION);
+        assert_eq!(
+            CACHE_MIGRATION_STEPS[6].from_required_tables,
+            CACHE_V7_REQUIRED_TABLES
+        );
+        assert_eq!(CACHE_MIGRATION_STEPS.len(), 7);
         assert_eq!(
             CACHE_MIGRATION_STEPS[2].from_required_tables,
             CACHE_V3_REQUIRED_TABLES
         );
         assert!(!CACHE_V2_REQUIRED_TABLES.contains(&"GameSheets"));
         assert!(CACHE_REQUIRED_TABLES.contains(&"GameSheets"));
-        assert_eq!(SCHEMA_VERSION, 7);
+        assert_eq!(SCHEMA_VERSION, 8);
     }
 
     /// A version-3 cache holding reviewed games stored before f-20261215-06: daily controls of
@@ -7752,6 +7792,47 @@ mod tests {
             .unwrap();
         let (cache, _) = fresh_cache(&dir);
         assert_eq!(shown(&cache).await, vec![hex_key('1')]);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
+    }
+
+    #[tokio::test]
+    async fn version_7_cache_migrates_offering_given_up_games_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        let mut given_up = reviewed_game("src", hex_key('2'), 'b', 8);
+        given_up.state = GameSummaryState::Failed;
+        given_up.failed_attempts = MAX_FAILED_ATTEMPTS;
+        given_up.sheet = None;
+        cache.put_game_summary(given_up).await.unwrap();
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('1'), 'a', 7))
+            .await
+            .unwrap();
+        drop(cache);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch("PRAGMA user_version = 7;")
+            .unwrap();
+
+        let (cache, _) = fresh_cache(&dir);
+        let pending = cache
+            .reconcile_source(
+                "src".into(),
+                TEST_SHEET_VERSION,
+                TEST_SHEET_VERSION,
+                vec![seen(hex_key('1'), 7), seen(hex_key('2'), 8)],
+                ListingCoverage::Full,
+            )
+            .await
+            .unwrap()
+            .pending;
+        assert_eq!(
+            pending
+                .iter()
+                .map(|game| (game.content_id.clone(), game.prior_failed_attempts))
+                .collect::<Vec<_>>(),
+            vec![(hex_key('2'), 0)]
+        );
         assert_eq!(user_version(&db_path), SCHEMA_VERSION);
     }
 }

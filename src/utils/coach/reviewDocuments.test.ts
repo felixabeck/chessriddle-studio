@@ -21,6 +21,7 @@ import {
     computeAnalysisKeyFromRoot,
     computeGameContentId,
     computeReviewDateKey,
+    newestGamesFirst,
     isWithinReviewWindow,
     MAX_STORED_GAME_TIME_BYTES,
     MAX_STORED_TEXT_LENGTH,
@@ -340,6 +341,26 @@ describe("reviewDocuments (O6)", () => {
         const keyDb = await computeAnalysisKeyFromRoot(fromDb.root);
         const keyFile = await computeAnalysisKeyFromRoot(fromFile.root);
         expect(keyDb).toBe(keyFile);
+    });
+
+    test("newestGamesFirst sorts by date, then time, undated last, and keeps the order of equals", () => {
+        const game = (id: string, date: string | null, time: string | null) => ({ id, date, time });
+        const games = [
+            game("undated", null, "23:00:00"),
+            game("morning", "2026.12.29", "09:00:00"),
+            game("older", "2026.12.28", "23:00:00"),
+            game("no time 1", "2026.12.29", null),
+            game("evening", "2026.12.29", "22:00:00"),
+            game("no time 2", "2026.12.29", null),
+        ];
+        expect(newestGamesFirst(games, (item) => item).map(({ id }) => id)).toEqual([
+            "evening",
+            "morning",
+            "no time 1",
+            "no time 2",
+            "older",
+            "undated",
+        ]);
     });
 
     test("computeReviewDateKey and isWithinReviewWindow handle full, partial, unknown and malformed dates", () => {
