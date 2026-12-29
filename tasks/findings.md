@@ -42632,3 +42632,720 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Kept on purpose:** "Opponents" is translated in the Databases tree only, since no download creates it under Files. `IndexedRepertoireFile.label` and `path` keep the names on disk, because stored links name a file by them and must survive a language change.
 * **Proof:** German tests of tree, search, details, dialogs, trash, sync and path labels; 11 tests red without the translation. Controls for nested folders, other folders, files of that name, and rename from the name on disk. Seen in German in the Playwright container with a temporary spec, which was not kept.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"365b1ad0749b910cfd411f11d4c61196274e3fabda37337811cfba2a501281ef","header_sha256":"fbba9a091d55fee36eddcb5313f607fea3684c3d10668529b975ac77e6c22a66","header_status":"handled","input_sha256":"b3177dab24cebeb8bd0447a6091b64da2b99499b6cc61ba2a580898a8b4b3a92","kind":"mutation-receipt","operation":"02c0d2c3a8fd3b73f99c3e331fb844fbf5bf13217a0f0b774656577f56de5546","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-42"],"target":"f-20261228-42","v":1} -->
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### A Coach question that waits can change the next game instead of the one it was asked about
+
+* **ID:** f-20261229-01 · **Status:** open · **Area:** frontend-state · **Root:** coach-board-write-target · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `write_stored_game` (`src-tauri/src/coach/game_comments.rs:541-692`) compares the moves only when the write carries `reviewed_key`, and `resolve` (`src-tauri/src/coach/game_comment_tools.rs:781-825`) gives the name `board` none. Every way in which the renderer names a wrong row therefore ends in a write to another game.
+* **Where:** `src/state/personalCoachTurns.ts:379-392` (`prepare`), `:87-91` (`personalBoardAbandoned`); `src/state/coachGameTabs.ts` (`boardStoredGame`); `src/state/personalCoachBoard.ts` (`PersonalBoardSend.origin`); native side: `src-tauri/src/coach/game_comment_tools.rs:781-825`, `src-tauri/src/coach/game_comments.rs:541-680`
+* **Defect:** The moves, players and note header of a board question are captured when it is asked. The stored game that the write tools change under the name `board` is looked up from the tab when the turn starts. Stepping to another game keeps the same tab and tree store, so the guard does not notice. `PersonalBoardSend.origin` records the asked game but is not compared. Native code writes the row it is given without comparing moves, because `board` carries no analysis key.
+* **Failure scenario:** Game A from a database or PGN file is open and the Coach is answering. The player asks "write a summary into this game"; the question waits. The player presses "next game". The answer ends, the question goes out about A with B's number, and B's game comment or details are changed. The change line names A's players. The same can happen to a direct question if the player steps while it is being prepared, a short window. Occasional; whether the model writes to `board` depends on the question.
+* **Fix direction:** 
+  * (1) Keep the tree store's `documentId` on `PersonalBoardSend` when the question is asked. When the turn starts, name the stored game only if the same store still has that `documentId`; otherwise send none. Native then refuses with its existing "unsaved changes or is not stored" answer, whose text should also say that the tab may show another game now. `documentId` stays the same through edits, a save and a reload of the same game, and changes when another game is installed (probed). Comparing `gameOriginKey` instead would refuse the right game after "Save as" and miss a reload that puts another game under the same number.
+  * (2) Do not pass the board's `analysisKey` as `reviewed_key`: it is as old as the question, so a game that got a move and was autosaved while the question waited would be refused, and native refuses every game without moves.
+  * The native check of the row belongs to the entry on open boards after a sync download; it does not close this case, because the tab and the row then agree on the wrong game.
+* **Proof:** red today in `src/state/personalCoachBoard.test.ts`: first turn deferred, `addWaitingQuestion` for game 7, step the same tab to game 8, settle: the second input has no `storedGame` (today `gameId` 8 with game 7's moves). Controls: without the step it is 7; a waiting question whose game got a move and was saved still names game 7.
+* **Prior art:** nothing in findings or decisions on this; came with `e737f856a`. Related: the entry on open boards after a sync download, where the tab stays and the row changes; both end in the same native write.
+
+### After a sync download or "Restore version", an open board keeps its old game number: the Coach writes into another game, and links bring up the wrong tab
+
+* **ID:** f-20261229-02 · **Status:** open · **Area:** frontend-state · **Root:** coach-board-write-target · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `write_stored_game` (`src-tauri/src/coach/game_comments.rs:541-692`) compares the moves only when the write carries `reviewed_key`, and `resolve` (`src-tauri/src/coach/game_comment_tools.rs:781-825`) gives the name `board` none. Every way in which the renderer names a wrong row therefore ends in a write to another game.
+* **Where:** `src-tauri/src/coach/game_comment_tools.rs:781-820`; `src-tauri/src/coach/game_comments.rs:541-600`; `src/state/coachGameTabs.ts:61-76`, `:131-190`; `src/components/databases/databaseTabGames.ts` (`refreshReplacedDatabases`); `src/components/coach/openReviewedGame.ts:524-534`; cause of the new numbers `src-tauri/src/db/import.rs:532-576`, `src-tauri/src/db/version_restore.rs:121-167`, `:265-282`
+* **Defect:** a download imports all games anew as 1..n; a restore brings back the numbers of the version. Open board tabs keep their number. The Coach's `board` write sends only database and number, and native compares neither moves, players nor the tab's stamp. Game links choose an open tab by the same number.
+* **Failure scenario:** a synced database has a gap from an earlier delete. "Anna - X" is open, unchanged, as number 7. Any change from the other computer arrives; number 7 is now "Boris - X". (a) "Set the event of this game to Club Championship" changes Boris; the board jumps to Boris, the change line says Anna. (b) A link to Boris brings up the Anna tab, and no link can open Boris until that tab is closed. Rare; (a) can be undone.
+* **Fix direction:** 
+  * (1) Native: `BoardStoredGameInput` gets a required field of its own, for example `mainlineKey`, computed from the store's `root` (never from `shownTree`, which holds moves tried in Read) when the turn starts. Read `root`, `dirty`, `documentId` and the tab's origin in one synchronous step in `prepare`, then wait for the hash; without a key send no stored game. `resolve` passes it on and `write_stored_game` compares it for database and file games, with a refusal text of its own (`NOT_WHERE_REVIEWED` speaks of a review). Two lines without moves and with the same start position are equal; `NoteGame::from_line` refuses them today.
+  * Do not use the stamp as the check: a second `board` write in one answer would be refused. Do not use `analysisKey` from the asking either (see the entry on a waiting question).
+  * (2) Renderer: after `refreshReplacedDatabases`, read each clean plain-database board tab again. Same main line: install the row with its new stamp (today the next save of even the right game can be refused). Another main line or no row: do not install it. Look for the game by content first (`findReviewedGame` has that search); if it is not found for certain, keep the tab as an unsaved copy, as `keepAsUnsavedCopy` does for a deleted game. Not the conflict bar: its Reload would load the other game. Tabs with unsaved changes stay; their save is refused by the stamp.
+  * Known limit: two games with identical moves cannot be told apart by the key.
+  * Watch: `reloadDatabaseTab` cannot be reused unchanged: it installs another main line on a loaded tab, pinned by "another main line replaces the game as a new document" (`src/state/coachGameTabs.test.ts:387`). The tool tests build `board` without a key (`src-tauri/src/coach/game_comments_tests.rs`, `Setup::tools`) and need one.
+* **Proof:** native: a `board` details write whose row holds other moves is refused and the row is unchanged (red today); control: the same moves are written, also twice in one call. Renderer: after a replacement a clean tab whose row holds another game no longer names number 7 and is not activated for Boris (red today); control: a tab whose row still holds its game stays bound and gets the new stamp.
+* **Prior art:** d-20261223-05 and d-20261206-13 leave open boards on their numbers. Both are agent decisions. The safeguard d-20261206-13 names for a tab with an old number, "tabs then refuse their next save as stale", does not cover the Coach's write; record a superseding decision. f-20261222-62, f-20261222-63 (delete by number), f-20261224-73 (open by number).
+
+### Leaving a Coach conversation while an answer runs loses the question and the answer so far
+
+* **ID:** f-20261229-03 · **Status:** open · **Area:** frontend-state · **Root:** coach-conversation-left · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `install` (`src/state/savedConversations.ts:424-435`) and `startNewPersonalConversation` (`src/state/personalCoachTurns.ts:620-627`) replace the conversation in memory without first storing what only memory holds: a running exchange, or a body whose save failed.
+* **Where:** `src/state/aiTurnController.ts:284-302` (`appendExchange`), `:486-494` (`startNewConversation`); `src/state/savedConversations.ts:332-336` (`saveIfChanged`), `:424-435` (`install`); `src/state/personalCoachTurns.ts:484-487` (`onCommandSettled`), `:620-627` (`startNewPersonalConversation`)
+* **Defect:** A question enters the conversation only when its answer has settled. Opening an earlier conversation or "New conversation" marks the running turn as orphaned, and an orphaned turn is added nowhere. That fitted while a left conversation was discarded. Since 2026-12-15 it is saved and can be opened again, but without this exchange. Changes the Coach had already made stay, but no answer shows them; they are only under Profile, Recent changes. Pressing Stop first keeps everything.
+* **Failure scenario:** The player asks a long question and opens the history to look something up in another conversation. Back in the first one, the question and the text so far are gone, without a message. If it was the conversation's first question, the conversation is not in the list at all. Realistic for anyone who uses the history while waiting.
+* **Fix direction:** When a conversation with a running turn is left, add the question and the text so far to it as a stopped exchange (same question, answer and turn ids), let the saver store it, then replace the conversation. Mark the turn orphaned first, because `saveIfChanged` skips a running turn that is not. Keep the late answer out of both conversations. Keep `appended: false` for the turn, so `settleWaitingQuestion` behaves as today. With the turn id stored, opening the conversation again loads its changes. Deleting the open conversation must still store nothing (`deleted` is set before the switch, so this holds; keep a test). The controller is shared with the Assistant, whose conversation is not saved: make this a step of the personal Coach or harmless there.
+* **Proof:** Red today with the real controller and saver: start a turn, stream text, open another conversation (and once: New conversation): a save of the old id must contain the question. Controls: Stop first is saved today; the new conversation stays empty; deleting the running conversation saves nothing.
+* **Prior art:** `d-20261215-11`, `d-20261222-14`.
+
+### After a failed save the Coach says the conversation is kept until Studio closes, but opening another one discards it
+
+* **ID:** f-20261229-04 · **Status:** open · **Area:** frontend-state · **Root:** coach-conversation-left · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `install` (`src/state/savedConversations.ts:424-435`) and `startNewPersonalConversation` (`src/state/personalCoachTurns.ts:620-627`) replace the conversation in memory without first storing what only memory holds: a running exchange, or a body whose save failed.
+* **Where:** `src/state/savedConversations.ts:328-367` (`savedConversationSaveErrorAtom`, `saveIfChanged`), `:424-435` (`install`); `src/state/personalCoachTurns.ts:620-627`; text `PersonalCoach.SaveFailed` in `src/translation/en-US.json:3712` and the other languages
+* **Defect:** A failed save is only tried again when the same conversation changes. Opening another conversation or starting a new one drops the unsaved one from memory without a try. The next successful save, of the other conversation, removes the warning.
+* **Failure scenario:** The disk is full when an answer ends, and the line "This conversation could not be saved. It is kept until you close Studio." appears. The player starts a new conversation. The first one is gone, or back at its last saved state, and the warning disappears. Rare: only after a failed save; while the store stays unavailable it affects every conversation.
+* **Fix direction:** Keep the summary and body of a failed save per conversation (small fixed bound), try them again when the conversation is left, before the next save and in the quit drain, and drop them on delete or a newer body. Clear the warning only when nothing is unsaved. An unsaved conversation that was left cannot be opened from the list, so the sentence must not promise more than that; a changed text needs all languages.
+* **Proof:** Red today in `src/state/savedConversations.test.ts`: first save rejects, open B, change B: A must have been tried again. Second case: while A is still unsaved, a successful save of B must not clear the warning. Control: the existing test "a failed save shows its line, is tried again with the same body, and clears".
+* **Prior art:** `d-20261215-11`; the entry at `tasks/findings.md:39306` is about unreadable files, another mechanism.
+
+### A Coach question that waits goes out with the page open later, not the page it was asked about
+
+* **ID:** f-20261229-05 · **Status:** open · **Area:** frontend-state · **Root:** coach-waiting-question · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `addWaitingQuestion` (`src/state/personalCoachTurns.ts:528-559`) stores a request that mixes two moments: the page text is read too late (when it is sent), the connection and model are fixed too early (when it is asked).
+* **Where:** `src/state/personalCoachTurns.ts:344-347` (`prepare`), `:528-559` (`addWaitingQuestion`); `src/components/assistant/usePersonalCoachSend.ts:138-166`
+* **Defect:** The request keeps the kind of page from the moment of asking, but the page's text is read when the turn starts. For a waiting question that is after the previous answer. The comment in `prepare` promises the opposite.
+* **Failure scenario:** On the Coach page, Notebook, Lessons, an answer is running. The player asks "which of these should I train first?" and switches to Training. The question goes out with "Section: Training". If the player opens a board or the Library instead, the Coach page is gone and the question goes out as asked from the Coach page with no page text. Occasional: looking around during a long answer is what waiting is for.
+* **Fix direction:** Read the page text in `addWaitingQuestion` and keep it on the request as `pageText`. `prepare` uses it when the request has that field (a present but empty value means "nothing to show" and must not be read again), and reads the page itself otherwise, so direct questions and their test stay as they are. A joined question carries the newest one's page, as documented. Correct the comment. A start that is prepared first (pattern review, practice feedback) still reads the page at its own send. The test "captures text once when sent" (`src/state/personalCoach.test.ts:1035`) calls `sendPersonalCoachMessage` directly and must stay green.
+* **Proof:** Red today: provider returns A, queue a question, provider returns B (and once: provider unregistered), end the first turn: the second input must hold A. Control: unchanged page gives A.
+* **Prior art:** none in findings or decisions; `docs/coach.md` lines 86 and 134.
+
+### A waiting Coach question goes to the old model after the player chose another one
+
+* **ID:** f-20261229-06 · **Status:** open · **Area:** frontend-state · **Root:** coach-waiting-question · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `addWaitingQuestion` (`src/state/personalCoachTurns.ts:528-559`) stores a request that mixes two moments: the page text is read too late (when it is sent), the connection and model are fixed too early (when it is asked).
+* **Where:** `src/state/personalCoachTurns.ts:528-559` (`addWaitingQuestion`), `:588-604` (`settleWaitingQuestion`); `src/state/personalCoach.ts` (`PersonalWaitingQuestion`); `src/components/assistant/usePersonalCoachSend.ts:138-166` (`requestOf`); `src/components/assistant/PersonalCoachPanel.tsx:521-583` (`WaitingQuestion`)
+* **Defect:** the waiting question keeps connection, model and effort from the moment it was asked. A choice made in the model menu afterwards is ignored, although the button beside the composer already shows it. Nothing says that the question goes elsewhere.
+* **Failure scenario:** a cloud model answers slowly. The player types the next question, which waits, then chooses a local or cheaper model and presses "Send now". The question and the briefing go to the cloud model, at its price, while the panel shows the local model. Occasional.
+* **Fix direction:** the question goes to the model the panel shows. That is a repair, not a new rule: the button beside "Send now" already names the new model. Keep the stored selection (`coachSelectionAtom`) with the waiting question.
+  * (1) When it differs in `settleWaitingQuestion`, never send to the old target. Compare the values, not the object: another window's choice arrives as a new object.
+  * (2) While a question waits and the panel's resolved choice is ready and its notice accepted, the panel replaces connection, model, effort and the kept selection in the waiting request, so the question goes out to the new model.
+  * (3) Otherwise (models still loading, notice not accepted, or the choice made in Settings with no panel open) call `returnWaitingQuestion`, as a question waiting for a connection does (`docs/coach.md:40`). This also covers a renewed sign-in, which moves the selection to a new handle (`src/components/settings/coach/CoachConnections.tsx:196`).
+  * The page belongs to the moment of asking, the model to the moment of sending. Say both in `docs/coach.md:134`.
+* **Proof:** red today in `src/state/personalCoach.test.ts`: change `coachSelectionAtom` while a question waits, stop the answer: no second `personalTurn` with the old connection. A panel test: the second call names the new connection and model. Controls: unchanged selection is sent as today; "questions sent while it runs join into one" stays green.
+* **Prior art:** commits 4f2412f6e, 3332f85fc; the rule in `src/components/panels/coach/useSendWhenConnected.ts:18-25`.
+
+### "Explain" on a key moment replaces the text typed for the Coach, and is not asked while an answer runs
+
+* **ID:** f-20261229-07 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/assistant/personalCoachStart.tsx:408-411` (`BoardCoachRequests`), `src/components/assistant/PersonalCoachPanel.tsx:1199-1208`, `src/components/assistant/usePersonalCoachSend.ts:179-188` (`wait`), `src/state/personalCoachTurns.ts:514-560`
+* **Defect:** when anything blocks sending, the Explain question overwrites the draft without looking at it. A running answer counts as a block, although a question can wait for it since 2026-12-10. The question then only sits in the field, and no line says that it was not asked.
+* **Failure scenario:** (1) Press Explain on a moment. While the Coach answers, type a follow-up, then press Explain on another moment: the typed text is gone. Occasional. (2) Press Explain on moments A, B and C during one answer: only A is asked, C is in the field, B is lost. Likely for someone who works through the list.
+* **Fix direction:** 
+  * (1) Never overwrite a non-empty draft. For blocks other than a running answer, follow Plan it with the Coach (`src/components/assistant/personalCoachStart.tsx:484-498`): fill only an empty draft and show the line that names the block. Do not send Explain through `begin` when nothing blocks: that would add the "new conversation?" question.
+  * (2) While an answer runs, hand the question to `wait`, so it goes out by itself like a typed question. Explain is sent at once when the Coach is idle, so the click already means "ask this", and the waiting question can be edited or removed. `wait` can refuse (`tooLong`, `notReady`): then use (1) and show the refusal.
+  * (3) A joined question carries only the newest board. Explain texts begin "In this position, ...", so for a question already waiting from another tab or game do not join; use (1).
+  * (4) Update the doc comment of `BoardCoachRequests`, the comment of `wait`, and `docs/coach.md:134-136`.
+* **Proof:** red today: a running turn, draft "my long typed text", an `explain` request: the draft must be unchanged. Red today: two Explains during a turn, both texts in `personalWaitingQuestionAtom`. Red today: the same draft with the notice not accepted. Controls: nothing blocks, the question is sent and the draft stays; `PersonalCoachDebrief.test.tsx:436` (empty draft, no model) stays green.
+* **Prior art:** d-20261127-14 and -16 (request path and 30 s lifetime), d-20261202-15, commits ec051847f, 4f2412f6e, 3332f85fc. No finding on this.
+
+### The Coach goes on reading the old answer aloud when a new question comes from a button
+
+* **ID:** f-20261229-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/assistant/PersonalCoachPanel.tsx:962-963`, `:1013`, `:1204`, `:1214`; `src/components/assistant/usePersonalCoachSend.ts:168-188`; senders in `src/components/assistant/personalCoachStart.tsx:350`, `:410`, `:440`, `:494`, `:508`, `:522`
+* **Defect:** a new question should end the reading, but the stop sits in the composer's submit. Explain, debrief, pattern review, review talk, Plan it with the Coach and practice feedback do not pass through it.
+* **Failure scenario:** the Coach reads an answer at the board, shown as its own area beside Review. The player presses Explain on the next move: the new question runs while the old answer is still spoken. The same in the dock after "continue" in the start question. Not in the strip layout (leaving the Coach tab ends the reading) and not after "new conversation".
+* **Fix direction:** call `stopReading(atoms)` in `send` and `wait` of `usePersonalCoachSend`, once the question is really sent or waits, and remove it from `submit`. The composer and a waiting Explain (see the entry on "Explain") are then covered as well. Keep `voice.cancel()` in `submit`: a recording is the player's next question, and a button should not discard it. Do NOT put the stop into `sendPersonalCoachMessage`: a waiting question goes out through it just as the finished answer starts to be read, and would cut that reading off. `coachReading.ts` does not import the send hook directly; check for an import cycle through its link components.
+* **Proof:** red today: a reading `playing`, an `explain` request, then `coachReadingAtom` is `null` and `speechPlaybackControl` got "stop"; the same for a review talk with "continue". Controls: the composer test at `PersonalCoachFrame.test.tsx:710`; a waiting question that goes out by itself does not end the reading of the answer that just completed.
+* **Prior art:** commit 759510c1e (reading aloud, 2026-12-21); the finding at `tasks/findings.md:41434` (Stop while preparing) is a different mechanism. No entry on this.
+
+### The Coach is not told which My games tab is open, nor that Game notes are filtered by a kind of mistake
+
+* **ID:** f-20261229-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src/components/coach/coachPageContext.ts:23-39`, `:124-198`; `src/components/coach/CoachPage.tsx:336-368`, `:485-486`; `src/components/coach/NotebookSection.tsx:246`, `:777-816`; `src/components/coach/coachPageState.ts` (`CoachNotebookSnapshot`)
+* **Defect:** The page text for My games always describes the Insights filters and numbers, also when Reviewed games or Setup is the open tab. For Game notes, the list and its total are the filtered ones, but only the search is named, so a filtered list reads as complete.
+* **Failure scenario:** On My games, Setup, in a window with tabs, the player asks "what does this switch do?": the Coach is told only about Insights. With a kind of mistake chosen on Game notes, "do I have more notes?" is asked beside a list that looks complete. Happens when a question refers to one of these views; small harm.
+* **Fix direction:** Pass the games view and add a line such as "Tab: Setup". On a wide page all cards are visible, so say so (or name the tab only when the tab bar is shown) and keep the Insights text there. Add the chosen kind of mistake by name to the notebook snapshot and to the "Tab: ... | Search: ..." line. Do not add lists of games.
+* **Proof:** Red today in `src/components/coach/coachPageContext.test.ts`: My games with the Setup tab must name it; game notes with a filter must name the filter. Also through the real snapshot in `coachPageContextWiring.test.tsx`. Control: Insights and an unfiltered list keep their text.
+* **Prior art:** `d6a53d70c` (2026-12-16) added the tabs after the context was written; `tasks/decisions.md:18508` (each Training view publishes its own context).
+
+### The Coach writes a game the player started editing after the question was sent
+
+* **ID:** f-20261229-10 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/state/personalCoachTurns.ts:379-394`; `src/state/coachGameTabs.ts:35-58`, `:144`; `src-tauri/src/coach/game_comments.rs:441-465`, `:580`; `src-tauri/src/coach/personal.rs:2215`; `src-tauri/src/coach/personal_bridge.rs`; `docs/coach.md:220`
+* **Defect:** the list of games with unsaved changes is taken once when the turn starts. A game edited later is not on it, so the Coach writes it, against the documented rule. The edited tab skips the refresh without a message.
+* **Failure scenario:** "Annotate this game", then the player tries a side line on that board while waiting. The Coach reports its comments as written; the board does not show them. The next save meets "changed in the database": reload and lose the line, or save a second copy.
+* **Fix direction:** ask the window for the present list over the tool bridge right before each game write, new chapters and games included (`file_is_busy`), and refuse with the present `BUSY` / `FILE_BUSY` text. No answer from the window means no write. More than 64 busy games (`null`) also means no write. Ask per game, not per call: one call may write 20. Keep the list in the turn input as long as it decides whether the writing tools are offered. A short gap between answer and write remains; for it, show the existing conflict bar at once when a `coachGameChanged` event meets a tab with unsaved changes whose stamp differs from the stored game, not only at the next save. New bridge call: regenerate the bindings, keep the 25 s deadline.
+  * Smaller alternative: only the immediate conflict bar plus a corrected document. It tells the player, but leaves the same bad choice.
+* **Proof:** native: a window whose list names the game only after the turn began: the write is refused and the row unchanged (red today). Controls: a clean game is written; one busy from the start is refused. Renderer: the event on an edited tab shows the conflict.
+* **Prior art:** d-20261210-01; e737f856a (introduced the list).
+
+### After "Undo all" of several Coach changes to one database game, the open board can stay on a version in between
+
+* **ID:** f-20261229-11 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/state/coachGameTabs.ts:131-190`, `:199-222`; senders `src-tauri/src/coach/game_comments.rs` (`write_stored_game`, `undo_planned`)
+* **Defect:** two overlapping reloads of one tab start from the same stamp. The first installs its older version; the second then takes that for a save by the player and drops the newer one. Nothing reads again.
+* **Failure scenario:** one answer changed a game in two calls (comments, then details). The game is open and clean. "Undo all" restores both in quick succession; the board can keep a comment that is gone from the database. The player's next save there is refused as changed in the database.
+* **Fix direction:** one reload at a time per database and game; an event during a running reload makes it read once more afterwards, as `requestFileReconcile` does for files. Drop the entry when the last reload ends, also on error. Do not loosen `changedDuringCheck`: it protects a real save.
+* **Proof:** `src/state/coachGameTabs.test.ts`: two overlapping `refreshCoachGameTabs` calls answering v1 then v2 end on v2 (red today). Controls: one after the other; a save by the player during the read still wins.
+* **Prior art:** f-20261221-03, d-20261221-06 (introduced `changedDuringCheck`), d-20261210-01.
+
+### After an undo by hand, other change lines of the Coach keep a wrong undo state, and a refused one stays refused
+
+* **ID:** f-20261229-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/CoachChangeLine.tsx:168-184`, `:267-303`, `:307`; `src/components/assistant/PersonalCoachPanel.tsx:816-825`; `src/components/coach/CoachChangesView.tsx:148`; `src/state/personalCoachTurns.ts:302-314`, `:491`; native rule `src-tauri/src/coach/notebook/coach_changes.rs:1044-1050`
+* **Defect:** (1) A line whose undo was refused hides its button until `change.id`, `canUndo` or `undone` changes. For games and repertoires the list always reports `canUndo: true` while the content is kept, so undoing the newer change does not reset the older line. (2) An undo by hand rereads only the answer it was pressed in, or only the Profile list. The other answers keep their old copy until the next answer or a restart. (3) A line that unmounts while its undo runs returns before `onUndone`, so nothing is refreshed.
+* **Failure scenario:** (1) One answer adds two chapters. Undo on the first says "Changed in the meantime", undo on the second works, and the first still says so and has no button, although its undo would now succeed. (2) Answer 1 writes a note and answer 2 extends it; after the undo in answer 2, answer 1 offers no Undo. Or: undo under Profile -> Recent changes, and the dock beside it still offers Undo. (3) Undo in a large PGN file, then leave the panel: the line comes back as not undone. (1) and (2) occasional, (3) rare. Nothing is lost.
+* **Fix direction:** one function in `src/state/personalCoachTurns.ts` for "an undo happened": bump the revision and reread every loaded change list of the conversation. The panel and `CoachChangesView` call it. Call `onUndone` before the mounted/token check in `handleUndo` and `handleUndoAll`; only the local `setState` needs that check. In the line, drop a `refused` or `failed` state when the host hands over a newly read record (new object), WITHOUT raising the request token, or an undo running in a neighbouring line would lose its result. Do not make the lists follow `coachNotebookRevisionAtom`: `loadPersonalTurnChanges` bumps it itself. Do not set `canUndo` to false for the older game change: "Undo all" counts `canUndo` and would disappear.
+  * Tests to change on purpose: `src/components/coach/CoachChangeLine.test.tsx:453` (no `onUndone` after unmount) and `:561` (none after a changed `canUndo`); check `:434` and `:686` too. No recorded decision was found behind them.
+* **Proof:** red today: refuse the older of two `gameComment` lines, undo the newer, hand over the reread list, expect the older's Undo button; undo in the second answer and in `CoachChangesView`, expect `notebookListCoachChanges` for the first answer's turn; unmount during a running undo, expect `onUndone`. Control (green today): the first case with a `note`; reread after a settled turn; "Undo all" is still offered for two changes of one game.
+* **Prior art:** f-20261224-46 (handled) made the reasons precise. Its "Kept" line assumes that the list offers a single Undo only while it is possible; that does not hold for game kinds. d-20261224-22.
+
+### Tasks the player unticked on the Coach's proposal are ticked again when the card is shown again, and "Add" then adds them
+
+* **ID:** f-20261229-13 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/PersonalTasksProposalCard.tsx:55-57`, `:85`; `src/state/personalCoach.ts:258`, `:343-376`; `src/state/savedConversations.ts:118-135`, `:186-189`
+* **Defect:** the player's choice lives in the card, not on the message like the running add and the result, so every mount starts with all tasks ticked.
+* **Failure scenario:** *Training* write access is off and the Coach proposes tasks. The player unticks two, looks at the calendar or another panel tab, comes back and presses "Add to my training": all tasks are added. Rare to occasional.
+* **Fix direction:** keep the unticked indexes on `PersonalTasksProposalMessage`, changed through `changeAnswer`; the card reads them from there. Save them with the conversation as an optional field of `tasksProposalSchema`, since the unanswered proposal itself survives a restart. Old saved conversations then stay readable.
+* **Proof:** untick one, unmount, mount: it is still unticked and `notebookAddProposedTasks` is called without it (red today); the same through save and load. Control: `added` survives the remount.
+* **Prior art:** d-20261205-10 ("adds the tasks the player keeps", running add and result on the message); the choice is not discussed there.
+
+### The Coach says it switched to Dim although nothing changes in Light or Auto, and twelve settings have neither a Coach tool nor a named gap
+
+* **ID:** f-20261229-14 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src/utils/coach/studioSettingsRegistry.ts:113-128`; `src/utils/coach/studioTools.ts:296-340`; `src/state/atoms/preferences.ts:162-164`; `src/components/settings/ThemeButton.tsx:20-39`; `src/state/coachToolHost.ts`; `src/App.tsx:284`, `:304-310`; `src-tauri/src/coach/studio_tools.rs` (`StudioSettingKey`, tool description); `docs/coach.md:399-420`
+* **Defect:** the theme is one choice of four in Settings but only its Dim half in the Coach's list. The write is stored, has no effect outside Dark, and is reported as done; `read` does not name the scheme. The twelve settings named at the end of the fix direction are missing from both the tool and the gap list.
+* **Failure scenario:** a player on Light or Auto asks for Dim; the Coach reports `default -> dim` and the window stays as it was. Every time for these players, none for players on the default Dark. A player who asks to turn automatic review on, or to change the language, gets no change, and nothing records why.
+* **Fix direction:** replace `themeVariant` by `theme` (auto, light, dark, dim) through one function shared with `ThemeButton`; Auto and Light keep the stored variant, as there. The scheme is Mantine's, not an atom. `useCoachToolHost` runs in `App`, ABOVE `MantineProvider`, so the reader and setter must be registered from a component inside the provider (`src/styles/ThemeVariantSync.tsx` is one). `storePreference` cannot notice a failed write there, so read the stored scheme back. Add the plain preferences to the registry (2 to 8, 11; colours need a hex check, marks one field of `reportSettingsAtom`), and add the rest or name each with its reason in the gap list, the folders and the Coach's model and engine included. The key enum, the generated bindings (`pnpm bindings:generate`), the tool description and `src-tauri/src/coach/prompt.rs:205` change with it.
+  * The settings with neither a tool nor a line: (1) theme Auto, Light, Dark; (2) automatic review on/off; (3) include older games; (4) what a report does with marks; (5) last-move highlight colour and (6) its opacity; (7) board border colour; (8) spell check; (9) language; (10) title bar; (11) restore open tabs; (12) keyboard shortcuts and drawing keys. Said only in code: the working folders, the Coach's own model and engine. Outside Settings (not a complete search): offline puzzle rating range and theme, reply pace, coordinates options.
+* **Proof:** with the scheme `light`, set the theme to `dim` through `studioSettings` and expect `isDimActive` true and the scheme `dark` (red today). Control: with `dark` it works today. For each added setting: `read` lists it and `set` stores it.
+* **Prior art:** d-20261220-20; commit 4af25194c brought the list and gives no reason for the missing ones.
+
+### A finished Coach answer wipes what the player is typing in the open training plan editor, and the conflict check never fires
+
+* **ID:** f-20261229-15 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/TrainingSection.tsx:141-148`, `:198-200`, `:226`, `:265-266`, `:275-276`, `:349-350`, `:363`, `:396-398`; `src/components/coach/TrainingPlanDialog.tsx:252-340`; raised by `src/state/personalCoachTurns.ts:484-494`, `src/state/playedGamesLog.ts:147`, `src/state/gameAnalysisTime.ts:139`, `src/utils/coach/practiceSessionRecorder.ts:265`
+* **Defect:** "Edit" opens the dialog on the section's live plan. Every raise of `coachNotebookRevisionAtom` reads the plan again and stores a new object, also when nothing changed. The dialog then fills its form anew: goal, note, weekday, areas and questions go back to the stored plan. It also takes the new `updatedAt` as its base. If the Coach did change the plan, the next Save therefore meets no conflict, although f-20261211-05 promises that the draft is kept. The setup card shown without a plan loses its hours step the same way. The other editors were compared and are sound: review, task, date, session note, material and its text, notebook entry, game note, kinds of mistake, profile and the day card's fields.
+* **Failure scenario:** the player asks the Coach something in the docked panel, opens Training > Plan > Edit while the answer runs, and types. The answer ends and the fields jump back, without a message. Certain at every end of a turn with this editor open; a logged online game or analysis time does the same, rarely. Occasional overall.
+* **Fix direction:** give the dialog the plan it was opened with. Set `initialPlanOverride: plan` in all five openings without one (own plan twice, template twice, Edit), as the proposal path does. The form then keeps its old version and a real Coach write meets the existing conflict message. Do not solve it with a dirty check in the dialog. For the setup card: keep it mounted during a repeated read (hide it only before the first answer). `onSaved` and the title keep working. No text changes.
+* **Proof:** `src/components/coach/TrainingSection.test.tsx`: `notebookGetTrainingPlan` answers a NEW equal object per call; open Edit, type a goal, raise the revision: the typed goal stays (red today). The read then answers `updatedAt: 9999`: Save sends `{kind:"loaded", updatedAt:2000}` (red today). No plan, own plan opened, the Coach creates one: the draft stays and Save sends `{kind:"nothing"}` (red today). Setup card: hours typed, revision raised, the input is still there (red today). Controls: another atom write; the session dialog keeps its text (both green today). A mock that returns one shared object hides the defect.
+* **Prior art:** f-20261210-03 (same fault in the Profile fields, fixed there only), f-20261211-05 and d-20261211-02 (conflict check, draft kept), f-20261215-01 (session dialog, midnight). d-20261211-02 rejects reloading a dialog on the revision, which is what happens here by accident.
+
+### "Save position to notebook" loses the typed text when the open game is read again, for example after a Coach comment
+
+* **ID:** f-20261229-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/boards/SavePositionToNotebookModal.tsx:67-83`, `src/components/boards/BoardAnalysis.tsx:545,851-857`, `src/components/coach/NotebookEntryDialog.tsx:172-215`; trigger `src/state/store/tree.ts:2638-2660`, `src/state/coachGameTabs.ts:165`, `src/components/tabs/fileGateShared.tsx:44`
+* **Defect:** the draft is meant as a snapshot on open but depends on the `headers` object. Every reload of the stored game installs a new object, even when only a comment changed. The dialog then fills itself again and empties title, explanation, group and picture, and takes position and line from the board again.
+* **Failure scenario:** open a stored game without unsaved changes. Ask the Coach to comment on it. While it answers, choose More -> Save position to notebook and write a title and a text. The Coach writes its comment: the form is empty, without a message. Occasional.
+* **Fix direction:** take the draft once per opening. `BoardAnalysis` mounts the modal only while it is open, but the component also has an `opened` prop, so key the snapshot on the change to open, not on `headers`. Do not change the dialog's fill effect: New and Edit in the Notebook use it. The lookup of the stored game (`:115-133`) may restart on a reload, since the saved position is checked against the game it finds. One limit: a reload in the moment Save waits for that lookup aborts it, and the lesson is saved without its link to the game. Keeping the lookup per opening too removes this and is equally small.
+* **Proof:** in `src/components/boards/SavePositionToNotebookModal.test.tsx`: type a title, call `installStoredGame` with the same game plus a comment, expect the title to stay (red today). Controls: `save()` keeps it today as well; closing and opening again takes the new position.
+* **Prior art:** f-20261210-03, f-20261211-05
+
+### Profile text that is not saved yet is lost when the player leaves the Profile section
+
+* **ID:** f-20261229-17 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/ProfileSection.tsx` (`drafts`, `basesRef`, `conflicts`, `saveErrors`, `load`, `save`, `reloadedDrafts`), `src/components/coach/CoachPage.tsx:589-594`, `src/components/coach/coachPageState.ts`
+* **Defect:** unsaved drafts live only in the mounted section. A text over its limit is never sent, and a save refused after the player left is dropped silently. Coming back shows the old stored text.
+* **Failure scenario:** (1) Paste 800 characters into "Anything else" (limit 600). The field says it is too long. Go to the Notebook to put a part into a note, come back: all 800 characters are gone. Occasional. (2) Type, then click another section; the Coach changed the same field meanwhile, so the save is refused: text gone, no message. Rare. (3) The Coach opens another page while the player types: nothing was sent. Rare.
+* **Fix direction:** keep the unsaved fields in a session-only atom in `coachPageState.ts` (window memory like its neighbours, not `sessionStorage`). Points to observe:
+  * (1) Per field, keep the draft, the stamp it started from, the loaded text it is compared with, and its conflict or error. The draft alone is not enough: `reloadedDrafts` needs the previous text, and without the conflict the "Not saved yet" mark is missing after the return.
+  * (2) A save that ends after the unmount must still update the atom: success removes the draft if it is still the sent text, a refusal records it.
+  * (3) On mount, drop a kept draft that equals the stored text, or a successful late save shows as unsaved with an old stamp and the next save is refused for no reason.
+  * (4) This also covers (3): the draft comes back, marked as not saved. A question on leaving is not needed.
+* **Proof:** `src/components/coach/ProfileSection.test.tsx`: 601 characters, blur, unmount, mount: draft and mark are back (red today). A save rejected with a conflict after the unmount: draft and conflict are back (red today). Controls: 600 characters are sent once and leave no draft or mark; "keep the stored change" leaves no draft.
+* **Prior art:** f-20261210-03, f-20261211-10
+
+### A training review started from the Coach page's offer can keep too few minutes for good, because puzzles solved on the website or in the app are not logged yet
+
+* **ID:** f-20261229-18 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src/utils/coach/trainingReviewFacts.ts` (`loadTrainingReviewFactBlocks`); `src/components/coach/TrainingReviewDialog.tsx:345-356`, `:420-437`; `src/components/coach/TrainingReviewsView.tsx:135-179`; `src/components/coach/CoachPage.tsx:568-588`; `src/components/coach/TrainingSection.tsx:174-195`; `src-tauri/src/coach/notebook/auto_log/account.rs:196-270`
+* **Defect:** the training figures of a review are read without first running the pass that logs the account's puzzles. They are stored with the review and never change. The Reviews tab has the same race: it fills a Coach-written review while the pass started by the same page is still running (up to 5 seconds).
+* **Failure scenario:** a connected player solves puzzles on the phone all week. On Monday they open the Coach page and start the weekly review from the offer line. The block shows the week without those minutes, and Save stores that. Training, opened later, shows the right minutes for the same week. Up to weekly for such players; none for others.
+* **Fix direction:** let the training block wait for `notebookLogPendingSessions` and `notebookLogAccountTraining` before it reads the minutes. Run them once per batch in the list, not once per review. A failed pass must not make the block unavailable. The other two blocks do not wait. If a pass wrote something, raise the notebook revision, after the entry on the open training plan editor is fixed. Cost: Save waits for all blocks, so offline it can be held up to 5 seconds. Limit that remains: when the account cannot be read, the native command answers 0 like "nothing new", so the figures can still be too low; better let the command tell the two apart.
+* **Proof:** test of `src/utils/coach/trainingReviewFacts.ts`: the account pass answers late, the summary says 0 before and 40 after it: the block says 40 (red today). Controls: a rejected pass still gives a block; own games do not wait; two reviews in the list run the pass once.
+* **Prior art:** f-20261224-52 (B), d-20261129-19, d-20261221-13, d-20261226-07 (add the new caller).
+
+### A review the player is writing can no longer be saved once the Coach has stored one for the same period, and the message does not say why
+
+* **ID:** f-20261229-19 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src-tauri/src/coach/notebook/training.rs:2633-2651`, `:1149-1203`; `src/components/coach/TrainingReviewDialog.tsx:429-446`
+* **Defect:** updating a review has a conflict check; creating one answers a taken period with the general `invalidInput`. Every further Save fails the same way.
+* **Failure scenario:** the player asks the Coach to write up last week and, while it works, opens the offer and types their own answers. The Coach stores the week first. Save fails for good; the text can only be copied out field by field. Rare.
+* **Fix direction:** answer `Conflict` for a taken period. The present conflict text promises that a second Save replaces, so make that true: on this conflict the dialog looks up the stored review of the period, keeps the draft, and the next Save updates that review with `replace`. A period stored as skipped has no readable review; there the create should turn the skipped row into the review, as `coach_write_review` already does. `skip_training_review` shares the check: a skip of a period that now has a review must never replace it.
+* **Proof:** store test: `coach_write_review`, then `create_training_review` for that week answers `Conflict` and the stored text stays (red today); change the pinned assertion at `src-tauri/src/coach/notebook/tests.rs:5545-5563`. Dialog test: conflict, draft stays, second Save updates. Control: another week is stored.
+* **Prior art:** f-20261211-05, d-20261211-02 (cover updating only).
+
+### Removing a training area in the plan editor takes it off all past sessions, tasks and materials without a notice, and there is no way back
+
+* **ID:** f-20261229-20 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src/components/coach/TrainingPlanDialog.tsx:467-480`, `:655-666`, `:386-391`; `src-tauri/src/coach/notebook/training.rs:1619-1633`
+* **Defect:** for a Coach proposal the dialog warns that left-out areas are removed and their sessions stay without an area. When the player removes an area, the same happens on Save and nothing says so. The Coach's removal can be undone with its links (f-20261224-48); the player's cannot.
+* **Failure scenario:** the player pauses endgames and removes the area. All its hand-logged training now counts as "without an area". When they add "Endgames" again, those sessions, tasks and materials stay without it. A few times a year at most.
+* **Fix direction:** show a notice in the dialog for each stored area missing from the draft, compared by id with the plan the dialog was opened with (so after the entry on the open training plan editor). It follows the notice the same dialog already shows for a Coach proposal and costs no extra click. It needs its own sentence in all catalogues, naming sessions, tasks and materials; the present one says "not in this proposal". Also keep the id when a removed area is added again under the same name (ignoring case) before Save, as the Coach's whole-plan write does (`with_kept_area_ids`). Extend the Guide sentence (`src/components/assistant/topics/coach-training.md:19`) by tasks and materials. Ruled out: a confirm step (one more click at every removal) and an Undo for the player's own save (a stored record, too large for a few times a year).
+* **Proof:** dialog test: open a stored plan, remove an area: the notice names it (red today). Remove and add the same name: Save sends the old id (red today). Controls: a row never saved, and a rename, show nothing.
+* **Prior art:** f-20261224-48, d-20261221-20.
+
+### Changing the filter or the grouping of training materials cancels a running file read without a word, and closes an open text editor with its draft
+
+* **ID:** f-20261229-21 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/TrainingMaterialsView.tsx` (comment "A reload keeps the list on screen", `filter`, `entries`, `renderMaterial`); `src/components/coach/TrainingMaterialGroups.tsx` (`TrainingMaterialGroups`, `MaterialGroupSection`); `src/components/coach/MaterialFileLine.tsx` (`readerOpen`, `attach`, `MaterialFileReader`); `src/components/coach/MaterialFileReading.tsx:22`; native, for the late cancel: `src-tauri/src/coach/material_file.rs` (`keep_read_file`)
+* **Defect:** The running read and the open reader belong to the material's card. The card unmounts when the status filter no longer includes the material, when the default filter moves from All to Active because another material became active, or when the material moves between a plain row and a group. Unmounting aborts the native read, and `attach` returns without a message. An open text editor loses its draft. Comments in both list files say that a read is kept; only folding a group and a plain reload keep it.
+* **Failure scenario:** (1) Occasional: attach a large PDF to A; while "Reading the file…" shows, set B to Active or pick another filter. Back on All, A says "No file attached" (or still shows its earlier file), with no notice. (2) Rare: ask the docked Coach to sort the materials, open A's text file and type while it works. The Coach's write reloads the list, A moves into a group, and the editor and the typed text are gone.
+* **Fix direction:** Hold the reads and the one open reader in `TrainingMaterialsView`, keyed by material id; the card shows their state and starts them. Reads need one slot PER material, as today (`useMaterialFileReading` is a single slot and is also used by the material dialog: do not turn it into one slot for the whole list). Keep these ends: leaving the Materials view cancels all reads; deleting a material cancels its read and closes its reader. After a read ends, always reload the list, also after a cancel, which covers the late cancel. The "unfolded once" workaround in `TrainingMaterialGroups` then has no purpose for reads; remove it with its comment only if no other card state needs it. Keeping cards mounted instead does not cover regrouping.
+* **Proof:** `src/components/coach/TrainingMaterials.test.tsx`, red today: start an attach on A, reload with B active, expect the signal not aborted and "reading" shown on All; the same for a filter click; open A's editor, type, reload with B in A's source, expect the draft. Controls (green today): a reload that changes neither filter nor group keeps both; leaving the view aborts.
+* **Prior art:** 41571ac63 (attach), f7cd8d673 (groups, status filter); d-20261216-10, f-20261216-08, f-20261224-80 concern other mechanisms. No entry on this one.
+
+### Repertoire practice left open overnight and continued the next day is logged on the day before, with up to ten invented minutes
+
+* **ID:** f-20261229-22 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/panels/practice/usePracticeSession.ts:288-324` (`recordPresentation`), `:767-800` (`startSession`), `:326-380` (`endPracticeSession`); rule: `src/utils/coach/practiceSessionRecorder.ts:28-44` (`isAnotherDaysTraining`); dating: `src-tauri/src/coach/notebook/auto_log.rs` (`local_day(session.started_at)`); gap: `src-tauri/src/coach/practice_sessions.rs` (`ACTIVE_GAP`)
+* **Defect:** The other trainers start a new session when the last answer was on another local day and more than ten minutes ago. Repertoire practice never asks. Its stored session goes on under one id, and the training log dates it on the day it started.
+* **Failure scenario:** Monday 21:00: a quiz of 60 cards, 20 done, Studio stays open on that board. Tuesday 18:00: the other 40. Monday's entry grows by Tuesday's minutes plus up to ten for the night. Tuesday shows no training, and Tuesday's task "Repertoire practice" gets no minutes. Occasional.
+* **Fix direction:** Keep the time of the last stored answer on `StoredPracticeSession`. In `recordPresentation`, for a session that is not timed, ask `isAnotherDaysTraining(last, now)`. If true: mark the presentation as recorded FIRST (ending the old id calls its `holdPending` flush, which is this same function), release the old hold, end the old id, set a new id and hold it, then append. `endPracticeSession` reads the record after `recordPresentation`, so the summary and the Coach's feedback get the new id; the feedback then covers the second day only, while the figures on screen cover the whole quiz. Accept this or say it in the code. The quiz, its queue and a timed run do not change.
+* **Proof:** `src/components/panels/practice/usePracticeSession.test.tsx` with the fake clock (its recorder mock must also export `isAnotherDaysTraining`): cards on Monday 21:00 and Tuesday 18:00 use two ids and the first is ended once (red today: one id). Controls: 23:58 and 00:03 use one id; a timed run keeps its id; the native midnight test stays green.
+* **Prior art:** f-20261224-49 and d-20261225-06 (rule for the four trainers; add a line that practice follows it), d-20261221-14 (a session past midnight belongs to its evening, stays), d-20261213-04.
+
+### Saving an import drops the open edit of a proposal and an unopened training plan, and a cut plan does not say so
+
+* **ID:** f-20261229-23 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: probe of both dialogs and of the plan function, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/NoteImportReview.tsx:109-121`, `:156`, `:300-308`, `:343-426`; `src/components/coach/NoteImportDialog.tsx:346-414`, `:564-608`, `:681-735`; `src/components/coach/GameNoteImportReview.tsx:113`, `:147-157`, `:229-259`; `src/components/coach/GameNoteImportDialog.tsx:157-180`, `:248-304`; `src/state/noteImport.ts:659-663`; `src/utils/coach/importPlan.ts:51`, `:73`; `src-tauri/src/coach/note_import.rs` (`questions`, `proposed_plan`)
+* **Defect:** (1) The text of an open proposal editor lives in the editor only. The save button beside it stays enabled, sends the text from before the edit and closes the dialog. This holds for the notes import and for annotated games. (2) The save of a notes import stores the entries and closes, although the run still holds a proposed training plan. Closing with X asks first, saving does not. (3) Areas and questions beyond the bounds of the plan are dropped without the "shortened" line; only cut text sets that mark.
+* **Failure scenario:** (1) Click Edit on a proposal, correct it, click the save button at the foot instead of the small Done button: the uncorrected text is stored. Occasional. (2) Import notes that describe the training too, save the entries: the plan is gone, and getting it back means paying for the whole reading again. (3) A document that names more than 12 areas or 8 weekly questions; the plan card looks complete. Uncommon.
+* **Fix direction:** 
+  * (1) Keep the open draft with the run, one rule for both reviews. Save takes every valid open draft; an invalid one blocks the save, with its field error shown and scrolled to. Cancel in the editor still drops the draft. The tracking-sheet review edits in place and is not affected.
+  * (2) Mark the plan as opened when its review is requested. After a save with an unopened plan, stay on the end view with the plan card and Close; show the card there also when parts are left by the 600 bound, and ask when closing or reading on. In the discard path of such a run the player has agreed to lose the plan, so no card.
+  * (3) Set the mark where a new, not repeated area or question is dropped. In `unitedQuestions` and `questions` the `break` comes before the next item is seen, so check the item that no longer fits; a flag at the break would fire for exactly 8. Word the line so that it covers left-out items.
+* **Proof:** red today: type in the open editor, press save, the call carries the typed text (both dialogs); an empty title in the open editor holds the save; one entry and a plan, save: the plan card is still reachable; 13 areas, and 9 questions, give `shortened: true`. Controls: Done first, then save; Cancel, then save, sends the old text; no plan, or a plan already opened: the dialog closes; exactly 12 areas and 8 questions set no mark.
+* **Prior art:** d-20261130-98 (says nothing about the plan at save; D3 "cut or dropped ... and counted"), d-20261203-11 (accepts the 20-line cap on left-out text, which stays)
+
+### Opening a game from the browser, or the Coach showing something, ends a running import and discards its unsaved review without asking
+
+* **ID:** f-20261229-24 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/CoachPage.tsx:122-131,741-743`; the run state in `src/components/coach/NoteImportDialog.tsx:90`, `GameNoteImportDialog.tsx:74`, `TrackingSheetImportDialog.tsx:115`; triggers: `src/components/tabs/useIncomingGameLinks.ts:100,140`, `src/utils/coach/studioTools.ts:82-86`, `src/components/library/osPgnDropRouting.ts`, `src/routes/-appMenu.ts:498-523`
+* **Defect:** the run lives in a dialog that lives on the Coach page. Closing the dialog asks before it discards; leaving the page does not, and nothing in the app can hold a navigation.
+* **Failure scenario:** a long notes import is being read or reviewed. The player opens a finished game with the browser extension. Studio shows the board, the running calls end, and the paid proposals and all edits are gone without a message. Occasional.
+* **Fix direction:** mount the three dialogs in one lazily loaded host above the route, and show them only while `/coach` is shown. The run and its reading go on; coming back shows it as it was. A dialog without a run closes on leaving, as today. This covers all four triggers at once. Do not only move them up: a full-screen dialog would then cover the board the link has just opened. Mantine unmounts the content of a hidden modal, so an open editor's draft survives only if it is kept with the run (see the entry "Saving an import drops the open edit of a proposal …"). The host must stay out of the entry chunk (`bundle-budgets.json`: about 2 KB of room). Keep the `coachEnabled` condition. Blocking the navigation instead is worse: the link's tab already exists and the Coach's tool would report a page that is not shown.
+* **Proof:** red today: with a run in review, go to `/` and back, the review with its edits is there; the same during reading, with no part sent twice. Controls: a dialog without a run is closed on return and reads no source (the existing test, narrowed to that case); Discard ends the run.
+* **Prior art:** d-20261201-04 D5, d-20261130-98 D2, d-20261220-20 (the Coach shows what it names)
+
+### The tracking-sheet import offers games that look alike, says "no game found" for games it did not search, and can lose a choice during a save
+
+* **ID:** f-20261229-25 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/TrackingSheetImportDialog.tsx:225-282,284-292,501-556,588-645`; `src/state/trackingSheetImport.ts:213-279,429-506`; `src/utils/coach/trackingSheet.ts:29,120-175`; `src/utils/coach/importParts.ts:88-121`; `src-tauri/src/coach/tracking_sheet_import.rs` (`part_prompt`)
+* **Defect:** (1) Games offered for one entry share day, players and event, and the list shows only these. After a pick the list is gone, so a wrong pick cannot be changed. More than five fitting games are cut without a word. (2) Only the newest 2,000 games of the source are searched; older entries read "No game of yours found". An undated entry with several fitting games reads the same. (3) A save replaces the run with a copy from the moment of the click: a game loaded meanwhile goes back to "loading" for good, and text typed meanwhile is lost. (4) A sheet above 12 KiB is cut like prose: later parts lack the column titles, and a game written as a block can be cut in two, the second half without its opponent.
+* **Failure scenario:** two blitz games with the same colour against one opponent on one day: the player guesses and the note goes to the wrong game (occasional). A sheet of last season against an online history with more than 2,000 newer games: "not found" for games that are there (occasional). A choice still loading when Save is pressed (rare).
+* **Fix direction:** label a game with result, round or time, opening and number of moves. Keep the candidates on an item that came from a choice and leave the picker usable until the item is saved; say when there are more than five. For dated entries query the listing with the first and last day asked for (`startDate`/`endDate`); where a bound stays, say how many games were searched; give the undated case its own sentence. Apply each saved call to the current run and lock items, picker and "read again" while saving, both together. For the tracking sheet only: send the table's first row with later parts and cut at a blank line where one is near. ask before closing while undecided choices or unread parts remain (probe P6). New texts in all catalogues; `docs/coach.md:341` and Guide topic `coach-notebook`.
+* **Proof:** red today: three candidates differing in result, round and moves have three labels; the picker is there after a pick; 2,000 newer rows before the match still match; a candidate load that ends during a pending save leaves a matched item; part 2 of a table carries its titles. Controls: a sole match shows no picker; a match within the bound; the load without a save; the notes import's parts stay as they are.
+* **Prior art:** d-20261209-19 (merge), f-20261224-74, f-20261224-75, `docs/coach.md:341`; none covers these
+
+### Annotated games the model found nothing in, or whose note the player declined, are sent and paid for again at every later import
+
+* **ID:** f-20261229-26 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/utils/coach/gameHistory.ts:253-279,315-329`; `src/state/gameNoteImport.ts` (`gameNoteAnswered`, `stopGameNoteRun`, `unreadGames`); `src/components/coach/GameNoteImportDialog.tsx:572-618`; texts `Coach.GameImport.Qualify`, `Coach.GameImport.MaxReached`; Guide topic `coach-notebook`
+* **Defect:** a game qualifies as long as it has no game note. That a game was read and held nothing, or that its proposal was switched off, is forgotten with the dialog.
+* **Failure scenario:** a first import reads 40 games, 12 hold nothing to note. After five newly annotated games the next import offers 17 and sends the 12 again, each a paid call, with nothing on screen saying so.
+* **Fix direction:** for option (a): after a save keep a bounded, versioned list on this computer of the texts read without a stored note (hash of the sent text), and leave these games out with their own line under "Left out" and a way to include them. Do not mark games that failed, were not read, or belong to a discarded review. Separate and optional: "read the remaining games" in the review of a stopped run, as the tracking sheet has.
+* **Proof:** red today: a second listing after an empty answer leaves that game out and names it. Controls: an unread or failed game qualifies; the same game with a longer comment qualifies again; "include" brings it back.
+* **Prior art:** d-20261201-04 D3 (reason incomplete, supersede that sentence)
+* **Decision:** What should the next import of annotated games do with games it already read without storing a note?
+  * **Option a:** leave them out, say how many, and offer to include them. Cost: one small list stored on this computer, texts in all languages.
+  * **Option b:** leave out only the games in which nothing was found, and offer the declined ones again. Same cost; it asks again about something the player has refused.
+  * **Option c:** only say it: "12 of these were read before without a result". Cheapest; the player still pays for them or cancels.
+  * **Recommend:** a. The strongest case against it: a player who has since chosen a better model must click "include" to try those games again.
+  * **Product impact:** with (a) a later import sends and charges only what is new, with (b) declined games come back each time, with (c) every import goes on sending the same games.
+  * **Session:** full review "Coach UI", Claude Code, 2026-12-29 (7f260212-b9b2-4795-8173-3e74284037fc)
+
+### Two Coach imports keep sending while "Discard?" is open
+
+* **ID:** f-20261229-27 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/GameNoteImportDialog.tsx:104-138`, `:182-191`; `src/components/coach/TrackingSheetImportDialog.tsx:144-180`, `:284-292`; right in `src/components/coach/NoteImportDialog.tsx` (`requestDiscard`)
+* **Defect:** closing a running import of annotated games or of a tracking sheet asks "Discard?", but the run goes on behind the question. Every answer starts the next paid request. The notes import holds everything while it asks.
+* **Failure scenario:** start the import with 150 games, notice that it is the wrong source, press X, and leave the question open. One request per game goes on, each with the player's comments. Rare; the usual loss is one or two requests.
+* **Fix direction:** in both reading effects return early while `confirmDiscard` is true, and add it to the dependencies. The effect's cleanup then ends the running call. An aborted call reports neither answer nor failure (`coachCallQueue.ts`), so the item stays next and is read again on "Go back". The interrupted request is paid twice, as in the notes import. Leave the sheet's matching alone: it is local.
+* **Proof:** red today in `GameNoteImportDialog.test.tsx`: close during the first of four games, let the call answer: `readGame` was called once; "Go back" asks the first game again and reads on. The same with two parts in `TrackingSheetImportDialog.test.tsx`. Controls: the confirmed close (existing test) and Stop.
+* **Prior art:** d-20261201-04 (D5), `cancelImportParts` / `keepImporting`.
+
+### Two AI notices leave out automatic practice feedback and the book's next page
+
+* **ID:** f-20261229-28 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src/translation/en-US.json:732`, `:3669-3670`, `src/translation/de-DE.json:732`, `:3669-3670` and all other catalogues; `docs/coach.md:103`, `:108`, `:118`
+* **Defect:** (a) The Coach's notice lists practice feedback under "Only when you start it yourself". With "Always ask the Coach after a session" on, the session is sent without a click. The setting is one for all connections, so one accepted later gets every session too. (b) The book's notice names one page; two can go out.
+* **Failure scenario:** (a) Tick the setting once, later add another provider and accept its notice, finish a session: session and briefing go to it with nothing pressed. (b) Read the moves of a diagram low on a page: the next page goes out as well. Regular for people who use these features; small harm, they switched it on or started the reading.
+* **Fix direction:** (a) Keep the title; add to `OnStart.PracticeFeedback` "or, if you switched that on, every session when it ends". German: "oder, wenn du das eingeschaltet hast, jede Sitzung an ihrem Ende". (b) "or the book's page, and the next one when the text goes on there, to read its moves"; German: "oder die Buchseite und, wenn der Text dort weitergeht, die nächste, um die Züge zu lesen". All catalogues, and the three rows of `docs/coach.md`. No new entry in `PERSONAL_COACH_NOTICE_KEYS`: no new data is sent (as in f-20261224-90). `personalCoachNotice.test.ts:191` compares the English practice text exactly and must move with it. The Hindi Guide page was at 32,665 of 32,768 bytes and needs a cut. Check the website's privacy text for both points (other repository). e2e screenshots of the notice move.
+* **Proof:** red today: a test that the practice item names the automatic case and the book's notice the next page. Controls: every catalogue holds every key; the 32 KiB test in `src/components/assistant/topics.test.ts`.
+* **Prior art:** f-20261224-90, d-20261212-02, d-20261208-13, d-20261130-13.
+
+### When a ChatGPT or Grok sign-in has ended, the next question goes to the player's other provider without a word, and Settings offers no sign-in button
+
+* **ID:** f-20261229-29 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/state/coach.ts:113-145` (`coachModelsAtom`) and `effectiveCoachConnection` in the same file; `src/components/panels/coach/AiModelSelection.tsx` (`useResolvedAiSelection`, `problem`, `reconnect`, `AiConnectionGate`); `src/components/settings/coach/CoachConnections.tsx:59-69` (`check`), `:210-213`, `:305-323`; `src/state/coach.test.ts`; `docs/coach.md`
+* **Defect:** (1) Only `storageUnavailable` keeps the chosen connection's place. A chosen connection listed as `signInAgain` or `needsRepair` is replaced by the only other ready one, against d-20261226-26 and the function's own comment. (2) The connection list is read before the model list. The model list read is what discovers the ended sign-in; natively the connection is "sign in again" from then on, but the renderer does not read the connection list again. The row in Settings stays "ready", which hides the sign-in button and the badge.
+* **Failure scenario:** (1) ChatGPT is chosen; an OpenAI or Gemini key was used before and its notice is accepted. The ChatGPT session ends. The question fails with "Sign in again", and the next one goes with the conversation and the profile to the key connection, which may cost money. Only the model name on the button changes; after a restart even the first message is missing. Uncommon: needs exactly one other ready connection. No notice is bypassed, the other provider's own notice is asked first. (2) The dock says "Sign in again in the Coach settings", and in Settings there is no button. Retry and Check repeat the message, or, when the models were already known, nothing is said at all. With the dock open, reopening Settings does not help. Once per ended session noticed this way.
+* **Fix direction:** in this order, in one change: repairing (2) alone would make (1) the normal result of every ended sign-in with a second connection.
+  * (1) Return `null` for every chosen connection that is still listed but not ready. Keep the fallback for nothing chosen and for a removed connection. `problem` must then carry `signInAgain` or `needsRepair`, as it does `storage` today, and Retry reads the connection list. That also covers `CoachIntroCard`, the import dialogs and the picture readers, which use the same function. Update the comment and the sentence in `docs/coach.md` ("meanwhile no other connection takes the chosen one's place").
+  * (2) In `coachModelsAtom`, when the newest read answers `signInAgain`, reload `coachConnectionsAtom`, also when a known list is kept; `check` does the same. This cannot loop: the connection is no longer ready. When the ended sign-in was the only connection, `AiConnectionGate` should name the ended sign-in, with the button to Settings, instead of "Connect an AI provider in Settings".
+* **Proof:** red today: `effectiveCoachConnection("cg", [cg signInAgain, other ready])` is `null`, the same for `needsRepair` (the pin in `src/state/coach.test.ts`, an agent's choice without a stated reason, changes); the panel shows the ended sign-in and a held question is not sent; `CoachConnections` with `coachModels` rejecting `signInAgain` shows badge and sign-in button. Controls: `cg` not listed, or nothing stored, gives `other`; a `network` error causes no second connection read.
+* **Prior art:** d-20261226-26 ("a chosen connection that is out of reach is never replaced by another one", an agent's decision), d-20261122-27 (1), d-20261224-31, d-20261203-01; commits eb97e8c54 and a15309281
+
+### For Grok, Settings shows effort "Medium" while the Coach answers with "High", and choosing Medium there does nothing
+
+* **ID:** f-20261229-30 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/settings/coach/CoachModelSetting.tsx`, `src/components/panels/coach/AiModelSelection.tsx` (`AiModelFields`, `useAiModelSelection`), `src/components/assistant/PersonalCoachPanel.tsx`
+* **Defect:** while no effort is stored, each view works out its own default. Settings uses the general one (medium), the Coach its own (high). The setting's text says both answer with this model, and the Guide says "both answer with that one choice". The select does not report a click on the value it already shows, so Medium cannot be stored directly.
+* **Failure scenario:** sign in with Grok and open Settings: Medium. The Coach answers at High, slower and with more of the allowance. Choosing Medium changes nothing; Low and then Medium works, and the Coach's own model button shows High correctly. Permanent for these connections, but mild.
+* **Fix direction:** keep the defaults. In Settings, while no effort is stored and the two defaults differ, show an entry of its own, such as "Default (Coach: High, Assistant: Medium)", so every level can be picked and stored. Do not just pass `high` to Settings: then it is wrong for the Assistant. New text in all catalogues.
+* **Proof:** one Grok connection, nothing stored: `CoachModelSetting` must not show plain Medium, and choosing Medium must store `effort: "medium"` (red today). Control: with Gemini, Settings and Coach both show Medium.
+* **Prior art:** d-20261205-02, d-20261216-19, d-20261220-13. No finding.
+
+### After a rejected key is corrected, Settings still says "The service rejected the key"
+
+* **ID:** f-20261229-31 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/settings/coach/CoachConnections.tsx` (`onConnectionSaved`, `ConnectionRow`), `src/components/panels/coach/AiModelSelection.tsx` (model list effect), `src/state/coach.ts` (`coachModelsAtom`)
+* **Defect:** an edit on the same scheme, host and port keeps the connection's handle. The model list is read again only when the handle changes, and the row keeps its last check result. Both old messages survive the save.
+* **Failure scenario:** add OpenAI with a mistyped key: "The service rejected the key." Edit, enter the right key, Save: the same message is still there, so the right key looks wrong too. The same after correcting only the path of an address. Occasional, during first setup.
+* **Fix direction:** after a save that kept the handle, write that handle to `coachModelsAtom` if it is the connection whose list is held (never for another one, which would replace the chosen connection's list), and drop the row's check result. A check still running with the old key must not write its answer afterwards.
+* **Proof:** `coachModels` rejects with `keyRejected`, then resolves; save an edit that returns the same handle: expect a new `coachModels` call and no error in field or row (red today). Control: editing a connection that is not the chosen one reads no model list.
+* **Prior art:** d-20261224-31 (the handle stays on the same origin), d-20261203-01. No finding.
+
+### An answer that starts reading by itself discards the question being dictated, or talks into the open microphone
+
+* **ID:** f-20261229-32 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/assistant/useCoachReading.ts:83-104`; `src/components/assistant/coachReading.ts:278-304`; `src-tauri/src/speech/mod.rs:337-338`; `src-tauri/src/speech/capture.rs:267-275`; `src/components/assistant/coachVoiceInput.ts:143-172`
+* **Defect:** starting a recording stops a reading, but an automatic reading does not check for a recording. During recognition the native side cancels the recognition; during recording both run together.
+* **Failure scenario:** default setting "When I asked by voice". Ask by voice. While the Coach works, dictate the next question. The first answer completes. If the dictation is being recognized, its text is lost without a message. If it is still being recorded, the Coach speaks while the microphone is open. Occasional; more often with "Always".
+* **Fix direction:** in `useCoachReading`, do not start an automatic reading unless `voiceInputAtom` is idle (all three other phases). The answer keeps its Read button. No import cycle: the hook may import `coachVoiceInput`. a click on Read has the same loss; disable that button while voice input is not idle, rather than cancelling the dictation. Leave the native preemption and its test.
+* **Proof:** `useCoachReading.test.tsx`: with `voiceInputAtom` at `starting`, `recording` and `recognizing`, a completed answer to a voice question does not call `readAnswer`. Control: `idle` calls it once. The test mocks `./coachReading`, which `coachVoiceInput` also imports, so the mock needs `speechCatalog` and `speechReadiness` too.
+* **Prior art:** product decision 2026-12-21 (voice), f-20261226-07.
+
+### A voice download that ends after the player moved on reads the old answer aloud, with no visible Stop
+
+* **ID:** f-20261229-33 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/assistant/SpeechDownloads.tsx:33-36`; `src/components/assistant/CoachReadAloud.tsx:64-72`; `src/components/assistant/SpeechEntryRow.tsx:104-114`; `src/components/assistant/coachReading.ts:385-391`
+* **Defect:** the wish to read the answer after the install lives in a component closure that nothing ends.
+* **Failure scenario:** click Read, install the voice, open another conversation (or close the Coach with Settings > AI open). When the download ends, the old answer is read. The reading bar and the answer's button are not shown. In the first case Esc still stops it. In the second the Esc and playback listeners are unmounted too. Once per language or voice.
+* **Fix direction:** keep the wish in state beside the `needsDownload` problem, clear it in `stopReading` (which already runs on a new question, a change of conversation and closing the Coach), and have `onReady` read only while the wish stands. Do not clear the problem itself, or the running download's row disappears. The composer's `onReady` (`useCoachVoiceInput.tsx:232`) only clears a problem and needs no change.
+* **Proof:** component test: start the install, change the conversation, resolve the install, expect no `speechPlay`; the same for a new question. Control: the player stays and the answer is read.
+* **Prior art:** 1ff676774 (a picked voice takes over once installed). `docs/coach.md` (Voice): another conversation, a new question and closing the Coach end a reading.
+
+### Reading aloud garbles large numbers, dates and times of day, and pauses in the middle of "21. Dezember"
+
+* **ID:** f-20261229-34 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/utils/coach/answerSpeech.ts:170-176` (clock), `:177-181` (mate), `:193-208` (number), `:217-219` (sentences), `:255-275` (`partEnds`), `:441-449` (link label into the prose line)
+* **Defect:** (1) the number rule treats every dot or comma as a decimal mark, and its lookahead lets the match stop inside a longer number, so `1,204` becomes `1.24` and `03.04.2026` becomes `34.2026`. (2) Every `H:MM` counts as remaining clock time. (3) Every full stop before a space ends a chunk, so ordinals and abbreviations are cut. (4) Studio's finished link labels go through these prose rules as well.
+* **Failure scenario:** a German answer links a game of 3 April 2026 and the voice gets "34.2026"; "im 38. Zug" is spoken in two pieces; "1,850" in English is spoken as "1.90". On every read answer that contains such text.
+* **Fix direction:**   * Numbers: match the whole run of digits, dots and commas first. Then decide: grouped thousands lose their separators, one decimal mark with one or two decimals is rounded, anything else (dates, versions) stays as written. `1.500` is a thousand in German and a decimal in English, so use `numberLocale`.
+  * Times: read as a time of day when a word says so ("at", "um", "Uhr", am/pm); otherwise keep the clock reading (`2:28` is pinned).
+  * Sentences: do not split after a one- or two-digit number with a dot when a letter follows, nor after a short list of abbreviations per language. `Intl.Segmenter` is not the solution. In Node it still cuts German after "21.", "5." and "z." and English after "Dr.". Keep the split before a numbered move (`… . 1. e4 is best.` is pinned).
+  * Link labels: keep them whole and out of the number and sentence rules, but a repertoire label still needs its moves as words (`coachReading.ts:239-240`).
+  * `partEnds` runs `speakableProse` on beginnings of the line and compares the text. A rule that looks past a space changes those beginnings and breaks the marked sentence, so test the marking as well.
+  * `#1` after a noun is optional: bare `#3` as a mate is pinned.
+  * Seen in a probe, written and handed to the voice: en `12,450 games` → `12.50 games`; `1,204` → `1.24`; `1,850` → `1.90`; `18:30` → 18 minutes 30 seconds; `Priority #1` → `Priority white mates in 1`; `Dr. Tarrasch vs. Lasker` in three pieces. de `12.450 Partien` → `12,5 Partien`; `1.850` → `1,9`; `21.12.2026` → `21,12.2026`; `03.04.2026` → `34.2026`; `9.30 bis 10.15 Uhr` → `9,3 bis 10,2 Uhr`; cut in two: `21. Dezember`, `38. Zug`, `3. Runde`, `z. B.`, `Nr. 1`, `ca. 0,5`.
+  * Right today and to be kept: `12.Nf3`, `1...c5`, `32.Qh7#`, `+0.35`, `3.5/7`, `54.3%`, `1-0`, `1/2-1/2`, `15+10`, `1:02:05`, `1850`, `3rd`, `2026-12-21`.
+* **Proof:** table test in `src/utils/coach/answerSpeech.test.ts` with the examples above (red today), plus the marked place of a sentence with "21. Dezember" and of a German link. Controls: the list of what is right today, and "It was bad. Why?" stays two chunks.
+* **Prior art:** none in the ledger. Existing tests pin evaluation rounding, `2:28`, `1:02:05` and bare `#3`.
+
+### An answer read by itself never says that the Coach made changes
+
+* **ID:** f-20261229-35 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/assistant/coachReading.ts:327-344`; `src/components/assistant/useCoachReading.ts:88-102`; `src/state/personalCoachTurns.ts:246-263`, `:484-487`
+* **Defect:** the reading uses the message as it was when it was added, before its list of changes was loaded.
+* **Failure scenario:** "Read answers aloud: Always", or a dictated "Write a note about this game". The Coach writes the note and the answer is read without "The Coach made changes". A click on Read later says it. Every time.
+* **Fix direction:** in `readAnswer`, just before the chunks are built, take the current message from `personalConversationAtom` by id. If its changes are still `loading`, wait for `loaded` or `failed` with a short bound. Check `isCurrent` again after that wait: f-20261226-07 was rejected because no `await` lies between the last check and `speechPlay`.
+* **Proof:** `coachReading.test.ts`: a message whose changes go from `loading` to `loaded` gives the change sentence as the last chunk; a stop during the wait sends no `speechPlay`. Control: an empty list adds no sentence.
+* **Prior art:** `docs/coach.md` (Voice, "What is spoken"); f-20261226-07.
+
+### Dictated text lands before a kept draft when the question field was not clicked first
+
+* **ID:** f-20261229-36 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/assistant/useCoachVoiceInput.tsx:115-131`; `src/state/personalCoach.ts:382`
+* **Defect:** a newly mounted field reports its cursor at 0, and the text is inserted there.
+* **Failure scenario:** write "What about the endgame?", close the Coach and open it again, press the microphone and say "And the opening?". The draft becomes "And the opening? What about the endgame?".
+* **Fix direction:** pass `null` as the selection until the field has had the focus since it was mounted. Prefer this to `setSelectionRange` on mount, which may take the focus in some WebKit versions (not tested).
+* **Proof:** `useCoachVoiceInput.test.tsx`: field with a draft and selection 0/0, never focused, expects the text at the end. Control: the existing test for text at the cursor, with the field focused.
+* **Prior art:** none.
+
+### Commenting on a reviewed game older than 12 months removes its review from Insights and the Coach
+
+* **ID:** f-20261229-37 · **Status:** open · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `reconcile_source` (`src-tauri/src/coach/review_cache.rs:1041-1177`) decides from the content id and the listing alone which stored review is shown, due or deleted. It knows neither the player's side nor that an edited game is the same game, and it deletes a review before its successor exists.
+* **Where:** `src-tauri/src/coach/review_cache.rs:401-424`, `:1041-1177`, `:1460-1474`; `src/utils/coach/backgroundReviewer.ts:963-1018`, `:1094-1160`, `processOneGame`; `src/utils/coach/sourceListing.ts:67-215`; `src-tauri/src/coach/personal_games.rs` (test caller)
+* **Defect:** an edit gives a game a new content id, so it counts as never reviewed. The old summary is deleted after two complete listings, whether or not the new one could be written. Outside the 12 months, and in a pass that only serves requests, it is not written.
+* **Failure scenario:** a game of two years ago was reviewed on request. The player or the Coach writes a comment into it. After the next passes it is missing from Reviewed games, Insights, `find_games` and `read_game`. The analysis is still stored. Occasional, on games the player is working on. The same with a recent game when automatic review is off and other games are requested.
+* **Fix direction:** this change settles the three entries on review rows together. No fix may delete or re-key `Analyses`, the engine's work.
+  * (1) A listing hides a `reviewed` row, it does not delete it. A hidden row is deleted when its successor is stored (same source, same `GameSheets.AnalysisKey`), when its source is gone from the catalog, or by the 50,000 bound, which must take hidden rows first.
+  * (2) A listed row is shown (`UnseenPasses = 0`), complete listing or not, except a `reviewed` row whose stored side differs: that one is hidden and due.
+  * (3) An incomplete listing hides only unlisted rows strictly newer than its boundary (see the entry on sources with more than 5,000 games).
+  * (4) An unknown listed game that fits a hidden or newly missing `reviewed` row is due as a rebuild. Take the row number or the same date key as a candidate; the stored analysis, found by the moves, is the proof. The row number alone is not enough: it changes with a renumber and, in a linked collection, with a changed name or date. When no stored analysis is found, write nothing.
+  * (5) A rebuild never starts the engine, comes before every game that needs one, and also runs in a pass that only serves requests. Without that, two sessions closed during longer engine work still lose the review (probed).
+  * Replace `sheet_only: bool` by a reason (`review`, `sheet`, `side`, `moved`), because window, order and engine use differ per reason; add the date key to `SeenGameInput`; pass `listingComplete && unreadableRows === 0`. Known limit: a changed date in a linked collection stays uncovered.
+* **Proof:** red today: an old game reviewed and then commented leaves one visible summary and one engine run in all; the same with two sessions stopped during a newer game; the same with a recent game, automatic review off and two other requests. Controls: an old game never reviewed stays unreviewed, also at the number of a deleted reviewed game; `Analyses` keeps its row count. Tests that pin deletion after `UNSEEN_PASSES_FOR_DELETION` listings change, among them `an_identifier_from_before_an_annotation_edit_names_the_game_as_it_is_now` (row counts); its behaviour, an old id finds the edited game, must stay.
+* **Prior art:** d-20261216-07, d-20261219-13, d-20261128-17, d-20261219-08. Nothing filed.
+
+### After a wrong own name is corrected, reviewed games between the two players keep the opponent's side
+
+* **ID:** f-20261229-38 · **Status:** open · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `reconcile_source` (`src-tauri/src/coach/review_cache.rs:1041-1177`) decides from the content id and the listing alone which stored review is shown, due or deleted. It knows neither the player's side nor that an edited game is the same game, and it deletes a review before its successor exists.
+* **Where:** `src-tauri/src/coach/review_cache.rs:401-407`, `:1041-1137`; `src/utils/coach/backgroundReviewer.ts:963-974`; `src/utils/coach/sourceListing.ts:237-252`; a test also builds `SeenGameInput`: `src-tauri/src/coach/personal_games.rs:1368`
+* **Defect:** the summary and the sheet are written for the player's side, but the side is neither part of the content id nor sent with the listing. A game listed again with the other side counts as finished. Only its ratings are rewritten, so the row then mixes both players.
+* **Failure scenario:** a database holds games between A (the player) and B. B is entered or accepted as own name, the games are reviewed, then B is replaced by A. Insights, Reviewed games, `find_games` and `read_game` go on giving B's accuracy, mistakes and result as the player's, and the colour filter is inverted. It lasts until a rules or sheet version rises, the game is edited, or the source is switched off and on. Rare.
+* **Fix direction:** add `user_side` to `SeenGameInput` and `UserSide` to the row `reconcile_source` reads. A `reviewed` row with another side is hidden and due as a rebuild from the stored analysis, whatever its age, until `put_game_summary` writes it. Do not delete the row. Skipped and failed rows need nothing. Regenerate the bindings; update the fake cache and `src-tauri/src/coach/personal_games.rs`. With automatic review off the rebuild must run in the engine-free step of the entry "With automatic review off, paused or without an engine …", otherwise the games stay hidden. One change with the other entries of this Root; the shared rules stand in "Commenting on a reviewed game older than 12 months …".
+* **Proof:** native, red today: summary with side black, reconcile the same id with side white: it is pending with `sheet_only`, and the window does not show it. Renderer, red today: name B, then A: stored side is A's and `analyzeGame` ran once. Control: same side, nothing pending or written.
+* **Prior art:** d-20261129-24 (a changed name restarts the pass) does not cover finished reviews; d-20261128-19 ("must never disagree on the user's side", an agent's decision) supports the repair. Nothing filed.
+
+### In a source with more than 5,000 games, an edited game counts twice and games of a removed name stay in "My games"
+
+* **ID:** f-20261229-39 · **Status:** open · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `reconcile_source` (`src-tauri/src/coach/review_cache.rs:1041-1177`) decides from the content id and the listing alone which stored review is shown, due or deleted. It knows neither the player's side nor that an edited game is the same game, and it deletes a review before its successor exists.
+* **Where:** `src-tauri/src/coach/review_cache.rs:1083-1168`; `src/utils/coach/sourceListing.ts:11`, `:67-215`; `src/utils/coach/backgroundReviewer.ts:963-975`
+* **Defect:** a stored summary is retired only when a complete listing misses it. The listing stops at the newest 5,000 games, so for a larger source that never happens. The content id covers comments, so every comment edit makes a second visible row of the same game.
+* **Failure scenario:** (A) an account with more than 5,000 games; the player or the Coach comments a recent game. After the next pass it is listed twice, and "Last 30", mistakes per game, the digest and the count take it twice; each further edit adds one. Occasional. (B) A large database reviewed under a wrong name keeps those games as the player's after the name is removed. Rare. Deleted games stay likewise.
+* **Fix direction:** 
+  * (1) Send the date key of the last walked game with a usable date (any game, not only the player's; undated games sort last and must not mean "no boundary"). When the listing is incomplete, hide a stored row only if its `DateKey` is strictly newer than that key and it was not listed. Same day, older, or undated: untouched.
+  * (2) Hide nothing when a row in the walk was unreadable, in a complete listing too; an unreadable game is not a missing one.
+  * (3) A listed row gets `UnseenPasses = 0`, complete listing or not (`CASE WHEN ?2 THEN 0 ELSE UnseenPasses END` at `src-tauri/src/coach/review_cache.rs:1088` keeps it hidden today); without this, step (1) would hide rows for good.
+  * Known limit: reviews of a removed name older than the newest 5,000 games stay until the source is switched off.
+  * One change with the other entries of this Root; the shared rules stand in "Commenting on a reviewed game older than 12 months …".
+* **Proof:** native, red today: two summaries, incomplete listing with an older boundary that holds one: the window returns one row. Controls: a row older than the boundary, one of the boundary's day and an undated one stay visible; `Analyses` keeps its row count. Red today as well: a row hidden by a complete listing and then listed by an incomplete one is visible again.
+* **Prior art:** f-20261211-03 (handled, f1f8bcd0f) is one content in two sources. `tasks/findings.md:35337` accepts rows beyond the cap for the platform label only. d-20261216-07 keeps comments in the content id, so do not repair this by changing the id. The test `changed_game_content_replaces_its_old_summary_in_window_and_counts_at_once` pins the wanted result for complete listings.
+
+### With automatic review off, paused or without an engine, switching a game source off or removing a name changes nothing in Insights
+
+* **ID:** f-20261229-40 · **Status:** open · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `reconcile_source` (`src-tauri/src/coach/review_cache.rs:1041-1177`) decides from the content id and the listing alone which stored review is shown, due or deleted. It knows neither the player's side nor that an edited game is the same game, and it deletes a review before its successor exists.
+* **Where:** `src/utils/coach/backgroundReviewer.ts:448-460`, `:487-499`, `:586-596`, `:779-843`; `src-tauri/src/coach/review_cache.rs:1232-1282`; switch `src/components/coach/YourGamesCard.tsx`
+* **Defect:** bringing the stored reviews in line with the chosen sources and names needs no engine, but it runs only inside a review pass, and every blocked phase prevents the pass.
+* **Failure scenario:** Studio has reviewed two accounts. The player turns automatic review off, later switches the Chess.com account off as a source. The switch shows off, but its games stay in Insights, Reviewed games and the Coach's `find_games`, also after a restart, without a hint. Occasional.
+* **Fix direction:** second step, after the other entries of this Root. Split the engine-free part of `runPass` (list sources, retire sources, list, reconcile, and rebuilds from stored analyses) from the reviewing. Run it when the sources or names change (the existing `passInputsFingerprint`) while the phase is `off`, `paused`, `noEngine` or `engineFailed`; not on every poll or database write, and never with `storeUnavailable` or after a failed `listSources`. The phase text stays.
+  * Do not simply call `pruneSources` while blocked: it deletes summaries, and only a pass writes them again, so switching a source off and on would lose its reviews.
+  * Keep "source is off" apart from "game not listed", for example in a small table of switched-off sources that `VISIBLE_SHEETS_SQL`, `query_reviewed_window`, `query_counts` and `settled_games` leave out. Switching on removes the entry and everything is back at once. Marking the rows as unseen instead is not enough: in a source over 5,000 games only the listed rows would return. It needs a schema step of the cache. Delete only for a source the catalog no longer knows. Use the same rule in the normal pass.
+* **Proof:** renderer, red today: review one game, `enabled: false`, switch the source off: the window is empty and `analyzeGame` did not run again; switch it on, still disabled: the review is back. Same with the name removed and added. Controls: with review on the source also leaves; a source gone from the catalog is deleted; `Analyses` is unchanged.
+  * Tests that pin the deletion today: `prune_sources_deletes_dropped_source_summaries` and the prune cases of `backgroundReviewer.test.ts`; agent choices, no quoted decision of Felix asks for deletion. `docs/coach.md:257` ("a pause ... holds it") needs one clause.
+* **Prior art:** f-20261224-73 is another effect of "no pass while off", handled in its own place. d-20261129-24 wants the visible state to follow the switch at once.
+
+### A review the player asked the Coach for is dropped without a word when the game gets a comment before it was reviewed
+
+* **ID:** f-20261229-41 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: probe with the real reviewer and the repository's fake cache; the code was read a second time. Not reproduced in the running app.
+* **Where:** `src/utils/coach/backgroundReviewer.ts:1125-1160` (`requestedGames`); `src/state/reviewRequests.ts` (`ReviewRequest`); `src/state/atoms/reviewRequests.ts`
+* **Defect:** a request holds the content id of the game, and that id covers comments. After an edit the listing no longer has the id, so `!listed && complete` counts the request as "game gone" and removes it.
+* **Failure scenario:** the player asks the Coach to review an old game while reviews wait (paused, no engine, a long queue) and then writes a comment into it. The request disappears and the game is never reviewed, although the Coach said it would be. A recent game is still covered by automatic review. Occasional to rare.
+* **Fix direction:** store row number and date key with the request and move it to the listed game that fits; compare the moves, because no stored analysis proves the fit. A request whose game is really gone still ends. The fields are optional, so stored requests stay readable.
+* **Proof:** red today: request, comment, resume: one review. Control: a deleted game ends its request.
+* **Prior art:** `docs/coach.md` ends a request when the game "is certainly gone", which is not the case here; the comment of `reviewRequestsAtom` keeps requests "because the Coach said that the review will happen". d-20261219-08.
+
+### A broken engine uses up the tries of the newest games, and automatic review never offers them again
+
+* **ID:** f-20261229-42 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/utils/coach/backgroundReviewer.ts:1467-1482`, `:527-548`; `src-tauri/src/coach/review_cache.rs:248`, `:1114-1127`; `docs/coach.md:257`; test `src/utils/coach/backgroundReviewer.test.ts:954`
+* **Defect:** a failure of the engine is stored as a failed try of the game. Two such tries end automatic review of that game. A repaired or newly chosen engine does not reset them. The document says that no failed try is recorded for a failed engine.
+* **Failure scenario:** the engine file is gone, blocked or cannot run. The reviewer fails on the three newest games and stops. The player presses Resume, or restarts Studio, and they fail again. After the engine works again, these games stay "could not be reviewed". Only a review requested through the AI Coach or an edit of the game brings them back. Occasional to rare.
+* **Fix direction:** find out who is at fault before storing. After an engine failure, run one very short analysis of a fixed position with the same engine. If that fails too, stop with `engineFailed` and store nothing; if it works, store the try for the game as today. This also covers one or two waiting games. Do NOT only hold failures in memory until a later game succeeds: a single game that crashes a working engine would then stop the reviewer in every session, or be tried at every poll. The probe run needs the same token, abort and operation-id handling as a game. Games already given up can be offered once more by a repair step of the cache schema (state `failed`, set `FailedAttempts` to 0). Correct the test and the document.
+* **Proof:** red today: engine fails for two passes, then works: every game is `reviewed` (cases with 5 games and with 1). Control: one game fails twice while the short analysis works: given up after two tries.
+* **Prior art:** d-20261130-73 bounds the tries of a sheet, not of a game. d-20261219-08: a failed engine holds requests. Nothing filed.
+
+### A game played during a long background review waits until the whole backlog is done
+
+* **ID:** f-20261229-43 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/utils/coach/backgroundReviewer.ts:426`, `:447-460`, `:1016-1070`, `:692-702`
+* **Defect:** the work queue is built once per source. Games downloaded meanwhile are listed only by the next pass.
+* **Failure scenario:** 300 games wait, about 40 s each, so more than three hours. The player finishes a game, Studio downloads it, and its review comes after games that are months old.
+* **Fix direction:** in automatic work, after a finished game, end the pass when `pendingPassRequested` is set and let the pending pass start. No analysis is lost, and there is at most one new listing per reviewed game. Not in the part that serves requests. Two traps: autosave also counts as a database write, so do it only after a game that used the engine, not between quick sheet rebuilds; and a game that has just failed once would be tried again at once, so repair the entry "A broken engine uses up …" first or keep the games tried in this run out of the next queue.
+* **Proof:** red today: eight games wait, a newer one arrives after the first review: it is second. Controls: without a write the source is listed once; a game that failed is not tried twice in a row.
+* **Prior art:** d-20261128-17, d-20261129-24.
+
+### An own report that is not saved into the player's stored game leaves the old review in Insights and for the Coach
+
+* **ID:** f-20261229-44 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/utils/coach/storeUserReport.ts:18-42`; `src-tauri/src/coach/review_cache.rs:1309-1349`, `:2240-2246`
+* **Defect:** `put_analysis` replaces the analysis only. The summary and the sheet built from the old one are not marked as due.
+* **Failure scenario:** automatic saving is off, or the player pastes a game he also has in his own games, and runs a deeper report. The board shows the new report whenever the game opens; Insights and `read_game` keep the old accuracy, mistakes and engine line. Rare with default settings.
+* **Fix direction:** when a user report is stored, mark the sheets of that game as due (`SheetVersion` 0; `VISIBLE_SHEETS_SQL` does not test the version, so the old sheet stays readable) and request a pass. Pass the whole-line key (`computeAnalysisKeyFromRoot`) as well: sheets are stored under it, the analysis under the played moves. The reviewer's own `putAnalysis` must not mark. With automatic review off the refresh waits; accept that.
+* **Proof:** red today: review, store a user report with the game text unchanged, run a pass: accuracy and engine line are the report's, one engine run in all. Control: the next pass writes nothing.
+* **Prior art:** d-20261219-04, d-20261130-64, PRODUCT-DECISIONS 2026-12-19.
+
+### Insights compares a game with the repertoire only once, so it goes on naming departures the repertoire now holds
+
+* **ID:** f-20261229-45 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** felix-decision
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src/utils/coach/backgroundReviewer.ts:866-874`; `src/utils/coach/reviewDocuments.ts:577-618`; `src/utils/coach/insights.ts:323-352`; `src/utils/coach/gameSheet.ts:198-200`; `src-tauri/src/coach/review_cache.rs:1110-1137`; `src/components/coach/InsightsCard.tsx:411-415`
+* **Defect:** `left`, `followed`, `none` or `unknown` is stored with the review. A changed or new repertoire makes no game due, and neither does a first result of `unknown`. The card counts only `left` and always prints the line.
+* **Failure scenario:** (1) Insights names a departure, the player adds the move to the repertoire, Insights and the Coach go on naming it. (2) A new user connects an account, 200 games are reviewed, then they import their repertoire: "You left your repertoire first in 0 games", while the same games show departures when opened. (3) A pass that starts while the repertoire is unreadable or being refreshed stores `unknown` for all its games.
+* **Fix direction:** for option (a): store a short hash of `RepertoireSnapshot.signature` with the sheet and treat a reviewed game with another hash as due for a rebuild from the stored analysis; no engine runs. Do it after the entries of Root `coach-review-rows`, which give the due games a reason. `signature` holds each file's revision, so any saved edit changes it: therefore only at an ordinary pass, only for games inside the review window, and after the games that need a review. Never replace a result by one from a snapshot that is `null`, partial or without signature. Do not raise `REVIEW_RULES_VERSION`: that would repeat all engine work.
+* **Proof:** red today: review a game that leaves the repertoire, run a pass with a repertoire that holds the move: `followed`, `analyzeGame` ran once. Controls: the same signature writes nothing; a partial snapshot changes nothing.
+* **Prior art:** f-20261223-17, f-20261224-30, d-20261206-20; PRODUCT-DECISIONS 2026-11-28.
+* **Decision:** Which repertoire should Insights and the Coach compare the player's games with?
+  * **Option a:** today's repertoire. After a repertoire change Studio compares the reviewed games again, without the engine. A departure disappears once the move is added. Costs a rebuild after repertoire edits.
+  * **Option b:** the repertoire as it was at the review. No work, but the card must say so, and a player who imports the repertoire later keeps empty results for the games already reviewed.
+  * **Recommend:** a. Opening the same game already compares with today's repertoire, so Studio would give one answer instead of two. The strongest case against it: the history "how often did I leave my repertoire back then" is lost when the repertoire grows.
+  * **Product impact:** with (a) the figure and the list of departures follow every repertoire change, with (b) they stay as they were on the day of the review.
+  * **Session:** full review "Coach UI", Claude Code, 2026-12-29 (7f260212-b9b2-4795-8173-3e74284037fc)
+
+### Insights says "You left your repertoire first in 0 games" when no game was compared with a repertoire
+
+* **ID:** f-20261229-46 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read. Not reproduced in the running app.
+* **Where:** `src/components/coach/InsightsCard.tsx:411-415`; `src/utils/coach/insights.ts:323-352`
+* **Defect:** the card counts only games with the result `left` and always prints the line. Games with `none` (no repertoire at the review) and `unknown` (repertoire not readable) look like games that followed it.
+* **Failure scenario:** a player without a repertoire, or one who imported it after the games were reviewed, reads "You left your repertoire first in 0 games". Ordinary use for new players.
+* **Fix direction:** count the compared games (`left` and `followed`) in `insights.ts` and print the line only when there is at least one. No new text is needed. `src/utils/coach/gamesDigest.ts:106` prints its line only above 0 and stays.
+* **Proof:** red today: five games with `none` print no such line. Control: five games with `followed` print 0.
+* **Prior art:** f-20261223-17, f-20261224-30 (what counts as leaving the repertoire)
+
+### In a game note with two or more takeaways, the "changed meanwhile" message and the "Discard?" question are out of view, and repeating the action overwrites or discards text
+
+* **ID:** f-20261229-47 · **Status:** open · **Area:** frontend-ui · **Root:** coach-dialog-discard · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `AppModal` (`src/components/common/AppModal.tsx:66-104`) hands Escape, a click outside and X straight to `onClose`. There is no shared guarded close, so every dialog builds its own question: ten editors have none, and the one of the game note can be skipped.
+* **Where:** `src/components/coach/GameNoteDialog.tsx:382-389`, `:409-470`, `:617-707`, `:718-727`, `:953-972`, `:990-1001`
+* **Defect:** both messages are inline alerts above the form, while Save and Cancel are below the last takeaway in a scrolling dialog. Nothing brings them into view. After a refused save the next Save sends `replace`. After the discard question any second close request (Escape, X, Cancel, click outside) closes without an answer, and typing on does not withdraw the question.
+* **Failure scenario:** (B, occasional) 1366x768, two takeaways: Escape by mistake shows a question nobody sees; the player writes on, presses Escape again, and the text is gone. (A, rare) the Coach wrote this game's note meanwhile; Save seems to do nothing, the player presses it again and the Coach's text is replaced unknowingly.
+* **Fix direction:** (1) ask with the modal `DiscardQuestion` (`src/components/coach/CoachCallGate.tsx:91`); a second Escape there means "keep". (2) Show the save error, the form error and the empty hint directly above Save and Cancel, as `src/components/chessriddle/TrainingNote.tsx:204` and the text editor in `src/components/coach/MaterialFileLine.tsx` do. Keep "the next save replaces" (d-20261211-02). Seven more dialogs show the same refusal at their top and have Save at the end: `NotebookEntryDialog.tsx:413`, `TrainingPlanDialog.tsx:441`, `TrainingReviewDialog.tsx:506`, `TrainingTaskDialog.tsx:235`, `TrainingEventDialog.tsx:243`, `TrainingSessionNoteDialog.tsx:292`, `TrainingMaterialDialog.tsx:244`. A new lesson is already 947 px high in a 689 px dialog. Move the message in all of them (read, not measured). Build it together with the entry on the ten editors (same files, same question).
+* **Proof:** component test: type, Escape, type, Escape: `onClose` not called (red today). E2e at 1366x768 with two takeaways and a refused save: `toBeInViewport()` on `game-note-submit-error` (red today; jsdom has no layout). Controls: a clean dialog closes at the first Escape; the conflict-then-replace test stays green; one takeaway shows the message today.
+* **Prior art:** f-20261211-05 (handled), d-20261211-02; dialog from commit 7712cc566. No entry about visibility or the second close.
+
+### Ten Coach editors, among them lesson, review, plan and material text, throw away typed text on Escape or a click outside without asking
+
+* **ID:** f-20261229-48 · **Status:** open · **Area:** frontend-ui · **Root:** coach-dialog-discard · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Root evidence:** `AppModal` (`src/components/common/AppModal.tsx:66-104`) hands Escape, a click outside and X straight to `onClose`. There is no shared guarded close, so every dialog builds its own question: ten editors have none, and the one of the game note can be skipped.
+* **Where:** `src/components/common/AppModal.tsx:66-104`; `src/components/coach/NotebookEntryDialog.tsx:394-401`, `TrainingPlanDialog.tsx:428-437`, `TrainingReviewDialog.tsx:455-462`, `TrainingMaterialDialog.tsx:231-240`, `TrainingEventDialog.tsx:234-241`, `TrainingSessionNoteDialog.tsx:250-259`, `TrainingTaskDialog.tsx:209-216`, `MaterialFileLine.tsx:417-424`, `LessonPositionSetup.tsx:56-62` (all in `src/components/coach/`); `src/components/chessriddle/TrainingNote.tsx:158-163`
+* **Defect:** they hand `onClose` to `AppModal` unguarded, so Escape, a click outside, X and Cancel drop the form. Game note, imports and "Edit game data" ask first.
+* **Failure scenario:** the player answers the weekly review's questions, or writes a lesson with a picture read by a paid call, clicks beside the dialog, and everything is gone without a question or an undo. Occasional.
+* **Fix direction:** ask in every editor of the list whenever something was changed. That is the rule the game note, the imports and "Edit game data" already follow, with the same texts. One small hook that takes "changed since it was filled" and `onClose` and returns the guarded close plus the question; use it in these dialogs and in `GameNoteDialog` (see the entry on the game note). Traps: compare with the values the form was filled with, not with empty (a lesson from the board and a plan from a Coach proposal open prefilled; the plan's existing snapshot does this); for a review compare after its load has ended; a new lesson picture counts as a change; Skip in the puzzle note goes on without a question; a successful save never asks. Move `DiscardQuestion` out of `CoachCallGate.tsx` into its own file, so the puzzle note does not load the AI connection gate, and make `body` optional: the texts `Coach.Notebook.GameNote.DiscardConfirm`, `.KeepEditing` and `.Discard` exist already, so no new translation is needed.
+* **Proof:** per dialog: type, Escape: still open, question shown (red today); "keep" leaves the text. Controls: an unchanged form, also a prefilled one, closes at the first Escape; a save closes without a question.
+* **Prior art:** no finding, no decision; "Edit game data" (`src/components/databases/EditGameDataModal.tsx:330-338`, commit b520b2b84) asks.
+
+### The side to move chosen while a picture is being read is silently replaced by the reading's side
+
+* **ID:** f-20261229-49 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
+* **Where:** `src/components/coach/PicturePositionDialog.tsx:213-231`, `:236-241`; `src/components/coach/usePictureRead.ts:37-62`; `src/components/coach/LessonPicture.tsx:391-403`; `src/components/coach/NotebookEntryDialog.tsx:368-373`, `:519`
+* **Defect:** the side is captured when the reading starts. A later choice is neither sent nor applied to the answer. The answer then sets the turn; with no side sent and nothing in the picture, that is White (`src-tauri/src/coach/picture_position.rs:52`).
+* **Failure scenario:** in the book dialog press "Read with AI" and, while it runs, choose Black as the dialog asks. The answer arrives, White is selected and Analyze is enabled; the position is analysed with the wrong side. Occasional.
+* **Fix direction:** keep the player's choice: remember the side sent, and when the player has chosen another one since, put it on the answer (turn field, en-passant square dropped, as `chooseTurn` does; `swapMove` in the lesson dialog). The existing position check then names an impossible result. This needs no locked controls and throws away no paid call. Holding only `SideToMoveControl` during a reading (it has a `disabled` prop; `CastlingRightsControl` too, `FreeBoardEditor` has none) is the smaller alternative, but makes the player wait.
+* **Proof:** `ChatPicturePosition.test.tsx` and `LessonPicture.test.tsx`: start a reading, choose Black, resolve with a White FEN: Black stays (red today). Controls: "its turn chooses one" (`BookDiagramDialog.test.tsx:259`); a side chosen BEFORE the reading; the en-passant test (`ChatPicturePosition.test.tsx:218`).
+* **Prior art:** d-20261130-23 and d-20261203-04 decide the control and the model's answer, not a choice made meanwhile. No finding.
+
+### The Guide's Coach pages describe an older Training page, call "Open game" a bare copy, and say less is sent to the AI provider than is sent
+
+* **ID:** f-20261229-50 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src/components/assistant/topics/coach-training.md:7,10,17-19,23,27`; `src/components/assistant/topics/coach-notebook.md:7,63,68`; `src/components/assistant/topics/coach.md:7`; the same passages in the 18 translated folders (`src/components/assistant/topics/<language>/`)
+* **Defect:** later features changed the behaviour and not these pages (`fc299a4a6`, `023bbef7a`, `dd992263e`, `5ab836866`). False today:
+  * `coach-training.md:17-18`: the first view is called "This week"; the tab is "Calendar". The Calendar paragraph at `:27` reads like a fifth view.
+  * `coach-training.md:19`: "Studio has no weekday schedule". Tasks stand on days and repeat on weekdays, dates repeat weekly.
+  * `coach-notebook.md:63`: "Open game" and "Open in analysis" open a copy, "not your own annotated game". `openGameNoteOnBoard` opens the stored game first.
+  * `coach-training.md:10`: a proposed plan is stored only when the player saves it. With write access for Training on, the default, the Coach stores it itself; `ai-connections.md` says so.
+  * `coach-training.md:7`: "nothing leaves this computer unless you plan with the Coach". Plan, log, reviews, calendar and materials go with every question.
+  * `coach.md:7`: the list of what is sent "only when" leaves out the tracking-sheet import.
+  * `coach-notebook.md:7`: the notebook "stays on this computer", without the limit that parts of it go with questions.
+  * Outdated: the backup name `notebook-before-v2.db3` (`coach-notebook.md:68`); "Choose file" while adding a material exists only with an AI connection (`coach-training.md:23`); the automatic log also counts ChessRiddle puzzles from the website and the app, and has a switch for blitz and bullet (`:27`); German `:30` says "ein laufendes Material" for every unfinished one. Missing: how to add a task or a date, repeats, leaving out one week, .ics and Google Calendar.
+* **Failure scenario:** a player asks the Assistant "Can I plan training for every Tuesday?"; the page it reads says there is no weekday schedule and names a tab that does not exist. Another player reads that nothing leaves the computer unless they plan with the Coach, and asks about a game: plan, log and calendar go along. Every reader of these pages sees the text.
+* **Fix direction:** in all 19 languages:
+  * (1) Name the first view Calendar and merge the later Calendar paragraph into it.
+  * (2) Replace the weekday clause with two or three sentences on tasks, repeats, dates, .ics and Google Calendar.
+  * (3) Open game: opens your stored game with your comments; a copy of the moves only when Studio cannot find that game for certain.
+  * (4) Plan: with write access for Training on, the Coach saves the plan itself and you can undo it; with it off, it proposes one that you save.
+  * (5) Privacy sentences: stays on this computer, except what the Coach needs for your questions; point to the list in `ai-connections`. Add the tracking sheet to `coach.md`, or replace its list by that pointer, so that one list has to be kept right instead of two.
+  * (6) The outdated and missing points above.
+  * Watch: every translated topic carries the hash of its English source (`source:`), which `topics.test.ts` compares; labels and links must match per language. `topics/bundle.ts` loads the pages; a changed topic runs the topic tests in the push gates. `bundle-budgets.json` may be touched by longer text.
+* **Proof:** `src/components/assistant/topics.test.ts` stays green, with the hashes renewed. Text search in all 19 languages: no `Coach.Training.Tab.Week`, no `notebook-before-v2`. No new permanent check.
+* **Prior art:** f-20261224-88, f-20261224-90 (other sentences of the Guide); `d-20261212-01`.
+
+### The training calendar heads the figures of every week with "This week"
+
+* **ID:** f-20261229-51 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `src/components/coach/TrainingThisWeekView.tsx:319`
+* **Defect:** the title of the summary card is a fixed text from the time when the tab was called "This week".
+* **Failure scenario:** Coach, Training, Calendar, arrow to the previous week: "Nov 16 – 22" above, "This week" on the card with that week's figures.
+* **Fix direction:** use the existing key `Coach.Training.Period.Week` ("Week"); it is translated everywhere. Work it after or with the entry on the Guide's Coach pages: the Guide is the other user of `Coach.Training.Tab.Week`, and `pnpm i18n:extract` would remove a key the Guide still names. Renew `coach-training-week.png`, `coach-training-week-empty.png` and `coach-training-week-areas.png` (`e2e/coach-page.spec.ts`), and check other pictures that show the card.
+* **Proof:** in the arrow test of `src/components/coach/TrainingSection.test.tsx`: after `training-week-prev` the card does not hold `Coach.Training.Tab.Week` (red today). Control: the range changes, as now.
+* **Prior art:** `071fb1487`, `fc299a4a6`.
+
+### The architecture map repeats an early state of the Coach that `docs/coach.md` has replaced
+
+* **ID:** f-20261229-52 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
+* **Where:** `CHESS_LOGIC_MAP.md:212-233` (personal Coach turns), `:183` (background reviewer)
+* **Defect:** cap of changes, tool list, way to a plan, size of the briefing, storage of conversations and time per move are out of date.
+* **Failure scenario:** a review lens takes "at most 6 changes per turn" or the list of eight tools as the rule and reports a correct Coach change as wrong, or plans with it.
+* **Fix direction:** delete `:212-233` and point to `docs/coach.md`. In the reviewer paragraph drop "`500 ms` per move". Keep the paragraph on lessons and the chess tree (`:235` on).
+* **Proof:** text search only; no permanent check. No source scan, coverage list or push-skill glob names the passage. Named readers: `CLAUDE.md:26`, `.claude/agents/review-chess-semantics.md:63`, `.claude/agents/review-engine-protocol.md:63`; they name the file, not the passage.
+* **Prior art:** f-20261223-34 ("cut, do not update"); this is what it left.
