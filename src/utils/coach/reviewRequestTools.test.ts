@@ -13,15 +13,27 @@ import {
     reviewRequestsAtom,
 } from "@/state/atoms";
 import { MAX_REVIEW_REQUESTS } from "@/state/reviewRequests";
+import { defaultTree } from "@/utils/treeReducer";
 import { shortGameId } from "./gamesDigest";
-import { computeGameContentId } from "./reviewDocuments";
+import { computeGameContentId, computeStoredAnalysisKey } from "./reviewDocuments";
 
 const mocks = vi.hoisted(() => ({
     getGames: vi.fn(),
     settled: vi.fn(),
     loadGameSources: vi.fn(),
+    parsePgn: vi.fn(),
+    warn: vi.fn(),
 }));
 
+vi.mock("@/platform/errors", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    warnSafely: mocks.warn,
+}));
+
+vi.mock("@/utils/chess", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    parsePGN: mocks.parsePgn,
+}));
 vi.mock("@/platform/tauri", () => ({
     tauri: {
         getGames: mocks.getGames,
@@ -37,6 +49,8 @@ vi.mock("./gameSources", async (importOriginal) => ({
 const { answerReviewTool } = await import("./reviewRequestTools");
 const { MAX_TOOL_ANSWER_BYTES } = await import("./personalToolAnswer");
 
+/** Unlike the start position of the games: a request names the moves that were parsed. */
+const PARSED_FEN = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
 const NOW = new Date(2026, 11, 19);
 const SOURCE = "database:mine.db3";
 const ENGINE = {
@@ -93,6 +107,7 @@ function setup(games: NormalizedGame[], byFile: Record<string, NormalizedGame[]>
         return { data: files[handle.id.id].slice((page - 1) * pageSize, page * pageSize) };
     });
     mocks.settled.mockResolvedValue([]);
+    mocks.parsePgn.mockResolvedValue(defaultTree(PARSED_FEN));
     const atoms = createStore();
     atoms.set(enginesAtom, [ENGINE]);
     atoms.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
@@ -334,7 +349,17 @@ describe("request_reviews", () => {
                 sourceId: SOURCE,
                 contentId: await computeGameContentId(old),
                 requestedAt: NOW.getTime(),
+                identity: {
+                    rowNumber: 1,
+                    dateKey: "20190101",
+                    storedAnalysisKey: await computeStoredAnalysisKey(defaultTree(PARSED_FEN).root),
+                },
             },
+        ]);
+        // Of the games that are queued only.
+        expect(mocks.parsePgn.mock.calls.map(([moves, fen]) => [moves, fen])).toEqual([
+            [old.moves, old.fen],
+            [waiting.moves, waiting.fen],
         ]);
         // A reviewer that has not started yet starts now.
         expect(atoms.get(backgroundReviewTriggerAtom)).toBe(trigger + 1);
@@ -377,6 +402,37 @@ describe("request_reviews", () => {
         ]);
         expect(await answer(atoms, ask(await idOf(failed)))).toMatch(/: requested\n/);
         expect(atoms.get(reviewRequestsAtom)).toHaveLength(1);
+    });
+
+    test("a game whose moves cannot be read is queued without its identity, and the log says so", async () => {
+        const broken = game(1);
+        const atoms = setup([broken]);
+        // Also when something else than the end of this call stopped the reading.
+        mocks.parsePgn.mockRejectedValue(new DOMException("stopped", "AbortError"));
+        expect(await answer(atoms, ask(await idOf(broken)))).toMatch(/: requested\n/);
+        expect(atoms.get(reviewRequestsAtom)).toEqual([
+            {
+                sourceId: SOURCE,
+                contentId: await computeGameContentId(broken),
+                requestedAt: NOW.getTime(),
+            },
+        ]);
+        expect(mocks.warn).toHaveBeenCalledExactlyOnceWith(
+            `personal Coach: a requested game could not be read, ${await idOf(broken)} (unexpected)`,
+        );
+
+        // A stopped call queues nothing and logs nothing.
+        atoms.set(reviewRequestsAtom, []);
+        const controller = new AbortController();
+        mocks.parsePgn.mockImplementation(async () => {
+            controller.abort();
+            throw new DOMException("stopped", "AbortError");
+        });
+        expect(await answer(atoms, ask(await idOf(broken)), controller.signal)).toBe(
+            "error tooSlow",
+        );
+        expect(atoms.get(reviewRequestsAtom)).toEqual([]);
+        expect(mocks.warn).toHaveBeenCalledTimes(1);
     });
 
     test("a review in another source counts", async () => {

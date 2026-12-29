@@ -248,6 +248,12 @@ function listingCoverage(
         : { kind: "newerThan", dateKey: reachedDateKey };
 }
 
+/** Whether an unlisted game of `dateKey` is gone from its source (`covers` in `review_cache.rs`). */
+export function isCertainlyGone(coverage: ListingCoverage, dateKey: string): boolean {
+    if (coverage.kind === "newerThan") return dateKey > coverage.dateKey;
+    return coverage.kind === "full";
+}
+
 /**
  * The player's own games of one source, newest first, each content once: the one rule for which
  * games are the player's, shared by the background reviewer and the Coach's review tools. `wants`

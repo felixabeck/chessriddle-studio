@@ -18,7 +18,7 @@ import type {
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
 import { reviewCacheErrorCode } from "@/platform/coach";
 import { subscribeDatabaseWrites } from "@/platform/databaseWrites";
-import { normalizeError, warnSafely } from "@/platform/errors";
+import { isPgnContentError, normalizeError, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import {
     activeUserReportsAtom,
@@ -62,6 +62,8 @@ import {
     isExpiredReviewRequest,
     reviewRequestKey,
     type ReviewRequest,
+    type ReviewRequestIdentity,
+    withMovedReviewRequest,
 } from "@/state/reviewRequests";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import type { Session } from "@/utils/session";
@@ -94,6 +96,7 @@ import { correctStoredSacrificeMarks } from "./storedSacrificeMarks";
 import {
     failureCodeOf,
     isCancelledError,
+    isCertainlyGone,
     LISTING_PAGE_SIZE,
     listOwnGames,
     type ListedOwnGame,
@@ -129,6 +132,8 @@ export interface BackgroundReviewerStore {
     getRequests(): readonly ReviewRequest[];
     /** Takes the requests with these keys (`reviewRequestKey`) out of the queue. */
     removeRequests(keys: ReadonlySet<string>): void;
+    /** Puts `moved` in the place of the request with the key `from` (`withMovedReviewRequest`). */
+    moveRequest(from: string, moved: ReviewRequest): void;
     subscribeRequests(listener: () => void): () => void;
 }
 
@@ -366,6 +371,8 @@ interface PassContext {
     inputs: PassInputs;
     repertoireSnapshot: RepertoireSnapshot | null;
     sourceStatuses: Record<string, BackgroundReviewSourceStatus>;
+    /** Keys of the requests this pass has taken up: each is tried once per pass. */
+    triedRequests: Set<string>;
 }
 
 interface QueuedGame {
@@ -378,8 +385,8 @@ interface QueuedGame {
 type SourceWork =
     /** Reviews the pending games inside the review window. */
     | { kind: "automatic" }
-    /** Reviews these games, whatever their age or failed tries. */
-    | { kind: "requested"; contentIds: readonly string[] }
+    /** Reviews the games of these requests, whatever their age or failed tries. */
+    | { kind: "requested"; requests: readonly ReviewRequest[] }
     /** Only writes again what a stored analysis covers: no engine. */
     | { kind: "rebuild" };
 
@@ -999,10 +1006,11 @@ export class BackgroundReviewer {
             inputs,
             repertoireSnapshot,
             sourceStatuses,
+            triedRequests: new Set(),
         };
 
         // Requests first, each tried once per pass; one that arrives meanwhile is taken in.
-        const tried = new Set<string>();
+        const tried = pass.triedRequests;
         while (kind === "review") {
             const waiting = this.store
                 .getRequests()
@@ -1010,11 +1018,9 @@ export class BackgroundReviewer {
             if (waiting.length === 0) break;
             for (const request of waiting) tried.add(reviewRequestKey(request));
             for (const source of resolvedSources.resolved) {
-                const contentIds = waiting
-                    .filter((request) => request.sourceId === source.sourceId)
-                    .map((request) => request.contentId);
-                if (contentIds.length === 0) continue;
-                if (!(await this.reviewSource(pass, source, { kind: "requested", contentIds }))) {
+                const requests = waiting.filter((request) => request.sourceId === source.sourceId);
+                if (requests.length === 0) continue;
+                if (!(await this.reviewSource(pass, source, { kind: "requested", requests }))) {
                     return;
                 }
             }
@@ -1056,6 +1062,88 @@ export class BackgroundReviewer {
     }
 
     /**
+     * Moves the requests whose game was edited to the edited game, and answers the content
+     * identifiers this visit serves: none for a request that waits, and none for one whose edited
+     * game has a request of its own.
+     */
+    private async followEditedGames(
+        pass: PassContext,
+        requests: readonly ReviewRequest[],
+        listing: Extract<ListingOutcome, { status: "ok" }>,
+    ): Promise<string[]> {
+        const listed = new Set(listing.ownGames.map((game) => game.contentId));
+        const contentIds: string[] = [];
+        for (const request of requests) {
+            const { contentId, identity } = request;
+            const edited =
+                identity && !listed.has(contentId)
+                    ? await this.findEditedGame(identity, listing, pass.signal)
+                    : null;
+            if (!this.isTokenCurrent(pass.token)) return [];
+            if (edited === "unknown") continue;
+            if (!identity || !edited) {
+                contentIds.push(contentId);
+                continue;
+            }
+            const moved: ReviewRequest = {
+                ...request,
+                contentId: edited.contentId,
+                identity: {
+                    ...identity,
+                    rowNumber: edited.rowNumber,
+                    dateKey: computeReviewDateKey(edited.game.date),
+                },
+            };
+            const key = reviewRequestKey(moved);
+            const hasOwnRequest = this.requestKeys().has(key);
+            // The same request, not a new one that asks for a pass.
+            this.knownRequests = new Set([...this.knownRequests, key]);
+            this.store.moveRequest(reviewRequestKey(request), moved);
+            if (hasOwnRequest) continue;
+            pass.triedRequests.add(key);
+            contentIds.push(edited.contentId);
+        }
+        return contentIds;
+    }
+
+    /**
+     * The game of a request the listing does not hold, after an edit: with the same moves, at the
+     * same row, or else of the same day when the requested game is certainly gone. A game whose own
+     * text is broken is not the one; any other failure to read a game ends the search: `unknown`.
+     */
+    private async findEditedGame(
+        { rowNumber, dateKey, storedAnalysisKey }: ReviewRequestIdentity,
+        listing: Extract<ListingOutcome, { status: "ok" }>,
+        signal: AbortSignal,
+    ): Promise<ListedOwnGame | "unknown" | null> {
+        const atRow = listing.ownGames.filter((item) => item.rowNumber === rowNumber);
+        const ofDay =
+            dateKey !== null && isCertainlyGone(listing.coverage, dateKey)
+                ? listing.ownGames.filter(
+                      (item) =>
+                          item.rowNumber !== rowNumber &&
+                          computeReviewDateKey(item.game.date) === dateKey,
+                  )
+                : [];
+        for (const item of [...atRow, ...ofDay]) {
+            try {
+                const { moves, fen } = item.game;
+                const { root } = await this.native.parsePgn(moves, fen, { signal });
+                if ((await computeStoredAnalysisKey(root)) === storedAnalysisKey) return item;
+            } catch (error) {
+                if (isPgnContentError(error)) continue;
+                if (!isCancelledError(error)) {
+                    warnSafely(
+                        `background reviewer: ${shortGameId(item.contentId)} could not be compared with a requested game (${failureCodeOf(error)})`,
+                    );
+                }
+                return "unknown";
+            }
+        }
+        return null;
+    }
+
+    /**
      * Lists one source, brings its stored reviews in line with the listing, writes again what a
      * stored analysis covers, and then does the engine's part of `work`. Answers whether the pass
      * goes on; when not, it has ended itself.
@@ -1094,6 +1182,12 @@ export class BackgroundReviewer {
             return true;
         }
 
+        let requestedIds: string[] = [];
+        if (work.kind === "requested") {
+            requestedIds = await this.followEditedGames(pass, work.requests, listing);
+            if (!this.isTokenCurrent(token)) return false;
+        }
+
         let reconcile: ReconcileSourceResult;
         let settled: SettledGame[] = [];
         try {
@@ -1112,9 +1206,11 @@ export class BackgroundReviewer {
             );
             if (!this.isTokenCurrent(token)) return false;
             if (work.kind === "requested") {
-                settled = await this.native.settledGames(source.sourceId, REVIEW_RULES_VERSION, [
-                    ...work.contentIds,
-                ]);
+                settled = await this.native.settledGames(
+                    source.sourceId,
+                    REVIEW_RULES_VERSION,
+                    requestedIds,
+                );
             }
         } catch (error) {
             const action = classifyCacheError(error);
@@ -1162,7 +1258,7 @@ export class BackgroundReviewer {
 
         // First what needs no engine. The sheets of a new version are no reason to let a request
         // wait: the reviews they belong to are shown.
-        const wanted = work.kind === "requested" ? new Set(work.contentIds) : null;
+        const wanted = work.kind === "requested" ? new Set(requestedIds) : null;
         const waits = ({ item, reason }: QueuedGame) =>
             reason === "sheet" && wanted !== null && !wanted.has(item.contentId);
         const rebuilds = pending.filter((game) => game.reason !== "review" && !waits(game));
@@ -1186,7 +1282,7 @@ export class BackgroundReviewer {
 
         const requested = work.kind === "requested";
         const due = requested
-            ? this.requestedGames(source.sourceId, work.contentIds, listing, listedById, pending, [
+            ? this.requestedGames(source.sourceId, requestedIds, listing, listedById, pending, [
                   ...settled.filter((game) => game.state !== "failed").map((g) => g.contentId),
                   ...rebuilt,
               ])
@@ -1835,6 +1931,10 @@ export function createJotaiBackgroundReviewerStore(atomStore: JotaiStore): Backg
         removeRequests: (keys) =>
             atomStore.set(reviewRequestsAtom, (waiting) =>
                 waiting.filter((request) => !keys.has(reviewRequestKey(request))),
+            ),
+        moveRequest: (from, moved) =>
+            atomStore.set(reviewRequestsAtom, (waiting) =>
+                withMovedReviewRequest(waiting, from, moved),
             ),
         subscribeRequests: (listener) => atomStore.sub(reviewRequestsAtom, listener),
     };

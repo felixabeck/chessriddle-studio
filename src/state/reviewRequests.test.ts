@@ -2,7 +2,9 @@ import { describe, expect, test } from "vitest";
 import {
     isExpiredReviewRequest,
     MAX_REVIEW_REQUESTS,
+    reviewRequestKey,
     reviewRequestsSchema,
+    withMovedReviewRequest,
     withReviewRequests,
 } from "./reviewRequests";
 
@@ -37,6 +39,29 @@ describe("review requests", () => {
         ];
         expect(reviewRequestsSchema.parse(stored)).toEqual([request(1), request(6)]);
         expect(reviewRequestsSchema.safeParse({ queue: [] }).success).toBe(false);
+    });
+
+    test("a stored request keeps what finds its game again; a malformed one is dropped", () => {
+        const identity = { rowNumber: 7, dateKey: "20210501", storedAnalysisKey: "a".repeat(64) };
+        const good = [
+            request(1, { identity }),
+            request(2, { identity: { ...identity, dateKey: null } }),
+        ];
+        const bad = [{ rowNumber: 0 }, { dateKey: "2021" }, { storedAnalysisKey: "A" }].map(
+            (over, n) => request(n + 3, { identity: { ...identity, ...over } }),
+        );
+        expect(reviewRequestsSchema.parse([...good, ...bad])).toEqual(good);
+    });
+
+    test("a moved request keeps its place, and goes when its game is requested already", () => {
+        const waiting = [request(1), request(2), request(3)];
+        const from = reviewRequestKey(request(2));
+        expect(withMovedReviewRequest(waiting, from, request(9))).toEqual([
+            request(1),
+            request(9),
+            request(3),
+        ]);
+        expect(withMovedReviewRequest(waiting, from, request(3))).toEqual([request(1), request(3)]);
     });
 
     test("a request expires after 30 days", () => {

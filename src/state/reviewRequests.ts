@@ -13,16 +13,41 @@ export type ReviewRequest = {
     /** The game's content identifier (`computeGameContentId`). */
     contentId: string;
     requestedAt: number;
+    /**
+     * What finds the game again after an edit, which gives it a new content identifier. Missing in
+     * a request stored by an older version, and for a game whose moves could not be read.
+     */
+    identity?: ReviewRequestIdentity;
+};
+
+export type ReviewRequestIdentity = {
+    rowNumber: number;
+    /** `computeReviewDateKey` of the game's date. */
+    dateKey: string | null;
+    /** `computeStoredAnalysisKey` of the game: the moves that were played. */
+    storedAnalysisKey: string;
 };
 
 export function reviewRequestKey(request: Pick<ReviewRequest, "sourceId" | "contentId">): string {
     return `${request.sourceId}::${request.contentId}`;
 }
 
+const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
 const reviewRequestSchema = z.object({
     sourceId: z.string().refine(validSourceId),
-    contentId: z.string().regex(/^[0-9a-f]{64}$/),
+    contentId: sha256HexSchema,
     requestedAt: z.number().finite(),
+    identity: z
+        .object({
+            rowNumber: z.number().int().positive(),
+            dateKey: z
+                .string()
+                .regex(/^\d{8}$/)
+                .nullable(),
+            storedAnalysisKey: sha256HexSchema,
+        })
+        .optional(),
 });
 
 /** Adds `added` behind the waiting requests: known ones are skipped, and none past the bound. */
@@ -40,6 +65,22 @@ export function withReviewRequests(
         next.push(request);
     }
     return next;
+}
+
+/**
+ * Puts `moved` in the place of the request with the key `from`. When the queue already holds a
+ * request for that game, the one with the key `from` only goes.
+ */
+export function withMovedReviewRequest(
+    waiting: readonly ReviewRequest[],
+    from: string,
+    moved: ReviewRequest,
+): ReviewRequest[] {
+    const to = reviewRequestKey(moved);
+    if (waiting.some((request) => reviewRequestKey(request) === to)) {
+        return waiting.filter((request) => reviewRequestKey(request) !== from);
+    }
+    return waiting.map((request) => (reviewRequestKey(request) === from ? moved : request));
 }
 
 /**

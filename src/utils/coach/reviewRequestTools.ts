@@ -19,21 +19,25 @@ import { effectiveOwnNames, nameSearchWords } from "@/state/ownGamesIdentity";
 import {
     MAX_REVIEW_REQUESTS,
     type ReviewRequest,
+    type ReviewRequestIdentity,
     reviewRequestKey,
     withReviewRequests,
 } from "@/state/reviewRequests";
 import { tauri } from "@/platform/tauri";
 import { ReviewCacheCommandError } from "@/platform/coach";
+import { warnSafely } from "@/platform/errors";
+import { parsePGN } from "@/utils/chess";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { loadGameSources, resolveGameSourceCatalog } from "./gameSources";
 import { shortGameId } from "./gamesDigest";
 import { clean, error, ok } from "./personalToolAnswer";
 import {
     computeReviewDateKey,
+    computeStoredAnalysisKey,
     isWithinReviewWindow,
     truncateUtf8CodePoints,
 } from "./reviewDocuments";
-import { type ListedOwnGame, listOwnGames } from "./sourceListing";
+import { failureCodeOf, type ListedOwnGame, listOwnGames } from "./sourceListing";
 import { comparableName } from "./trackingSheet";
 import { daysInMonth } from "./week";
 
@@ -322,6 +326,29 @@ async function unreviewedGames(
     return ok(text);
 }
 
+/** What finds the game again after an edit; `null` when its moves cannot be read. */
+async function requestIdentity(
+    game: OwnGame,
+    signal: AbortSignal,
+): Promise<ReviewRequestIdentity | null> {
+    try {
+        const { root } = await parsePGN(game.game.moves, game.game.fen, { signal });
+        return {
+            rowNumber: game.rowNumber,
+            dateKey: computeReviewDateKey(game.game.date),
+            storedAnalysisKey: await computeStoredAnalysisKey(root),
+        };
+    } catch (cause) {
+        // The request is queued all the same; only an edit before the review would end it.
+        if (!signal.aborted) {
+            warnSafely(
+                `personal Coach: a requested game could not be read, ${shortGameId(game.contentId)} (${failureCodeOf(cause)})`,
+            );
+        }
+        return null;
+    }
+}
+
 async function requestReviews(
     atoms: ReviewAtoms,
     request: RequestReviewsCall,
@@ -337,18 +364,23 @@ async function requestReviews(
         named.flatMap(({ game }) => (game ? [game] : [])),
         signal,
     );
+    const open = named.flatMap(({ game }) => {
+        const state = game && states.get(game.contentId);
+        return game && state !== "reviewed" && state !== "skipped" ? [game] : [];
+    });
+    const requestedAt = Date.now();
+    const added = await Promise.all(
+        open.map(async (game): Promise<ReviewRequest> => {
+            const { sourceId, contentId } = game;
+            const identity = await requestIdentity(game, signal);
+            return { sourceId, contentId, requestedAt, ...(identity ? { identity } : {}) };
+        }),
+    );
     // Nothing is queued for a call that was stopped: its answer reaches nobody.
     if (signal.aborted) return error("tooSlow");
 
     const waiting = atoms.get(reviewRequestsAtom);
     const before = new Set(waiting.map(reviewRequestKey));
-    const requestedAt = Date.now();
-    const added: ReviewRequest[] = named.flatMap(({ game }) => {
-        const state = game && states.get(game.contentId);
-        return game && state !== "reviewed" && state !== "skipped"
-            ? [{ sourceId: game.sourceId, contentId: game.contentId, requestedAt }]
-            : [];
-    });
     const next = withReviewRequests(waiting, added);
     const after = new Set(next.map(reviewRequestKey));
     if (next.length > waiting.length) {

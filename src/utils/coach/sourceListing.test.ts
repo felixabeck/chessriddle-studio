@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DatabaseHandle, GameListQuery, NormalizedGame } from "@/bindings";
-import { listOwnGames, walkSourceListing } from "./sourceListing";
+import { isCertainlyGone, listOwnGames, walkSourceListing } from "./sourceListing";
 
 const DATABASE: DatabaseHandle = { id: { id: "db" }, kind: "database" };
 
@@ -28,6 +28,15 @@ async function coverageOf(rows: (string | null)[], maxGames = 5_000) {
 }
 
 describe("what a listing says about the games it does not hold", () => {
+    test("a game is certainly gone after a full listing, or when it is newer than the reached date", () => {
+        const day = "20261101";
+        expect(isCertainlyGone({ kind: "full" }, day)).toBe(true);
+        expect(isCertainlyGone({ kind: "newerThan", dateKey: "20261031" }, day)).toBe(true);
+        expect(isCertainlyGone({ kind: "newerThan", dateKey: day }, day)).toBe(false);
+        expect(isCertainlyGone({ kind: "newerThan", dateKey: "20261102" }, day)).toBe(false);
+        expect(isCertainlyGone({ kind: "unknown" }, day)).toBe(false);
+    });
+
     test.each([
         [
             "every game was read",

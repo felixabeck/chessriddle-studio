@@ -50,7 +50,11 @@ import {
     createProductionBackgroundReviewerNative,
 } from "./backgroundReviewer";
 import { walkSourceListing } from "./sourceListing";
-import { type ReviewRequest, reviewRequestKey } from "@/state/reviewRequests";
+import {
+    type ReviewRequest,
+    reviewRequestKey,
+    withMovedReviewRequest,
+} from "@/state/reviewRequests";
 import { GAME_SHEET_VERSION } from "./gameSheet";
 import { shortGameId } from "./gamesDigest";
 import { resolveActiveSources } from "./gameSources";
@@ -58,6 +62,8 @@ import {
     buildStoredAnalysisDocument,
     computeAnalysisKeyFromRoot,
     computeGameContentId,
+    computeReviewDateKey,
+    computeStoredAnalysisKey,
     MAX_STORED_GAME_TIME_BYTES,
 } from "./reviewDocuments";
 
@@ -536,7 +542,13 @@ class FakeHarness {
         requestedAt = this.nowDate.getTime(),
     ): Promise<void> {
         const contentId = await computeGameContentId(game);
-        this.requests = [...this.requests, { sourceId: source, contentId, requestedAt }];
+        const { root } = await parseSimplePgn(game.moves, game.fen);
+        const identity = {
+            rowNumber: game.id,
+            dateKey: computeReviewDateKey(game.date),
+            storedAnalysisKey: await computeStoredAnalysisKey(root),
+        };
+        this.requests = [...this.requests, { sourceId: source, contentId, requestedAt, identity }];
         for (const l of this.requestListeners) l();
     }
 
@@ -585,6 +597,10 @@ class FakeHarness {
             getRequests: () => this.requests,
             removeRequests: (keys) => {
                 this.requests = this.requests.filter((r) => !keys.has(reviewRequestKey(r)));
+                for (const l of this.requestListeners) l();
+            },
+            moveRequest: (from, moved) => {
+                this.requests = withMovedReviewRequest(this.requests, from, moved);
                 for (const l of this.requestListeners) l();
             },
             subscribeRequests: (l) => {
@@ -2933,7 +2949,166 @@ describe("requested reviews", () => {
         expect(listener).toHaveBeenCalledTimes(1);
         store.removeRequests(new Set([reviewRequestKey(request)]));
         expect(store.getRequests()).toEqual([second]);
+        const moved = { ...second, contentId: "c".repeat(64) };
+        store.moveRequest(reviewRequestKey(second), moved);
+        expect(store.getRequests()).toEqual([moved]);
         unsubscribe();
+    });
+});
+
+describe("a request follows its edited game", () => {
+    const off = { enabled: false, includeOlderGames: false, strength: "quick" } as const;
+    const DAY = "2021.05.01";
+    const OLD = makeGame(2, { date: DAY, moves: OTHER_12_PLY_MOVES });
+    const EDITED = { ...OLD, moves: OLD.moves.replace("1. d4", "1. d4 {a plan}") };
+    const reviewedRows = (h: FakeHarness) =>
+        h.putGameSummaryMock.mock.calls
+            .filter(([input]) => input.state === "reviewed")
+            .map(([input]) => input.rowNumberHint);
+    /** Requests a review of `OLD` while reviews are paused, changes the games and resumes. */
+    const resumeWith = async (
+        games: NormalizedGame[],
+        {
+            before = async () => {},
+            options = {},
+        }: {
+            before?: (h: FakeHarness) => Promise<void> | void;
+            options?: BackgroundReviewerOptions;
+        } = {},
+    ) => {
+        const h = new FakeHarness();
+        h.settings = off;
+        h.paused = true;
+        h.gamesByDb.set("db-mine", [OLD]);
+        const driver = h.createDriver(options);
+        driver.start();
+        await h.request(OLD);
+        await driver.waitForIdle();
+        expect(h.requests).toHaveLength(1);
+        h.gamesByDb.set("db-mine", games);
+        await before(h);
+        h.getGamesMock.mockClear();
+        h.paused = false;
+        h.notifyStore();
+        await vi.waitFor(() => expect(h.getGamesMock).toHaveBeenCalled());
+        await driver.waitForIdle();
+        await driver.dispose();
+        return h;
+    };
+
+    test("a comment, a new date and a new row do not end it", async () => {
+        const cases = {
+            comment: EDITED,
+            date: { ...EDITED, date: "2021.05.02" },
+            row: { ...EDITED, id: 9 },
+        };
+        for (const [name, edited] of Object.entries(cases)) {
+            const h = await resumeWith([edited]);
+            expect([name, reviewedRows(h), h.requests]).toEqual([name, [edited.id], []]);
+            expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    test("it keeps its age, and is tried once in a pass", async () => {
+        const h = await resumeWith([{ ...EDITED, id: 9 }], {
+            before: (harness) => {
+                // The row changes again after each listing: the request goes on waiting.
+                harness.getDbGameMock.mockResolvedValue(null);
+            },
+        });
+        const { requestedAt } = h.requests[0];
+        expect(h.requests).toEqual([
+            {
+                sourceId: MINE_SOURCE_ID,
+                contentId: await computeGameContentId(EDITED),
+                requestedAt,
+                identity: expect.objectContaining({ rowNumber: 9, dateKey: "20210501" }),
+            },
+        ]);
+        expect(requestedAt).toBe(h.nowDate.getTime());
+        expect(h.getDbGameMock).toHaveBeenCalledTimes(1);
+    });
+
+    test("a deleted game ends it, also beside other games of the day and at its row", async () => {
+        const others = [
+            makeGame(2, { date: DAY, moves: VALID_12_PLY_MOVES }),
+            // The same moves on another day and at another row.
+            { ...EDITED, id: 4, date: "2021.05.02" },
+        ];
+        const h = await resumeWith(others);
+        expect(h.requests).toEqual([]);
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+    });
+
+    test("a request without an identity ends as before", async () => {
+        const h = await resumeWith([EDITED], {
+            before: (harness) => {
+                harness.requests = harness.requests.map(({ identity: _identity, ...rest }) => rest);
+            },
+        });
+        expect(h.requests).toEqual([]);
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+    });
+
+    test("a game of the day is taken only when the listing would hold the requested one", async () => {
+        // The listing stops at its bound on the requested day: the game may lie behind it.
+        const twin = { ...EDITED, id: 9 };
+        const rest = makeGame(1, { date: DAY, moves: VALID_12_PLY_MOVES });
+        const options = { maxListingGames: 1, listingPageSize: 1 };
+        const waits = await resumeWith([twin, rest], { options });
+        expect(waits.requests).toHaveLength(1);
+        expect(waits.analyzeGameMock).not.toHaveBeenCalled();
+        // At its own row the game is the requested one, however far the listing reached.
+        const served = await resumeWith([EDITED, rest], { options });
+        expect(served.requests).toEqual([]);
+        expect(reviewedRows(served)).toEqual([2]);
+    });
+
+    test("with a request for the edited game waiting too, the game is reviewed once", async () => {
+        const h = await resumeWith([EDITED], { before: (harness) => harness.request(EDITED) });
+        expect(h.requests).toEqual([]);
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
+        expect(reviewedRows(h)).toEqual([2]);
+    });
+
+    test("an edited game that was reviewed or skipped already ends it", async () => {
+        const contentId = await computeGameContentId(EDITED);
+        const h = await resumeWith([EDITED], {
+            before: async (harness) => {
+                await harness.putGameSummaryMock({
+                    sourceId: MINE_SOURCE_ID,
+                    contentId,
+                    state: "skipped",
+                    rulesVersion: REVIEW_RULES_VERSION,
+                    failedAttempts: 0,
+                } as PutGameSummaryInput);
+            },
+        });
+        expect(h.requests).toEqual([]);
+        expect(h.getDbGameMock).not.toHaveBeenCalled();
+    });
+
+    test("only a broken game text rules a game out; any other failure to read it keeps it", async () => {
+        const broken = { tag: "backend-error", category: "parsing", message: "bad" };
+        for (const [failure, waiting, logged, read] of [
+            [CANCELLED_ANALYSIS, 1, 0, 1],
+            [new Error("ipc"), 1, 1, 1],
+            [broken, 0, 0, 2],
+        ] as const) {
+            prodMocks.warn.mockClear();
+            const h = await resumeWith([EDITED, { ...EDITED, id: 9, black: "Other" }], {
+                before: (harness) => {
+                    harness.parsePgnMock.mockRejectedValue(failure);
+                },
+            });
+            expect(h.requests).toHaveLength(waiting);
+            expect(h.analyzeGameMock).not.toHaveBeenCalled();
+            expect(h.parsePgnMock).toHaveBeenCalledTimes(read);
+            const lines = prodMocks.warn.mock.calls.map(([line]) => String(line));
+            expect(lines.filter((line) => line.includes("could not be compared"))).toHaveLength(
+                logged,
+            );
+        }
     });
 });
 
