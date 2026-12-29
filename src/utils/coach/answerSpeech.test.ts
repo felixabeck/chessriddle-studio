@@ -42,67 +42,147 @@ function words(language: "en" | "de"): AnswerSpeechWords {
     };
 }
 
+const spokenText = (text: string, spoken: AnswerSpeechWords) => speakableProse(text, spoken).text;
+
 const noLink = () => "";
 const noExtras = { changes: false, proposal: false };
 
 describe("speakableProse", () => {
     it("reads the screenshot's moves, clock and evaluation in English", () => {
         const en = words("en");
-        expect(speakableProse("After 30.♖c2, you played 30...f3.", en)).toBe(
+        expect(spokenText("After 30.♖c2, you played 30...f3.", en)).toBe(
             "After 30, rook c2, you played 30, Black, f3.",
         );
-        expect(speakableProse("Remaining time: 2:28.", en)).toBe(
+        expect(spokenText("Remaining time: 2:28.", en)).toBe(
             "Remaining time: 2 minutes 28 seconds.",
         );
-        expect(speakableProse("Evaluation: −9.18 → −7.19.", en)).toBe(
+        expect(spokenText("Evaluation: −9.18 → −7.19.", en)).toBe(
             "Evaluation: minus 9.2, then minus 7.2.",
         );
-        expect(
-            speakableProse("**10. Comparison with Game 8 — an important distinction**", en),
-        ).toBe("10, Comparison with Game 8, an important distinction");
+        expect(spokenText("**10. Comparison with Game 8 — an important distinction**", en)).toBe(
+            "10, Comparison with Game 8, an important distinction",
+        );
     });
 
     it("reads the same in German, with German letters, words and decimal comma", () => {
         const de = words("de");
-        expect(speakableProse("Nach 30.Tc2 spieltest du 30...f3.", de)).toBe(
+        expect(spokenText("Nach 30.Tc2 spieltest du 30...f3.", de)).toBe(
             "Nach 30, Turm c2 spieltest du 30, Schwarz, f3.",
         );
-        expect(speakableProse("Besser war Sxf3+ oder Nxf3.", de)).toBe(
+        expect(spokenText("Besser war Sxf3+ oder Nxf3.", de)).toBe(
             "Besser war Springer schlägt f3, Schach oder Springer schlägt f3.",
         );
-        expect(speakableProse("Bewertung: −9.18 → +0.35", de)).toBe(
+        expect(spokenText("Bewertung: −9.18 → +0.35", de)).toBe(
             "Bewertung: minus 9,2, dann plus 0,4",
         );
-        expect(speakableProse("Restzeit 1:02:05", de)).toBe(
-            "Restzeit 1 hours 2 Minuten 5 Sekunden",
-        );
+        expect(spokenText("Restzeit 1:02:05", de)).toBe("Restzeit 1 hours 2 Minuten 5 Sekunden");
     });
 
     it("keeps the side of a mate score", () => {
         const en = words("en");
-        expect(speakableProse("The engine sees #-3 here, not #3 or M5.", en)).toBe(
+        expect(spokenText("The engine sees #-3 here, not #3 or M5.", en)).toBe(
             "The engine sees Black mates in 3 here, not White mates in 3 or White mates in 5.",
         );
         // A mating move is a move, not a score.
-        expect(speakableProse("Qh7# ends it.", en)).toBe("queen h7, checkmate ends it.");
+        expect(spokenText("Qh7# ends it.", en)).toBe("queen h7, checkmate ends it.");
     });
 
     it("reads castling, promotion and links by their label", () => {
         const en = words("en");
-        expect(speakableProse("Then O-O-O and e8=Q+.", en)).toBe(
+        expect(spokenText("Then O-O-O and e8=Q+.", en)).toBe(
             "Then castles queenside and e8, promotes to queen, check.",
         );
-        expect(speakableProse("Both 0-0 and 12.0-0-0 work.", en)).toBe(
+        expect(spokenText("Both 0-0 and 12.0-0-0 work.", en)).toBe(
             "Both castles kingside and 12, castles queenside work.",
         );
-        expect(speakableProse("See [the game](https://example.com) and *this* idea.", en)).toBe(
+        expect(spokenText("See [the game](https://example.com) and *this* idea.", en)).toBe(
             "See the game and this idea.",
         );
     });
 
     it("leaves plain numbers and words alone", () => {
         const en = words("en");
-        expect(speakableProse("You won 30 games in 2024.", en)).toBe("You won 30 games in 2024.");
+        expect(spokenText("You won 30 games in 2024.", en)).toBe("You won 30 games in 2024.");
+    });
+
+    it.each([
+        // Thousands lose their separator, one decimal mark is rounded.
+        ["en", "12,450 games", "12450 games"],
+        ["en", "1,204 of 1,234,567", "1204 of 1234567"],
+        ["en", "rated 1,850.", "rated 1850."],
+        ["en", "1,204.56 points", "1204.6 points"],
+        ["en", "1.500 pawns", "1.5 pawns"],
+        ["en", "0,125 or 0.125", "0.1 or 0.1"],
+        ["de", "12.450 Partien", "12450 Partien"],
+        ["de", "1.850 und 1.500", "1850 und 1500"],
+        ["de", "1.204,56 Punkte", "1204,6 Punkte"],
+        ["de", "0.125 oder −9.18", "0,1 oder minus 9,2"],
+        // Dates and versions stay.
+        ["de", "am 21.12.2026 und 03.04.2026", "am 21.12.2026 und 03.04.2026"],
+        ["de", "am 03.04. und am 21.12. gespielt", "am 03.04. und am 21.12. gespielt"],
+        ["de", "am 21.12., vom 1.12. bis 3.12.", "am 21.12., vom 1.12. bis 3.12."],
+        ["de", "Finale (21.12.) am 03.04", "Finale (21.12.) am 03.04"],
+        ["en", "It was 1.12.", "It was 1.1."],
+        ["en", "Studio 1.12.3", "Studio 1.12.3"],
+        ["en", "build 1.204.56", "build 1.204.56"],
+        ["en", "2026-12-21", "2026-12-21"],
+        // Behind an arrow, a dash or a quotation mark as well; a sign is said.
+        ["en", "1,850→1,920 (+62)", "1850, then 1920 (plus 62)"],
+        ["en", "1,200-1,500 or ~1,850", "1200-1500 or ~1850"],
+        ["en", "~−9.18, 1.25−0.35", "~minus 9.2, 1.3−0.4"],
+        ["en", "eval:+0.35, eval:−9.18", "eval:plus 0.4, eval:minus 9.2"],
+        ["en", "1. e4:+0.35, Game 1:−0.5", "1, e4:plus 0.4, Game 1:minus 0.5"],
+        ["de", "Partie 1:+1.5.", "Partie 1:plus 1,5."],
+        ["de", "Stand:+1.5.", "Stand:plus 1,5."],
+        ["de", "am 21.12.-22.12.", "am 21.12.-22.12."],
+        ["de", "1.200–1.500, „1.850“", "1200, 1500, „1850“"],
+        // A word makes a time of day; without one it is a clock.
+        ["en", "at 18:30", "at 18:30"],
+        ["en", "18:30 to 8:15 p.m.", "18:30 to 8:15 p.m."],
+        ["en", "with 2:28 at 18:30", "with 2 minutes 28 seconds at 18:30"],
+        ["en", "left 18:30", "left 18 minutes 30 seconds"],
+        ["en", "at 1:02:05", "at 1 hours 2 minutes 5 seconds"],
+        ["en", "What 2:28 means", "What 2 minutes 28 seconds means"],
+        ["de", "um 18:30, dann 20:15 Uhr", "um 18:30, dann 20:15 Uhr"],
+        ["de", "9.30 bis 10.15 Uhr", "9.30 bis 10.15 Uhr"],
+        ["de", "um 0.35 besser", "um 0,4 besser"],
+        // A numbered line pauses after its number, a date does not.
+        ["de", "1. Entwickle", "1, Entwickle"],
+        ["de", "21. Dezember 2026", "21. Dezember 2026"],
+        // Right before as well.
+        ["en", "12.Nf3 1...c5", "12, knight f3 1, Black, c5"],
+        ["en", "32.Qh7#", "32, queen h7, checkmate"],
+        ["en", "+0.35", "plus 0.4"],
+        ["en", "3.5/7 and 54.3%", "3.5/7 and 54.3%"],
+        ["en", "1-0, 1/2-1/2, 15+10, 1850, 3rd", "1-0, 1/2-1/2, 15+10, 1850, 3rd"],
+    ] as const)("says numbers, dates and times (%s): %s", (language, written, spoken) => {
+        expect(spokenText(written, words(language))).toBe(spoken);
+    });
+
+    it('takes a French time after a bare "de" for a clock', () => {
+        const french = { ...words("en"), numberLocale: "fr" };
+        expect(spokenText("plus de 2:28", french)).toBe("plus de 2 minutes 28 seconds");
+    });
+
+    it("finds its words for every language with a voice", () => {
+        for (const [language, time] of [
+            ["es", "a las 18:30"],
+            ["fr", "de 18:30 à 20:15"],
+            ["fr", "à 18:30"],
+            ["it", "alle 18:30"],
+            ["pt", "às 18:30"],
+            ["it", "dalle 18:30 alle 20:15"],
+            ["nl", "18:30 tot 20:15 uur"],
+            ["nb", "kl. 18:30"],
+            ["pl", "o 18:30"],
+            ["pt", "das 18:30 às 20:15"],
+            ["ru", "в 18:30"],
+            ["tr", "saat 18:30"],
+            ["uk", "о 18:30"],
+            ["zh", "明天在 18:30 到 20:15"],
+        ]) {
+            expect(spokenText(time, { ...words("en"), numberLocale: language })).toBe(time);
+        }
     });
 });
 
@@ -207,6 +287,102 @@ describe("answerSpeechChunks", () => {
         ]);
     });
 
+    describe("sentences", () => {
+        const spoken = (text: string, language: "en" | "de") =>
+            answerSpeechChunks(
+                [{ type: "text", text }],
+                START,
+                words(language),
+                noLink,
+                noExtras,
+                rootHalfMoves,
+            ).map((chunk) => chunk.text);
+
+        it.each([
+            ["de", "Am 21. Dezember war es gut."],
+            ["de", "Im 38. Zug der 3. Runde."],
+            ["de", "Am 21.12. gespielt."],
+            ["de", "Am 21.12. Turnier."],
+            ["de", "Zum Beispiel z. B. Nr. 1 mit ca. 0,5 Bauern."],
+            ["en", "It ended at 8:15 p.m. on the 3. day."],
+            ["en", "Dr. Tarrasch vs. Lasker, e.g. B. Spassky in No. 1."],
+        ] as const)("go on after ordinals and abbreviations (%s): %s", (language, text) => {
+            expect(spoken(text, language)).toEqual([text]);
+        });
+
+        it("go on after the abbreviations of every other language", () => {
+            for (const [language, text] of [
+                ["es", "La Sra. Polgar, núm. 1, p. ej. Anna."],
+                ["fr", "Le Dr. Tarrasch, env. 30."],
+                ["it", "Il Dott. Rossi, ca. 30."],
+                ["nl", "Bijv. Anna, nr. 1."],
+                ["nb", "F. eks. Anna, kl. 9."],
+                ["pl", "Np. Anna, godz. 9."],
+                ["pt", "O Sr. Silva, aprox. 30."],
+                ["ru", "Напр. Анна, см. 30."],
+                ["tr", "Örn. Anna vs. Ben."],
+                ["uk", "Напр. Анна, див. 30."],
+            ]) {
+                const chunks = answerSpeechChunks(
+                    [{ type: "text", text }],
+                    START,
+                    { ...words("en"), numberLocale: language },
+                    noLink,
+                    noExtras,
+                    rootHalfMoves,
+                );
+                expect(chunks.map((chunk) => chunk.text)).toEqual([text]);
+            }
+        });
+
+        it("still end where they end", () => {
+            expect(spoken("It ended at 8:15 p.m. 1. e4 is best.", "en")).toEqual([
+                "It ended at 8:15 p.m.",
+                "1, e4 is best.",
+            ]);
+            expect(spoken("It ended at 8:15 p.m. Then you won by 2.5. Good.", "en")).toEqual([
+                "It ended at 8:15 p.m.",
+                "Then you won by 2.5.",
+                "Good.",
+            ]);
+            expect(spoken("It was bad. Why?", "en")).toEqual(["It was bad.", "Why?"]);
+            expect(spoken("No. You won 12. Your clock had 2:28. Good.", "en")).toEqual([
+                "No.",
+                "You won 12.",
+                "Your clock had 2 minutes 28 seconds.",
+                "Good.",
+            ]);
+            expect(spoken("Es war 2026. Dann +0.35. Gut. 1. e4 ist besser.", "de")).toEqual([
+                "Es war 2026.",
+                "Dann plus 0,4.",
+                "Gut.",
+                "1, e4 ist besser.",
+            ]);
+        });
+
+        it("keep a link's label whole and as it is, but for its moves", () => {
+            const chunks = answerSpeechChunks(
+                [
+                    { type: "text", text: "See " },
+                    {
+                        type: "game",
+                        game: {} as Extract<PersonalSegment, { type: "game" }>["game"],
+                    },
+                    { type: "text", text: ". Then 1.25." },
+                ],
+                START,
+                words("en"),
+                () => "Dr. No. 1.25 – Rep, 12.Nf3",
+                noExtras,
+                rootHalfMoves,
+            );
+            expect(chunks.map((chunk) => chunk.text)).toEqual([
+                "See Dr. No. 1.25, Rep, 12, knight f3 .",
+                "Then 1.3.",
+            ]);
+        });
+    });
+
     describe("the place of each chunk", () => {
         /** The answer's text each chunk marks; a link or move by its segment. */
         const places = (segments: PersonalSegment[], language: "en" | "de" = "en") =>
@@ -241,6 +417,28 @@ describe("answerSpeechChunks", () => {
             ]);
         });
 
+        it("holds a German date, a time of day and a link", () => {
+            const text =
+                "Am 21. Dezember um 2:28 Uhr. **Gut, z. B. 12.450.** Um 9.30 bis 10.15 Uhr.";
+            expect(places([{ type: "text", text }], "de")).toEqual([
+                ["Am 21. Dezember um 2:28 Uhr."],
+                ["**Gut, z. B. 12.450.**"],
+                ["Um 9.30 bis 10.15 Uhr."],
+                [],
+            ]);
+            const segments: PersonalSegment[] = [
+                { type: "text", text: "Gut. Im 38. " },
+                { type: "game", game: {} as Extract<PersonalSegment, { type: "game" }>["game"] },
+                { type: "text", text: " war es. Ja." },
+            ];
+            expect(places(segments, "de")).toEqual([
+                ["Gut."],
+                ["Im 38. ", 1, " war es."],
+                ["Ja."],
+                [],
+            ]);
+        });
+
         it("runs over links and moves, and leaves a line to its own mark", () => {
             const segments: PersonalSegment[] = [
                 { type: "text", text: "First. Then " },
@@ -261,9 +459,8 @@ describe("answerSpeechChunks", () => {
                 ["Then ", 1, " won."],
                 ["Or"],
                 [],
-                // The link's own words hold two sentences: both are at the link.
-                ["See ", 5],
-                [5, " now."],
+                // The link is said whole, whatever full stops its words have.
+                ["See ", 5, " now."],
                 [],
             ]);
         });
@@ -274,6 +471,19 @@ describe("answerSpeechChunks", () => {
             expect(found.length).toBeGreaterThan(1);
             expect(found.flat().join(" ")).toBe(long);
         });
+    });
+
+    it("marks a long run without spaces with each of its chunks", () => {
+        const chunks = answerSpeechChunks(
+            [{ type: "text", text: "x".repeat(500) }],
+            START,
+            words("en"),
+            noLink,
+            noExtras,
+            rootHalfMoves,
+        );
+        const whole = [{ segment: 0, text: { start: 0, end: 500 } }];
+        expect(chunks.map((chunk) => chunk.source)).toEqual([whole, whole]);
     });
 
     it("splits a long sentence so no chunk is long", () => {
