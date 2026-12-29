@@ -24272,3 +24272,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the code of the repair; no behaviour was removed for it. Margins: Entry 974 B, largest lazy 1,500 B, total 4,717 B. Reversal path: tighten the ceilings against a future smaller production build.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20261229-41, 2026-12-29 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"ed4f0131fc9dd263f7ce5046ec16570eda0194031af28e0ada930f34adc7012b","input_sha256":"813765cccd0c076a215eb46d39905442ebe226aa838f04b3859f105b0bdd3ab6","kind":"mutation-receipt","operation":"ba85074d51a565af1c5370a60390ba664087214c8a6ed72708fd828a5aa4c557","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-25"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-30 — recorded through the decisions lock
+
+### d-20261230-01 — In which order does automatic review take the waiting games of several sources?
+
+* **Question:** The reviewer worked through one source after the other, so a game just played in the second source waited for the first one's whole backlog, even when a pass ends early for new games.
+* **Governs:** src/utils/coach/backgroundReviewer.ts, src/utils/coach/reviewDocuments.ts
+* **Chosen:** A pass first lists all sources and does what needs no engine, then reviews the waiting games of all sources newest first. It ends after a reviewed game when a database was written meanwhile, and games that failed in the run wait for a pass that starts anew.
+* **Rejected:** Ending the pass early but keeping one queue per source; inserting new games into a running queue, which would need a second listing path.
+* **Reason:** f-20261229-43 is only repaired for players with one source otherwise. Reversal path: call `processQueue` per source in `reviewSource` again.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261229-42, 2026-12-30 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c944db333f11059c07e3dd40dc877ae372607a382b3c2c0155f88e03ba27156d","input_sha256":"7197e9bbf20c138ac52da53cbed2d8c07f8db5110135c2181e3234ec9ad41b6c","kind":"mutation-receipt","operation":"e8d1cd987f5fa42e43546b676fcd845960f61070c5137f880e062d9958ca464b","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-01"],"target":"decisions-ledger","v":1} -->
