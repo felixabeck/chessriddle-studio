@@ -27,6 +27,7 @@ import { WorkspaceTabScope } from "@/state/tabScope";
 import { defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
 import type { Position } from "@/utils/practicePosition";
 import { partCardKeys } from "@/utils/repertoireCounts";
+import * as sound from "@/utils/sound";
 import { PRACTICE_REPLAY_STEP_MS } from "./session";
 import type { UseDeckSyncResult } from "./useDeckSync";
 import { usePracticeSession } from "./usePracticeSession";
@@ -510,6 +511,57 @@ test("a second reply is rated like the answer and the session continues from it"
   expect(getNodeAtPath(session.tree.getState().root, [0, 0, 0, 0, 1]).san).toBe("Bc4");
   // Rated like the answer (automatic grading).
   expect(session.setDeck).toHaveBeenCalledWith(expect.objectContaining({ type: "rating" }));
+});
+
+test("the moves played to the card and the right answer sound; jumps back and a wrong move do not", async () => {
+  const session = await mountSession({
+    extend: (tree) => {
+      tree.getState().goToMove([]);
+      tree.getState().makeMoves({ payload: ["e4", "d5", "exd5", "Qxd5", "Nc3"] });
+      tree.getState().setHeaders({ ...tree.getState().headers, start: [0] });
+    },
+    positions: (cards) =>
+      cards
+        .filter(({ answer }) => answer === "Nc3")
+        .map((position) => ({
+          ...position,
+          card: { ...position.card, reps: 1, due: new Date(Date.now() - 1_000) },
+        })),
+  });
+  // The first card replays from the practice start, 1. e4: the cursor first jumps back to it.
+  session.tree.getState().goToMove([0, 0, 0]);
+  const playSound = vi.spyOn(sound, "playSound").mockImplementation(() => undefined);
+
+  await act(async () => session.getLatest().startPractice());
+  expect(session.tree.getState().position).toEqual([0]);
+  expect(playSound).not.toHaveBeenCalled();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS);
+  });
+  expect(session.tree.getState().position).toEqual([0, 1]);
+  // Leaving the line during the replay: the next step jumps back to 1. e4 and plays 1... d5 again.
+  session.tree.getState().goToMove([0, 0]);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  const quiet = [false, false];
+  const capture = [true, false];
+  // 1... d5, again 1... d5, 2. exd5 Qxd5
+  expect(playSound.mock.calls).toEqual([quiet, quiet, capture, capture]);
+
+  const controller = session.atoms.get(practiceMoveControllerFamily(session.tabId));
+  await act(async () => controller?.submitMove("d4"));
+  expect(session.getLatest().practiceState.phase).toBe("retry");
+  expect(playSound).toHaveBeenCalledTimes(4);
+
+  await act(async () => controller?.submitMove("Nc3"));
+  expect(session.getLatest().practiceState.phase).toBe("correct");
+  expect(playSound.mock.calls.slice(4)).toEqual([quiet]);
+
+  await act(async () => session.getLatest().goBackToPosition());
+  expect(session.tree.getState().position).toEqual([0, 1, 0, 0]);
+  expect(playSound).toHaveBeenCalledTimes(5);
 });
 
 test("a reply marked as a mistake is refused and rated; while learning only the answer advances", async () => {

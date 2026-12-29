@@ -573,7 +573,7 @@ export function usePracticeSession({
                 );
                 live.setPracticePath(liveFrame.position);
                 if (next.startPath.length !== live.position.length) live.goToMove(next.startPath);
-                if (next.steps.length > 0) live.goToMove(next.steps[0]);
+                if (next.steps.length > 0) live.goToMoveWithSound(next.steps[0]);
                 const arrived = store.getState().position;
                 if (
                     arrived.length === liveFrame.position.length &&
@@ -687,7 +687,7 @@ export function usePracticeSession({
                 // revealed phases it never got this far. A reply marked as a mistake is wrong.
                 const playedIndex = frame.node.children.findIndex((child) => child.san === san);
                 if (playedIndex < 0) return;
-                live.goToMove([...frame.position, playedIndex]);
+                live.goToMoveWithSound([...frame.position, playedIndex]);
                 if (session.phase === "learning") {
                     const latest = sessionStatsRef.current;
                     publishStats({

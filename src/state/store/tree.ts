@@ -141,7 +141,8 @@ export interface TreeStoreState extends TreeState {
     goToEnd: () => void;
     goToMove: (move: number[]) => void;
     /**
-     * goToMove for a move the user clicked or entered again: plays the landed move's sound, as
+     * goToMove for a move that is played or chosen (clicked, entered again, or played in practice by
+     * the user or by the replay to the card): plays the landed move's sound, as
      * stepping forward does.
      * Silent when the cursor does not move or the path names no move.
      */
