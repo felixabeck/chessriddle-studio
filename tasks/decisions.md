@@ -24052,3 +24052,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One list of unsaved bodies serves the first attempt, the retry and the quit alike. Reversal path: remove `leftAnswerOf` from the personal Coach's controller and return `keep` to a single queued save.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20261229-03, full auto, 2026-12-29 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e70588871c9cb8fb231ccd84d6456b60dba670f409f58d36d7e2bdc2fa1bfe39","input_sha256":"6b627ab0ba7428f9d8b00976ea55274fbb92882081c48cff4881109735b8e780","kind":"mutation-receipt","operation":"a5a9443ae146f6c64a6a67175741844dc8172b00aa1d6cda7ba3c4b8ef6d269d","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-03"],"target":"decisions-ledger","v":1} -->
+
+### d-20261229-04 — Which total bundle ceiling holds the kept Coach conversations?
+
+* **Question:** Keeping a Coach conversation that is left during an answer or after a failed save (f-20261229-03, f-20261229-04) adds a little code and rewords one string in each of the 20 languages, with no new library. The base had 67 B left under the total ceiling. Which ceiling holds the change?
+* **Governs:** `bundle-budgets.json`, `docs/bundle-budgets.md`
+* **Chosen:** Raise the total to 5,426,000 B; keep Entry 685,000 B and largest lazy 936,000 B of d-20261227-14. Base `c7527c54f`, built from an export of that commit: 682,715 B Entry, 934,513 B largest lazy (`src/routes/index.lazy.tsx`), 5,421,933 B total. Candidate before its review: 682,846 B Entry, 934,579 B largest lazy (same route), 5,422,634 B total (gzip, `vite build`, `buildBundleReport`, same installed dependencies). Deltas: +131 B Entry, +66 B largest lazy, +701 B total. Supersedes the total ceiling of d-20261228-20.
+* **Rejected:** Finding 634 B elsewhere: the change needs its code, and trimming unrelated code to fit would only move the same question to the next change.
+* **Reason:** The growth is the behaviour the findings ask for. Margins: Entry 2,154 B, largest lazy 1,421 B, total 3,366 B. Reversal path: restore the total of d-20261228-20.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261229-03, 2026-12-29 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"2f90f03a6c5123b6564783df74e1100e8562100d7341aa8d1799b360c8c6af67","input_sha256":"75c62ba31dc30eb25a523ca6c497adf9d8137ecebb0bb4772d0449a02130235b","kind":"mutation-receipt","operation":"c57469db716972d2bc4058053740e5f0e34b33fe502f3ac517229296cd6385a4","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-04"],"target":"decisions-ledger","v":1} -->
