@@ -43442,3 +43442,20 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** every `Test` run from `764b86e08` on is red in an e2e shard, which refuses further pushes.
 * **Fix direction:** wait until the newest save holds the new answer's turn id instead of counting saves.
 * **Proof:** the test in all coach-page projects in the e2e container.
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### A training task comment that could not be saved is lost when the player leaves the Calendar
+
+* **ID:** f-20261229-54 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 095791c5-c649-465d-b0aa-1fbfead899fe
+* **Impact class:** data-loss
+* **Found by:** the review-root-cause lens (agy) on the staged fix of f-20261229-17, 2026-12-29; confirmed by the Claude Code drain session by reading the source. Not reproduced in the running app.
+* **Where:** `src/components/coach/TrainingDayCard.tsx` (`editing`, `draft`, `commentError`, `commentBaseRef`, `replaceCommentRef`, `saveComment`)
+* **Defect:** the comment being written lives only in the mounted task row, and `saveComment` drops a refused save silently once the row is gone (`if (!mountedRef.current) return;`). A comment over the limit is never sent.
+* **Failure scenario:** (1) Paste a comment that is too long: the row says so. Open another day or another section and come back: the stored comment shows, the text is gone. (2) Write a comment and click another section while the Coach changed the same task: the save is refused, the text is gone without a message. Rare.
+* **Fix direction:** the same as f-20261229-17 for the Profile fields: keep unsaved comments by task id in a session-only atom (text, the stamp it started from, conflict, error, the save on its way), let a late answer update it, and reopen the field with it. Bound it: drop the entry when the task is deleted or its text is the stored one. The minutes field beside it (`TaskMinutes`) holds one number and needs none of this.
+* **Proof:** test of `TrainingDayCard`: an over-long comment, unmount, mount: the field is open with the text (red today). A save rejected with a conflict after the unmount: text and message are back (red today). Control: a saved comment leaves nothing.
+* **Prior art:** f-20261229-17, f-20261211-10
