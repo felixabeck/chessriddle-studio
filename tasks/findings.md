@@ -43515,7 +43515,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### CI job rust-windows-test red: a Library sync test brings a file back with a write the worker can see half done
 
-* **ID:** f-20261229-55 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-55 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 5a7a7acb-3efb-471e-8893-c6cad7cd0a1f
 * **Impact class:** tooling
 * **Found by:** Claude Code drain session 5a7a7acb-3efb-471e-8893-c6cad7cd0a1f, 2026-12-29, `pnpm ci:remote:check` before the push of f-20261229-10
@@ -43528,3 +43528,6 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix:** the existing `edit_while_syncing`, which renames the finished file in.
 * **Proof:** a 150 ms gap between creating and filling the file gives the same failure; with the helper the test passes. The next `rust-windows-test` is green.
 * **Prior art:** f-20261209-02 (same race with an edited file, which introduced the helper).
+* **Handled 2026-12-29:** in `f9f8b3d83` (session 5a7a7acb). In the next run, 52552192123, `an_unticked_file_that_was_away_is_not_uploaded_when_it_comes_back` passed on Windows.
+* **The job stayed red in that run** through another test, `a_new_folder_with_a_database_in_use_deletes_and_asks_nothing_yet`: it read the stored sync state while the worker replaced the file, Windows refused the read, and `SyncState::load` answers "sync off" then. Repaired in `263a4d0d2` by session 7453bd2e-f04b-496e-988a-53598e43e74d, which filed it as its own entry through the inbox; that entry stays open until `rust-windows-test` is green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"09dc0e469e12d48738a7012e6715c8eb1dd421ae4640d3948cac690f1dc8c02f","header_sha256":"23a9ff08ae59fad7a835a569e20cfacbc000c60a4e32feda525cd322ad7e01bb","header_status":"handled","input_sha256":"1479270f84d33f31964386e71d533fa2567c6d443031ce717d1d21ee8268544c","kind":"mutation-receipt","operation":"0b785865ba6a46077a9404dcc52258fa5dcab3665369403b49c873684d505a46","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-55"],"target":"f-20261229-55","v":1} -->
