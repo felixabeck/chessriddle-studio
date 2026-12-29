@@ -1,21 +1,16 @@
-import {
-  Box,
-  Center,
-  type MantineColorScheme,
-  SegmentedControl,
-  useMantineColorScheme,
-} from "@mantine/core";
+import { Box, Center, SegmentedControl, useMantineColorScheme } from "@mantine/core";
 import { useAtom } from "jotai";
 import { Monitor, Moon, Sun, SunDim } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { isDimActive, themeVariantAtom } from "@/state/atoms";
+import { themeVariantAtom } from "@/state/atoms";
+import { type ThemeChoice, themeChoiceOf, themeChoiceParts } from "@/state/themeChoice";
 
 export default function ThemeButton() {
   const { t } = useTranslation();
 
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const [variant, setVariant] = useAtom(themeVariantAtom);
-  const value = isDimActive(colorScheme, variant) ? "dim" : colorScheme;
+  const value = themeChoiceOf(colorScheme, variant);
 
   return (
     <Box style={{ overflowX: "auto", maxWidth: "100%" }}>
@@ -23,18 +18,9 @@ export default function ThemeButton() {
         style={{ display: "flex", width: "max-content", marginInline: "auto" }}
         value={value}
         onChange={(next) => {
-          if (next === "dim") {
-            setColorScheme("dark");
-            setVariant("dim");
-            return;
-          }
-          if (next === "dark") {
-            setColorScheme("dark");
-            setVariant("default");
-            return;
-          }
-          // Auto and Light keep the stored variant on purpose; it has no effect outside Dark, as in ChessRiddle web.
-          setColorScheme(next as MantineColorScheme);
+          const parts = themeChoiceParts(next as ThemeChoice);
+          setColorScheme(parts.scheme);
+          if (parts.variant) setVariant(parts.variant);
         }}
         data={[
           {

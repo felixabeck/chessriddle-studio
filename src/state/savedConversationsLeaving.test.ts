@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({
     remove: vi.fn(),
 }));
 
-vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
+vi.mock("@/i18n", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    default: { t: (key: string) => key },
+}));
 
 vi.mock("@/platform/tauri", () => ({
     tauriSubscriptions: {

@@ -1,7 +1,13 @@
-import { createStore } from "jotai";
-import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
-import type { FileWorkspaceHandle, NormalizedGame, StudioTarget } from "@/bindings";
+import { type Atom, createStore } from "jotai";
+import { afterEach, beforeEach, describe, expect, type Mock, test, vi } from "vitest";
+import type {
+    FileWorkspaceHandle,
+    NormalizedGame,
+    StudioSettingKey,
+    StudioTarget,
+} from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
+import i18n, { changeLocale, currentLocale, initializeI18n, storedLocale } from "@/i18n";
 import {
     activeTabAtom,
     askPuzzleNoteAtom,
@@ -13,15 +19,35 @@ import {
     pieceSizeAtom,
     practiceStartRequestFamily,
     practiceTrainMinutesAtom,
+    backgroundReviewEnabledAtom,
+    backgroundReviewIncludeOlderAtom,
     backgroundReviewStrengthAtom,
+    boardBorderColorAtom,
+    isDimActive,
+    lastMoveHighlightColorAtom,
+    lastMoveHighlightOpacityAtom,
+    nativeBarAtom,
+    puzzleRatingRangeAtom,
+    reportMarksAtom,
+    restoreOpenTabsAtom,
+    spellCheckAtom,
+    themeVariantAtom,
     backgroundReviewTriggerAtom,
     reportLinesAtom,
     soundVolumeAtom,
     tabsAtom,
 } from "@/state/atoms";
-import { coachToolHostAtom, type StudioNavigate } from "@/state/coachToolHost";
+import {
+    coachColorSchemeAtom,
+    coachToolHostAtom,
+    type StudioNavigate,
+} from "@/state/coachToolHost";
+import { BOARD_BORDER_COLOR_DEFAULT } from "@/state/boardSurround";
+import { replyPaceAtom } from "@/state/replyPace";
 import { closeTreeStore, createTreeStore } from "@/state/store/tree";
 import type { Tab } from "@/state/workspaceTypes";
+import { colorSchemeManager, storedColorScheme } from "@/styles/colorScheme";
+import { readStored } from "@/utils/coach/storedPreference";
 import { computeAnalysisKeyFromRoot, computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { defaultTree } from "@/utils/treeReducer";
@@ -638,35 +664,40 @@ describe("open_in_studio", () => {
 
 describe("studio_settings", () => {
     const signal = new AbortController().signal;
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
 
-    test("read lists every setting with its stored value and allowed values", () => {
+    test("read lists every setting with its stored value and allowed values", async () => {
         localStorage.setItem("piece-size", "80");
-        const answer = studioSettings(store, { action: "read" }, signal);
+        vi.stubEnv("VITE_PLATFORM", "linux");
+        const answer = await studioSettings(store, { action: "read" }, signal);
         expect(answer.kind).toBe("ok");
         if (answer.kind !== "ok") return;
         const lines = answer.text.split("\n");
-        expect(lines).toHaveLength(Object.keys(STUDIO_SETTINGS).length);
+        // Every setting but the theme, which needs the window's scheme control.
+        expect(lines).toHaveLength(Object.keys(STUDIO_SETTINGS).length - 1);
         // The stored value, not the default, although no view holds the setting.
         expect(lines).toContain("pieceSize: 80 (a whole number from 70 to 100 in steps of 5)");
     });
 
-    test("set changes one setting within its bounds and says old and new", () => {
+    test("set changes one setting within its bounds and says old and new", async () => {
         expect(
-            studioSettings(store, { action: "set", key: "pieceSize", value: "85" }, signal),
+            await studioSettings(store, { action: "set", key: "pieceSize", value: "85" }, signal),
         ).toEqual({
             kind: "ok",
             text: "pieceSize: 100 -> 85",
         });
         expect(store.get(pieceSizeAtom)).toBe(85);
         expect(
-            studioSettings(store, { action: "set", key: "moveInput", value: "true" }, signal),
+            await studioSettings(store, { action: "set", key: "moveInput", value: "true" }, signal),
         ).toMatchObject({
             kind: "ok",
         });
         expect(store.get(moveInputAtom)).toBe(true);
         for (const value of ["87", "120", "big"]) {
             expect(
-                studioSettings(store, { action: "set", key: "pieceSize", value }, signal),
+                await studioSettings(store, { action: "set", key: "pieceSize", value }, signal),
             ).toEqual({
                 kind: "error",
                 code: "invalidValue",
@@ -674,7 +705,7 @@ describe("studio_settings", () => {
         }
         expect(store.get(pieceSizeAtom)).toBe(85);
         expect(
-            studioSettings(
+            await studioSettings(
                 store,
                 { action: "set", key: "pieceSize", value: "90" },
                 stoppedSignal(),
@@ -683,100 +714,296 @@ describe("studio_settings", () => {
         expect(store.get(pieceSizeAtom)).toBe(85);
     });
 
-    test("each kind of value is checked as its setting allows", () => {
+    test("each kind of value is checked as its setting allows", async () => {
         const set = (key: string, value: string) =>
             studioSettings(store, { action: "set", key: key as never, value }, signal);
         const invalid = { kind: "error", code: "invalidValue" };
-        for (const value of ["60", "85.5", "-5"]) expect(set("pieceSize", value)).toEqual(invalid);
-        expect(set("practiceTrainMinutes", "30")).toMatchObject({ kind: "ok" });
+        for (const value of ["60", "85.5", "-5"])
+            expect(await set("pieceSize", value)).toEqual(invalid);
+        expect(await set("practiceTrainMinutes", "30")).toMatchObject({ kind: "ok" });
         expect(store.get(practiceTrainMinutesAtom)).toBe(30);
-        expect(set("practiceTrainMinutes", "25")).toEqual(invalid);
-        expect(set("soundVolume", "0.5")).toMatchObject({ kind: "ok" });
+        expect(await set("practiceTrainMinutes", "25")).toEqual(invalid);
+        expect(await set("soundVolume", "0.5")).toMatchObject({ kind: "ok" });
         expect(store.get(soundVolumeAtom)).toBe(0.5);
         for (const value of ["1.5", "-0.1", "loud"])
-            expect(set("soundVolume", value)).toEqual(invalid);
-        expect(set("moveInput", "false")).toMatchObject({ kind: "ok" });
+            expect(await set("soundVolume", value)).toEqual(invalid);
+        expect(await set("moveInput", "false")).toMatchObject({ kind: "ok" });
         expect(store.get(moveInputAtom)).toBe(false);
-        expect(set("moveInput", "yes")).toEqual(invalid);
-        expect(set("apiKey", "x")).toEqual({ kind: "error", code: "settingUnavailable" });
+        expect(await set("moveInput", "yes")).toEqual(invalid);
+        expect(await set("apiKey", "x")).toEqual({ kind: "error", code: "settingUnavailable" });
     });
 
-    test("asking for the note after a wrong puzzle is read and set", () => {
-        expect(studioSettings(store, { action: "read" }, signal)).toMatchObject({
+    test("asking for the note after a wrong puzzle is read and set", async () => {
+        expect(await studioSettings(store, { action: "read" }, signal)).toMatchObject({
             text: expect.stringContaining("askPuzzleNote: false (true or false)"),
         });
         expect(
-            studioSettings(store, { action: "set", key: "askPuzzleNote", value: "true" }, signal),
+            await studioSettings(
+                store,
+                { action: "set", key: "askPuzzleNote", value: "true" },
+                signal,
+            ),
         ).toEqual({ kind: "ok", text: "askPuzzleNote: false -> true" });
         expect(store.get(askPuzzleNoteAtom)).toBe(true);
     });
 
-    test("the strength of automatic reviews and the better lines of reports are read and set", () => {
-        const answer = studioSettings(store, { action: "read" }, signal);
+    test("the strength of automatic reviews and the better lines of reports are read and set", async () => {
+        const answer = await studioSettings(store, { action: "read" }, signal);
         expect(answer).toMatchObject({
             text: expect.stringContaining("automaticReviewStrength: quick (one of quick, own)"),
         });
         const set = (key: "automaticReviewStrength" | "betterLines", value: string) =>
             studioSettings(store, { action: "set", key, value }, signal);
-        expect(set("automaticReviewStrength", "own")).toMatchObject({ kind: "ok" });
+        expect(await set("automaticReviewStrength", "own")).toMatchObject({ kind: "ok" });
         expect(store.get(backgroundReviewStrengthAtom)).toBe("own");
-        expect(set("automaticReviewStrength", "deep")).toMatchObject({ code: "invalidValue" });
-        expect(set("betterLines", "false")).toEqual({
+        expect(await set("automaticReviewStrength", "deep")).toMatchObject({
+            code: "invalidValue",
+        });
+        expect(await set("betterLines", "false")).toEqual({
             kind: "ok",
             text: "betterLines: true -> false",
         });
         expect(store.get(reportLinesAtom)).toBe(false);
     });
 
-    test("the Coach voice's two settings are read and set, apart from the training voice", () => {
+    test("the Coach voice's two settings are read and set, apart from the training voice", async () => {
         const signal = new AbortController().signal;
         const set = (key: string, value: string) =>
             studioSettings(store, { action: "set", key: key as never, value }, signal);
         const invalid = { kind: "error", code: "invalidValue" };
-        const answer = studioSettings(store, { action: "read" }, signal);
+        const answer = await studioSettings(store, { action: "read" }, signal);
         expect(answer.kind === "ok" && answer.text.split("\n")).toEqual(
             expect.arrayContaining([
                 "coachReadAloud: voice (one of never, voice, always)",
                 "coachVoiceSpeed: 100 (a whole number from 50 to 300 in steps of 5)",
             ]),
         );
-        expect(set("coachReadAloud", "always")).toEqual({
+        expect(await set("coachReadAloud", "always")).toEqual({
             kind: "ok",
             text: "coachReadAloud: voice -> always",
         });
         expect(store.get(coachReadAloudAtom)).toBe("always");
         for (const value of ["Always", "sometimes"])
-            expect(set("coachReadAloud", value)).toEqual(invalid);
-        expect(set("coachVoiceSpeed", "130")).toMatchObject({ kind: "ok" });
+            expect(await set("coachReadAloud", value)).toEqual(invalid);
+        expect(await set("coachVoiceSpeed", "130")).toMatchObject({ kind: "ok" });
         expect(store.get(coachVoiceSpeedAtom)).toBe(130);
         for (const value of ["40", "305", "123", "1.3"])
-            expect(set("coachVoiceSpeed", value)).toEqual(invalid);
+            expect(await set("coachVoiceSpeed", value)).toEqual(invalid);
     });
 
-    test("a setting the store does not take is not stored, also while a view holds it", () => {
+    test("a setting the store does not take is not stored, also while a view holds it", async () => {
         const stop = store.sub(pieceSizeAtom, () => {});
-        const original = Storage.prototype.setItem;
         // Only the setting's own write fails: any other write still goes through.
-        const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
-            this: Storage,
-            key: string,
-            value: string,
-        ) {
-            if (key === "piece-size") throw new DOMException("full", "QuotaExceededError");
-            original.call(this, key, value);
-        });
+        const setItem = refuseWritesOf("piece-size");
         try {
             expect(
-                studioSettings(store, { action: "set", key: "pieceSize", value: "85" }, signal),
+                await studioSettings(
+                    store,
+                    { action: "set", key: "pieceSize", value: "85" },
+                    signal,
+                ),
             ).toEqual({ kind: "error", code: "notStored" });
             // Nothing was changed: the view holding the setting keeps its value.
             expect(store.get(pieceSizeAtom)).toBe(100);
             expect(
-                studioSettings(store, { action: "set", key: "moveInput", value: "true" }, signal),
+                await studioSettings(
+                    store,
+                    { action: "set", key: "moveInput", value: "true" },
+                    signal,
+                ),
             ).toMatchObject({ kind: "ok" });
         } finally {
             setItem.mockRestore();
             stop();
         }
     });
+
+    describe("the theme", () => {
+        const set = (value: string) =>
+            studioSettings(store, { action: "set", key: "theme", value }, signal);
+        const themeLine = async () => {
+            const answer = await studioSettings(store, { action: "read" }, signal);
+            return answer.kind === "ok"
+                ? answer.text.split("\n").find((line) => line.startsWith("theme: "))
+                : undefined;
+        };
+        /** The window's scheme, as Mantine keeps it: shown first, then stored. */
+        let shownScheme: string;
+        beforeEach(() => {
+            store.set(coachColorSchemeAtom, {
+                stored: storedColorScheme,
+                set: (scheme) => {
+                    shownScheme = scheme;
+                    colorSchemeManager.set(scheme);
+                },
+            });
+        });
+
+        test.each(["light", "auto", "dark"] as const)(
+            "Dim asked for on %s is Dim in the window",
+            async (scheme) => {
+                colorSchemeManager.set(scheme);
+                expect(await themeLine()).toBe(`theme: ${scheme} (one of auto, light, dark, dim)`);
+                expect(await set("dim")).toEqual({ kind: "ok", text: `theme: ${scheme} -> dim` });
+                expect(shownScheme).toBe("dark");
+                expect(isDimActive(storedColorScheme(), readStored(store, themeVariantAtom))).toBe(
+                    true,
+                );
+                expect(await themeLine()).toContain("theme: dim ");
+            },
+        );
+
+        test("Light keeps the stored variant and Dark ends it", async () => {
+            colorSchemeManager.set("dark");
+            store.set(themeVariantAtom, "dim");
+            expect(await set("light")).toEqual({ kind: "ok", text: "theme: dim -> light" });
+            expect(readStored(store, themeVariantAtom)).toBe("dim");
+            expect(await set("dark")).toEqual({ kind: "ok", text: "theme: light -> dark" });
+            expect(readStored(store, themeVariantAtom)).toBe("default");
+            expect(await set("black")).toEqual({ kind: "error", code: "invalidValue" });
+        });
+
+        test.each(["mantine-color-scheme", "theme-variant"])(
+            "a write of %s that fails changes nothing",
+            async (refused) => {
+                colorSchemeManager.set("light");
+                shownScheme = "light";
+                vi.spyOn(console, "warn").mockImplementation(() => {});
+                const setItem = refuseWritesOf(refused);
+                try {
+                    expect(await set("dim")).toEqual({ kind: "error", code: "notStored" });
+                } finally {
+                    setItem.mockRestore();
+                }
+                expect(shownScheme).toBe("light");
+                expect(storedColorScheme()).toBe("light");
+                expect(readStored(store, themeVariantAtom)).toBe("default");
+            },
+        );
+
+        test("without the window's scheme control it is no setting", async () => {
+            store.set(coachColorSchemeAtom, null);
+            colorSchemeManager.set("light");
+            expect(await set("dim")).toEqual({ kind: "error", code: "settingUnavailable" });
+            expect(await themeLine()).toBeUndefined();
+            expect(readStored(store, themeVariantAtom)).toBe("default");
+        });
+    });
+
+    describe("the language", () => {
+        const set = (value: string, by = signal) =>
+            studioSettings(store, { action: "set", key: "language", value }, by);
+        beforeEach(async () => {
+            if (!i18n.isInitialized) await initializeI18n();
+            await changeLocale("en-US");
+        });
+
+        test("is read, changed and stored", async () => {
+            expect(await studioSettings(store, { action: "read" }, signal)).toMatchObject({
+                text: expect.stringContaining("language: en-US (one of be-BY, de-DE,"),
+            });
+            expect(await set("nl-NL")).toEqual({ kind: "ok", text: "language: en-US -> nl-NL" });
+            expect(i18n.language).toBe("nl-NL");
+            expect(storedLocale()).toBe("nl-NL");
+            expect(await set("Dutch")).toEqual({ kind: "error", code: "invalidValue" });
+        });
+
+        test("is set back when it cannot be stored", async () => {
+            const setItem = refuseWritesOf("i18nextLng", "nl-NL");
+            try {
+                expect(await set("nl-NL")).toEqual({ kind: "error", code: "notStored" });
+            } finally {
+                setItem.mockRestore();
+            }
+            expect(currentLocale()).toBe("en-US");
+            expect(storedLocale()).toBe("en-US");
+            expect(mocks.warnSafely).toHaveBeenCalledExactlyOnceWith(
+                expect.stringContaining("the language was not changed to nl-NL: "),
+            );
+        });
+
+        test("stays when the call is stopped while it loads", async () => {
+            const controller = new AbortController();
+            const answer = set("pl-PL", controller.signal);
+            controller.abort();
+            await expect(answer).rejects.toThrow("aborted");
+            expect(currentLocale()).toBe("en-US");
+        });
+    });
+
+    test("every other setting of the Settings page is read and stored", async () => {
+        const answer = await studioSettings(store, { action: "read" }, signal);
+        const lines = answer.kind === "ok" ? answer.text.split("\n") : [];
+        const cases: [StudioSettingKey, string, string, unknown][] = [
+            ["automaticReview", "true", "false", backgroundReviewEnabledAtom],
+            ["automaticReviewOlderGames", "false", "true", backgroundReviewIncludeOlderAtom],
+            ["reportMarks", "unmarked", "all", reportMarksAtom],
+            ["lastMoveHighlightColor", "#ffff00", "#0095ff", lastMoveHighlightColorAtom],
+            ["lastMoveHighlightOpacity", "40", "55", lastMoveHighlightOpacityAtom],
+            ["boardBorderColor", BOARD_BORDER_COLOR_DEFAULT, "#aa8866", boardBorderColorAtom],
+            ["spellCheck", "false", "true", spellCheckAtom],
+            ["restoreOpenTabs", "true", "false", restoreOpenTabsAtom],
+            ["replyPace", "normal", "slow", replyPaceAtom],
+            ["puzzleRatingRange", "1000-1500", "1200-1800", puzzleRatingRangeAtom],
+        ];
+        for (const [key, before, after, atom] of cases) {
+            expect(lines.some((line) => line.startsWith(`${key}: ${before} (`))).toBe(true);
+            expect(
+                await studioSettings(store, { action: "set", key, value: after }, signal),
+            ).toEqual({ kind: "ok", text: `${key}: ${before} -> ${after}` });
+            const stored = readStored(store, atom as Atom<unknown>);
+            expect(Array.isArray(stored) ? stored.join("-") : String(stored)).toBe(after);
+        }
+    });
+
+    test("a colour, an opacity or a rating range out of bounds is refused", async () => {
+        const set = (key: StudioSettingKey, value: string) =>
+            studioSettings(store, { action: "set", key, value }, signal);
+        expect(await set("boardBorderColor", "#AA8866")).toMatchObject({ kind: "ok" });
+        expect(readStored(store, boardBorderColorAtom)).toBe("#aa8866");
+        for (const [key, value] of [
+            ["boardBorderColor", "red"],
+            ["boardBorderColor", "#fff"],
+            ["lastMoveHighlightOpacity", "5"],
+            ["lastMoveHighlightOpacity", "42"],
+            ["puzzleRatingRange", "1800-1200"],
+            ["puzzleRatingRange", "500-1200"],
+            ["puzzleRatingRange", "1200-2900"],
+            ["puzzleRatingRange", "1200"],
+        ] as const)
+            expect(await set(key, value)).toEqual({ kind: "error", code: "invalidValue" });
+    });
+
+    test("the title bar is a setting only where Settings offers it", async () => {
+        const set = (value: string) =>
+            studioSettings(store, { action: "set", key: "nativeTitleBar", value }, signal);
+        vi.stubEnv("VITE_PLATFORM", "linux");
+        expect(await set("true")).toEqual({
+            kind: "ok",
+            text: "nativeTitleBar: false -> true",
+        });
+        expect(await studioSettings(store, { action: "read" }, signal)).toMatchObject({
+            text: expect.stringContaining("nativeTitleBar: true (true or false)"),
+        });
+        vi.stubEnv("VITE_PLATFORM", "darwin");
+        expect(await set("false")).toEqual({ kind: "error", code: "settingUnavailable" });
+        expect(await studioSettings(store, { action: "read" }, signal)).toMatchObject({
+            text: expect.not.stringContaining("nativeTitleBar"),
+        });
+        expect(readStored(store, nativeBarAtom)).toBe(true);
+    });
 });
+
+/** Refuses writes of one storage key, or only of one value under it. */
+function refuseWritesOf(refused: string, onlyValue?: string) {
+    const original = Storage.prototype.setItem;
+    return vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+        this: Storage,
+        key: string,
+        value: string,
+    ) {
+        if (key === refused && (onlyValue === undefined || value === onlyValue))
+            throw new DOMException("full", "QuotaExceededError");
+        original.call(this, key, value);
+    });
+}

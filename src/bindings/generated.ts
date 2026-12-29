@@ -7799,10 +7799,30 @@ updatedAt: number }
  */
 export type StudioPage = "library" | "databases" | "coachGames" | "coachProfile" | "coachNotebook" | "coachTraining" | "settings" | "engines" | "accounts" | "guide"
 /**
- * The settings the Coach reads and changes; anything else is not one of them (connections,
- * keys, write and look-up switches, folders, accounts, engines, telemetry, the puzzle theme).
+ * The settings the Coach reads and changes, the same closed list as the window's
+ * `studioSettingsRegistry.ts`; `docs/coach.md` names the others with the reason.
  */
-export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardImage" | "boardWoodTexture" | "boardBorder" | "showCoordinates" | "boardAnimationSpeed" | "themeVariant" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | "jumpToNextPuzzle" | "trackPuzzleTime" | 
+export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardImage" | "boardWoodTexture" | "boardBorder" | "boardBorderColor" | "showCoordinates" | "boardAnimationSpeed" | 
+/**
+ * Auto, Light, Dark or Dim.
+ */
+"theme" | 
+/**
+ * The app's language.
+ */
+"language" | 
+/**
+ * The system's title bar instead of Studio's; only where Settings offers the choice.
+ */
+"nativeTitleBar" | "restoreOpenTabs" | "spellCheck" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "lastMoveHighlightColor" | "lastMoveHighlightOpacity" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | 
+/**
+ * The offline puzzles' lowest and highest rating.
+ */
+"puzzleRatingRange" | 
+/**
+ * The pause before the opponent's reply in the offline puzzles and the endgames.
+ */
+"replyPace" | "jumpToNextPuzzle" | "trackPuzzleTime" | 
 /**
  * Whether Next opens the note after a wrong ChessRiddle puzzle.
  */
@@ -7816,13 +7836,25 @@ export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardIma
  */
 "coachVoiceSpeed" | 
 /**
+ * Whether games are reviewed by themselves.
+ */
+"automaticReview" | 
+/**
+ * Whether automatic review takes games older than 12 months.
+ */
+"automaticReviewOlderGames" | 
+/**
  * How long the background review searches each position.
  */
 "automaticReviewStrength" | 
 /**
  * Whether game reports show the engine's better lines.
  */
-"betterLines"
+"betterLines" | 
+/**
+ * Which moves a game report marks.
+ */
+"reportMarks"
 /**
  * What `studio_settings` asks the window.
  */

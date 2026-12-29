@@ -1,5 +1,5 @@
 /** Shared report dialog settings and window-wide active user-report counter (O7). */
-import { atom, type PrimitiveAtom } from "jotai";
+import { atom } from "jotai";
 import {
     defaultReportSettings,
     REPORT_SETTINGS_STORAGE_KEY,
@@ -7,6 +7,7 @@ import {
     reportSettingsSchema,
 } from "../reportSettings";
 import { createZodStorage } from "../utils";
+import { fieldAtom } from "./fieldAtom";
 import { documentPreferences } from "./rendererState";
 
 /**
@@ -28,11 +29,7 @@ export const reportSettingsAtom = documentPreferences.atomWithStorage<ReportSett
 export const activeUserReportsAtom = atom(0);
 
 /** "Add better lines": for the reports the user runs and for a stored review shown on a game. */
-export const reportLinesAtom: PrimitiveAtom<boolean> = atom(
-    (get) => get(reportSettingsAtom).variations,
-    (get, set, next) => {
-        const current = get(reportSettingsAtom);
-        const value = typeof next === "function" ? next(current.variations) : next;
-        set(reportSettingsAtom, { ...current, variations: value });
-    },
-);
+export const reportLinesAtom = fieldAtom(reportSettingsAtom, "variations");
+
+/** Which moves a report marks: for the reports the user runs and for a stored review shown on a game. */
+export const reportMarksAtom = fieldAtom(reportSettingsAtom, "marks");

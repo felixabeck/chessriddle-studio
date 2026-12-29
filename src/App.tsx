@@ -1,4 +1,4 @@
-import { localStorageColorSchemeManager, MantineProvider } from "@mantine/core";
+import { MantineProvider } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import i18n from "@/i18n";
@@ -35,13 +35,10 @@ import "@/styles/global.css";
 
 import { tauri } from "./platform/tauri";
 
-const colorSchemeManager = localStorageColorSchemeManager({
-  key: "mantine-color-scheme",
-});
-
 const notificationMaxHeight = "calc(100dvh - 2 * var(--mantine-spacing-md))";
 
 import ErrorComponent from "@/components/ErrorComponent";
+import { colorSchemeManager, DEFAULT_COLOR_SCHEME } from "@/styles/colorScheme";
 import ThemeVariantSync from "@/styles/ThemeVariantSync";
 import { useConversionProgress } from "@/hooks/useConversionProgress";
 import { useCoachGameChanges } from "@/hooks/useCoachGameChanges";
@@ -304,7 +301,7 @@ export default function App() {
       <MantineProvider
         colorSchemeManager={colorSchemeManager}
         cssVariablesResolver={appCssVariablesResolver}
-        defaultColorScheme="dark"
+        defaultColorScheme={DEFAULT_COLOR_SCHEME}
         theme={theme}
       >
         <ThemeVariantSync />

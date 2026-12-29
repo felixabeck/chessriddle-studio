@@ -1,7 +1,7 @@
 import { useAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { reportSettingsAtom } from "@/state/atoms";
+import { reportMarksAtom } from "@/state/atoms";
 import { isReportMarksMode } from "@/state/reportSettings";
 import { reviewMarksOptions } from "./reviewMarksOptions";
 import SettingsSelect from "./SettingsSelect";
@@ -15,7 +15,7 @@ const CONTROL_WIDTH = "24rem";
 /** Settings row control for the stored choice the report dialog edits too. */
 export default function ReviewMarksSetting() {
   const { t } = useTranslation();
-  const [reportSettings, setReportSettings] = useAtom(reportSettingsAtom);
+  const [marks, setMarks] = useAtom(reportMarksAtom);
   const data = useMemo(() => reviewMarksOptions(t), [t]);
   return (
     <SettingsSelect
@@ -23,10 +23,9 @@ export default function ReviewMarksSetting() {
       maw="100%"
       allowDeselect={false}
       data={data}
-      value={reportSettings.marks}
+      value={marks}
       onChange={(value) => {
-        if (isReportMarksMode(value))
-          setReportSettings((current) => ({ ...current, marks: value }));
+        if (isReportMarksMode(value)) setMarks(value);
       }}
     />
   );

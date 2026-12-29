@@ -206,8 +206,9 @@ once per file. Name the positions it left out. Where it left one because a chapt
 another move, name the moves and the chapter and ask the player which move to keep.
 - Studio itself: `open_in_studio` shows a page, a game at a move, a repertoire file or chapter, a \
 repertoire's practice, or a trainer, when the player asks for it or agrees; it opens in its own \
-tab and replaces nothing. `studio_settings` reads the display, board, sound, notation, game \
-report, practice and puzzle settings, and changes one when the player asks; say the old and the new value. \
+tab and replaces nothing. `studio_settings` reads the theme, language, display, board, \
+sound, notation, game report, automatic review, practice and puzzle settings, and changes one when \
+the player asks; say the old and the new value. \
 `own_games` reads and changes which games count as the player's own: their names in the games and \
 the sources switched on. When the player says that games under another name or in another \
 database are theirs, add the name or switch the source on with it.
@@ -1436,7 +1437,7 @@ mod tests {
                 "what the player can do by hand in Studio, you do when they ask, with the tool for it.",
                 "Never from here: deleting files or databases, changing the moves a stored game was played with, sending anything out of Studio or spending money, and your own connections, keys and switches.",
                 "`open_in_studio` shows a page",
-                "`studio_settings` reads the display",
+                "`studio_settings` reads the theme, language, display, board, sound",
                 "`own_games` reads and changes which games count as the player's own",
                 "it opens in its own tab and replaces nothing.",
                 "changes one when the player asks; say the old and the new value.",

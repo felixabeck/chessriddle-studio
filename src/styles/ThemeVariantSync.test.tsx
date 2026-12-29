@@ -44,16 +44,19 @@ afterEach(async () => {
   host?.remove();
   host = undefined;
   document.documentElement.removeAttribute("data-cf-theme-variant");
+  document.documentElement.removeAttribute("data-mantine-color-scheme");
   localStorage.clear();
 });
 
 async function renderSync({
   variant,
   scheme,
+  manager = stubSchemeManager(scheme),
   extra,
 }: {
   variant: "default" | "dim";
   scheme: Scheme;
+  manager?: MantineColorSchemeManager;
   extra?: (react: typeof import("react")) => import("react").ReactNode;
 }) {
   localStorage.setItem("theme-variant", JSON.stringify(variant));
@@ -81,11 +84,7 @@ async function renderSync({
   await react.act(async () => {
     root.render(
       <Provider store={store}>
-        <MantineProvider
-          colorSchemeManager={stubSchemeManager(scheme)}
-          defaultColorScheme={scheme}
-          theme={theme}
-        >
+        <MantineProvider colorSchemeManager={manager} defaultColorScheme={scheme} theme={theme}>
           <ThemeVariantSync />
           {extra?.(react)}
           <BindScheme />
@@ -161,4 +160,33 @@ test("a sibling probe sees dim on its first layout commit when dim is stored bef
     },
   });
   expect(first).toBe("dim");
+});
+
+test("the Coach's Dim on Light shows and stores Dim in the real window scheme", async () => {
+  const { colorSchemeManager } = await import("./colorScheme");
+  colorSchemeManager.set("light");
+  const { store } = await renderSync({
+    variant: "default",
+    scheme: "light",
+    manager: colorSchemeManager,
+  });
+  const { coachColorSchemeAtom } = await import("@/state/coachToolHost");
+  const { studioSettings } = await import("@/utils/coach/studioTools");
+  let answer: unknown;
+  await session!.act(async () => {
+    answer = await studioSettings(
+      store,
+      { action: "set", key: "theme", value: "dim" },
+      new AbortController().signal,
+    );
+  });
+  expect(answer).toEqual({ kind: "ok", text: "theme: light -> dim" });
+  expect(document.documentElement.getAttribute("data-mantine-color-scheme")).toBe("dark");
+  expect(document.documentElement.getAttribute("data-cf-theme-variant")).toBe("dim");
+  expect(localStorage.getItem("mantine-color-scheme")).toBe("dark");
+  expect(localStorage.getItem("theme-variant")).toBe('"dim"');
+  // The control is dropped with the window.
+  await session!.act(() => session!.root.unmount());
+  session = undefined;
+  expect(store.get(coachColorSchemeAtom)).toBeNull();
 });

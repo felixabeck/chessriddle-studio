@@ -40,6 +40,9 @@ export const PUZZLE_RATING_MIN = 0;
 // Native getPuzzle accepts ratings up to the u16 bound.
 export const PUZZLE_RATING_MAX = 65_535;
 
+/** The ratings the offline puzzles' range is chosen from; an older stored range may go beyond. */
+export const PUZZLE_RATING_CHOICE = { min: 600, max: 2800 } as const;
+
 const puzzleRatingSchema = z.number().int().min(PUZZLE_RATING_MIN).max(PUZZLE_RATING_MAX);
 export const puzzleRatingRangeSchema = z
     .tuple([puzzleRatingSchema, puzzleRatingSchema])

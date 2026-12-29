@@ -1,3 +1,4 @@
+import type { MantineColorScheme } from "@mantine/core";
 import { atom, useSetAtom } from "jotai";
 import { useEffect } from "react";
 import { useSWRConfig } from "swr";
@@ -20,6 +21,26 @@ export type CoachToolHost = {
 };
 
 export const coachToolHostAtom = atom<CoachToolHost | null>(null);
+
+/**
+ * The window's colour scheme, which is Mantine's and no atom: as it is stored now, and its change.
+ * Apart from the host above, because that one is mounted above Mantine's provider.
+ */
+export type ColorSchemeControl = {
+    stored: () => MantineColorScheme;
+    set: (scheme: MantineColorScheme) => void;
+};
+
+export const coachColorSchemeAtom = atom<ColorSchemeControl | null>(null);
+
+/** Mounted once, inside Mantine's provider. */
+export function useCoachColorScheme({ stored, set }: ColorSchemeControl) {
+    const setControl = useSetAtom(coachColorSchemeAtom);
+    useEffect(() => {
+        setControl({ stored, set });
+        return () => setControl(null);
+    }, [stored, set, setControl]);
+}
 
 /** Mounted application-wide, with the app's router. */
 export function useCoachToolHost(navigate: StudioNavigate) {

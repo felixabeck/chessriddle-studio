@@ -18,7 +18,6 @@ import {
     type PositionBeforeMove,
     positionBeforeMove,
 } from "@/components/coach/openReviewedGame";
-import type { Atom, WritableAtom } from "jotai";
 import { normalizeError, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import type { Atoms } from "@/state/aiTurnController";
@@ -32,8 +31,7 @@ import {
 import { coachToolHostAtom, type StudioNavigate } from "@/state/coachToolHost";
 import type { GameOrigin } from "@/state/workspaceTypes";
 import { error, ok } from "@/utils/coach/personalToolAnswer";
-import { STUDIO_SETTINGS } from "@/utils/coach/studioSettingsRegistry";
-import { preferenceSaveFailures } from "@/state/utils";
+import { STUDIO_SETTINGS, type StudioSetting } from "@/utils/coach/studioSettingsRegistry";
 import { openDatabaseGame } from "@/utils/databaseGame";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { openFile } from "@/utils/openFile";
@@ -277,64 +275,35 @@ function opened(
     return error("unconfirmed");
 }
 
-/** A preference's stored value: read while subscribed, so an atom no view holds reads its store. */
-export function readStored<T>(atoms: Atoms, atom: Atom<T>): T {
-    const stop = atoms.sub(atom, () => {});
-    try {
-        return atoms.get(atom);
-    } finally {
-        stop();
-    }
-}
-
-const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+const shown = (setting: StudioSetting, value: unknown) =>
+    setting.show?.(value) ?? (typeof value === "string" ? value : JSON.stringify(value));
 
 /**
- * Reads every setting of the closed list with its allowed values, or changes one and says its
+ * Reads every setting of the closed list this window offers with its allowed values, or changes one and says its
  * value before and after, as stored. Settings are not in the Coach's change log.
  */
-export function studioSettings(
+export async function studioSettings(
     atoms: Atoms,
     request: StudioSettingsRequest,
     signal: AbortSignal,
-): PersonalToolOutcome {
+): Promise<PersonalToolOutcome> {
     if (request.action === "read") {
-        const lines = Object.entries(STUDIO_SETTINGS).map(
-            ([key, setting]) =>
-                `${key}: ${shown(readStored(atoms, setting.atom))} (${setting.allowed})`,
-        );
+        const lines = Object.entries(STUDIO_SETTINGS)
+            .filter(([, setting]) => setting.available?.(atoms) !== false)
+            .map(
+                ([key, setting]) =>
+                    `${key}: ${shown(setting, setting.read(atoms))} (${setting.allowed})`,
+            );
         return ok(lines.join("\n"));
     }
     const setting = STUDIO_SETTINGS[request.key];
-    if (!setting) return error("settingUnavailable");
+    if (!setting || setting.available?.(atoms) === false) return error("settingUnavailable");
     const value = setting.parse(request.value);
     if (value === undefined) return error("invalidValue");
     if (signal.aborted) return stopped();
-    const stored = storePreference(atoms, setting.atom, value);
+    const stored = await setting.store(atoms, value, signal);
     if (!stored) return error("notStored");
-    return ok(`${request.key}: ${shown(stored.before)} -> ${shown(stored.after)}`);
-}
-
-/**
- * Writes a stored preference and reads it back: its value before and after, or `null` when it was
- * not stored as given, and the preference holds its stored value again.
- */
-export function storePreference<T>(
-    atoms: Atoms,
-    atom: WritableAtom<T, [T], unknown>,
-    value: T,
-): { before: T; after: T } | null {
-    const before = readStored(atoms, atom);
-    // The preference's storage keeps a failed write to itself, and a preference a view holds reads
-    // back from memory: the write's own failure is what says it was not stored.
-    const failures = preferenceSaveFailures();
-    atoms.set(atom, value);
-    const after = preferenceSaveFailures() === failures ? readStored(atoms, atom) : undefined;
-    if (after === undefined || JSON.stringify(after) !== JSON.stringify(value)) {
-        // The atom takes the value in memory before its storage refuses it: it goes back to the
-        // stored value, so Studio shows what the answer says, that nothing was changed.
-        atoms.set(atom, before);
-        return null;
-    }
-    return { before, after };
+    return ok(
+        `${request.key}: ${shown(setting, stored.before)} -> ${shown(setting, stored.after)}`,
+    );
 }

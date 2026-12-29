@@ -1,4 +1,5 @@
 import { emojiOf } from "@/components/common/iconCatalog";
+import { offersTitleBarChoice } from "@/state/atoms";
 
 /** Tab order of the settings browser; titles come from `settingCategoryTitle` below; category descriptions live in SettingsPage `categoryInfo`; emoji come from the icon catalogue. */
 export const SETTING_CATEGORIES = [
@@ -202,8 +203,6 @@ export function settingSearchGroupLabel(
  * Every title and description uses a literal `t` call so i18next extraction retains every key.
  */
 export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFacts) {
-    const showTitleBar = facts.platform === "win32" || facts.platform === "linux";
-
     const settings = [
         // Board · Look
         {
@@ -628,7 +627,7 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             title: t("Settings.Appearance.TitleBar"),
             description: t("Settings.Appearance.TitleBar.Desc"),
             keywords: ["title", "bar", "native", "custom"],
-            shown: showTitleBar,
+            shown: offersTitleBarChoice(facts.platform),
         },
         {
             id: "spell-check",

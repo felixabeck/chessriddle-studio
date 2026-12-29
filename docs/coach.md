@@ -205,7 +205,7 @@ Each tool validates its arguments; except for the board's two tools and `trainin
   - `confirm_repertoire_moves` has the player's report engine look at up to `MAX_CONFIRMED_MOVES` moves within the call. While a report of the player runs it is refused.
   - `keep_repertoire_moves` remembers a move the player plays on purpose (`KeptRepertoireMoves` in the notebook, undone like every change). `worse` leaves it out until it loses more than it did then plus the amount agreed.
 - **`open_in_studio`** uses the tab that already shows the thing or a new one, never another tab's content.
-- **`studio_settings`** covers the closed list of `studioSettingsRegistry.ts`, and `own_games` the "Your games" card. Neither is in the change log: the player changes them back by hand.
+- **`studio_settings`** covers the closed list of `studioSettingsRegistry.ts`, and names only what this build's Settings offers; `own_games` the "Your games" card. Neither is in the change log: the player changes them back by hand.
 
 ## What the Coach writes
 
@@ -426,6 +426,11 @@ By-hand features without a Coach tool, each with its reason. A new feature adds 
 - Online accounts: adding and removing them, naming the player they belong to, and updating their games and statistics. The player says which accounts are theirs, and an update downloads from the network.
 - Pausing the training of a whole repertoire file or chapter: the `[Training "paused"]` tag is written by the Library's file command, which no Coach tool calls yet. The Coach pauses a single line (`write_game_comments`, `training`).
 - Layouts, tab arrangement, print and the browser extension's settings.
+- Keyboard shortcuts and drawing keys: the player presses the keys in Settings, where a clash with another shortcut shows at once.
+- The working folders: each is a place on this computer the player picks in the system's dialog.
+- The Coach's own model, effort and engine: the model belongs to the Coach's connection, which is on the closed list, and the player chooses which engine runs for it.
+- The offline puzzles' theme: the choices come from the open puzzle database, and the Puzzles tab offers only those.
+- The options of the Coordinates tab (task, side, time limit, coordinates and pieces shown): the player sets them beside the round they start. The Coach opens the trainer (`open_in_studio`).
 - The Coach voice's downloads (the speech program, the voices and speech recognition): they put programs and models on this computer; the player installs and removes them in Settings or under an answer. Choosing the voice of a language belongs here too: another voice is another download.
 - Asking by voice: the microphone opens only when the player presses its button.
 - "Save to game" in the Report panel (the evaluations, marks and better lines of a shown report): the Coach writes comments and lines of its own, and what the engine's report puts into a game is the player's choice. The notation's view options, "Show engine lines" and "Show engine marks" among them: they change only what this window shows.

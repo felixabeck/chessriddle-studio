@@ -115,8 +115,8 @@ pub(crate) enum StudioTarget {
     Trainer { trainer: StudioTrainer },
 }
 
-/// The settings the Coach reads and changes; anything else is not one of them (connections,
-/// keys, write and look-up switches, folders, accounts, engines, telemetry, the puzzle theme).
+/// The settings the Coach reads and changes, the same closed list as the window's
+/// `studioSettingsRegistry.ts`; `docs/coach.md` names the others with the reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum StudioSettingKey {
@@ -126,15 +126,25 @@ pub(crate) enum StudioSettingKey {
     BoardImage,
     BoardWoodTexture,
     BoardBorder,
+    BoardBorderColor,
     ShowCoordinates,
     BoardAnimationSpeed,
-    ThemeVariant,
+    /// Auto, Light, Dark or Dim.
+    Theme,
+    /// The app's language.
+    Language,
+    /// The system's title bar instead of Studio's; only where Settings offers the choice.
+    NativeTitleBar,
+    RestoreOpenTabs,
+    SpellCheck,
     MoveMethod,
     MoveInput,
     AutoPromote,
     FlipBoardAfterMove,
     ShowDests,
     MoveHighlight,
+    LastMoveHighlightColor,
+    LastMoveHighlightOpacity,
     ShowArrows,
     ShowVariationArrows,
     SnapArrows,
@@ -157,6 +167,10 @@ pub(crate) enum StudioSettingKey {
     RepertoireDepth,
     HidePuzzleRating,
     ProgressivePuzzles,
+    /// The offline puzzles' lowest and highest rating.
+    PuzzleRatingRange,
+    /// The pause before the opponent's reply in the offline puzzles and the endgames.
+    ReplyPace,
     JumpToNextPuzzle,
     TrackPuzzleTime,
     /// Whether Next opens the note after a wrong ChessRiddle puzzle.
@@ -165,10 +179,16 @@ pub(crate) enum StudioSettingKey {
     CoachReadAloud,
     /// The Coach voice's speed in percent.
     CoachVoiceSpeed,
+    /// Whether games are reviewed by themselves.
+    AutomaticReview,
+    /// Whether automatic review takes games older than 12 months.
+    AutomaticReviewOlderGames,
     /// How long the background review searches each position.
     AutomaticReviewStrength,
     /// Whether game reports show the engine's better lines.
     BetterLines,
+    /// Which moves a game report marks.
+    ReportMarks,
 }
 
 /// What `studio_settings` asks the window.
@@ -245,12 +265,13 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: STUDIO_SETTINGS,
-            description: "Read Studio's display, board, sound, notation, game report, practice \
-                          and puzzle settings with their allowed values (action read), or change one when \
-                          the player asks for it (action set, with key and value). The answer \
-                          says the old and the new value. Connections, keys, the Coach's own \
-                          switches, folders, accounts, engines, telemetry and the puzzle theme are \
-                          not among them.",
+            description: "Read Studio's theme, language, display, board, sound, notation, game \
+                          report, automatic review, practice and puzzle settings with their \
+                          allowed values (action read), or change one when the player asks for it \
+                          (action set, with key and value). The answer says the old and the new \
+                          value. Connections, keys, the Coach's own switches, model and engine, \
+                          folders, accounts, the engines' own options, keyboard shortcuts and the \
+                          puzzle theme are not among them.",
             parameters: json!({
                 "type": "object",
                 "properties": {

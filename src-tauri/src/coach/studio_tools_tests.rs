@@ -317,6 +317,13 @@ async fn settings_are_read_or_one_is_set_as_text() {
                 value: "true".into(),
             },
         ),
+        (
+            json!({ "action": "set", "key": "theme", "value": "dim" }),
+            StudioSettingsRequest::Set {
+                key: StudioSettingKey::Theme,
+                value: "dim".into(),
+            },
+        ),
     ] {
         call(&tools, STUDIO_SETTINGS, arguments.clone()).await;
         let asked = fake.asked.lock().unwrap().pop();

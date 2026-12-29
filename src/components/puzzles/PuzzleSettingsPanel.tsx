@@ -18,10 +18,15 @@ import {
   puzzleRatingRangeAtom,
   trackPuzzleTimeAtom,
 } from "@/state/atoms";
+import { PUZZLE_RATING_CHOICE } from "@/state/preferenceSchemas";
 import { formatThemeLabel } from "@/utils/format";
 import ReplyPaceControl from "@/components/puzzles/ReplyPaceControl";
 
-const puzzleRatingMarks = [600, 1700, 2800] as const;
+const puzzleRatingMarks = [
+  PUZZLE_RATING_CHOICE.min,
+  (PUZZLE_RATING_CHOICE.min + PUZZLE_RATING_CHOICE.max) / 2,
+  PUZZLE_RATING_CHOICE.max,
+];
 
 function PuzzleSettingsPanel({
   opened,
@@ -67,9 +72,9 @@ function PuzzleSettingsPanel({
                 {t("Puzzle.RatingRange")}
               </Text>
               <RangeSlider
-                min={600}
+                min={PUZZLE_RATING_CHOICE.min}
                 my="md"
-                max={2800}
+                max={PUZZLE_RATING_CHOICE.max}
                 value={ratingRange}
                 onChange={setRatingRange}
                 disabled={progressive}

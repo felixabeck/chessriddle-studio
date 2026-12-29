@@ -405,6 +405,10 @@ export const sessionsAtom = atom(
         set(sessionStateAtom, snapshot);
     },
 );
+/** Whether the build's platform lets the player choose between the system's title bar and Studio's. */
+export function offersTitleBarChoice(platform: string | undefined): boolean {
+    return platform === "win32" || platform === "linux";
+}
 export const nativeBarAtom = atomWithStorage<boolean>(
     "native-bar",
     false,

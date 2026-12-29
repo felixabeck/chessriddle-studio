@@ -805,7 +805,7 @@ export async function answerPersonalTool(
                         repertoireFileOf(workspace, handle),
                     );
                 case "studioSettings":
-                    return studioSettings(atoms, request.request, controller.signal);
+                    return await studioSettings(atoms, request.request, controller.signal);
                 case "ownGames":
                     return await ownGames(atoms, request.request, controller.signal);
                 case "checkRepertoire":

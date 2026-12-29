@@ -14,7 +14,7 @@ import {
 import type { Session } from "@/utils/session";
 import { type CatalogGameSource, loadGameSources, resolveGameSourceCatalog } from "./gameSources";
 import { clean, error, ok } from "./personalToolAnswer";
-import { readStored, storePreference } from "./studioTools";
+import { readStored, storePreference } from "./storedPreference";
 
 const SITE_NAMES = { lichess: "Lichess", chesscom: "Chess.com" } as const;
 

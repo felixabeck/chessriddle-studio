@@ -110,20 +110,37 @@ async function loadLocale(locale: SupportedLocale): Promise<void> {
     loadedLocales.add(locale);
 }
 
+/** The key the language detector keeps the chosen language under. */
+const LOCALE_STORAGE_KEY = "i18nextLng";
+
+/** The language stored for the next start, or `null` when none is. */
+export function storedLocale(): string | null {
+    return window.localStorage.getItem(LOCALE_STORAGE_KEY);
+}
+
+/** The app's language now. */
+export function currentLocale(): SupportedLocale {
+    return resolveSupportedLocale(i18n.resolvedLanguage || i18n.language);
+}
+
 function detectedLocale(): SupportedLocale {
     if (typeof window === "undefined") return fallbackLocale;
 
-    return resolveSupportedLocale(window.localStorage.getItem("i18nextLng") ?? navigator.language);
+    return resolveSupportedLocale(storedLocale() ?? navigator.language);
 }
 
 /**
  * Loads exactly the requested release catalogue and the deterministic en-US fallback.
  * The modules remain individual Vite chunks, so languages that were not selected are not
- * downloaded by the renderer.
+ * downloaded by the renderer. `signal` stops the change while the catalogues load.
  */
-export async function changeLocale(language?: string | null): Promise<SupportedLocale> {
+export async function changeLocale(
+    language?: string | null,
+    signal?: AbortSignal,
+): Promise<SupportedLocale> {
     const locale = resolveSupportedLocale(language);
     await Promise.all([loadLocale(fallbackLocale), loadLocale(locale)]);
+    signal?.throwIfAborted();
     await i18n.changeLanguage(locale);
     return locale;
 }
@@ -158,6 +175,7 @@ export async function initializeI18n(): Promise<void> {
             detection: {
                 order: ["localStorage", "navigator"],
                 caches: ["localStorage"],
+                lookupLocalStorage: LOCALE_STORAGE_KEY,
             },
             returnEmptyString: false,
             interpolation: { escapeValue: false },
