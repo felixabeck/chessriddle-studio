@@ -163,6 +163,7 @@ vi.mock("./PracticeFeedbackOffer", () => ({
 vi.mock("@/utils/coach/practiceFeedback", () => ({ autoBoardPracticeFeedback: vi.fn() }));
 vi.mock("@/utils/coach/practiceSessionRecorder", () => ({
   MAX_RECORDED_MOVES: 10,
+  isAnotherDaysTraining: () => false,
   practiceSessionRecorder: {
     append: vi.fn(),
     end: vi.fn(),

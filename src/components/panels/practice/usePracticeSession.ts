@@ -32,7 +32,11 @@ import { practiceColorOf, type RepertoireDocument } from "@/state/repertoireDocu
 import type { TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
 import { autoBoardPracticeFeedback } from "@/utils/coach/practiceFeedback";
-import { MAX_RECORDED_MOVES, practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
+import {
+    isAnotherDaysTraining,
+    MAX_RECORDED_MOVES,
+    practiceSessionRecorder,
+} from "@/utils/coach/practiceSessionRecorder";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 import { otherGameSources } from "./fileDeckSources";
@@ -63,6 +67,8 @@ type StoredPracticeSession = {
     timed: boolean;
     /** The chapter trained; the tab may already show another one when the session ends. */
     deck: DeckIdentity;
+    /** The time of its last stored card; `null` before the first one. */
+    lastAt: number | null;
 };
 
 /** What the training log and the Coach read as the session's subject. */
@@ -80,6 +86,8 @@ type Presentation = {
     again: boolean;
     rated: boolean;
     startedAt: number;
+    /** When the card was shown or the player last moved or had the answer shown in it. */
+    lastAt: number;
     /** The card's position, taken when the card was presented, never the board after the answer. */
     fen: string;
     positionKey: string;
@@ -98,6 +106,7 @@ function newPresentation(): Presentation {
         again: false,
         rated: false,
         startedAt: 0,
+        lastAt: 0,
         fen: "",
         positionKey: "",
         expected: undefined,
@@ -283,7 +292,11 @@ export function usePracticeSession({
 
     /**
      * Stores the current presentation once, when it ends, if anything happened in it (a move, a
-     * shown answer, or a new card shown first).
+     * shown answer, or a new card shown first), at the time of the last of these: a card answered in
+     * the evening and left with the next morning's click belongs to the evening. A quiz continued on
+     * another day after a pause goes on under a new stored session, so that each day has its own
+     * training; the Coach's feedback at its end then covers the last day only, while the figures on
+     * screen cover the whole quiz.
      */
     const recordPresentation = useCallback(() => {
         const presentation = presentationRef.current;
@@ -293,6 +306,18 @@ export function usePracticeSession({
         const shownNew = presentation.learning && presentation.startedAt !== 0;
         if (!shownNew && presentation.moves.length === 0 && !presentation.revealed) return;
         presentation.recorded = true;
+        const at = presentation.lastAt;
+        // A timed run is one stored session under the run's id.
+        if (!record.timed && isAnotherDaysTraining(record.lastAt, at)) {
+            releasePendingRef.current();
+            practiceSessionRecorder.end(record.id);
+            record.id = crypto.randomUUID();
+            releasePendingRef.current = practiceSessionRecorder.holdPending(
+                record.id,
+                recordPresentation,
+            );
+        }
+        record.lastAt = at;
         const { deck } = record;
         void practiceSessionRecorder.append(
             { id: record.id, surface: "practice", subject: storedSessionSubject(record) },
@@ -314,7 +339,7 @@ export function usePracticeSession({
                     MAX_RESPONSE_MS,
                     Math.max(0, Math.round(presentation.firstMs ?? 0)),
                 ),
-                at: Date.now(),
+                at,
                 verdict: null,
             },
         );
@@ -580,6 +605,7 @@ export function usePracticeSession({
                     arrived.every((index, depth) => index === liveFrame.position[depth])
                 ) {
                     presentationRef.current.startedAt = Date.now();
+                    presentationRef.current.lastAt = presentationRef.current.startedAt;
                     setSession(
                         practiceSessionReducer(sessionRef.current, {
                             type: "replayed",
@@ -672,8 +698,9 @@ export function usePracticeSession({
             }
             setUnrated(null);
             setMistake(classification === "mistake");
-            const timeTaken = Date.now() - presentationRef.current.startedAt;
             const presentation = presentationRef.current;
+            presentation.lastAt = Date.now();
+            const timeTaken = presentation.lastAt - presentation.startedAt;
             presentation.moves.push(san);
             if (presentation.firstMs === null) presentation.firstMs = timeTaken;
             if (classification !== "answer" && classification !== "own") {
@@ -745,6 +772,7 @@ export function usePracticeSession({
         const session = sessionRef.current;
         if (session.phase !== "retry" || !session.answer) return;
         presentationRef.current.revealed = true;
+        presentationRef.current.lastAt = Date.now();
         setUnrated(null);
         setMistake(false);
         setSession(
@@ -791,6 +819,7 @@ export function usePracticeSession({
             id,
             timed: runId !== undefined,
             deck: deckIdentity,
+            lastAt: null,
             fileName: fileLabel ?? fileName,
             scope: `chapter ${deckIdentity.game + 1}, ${
                 mode === "full" ? "all cards" : "due and new cards"

@@ -40,11 +40,17 @@ const recording = vi.hoisted(() => ({
   /** The flush each session's owner handed over, by session id. */
   pending: new Map<string, () => void>(),
 }));
-vi.mock("@/utils/coach/practiceSessionRecorder", () => ({
-  MAX_RECORDED_MOVES: 10,
+vi.mock("@/utils/coach/practiceSessionRecorder", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/coach/practiceSessionRecorder")>()),
   practiceSessionRecorder: {
     append: recording.append,
-    end: recording.end,
+    // As the recorder does: the owner's open card goes before the end.
+    end: (id: string) => {
+      const flush = recording.pending.get(id);
+      recording.pending.delete(id);
+      flush?.();
+      recording.end(id);
+    },
     settled: recording.settled,
     holdPending: (id: string, flush: () => void) => {
       recording.pending.set(id, flush);
@@ -1036,17 +1042,20 @@ test("the Show move button after one wrong move is stored as the solution shown,
   });
 });
 
+/** A deck of the due cards with these answers, among 3. Bb5 and, after 1. d4, 2. c4 and 3. Nc3. */
+const dueCards = (...answers: string[]) => ({
+  extend: (tree: TreeStore) => {
+    tree.getState().goToMove([]);
+    tree.getState().makeMoves({ payload: ["d4", "d5", "c4", "e6", "Nc3"] });
+  },
+  positions: (cards: Position[]) =>
+    cards
+      .filter(({ answer }) => answers.includes(answer))
+      .map((card) => ({ ...card, card: { ...card.card, reps: 1, due: new Date(0) } })),
+});
+
 test("every card presentation is stored when it ends, not only the last one", async () => {
-  const session = await mountSession({
-    extend: (tree) => {
-      tree.getState().goToMove([]);
-      tree.getState().makeMoves({ payload: ["d4", "d5", "c4"] });
-    },
-    positions: (cards) =>
-      cards
-        .filter(({ answer }) => answer === "Bb5" || answer === "c4")
-        .map((card) => ({ ...card, card: { ...card.card, reps: 1, due: new Date(0) } })),
-  });
+  const session = await mountSession(dueCards("Bb5", "c4"));
   await startAndWait(session);
   const first = session.getLatest().liveCard!.answer;
   await submit(session, first);
@@ -1066,6 +1075,154 @@ test("every card presentation is stored when it ends, not only the last one", as
     second,
   ]);
   expect(new Set(recording.append.mock.calls.map(([start]) => start.id)).size).toBe(1);
+});
+
+// ---- f-20261229-22: a quiz left open overnight ----
+
+/** Answers the card asked and lets the next one be asked, or the quiz end. */
+async function answerCard(session: Awaited<ReturnType<typeof mountSession>>) {
+  await submit(session, session.getLatest().liveCard!.answer);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 40);
+  });
+}
+
+test("a quiz continued the next day is stored as another session, and the first one is ended once", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 21, 0));
+  const session = await mountSession(dueCards("Bb5", "c4"));
+  await startAndWait(session);
+  await answerCard(session);
+  vi.setSystemTime(new Date(2026, 9, 20, 18, 0));
+  await answerCard(session);
+
+  const [monday, tuesday] = recording.append.mock.calls.map(([start]) => start);
+  expect(recording.append).toHaveBeenCalledTimes(2);
+  expect(tuesday).toEqual({ ...monday, id: expect.any(String) });
+  expect(tuesday.id).not.toBe(monday.id);
+  expect(recording.end.mock.calls).toEqual([[monday.id], [tuesday.id]]);
+  // Monday's session ends before Tuesday's card is stored.
+  expect(recording.end.mock.invocationCallOrder[0]).toBeLessThan(
+    recording.append.mock.invocationCallOrder[1],
+  );
+  expect(recording.pending.size).toBe(0);
+  // The quiz itself went on: its figures cover both days, the feedback the last one.
+  expect(session.getLatest().completedSummary).toMatchObject({
+    correct: 2,
+    sessionId: tuesday.id,
+  });
+  expect(recording.auto.mock.calls.map(([, , id]) => id)).toEqual([tuesday.id]);
+});
+
+test("the next day's session gets its open card when it is ended from elsewhere", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 21, 0));
+  const session = await mountSession(dueCards("Bb5", "c4", "Nc3"));
+  await startAndWait(session);
+  await answerCard(session);
+  vi.setSystemTime(new Date(2026, 9, 20, 18, 0));
+  await answerCard(session);
+  const tuesday = recording.append.mock.calls[1][0].id;
+  expect([...recording.pending.keys()]).toEqual([tuesday]);
+  await submit(session, session.getLatest().liveCard!.answer);
+  recording.pending.get(tuesday)?.();
+  expect(recording.append.mock.calls.map(([start]) => start.id).slice(1)).toEqual([
+    tuesday,
+    tuesday,
+  ]);
+});
+
+test("an evening past midnight stays one stored session, each pause measured from the card before", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 23, 58));
+  const session = await mountSession(dueCards("Bb5", "c4", "Nc3"));
+  await startAndWait(session);
+  await answerCard(session);
+  vi.setSystemTime(new Date(2026, 9, 20, 0, 3));
+  await answerCard(session);
+  vi.setSystemTime(new Date(2026, 9, 20, 0, 10));
+  await answerCard(session);
+  const ids = recording.append.mock.calls.map(([start]) => start.id);
+  expect(ids).toHaveLength(3);
+  expect(new Set(ids).size).toBe(1);
+  expect(recording.end.mock.calls).toEqual([[ids[0]]]);
+});
+
+test("a card answered in the evening and left the next day stays with the evening", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 21, 0));
+  const session = await mountSession(dueCards("Bb5", "c4"));
+  session.atoms.set(practiceGradingAtom, "manual");
+  await startAndWait(session);
+  const answeredAt = Date.now();
+  await submit(session, session.getLatest().liveCard!.answer);
+  vi.setSystemTime(new Date(2026, 9, 20, 18, 0));
+  // Rating the card is what leaves it.
+  await act(async () => session.getLatest().handleQualityRating(3));
+  expect(recording.append.mock.calls[0][1]).toMatchObject({ at: answeredAt });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 40);
+  });
+  await submit(session, session.getLatest().liveCard!.answer);
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  const [monday, tuesday] = recording.append.mock.calls.map(([start]) => start.id);
+  expect(tuesday).not.toBe(monday);
+  expect(recording.end.mock.calls).toEqual([[monday], [tuesday]]);
+});
+
+test("a new card that was only shown is stored at the time it was shown", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 21, 0));
+  const session = await mountSession({
+    positions: (cards) =>
+      cards
+        .filter(({ answer }) => answer === "Bb5")
+        .map((card) => ({ ...card, card: createEmptyCard(new Date(0)) })),
+  });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("learning");
+  const shownBy = Date.now();
+  vi.setSystemTime(new Date(2026, 9, 20, 18, 0));
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  const { at, result } = recording.append.mock.calls[0][1];
+  expect(result).toBe("introduced");
+  expect(at).toBeGreaterThanOrEqual(new Date(2026, 9, 19, 21, 0).getTime());
+  expect(at).toBeLessThanOrEqual(shownBy);
+});
+
+test("a shown answer is what the player did last in a card", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 21, 0));
+  const session = await mountSession();
+  await startAndWait(session);
+  await submit(session, "Ba6");
+  const shownAt = new Date(2026, 9, 20, 18, 0);
+  vi.setSystemTime(shownAt);
+  await act(async () => session.getLatest().showMove());
+  vi.setSystemTime(new Date(2026, 9, 20, 18, 5));
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  expect(recording.append.mock.calls[0][1]).toMatchObject({ at: shownAt.getTime() });
+});
+
+test("a timed run keeps its session on another day", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 21, 0));
+  const session = await mountSession({ ...dueCards("Bb5", "c4"), syncedWithTreeAndScope: true });
+  await act(async () => {
+    session.atoms.set(practiceRunRequestFamily(session.tabId), {
+      runId: "run-night",
+      segmentId: "seg-1",
+      positionKeys: session.deck.positions.map(({ fen }) => getBoardState(fen)),
+      deadline: new Date(2026, 9, 21).getTime(),
+    });
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  await answerCard(session);
+  vi.setSystemTime(new Date(2026, 9, 20, 18, 0));
+  await answerCard(session);
+  expect(recording.append.mock.calls.map(([start]) => start.id)).toEqual([
+    "run-night",
+    "run-night",
+  ]);
+  expect(recording.end).not.toHaveBeenCalled();
 });
 
 test("a new card shown first is stored as introduced, and nothing is stored before it was shown", async () => {
