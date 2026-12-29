@@ -644,11 +644,13 @@ test.each([
     const invoke = () => {
         switch (command) {
             case "reviewCacheReconcileSource":
-                return tauri.reviewCacheReconcileSource("database:mine.db3", 1, 1, [], true);
+                return tauri.reviewCacheReconcileSource("database:mine.db3", 1, 1, [], {
+                    kind: "full",
+                });
             case "reviewCacheSettledGames":
                 return tauri.reviewCacheSettledGames("database:mine.db3", 1, [key]);
             case "reviewCachePruneSources":
-                return tauri.reviewCachePruneSources([], 1);
+                return tauri.reviewCachePruneSources([], [], 1);
             case "reviewCacheGetAnalysis":
                 return tauri.reviewCacheGetAnalysis(key, 1);
             case "reviewCachePutAnalysis":

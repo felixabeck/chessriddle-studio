@@ -5,8 +5,8 @@
 //! `read_game` reads one game's sheet and the player's game note for it. Both only read:
 //! the review cache through [`ReviewCache`] and the notebook through [`NotebookStore`]. They reach
 //! no database file, no path and no network, and run no engine. A game is seen when its sheet is
-//! present and its summary is reviewed, of the turn's rules version and not left out by a complete
-//! listing. Every result is fenced as data and cut to the tools' 24 KiB bound.
+//! present and its summary is reviewed, of the turn's rules version and not hidden (`SHOWN_SQL` in
+//! the review cache). Every result is fenced as data and cut to the tools' 24 KiB bound.
 
 use std::{collections::HashSet, sync::Arc};
 
@@ -1368,12 +1368,14 @@ mod tests {
                 .map(|g| crate::coach::review_cache::SeenGameInput {
                     content_id: g.content.clone(),
                     row_number: 1,
+                    user_side: ReviewUserSide::White,
+                    date_key: None,
                     user_rating: None,
                     opponent_rating: None,
                     platform: ReviewPlatform::Other,
                 })
                 .collect(),
-                true,
+                crate::coach::review_cache::ListingCoverage::Full,
             )
             .await
             .unwrap();

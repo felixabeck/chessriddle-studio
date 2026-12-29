@@ -7,6 +7,7 @@ import {
     type MarkedGameSource,
     markedGameSourceKey,
     type OwnGamesIdentity,
+    validSourceId,
 } from "@/state/ownGamesIdentity";
 import { lookupSourceKey, lookupSourceOf } from "@/state/coachLookup";
 import { isOpponentDatabaseFile } from "@/state/opponentLinks";
@@ -144,6 +145,8 @@ export interface ResolvedSourcesSummary {
     resolved: ResolvedReviewSource[];
     missing: string[];
     allKnownSourceIds: string[];
+    /** Sources Studio still lists that are not the player's (any more), readable or not. */
+    switchedOffSourceIds: string[];
 }
 
 /**
@@ -279,9 +282,13 @@ export function resolveActiveSources(params: ResolveGameSourcesParams): Resolved
     const resolved: ResolvedReviewSource[] = [];
     const missing: string[] = [];
     const allKnownSourceIds: string[] = [];
+    const switchedOff = new Set<string>();
 
     for (const item of catalog) {
-        if (!item.active) continue;
+        if (!item.active) {
+            if (validSourceId(item.sourceId)) switchedOff.add(item.sourceId);
+            continue;
+        }
         allKnownSourceIds.push(item.sourceId);
         if (item.status === "ready" && item.database) {
             resolved.push({ sourceId: item.sourceId, database: item.database });
@@ -290,5 +297,13 @@ export function resolveActiveSources(params: ResolveGameSourcesParams): Resolved
         }
     }
 
-    return { resolved, missing, allKnownSourceIds };
+    // The catalog leaves out an unreadable database that is not marked; it is still there.
+    for (const { filename, kind } of params.unread) {
+        if (kind === "folder") continue;
+        const sourceId = markedGameSourceKey({ kind: "database", fileName: filename });
+        if (!allKnownSourceIds.includes(sourceId) && validSourceId(sourceId))
+            switchedOff.add(sourceId);
+    }
+
+    return { resolved, missing, allKnownSourceIds, switchedOffSourceIds: [...switchedOff] };
 }

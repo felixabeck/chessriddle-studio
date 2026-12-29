@@ -1,11 +1,17 @@
 import type { Color } from "chessops";
-import type { DatabaseHandle, GameListQuery, NormalizedGame, QueryResponse } from "@/bindings";
+import type {
+    DatabaseHandle,
+    GameListQuery,
+    ListingCoverage,
+    NormalizedGame,
+    QueryResponse,
+} from "@/bindings";
 import { ReviewCacheCommandError } from "@/platform/coach";
 import { normalizeError } from "@/platform/errors";
 import type { BackgroundReviewNameSuggestion } from "@/state/atoms";
 import { classifyOwnSides } from "@/state/ownGamesIdentity";
 import { UnmatchedNameTally } from "./nameSuggestion";
-import { computeGameContentId } from "./reviewDocuments";
+import { computeGameContentId, computeReviewDateKey } from "./reviewDocuments";
 
 export const LISTING_PAGE_SIZE = 100;
 export const MAX_LISTING_GAMES = 5_000;
@@ -202,13 +208,26 @@ export type ListingOutcome =
     | {
           status: "ok";
           ownGames: ListedOwnGame[];
-          listingComplete: boolean;
+          /** Which games the listing would hold if they were still in the source. */
+          coverage: ListingCoverage;
           unreadableRows: number;
           unmatchedGames: number;
           nameSuggestion: BackgroundReviewNameSuggestion | null;
       }
     | { status: "cancelled" }
     | { status: "failed"; code: string; unreadableRows: number };
+
+function listingCoverage(
+    { listingComplete, unreadableRows }: { listingComplete: boolean; unreadableRows: number },
+    reachedDateKey: string | null,
+): ListingCoverage {
+    // A game that could not be read is not a missing one.
+    if (unreadableRows > 0) return { kind: "unknown" };
+    if (listingComplete) return { kind: "full" };
+    return reachedDateKey === null
+        ? { kind: "unknown" }
+        : { kind: "newerThan", dateKey: reachedDateKey };
+}
 
 /**
  * The player's own games of one source, newest first, each content once: the one rule for which
@@ -229,11 +248,14 @@ export async function listOwnGames(
     const ownGames: ListedOwnGame[] = [];
     const seenIds = new Set<string>();
     const unmatched = new UnmatchedNameTally();
+    // Of any game, not only the player's. Undated games come last and move no bound.
+    let reachedDateKey: string | null = null;
 
     const outcome = await walkSourceListing(
         database,
         deps,
         async (game): Promise<"continue"> => {
+            reachedDateKey = computeReviewDateKey(game.date) ?? reachedDateKey;
             const userSide = classifyOwnSides(game.white, game.black, ownNames);
             // A game whose two players both carry one of the user's names has no side to
             // review, and no name the user could add would change that: it is skipped
@@ -264,7 +286,7 @@ export async function listOwnGames(
     return {
         status: "ok",
         ownGames,
-        listingComplete: outcome.listingComplete,
+        coverage: listingCoverage(outcome, reachedDateKey),
         unreadableRows: outcome.unreadableRows,
         unmatchedGames: unmatched.games,
         nameSuggestion: unmatched.suggestion(),

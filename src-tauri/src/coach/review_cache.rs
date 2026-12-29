@@ -40,14 +40,20 @@ const CACHE_SIDE_FILES: &[&str] = &[
     "reviews.db3-shm",
     "reviews.db3-journal",
 ];
-const CACHE_REQUIRED_TABLES: &[&str] =
-    &["Analyses", "GameSummaries", "GameSheets", "FormerGameIds"];
-const SCHEMA_VERSION: i32 = 6;
+const CACHE_REQUIRED_TABLES: &[&str] = &[
+    "Analyses",
+    "GameSummaries",
+    "GameSheets",
+    "FormerGameIds",
+    "SwitchedOffSources",
+];
+const SCHEMA_VERSION: i32 = 7;
 const SCHEMA_VERSION_V1: i32 = 1;
 const SCHEMA_VERSION_V2: i32 = 2;
 const SCHEMA_VERSION_V3: i32 = 3;
 const SCHEMA_VERSION_V4: i32 = 4;
 const SCHEMA_VERSION_V5: i32 = 5;
+const SCHEMA_VERSION_V6: i32 = 6;
 /// Tables a version-1 file must hold before it migrates (kept apart from
 /// [`CACHE_REQUIRED_TABLES`], which names the tables of [`SCHEMA_VERSION`]).
 const CACHE_V1_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
@@ -59,6 +65,9 @@ const CACHE_V3_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries", "GameSh
 const CACHE_V4_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries", "GameSheets"];
 /// Tables a version-5 file must hold before it migrates.
 const CACHE_V5_REQUIRED_TABLES: &[&str] =
+    &["Analyses", "GameSummaries", "GameSheets", "FormerGameIds"];
+/// Tables a version-6 file must hold before it migrates.
+const CACHE_V6_REQUIRED_TABLES: &[&str] =
     &["Analyses", "GameSummaries", "GameSheets", "FormerGameIds"];
 /// Version 2 adds the player's rating, the opponent's rating and the platform per game (step 3c).
 const V2_ADDITIONS_SQL: &str = "ALTER TABLE GameSummaries ADD COLUMN UserRating INTEGER; \
@@ -120,6 +129,12 @@ const FORMER_GAME_IDS_SQL: &str = concat!(
     "; \
      END;"
 );
+/// Version 7: the sources the user switched off that still hold reviews. Their games are shown
+/// nowhere ([`SHOWN_SQL`]) and return as they were when the source is switched on again. Kept
+/// apart from `UnseenPasses`, which is about one game.
+/// [`ReviewCache::prune_sources`] is the only writer.
+const SWITCHED_OFF_SOURCES_SQL: &str =
+    "CREATE TABLE SwitchedOffSources (SourceId TEXT PRIMARY KEY NOT NULL);";
 /// Version 3 adds the game sheets (step 4b); nothing stored before is touched.
 const V3_ADDITIONS_SQL: &str = GAME_SHEETS_SQL;
 /// The longest `timeControl` a stored summary document carries uncut
@@ -238,16 +253,29 @@ const CACHE_MIGRATION_STEPS: &[CacheMigrationStep] = &[
     },
     CacheMigrationStep {
         from_version: SCHEMA_VERSION_V5,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V6,
         from_required_tables: CACHE_V5_REQUIRED_TABLES,
         additions_sql: "",
         repair: Some(reclassify_all_summaries),
     },
+    CacheMigrationStep {
+        from_version: SCHEMA_VERSION_V6,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: CACHE_V6_REQUIRED_TABLES,
+        additions_sql: SWITCHED_OFF_SOURCES_SQL,
+        repair: None,
+    },
 ];
 /// Maximum failed attempts before a game stops being offered again until `rules_version` changes (O7).
 const MAX_FAILED_ATTEMPTS: u32 = 2;
-/// Number of consecutive complete listings missing a game before its summary is deleted (O7).
+/// Number of consecutive listings missing a game before its summary is deleted (O7). A review of the
+/// current rules is only hidden ([`ReviewCache::reconcile_source`]).
 const UNSEEN_PASSES_FOR_DELETION: u32 = 2;
+
+/// `UnseenPasses` of a listed game whose review was written for the other player's side. Not above
+/// zero, which says that the game is not listed: only such a review can be the one of an edited
+/// game ([`delete_replaced_summary`]).
+const HIDDEN_FOR_SIDE: i32 = -1;
 
 /// Maximum number of stored analyses (O2).
 pub(crate) const MAX_ANALYSES: usize = 20_000;
@@ -261,6 +289,9 @@ pub(crate) const MAX_GAME_SUMMARY_BYTES: usize = 4 * 1024;
 pub(crate) const MAX_RECONCILE_SEEN: usize = 5_000;
 /// Maximum active sources accepted in a prune call.
 pub(crate) const MAX_ACTIVE_SOURCES: usize = 256;
+/// Maximum switched-off sources accepted in a prune call: every database Studio lists that is not
+/// one of the player's sources.
+pub(crate) const MAX_SWITCHED_OFF_SOURCES: usize = 5_000;
 /// Maximum byte length of a source identifier.
 pub(crate) const MAX_SOURCE_ID_BYTES: usize = 512;
 /// Maximum byte length of a game time string.
@@ -401,9 +432,39 @@ pub(crate) enum InvalidDocumentKind {
 pub(crate) struct SeenGameInput {
     pub(crate) content_id: String,
     pub(crate) row_number: u32,
+    /// The player's side as the names of today have it.
+    pub(crate) user_side: ReviewUserSide,
+    pub(crate) date_key: Option<String>,
     pub(crate) user_rating: Option<u32>,
     pub(crate) opponent_rating: Option<u32>,
     pub(crate) platform: ReviewPlatform,
+}
+
+/// What a listing of a source can say about a game it does not hold.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum ListingCoverage {
+    /// Every game was read: a game that is not listed is gone.
+    Full,
+    /// The listing, newest first, stopped at its bound. `date_key` is the last date it reached: a
+    /// game strictly newer that is not listed is gone, every other one may lie behind the bound.
+    #[serde(rename_all = "camelCase")]
+    NewerThan { date_key: String },
+    /// A game could not be read, or no date was reached: nothing is known to be gone.
+    Unknown,
+}
+
+impl ListingCoverage {
+    /// Whether an unlisted game of `date_key` is certainly gone.
+    fn covers(&self, date_key: Option<&str>) -> bool {
+        match self {
+            Self::Full => true,
+            Self::NewerThan { date_key: reached } => {
+                date_key.is_some_and(|key| key > reached.as_str())
+            }
+            Self::Unknown => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -413,14 +474,28 @@ pub(crate) struct ReviewCacheCounts {
     pub(crate) failed: u32,
 }
 
+/// Why a listed game is due. Every reason but `Review` is first tried without the engine, from the
+/// stored analysis and whatever the game's age.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum PendingReason {
+    /// It has no current review.
+    Review,
+    /// It is reviewed, and only its sheet is missing or old.
+    Sheet,
+    /// It is reviewed for the other player's side, and hidden until it is written again.
+    Side,
+    /// It may be a reviewed game whose text was edited: it is at the row, or of the day, of a
+    /// hidden one. Only a stored analysis of its moves proves it.
+    Moved,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PendingGame {
     pub(crate) content_id: String,
     pub(crate) prior_failed_attempts: u32,
-    /// The game has a current review and only its sheet is due: no engine is needed while its
-    /// analysis is stored.
-    pub(crate) sheet_only: bool,
+    pub(crate) reason: PendingReason,
 }
 
 /// How automatic review is done with a listed game. A request tries only a `Failed` one again.
@@ -832,14 +907,25 @@ fn date_keys_agree(a: &str, b: &str) -> bool {
     })
 }
 
+/// The text of [`SHOWN_SQL`]; a macro because [`VISIBLE_SHEETS_SQL`] is built from literals.
+macro_rules! shown_sql {
+    () => {
+        "g.UnseenPasses = 0 AND g.SourceId NOT IN (SELECT SourceId FROM SwitchedOffSources)"
+    };
+}
+/// Whether the summary `g` is shown and counted: no listing left it out or gave it another side,
+/// and its source is on.
+const SHOWN_SQL: &str = shown_sql!();
 /// Which games the Coach's tools see (step 4b L5): a sheet row holding a sheet, of a summary that
-/// is reviewed, of the current rules version (`?1`) and not left out by a complete listing. The
-/// sheet version is deliberately not filtered: a sheet of an older format stays readable until the
-/// next pass writes it again.
-const VISIBLE_SHEETS_SQL: &str = "FROM GameSummaries g \
+/// is reviewed, of the current rules version (`?1`) and shown ([`SHOWN_SQL`]). The sheet version is
+/// deliberately not filtered: a sheet of an older format stays readable until the next pass writes
+/// it again.
+const VISIBLE_SHEETS_SQL: &str = concat!(
+    "FROM GameSummaries g \
      JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
-     WHERE g.State = 'reviewed' AND g.RulesVersion = ?1 AND g.UnseenPasses = 0 \
-       AND s.Sheet IS NOT NULL";
+     WHERE g.State = 'reviewed' AND g.RulesVersion = ?1 AND s.Sheet IS NOT NULL AND ",
+    shown_sql!()
+);
 /// The conditions of a [`GameSheetFilter`] that SQL checks over [`VISIBLE_SHEETS_SQL`], with the
 /// parameters [`for_each_filtered_sheet`] binds; [`SheetNames::fit`] checks the names. The dates
 /// compare the first and the last day a key can mean (`00` is an unknown month or day), as
@@ -999,13 +1085,16 @@ impl ReviewCache {
         }
     }
 
+    /// Brings the stored games of a source in line with a listing of it, and answers which of the
+    /// listed games are due and why. A game the listing holds is shown, one that is certainly gone
+    /// is not; the `coverage` says what is certain.
     pub(crate) async fn reconcile_source(
         self: &Arc<Self>,
         source_id: String,
         rules_version: u32,
         sheet_version: u32,
         seen: Vec<SeenGameInput>,
-        listing_complete: bool,
+        coverage: ListingCoverage,
     ) -> Result<ReconcileSourceResult, ReviewCacheError> {
         validate_source_id(&source_id)?;
         validate_rules_version(rules_version)?;
@@ -1014,25 +1103,28 @@ impl ReviewCache {
         if seen.len() > MAX_RECONCILE_SEEN {
             return Err(ReviewCacheError::TooLarge);
         }
-        let mut unique_seen: HashMap<String, (u32, ListedGameFacts)> =
-            HashMap::with_capacity(seen.len());
+        let mut unique_seen: HashMap<String, SeenGameInput> = HashMap::with_capacity(seen.len());
         let mut ordered_ids: Vec<String> = Vec::with_capacity(seen.len());
+        if let ListingCoverage::NewerThan { date_key } = &coverage {
+            if !is_valid_date_key(date_key) {
+                return Err(ReviewCacheError::InvalidInput);
+            }
+        }
         for item in seen {
-            if !is_valid_sha256_hex(&item.content_id) || item.row_number == 0 {
+            if !is_valid_sha256_hex(&item.content_id)
+                || item.row_number == 0
+                || item
+                    .date_key
+                    .as_deref()
+                    .is_some_and(|key| !is_valid_date_key(key))
+            {
                 return Err(ReviewCacheError::InvalidInput);
             }
             validate_game_ratings(item.user_rating, item.opponent_rating)?;
-            let facts = ListedGameFacts {
-                user_rating: item.user_rating,
-                opponent_rating: item.opponent_rating,
-                platform: item.platform,
-            };
-            if unique_seen
-                .insert(item.content_id.clone(), (item.row_number, facts))
-                .is_none()
-            {
-                ordered_ids.push(item.content_id);
+            if !unique_seen.contains_key(&item.content_id) {
+                ordered_ids.push(item.content_id.clone());
             }
+            unique_seen.insert(item.content_id.clone(), item);
         }
 
         self.run_db("reconcile_source", move |open, _bounds, cancel| {
@@ -1042,7 +1134,8 @@ impl ReviewCache {
                 let mut stmt = tx.prepare(
                     "SELECT g.ContentId, g.State, g.RulesVersion, g.FailedAttempts, g.RowNumberHint, \
                             g.UserRating, g.OpponentRating, g.Platform, \
-                            s.SheetVersion, s.SheetAttempts, s.Sheet IS NOT NULL \
+                            s.SheetVersion, s.SheetAttempts, s.Sheet IS NOT NULL, \
+                            g.UserSide, g.DateKey, g.UnseenPasses \
                      FROM GameSummaries g \
                      LEFT JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
                      WHERE g.SourceId = ?1",
@@ -1065,6 +1158,12 @@ impl ReviewCache {
                             row_hint: row.get(4)?,
                             facts: read_game_facts(row, 5)?,
                             sheet,
+                            user_side: row
+                                .get::<_, Option<String>>(11)?
+                                .as_deref()
+                                .and_then(ReviewUserSide::from_stored),
+                            date_key: row.get(12)?,
+                            unseen_passes: row.get(13)?,
                         },
                     ))
                 })?;
@@ -1077,15 +1176,51 @@ impl ReviewCache {
                 }
             }
 
-            let mut pending = Vec::new();
-            let mut seen_set: HashSet<&str> = HashSet::with_capacity(ordered_ids.len());
+            // The games the listing does not hold. A reviewed one is only hidden: an edit gives a
+            // game a new content id, and its review stays until the one of the new text is stored
+            // (`put_game_summary`), unless it is of other rules and has to be done anew anyway. An
+            // unknown listed game may be the edited text of a hidden one.
+            let mut hidden_rows: HashSet<u32> = HashSet::new();
+            let mut hidden_dates: HashSet<&str> = HashSet::new();
             {
-                // One statement for the hint, the unseen counter and the game facts: it runs when
-                // the hint changed, the listing is complete, or the stored facts differ from the
-                // listing's, so an unchanged row of an incomplete listing is not written.
+                // A review hidden for its side ([`HIDDEN_FOR_SIDE`]) was listed until now.
+                let mut miss = tx.prepare(
+                    "UPDATE GameSummaries SET UnseenPasses = MAX(UnseenPasses, 0) + 1 \
+                     WHERE SourceId = ?1 AND ContentId = ?2",
+                )?;
+                for (content_id, stored) in &existing {
+                    if cancel.is_cancelled() {
+                        return Err(DbOpError::Cancelled);
+                    }
+                    if unique_seen.contains_key(content_id) {
+                        continue;
+                    }
+                    let gone = coverage.covers(stored.date_key.as_deref());
+                    let kept = stored.state == GameSummaryState::Reviewed.as_str()
+                        && stored.rules_version == rules_version;
+                    if gone && !(kept && stored.unseen_passes > 0) {
+                        miss.execute(params![&source_id, content_id])?;
+                    }
+                    if kept && (gone || stored.unseen_passes > 0) {
+                        hidden_rows.insert(stored.row_hint);
+                        hidden_dates.extend(stored.date_key.as_deref());
+                    }
+                }
+                tx.execute(
+                    "DELETE FROM GameSummaries \
+                     WHERE SourceId = ?1 AND UnseenPasses >= ?2 \
+                       AND NOT (State = 'reviewed' AND RulesVersion = ?3)",
+                    params![&source_id, UNSEEN_PASSES_FOR_DELETION, rules_version],
+                )?;
+            }
+
+            let mut pending = Vec::new();
+            {
+                // One statement for the hint, the unseen counter and the game facts: it runs only
+                // when one of them differs from the listing's.
                 let mut update_seen = tx.prepare(
                     "UPDATE GameSummaries \
-                     SET RowNumberHint = ?1, UnseenPasses = CASE WHEN ?2 THEN 0 ELSE UnseenPasses END, \
+                     SET RowNumberHint = ?1, UnseenPasses = ?2, \
                          UserRating = ?3, OpponentRating = ?4, Platform = ?5 \
                      WHERE SourceId = ?6 AND ContentId = ?7",
                 )?;
@@ -1093,78 +1228,75 @@ impl ReviewCache {
                     if cancel.is_cancelled() {
                         return Err(DbOpError::Cancelled);
                     }
-                    seen_set.insert(content_id.as_str());
-                    let (row_number, facts) = unique_seen[content_id];
-                    match existing.get(content_id) {
-                        Some(stored) => {
-                            if stored.row_hint != row_number
-                                || listing_complete
-                                || !facts.is_stored_as(stored.facts)
-                            {
-                                update_seen.execute(params![
-                                    row_number,
-                                    listing_complete,
-                                    facts.user_rating,
-                                    facts.opponent_rating,
-                                    facts.platform.as_str(),
-                                    &source_id,
-                                    content_id
-                                ])?;
-                            }
-                            if stored.rules_version != rules_version {
-                                pending.push(PendingGame {
-                                    content_id: content_id.clone(),
-                                    prior_failed_attempts: 0,
-                                    sheet_only: false,
-                                });
-                            } else if stored.state == "failed"
-                                && stored.failed_attempts < MAX_FAILED_ATTEMPTS
-                            {
-                                pending.push(PendingGame {
-                                    content_id: content_id.clone(),
-                                    prior_failed_attempts: stored.failed_attempts,
-                                    sheet_only: false,
-                                });
-                            } else if stored.state == "reviewed"
-                                && sheet_is_pending(stored.sheet, sheet_version)
-                            {
-                                // A reviewed game without a current sheet goes through the pass
-                                // again; its stored analysis is found, so no engine runs (L2).
-                                pending.push(PendingGame {
-                                    content_id: content_id.clone(),
-                                    prior_failed_attempts: 0,
-                                    sheet_only: true,
-                                });
-                            }
-                        }
-                        None => {
-                            pending.push(PendingGame {
-                                content_id: content_id.clone(),
-                                prior_failed_attempts: 0,
-                                sheet_only: false,
-                            });
+                    let seen = &unique_seen[content_id];
+                    let stored = existing.get(content_id);
+                    if let Some(stored) = stored {
+                        let facts = ListedGameFacts {
+                            user_rating: seen.user_rating,
+                            opponent_rating: seen.opponent_rating,
+                            platform: seen.platform,
+                        };
+                        // Reviewed for the other player: hidden until it is written again.
+                        let unseen_passes = if stored.is_of_other_side(seen.user_side) {
+                            HIDDEN_FOR_SIDE
+                        } else {
+                            0
+                        };
+                        if stored.row_hint != seen.row_number
+                            || stored.unseen_passes != unseen_passes
+                            || !facts.is_stored_as(stored.facts)
+                        {
+                            update_seen.execute(params![
+                                seen.row_number,
+                                unseen_passes,
+                                facts.user_rating,
+                                facts.opponent_rating,
+                                facts.platform.as_str(),
+                                &source_id,
+                                content_id
+                            ])?;
                         }
                     }
-                }
-            }
-
-            if listing_complete {
-                let mut bump_unseen = tx.prepare(
-                    "UPDATE GameSummaries SET UnseenPasses = UnseenPasses + 1 \
-                     WHERE SourceId = ?1 AND ContentId = ?2",
-                )?;
-                for content_id in existing.keys() {
-                    if cancel.is_cancelled() {
-                        return Err(DbOpError::Cancelled);
+                    let may_be_moved = || {
+                        hidden_rows.contains(&seen.row_number)
+                            || seen
+                                .date_key
+                                .as_deref()
+                                .is_some_and(|key| hidden_dates.contains(key))
+                    };
+                    let unreviewed = |prior_failed_attempts| {
+                        let reason = if may_be_moved() {
+                            PendingReason::Moved
+                        } else {
+                            PendingReason::Review
+                        };
+                        (reason, prior_failed_attempts)
+                    };
+                    let due = match stored {
+                        None => Some(unreviewed(0)),
+                        Some(stored) if stored.rules_version != rules_version => {
+                            Some((PendingReason::Review, 0))
+                        }
+                        Some(stored) if stored.state == "failed" => (stored.failed_attempts
+                            < MAX_FAILED_ATTEMPTS)
+                            .then(|| unreviewed(stored.failed_attempts)),
+                        Some(stored) if stored.state != "reviewed" => None,
+                        Some(stored) if stored.is_of_other_side(seen.user_side) => {
+                            Some((PendingReason::Side, 0))
+                        }
+                        // A reviewed game without a current sheet goes through the pass again; its
+                        // stored analysis is found, so no engine runs (L2).
+                        Some(stored) => sheet_is_pending(stored.sheet, sheet_version)
+                            .then_some((PendingReason::Sheet, 0)),
+                    };
+                    if let Some((reason, prior_failed_attempts)) = due {
+                        pending.push(PendingGame {
+                            content_id: content_id.clone(),
+                            prior_failed_attempts,
+                            reason,
+                        });
                     }
-                    if !seen_set.contains(content_id.as_str()) {
-                        bump_unseen.execute(params![&source_id, content_id])?;
-                    }
                 }
-                tx.execute(
-                    "DELETE FROM GameSummaries WHERE SourceId = ?1 AND UnseenPasses >= ?2",
-                    params![&source_id, UNSEEN_PASSES_FOR_DELETION],
-                )?;
             }
 
             let counts = query_counts(&tx, rules_version)?;
@@ -1192,12 +1324,12 @@ impl ReviewCache {
         }
         self.run_db("settled_games", move |open, _bounds, cancel| {
             // `Reviewed` asks what `VISIBLE_SHEETS_SQL` asks: the sheet `read_game` reads.
-            let mut stmt = open.connection.prepare(
-                "SELECT g.State, g.FailedAttempts, g.UnseenPasses = 0 AND s.Sheet IS NOT NULL \
+            let mut stmt = open.connection.prepare(&format!(
+                "SELECT g.State, g.FailedAttempts, {SHOWN_SQL} AND s.Sheet IS NOT NULL \
                  FROM GameSummaries g \
                  LEFT JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
                  WHERE g.SourceId = ?1 AND g.ContentId = ?2 AND g.RulesVersion = ?3",
-            )?;
+            ))?;
             let mut settled = Vec::new();
             for content_id in content_ids {
                 if cancel.is_cancelled() {
@@ -1229,22 +1361,30 @@ impl ReviewCache {
         .await
     }
 
+    /// Brings the stored sources in line with the chosen ones: a switched-off source keeps its
+    /// reviews, which are shown nowhere until it is active again; a source in neither list is gone
+    /// and loses them.
     pub(crate) async fn prune_sources(
         self: &Arc<Self>,
         active_source_ids: Vec<String>,
+        switched_off_source_ids: Vec<String>,
         rules_version: u32,
     ) -> Result<ReviewCacheCounts, ReviewCacheError> {
         validate_rules_version(rules_version)?;
-        if active_source_ids.len() > MAX_ACTIVE_SOURCES {
+        if active_source_ids.len() > MAX_ACTIVE_SOURCES
+            || switched_off_source_ids.len() > MAX_SWITCHED_OFF_SOURCES
+        {
             return Err(ReviewCacheError::TooLarge);
         }
-        for source_id in &active_source_ids {
+        for source_id in active_source_ids.iter().chain(&switched_off_source_ids) {
             validate_source_id(source_id)?;
         }
 
         self.run_db("prune_sources", move |open, _bounds, cancel| {
             let tx = open.connection.unchecked_transaction()?;
             let active: HashSet<&str> = active_source_ids.iter().map(String::as_str).collect();
+            let switched_off: HashSet<&str> =
+                switched_off_source_ids.iter().map(String::as_str).collect();
             let mut stored_sources: Vec<String> = Vec::new();
             {
                 let mut stmt = tx.prepare(
@@ -1258,7 +1398,10 @@ impl ReviewCache {
                     stored_sources.push(row?);
                 }
             }
+            tx.execute("DELETE FROM SwitchedOffSources", [])?;
             {
+                let mut switch_off_stmt =
+                    tx.prepare("INSERT INTO SwitchedOffSources (SourceId) VALUES (?1)")?;
                 let mut delete_stmt =
                     tx.prepare("DELETE FROM GameSummaries WHERE SourceId = ?1")?;
                 // After the summaries, whose delete notes their identifiers.
@@ -1268,7 +1411,12 @@ impl ReviewCache {
                     if cancel.is_cancelled() {
                         return Err(DbOpError::Cancelled);
                     }
-                    if !active.contains(source_id.as_str()) {
+                    if active.contains(source_id.as_str()) {
+                        continue;
+                    }
+                    if switched_off.contains(source_id.as_str()) {
+                        switch_off_stmt.execute(params![source_id])?;
+                    } else {
                         delete_stmt.execute(params![source_id])?;
                         forget_stmt.execute(params![source_id])?;
                     }
@@ -1352,6 +1500,8 @@ impl ReviewCache {
         .await
     }
 
+    /// Stores what was found about a game. A failure never replaces a review of the same rules: such
+    /// a game is only written again, and stays due when that fails.
     pub(crate) async fn put_game_summary(
         self: &Arc<Self>,
         input: PutGameSummaryInput,
@@ -1405,6 +1555,19 @@ impl ReviewCache {
             let seq = open.next_seq;
             open.next_seq = open.next_seq.saturating_add(1);
             let tx = open.connection.unchecked_transaction()?;
+            if input.state == GameSummaryState::Failed
+                && has_review(&tx, &input.source_id, &input.content_id, input.rules_version)?
+            {
+                return Ok(query_counts(&tx, input.rules_version)?);
+            }
+            let new_key = match &input.sheet {
+                Some(GameSheetWrite::Sheet { sheet, .. })
+                    if stored_analysis_key(&tx, &input.source_id, &input.content_id)?.is_none() =>
+                {
+                    Some(sheet.analysis_key.as_str())
+                }
+                _ => None,
+            };
             tx.execute(
                 "INSERT INTO GameSummaries ( \
                     SourceId, ContentId, State, RulesVersion, DateKey, GameTime, TimeClass, \
@@ -1454,6 +1617,9 @@ impl ReviewCache {
                 &input.content_id,
                 input.sheet.as_ref(),
             )?;
+            if let Some(analysis_key) = new_key {
+                delete_replaced_summary(&tx, &input, analysis_key)?;
+            }
 
             let count: i64 =
                 tx.query_row("SELECT COUNT(*) FROM GameSummaries", [], |row| row.get(0))?;
@@ -1461,9 +1627,10 @@ impl ReviewCache {
             if count > max_summaries {
                 let excess = count - max_summaries;
                 tx.execute(
+                    // What no listing holds any more goes first.
                     "DELETE FROM GameSummaries WHERE rowid IN ( \
                         SELECT rowid FROM GameSummaries \
-                        ORDER BY UpdatedAt ASC, SourceId ASC, ContentId ASC \
+                        ORDER BY (UnseenPasses > 0) DESC, UpdatedAt ASC, SourceId ASC, ContentId ASC \
                         LIMIT ?1 \
                      )",
                     params![excess],
@@ -1578,7 +1745,7 @@ impl ReviewCache {
                  FROM GameSummaries g \
                  WHERE g.State = 'reviewed' \
                    AND g.RulesVersion = ?1 \
-                   AND g.UnseenPasses = 0 \
+                   AND {SHOWN_SQL} \
                    AND (?2 = 0 OR g.TimeClass IN (?3, ?4, ?5, ?6)) \
                    AND (?7 IS NULL OR g.UserSide = ?7) \
                    AND (?8 IS NULL OR (g.DateKey IS NOT NULL AND g.DateKey >= ?8 AND g.DateKey <= ?9)) \
@@ -2052,8 +2219,8 @@ fn read_game_link(row: &rusqlite::Row<'_>) -> rusqlite::Result<PersonalGameLink>
 ///
 /// An identifier from before the game's comments were edited matches none. It then names the game
 /// its content id stood for: the visible one of the same source with the same main line, players
-/// and date. The old row is read from the sheets while it waits for its deletion, and from
-/// `FormerGameIds` after it. When such games differ in their text, the identifier is ambiguous.
+/// and date. The old row is read from the sheets while it waits hidden, and from `FormerGameIds`
+/// once it is replaced. When such games differ in their text, the identifier is ambiguous.
 fn find_game_by_id<T>(
     connection: &Connection,
     columns: &str,
@@ -2126,6 +2293,65 @@ fn is_valid_game_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Whether the game has a review of these rules, shown or hidden.
+fn has_review(
+    tx: &Connection,
+    source_id: &str,
+    content_id: &str,
+    rules_version: u32,
+) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM GameSummaries \
+             WHERE SourceId = ?1 AND ContentId = ?2 AND State = 'reviewed' AND RulesVersion = ?3)",
+        params![source_id, content_id, rules_version],
+        |row| row.get(0),
+    )
+}
+
+/// The analysis key a stored sheet has, if the game has one.
+fn stored_analysis_key(
+    tx: &Connection,
+    source_id: &str,
+    content_id: &str,
+) -> rusqlite::Result<Option<String>> {
+    Ok(tx
+        .query_row(
+            "SELECT AnalysisKey FROM GameSheets WHERE SourceId = ?1 AND ContentId = ?2",
+            params![source_id, content_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// Deletes the hidden review that the first review of `written` replaces: the game before its text
+/// was edited, with the same moves, at the same row or of the same day. At most one, because games
+/// can share their moves and each edited one replaces only its own.
+fn delete_replaced_summary(
+    tx: &Connection,
+    written: &PutGameSummaryInput,
+    analysis_key: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM GameSummaries WHERE rowid IN ( \
+             SELECT g.rowid FROM GameSummaries g \
+             JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
+             WHERE g.SourceId = ?1 AND g.ContentId <> ?2 AND g.State = 'reviewed' \
+               AND g.UnseenPasses > 0 AND s.AnalysisKey = ?3 \
+               AND (g.RowNumberHint = ?4 OR g.DateKey = ?5) \
+             ORDER BY (g.RowNumberHint = ?4) DESC, g.UpdatedAt DESC LIMIT 1 \
+         )",
+        params![
+            written.source_id,
+            written.content_id,
+            analysis_key,
+            written.row_number_hint,
+            written.date_key
+        ],
+    )?;
+    Ok(())
 }
 
 /// Writes the sheet row of the summary just written, in its transaction (step 4b L2): a sheet
@@ -2218,12 +2444,23 @@ impl From<DbOpError> for Error {
 /// One stored summary as `reconcile_source` reads it, with its sheet row.
 struct ExistingSummary {
     state: String,
+    user_side: Option<ReviewUserSide>,
+    date_key: Option<String>,
+    unseen_passes: i32,
     rules_version: u32,
     /// The summary's `FailedAttempts`.
     failed_attempts: u32,
     row_hint: u32,
     facts: StoredGameFacts,
     sheet: Option<StoredSheet>,
+}
+
+impl ExistingSummary {
+    /// Whether this is a review of the game for the player who is not the user (any more).
+    fn is_of_other_side(&self, user_side: ReviewUserSide) -> bool {
+        self.state == GameSummaryState::Reviewed.as_str()
+            && self.user_side.is_some_and(|stored| stored != user_side)
+    }
 }
 
 /// The sheet row of a summary: its version, its failed tries (`SheetAttempts`) and whether it
@@ -2245,19 +2482,20 @@ fn sheet_is_pending(sheet: Option<StoredSheet>, sheet_version: u32) -> bool {
     }
 }
 
-/// A summary whose content a complete listing of its source no longer holds (`UnseenPasses > 0`,
-/// for example the copy before a game got its clock comments) is kept for reuse until deletion,
-/// but counted and shown nowhere: the game's current content has its own row.
+/// A summary that is not shown ([`SHOWN_SQL`]), for example the copy from before a game got its
+/// clock comments, is kept but counted nowhere: the game's current content has its own row.
 ///
 /// Counted per content, like the reviewed window: the same game in two sources is one game, and a
 /// game reviewed in one source and failed in another counts as reviewed.
 fn query_counts(tx: &Connection, rules_version: u32) -> Result<ReviewCacheCounts, rusqlite::Error> {
     tx.query_row(
-        "SELECT COALESCE(SUM(Reviewed), 0), COALESCE(SUM(1 - Reviewed), 0) FROM ( \
-             SELECT MAX(State = 'reviewed') AS Reviewed FROM GameSummaries \
-             WHERE State IN ('reviewed', 'failed') AND RulesVersion = ?1 AND UnseenPasses = 0 \
-             GROUP BY ContentId \
-         )",
+        &format!(
+            "SELECT COALESCE(SUM(Reviewed), 0), COALESCE(SUM(1 - Reviewed), 0) FROM ( \
+                 SELECT MAX(g.State = 'reviewed') AS Reviewed FROM GameSummaries g \
+                 WHERE g.State IN ('reviewed', 'failed') AND g.RulesVersion = ?1 AND {SHOWN_SQL} \
+                 GROUP BY g.ContentId \
+             )"
+        ),
         params![rules_version],
         |row| {
             Ok(ReviewCacheCounts {
@@ -2812,6 +3050,7 @@ fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
              ON GameSummaries(State, TimeClass, UserSide, DateKey DESC, GameTime DESC, SourceId, ContentId); \
          {GAME_SHEETS_SQL} \
          {FORMER_GAME_IDS_SQL} \
+         {SWITCHED_OFF_SOURCES_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     );
@@ -2851,18 +3090,12 @@ pub(crate) async fn review_cache_reconcile_source(
     rules_version: u32,
     sheet_version: u32,
     seen: Vec<SeenGameInput>,
-    listing_complete: bool,
+    coverage: ListingCoverage,
     state: tauri::State<'_, StudioState>,
 ) -> Result<ReconcileSourceResult, ReviewCacheError> {
     state
         .review_cache
-        .reconcile_source(
-            source_id,
-            rules_version,
-            sheet_version,
-            seen,
-            listing_complete,
-        )
+        .reconcile_source(source_id, rules_version, sheet_version, seen, coverage)
         .await
 }
 
@@ -2884,12 +3117,13 @@ pub(crate) async fn review_cache_settled_games(
 #[specta::specta]
 pub(crate) async fn review_cache_prune_sources(
     active_source_ids: Vec<String>,
+    switched_off_source_ids: Vec<String>,
     rules_version: u32,
     state: tauri::State<'_, StudioState>,
 ) -> Result<ReviewCacheCounts, ReviewCacheError> {
     state
         .review_cache
-        .prune_sources(active_source_ids, rules_version)
+        .prune_sources(active_source_ids, switched_off_source_ids, rules_version)
         .await
 }
 
@@ -3129,7 +3363,13 @@ mod tests {
 
         // A complete listing that no longer holds the game hides its review.
         cache
-            .reconcile_source("src".into(), 1, TEST_SHEET_VERSION, vec![], true)
+            .reconcile_source(
+                "src".into(),
+                1,
+                TEST_SHEET_VERSION,
+                vec![],
+                ListingCoverage::Full,
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -3532,6 +3772,8 @@ mod tests {
                     SeenGameInput {
                         content_id: s1.clone(),
                         row_number: 1,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
@@ -3539,6 +3781,8 @@ mod tests {
                     SeenGameInput {
                         content_id: s2.clone(),
                         row_number: 2,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
@@ -3546,12 +3790,14 @@ mod tests {
                     SeenGameInput {
                         content_id: s3.clone(),
                         row_number: 3,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
                     },
                 ],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -3615,11 +3861,13 @@ mod tests {
                 vec![SeenGameInput {
                     content_id: cid.clone(),
                     row_number: 1,
+                    user_side: ReviewUserSide::White,
+                    date_key: None,
                     user_rating: None,
                     opponent_rating: None,
                     platform: ReviewPlatform::Other,
                 }],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -3701,7 +3949,7 @@ mod tests {
                 Some("20261125"),
                 Some("12:00:00"),
                 Some(ReviewTimeClass::Rapid),
-                Some(ReviewUserSide::Black),
+                Some(ReviewUserSide::White),
                 13,
                 0,
             ))
@@ -3716,7 +3964,7 @@ mod tests {
                 Some("20261124"),
                 None,
                 Some(ReviewTimeClass::Rapid),
-                Some(ReviewUserSide::Black),
+                Some(ReviewUserSide::White),
                 14,
                 0,
             ))
@@ -3732,6 +3980,8 @@ mod tests {
                     SeenGameInput {
                         content_id: unknown.clone(),
                         row_number: 1,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
@@ -3739,6 +3989,8 @@ mod tests {
                     SeenGameInput {
                         content_id: failed_one.clone(),
                         row_number: 2,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
@@ -3746,6 +3998,8 @@ mod tests {
                     SeenGameInput {
                         content_id: failed_two.clone(),
                         row_number: 3,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
@@ -3753,6 +4007,8 @@ mod tests {
                     SeenGameInput {
                         content_id: skipped.clone(),
                         row_number: 4,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
@@ -3760,6 +4016,8 @@ mod tests {
                     SeenGameInput {
                         content_id: reviewed.clone(),
                         row_number: 99,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
@@ -3767,12 +4025,14 @@ mod tests {
                     SeenGameInput {
                         content_id: old_rules.clone(),
                         row_number: 6,
+                        user_side: ReviewUserSide::White,
+                        date_key: None,
                         user_rating: None,
                         opponent_rating: None,
                         platform: ReviewPlatform::Other,
                     },
                 ],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -3782,17 +4042,17 @@ mod tests {
                 PendingGame {
                     content_id: unknown,
                     prior_failed_attempts: 0,
-                    sheet_only: false,
+                    reason: PendingReason::Review,
                 },
                 PendingGame {
                     content_id: failed_one,
                     prior_failed_attempts: 1,
-                    sheet_only: false,
+                    reason: PendingReason::Review,
                 },
                 PendingGame {
                     content_id: old_rules,
                     prior_failed_attempts: 0,
-                    sheet_only: false,
+                    reason: PendingReason::Review,
                 },
             ]
         );
@@ -3813,11 +4073,23 @@ mod tests {
 
         // Incomplete listing does not bump unseen passes.
         cache
-            .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], false)
+            .reconcile_source(
+                "s1".into(),
+                2,
+                TEST_SHEET_VERSION,
+                vec![],
+                ListingCoverage::Unknown,
+            )
             .await
             .unwrap();
         cache
-            .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], false)
+            .reconcile_source(
+                "s1".into(),
+                2,
+                TEST_SHEET_VERSION,
+                vec![],
+                ListingCoverage::Unknown,
+            )
             .await
             .unwrap();
         let still_there = cache
@@ -3833,7 +4105,13 @@ mod tests {
 
         // One complete listing missing `reviewed` raises unseen to 1 (still kept).
         cache
-            .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], true)
+            .reconcile_source(
+                "s1".into(),
+                2,
+                TEST_SHEET_VERSION,
+                vec![],
+                ListingCoverage::Full,
+            )
             .await
             .unwrap();
         // Seeing it again resets unseen to 0.
@@ -3845,11 +4123,13 @@ mod tests {
                 vec![SeenGameInput {
                     content_id: reviewed.clone(),
                     row_number: 100,
+                    user_side: ReviewUserSide::White,
+                    date_key: None,
                     user_rating: None,
                     opponent_rating: None,
                     platform: ReviewPlatform::Other,
                 }],
-                true,
+                ListingCoverage::Full,
             )
             .await
             .unwrap();
@@ -3869,16 +4149,24 @@ mod tests {
                 vec![SeenGameInput {
                     content_id: reviewed.clone(),
                     row_number: 100,
+                    user_side: ReviewUserSide::White,
+                    date_key: None,
                     user_rating: None,
                     opponent_rating: None,
                     platform: ReviewPlatform::Other,
                 }],
-                true,
+                ListingCoverage::Full,
             )
         };
         // Missing once -> unseen = 1: kept for reuse, but neither shown nor counted.
         let missed = cache
-            .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], true)
+            .reconcile_source(
+                "s1".into(),
+                2,
+                TEST_SHEET_VERSION,
+                vec![],
+                ListingCoverage::Full,
+            )
             .await
             .unwrap();
         assert_eq!(missed.counts.reviewed, 0);
@@ -3889,22 +4177,22 @@ mod tests {
         assert_eq!(returned.counts.reviewed, 1);
         assert_eq!(window().await.unwrap().rows.len(), 1);
 
-        // Missing two complete listings -> unseen = 2 -> deleted, so it is reviewed anew.
-        for _ in 0..2 {
+        // However many listings miss it, the review waits for the game.
+        for _ in 0..=UNSEEN_PASSES_FOR_DELETION {
             cache
-                .reconcile_source("s1".into(), 2, TEST_SHEET_VERSION, vec![], true)
+                .reconcile_source(
+                    "s1".into(),
+                    2,
+                    TEST_SHEET_VERSION,
+                    vec![],
+                    ListingCoverage::Full,
+                )
                 .await
                 .unwrap();
         }
-        let after_two_misses = seen_again().await.unwrap();
-        assert_eq!(
-            after_two_misses
-                .pending
-                .iter()
-                .map(|game| game.content_id.clone())
-                .collect::<Vec<_>>(),
-            vec![reviewed.clone()]
-        );
+        let returned = seen_again().await.unwrap();
+        assert!(returned.pending.is_empty());
+        assert_eq!(returned.counts.reviewed, 1);
     }
 
     #[tokio::test]
@@ -3945,7 +4233,10 @@ mod tests {
             ))
             .await
             .unwrap();
-        let counts = cache.prune_sources(vec!["keep".into()], 1).await.unwrap();
+        let counts = cache
+            .prune_sources(vec!["keep".into()], vec![], 1)
+            .await
+            .unwrap();
         assert_eq!(counts.reviewed, 1);
         let win = cache
             .query_reviewed_window(ReviewedWindowQuery {
@@ -4010,11 +4301,13 @@ mod tests {
                 vec![SeenGameInput {
                     content_id: with_clocks.clone(),
                     row_number: 1,
+                    user_side: ReviewUserSide::White,
+                    date_key: None,
                     user_rating: None,
                     opponent_rating: None,
                     platform: ReviewPlatform::Other,
                 }],
-                true,
+                ListingCoverage::Full,
             )
             .await
             .unwrap();
@@ -4381,7 +4674,7 @@ mod tests {
         );
 
         let counts = cache
-            .prune_sources(vec!["lichess".into(), "mine".into()], 1)
+            .prune_sources(vec!["lichess".into(), "mine".into()], vec![], 1)
             .await
             .unwrap();
         assert_eq!(
@@ -4649,16 +4942,23 @@ mod tests {
                     exact_multibyte_db.clone(),
                     exact_ascii_col
                 ],
+                vec![],
                 1,
             )
             .await
             .is_ok());
         assert_eq!(
-            cache.prune_sources(vec![over_ascii], 1).await,
+            cache.prune_sources(vec![over_ascii], vec![], 1).await,
             Err(ReviewCacheError::InvalidInput)
         );
         assert!(cache
-            .reconcile_source(exact_multibyte_db, 1, TEST_SHEET_VERSION, vec![], true)
+            .reconcile_source(
+                exact_multibyte_db,
+                1,
+                TEST_SHEET_VERSION,
+                vec![],
+                ListingCoverage::Full
+            )
             .await
             .is_ok());
     }
@@ -4778,6 +5078,8 @@ mod tests {
         SeenGameInput {
             content_id,
             row_number,
+            user_side: ReviewUserSide::White,
+            date_key: None,
             user_rating,
             opponent_rating,
             platform,
@@ -4856,7 +5158,7 @@ mod tests {
                     seen_with(hex_key('2'), 2, None, None, ReviewPlatform::Other),
                     seen_with(hex_key('3'), 3, None, None, ReviewPlatform::Other),
                 ],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -4865,7 +5167,7 @@ mod tests {
             vec![PendingGame {
                 content_id: hex_key('1'),
                 prior_failed_attempts: 0,
-                sheet_only: true,
+                reason: PendingReason::Sheet,
             }]
         );
         assert_eq!(rec.counts.reviewed, 1);
@@ -4909,7 +5211,8 @@ mod tests {
     #[test]
     fn the_migration_keeps_its_connection_and_runs_a_chain_on_it() {
         const V3_TEST_SQL: &str = "CREATE TABLE GameSheets (Id INTEGER PRIMARY KEY); \
-             CREATE TABLE FormerGameIds (Id INTEGER PRIMARY KEY);";
+             CREATE TABLE FormerGameIds (Id INTEGER PRIMARY KEY); \
+             CREATE TABLE SwitchedOffSources (Id INTEGER PRIMARY KEY);";
         let steps = [
             CacheMigrationStep {
                 from_version: 1,
@@ -5302,7 +5605,7 @@ mod tests {
                     ),
                     seen_with(hex_key('2'), 2, None, Some(1500), ReviewPlatform::Chesscom),
                 ],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -5337,7 +5640,7 @@ mod tests {
                     ),
                     seen_with(hex_key('2'), 2, None, Some(1500), ReviewPlatform::Chesscom),
                 ],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -5357,7 +5660,7 @@ mod tests {
                     Some(2010),
                     ReviewPlatform::Lichess,
                 )],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -5383,7 +5686,7 @@ mod tests {
                                 opponent,
                                 ReviewPlatform::Other
                             )],
-                            false,
+                            ListingCoverage::Unknown,
                         )
                         .await,
                     Err(ReviewCacheError::InvalidInput)
@@ -5403,7 +5706,7 @@ mod tests {
                     Some(MAX_GAME_RATING),
                     ReviewPlatform::Other,
                 )],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -5565,7 +5868,7 @@ mod tests {
                     None,
                     ReviewPlatform::Lichess,
                 )],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -5692,20 +5995,27 @@ mod tests {
         );
         assert!(!CACHE_V4_REQUIRED_TABLES.contains(&"FormerGameIds"));
         assert_eq!(CACHE_MIGRATION_STEPS[4].from_version, SCHEMA_VERSION_V5);
-        assert_eq!(CACHE_MIGRATION_STEPS[4].to_version, SCHEMA_VERSION);
+        assert_eq!(CACHE_MIGRATION_STEPS[4].to_version, SCHEMA_VERSION_V6);
         assert_eq!(
             CACHE_MIGRATION_STEPS[4].from_required_tables,
             CACHE_V5_REQUIRED_TABLES
         );
-        assert_eq!(CACHE_V5_REQUIRED_TABLES, CACHE_REQUIRED_TABLES);
-        assert_eq!(CACHE_MIGRATION_STEPS.len(), 5);
+        assert_eq!(CACHE_MIGRATION_STEPS[5].from_version, SCHEMA_VERSION_V6);
+        assert_eq!(CACHE_MIGRATION_STEPS[5].to_version, SCHEMA_VERSION);
+        assert_eq!(
+            CACHE_MIGRATION_STEPS[5].from_required_tables,
+            CACHE_V6_REQUIRED_TABLES
+        );
+        assert!(!CACHE_V6_REQUIRED_TABLES.contains(&"SwitchedOffSources"));
+        assert!(CACHE_REQUIRED_TABLES.contains(&"SwitchedOffSources"));
+        assert_eq!(CACHE_MIGRATION_STEPS.len(), 6);
         assert_eq!(
             CACHE_MIGRATION_STEPS[2].from_required_tables,
             CACHE_V3_REQUIRED_TABLES
         );
         assert!(!CACHE_V2_REQUIRED_TABLES.contains(&"GameSheets"));
         assert!(CACHE_REQUIRED_TABLES.contains(&"GameSheets"));
-        assert_eq!(SCHEMA_VERSION, 6);
+        assert_eq!(SCHEMA_VERSION, 7);
     }
 
     /// A version-3 cache holding reviewed games stored before f-20261215-06: daily controls of
@@ -5909,7 +6219,7 @@ mod tests {
                     Some(1900),
                     ReviewPlatform::Lichess,
                 )],
-                false,
+                ListingCoverage::Unknown,
             )
             .await
             .unwrap();
@@ -5993,17 +6303,26 @@ mod tests {
             .put_game_summary(reviewed(hex_key('1')))
             .await
             .unwrap();
-        cache.prune_sources(vec!["other".into()], 1).await.unwrap();
+        cache
+            .prune_sources(vec!["other".into()], vec![], 1)
+            .await
+            .unwrap();
         assert_eq!((summary_count(&db_path), sheet_count(&db_path)), (0, 0));
 
-        // A game gone for two complete listings.
+        // A review of older rules, gone for two complete listings.
         cache
             .put_game_summary(reviewed(hex_key('1')))
             .await
             .unwrap();
         for _ in 0..UNSEEN_PASSES_FOR_DELETION {
             cache
-                .reconcile_source("src".into(), 1, TEST_SHEET_VERSION, vec![], true)
+                .reconcile_source(
+                    "src".into(),
+                    2,
+                    TEST_SHEET_VERSION,
+                    vec![],
+                    ListingCoverage::Full,
+                )
                 .await
                 .unwrap();
         }
@@ -6054,6 +6373,7 @@ mod tests {
         failed.state = GameSummaryState::Failed;
         failed.failed_attempts = 1;
         failed.sheet = None;
+        failed.rules_version = 2;
         let mut skipped = reviewed(hex_key('1'));
         skipped.state = GameSummaryState::Skipped;
         skipped.sheet = None;
@@ -6078,6 +6398,33 @@ mod tests {
             sheet_row(&db_path, &hex_key('1')),
             Some((TEST_SHEET_VERSION, 1, false, None, None))
         );
+    }
+
+    #[tokio::test]
+    async fn a_failure_never_replaces_a_review_of_the_same_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        let game = hex_key('1');
+        let mut failed = reviewed(game.clone());
+        failed.state = GameSummaryState::Failed;
+        failed.failed_attempts = 1;
+        failed.sheet = None;
+        // Shown, hidden, and with the mark instead of a sheet.
+        for (review, hide) in [
+            (reviewed(game.clone()), false),
+            (reviewed(game.clone()), true),
+            (with_mark(reviewed(game.clone()), TEST_SHEET_VERSION), false),
+        ] {
+            cache.put_game_summary(review).await.unwrap();
+            if hide {
+                reconcile(&cache, vec![], ListingCoverage::Full).await;
+            }
+            let stored = sheet_row(&db_path, &game);
+            assert!(stored.is_some());
+            let counts = cache.put_game_summary(failed.clone()).await.unwrap();
+            assert_eq!((counts.reviewed, counts.failed), (u32::from(!hide), 0));
+            assert_eq!(sheet_row(&db_path, &game), stored);
+        }
     }
 
     #[tokio::test]
@@ -6217,7 +6564,13 @@ mod tests {
             ids
         };
         let rec = cache
-            .reconcile_source("src".into(), 1, TEST_SHEET_VERSION, seen.clone(), false)
+            .reconcile_source(
+                "src".into(),
+                1,
+                TEST_SHEET_VERSION,
+                seen.clone(),
+                ListingCoverage::Unknown,
+            )
             .await
             .unwrap();
         assert!(rec.pending.iter().all(|p| p.prior_failed_attempts == 0));
@@ -6225,7 +6578,13 @@ mod tests {
         // A new sheet version (2) makes every row of another version pending again, the one at
         // the bound included; '3' already holds a sheet of version 2.
         let rec = cache
-            .reconcile_source("src".into(), 1, TEST_SHEET_VERSION + 1, seen, false)
+            .reconcile_source(
+                "src".into(),
+                1,
+                TEST_SHEET_VERSION + 1,
+                seen,
+                ListingCoverage::Unknown,
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -6238,7 +6597,7 @@ mod tests {
         // A sheet version of 0 is refused.
         assert_eq!(
             cache
-                .reconcile_source("src".into(), 1, 0, vec![], false)
+                .reconcile_source("src".into(), 1, 0, vec![], ListingCoverage::Unknown)
                 .await
                 .unwrap_err(),
             ReviewCacheError::InvalidInput
@@ -6468,6 +6827,8 @@ mod tests {
         SeenGameInput {
             content_id,
             row_number,
+            user_side: ReviewUserSide::White,
+            date_key: None,
             user_rating: None,
             opponent_rating: None,
             platform: ReviewPlatform::Other,
@@ -6541,7 +6902,8 @@ mod tests {
             .await
             .unwrap();
 
-        // Two edits, each followed by enough complete listings to delete the old rows.
+        // Two edits, each followed by complete listings; the review of the new text replaces the
+        // old one.
         for (pass, edited) in versions.iter().enumerate().skip(1) {
             for listing in 0..UNSEEN_PASSES_FOR_DELETION {
                 cache
@@ -6555,7 +6917,7 @@ mod tests {
                             seen(hex_key('5'), 9),
                             seen(hex_key('7'), 10),
                         ],
-                        true,
+                        ListingCoverage::Full,
                     )
                     .await
                     .unwrap();
@@ -6565,7 +6927,7 @@ mod tests {
                         .await
                         .unwrap();
                 }
-                // From the waiting row after the first listing, from its record after the second.
+                // From the record of the replaced row.
                 for old in &versions[..=pass] {
                     assert_eq!(
                         content_named_by(&cache, old).await.as_ref(),
@@ -6589,7 +6951,7 @@ mod tests {
                         seen(hex_key('5'), 9),
                         seen(hex_key('7'), 10),
                     ],
-                    true,
+                    ListingCoverage::Full,
                 )
                 .await
                 .unwrap();
@@ -6609,9 +6971,10 @@ mod tests {
                 .query_row("SELECT COUNT(*) FROM FormerGameIds", [], |row| row.get(0))
                 .unwrap()
         };
-        assert_eq!(former(&db_path), 4);
+        // The reviews of the edited game's earlier texts; the last one waits hidden.
+        assert_eq!(former(&db_path), 2);
         cache
-            .prune_sources(vec!["other".into()], TEST_SHEET_VERSION)
+            .prune_sources(vec!["other".into()], vec![], TEST_SHEET_VERSION)
             .await
             .unwrap();
         assert_eq!(former(&db_path), 0);
@@ -6621,21 +6984,17 @@ mod tests {
             .put_game_summary(reviewed_game("src", hex_key('1'), 'a', 7))
             .await
             .unwrap();
-        for _ in 0..UNSEEN_PASSES_FOR_DELETION {
-            cache
-                .reconcile_source(
-                    "src".into(),
-                    TEST_SHEET_VERSION,
-                    TEST_SHEET_VERSION,
-                    vec![],
-                    true,
-                )
-                .await
-                .unwrap();
-        }
+        cache
+            .report_invalid_document(
+                InvalidDocumentKind::GameSummary,
+                hex_key('1'),
+                Some("src".into()),
+            )
+            .await
+            .unwrap();
         assert_eq!((summary_count(&db_path), former(&db_path)), (0, 1));
         cache
-            .prune_sources(vec!["other".into()], TEST_SHEET_VERSION)
+            .prune_sources(vec!["other".into()], vec![], TEST_SHEET_VERSION)
             .await
             .unwrap();
         assert_eq!(former(&db_path), 0);
@@ -6656,7 +7015,7 @@ mod tests {
                     TEST_SHEET_VERSION,
                     TEST_SHEET_VERSION,
                     vec![],
-                    true,
+                    ListingCoverage::Full,
                 )
                 .await
                 .unwrap();
@@ -6823,6 +7182,7 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "DROP TRIGGER GameSummariesKeepFormerId; DROP TABLE FormerGameIds; \
+                 DROP TABLE SwitchedOffSources; \
                  PRAGMA user_version = 4;",
             )
             .unwrap();
@@ -6840,7 +7200,7 @@ mod tests {
                     TEST_SHEET_VERSION,
                     TEST_SHEET_VERSION,
                     vec![seen(hex_key('2'), 7)],
-                    true,
+                    ListingCoverage::Full,
                 )
                 .await
                 .unwrap();
@@ -6888,7 +7248,8 @@ mod tests {
             )
             .unwrap();
         }
-        conn.execute_batch("PRAGMA user_version = 5;").unwrap();
+        conn.execute_batch("DROP TABLE SwitchedOffSources; PRAGMA user_version = 5;")
+            .unwrap();
         drop(conn);
 
         let (cache, _) = fresh_cache(&dir);
@@ -6964,5 +7325,433 @@ mod tests {
         assert_eq!(find('a', "Me – Opp", Some("20200101")).await, None);
         assert_eq!(find('a', "A – B", None).await, None);
         assert_eq!(find('b', "Me – Opp", Some("20261201")).await, None);
+    }
+
+    /// A listed game with the side White, at `row` of the day `date_key`.
+    fn seen_on(content_id: String, row_number: u32, date_key: &str) -> SeenGameInput {
+        SeenGameInput {
+            date_key: Some(date_key.into()),
+            ..seen(content_id, row_number)
+        }
+    }
+
+    async fn reconcile(
+        cache: &Arc<ReviewCache>,
+        listed: Vec<SeenGameInput>,
+        coverage: ListingCoverage,
+    ) -> Vec<(String, PendingReason)> {
+        cache
+            .reconcile_source("src".into(), 1, TEST_SHEET_VERSION, listed, coverage)
+            .await
+            .unwrap()
+            .pending
+            .into_iter()
+            .map(|game| (game.content_id, game.reason))
+            .collect()
+    }
+
+    /// The games Insights and Reviewed games show, in the order of their identifiers.
+    async fn shown(cache: &Arc<ReviewCache>) -> Vec<String> {
+        let mut shown: Vec<String> = cache
+            .query_reviewed_window(ReviewedWindowQuery {
+                rules_version: 1,
+                mode: ReviewedWindowMode::Count { count: 100 },
+                time_classes: Vec::new(),
+                user_side: None,
+            })
+            .await
+            .unwrap()
+            .rows
+            .into_iter()
+            .map(|row| row.content_id)
+            .collect();
+        shown.sort();
+        shown
+    }
+
+    #[tokio::test]
+    async fn the_review_of_an_edited_game_waits_hidden_for_its_successor() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        let (before, after) = (hex_key('1'), hex_key('2'));
+        cache
+            .put_game_summary(reviewed_game("src", before.clone(), 'a', 7))
+            .await
+            .unwrap();
+        // The edited game at its row, one of the same day, one that has nothing to do with it.
+        let listed = vec![
+            seen(after.clone(), 7),
+            seen_on(hex_key('3'), 8, "20261201"),
+            seen_on(hex_key('4'), 9, "20261202"),
+        ];
+        for _ in 0..=UNSEEN_PASSES_FOR_DELETION {
+            assert_eq!(
+                reconcile(&cache, listed.clone(), ListingCoverage::Full).await,
+                vec![
+                    (after.clone(), PendingReason::Moved),
+                    (hex_key('3'), PendingReason::Moved),
+                    (hex_key('4'), PendingReason::Review),
+                ]
+            );
+            assert!(shown(&cache).await.is_empty());
+            assert_eq!(summary_count(&db_path), 1, "the review was deleted");
+        }
+        // Another game with these moves replaces nothing: neither its row nor its day fits.
+        let mut other = reviewed_game("src", hex_key('4'), 'a', 9);
+        other.date_key = Some("20261202".into());
+        cache.put_game_summary(other).await.unwrap();
+        assert_eq!(summary_count(&db_path), 2);
+        // Nor does other content at its row.
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('5'), 'b', 7))
+            .await
+            .unwrap();
+        assert_eq!(summary_count(&db_path), 3);
+        // A failed try of the edited game leaves it due as before.
+        let mut failed = reviewed_game("src", after.clone(), 'a', 7);
+        failed.state = GameSummaryState::Failed;
+        failed.failed_attempts = 1;
+        failed.sheet = None;
+        cache.put_game_summary(failed).await.unwrap();
+        assert_eq!(
+            reconcile(&cache, listed.clone(), ListingCoverage::Full).await[0],
+            (after.clone(), PendingReason::Moved)
+        );
+        // The successor does.
+        cache
+            .put_game_summary(reviewed_game("src", after.clone(), 'a', 7))
+            .await
+            .unwrap();
+        assert_eq!(
+            reconcile(&cache, listed, ListingCoverage::Full).await,
+            vec![(hex_key('3'), PendingReason::Moved)],
+            "the hidden review of other moves still waits"
+        );
+        assert_eq!(shown(&cache).await, vec![after.clone(), hex_key('4')]);
+        assert_eq!(content_named_by(&cache, &before).await, Some(after));
+    }
+
+    #[tokio::test]
+    async fn each_edited_game_replaces_only_one_hidden_review_with_its_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        for (id, row) in [('1', 7), ('2', 8)] {
+            cache
+                .put_game_summary(reviewed_game("src", hex_key(id), 'a', row))
+                .await
+                .unwrap();
+        }
+        let listed = vec![seen(hex_key('3'), 7), seen(hex_key('4'), 8)];
+        reconcile(&cache, listed.clone(), ListingCoverage::Full).await;
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('4'), 'a', 8))
+            .await
+            .unwrap();
+        // Writing it again, as a rebuild does, takes no second one.
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('4'), 'a', 8))
+            .await
+            .unwrap();
+        assert_eq!(summary_count(&db_path), 2);
+        assert_eq!(
+            reconcile(&cache, listed, ListingCoverage::Full).await,
+            vec![(hex_key('3'), PendingReason::Moved)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hidden_review_is_replaced_by_its_row_or_its_day_and_only_in_its_source() {
+        // The successor's row and day, and which of the reviews '1' (row 7, 2026-12-01) and '2'
+        // (row 8, the same day, written later) it replaces.
+        for (row, date_key, replaced) in [
+            (7, "20261201", Some('1')),
+            (7, "20261205", Some('1')),
+            (9, "20261201", Some('2')),
+            (9, "20261205", None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (cache, db_path) = fresh_cache(&dir);
+            for (source, id, row) in [("src", '1', 7), ("src", '2', 8), ("other", '3', 7)] {
+                cache
+                    .put_game_summary(reviewed_game(source, hex_key(id), 'a', row))
+                    .await
+                    .unwrap();
+            }
+            for source in ["src", "other"] {
+                cache
+                    .reconcile_source(
+                        source.into(),
+                        1,
+                        TEST_SHEET_VERSION,
+                        vec![],
+                        ListingCoverage::Full,
+                    )
+                    .await
+                    .unwrap();
+            }
+            // A shown game with the same moves, row and day is not replaced either.
+            cache
+                .put_game_summary(reviewed_game("src", hex_key('4'), 'b', 7))
+                .await
+                .unwrap();
+            Connection::open(&db_path)
+                .unwrap()
+                .execute(
+                    "UPDATE GameSheets SET AnalysisKey = ?1 WHERE ContentId = ?2",
+                    params![hex_key('a'), hex_key('4')],
+                )
+                .unwrap();
+            let mut successor = reviewed_game("src", hex_key('5'), 'a', row);
+            successor.date_key = Some(date_key.into());
+            cache.put_game_summary(successor).await.unwrap();
+            let left: Vec<char> = ['1', '2', '3', '4']
+                .into_iter()
+                .filter(|id| sheet_row(&db_path, &hex_key(*id)).is_some())
+                .collect();
+            let expected: Vec<char> = ['1', '2', '3', '4']
+                .into_iter()
+                .filter(|id| Some(*id) != replaced)
+                .collect();
+            assert_eq!(left, expected, "row {row}, day {date_key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_review_of_the_other_side_is_hidden_until_it_is_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        let game = hex_key('1');
+        let mut black = reviewed_game("src", game.clone(), 'a', 7);
+        black.user_side = Some(ReviewUserSide::Black);
+        cache.put_game_summary(black).await.unwrap();
+        for coverage in [ListingCoverage::Unknown, ListingCoverage::Full] {
+            assert_eq!(
+                reconcile(&cache, vec![seen(game.clone(), 7)], coverage).await,
+                vec![(game.clone(), PendingReason::Side)]
+            );
+            assert!(shown(&cache).await.is_empty());
+        }
+        // Not listed any more, it stays hidden, and listed again it is due for its side again.
+        reconcile(&cache, vec![], ListingCoverage::Full).await;
+        assert!(shown(&cache).await.is_empty());
+        assert_eq!(
+            reconcile(&cache, vec![seen(game.clone(), 7)], ListingCoverage::Full).await,
+            vec![(game.clone(), PendingReason::Side)]
+        );
+        // It is still listed, so another game with its moves and day does not replace it.
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('2'), 'a', 9))
+            .await
+            .unwrap();
+        assert_eq!(summary_count(&db_path), 2);
+        let mut white = reviewed_game("src", game.clone(), 'a', 7);
+        white.user_side = Some(ReviewUserSide::White);
+        cache.put_game_summary(white).await.unwrap();
+        assert!(
+            reconcile(&cache, vec![seen(game.clone(), 7)], ListingCoverage::Full)
+                .await
+                .is_empty()
+        );
+        assert_eq!(shown(&cache).await, vec![game.clone()]);
+
+        // A game that failed has no side to correct.
+        let mut failed = reviewed_game("src", hex_key('3'), 'b', 8);
+        failed.state = GameSummaryState::Failed;
+        failed.failed_attempts = MAX_FAILED_ATTEMPTS;
+        failed.sheet = None;
+        failed.user_side = Some(ReviewUserSide::Black);
+        cache.put_game_summary(failed).await.unwrap();
+        let listed = vec![seen(game, 7), seen(hex_key('3'), 8)];
+        assert!(reconcile(&cache, listed, ListingCoverage::Full)
+            .await
+            .is_empty());
+        let settled = cache
+            .settled_games("src".into(), 1, vec![hex_key('3')])
+            .await
+            .unwrap();
+        assert_eq!(settled[0].state, SettledGameState::Failed);
+    }
+
+    #[tokio::test]
+    async fn a_listing_that_stopped_hides_only_what_is_newer_than_its_last_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, _) = fresh_cache(&dir);
+        cache
+            .put_analysis(hex_key('a'), 1, "{}".into())
+            .await
+            .unwrap();
+        for (id, date_key) in [
+            ('1', Some("20261203")),
+            ('2', Some("20261202")),
+            ('3', Some("20261201")),
+            ('4', Some("20261130")),
+            ('5', None),
+        ] {
+            let mut game = reviewed_game("src", hex_key(id), id, 1);
+            game.date_key = date_key.map(Into::into);
+            cache.put_game_summary(game).await.unwrap();
+        }
+        let all: Vec<String> = ['1', '2', '3', '4', '5'].into_iter().map(hex_key).collect();
+        let listed = || vec![seen_on(hex_key('1'), 1, "20261203")];
+        reconcile(&cache, listed(), ListingCoverage::Unknown).await;
+        assert_eq!(shown(&cache).await, all, "a listing with gaps hid a game");
+        let reached = ListingCoverage::NewerThan {
+            date_key: "20261201".into(),
+        };
+        reconcile(&cache, listed(), reached.clone()).await;
+        // '2' is gone; the reached day, an older day and no date say nothing.
+        assert_eq!(shown(&cache).await, [&all[..1], &all[2..]].concat());
+        // Listed again, it is shown again, also by a listing that does not reach the end.
+        let mut again = listed();
+        again.push(seen_on(hex_key('2'), 1, "20261202"));
+        assert!(reconcile(&cache, again, reached).await.is_empty());
+        assert_eq!(shown(&cache).await, all);
+        assert!(cache.get_analysis(hex_key('a'), 1).await.unwrap().is_some());
+
+        for bad in ["2026", "20261301"] {
+            assert_eq!(
+                cache
+                    .reconcile_source(
+                        "src".into(),
+                        1,
+                        1,
+                        vec![],
+                        ListingCoverage::NewerThan {
+                            date_key: bad.into()
+                        },
+                    )
+                    .await,
+                Err(ReviewCacheError::InvalidInput)
+            );
+            assert_eq!(
+                cache
+                    .reconcile_source(
+                        "src".into(),
+                        1,
+                        1,
+                        vec![seen_on(hex_key('1'), 1, bad)],
+                        ListingCoverage::Full,
+                    )
+                    .await,
+                Err(ReviewCacheError::InvalidInput)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_switched_off_source_is_shown_nowhere_and_returns_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        let (on, off) = (hex_key('1'), hex_key('2'));
+        cache
+            .put_game_summary(reviewed_game("mine", on.clone(), 'a', 1))
+            .await
+            .unwrap();
+        cache
+            .put_game_summary(reviewed_game("src", off.clone(), 'b', 1))
+            .await
+            .unwrap();
+        let settled = || cache.settled_games("src".into(), 1, vec![off.clone()]);
+
+        let switched_off = cache
+            .prune_sources(vec!["mine".into()], vec!["src".into(), "never".into()], 1)
+            .await
+            .unwrap();
+        assert_eq!(switched_off.reviewed, 1);
+        assert_eq!(shown(&cache).await, vec![on.clone()]);
+        assert_eq!(content_named_by(&cache, &off).await, None);
+        assert!(settled().await.unwrap().is_empty());
+        assert_eq!(summary_count(&db_path), 2);
+
+        let switched_on = cache
+            .prune_sources(vec!["mine".into(), "src".into()], vec![], 1)
+            .await
+            .unwrap();
+        assert_eq!(switched_on.reviewed, 2);
+        assert_eq!(shown(&cache).await, vec![on.clone(), off.clone()]);
+        assert_eq!(content_named_by(&cache, &off).await, Some(off.clone()));
+        assert_eq!(settled().await.unwrap().len(), 1);
+
+        // Studio does not list the source any more: its reviews go.
+        cache
+            .prune_sources(vec!["mine".into()], vec![], 1)
+            .await
+            .unwrap();
+        assert_eq!(summary_count(&db_path), 1);
+        assert_eq!(
+            cache
+                .prune_sources(vec![], vec!["src".into(); MAX_SWITCHED_OFF_SOURCES + 1], 1)
+                .await,
+            Err(ReviewCacheError::TooLarge)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_bound_takes_what_is_not_listed_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds {
+                max_game_summaries: 2,
+                ..CacheBounds::default()
+            },
+        );
+        for (id, row) in [('1', 1), ('2', 2)] {
+            cache
+                .put_game_summary(reviewed_game("src", hex_key(id), id, row))
+                .await
+                .unwrap();
+        }
+        // '2' is the younger one, and hidden.
+        reconcile(&cache, vec![seen(hex_key('1'), 1)], ListingCoverage::Full).await;
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('3'), '3', 3))
+            .await
+            .unwrap();
+        assert_eq!(shown(&cache).await, vec![hex_key('1'), hex_key('3')]);
+
+        // A switched-off source comes back complete: its younger review outlives an older shown one.
+        cache
+            .prune_sources(vec!["other".into()], vec!["src".into()], 1)
+            .await
+            .unwrap();
+        for (id, row) in [('4', 4), ('5', 5), ('6', 6)] {
+            if id == '6' {
+                cache
+                    .put_game_summary(reviewed_game("src", hex_key('7'), '7', 7))
+                    .await
+                    .unwrap();
+            }
+            cache
+                .put_game_summary(reviewed_game("other", hex_key(id), id, row))
+                .await
+                .unwrap();
+        }
+        // Stored in the order 4, 5, 7, 6 with room for two.
+        assert_eq!(shown(&cache).await, vec![hex_key('6')]);
+        cache
+            .prune_sources(vec!["other".into(), "src".into()], vec![], 1)
+            .await
+            .unwrap();
+        assert_eq!(shown(&cache).await, vec![hex_key('6'), hex_key('7')]);
+    }
+
+    #[tokio::test]
+    async fn version_6_cache_migrates_keeping_its_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('1'), 'a', 7))
+            .await
+            .unwrap();
+        drop(cache);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch("DROP TABLE SwitchedOffSources; PRAGMA user_version = 6;")
+            .unwrap();
+        let (cache, _) = fresh_cache(&dir);
+        assert_eq!(shown(&cache).await, vec![hex_key('1')]);
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
     }
 }

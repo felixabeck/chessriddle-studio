@@ -1724,6 +1724,7 @@ test("downgradeReviewCacheToVersion2 drops the sheet trigger and table, sets ver
         "CREATE TABLE GameSheets (SourceId TEXT NOT NULL, ContentId TEXT NOT NULL, SheetVersion INTEGER NOT NULL, SheetAttempts INTEGER NOT NULL, AnalysisKey TEXT, Players TEXT, OpponentLower TEXT, UserResult TEXT, OpeningLower TEXT, Eco TEXT, Line TEXT, Sheet TEXT, PRIMARY KEY (SourceId, ContentId)); " +
         "CREATE INDEX GameSheetsContentId ON GameSheets(ContentId); " +
         "CREATE TRIGGER GameSummariesDeleteSheet AFTER DELETE ON GameSummaries BEGIN DELETE FROM GameSheets WHERE SourceId = old.SourceId AND ContentId = old.ContentId; END; " +
+        "CREATE TABLE SwitchedOffSources (SourceId TEXT PRIMARY KEY NOT NULL); " +
         "INSERT INTO Analyses VALUES ('k1', 1, '{\"derived\":1}', 4); " +
         "INSERT INTO GameSummaries VALUES ('s', 'a', 'reviewed', 1, NULL, NULL, NULL, 'white', 1, 0, 0, '{}', 5, 1850, 1900, 'lichess'); " +
         "INSERT INTO GameSummaries VALUES ('s', 'b', 'reviewed', 1, NULL, NULL, NULL, 'white', 2, 0, 0, '{}', 6, NULL, NULL, 'other'); " +

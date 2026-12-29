@@ -764,7 +764,7 @@ test("Coach page shows reviewing status with players, date, progress, and header
             },
             review_cache_reconcile_source: {
                 result: {
-                    pending: [{ contentId, priorFailedAttempts: 0 }],
+                    pending: [{ contentId, priorFailedAttempts: 0, reason: "review" }],
                     counts: { reviewed: 0, failed: 0 },
                 },
             },

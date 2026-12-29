@@ -9295,6 +9295,8 @@ export function downgradeReviewCacheToVersion2(databasePath) {
         // Version 5's table, or its migration step would meet it and start the cache over.
         "DROP TRIGGER IF EXISTS GameSummariesKeepFormerId; " +
         "DROP TABLE IF EXISTS FormerGameIds; " +
+        // Version 7's table, for the same reason.
+        "DROP TABLE IF EXISTS SwitchedOffSources; " +
         "PRAGMA user_version = 2; " +
         "COMMIT;",
     );

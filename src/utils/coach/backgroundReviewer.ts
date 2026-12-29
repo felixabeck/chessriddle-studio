@@ -5,7 +5,9 @@ import type {
     GameAnalysis,
     GameListQuery,
     GameSheetWrite,
+    ListingCoverage,
     NormalizedGame,
+    PendingReason,
     PutGameSummaryInput,
     QueryResponse,
     ReconcileSourceResult,
@@ -163,9 +165,14 @@ export interface BackgroundReviewerNative {
         rulesVersion: number,
         sheetVersion: number,
         seen: SeenGameInput[],
-        listingComplete: boolean,
+        coverage: ListingCoverage,
     ): Promise<ReconcileSourceResult>;
-    pruneSources(activeSourceIds: string[], rulesVersion: number): Promise<ReviewCacheCounts>;
+    /** Hides the reviews of the switched-off sources; those of a source in neither list go. */
+    pruneSources(
+        activeSourceIds: string[],
+        switchedOffSourceIds: string[],
+        rulesVersion: number,
+    ): Promise<ReviewCacheCounts>;
     /** Which of the games are settled: reviewed, skipped, or given up after failed tries. */
     settledGames(
         sourceId: string,
@@ -327,6 +334,11 @@ function logSheetBuildFailure(contentId: string, error: unknown): void {
     );
 }
 
+/** One line per failed try of a game: its identifier and the failure code, never its text or names. */
+function logFailedTry(contentId: string, code: string): void {
+    warnSafely(`background reviewer: a try of ${shortGameId(contentId)} failed (${code})`);
+}
+
 type OpeningLookup =
     | { status: "ok"; name: string | null }
     | { status: "failed"; error: unknown }
@@ -359,12 +371,37 @@ interface PassContext {
 interface QueuedGame {
     item: ListedOwnGame;
     priorFailedAttempts: number;
+    reason: PendingReason;
 }
+
+/** What a pass does with a source once its stored reviews are in line with the listing. */
+type SourceWork =
+    /** Reviews the pending games inside the review window. */
+    | { kind: "automatic" }
+    /** Reviews these games, whatever their age or failed tries. */
+    | { kind: "requested"; contentIds: readonly string[] }
+    /** Only writes again what a stored analysis covers: no engine. */
+    | { kind: "rebuild" };
+
+/** Stands in `openSources` for the choice of sources itself; no source has this identifier. */
+const SOURCE_CHOICE = "";
+
+/** The phases in which a pass without the engine may still follow the chosen sources and names. */
+const REBUILD_PHASES: ReadonlySet<BackgroundReviewPhase> = new Set([
+    "off",
+    "paused",
+    "noEngine",
+    "engineFailed",
+]);
 
 type GameOutcome =
     | { status: "done"; usedEngine: boolean }
     /** The row no longer holds the listed game; the next listing tells where it went. */
     | { status: "changed" }
+    /** Without the engine nothing was written: no analysis of these moves is stored. */
+    | { status: "needsEngine" }
+    /** Without the engine nothing was written: it failed, which only a try with the engine records. */
+    | { status: "notRebuilt" }
     | { status: "stop" }
     | { status: "retryLater" }
     | { status: "sourceFailed"; code: string };
@@ -387,6 +424,17 @@ export class BackgroundReviewer {
     /** Fingerprint of the inputs the running pass started with; `null` while no pass has read them. */
     private activePassInputsFingerprint: string | null = null;
     private lastSelectedEngineFingerprint: string | null = null;
+    /** Fingerprint of the inputs `openSources` was last filled for. */
+    private followedInputsFingerprint: string | null = null;
+    /**
+     * Sources whose stored reviews may not be in line with their games, the names and the choice
+     * of sources (`SOURCE_CHOICE`). A source is open from before a pass changes its stored reviews
+     * until everything that needs no engine is written again, so that a pass that fails, is
+     * cancelled or is stopped in between leaves it open.
+     */
+    private readonly openSources = new Set<string>();
+    /** From when on open sources are tried again: a pass that ends with one sets it. */
+    private openSourcesRetryAt = 0;
     private pendingPassRequested = false;
     /** The running pass has served the requests and does automatic work. */
     private runningAutomatic = false;
@@ -449,6 +497,7 @@ export class BackgroundReviewer {
         if (this.disposed || !this.started) return;
         if (this.getBlockedPhase() !== null) {
             this.syncBlockedPhase();
+            this.launchRebuildIfDue();
             return;
         }
         if (this.activeRunPromise) {
@@ -456,7 +505,7 @@ export class BackgroundReviewer {
             return;
         }
         this.clearTimer();
-        this.launchPass();
+        this.launchPass("review");
     }
 
     /** Wait for any currently running pass (and any queued follow-up) to finish. */
@@ -590,9 +639,26 @@ export class BackgroundReviewer {
             if (this.disposed) return;
             this.syncBlockedPhase();
             if (this.getBlockedPhase() === null) {
-                this.launchPass();
+                this.launchPass("review");
+            } else {
+                this.launchRebuildIfDue();
             }
         });
+    }
+
+    /**
+     * While reviewing is blocked, the stored reviews still follow the chosen sources and names,
+     * once per change and once after the start. The phase shown stays.
+     */
+    private launchRebuildIfDue(): void {
+        if (this.storeUnavailable || this.activeRunPromise) return;
+        const blocked = this.getBlockedPhase();
+        if (blocked === null || !REBUILD_PHASES.has(blocked)) return;
+        if (this.followsInputs(this.readPassInputs()) && !this.openSourcesAreDue()) {
+            this.scheduleRebuild();
+            return;
+        }
+        this.launchPass("rebuild");
     }
 
     /**
@@ -613,6 +679,39 @@ export class BackgroundReviewer {
         } else {
             this.requestPassNow();
         }
+    }
+
+    private followsInputs({ fingerprint }: PassInputs): boolean {
+        return this.followedInputsFingerprint === fingerprint;
+    }
+
+    private openSourcesAreDue(): boolean {
+        return this.openSources.size > 0 && this.timers.now().getTime() >= this.openSourcesRetryAt;
+    }
+
+    /**
+     * Opens every chosen source when the names or the choice changed, also one that cannot be read
+     * now: it stays open until it can. Forgets the sources that are not chosen any more.
+     */
+    private followInputs(inputs: PassInputs, chosen: readonly string[]): void {
+        const ids = new Set([SOURCE_CHOICE, ...chosen]);
+        for (const id of this.openSources) if (!ids.has(id)) this.openSources.delete(id);
+        if (this.followsInputs(inputs)) return;
+        this.followedInputsFingerprint = inputs.fingerprint;
+        for (const id of ids) this.openSources.add(id);
+        this.openSourcesRetryAt = 0;
+    }
+
+    /** When a pass is due for the stored reviews alone; `null` when they are in line. */
+    private rebuildDelay(): number | null {
+        if (!this.followsInputs(this.readPassInputs())) return this.idlePollIntervalMs;
+        if (this.openSources.size === 0) return null;
+        return Math.max(0, this.openSourcesRetryAt - this.timers.now().getTime());
+    }
+
+    private scheduleRebuild(): void {
+        const delay = this.rebuildDelay();
+        if (delay !== null) this.scheduleNextPass(delay);
     }
 
     private clearTimer(): void {
@@ -661,7 +760,7 @@ export class BackgroundReviewer {
         return !this.disposed && token === this.runToken && !this.storeUnavailable;
     }
 
-    private launchPass(): void {
+    private launchPass(kind: "review" | "rebuild"): void {
         if (this.disposed || this.activeRunPromise) return;
         this.pendingPassRequested = false;
         const token = ++this.runToken;
@@ -671,7 +770,7 @@ export class BackgroundReviewer {
         let run: Promise<void> | null = null;
         run = (async () => {
             try {
-                await this.runPass(token, abort.signal);
+                await this.runPass(kind, token, abort.signal);
             } catch (error) {
                 warnSafely(`background reviewer: unexpected pass failure: ${String(error)}`);
                 if (this.isTokenCurrent(token)) {
@@ -689,16 +788,19 @@ export class BackgroundReviewer {
                 }
             }
 
+            if (this.disposed) return;
             // If another pass was requested while this one ran, start it immediately instead of
             // sleeping for the 10-minute idle poll interval.
             if (
                 this.pendingPassRequested &&
-                !this.disposed &&
                 this.activeRunPromise === null &&
                 this.getBlockedPhase() === null
             ) {
                 this.clearTimer();
-                this.launchPass();
+                this.launchPass("review");
+            } else if (kind === "review") {
+                // The pass was blocked before it reached every source.
+                this.launchRebuildIfDue();
             }
         })();
         this.activeRunPromise = run;
@@ -706,14 +808,22 @@ export class BackgroundReviewer {
 
     private finishPassToIdle(token: number): void {
         if (!this.isTokenCurrent(token)) return;
+        // What the pass could not do waits for the poll interval: every write to a database asks
+        // for a pass.
+        if (this.openSourcesAreDue()) {
+            this.openSourcesRetryAt = this.timers.now().getTime() + this.idlePollIntervalMs;
+        }
         const blocked = this.getBlockedPhase();
         if (blocked !== null) {
             this.syncBlockedPhase();
+            this.scheduleRebuild();
             return;
         }
         this.updateState({ phase: this.restingPhase(), currentGame: null }, token);
         if (!this.pendingPassRequested) {
-            this.scheduleNextPass(this.idlePollIntervalMs);
+            this.scheduleNextPass(
+                Math.min(this.rebuildDelay() ?? Infinity, this.idlePollIntervalMs),
+            );
         }
     }
 
@@ -776,19 +886,20 @@ export class BackgroundReviewer {
         });
     }
 
-    private async runPass(token: number, signal: AbortSignal): Promise<void> {
-        const blocked = this.getBlockedPhase();
-        if (blocked !== null) {
-            this.syncBlockedPhase();
-            return;
+    private async runPass(
+        kind: "review" | "rebuild",
+        token: number,
+        signal: AbortSignal,
+    ): Promise<void> {
+        if (kind === "review") {
+            const initialEngine = this.pickCurrentEngine();
+            if (this.getBlockedPhase() !== null || !initialEngine) {
+                this.syncBlockedPhase();
+                return;
+            }
+            this.activeEngineFingerprint = engineFingerprint(initialEngine);
+            this.updateState({ phase: "lookingForGames", currentGame: null }, token);
         }
-        const initialEngine = this.pickCurrentEngine();
-        if (!initialEngine) {
-            this.syncBlockedPhase();
-            return;
-        }
-        this.activeEngineFingerprint = engineFingerprint(initialEngine);
-        this.updateState({ phase: "lookingForGames", currentGame: null }, token);
 
         // Read once: a later change of any of it restarts the pass through `onStoreChanged`.
         const inputs = this.readPassInputs();
@@ -816,22 +927,33 @@ export class BackgroundReviewer {
             identity: inputs.identity,
         });
 
-        // Without automatic work the pass visits only the requests' sources, so what an earlier
-        // pass found about the others stays shown.
+        // Without automatic work the pass visits only some of the sources, so what an earlier pass
+        // found about the others stays shown.
+        const chosen = new Set(resolvedSources.allKnownSourceIds);
         const sourceStatuses: Record<string, BackgroundReviewSourceStatus> =
-            this.store.getSettings().enabled ? {} : { ...this.store.getState().sources };
+            kind === "review" && this.store.getSettings().enabled
+                ? {}
+                : Object.fromEntries(
+                      Object.entries(this.store.getState().sources).filter(([id]) =>
+                          chosen.has(id),
+                      ),
+                  );
         for (const missingId of resolvedSources.missing) {
             sourceStatuses[missingId] = { kind: "missing" };
         }
         this.dropUnservableRequests(resolvedSources.allKnownSourceIds);
 
-        // Always prune dropped sources (including when allKnownSourceIds is empty) so dropped
-        // sources' summaries are deleted and counts are refreshed.
+        // Always, also without a chosen source: the reviews of a source that was switched off are
+        // hidden at once and the counts follow.
+        this.followInputs(inputs, resolvedSources.allKnownSourceIds);
+        this.openSources.add(SOURCE_CHOICE);
         try {
             const counts = await this.native.pruneSources(
                 resolvedSources.allKnownSourceIds,
+                resolvedSources.switchedOffSourceIds,
                 REVIEW_RULES_VERSION,
             );
+            this.openSources.delete(SOURCE_CHOICE);
             if (!this.isTokenCurrent(token)) return;
             this.updateState(
                 {
@@ -871,30 +993,42 @@ export class BackgroundReviewer {
         }
         if (!this.isTokenCurrent(token)) return;
 
-        const pass: PassContext = { token, signal, inputs, repertoireSnapshot, sourceStatuses };
+        const pass: PassContext = {
+            token,
+            signal,
+            inputs,
+            repertoireSnapshot,
+            sourceStatuses,
+        };
 
         // Requests first, each tried once per pass; one that arrives meanwhile is taken in.
         const tried = new Set<string>();
-        for (;;) {
+        while (kind === "review") {
             const waiting = this.store
                 .getRequests()
                 .filter((request) => !tried.has(reviewRequestKey(request)));
             if (waiting.length === 0) break;
             for (const request of waiting) tried.add(reviewRequestKey(request));
             for (const source of resolvedSources.resolved) {
-                const requested = waiting
+                const contentIds = waiting
                     .filter((request) => request.sourceId === source.sourceId)
                     .map((request) => request.contentId);
-                if (requested.length === 0) continue;
-                if (!(await this.reviewSource(pass, source, requested))) return;
+                if (contentIds.length === 0) continue;
+                if (!(await this.reviewSource(pass, source, { kind: "requested", contentIds }))) {
+                    return;
+                }
             }
         }
 
-        if (this.store.getSettings().enabled) {
-            this.runningAutomatic = true;
-            for (const source of resolvedSources.resolved) {
-                if (!(await this.reviewSource(pass, source, null))) return;
-            }
+        const automatic = kind === "review" && this.store.getSettings().enabled;
+        this.runningAutomatic = automatic;
+        for (const source of resolvedSources.resolved) {
+            // With automatic review off, only what is open: after a change, all sources.
+            const visit =
+                automatic || (this.openSources.has(source.sourceId) && this.openSourcesAreDue());
+            if (!visit) continue;
+            const work: SourceWork = { kind: automatic ? "automatic" : "rebuild" };
+            if (!(await this.reviewSource(pass, source, work))) return;
         }
 
         if (!this.isTokenCurrent(token)) return;
@@ -922,19 +1056,22 @@ export class BackgroundReviewer {
     }
 
     /**
-     * Lists one source, brings its stored reviews up to date and reviews what is due: the
-     * `requested` games whatever their age or failed tries, or, with `null`, the pending games
-     * inside the review window. Answers whether the pass goes on; when not, it has ended itself.
+     * Lists one source, brings its stored reviews in line with the listing, writes again what a
+     * stored analysis covers, and then does the engine's part of `work`. Answers whether the pass
+     * goes on; when not, it has ended itself.
      */
     private async reviewSource(
         pass: PassContext,
         source: ResolvedReviewSource,
-        requested: readonly string[] | null,
+        work: SourceWork,
     ): Promise<boolean> {
-        const { token, signal, inputs, repertoireSnapshot, sourceStatuses } = pass;
+        const { token, signal, inputs, sourceStatuses } = pass;
         if (!this.isTokenCurrent(token)) return false;
 
-        this.updateState({ phase: "lookingForGames", currentGame: null }, token);
+        this.openSources.add(source.sourceId);
+        if (work.kind !== "rebuild") {
+            this.updateState({ phase: "lookingForGames", currentGame: null }, token);
+        }
         const listing = await listOwnGames(source.database, this.native, inputs.ownNames, {
             pageSize: this.listingPageSize,
             maxGames: this.maxListingGames,
@@ -967,14 +1104,16 @@ export class BackgroundReviewer {
                 listing.ownGames.map((g) => ({
                     contentId: g.contentId,
                     rowNumber: g.rowNumber,
+                    userSide: g.userSide,
+                    dateKey: computeReviewDateKey(g.game.date),
                     ...reviewGameFacts(g.game, g.userSide),
                 })),
-                listing.listingComplete,
+                listing.coverage,
             );
             if (!this.isTokenCurrent(token)) return false;
-            if (requested) {
+            if (work.kind === "requested") {
                 settled = await this.native.settledGames(source.sourceId, REVIEW_RULES_VERSION, [
-                    ...requested,
+                    ...work.contentIds,
                 ]);
             }
         } catch (error) {
@@ -1013,56 +1152,130 @@ export class BackgroundReviewer {
             token,
         );
 
-        const workQueue = requested
-            ? this.requestedGames(source.sourceId, requested, listing, reconcile, settled)
-            : this.pendingGames(listing, reconcile, inputs);
+        const listedById = new Map(listing.ownGames.map((g) => [g.contentId, g]));
+        const pending = reconcile.pending.flatMap(
+            ({ contentId, priorFailedAttempts, reason }): QueuedGame[] => {
+                const item = listedById.get(contentId);
+                return item ? [{ item, priorFailedAttempts, reason }] : [];
+            },
+        );
 
+        // First what needs no engine. The sheets of a new version are no reason to let a request
+        // wait: the reviews they belong to are shown.
+        const wanted = work.kind === "requested" ? new Set(work.contentIds) : null;
+        const waits = ({ item, reason }: QueuedGame) =>
+            reason === "sheet" && wanted !== null && !wanted.has(item.contentId);
+        const rebuilds = pending.filter((game) => game.reason !== "review" && !waits(game));
+        const rebuilt = new Set<string>();
+        // What failed here waits for the next pass. The engine cannot help, and an edited game that
+        // counts as failed twice would never be rebuilt.
+        const failed = new Set<string>();
+        const goesOn = await this.processQueue(pass, source, listing, rebuilds, {
+            withEngine: false,
+            namesGames: work.kind !== "rebuild",
+            onOutcome: ({ item }, outcome) => {
+                if (outcome.status === "done") rebuilt.add(item.contentId);
+                if (outcome.status === "notRebuilt" || outcome.status === "changed") {
+                    failed.add(item.contentId);
+                }
+            },
+        });
+        if (goesOn !== "next") return goesOn === "sourceFailed";
+        if (failed.size === 0 && !pending.some(waits)) this.openSources.delete(source.sourceId);
+        if (work.kind === "rebuild") return true;
+
+        const requested = work.kind === "requested";
+        const due = requested
+            ? this.requestedGames(source.sourceId, work.contentIds, listing, listedById, pending, [
+                  ...settled.filter((game) => game.state !== "failed").map((g) => g.contentId),
+                  ...rebuilt,
+              ])
+            : this.pendingGames(pending, inputs);
+        const queue = due.filter(
+            ({ item }) => !rebuilt.has(item.contentId) && !failed.has(item.contentId),
+        );
+        const reviewed = await this.processQueue(pass, source, listing, queue, {
+            withEngine: true,
+            namesGames: true,
+            onOutcome: ({ item }, outcome) => {
+                // The answer is stored even when the pass was stopped a moment later.
+                if (requested && outcome.status === "done") {
+                    this.dropRequests([{ sourceId: source.sourceId, contentId: item.contentId }]);
+                }
+            },
+        });
+        return reviewed !== "stop";
+    }
+
+    /**
+     * Works through `queue` in its order. `stop` means that the pass has ended itself,
+     * `sourceFailed` that the source can not be read any further.
+     */
+    private async processQueue(
+        pass: PassContext,
+        source: ResolvedReviewSource,
+        listing: Extract<ListingOutcome, { status: "ok" }>,
+        queue: readonly QueuedGame[],
+        {
+            withEngine,
+            namesGames,
+            onOutcome,
+        }: {
+            withEngine: boolean;
+            /** Whether the status line names the games. */
+            namesGames: boolean;
+            onOutcome: (game: QueuedGame, outcome: GameOutcome) => void;
+        },
+    ): Promise<"next" | "sourceFailed" | "stop"> {
+        const { token, signal, repertoireSnapshot, sourceStatuses } = pass;
         let noEngineSinceYield = 0;
-        for (let idx = 0; idx < workQueue.length; idx++) {
-            if (!this.isTokenCurrent(token)) return false;
-            const currentEngine = this.pickCurrentEngine();
-            if (!currentEngine) {
-                this.syncBlockedPhase();
-                return false;
+        for (const [idx, game] of queue.entries()) {
+            if (!this.isTokenCurrent(token)) return "stop";
+            let engine: LocalEngine | null = null;
+            if (withEngine) {
+                engine = this.pickCurrentEngine();
+                if (!engine) {
+                    this.syncBlockedPhase();
+                    return "stop";
+                }
+                this.activeEngineFingerprint = engineFingerprint(engine);
             }
-            this.activeEngineFingerprint = engineFingerprint(currentEngine);
 
-            const { item, priorFailedAttempts } = workQueue[idx];
-            this.updateState(
-                {
-                    phase: "reviewing",
-                    currentGame: {
-                        white: item.game.white,
-                        black: item.game.black,
-                        date: item.game.date ?? null,
-                        completedInPass: idx,
-                        totalInPass: workQueue.length,
+            const { item, priorFailedAttempts } = game;
+            if (namesGames) {
+                this.updateState(
+                    {
+                        phase: "reviewing",
+                        currentGame: {
+                            white: item.game.white,
+                            black: item.game.black,
+                            date: item.game.date ?? null,
+                            completedInPass: idx,
+                            totalInPass: queue.length,
+                        },
                     },
-                },
-                token,
-            );
+                    token,
+                );
+            }
 
             const outcome = await this.processOneGame(
                 source,
                 item,
                 priorFailedAttempts,
-                currentEngine,
+                engine,
                 repertoireSnapshot,
                 token,
                 signal,
             );
-            // The answer is stored even when the pass was stopped a moment later.
-            if (requested && outcome.status === "done") {
-                this.dropRequests([{ sourceId: source.sourceId, contentId: item.contentId }]);
-            }
-            if (!this.isTokenCurrent(token)) return false;
+            onOutcome(game, outcome);
+            if (!this.isTokenCurrent(token)) return "stop";
 
             if (outcome.status === "stop") {
-                return false;
+                return "stop";
             }
             if (outcome.status === "retryLater") {
                 this.finishPassToIdle(token);
-                return false;
+                return "stop";
             }
             if (outcome.status === "sourceFailed") {
                 sourceStatuses[source.sourceId] = {
@@ -1071,81 +1284,69 @@ export class BackgroundReviewer {
                     unreadableRows: listing.unreadableRows,
                 };
                 this.updateState({ sources: { ...sourceStatuses } }, token);
-                return true;
+                return "sourceFailed";
             }
 
             if (outcome.status === "done" && outcome.usedEngine) {
                 noEngineSinceYield = 0;
                 const ok = await this.sleepCancellable(this.afterEngineGameDelayMs, token);
-                if (!ok) return false;
+                if (!ok) return "stop";
             } else {
                 noEngineSinceYield += 1;
                 if (noEngineSinceYield >= this.noEngineBatchSize) {
                     noEngineSinceYield = 0;
                     await this.timers.yieldToUi();
-                    if (!this.isTokenCurrent(token)) return false;
+                    if (!this.isTokenCurrent(token)) return "stop";
                 }
             }
         }
-        return true;
+        return "next";
     }
 
     /** The pending games automatic review covers: inside the review window, newest first. */
-    private pendingGames(
-        listing: Extract<ListingOutcome, { status: "ok" }>,
-        reconcile: ReconcileSourceResult,
-        inputs: PassInputs,
-    ): QueuedGame[] {
-        const listedById = new Map(listing.ownGames.map((g) => [g.contentId, g]));
+    private pendingGames(pending: readonly QueuedGame[], inputs: PassInputs): QueuedGame[] {
         const now = this.timers.now();
-        const queue: QueuedGame[] = [];
-        for (const pending of reconcile.pending) {
-            const listed = listedById.get(pending.contentId);
-            if (!listed) continue;
-            const dateKey = computeReviewDateKey(listed.game.date);
-            // A finished review keeps its sheet current however old the game is.
-            if (
-                !pending.sheetOnly &&
-                !isWithinReviewWindow(dateKey, inputs.includeOlderGames, now)
-            ) {
-                continue;
-            }
-            queue.push({ item: listed, priorFailedAttempts: pending.priorFailedAttempts });
-        }
-        return queue;
+        return pending.filter(
+            ({ item, reason }) =>
+                // A finished review is kept current however old the game is.
+                reason === "sheet" ||
+                reason === "side" ||
+                isWithinReviewWindow(
+                    computeReviewDateKey(item.game.date),
+                    inputs.includeOlderGames,
+                    now,
+                ),
+        );
     }
 
     /**
-     * The requested games that still need a review. A request is over when its game is reviewed or
-     * cannot be, and when a listing without gaps no longer holds it; after a listing with gaps it
-     * waits. A game given up after failed tries is tried again.
+     * The requested games that still need a review. A request is over when its game is `finished`
+     * (reviewed, or it cannot be), and when a listing without gaps no longer holds it; after a
+     * listing with gaps it waits. A game given up after failed tries is tried again.
      */
     private requestedGames(
         sourceId: string,
         requested: readonly string[],
         listing: Extract<ListingOutcome, { status: "ok" }>,
-        reconcile: ReconcileSourceResult,
-        settled: readonly SettledGame[],
+        listedById: ReadonlyMap<string, ListedOwnGame>,
+        pending: readonly QueuedGame[],
+        finished: readonly string[],
     ): QueuedGame[] {
-        const listedById = new Map(listing.ownGames.map((g) => [g.contentId, g]));
-        const priorAttempts = new Map(
-            reconcile.pending.map((game) => [game.contentId, game.priorFailedAttempts]),
-        );
-        const finished = new Set(
-            settled.filter((game) => game.state !== "failed").map((game) => game.contentId),
-        );
-        const complete = listing.listingComplete && listing.unreadableRows === 0;
+        const pendingById = new Map(pending.map((game) => [game.item.contentId, game]));
         const queue: QueuedGame[] = [];
         const over: { sourceId: string; contentId: string }[] = [];
         for (const contentId of requested) {
-            const listed = listedById.get(contentId);
-            if (finished.has(contentId) || (!listed && complete)) {
+            const item = listedById.get(contentId);
+            if (finished.includes(contentId) || (!item && listing.coverage.kind === "full")) {
                 over.push({ sourceId, contentId });
-            } else if (listed) {
-                queue.push({
-                    item: listed,
-                    priorFailedAttempts: priorAttempts.get(contentId) ?? 0,
-                });
+            } else if (item) {
+                queue.push(
+                    pendingById.get(contentId) ?? {
+                        item,
+                        priorFailedAttempts: 0,
+                        reason: "review",
+                    },
+                );
             }
         }
         this.dropRequests(over);
@@ -1159,6 +1360,8 @@ export class BackgroundReviewer {
         attempts: number,
         token: number,
     ): Promise<"ok" | "stop" | "retryLater"> {
+        // The cache keeps a stored review and drops the failure, so the log is all that names it.
+        logFailedTry(item.contentId, code);
         const failedDoc = buildFailedGameSummary({
             code,
             attempts,
@@ -1212,31 +1415,6 @@ export class BackgroundReviewer {
         return { status: "done", usedEngine };
     }
 
-    private async handleGameCacheError(
-        error: unknown,
-        source: ResolvedReviewSource,
-        item: ListedOwnGame,
-        priorFailedAttempts: number,
-        usedEngine: boolean,
-        token: number,
-    ): Promise<GameOutcome> {
-        const action = classifyCacheError(error);
-        if (action === "storeUnavailable") {
-            this.markStoreUnavailable();
-            return { status: "stop" };
-        }
-        if (!this.isTokenCurrent(token)) return { status: "stop" };
-        if (action === "cancelled") return { status: "retryLater" };
-        return this.recordGameFailure(
-            source,
-            item,
-            reviewCacheErrorCode(error),
-            priorFailedAttempts + 1,
-            usedEngine,
-            token,
-        );
-    }
-
     /**
      * The opening's name for the main line of `root`. `getOpeningName` already answers a line
      * without a named position (`NoOpeningFound`) as `null`; any other rejection is a failure.
@@ -1253,15 +1431,40 @@ export class BackgroundReviewer {
         }
     }
 
+    /**
+     * Reviews one game: from its stored analysis, or with the engine. Without an `engine` it writes
+     * only a finished review: nothing when no analysis of the game's moves is stored
+     * (`needsEngine`) or something fails (`notRebuilt`).
+     */
     private async processOneGame(
         source: ResolvedReviewSource,
         item: ListedOwnGame,
         priorFailedAttempts: number,
-        engine: LocalEngine,
+        engine: LocalEngine | null,
         repertoireSnapshot: RepertoireSnapshot | null,
         token: number,
         signal: AbortSignal,
     ): Promise<GameOutcome> {
+        // Only a try with the engine records a failure; the cache keeps a stored review even then.
+        const fail = async (code: string, usedEngine: boolean): Promise<GameOutcome> => {
+            if (engine) {
+                const attempts = priorFailedAttempts + 1;
+                return this.recordGameFailure(source, item, code, attempts, usedEngine, token);
+            }
+            logFailedTry(item.contentId, code);
+            return { status: "notRebuilt" };
+        };
+        const failInCache = async (error: unknown, usedEngine: boolean): Promise<GameOutcome> => {
+            const action = classifyCacheError(error);
+            if (action === "storeUnavailable") {
+                this.markStoreUnavailable();
+                return { status: "stop" };
+            }
+            if (!this.isTokenCurrent(token)) return { status: "stop" };
+            if (action === "cancelled") return { status: "retryLater" };
+            return fail(reviewCacheErrorCode(error), usedEngine);
+        };
+
         // 1. Load game and verify content id matches listing.
         let loaded: NormalizedGame | null;
         try {
@@ -1289,14 +1492,7 @@ export class BackgroundReviewer {
         } catch (error) {
             if (!this.isTokenCurrent(token)) return { status: "stop" };
             if (isCancelledError(error)) return { status: "retryLater" };
-            return this.recordGameFailure(
-                source,
-                item,
-                "parseFailed",
-                priorFailedAttempts + 1,
-                false,
-                token,
-            );
+            return fail("parseFailed", false);
         }
         if (!this.isTokenCurrent(token)) return { status: "stop" };
 
@@ -1305,6 +1501,7 @@ export class BackgroundReviewer {
 
         // 3. Check ply bounds (10..=400).
         if (plyCount < MIN_REVIEW_MAINLINE_PLIES || plyCount > MAX_REVIEW_MAINLINE_PLIES) {
+            if (!engine) return { status: "needsEngine" };
             let skippedJson: string;
             try {
                 skippedJson = JSON.stringify(
@@ -1315,14 +1512,7 @@ export class BackgroundReviewer {
                 );
             } catch (error) {
                 logDocumentBuildFailure("skipped", error);
-                return this.recordGameFailure(
-                    source,
-                    item,
-                    "invalidInput",
-                    priorFailedAttempts + 1,
-                    false,
-                    token,
-                );
+                return fail("invalidInput", false);
             }
             try {
                 const counts = await this.native.putGameSummary({
@@ -1346,14 +1536,7 @@ export class BackgroundReviewer {
                 );
                 return { status: "done", usedEngine: false };
             } catch (error) {
-                return this.handleGameCacheError(
-                    error,
-                    source,
-                    item,
-                    priorFailedAttempts,
-                    false,
-                    token,
-                );
+                return failInCache(error, false);
             }
         }
 
@@ -1393,18 +1576,12 @@ export class BackgroundReviewer {
                 }
             }
         } catch (error) {
-            return this.handleGameCacheError(
-                error,
-                source,
-                item,
-                priorFailedAttempts,
-                false,
-                token,
-            );
+            return failInCache(error, false);
         }
 
         // 5. Run engine analysis when no valid cached analysis exists.
         if (stored === null) {
+            if (!engine) return { status: "needsEngine" };
             let operationId: string;
             try {
                 operationId = await this.native.prepareAnalysis(BACKGROUND_REVIEW_TAB, { signal });
@@ -1413,14 +1590,7 @@ export class BackgroundReviewer {
                 if (isCancelledError(error) || isEngineRetiredError(error)) {
                     return { status: "retryLater" };
                 }
-                return this.recordGameFailure(
-                    source,
-                    item,
-                    failureCodeOf(error),
-                    priorFailedAttempts + 1,
-                    false,
-                    token,
-                );
+                return fail(failureCodeOf(error), false);
             }
 
             if (!this.isTokenCurrent(token)) {
@@ -1508,14 +1678,7 @@ export class BackgroundReviewer {
                 analysisJson = JSON.stringify(analysisDoc);
             } catch (error) {
                 logDocumentBuildFailure("analysis", error);
-                return this.recordGameFailure(
-                    source,
-                    item,
-                    "invalidInput",
-                    priorFailedAttempts + 1,
-                    true,
-                    token,
-                );
+                return fail("invalidInput", true);
             }
 
             try {
@@ -1526,14 +1689,7 @@ export class BackgroundReviewer {
                 );
                 if (!this.isTokenCurrent(token)) return { status: "stop" };
             } catch (error) {
-                return this.handleGameCacheError(
-                    error,
-                    source,
-                    item,
-                    priorFailedAttempts,
-                    true,
-                    token,
-                );
+                return failInCache(error, true);
             }
             stored = { derived, source: analysisSource };
         }
@@ -1560,14 +1716,7 @@ export class BackgroundReviewer {
             });
         } catch (error) {
             logDocumentBuildFailure("reviewed", error);
-            return this.recordGameFailure(
-                source,
-                item,
-                "invalidInput",
-                priorFailedAttempts + 1,
-                usedEngine,
-                token,
-            );
+            return fail("invalidInput", usedEngine);
         }
 
         // 7. The game sheet (step 4b): built from the same game, tree and analysis; a sheet that
@@ -1648,14 +1797,7 @@ export class BackgroundReviewer {
             this.updateState({ reviewedCount: counts.reviewed, failedCount: counts.failed }, token);
             return { status: "done", usedEngine };
         } catch (error) {
-            return this.handleGameCacheError(
-                error,
-                source,
-                item,
-                priorFailedAttempts,
-                usedEngine,
-                token,
-            );
+            return failInCache(error, usedEngine);
         }
     }
 }
@@ -1714,16 +1856,10 @@ export function createProductionBackgroundReviewerNative(
         cancelAnalysis: async (id) => {
             await tauri.cancelAnalysis(id);
         },
-        reconcileSource: (sourceId, rulesVersion, sheetVersion, seen, listingComplete) =>
-            tauri.reviewCacheReconcileSource(
-                sourceId,
-                rulesVersion,
-                sheetVersion,
-                seen,
-                listingComplete,
-            ),
-        pruneSources: (activeSourceIds, rulesVersion) =>
-            tauri.reviewCachePruneSources(activeSourceIds, rulesVersion),
+        reconcileSource: (sourceId, rulesVersion, sheetVersion, seen, coverage) =>
+            tauri.reviewCacheReconcileSource(sourceId, rulesVersion, sheetVersion, seen, coverage),
+        pruneSources: (activeSourceIds, switchedOffSourceIds, rulesVersion) =>
+            tauri.reviewCachePruneSources(activeSourceIds, switchedOffSourceIds, rulesVersion),
         settledGames: (sourceId, rulesVersion, contentIds) =>
             tauri.reviewCacheSettledGames(sourceId, rulesVersion, contentIds),
         getAnalysis: (analysisKey, rulesVersion) =>

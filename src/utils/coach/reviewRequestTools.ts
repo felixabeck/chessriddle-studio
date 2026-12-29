@@ -92,7 +92,7 @@ async function ownGamesOfSources(
             incomplete.push(source.title);
             continue;
         }
-        if (!listing.listingComplete || listing.unreadableRows > 0) incomplete.push(source.title);
+        if (listing.coverage.kind !== "full") incomplete.push(source.title);
         for (const game of listing.ownGames) {
             const known = games.get(game.contentId);
             if (known) known.listedIn.push(source.sourceId);

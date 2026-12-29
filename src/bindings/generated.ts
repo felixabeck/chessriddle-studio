@@ -3038,9 +3038,9 @@ async takePendingGameLinks() : Promise<Result<GameLink[], ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
-async reviewCacheReconcileSource(sourceId: string, rulesVersion: number, sheetVersion: number, seen: SeenGameInput[], listingComplete: boolean) : Promise<Result<ReconcileSourceResult, ReviewCacheError>> {
+async reviewCacheReconcileSource(sourceId: string, rulesVersion: number, sheetVersion: number, seen: SeenGameInput[], coverage: ListingCoverage) : Promise<Result<ReconcileSourceResult, ReviewCacheError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("review_cache_reconcile_source", { sourceId, rulesVersion, sheetVersion, seen, listingComplete }) };
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_reconcile_source", { sourceId, rulesVersion, sheetVersion, seen, coverage }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3054,9 +3054,9 @@ async reviewCacheSettledGames(sourceId: string, rulesVersion: number, contentIds
     else return { status: "error", error: e  as any };
 }
 },
-async reviewCachePruneSources(activeSourceIds: string[], rulesVersion: number) : Promise<Result<ReviewCacheCounts, ReviewCacheError>> {
+async reviewCachePruneSources(activeSourceIds: string[], switchedOffSourceIds: string[], rulesVersion: number) : Promise<Result<ReviewCacheCounts, ReviewCacheError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("review_cache_prune_sources", { activeSourceIds, rulesVersion }) };
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_prune_sources", { activeSourceIds, switchedOffSourceIds, rulesVersion }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -5665,6 +5665,23 @@ export type LichessExplorerEndpoint = "lichess" | "masters" | "player"
 export type LichessRevocationOutcome = "revoked" | "already_invalid" | "unreachable" | "rate_limited" | "rejected"
 export type LinkedGameIdentity = { locator: LinkedGameLocator; signature: GameSignature }
 export type LinkedGameLocator = { collection: string; generation: string; ordinal: number; stamp: string }
+/**
+ * What a listing of a source can say about a game it does not hold.
+ */
+export type ListingCoverage = 
+/**
+ * Every game was read: a game that is not listed is gone.
+ */
+{ kind: "full" } | 
+/**
+ * The listing, newest first, stopped at its bound. `date_key` is the last date it reached: a
+ * game strictly newer that is not listed is gone, every other one may lie behind the bound.
+ */
+{ kind: "newerThan"; dateKey: string } | 
+/**
+ * A game could not be read, or no date was reached: nothing is known to be gone.
+ */
+{ kind: "unknown" }
 export type LookupDatabaseInput = { handle: DatabaseHandle; title: string; 
 /**
  * Stable look-up identity (`database:<fileName>`, `collection:<id>`, `opponent:<linkId>`).
@@ -6001,12 +6018,29 @@ forbidden?: string[] }
  */
 export type PdfBookHandle = { id: PathRef; kind: PdfBookHandleKind }
 export type PdfBookHandleKind = "pdfBook"
-export type PendingGame = { contentId: string; priorFailedAttempts: number; 
+export type PendingGame = { contentId: string; priorFailedAttempts: number; reason: PendingReason }
 /**
- * The game has a current review and only its sheet is due: no engine is needed while its
- * analysis is stored.
+ * Why a listed game is due. Every reason but `Review` is first tried without the engine, from the
+ * stored analysis and whatever the game's age.
  */
-sheetOnly: boolean }
+export type PendingReason = 
+/**
+ * It has no current review.
+ */
+"review" | 
+/**
+ * It is reviewed, and only its sheet is missing or old.
+ */
+"sheet" | 
+/**
+ * It is reviewed for the other player's side, and hidden until it is written again.
+ */
+"side" | 
+/**
+ * It may be a reviewed game whose text was edited: it is at the row, or of the day, of a
+ * hidden one. Only a stored analysis of its moves proves it.
+ */
+"moved"
 /**
  * Source of an activity update during a running personal Coach turn (Carried item 5).
  */
@@ -7625,7 +7659,11 @@ name: string | null;
  * name, how many screens were connected.
  */
 count: number }
-export type SeenGameInput = { contentId: string; rowNumber: number; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform }
+export type SeenGameInput = { contentId: string; rowNumber: number; 
+/**
+ * The player's side as the names of today have it.
+ */
+userSide: ReviewUserSide; dateKey: string | null; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform }
 /**
  * The games a user selected in a game list: every result of its search but some, or a list.
  */

@@ -81,12 +81,12 @@ describe("resolveGameSourceCatalog", () => {
         const off = resolveGameSourceCatalog({ ...params, identity });
         expect(off[0]).toMatchObject({ automatic: true, active: false });
 
-        // The reviewer no longer reads it and no longer counts it as a known source, so its
-        // stored reviews are pruned like those of an unmarked source.
+        // The reviewer no longer reads it; its stored reviews wait hidden.
         expect(resolveActiveSources({ ...params, identity })).toEqual({
             resolved: [],
             missing: [],
             allKnownSourceIds: [],
+            switchedOffSourceIds: ["collection:col-1", "database:mine.db3"],
         });
         expect(
             resolveActiveSources({ ...params, identity: EMPTY_OWN_GAMES_IDENTITY }).resolved,
@@ -164,6 +164,24 @@ describe("resolveGameSourceCatalog", () => {
         });
         expect(summary.resolved).toEqual([]);
         expect(summary.allKnownSourceIds).toContain("database:felix_lichess.db3");
+        expect(summary.switchedOffSourceIds).toEqual([]);
+    });
+
+    test("an unreadable database that is not a source is switched off, not gone; a folder is neither", () => {
+        const summary = resolveActiveSources({
+            collectionsSupported: false,
+            collections: [],
+            databases: [],
+            unread: [
+                { filename: "other.db3", error: "Unreadable", kind: "database" },
+                { filename: "folder", error: "Unreadable", kind: "folder" },
+                { filename: "bad\nname.db3", error: "Unreadable", kind: "database" },
+            ],
+            sessions: [],
+            identity: EMPTY_OWN_GAMES_IDENTITY,
+        });
+        expect(summary.allKnownSourceIds).toEqual([]);
+        expect(summary.switchedOffSourceIds).toEqual(["database:other.db3"]);
     });
 });
 

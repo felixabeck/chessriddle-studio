@@ -9,6 +9,7 @@ import type {
     FileWorkspaceHandle,
     GameAnalysis,
     GameListQuery,
+    ListingCoverage,
     NormalizedGame,
     PutGameSummaryInput,
     ReconcileSourceResult,
@@ -239,6 +240,8 @@ function makeChessComSession(username: string): Session {
 interface FakeSummaryRow {
     input: PutGameSummaryInput;
     unseenPasses: number;
+    /** The sheet's analysis key; `null` without a sheet. */
+    analysisKey: string | null;
     /** The sheet row as the native side keeps it (step 4b L2). */
     sheet: { version: number; attempts: number; present: boolean } | null;
 }
@@ -265,6 +268,7 @@ class FakeHarness {
 
     readonly analyses = new Map<string, { rulesVersion: number; document: string }>();
     readonly summaries = new Map<string, FakeSummaryRow>();
+    readonly switchedOff = new Set<string>();
     readonly events: string[] = [];
 
     private storeListeners = new Set<() => void>();
@@ -327,61 +331,61 @@ class FakeHarness {
             rulesVersion: number,
             sheetVersion: number,
             seen: SeenGameInput[],
-            listingComplete: boolean,
+            coverage: ListingCoverage,
         ): Promise<ReconcileSourceResult> => {
-            this.events.push(`reconcile:${sourceId}:complete=${listingComplete}`);
-            const seenSet = new Set(seen.map((s) => s.contentId));
-            const pending: ReconcileSourceResult["pending"] = [];
-            for (const item of seen) {
-                const key = `${sourceId}::${item.contentId}`;
-                const existing = this.summaries.get(key);
-                if (!existing) {
-                    pending.push({
-                        contentId: item.contentId,
-                        priorFailedAttempts: 0,
-                        sheetOnly: false,
-                    });
-                } else {
-                    existing.input.rowNumberHint = item.rowNumber;
-                    if (listingComplete) existing.unseenPasses = 0;
-                    if (existing.input.rulesVersion !== rulesVersion) {
-                        pending.push({
-                            contentId: item.contentId,
-                            priorFailedAttempts: 0,
-                            sheetOnly: false,
-                        });
-                    } else if (
-                        existing.input.state === "failed" &&
-                        existing.input.failedAttempts < 2
-                    ) {
-                        pending.push({
-                            contentId: item.contentId,
-                            priorFailedAttempts: existing.input.failedAttempts,
-                            sheetOnly: false,
-                        });
-                    } else if (
-                        existing.input.state === "reviewed" &&
-                        (existing.sheet === null ||
-                            existing.sheet.version !== sheetVersion ||
-                            (!existing.sheet.present && existing.sheet.attempts < 2))
-                    ) {
-                        pending.push({
-                            contentId: item.contentId,
-                            priorFailedAttempts: 0,
-                            sheetOnly: true,
-                        });
-                    }
+            this.events.push(`reconcile:${sourceId}:${coverage.kind}`);
+            const listed = new Set(seen.map((s) => s.contentId));
+            const hiddenRows = new Set<number>();
+            const hiddenDates = new Set<string>();
+            for (const [key, row] of Array.from(this.summaries.entries())) {
+                const { contentId, dateKey, rowNumberHint, state } = row.input;
+                if (row.input.sourceId !== sourceId || listed.has(contentId)) continue;
+                const gone =
+                    coverage.kind === "full" ||
+                    (coverage.kind === "newerThan" &&
+                        dateKey !== null &&
+                        dateKey > coverage.dateKey);
+                if (gone) row.unseenPasses = Math.max(row.unseenPasses, 0) + 1;
+                if (state === "reviewed" && row.input.rulesVersion === rulesVersion) {
+                    if (!gone && row.unseenPasses <= 0) continue;
+                    hiddenRows.add(rowNumberHint);
+                    if (dateKey !== null) hiddenDates.add(dateKey);
+                } else if (row.unseenPasses >= 2) {
+                    this.summaries.delete(key);
                 }
             }
-            if (listingComplete) {
-                for (const [key, row] of Array.from(this.summaries.entries())) {
-                    if (row.input.sourceId !== sourceId) continue;
-                    if (!seenSet.has(row.input.contentId)) {
-                        row.unseenPasses += 1;
-                        if (row.unseenPasses >= 2) {
-                            this.summaries.delete(key);
-                        }
-                    }
+            const pending: ReconcileSourceResult["pending"] = [];
+            for (const item of seen) {
+                const { contentId } = item;
+                const existing = this.summaries.get(`${sourceId}::${contentId}`);
+                const unreviewed = (priorFailedAttempts: number) => {
+                    const moved =
+                        hiddenRows.has(item.rowNumber) ||
+                        (item.dateKey !== null && hiddenDates.has(item.dateKey));
+                    const reason = moved ? "moved" : "review";
+                    pending.push({ contentId, priorFailedAttempts, reason });
+                };
+                if (!existing) {
+                    unreviewed(0);
+                    continue;
+                }
+                const { input, sheet } = existing;
+                const otherSide = input.state === "reviewed" && input.userSide !== item.userSide;
+                input.rowNumberHint = item.rowNumber;
+                existing.unseenPasses = otherSide ? -1 : 0;
+                if (input.rulesVersion !== rulesVersion) {
+                    pending.push({ contentId, priorFailedAttempts: 0, reason: "review" });
+                } else if (input.state === "failed") {
+                    if (input.failedAttempts < 2) unreviewed(input.failedAttempts);
+                } else if (otherSide) {
+                    pending.push({ contentId, priorFailedAttempts: 0, reason: "side" });
+                } else if (
+                    input.state === "reviewed" &&
+                    (sheet === null ||
+                        sheet.version !== sheetVersion ||
+                        (!sheet.present && sheet.attempts < 2))
+                ) {
+                    pending.push({ contentId, priorFailedAttempts: 0, reason: "sheet" });
                 }
             }
             return { pending, counts: this.counts(rulesVersion) };
@@ -389,10 +393,16 @@ class FakeHarness {
     );
 
     pruneSourcesMock = vi.fn(
-        async (activeSourceIds: string[], rulesVersion: number): Promise<ReviewCacheCounts> => {
-            const active = new Set(activeSourceIds);
+        async (
+            activeSourceIds: string[],
+            switchedOffSourceIds: string[],
+            rulesVersion: number,
+        ): Promise<ReviewCacheCounts> => {
+            this.switchedOff.clear();
+            for (const id of switchedOffSourceIds) this.switchedOff.add(id);
+            const known = new Set([...activeSourceIds, ...switchedOffSourceIds]);
             for (const [key, row] of Array.from(this.summaries.entries())) {
-                if (!active.has(row.input.sourceId)) this.summaries.delete(key);
+                if (!known.has(row.input.sourceId)) this.summaries.delete(key);
             }
             return this.counts(rulesVersion);
         },
@@ -416,7 +426,15 @@ class FakeHarness {
     putGameSummaryMock = vi.fn(async (input: PutGameSummaryInput): Promise<ReviewCacheCounts> => {
         this.events.push(`putSummary:${input.state}:${input.contentId.slice(0, 8)}`);
         const key = `${input.sourceId}::${input.contentId}`;
-        const prior = this.summaries.get(key)?.sheet ?? null;
+        const stored = this.summaries.get(key);
+        if (
+            input.state === "failed" &&
+            stored?.input.state === "reviewed" &&
+            stored.input.rulesVersion === input.rulesVersion
+        ) {
+            return this.counts(input.rulesVersion);
+        }
+        const prior = stored?.sheet ?? null;
         const write = input.sheet ?? null;
         const sheet =
             write === null
@@ -431,7 +449,20 @@ class FakeHarness {
                                 : 1,
                         present: false,
                     };
-        this.summaries.set(key, { input: { ...input }, unseenPasses: 0, sheet });
+        const analysisKey = write?.kind === "sheet" ? write.sheet.analysisKey : null;
+        if (analysisKey !== null && !this.summaries.get(key)?.analysisKey) {
+            const replaced = Array.from(this.summaries.entries()).find(
+                ([other, row]) =>
+                    other !== key &&
+                    row.input.sourceId === input.sourceId &&
+                    row.unseenPasses > 0 &&
+                    row.analysisKey === analysisKey &&
+                    (row.input.rowNumberHint === input.rowNumberHint ||
+                        (row.input.dateKey !== null && row.input.dateKey === input.dateKey)),
+            );
+            if (replaced) this.summaries.delete(replaced[0]);
+        }
+        this.summaries.set(key, { input: { ...input }, unseenPasses: 0, analysisKey, sheet });
         return this.counts(input.rulesVersion);
     });
 
@@ -476,10 +507,17 @@ class FakeHarness {
 
     getIdentityHook: (() => OwnGamesIdentity) | null = null;
 
+    /** What Insights and the Coach read: no hidden game and no game of a switched-off source. */
+    shown(): FakeSummaryRow[] {
+        return Array.from(this.summaries.values()).filter(
+            (row) => row.unseenPasses === 0 && !this.switchedOff.has(row.input.sourceId),
+        );
+    }
+
     counts(rulesVersion = REVIEW_RULES_VERSION): ReviewCacheCounts {
         let reviewed = 0;
         let failed = 0;
-        for (const row of this.summaries.values()) {
+        for (const row of this.shown()) {
             if (row.input.rulesVersion !== rulesVersion) continue;
             if (row.input.state === "reviewed") reviewed += 1;
             if (row.input.state === "failed") failed += 1;
@@ -508,6 +546,9 @@ class FakeHarness {
                 const row = this.summaries.get(`${sourceId}::${contentId}`);
                 if (!row || row.input.rulesVersion !== rulesVersion) return [];
                 const { state, failedAttempts } = row.input;
+                if (state === "reviewed" && !(this.shown().includes(row) && row.sheet?.present)) {
+                    return [];
+                }
                 return state === "failed" && failedAttempts < 2 ? [] : [{ contentId, state }];
             }),
     );
@@ -560,10 +601,10 @@ class FakeHarness {
             analyzeGame: (id, tab, eng, engId, goMode, opts, uci) =>
                 this.analyzeGameMock(id, tab, eng, engId, goMode, opts, uci),
             cancelAnalysis: (id) => this.cancelAnalysisMock(id),
-            reconcileSource: (sid, rv, sv, seen, complete) =>
-                this.reconcileSourceMock(sid, rv, sv, seen, complete),
+            reconcileSource: (sid, rv, sv, seen, coverage) =>
+                this.reconcileSourceMock(sid, rv, sv, seen, coverage),
             settledGames: (sid, rv, ids) => this.settledGamesMock(sid, rv, ids),
-            pruneSources: (ids, rv) => this.pruneSourcesMock(ids, rv),
+            pruneSources: (ids, off, rv) => this.pruneSourcesMock(ids, off, rv),
             getAnalysis: (key, rv) => this.getAnalysisMock(key, rv),
             getSacrificeFlags: (fen, moves) => this.getSacrificeFlagsMock(fen, moves),
             putAnalysis: (key, rv, doc) => this.putAnalysisMock(key, rv, doc),
@@ -1082,7 +1123,7 @@ describe("BackgroundReviewer (O7)", () => {
         expect(h.reconcileSourceMock).toHaveBeenCalledTimes(1);
         expect(h.reconcileSourceMock.mock.calls[0][0]).toBe("database:good.db3");
 
-        const goodListingEnd = h.events.indexOf("reconcile:database:good.db3:complete=true");
+        const goodListingEnd = h.events.indexOf("reconcile:database:good.db3:full");
         const firstWorkEvent = h.events.findIndex((e) => e.startsWith("getDbGame:"));
         expect(goodListingEnd).toBeGreaterThan(-1);
         expect(firstWorkEvent).toBeGreaterThan(goodListingEnd);
@@ -1157,7 +1198,7 @@ describe("BackgroundReviewer (O7)", () => {
         await d3.dispose();
     });
 
-    test("review window filters partial and unknown dates, and cleanup requires two complete listings", async () => {
+    test("review window filters partial and unknown dates, and a game no longer listed is hidden, not lost", async () => {
         const h = new FakeHarness();
         const recent = makeGame(1, { date: "2026.10.??" });
         const oldPartial = makeGame(2, { date: "2025.11.??" }); // 2025-11-01 < 2025-11-28
@@ -1172,29 +1213,24 @@ describe("BackgroundReviewer (O7)", () => {
         expect(h.state.reviewedCount).toBe(1);
         expect(h.summaries.size).toBe(1);
 
-        // Remove `recent` from the source. First complete listing misses it -> unseen = 1 (kept).
+        // `recent` leaves the source: its review waits hidden, however many listings miss it.
         h.gamesByDb.set("db-mine", [oldPartial, unknown]);
-        driver.requestPassNow();
-        await driver.waitForIdle();
-        expect(h.summaries.size).toBe(1);
+        for (let listing = 0; listing < 3; listing++) {
+            driver.requestPassNow();
+            await driver.waitForIdle();
+            expect(h.summaries.size).toBe(1);
+            expect(h.state.reviewedCount).toBe(0);
+        }
 
-        // Put `recent` back before second miss -> unseen resets to 0 (kept).
+        // Back in the source it is shown again, without another review.
         h.gamesByDb.set("db-mine", [recent, oldPartial, unknown]);
         driver.requestPassNow();
         await driver.waitForIdle();
-        expect(h.summaries.size).toBe(1);
-
-        // Now remove `recent` for two complete listings in a row -> deleted on the second!
-        h.gamesByDb.set("db-mine", [oldPartial, unknown]);
-        driver.requestPassNow();
-        await driver.waitForIdle();
-        expect(h.summaries.size).toBe(1);
-        driver.requestPassNow();
-        await driver.waitForIdle();
-        expect(h.summaries.size).toBe(0);
+        expect(h.state.reviewedCount).toBe(1);
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
         await driver.dispose();
 
-        // Source over the listing limit: listingComplete is false, so unseen summaries are NEVER deleted.
+        // Source over the listing limit: a game older than what was read may still be there.
         const hLimit = new FakeHarness();
         hLimit.gamesByDb.set("db-mine", [recent, oldPartial]);
         const dLimit = hLimit.createDriver({ listingPageSize: 1, maxListingGames: 2 });
@@ -1211,7 +1247,7 @@ describe("BackgroundReviewer (O7)", () => {
         await dLimit.waitForIdle();
         dLimit.requestPassNow();
         await dLimit.waitForIdle();
-        expect(hLimit.summaries.size).toBe(1);
+        expect(hLimit.shown()).toHaveLength(1);
         await dLimit.dispose();
     });
 
@@ -1250,13 +1286,13 @@ describe("BackgroundReviewer (O7)", () => {
         // Every full-page request used the exact fixed pageSize = 3 (never shrank to 2).
         expect(pageSizesSeen).toEqual([3, 3, 3]);
         expect(h.reconcileSourceMock).toHaveBeenCalledTimes(1);
-        const [, , , seen, listingComplete] = h.reconcileSourceMock.mock.calls[0];
+        const [, , , seen, coverage] = h.reconcileSourceMock.mock.calls[0];
         expect(seen.map((s) => s.rowNumber)).toEqual([1, 3, 4, 5, 6, 7, 8]);
-        expect(listingComplete).toBe(false);
+        expect(coverage.kind).toBe("unknown");
         await d.dispose();
 
         // 2. Source of exact limit (6 games, pageSize = 3, maxListingGames = 6):
-        //    Page 2 returns 3 rows (full page) -> listingComplete must be false.
+        //    Page 2 returns 3 rows (full page) -> the listing must not count as complete.
         const hExact = new FakeHarness();
         const sixGames = Array.from({ length: 6 }, (_, i) =>
             makeGame(i + 1, { date: `2026.11.${String(25 - i).padStart(2, "0")}` }),
@@ -1267,7 +1303,10 @@ describe("BackgroundReviewer (O7)", () => {
         await dExact.waitForIdle();
         expect(hExact.reconcileSourceMock).toHaveBeenCalledTimes(1);
         expect(hExact.reconcileSourceMock.mock.calls[0][3]).toHaveLength(6);
-        expect(hExact.reconcileSourceMock.mock.calls[0][4]).toBe(false);
+        expect(hExact.reconcileSourceMock.mock.calls[0][4]).toEqual({
+            kind: "newerThan",
+            dateKey: "20261120",
+        });
         await dExact.dispose();
     });
 
@@ -1350,7 +1389,7 @@ describe("BackgroundReviewer (O7)", () => {
         await expect(driver.dispose()).resolves.toBeUndefined();
     });
 
-    test("unmarking the last source calls pruneSources([]) and resets counts", async () => {
+    test("unmarking the last source hides its reviews and resets counts", async () => {
         const h = new FakeHarness();
         h.gamesByDb.set("db-mine", [makeGame(1)]);
         const driver = h.createDriver();
@@ -1364,8 +1403,13 @@ describe("BackgroundReviewer (O7)", () => {
         h.notifyStore();
         await driver.waitForIdle();
 
-        expect(h.pruneSourcesMock).toHaveBeenLastCalledWith([], REVIEW_RULES_VERSION);
-        expect(h.summaries.size).toBe(0);
+        expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
+            [],
+            [MINE_SOURCE_ID],
+            REVIEW_RULES_VERSION,
+        );
+        expect(h.summaries.size).toBe(1);
+        expect(h.shown()).toEqual([]);
         expect(h.state.reviewedCount).toBe(0);
         expect(h.state.failedCount).toBe(0);
         await driver.dispose();
@@ -1626,11 +1670,10 @@ describe("BackgroundReviewer (O7)", () => {
 
             expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
                 [OTHER_SOURCE_ID],
+                [MINE_SOURCE_ID],
                 REVIEW_RULES_VERSION,
             );
-            expect(Array.from(h.summaries.values(), (row) => row.input.sourceId)).toEqual([
-                OTHER_SOURCE_ID,
-            ]);
+            expect(Array.from(h.shown(), (row) => row.input.sourceId)).toEqual([OTHER_SOURCE_ID]);
             expect(
                 h.events.slice(eventsBeforeSwitch).filter((event) => event.includes("db-mine")),
             ).toEqual([]);
@@ -1665,6 +1708,7 @@ describe("BackgroundReviewer (O7)", () => {
 
             expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
                 [MINE_SOURCE_ID, OTHER_SOURCE_ID],
+                [],
                 REVIEW_RULES_VERSION,
             );
             expect(h.events).toContain("getGames:db-other:p1:s10");
@@ -1697,6 +1741,7 @@ describe("BackgroundReviewer (O7)", () => {
 
             expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
                 [MINE_SOURCE_ID],
+                [ACCOUNT_SOURCE_ID],
                 REVIEW_RULES_VERSION,
             );
             expect(
@@ -1731,6 +1776,7 @@ describe("BackgroundReviewer (O7)", () => {
 
             expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
                 [MINE_SOURCE_ID, ACCOUNT_SOURCE_ID],
+                [],
                 REVIEW_RULES_VERSION,
             );
             expect(h.events).toContain("getGames:db-account:p1:s10");
@@ -1760,6 +1806,7 @@ describe("BackgroundReviewer (O7)", () => {
 
             expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
                 [MINE_SOURCE_ID, ACCOUNT_SOURCE_ID],
+                [],
                 REVIEW_RULES_VERSION,
             );
             expect(h.state.reviewedCount).toBe(2);
@@ -1943,6 +1990,7 @@ describe("BackgroundReviewer (O7)", () => {
                 expect(mostAnalysesRunning).toBe(1);
                 expect(h.pruneSourcesMock).toHaveBeenLastCalledWith(
                     lastSourceIds,
+                    expect.any(Array),
                     REVIEW_RULES_VERSION,
                 );
                 expect(Object.keys(h.state.sources).sort()).toEqual(lastSourceIds);
@@ -2065,7 +2113,7 @@ describe("BackgroundReviewer (O7)", () => {
             REVIEW_RULES_VERSION,
             GAME_SHEET_VERSION,
             [],
-            true,
+            { kind: "full" },
         );
         expect(h.state.sources["database:mine.db3"]).toEqual({
             kind: "ok",
@@ -2098,7 +2146,7 @@ describe("BackgroundReviewer (O7)", () => {
             REVIEW_RULES_VERSION,
             GAME_SHEET_VERSION,
             [],
-            true,
+            { kind: "full" },
         );
         expect(h.state.sources["database:mine.db3"]).toEqual({
             kind: "ok",
@@ -2634,7 +2682,7 @@ describe("requested reviews", () => {
         driver.start();
         await driver.waitForIdle();
         expect(h.state.phase).toBe("off");
-        expect(h.listSourcesMock).not.toHaveBeenCalled();
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
 
         const phases: string[] = [];
         h.analyzeGameMock.mockImplementationOnce(async () => {
@@ -2761,6 +2809,7 @@ describe("requested reviews", () => {
         h.summaries.set(`${MINE_SOURCE_ID}::${contentId}`, {
             input: { ...seed.input, contentId, state: "failed", failedAttempts: 2 },
             unseenPasses: 0,
+            analysisKey: null,
             sheet: null,
         });
         h.putGameSummaryMock.mockClear();
@@ -2860,9 +2909,12 @@ describe("requested reviews", () => {
         h.settings = { enabled: false, includeOlderGames: false, strength: "quick" };
         h.gamesByDb.set("db-mine", [OLD]);
         const other = { kind: "failed", code: "io", unreadableRows: 0 } as const;
-        h.state = { ...h.state, sources: { [OTHER_SOURCE_ID]: other } };
+        h.dbHandles.set("other.db3", makeDbHandle("db-other"));
+        h.identity = { ...h.identity, sources: [MINE_SOURCE, OTHER_SOURCE] };
         const driver = h.createDriver();
         driver.start();
+        await driver.waitForIdle();
+        h.state = { ...h.state, sources: { [OTHER_SOURCE_ID]: other } };
         await h.request(OLD);
         await driver.waitForIdle();
         expect(h.state.sources[OTHER_SOURCE_ID]).toEqual(other);
@@ -2882,5 +2934,713 @@ describe("requested reviews", () => {
         store.removeRequests(new Set([reviewRequestKey(request)]));
         expect(store.getRequests()).toEqual([second]);
         unsubscribe();
+    });
+});
+
+describe("stored reviews follow edited games, names and sources without the engine", () => {
+    const OLD = makeGame(2, { date: "2021.05.01", moves: OTHER_12_PLY_MOVES });
+    const commented = (game: NormalizedGame, comment = "a plan") => ({
+        ...game,
+        moves: game.moves.replace(/^1\. (\S+)/, `1. $1 {${comment}}`),
+    });
+    const off = { enabled: false, includeOlderGames: false, strength: "quick" } as const;
+    const pass = async (h: FakeHarness) => {
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        await driver.dispose();
+    };
+    /** Has `games` of mine.db3 reviewed, also those outside the window. */
+    const review = async (h: FakeHarness, games: NormalizedGame[]) => {
+        h.gamesByDb.set("db-mine", games);
+        h.settings = { ...h.settings, includeOlderGames: true };
+        await pass(h);
+        h.settings = { ...h.settings, includeOlderGames: false };
+        expect(h.shown()).toHaveLength(games.length);
+        h.analyzeGameMock.mockClear();
+        h.putGameSummaryMock.mockClear();
+        h.scheduledDelays.length = 0;
+    };
+    const shownRows = (h: FakeHarness) =>
+        h
+            .shown()
+            .filter((row) => row.input.state === "reviewed")
+            .map((row) => row.input.rowNumberHint);
+
+    const expectOneFailureLogged = async (game: NormalizedGame) => {
+        const id = shortGameId(await computeGameContentId(game));
+        const lines = prodMocks.warn.mock.calls.map(([line]) => String(line));
+        expect(lines.filter((line) => line.includes(`a try of ${id} failed`))).toHaveLength(1);
+    };
+
+    test("an old reviewed game keeps one review after a comment, also at another row", async () => {
+        const h = new FakeHarness();
+        await review(h, [OLD]);
+        for (const edited of [commented(OLD), { ...commented(OLD, "another"), id: 9 }]) {
+            h.gamesByDb.set("db-mine", [edited]);
+            await pass(h);
+            expect(shownRows(h)).toEqual([edited.id]);
+            expect([...h.summaries.values()].map((row) => row.input.contentId)).toEqual([
+                await computeGameContentId(edited),
+            ]);
+        }
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        expect(h.analyses.size).toBe(1);
+    });
+
+    test("the rebuild comes before a game that needs the engine, and survives stopped sessions", async () => {
+        const h = new FakeHarness();
+        await review(h, [OLD]);
+        h.gamesByDb.set("db-mine", [makeGame(1), commented(OLD)]);
+        for (let session = 0; session < 2; session++) {
+            // The engine works on the newer game until the application is closed.
+            let cancelled: (error: unknown) => void = () => {};
+            h.analyzeGameMock.mockImplementationOnce(
+                () => new Promise((_resolve, reject) => (cancelled = reject)),
+            );
+            const driver = h.createDriver();
+            driver.start();
+            await vi.waitFor(() => expect(h.analyzeGameMock).toHaveBeenCalledTimes(session + 1));
+            expect(shownRows(h)).toEqual([2]);
+            const closed = driver.dispose();
+            cancelled(CANCELLED_ANALYSIS);
+            await closed;
+        }
+        expect(shownRows(h)).toEqual([2]);
+    });
+
+    test("with automatic review off, a pass that serves requests rebuilds an edited recent game", async () => {
+        const h = new FakeHarness();
+        const recent = makeGame(1);
+        const requested = [
+            OLD,
+            makeGame(3, { date: "2020.01.01", moves: makeLongMoves(20), black: "Third" }),
+        ];
+        await review(h, [recent]);
+        h.settings = off;
+        h.gamesByDb.set("db-mine", [commented(recent), ...requested]);
+        const driver = h.createDriver();
+        for (const game of requested) await h.request(game);
+        driver.start();
+        await driver.waitForIdle();
+        expect(shownRows(h).sort()).toEqual([1, 2, 3]);
+        expect(h.summaries.size).toBe(3);
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(2);
+        await driver.dispose();
+    });
+
+    test("a request for a game that is rebuilt ends without the engine", async () => {
+        const h = new FakeHarness();
+        await review(h, [OLD]);
+        h.settings = off;
+        h.gamesByDb.set("db-mine", [commented(OLD)]);
+        await h.request(commented(OLD));
+        await pass(h);
+        expect(h.requests).toEqual([]);
+        expect(shownRows(h)).toEqual([2]);
+        expect(h.putGameSummaryMock).toHaveBeenCalledTimes(1);
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+    });
+
+    test("an old game never reviewed stays so at the row and day of a deleted reviewed one", async () => {
+        const h = new FakeHarness();
+        await review(h, [OLD]);
+        h.gamesByDb.set("db-mine", [
+            makeGame(2, { date: "2021.05.01", black: "Other" }),
+            // No analysis can exist for these; without the engine nothing is said about them.
+            makeGame(3, { date: "2021.05.01", moves: SHORT_4_PLY_MOVES }),
+            makeGame(4, { date: "2021.05.01", moves: "1. INVALID_MOVE" }),
+        ]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        expect(shownRows(h)).toEqual([]);
+        expect(h.analyses.size).toBe(1);
+        await driver.dispose();
+    });
+
+    test("a recent game that only looks like an edited one is reviewed in its order", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.gamesByDb.set("db-mine", [
+            makeGame(3, { moves: OTHER_12_PLY_MOVES }),
+            makeGame(4, { date: "2026.11.19", moves: makeLongMoves(20) }),
+        ]);
+        await pass(h);
+        expect(h.putGameSummaryMock.mock.calls.map(([input]) => input.rowNumberHint)).toEqual([
+            3, 4,
+        ]);
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(2);
+    });
+
+    test("a corrected own name gives reviewed games the player's side, whatever their age", async () => {
+        const h = new FakeHarness();
+        h.identity = { ...h.identity, names: ["Opponent"] };
+        await review(h, [OLD]);
+        expect(h.shown()[0].input.userSide).toBe("black");
+        h.identity = { ...h.identity, names: ["Felix"] };
+        await pass(h);
+        expect(h.shown()).toHaveLength(1);
+        expect(h.shown()[0].input.userSide).toBe("white");
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        expect(h.putGameSummaryMock).toHaveBeenCalledTimes(1);
+
+        h.putGameSummaryMock.mockClear();
+        await pass(h);
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+    });
+
+    test("in a source over the listing bound, an edited game counts once", async () => {
+        const h = new FakeHarness();
+        const older = makeGame(5, { date: "2026.11.01", moves: OTHER_12_PLY_MOVES });
+        await review(h, [makeGame(1), older]);
+        h.gamesByDb.set("db-mine", [
+            commented(makeGame(1)),
+            makeGame(4, { date: "2026.11.10", white: "A", black: "B" }),
+            older,
+        ]);
+        const driver = h.createDriver({ listingPageSize: 1, maxListingGames: 2 });
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.reconcileSourceMock.mock.lastCall![4]).toEqual({
+            kind: "newerThan",
+            dateKey: "20261110",
+        });
+        expect(shownRows(h).sort()).toEqual([1, 5]);
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        await driver.dispose();
+    });
+
+    test.each([
+        ["off", (h: FakeHarness, _driver: BackgroundReviewer): unknown => (h.settings = off)],
+        ["paused", (h: FakeHarness, _driver: BackgroundReviewer): unknown => (h.paused = true)],
+        ["noEngine", (h: FakeHarness, _driver: BackgroundReviewer): unknown => (h.engines = [])],
+        [
+            "engineFailed",
+            async (h: FakeHarness, driver: BackgroundReviewer) => {
+                h.analyzeGameMock.mockRejectedValue(new Error("engine broke"));
+                const reviewed = h.gamesByDb.get("db-mine")!;
+                h.gamesByDb.set(
+                    "db-mine",
+                    [11, 12, 13].map((id) => makeGame(id, { moves: makeLongMoves(id) })),
+                );
+                driver.requestPassNow();
+                await driver.waitForIdle();
+                h.gamesByDb.set("db-mine", reviewed);
+                h.analyzeGameMock.mockClear();
+            },
+        ],
+    ] as const)(
+        "while the phase is %s, sources and names are followed at once",
+        async (phase, block) => {
+            const h = new FakeHarness();
+            await review(h, [makeGame(1), OLD]);
+            const driver = h.createDriver();
+            const phases = new Set<string>();
+            if (phase !== "engineFailed") await block(h, driver);
+            driver.start();
+            await driver.waitForIdle();
+            if (phase === "engineFailed") await block(h, driver);
+            expect(h.state.phase).toBe(phase);
+            const listings = () => h.listSourcesMock.mock.calls.length;
+            const change = async (identity: Partial<OwnGamesIdentity>) => {
+                const before = listings();
+                h.identity = { ...h.identity, ...identity };
+                h.notifyStore();
+                await vi.waitFor(() => expect(listings()).toBe(before + 1));
+                phases.add(h.state.phase);
+                await driver.waitForIdle();
+                phases.add(h.state.phase);
+            };
+            await change({ sources: [] });
+            expect([h.shown().length, h.state.reviewedCount]).toEqual([0, 0]);
+            expect(h.state.sources).toEqual({});
+            await change({ sources: [MINE_SOURCE] });
+            expect([h.shown().length, h.state.reviewedCount]).toEqual([2, 2]);
+            await change({ names: [] });
+            expect(h.shown()).toHaveLength(0);
+            await change({ names: ["Felix"] });
+            expect(h.shown()).toHaveLength(2);
+            await change({ names: ["Opponent"] });
+            expect(h.shown().map((row) => row.input.userSide)).toEqual(["black", "black"]);
+
+            // Nothing changed: neither a write to a database nor a changed setting lists again.
+            const before = listings();
+            driver.requestPassNow();
+            h.notifyStore();
+            await driver.waitForIdle();
+            await Promise.resolve();
+            await driver.waitForIdle();
+            expect(listings()).toBe(before);
+            expect([...phases]).toEqual([phase]);
+            expect(h.analyzeGameMock).not.toHaveBeenCalled();
+            expect(h.analyses.size).toBe(2);
+
+            // A source Studio does not list any more loses its reviews.
+            h.dbHandles.delete("mine.db3");
+            await change({ sources: [] });
+            expect(h.summaries.size).toBe(0);
+            await driver.dispose();
+        },
+    );
+
+    test("a pass without the engine is tried again after a failed look-up, and never without the store", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.settings = off;
+        h.identity = { ...h.identity, sources: [] };
+        h.listSourcesMock.mockRejectedValueOnce(new Error("no list"));
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.shown()).toHaveLength(1);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.shown()).toHaveLength(0);
+
+        h.identity = { ...h.identity, sources: [MINE_SOURCE] };
+        h.pruneSourcesMock.mockRejectedValueOnce(new ReviewCacheCommandError("storage"));
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        const listings = h.listSourcesMock.mock.calls.length;
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.listSourcesMock).toHaveBeenCalledTimes(listings);
+        await driver.dispose();
+    });
+
+    test("during the player's own report nothing is listed", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.activeUserReports = 1;
+        const driver = h.createDriver();
+        h.listSourcesMock.mockClear();
+        driver.start();
+        h.identity = { ...h.identity, sources: [] };
+        h.notifyStore();
+        await driver.waitForIdle();
+        await Promise.resolve();
+        await driver.waitForIdle();
+        expect(h.state.phase).toBe("waitingForUserReport");
+        expect(h.listSourcesMock).not.toHaveBeenCalled();
+        await driver.dispose();
+    });
+
+    /** mine.db3 and other.db3, each with one reviewed game of the player "Opponent". */
+    const reviewTwoSources = async (h: FakeHarness) => {
+        h.dbHandles.set("other.db3", makeDbHandle("db-other"));
+        h.gamesByDb.set("db-other", [makeGame(5, { moves: OTHER_12_PLY_MOVES })]);
+        h.identity = { excluded: [], names: ["Opponent"], sources: [MINE_SOURCE, OTHER_SOURCE] };
+        h.gamesByDb.set("db-mine", [makeGame(1)]);
+        await pass(h);
+        expect(h.shown()).toHaveLength(2);
+        h.analyzeGameMock.mockClear();
+        h.scheduledDelays.length = 0;
+    };
+    const sides = (h: FakeHarness) => h.shown().map((row) => row.input.userSide);
+
+    test("a pass that serves a request also follows a changed name in the other sources", async () => {
+        const h = new FakeHarness();
+        const requested = { ...OLD, moves: makeLongMoves(20) };
+        await reviewTwoSources(h);
+        h.settings = off;
+        h.identity = { ...h.identity, names: ["Felix"] };
+        h.gamesByDb.set("db-mine", [makeGame(1), requested]);
+        await h.request(requested);
+        await pass(h);
+        expect(sides(h)).toEqual(["white", "white", "white"]);
+        expect(h.analyzeGameMock).toHaveBeenCalledTimes(1);
+    });
+
+    test("a failed engine does not keep a changed name from the sources after it", async () => {
+        const h = new FakeHarness();
+        await reviewTwoSources(h);
+        h.identity = { ...h.identity, names: ["Felix"] };
+        h.gamesByDb.set("db-mine", [
+            makeGame(1),
+            ...[11, 12, 13].map((id) => makeGame(id, { moves: makeLongMoves(id) })),
+        ]);
+        h.analyzeGameMock.mockRejectedValue(new Error("engine broke"));
+        await pass(h);
+        expect(h.state.phase).toBe("engineFailed");
+        expect(
+            h
+                .shown()
+                .filter((row) => row.input.state === "reviewed")
+                .map((row) => row.input.userSide),
+        ).toEqual(["white", "white"]);
+    });
+
+    test("a request does not wait for sheets of a new version", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        for (const row of h.summaries.values()) row.sheet!.version = GAME_SHEET_VERSION - 1;
+        h.gamesByDb.set("db-mine", [makeGame(1), OLD]);
+        await h.request(OLD);
+        await pass(h);
+        expect(h.putGameSummaryMock.mock.calls.map(([input]) => input.rowNumberHint)).toEqual([
+            2, 1,
+        ]);
+    });
+
+    test("a try without the engine that fails leaves the stored review", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.settings = off;
+        const makeSheetDue = () => {
+            for (const row of h.summaries.values()) row.sheet!.version = GAME_SHEET_VERSION - 1;
+        };
+        for (const fail of [
+            () => h.parsePgnMock.mockRejectedValueOnce(new Error("no answer")),
+            () => h.getAnalysisMock.mockRejectedValueOnce(new ReviewCacheCommandError("tooLarge")),
+            () =>
+                h.putGameSummaryMock.mockRejectedValueOnce(new ReviewCacheCommandError("tooLarge")),
+        ]) {
+            makeSheetDue();
+            fail();
+            await pass(h);
+            expect(shownRows(h)).toEqual([1]);
+            expect(h.state.failedCount).toBe(0);
+        }
+        // The next start tries again.
+        await pass(h);
+        expect([...h.summaries.values()][0].sheet?.version).toBe(GAME_SHEET_VERSION);
+    });
+
+    /** Makes the next listing of a source fail, page and row, when one game is read at a time. */
+    const failNextListing = (h: FakeHarness) => {
+        for (let read = 0; read < 2; read++) {
+            h.getGamesMock.mockImplementationOnce(async () => {
+                throw { tag: "backend-error", category: "io", message: "busy" };
+            });
+        }
+    };
+
+    test("a source that could not be read is tried again by itself after the poll interval, not before", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.settings = off;
+        h.identity = { ...h.identity, names: [] };
+        failNextListing(h);
+        const driver = h.createDriver({ listingPageSize: 1, idlePollIntervalMs: 20 });
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.state.sources[MINE_SOURCE_ID].kind).toBe("failed");
+        const listings = h.listSourcesMock.mock.calls.length;
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        // A change that alters no source and no name clears the timer and sets it again.
+        h.engines = [makeEngine("eng-2")];
+        h.notifyStore();
+        await Promise.resolve();
+        await driver.waitForIdle();
+        expect(h.listSourcesMock).toHaveBeenCalledTimes(listings);
+        expect(h.shown()).toHaveLength(1);
+
+        h.nowDate = new Date(h.nowDate.getTime() + 20);
+        await vi.waitFor(() => expect(h.shown()).toHaveLength(0));
+        await driver.dispose();
+    });
+
+    test("a request does not put off the retry of another source", async () => {
+        const h = new FakeHarness();
+        await reviewTwoSources(h);
+        h.settings = off;
+        h.identity = { ...h.identity, names: ["Felix"] };
+        failNextListing(h);
+        const driver = h.createDriver({ listingPageSize: 1 });
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.state.sources[MINE_SOURCE_ID].kind).toBe("failed");
+        const later = (ms: number) => (h.nowDate = new Date(h.nowDate.getTime() + ms));
+        later(200_000);
+        // The request waits, because its source cannot be read either.
+        failNextListing(h);
+        await h.request(makeGame(5, { moves: OTHER_12_PLY_MOVES }), OTHER_SOURCE_ID);
+        await driver.waitForIdle();
+        expect(h.requests).toHaveLength(1);
+        expect(h.scheduledDelays.at(-1)).toBe(400_000);
+        later(100_000);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(h.requests).toEqual([]);
+        expect(h.scheduledDelays.at(-1)).toBe(300_000);
+        later(300_000);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(sides(h)).toEqual(["white", "white"]);
+        await driver.dispose();
+    });
+
+    test("without the list of sources, a pass without the engine is tried again by itself", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.settings = off;
+        h.identity = { ...h.identity, sources: [] };
+        h.listSourcesMock.mockRejectedValueOnce(new Error("no list"));
+        const driver = h.createDriver({ idlePollIntervalMs: 20 });
+        driver.start();
+        await vi.waitFor(() => expect(h.shown()).toHaveLength(0));
+        await driver.dispose();
+    });
+
+    test.each([
+        [
+            "parsed",
+            (h: FakeHarness) => h.parsePgnMock.mockRejectedValueOnce(new Error("no answer")),
+        ],
+        ["read", (h: FakeHarness) => h.getDbGameMock.mockRejectedValueOnce(new Error("busy"))],
+        ["found at its row", (h: FakeHarness) => h.getDbGameMock.mockResolvedValueOnce(null)],
+        [
+            "reconciled",
+            (h: FakeHarness) =>
+                h.reconcileSourceMock.mockRejectedValueOnce(
+                    new ReviewCacheCommandError("invalidInput"),
+                ),
+        ],
+    ] as const)("a rebuild whose game could not be %s is tried again", async (_label, fail) => {
+        const h = new FakeHarness();
+        h.identity = { ...h.identity, names: ["Opponent"] };
+        await review(h, [makeGame(1)]);
+        h.settings = off;
+        h.identity = { ...h.identity, names: ["Felix"] };
+        fail(h);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(sides(h)).not.toEqual(["white"]);
+        expect(h.scheduledDelays.at(-1)).toBe(600_000);
+        h.nowDate = new Date(h.nowDate.getTime() + 600_000);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(sides(h)).toEqual(["white"]);
+        await driver.dispose();
+    });
+
+    test("with automatic review on or for a request, a failed rebuild leaves the stored review", async () => {
+        for (const requested of [false, true]) {
+            const h = new FakeHarness();
+            await review(h, [OLD]);
+            if (requested) h.settings = off;
+            // The review has the mark that its sheet could not be built.
+            for (const row of h.summaries.values()) {
+                row.sheet = { version: GAME_SHEET_VERSION, attempts: 1, present: false };
+            }
+            const parse = h.parsePgnMock.getMockImplementation()!;
+            h.parsePgnMock.mockRejectedValue(new Error("no answer"));
+            if (requested) await h.request(OLD);
+            prodMocks.warn.mockClear();
+            await pass(h);
+            // A request is followed by a second visit of its source.
+            if (!requested) await expectOneFailureLogged(OLD);
+            expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+            // The request waits with the sheet.
+            expect(h.requests).toHaveLength(requested ? 1 : 0);
+            expect(shownRows(h)).toEqual([2]);
+            expect(h.state.failedCount).toBe(0);
+            h.parsePgnMock.mockImplementation(parse);
+            h.settings = { ...off, enabled: true };
+            await pass(h);
+            expect([...h.summaries.values()][0].sheet?.present).toBe(true);
+            expect(h.requests).toEqual([]);
+            expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        }
+    });
+
+    test("an edited game whose rebuild failed while a request was served is tried again", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.settings = off;
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        h.gamesByDb.set("db-mine", [commented(makeGame(1)), OLD]);
+        // Its rebuild fails, before the request and in the second visit after it.
+        const parse = h.parsePgnMock.getMockImplementation()!;
+        h.parsePgnMock.mockImplementation(async (pgn, initialFen) => {
+            if (pgn.includes("a plan")) throw new Error("no answer");
+            return parse(pgn, initialFen);
+        });
+        await h.request(OLD);
+        await driver.waitForIdle();
+        expect(shownRows(h)).toEqual([2]);
+        expect(h.scheduledDelays.at(-1)).toBe(600_000);
+        h.parsePgnMock.mockImplementation(parse);
+        h.nowDate = new Date(h.nowDate.getTime() + 600_000);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(shownRows(h).sort()).toEqual([1, 2]);
+        await driver.dispose();
+    });
+
+    test.each([
+        ["automatic review is switched off", (h: FakeHarness): unknown => (h.settings = off)],
+        ["the reviewer is paused", (h: FakeHarness): unknown => (h.paused = true)],
+    ] as const)(
+        "an edited game hidden by a pass is rebuilt when %s in between",
+        async (_label, stop) => {
+            const h = new FakeHarness();
+            await reviewTwoSources(h);
+            const driver = h.createDriver();
+            driver.start();
+            await driver.waitForIdle();
+            const edited = commented(makeGame(1));
+            h.gamesByDb.set("db-mine", [edited]);
+            // The review is hidden, its successor not yet written.
+            h.getDbGameMock.mockImplementationOnce(async () => {
+                stop(h);
+                h.notifyStore();
+                return edited;
+            });
+            h.getGamesMock.mockClear();
+            driver.requestPassNow();
+            await vi.waitFor(() => expect(shownRows(h).sort()).toEqual([1, 5]));
+            await driver.waitForIdle();
+            expect(h.analyzeGameMock).not.toHaveBeenCalled();
+            // The source that was in line is not listed for it.
+            expect(h.getGamesMock.mock.calls.map(([database]) => database.id.id)).toEqual([
+                "db-mine",
+                "db-mine",
+            ]);
+            await driver.dispose();
+        },
+    );
+
+    test("a cancelled rebuild and a refused choice of sources are tried again", async () => {
+        for (const refuse of [
+            (h: FakeHarness) => h.parsePgnMock.mockRejectedValueOnce(CANCELLED_ANALYSIS),
+            (h: FakeHarness) =>
+                h.reconcileSourceMock.mockRejectedValueOnce(
+                    new ReviewCacheCommandError("cancelled"),
+                ),
+            (h: FakeHarness) => h.getGamesMock.mockRejectedValueOnce(CANCELLED_ANALYSIS),
+            (h: FakeHarness) =>
+                h.pruneSourcesMock.mockRejectedValueOnce(new ReviewCacheCommandError("tooLarge")),
+            (h: FakeHarness) =>
+                h.pruneSourcesMock.mockRejectedValueOnce(new ReviewCacheCommandError("cancelled")),
+        ]) {
+            const h = new FakeHarness();
+            await reviewTwoSources(h);
+            h.settings = off;
+            h.identity = { ...h.identity, names: ["Felix"], sources: [OTHER_SOURCE] };
+            refuse(h);
+            const driver = h.createDriver();
+            driver.start();
+            await driver.waitForIdle();
+            expect(h.scheduledDelays.at(-1)).toBe(600_000);
+            h.nowDate = new Date(h.nowDate.getTime() + 600_000);
+            driver.requestPassNow();
+            await driver.waitForIdle();
+            expect(sides(h)).toEqual(["white"]);
+            await driver.dispose();
+        }
+    });
+
+    test("an edited game whose rebuild fails in several passes is not given up", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.gamesByDb.set("db-mine", [commented(makeGame(1))]);
+        const parse = h.parsePgnMock.getMockImplementation()!;
+        h.parsePgnMock.mockRejectedValue(new Error("no answer"));
+        for (let failing = 0; failing < 3; failing++) await pass(h);
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+        h.parsePgnMock.mockImplementation(parse);
+        await pass(h);
+        expect(shownRows(h)).toEqual([1]);
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+    });
+
+    test("a source that is not available when a name changes follows when it is back", async () => {
+        const h = new FakeHarness();
+        await reviewTwoSources(h);
+        h.settings = off;
+        h.identity = { ...h.identity, names: ["Felix"] };
+        const other = h.dbHandles.get("other.db3")!;
+        h.dbHandles.delete("other.db3");
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.state.sources[OTHER_SOURCE_ID]).toEqual({ kind: "missing" });
+        expect(h.scheduledDelays).toEqual([600_000]);
+        h.dbHandles.set("other.db3", other);
+        h.nowDate = new Date(h.nowDate.getTime() + 600_000);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(sides(h)).toEqual(["white", "white"]);
+        await driver.dispose();
+    });
+
+    test("with automatic review off, a request leaves no sheet of its source behind", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        for (const row of h.summaries.values()) row.sheet!.version = GAME_SHEET_VERSION - 1;
+        h.settings = off;
+        h.gamesByDb.set("db-mine", [makeGame(1), OLD]);
+        await h.request(OLD);
+        await pass(h);
+        expect([...h.summaries.values()].map((row) => row.sheet?.version)).toEqual([
+            GAME_SHEET_VERSION,
+            GAME_SHEET_VERSION,
+        ]);
+        expect(h.putGameSummaryMock.mock.calls.map(([input]) => input.rowNumberHint)).toEqual([
+            2, 1,
+        ]);
+        // Nothing is left to try again.
+        expect(h.scheduledDelays).toEqual([]);
+    });
+
+    test("a source that failed is not tried again once it is switched off", async () => {
+        const h = new FakeHarness();
+        await reviewTwoSources(h);
+        h.settings = off;
+        h.identity = { ...h.identity, names: ["Felix"] };
+        failNextListing(h);
+        const driver = h.createDriver({ listingPageSize: 1 });
+        driver.start();
+        await driver.waitForIdle();
+        expect(h.scheduledDelays).toEqual([600_000]);
+        h.identity = { ...h.identity, sources: [OTHER_SOURCE] };
+        h.notifyStore();
+        await vi.waitFor(() => expect(sides(h)).toEqual(["white"]));
+        await driver.waitForIdle();
+        expect(h.scheduledDelays).toEqual([600_000]);
+        await driver.dispose();
+    });
+
+    test("a failed engine leaves a review whose analysis is gone", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        h.analyses.clear();
+        for (const row of h.summaries.values()) row.sheet!.version = GAME_SHEET_VERSION - 1;
+        h.analyzeGameMock.mockRejectedValueOnce(new Error("engine broke"));
+        prodMocks.warn.mockClear();
+        await pass(h);
+        await expectOneFailureLogged(makeGame(1));
+        expect(h.putGameSummaryMock.mock.lastCall![0].state).toBe("failed");
+        expect(shownRows(h)).toEqual([1]);
+        expect(h.state.failedCount).toBe(0);
+    });
+
+    test("an analysis stored later proves an edited game in the same session", async () => {
+        const h = new FakeHarness();
+        await review(h, [OLD]);
+        const [[key, analysis]] = h.analyses;
+        h.analyses.clear();
+        h.gamesByDb.set("db-mine", [commented(OLD)]);
+        const driver = h.createDriver();
+        driver.start();
+        await driver.waitForIdle();
+        expect(shownRows(h)).toEqual([]);
+        // The player ran a report on the game.
+        h.analyses.set(key, analysis);
+        driver.requestPassNow();
+        await driver.waitForIdle();
+        expect(shownRows(h)).toEqual([2]);
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+        await driver.dispose();
     });
 });
