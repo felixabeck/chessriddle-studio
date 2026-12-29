@@ -43388,7 +43388,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A game played during a long background review waits until the whole backlog is done
 
-* **ID:** f-20261229-43 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-43 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/utils/coach/backgroundReviewer.ts:426`, `:447-460`, `:1016-1070`, `:692-702`
@@ -43397,6 +43397,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** in automatic work, after a finished game, end the pass when `pendingPassRequested` is set and let the pending pass start. No analysis is lost, and there is at most one new listing per reviewed game. Not in the part that serves requests. Two traps: autosave also counts as a database write, so do it only after a game that used the engine, not between quick sheet rebuilds; and a game that has just failed once would be tried again at once, so repair the entry "A broken engine uses up …" first or keep the games tried in this run out of the next queue.
 * **Proof:** red today: eight games wait, a newer one arrives after the first review: it is second. Controls: without a write the source is listed once; a game that failed is not tried twice in a row.
 * **Prior art:** d-20261128-17, d-20261129-24.
+* **Handled:** 2026-12-30, Claude Code (Opus 5.6), commit 3acb30581, together with f-20261229-42. Automatic work ends the pass after a game the engine reviewed when another pass is asked for, and that pass lists the sources again. The queue now covers all sources, newest first (`newestGamesFirst`), because a new game in a second source would otherwise still wait for the first one's backlog. Games that failed in the run are left alone until a pass that starts anew (`failedInRun`).
+* **Proof:** `backgroundReviewer.test.ts`: a game that arrives during the first review is second, in the same and in another source, with one new listing; a write between reviews without the engine or between requests ends no pass; a failed game is not tried twice in a row, also when it is alone or last.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"7907782a8a59cf4ae9a21b23d713003741220f78e15a1b6713de9e481180d575","header_sha256":"d3882f76ab1a4a69f46bb0224fefd14f0a24e1a31b7768792cce3186915d853a","header_status":"handled","input_sha256":"1103de1f9b0a917621203809a40a56b70e5340a4f86a52fb289f5545944a6f66","kind":"mutation-receipt","operation":"75dad4adcc24e55f57cd9381d2ec41b8f0339797927cee139149954176ac5b9d","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-43"],"target":"f-20261229-43","v":1} -->
 
 ### An own report that is not saved into the player's stored game leaves the old review in Insights and for the Coach
 
