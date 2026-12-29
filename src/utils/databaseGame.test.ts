@@ -843,3 +843,29 @@ test("a list snapshot whose ECO range ends before it starts is refused", () => {
     const inverted = { ...snapshot, query: { ...snapshot.query, ecoFrom: "C99", ecoTo: "B20" } };
     expect(databaseGameListSchema.safeParse(inverted).success).toBe(false);
 });
+
+test("a database game opened in the background is stored standing at its landing", async () => {
+    const { openDatabaseGame } = await import("./databaseGame");
+    const tabs = await import("./tabs");
+    const create = vi.spyOn(tabs, "createTab").mockResolvedValue(null);
+    const landing = { path: [0], boardState: "after-e4" };
+    await openDatabaseGame({
+        game: {
+            id: 1,
+            white: "A",
+            black: "B",
+            moves: "",
+            event: "?",
+            site: "?",
+            date: "2026.12.29",
+            result: "*",
+            fen: INITIAL_FEN,
+        } as NormalizedGame,
+        setTabs: vi.fn(),
+        addRecentFile: vi.fn(),
+        background: true,
+        landing,
+    });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ background: true, landing }));
+    create.mockRestore();
+});

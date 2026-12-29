@@ -124,6 +124,7 @@ vi.mock("@/state/atoms", () => ({
   notationFocusFamily: () => fixtures.atoms.notationFocus,
 }));
 vi.mock("jotai", () => ({
+  atom: () => ({}),
   useStore: () => fixtures.atomStore,
   useAtom: (atom: symbol) => {
     if (atom === fixtures.atoms.deck) return [fixtures.deck, fixtures.setDeck];

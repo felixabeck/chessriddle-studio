@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Pestañas y la página Nueva pestaña
 summary: Abre, cambia, reordena, renombra, duplica y cierra pestañas, y empieza a trabajar desde la página Nueva pestaña.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 La fila de navegación superior contiene el menú de la aplicación, un enlace fijado a [[page:library]] ({{label:SideBar.Library}}), las pestañas de página abiertas ([[page:accounts]], [[page:engines]], [[page:settings]]), tus pestañas de tablero y los botones {{label:Navigation.Feedback}} y {{label:Navigation.Assistant}}.
@@ -25,4 +25,5 @@ Gestiona las pestañas de tablero desde la barra de pestañas:
 - Arrastra una pestaña para reordenarla.
 - Haz clic derecho en una pestaña (o pulsa Mayús+F10 sobre una pestaña enfocada) para {{label:Tab.Duplicate}}, {{label:Tab.Rename}} o {{label:Tab.Close}}. También puedes pulsar F2 sobre una pestaña enfocada para renombrarla.
 - Cuando haya muchas pestañas abiertas, haz clic en {{label:Tab.AllTabs}} para elegir cualquier pestaña desde una lista.
+- Haz clic con la rueda del ratón en una partida, un archivo o un enlace de la respuesta del Coach para abrirlo en una pestaña nueva sin moverte de donde estás. La pestaña nueva se ilumina un momento. Ctrl+clic (Cmd+clic en un Mac) hace lo mismo, salvo en las listas donde selecciona filas.
 - Cierra una pestaña de página ([[page:accounts]], [[page:engines]], [[page:settings]]) con su botón de cierre.

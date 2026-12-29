@@ -20,3 +20,10 @@
   padding: 0.25em;
   margin: -0.25em;
 }
+
+/* A tab opened behind the shown one, for as long as its mark is set (`openedInBackground.ts`).
+   Two classes, so the text color wins over the dimmed one of `ClosableTab`. */
+.tabItem.openedInBackground {
+  background: color-mix(in srgb, var(--cf-primary) 38%, transparent);
+  color: var(--cf-foreground);
+}

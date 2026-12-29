@@ -1,6 +1,7 @@
 import { Menu, Text, UnstyledButton } from "@mantine/core";
 import { BookOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { openControlProps } from "@/utils/openGesture";
 import { fitMenuToWindow } from "@/components/common/menuFit";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import type { DepartureGame, RepertoireDeparture } from "@/utils/coach/insights";
@@ -13,9 +14,13 @@ export interface RepertoireDepartureActions {
   /** `reviewedGameKey` of the game being opened, or `null`; every row waits for it. */
   openingKey: string | null;
   /** Opens the game on the board at the position before the move that left the repertoire. */
-  onOpenGame: (game: DepartureGame) => void;
+  onOpenGame: (game: DepartureGame, background: boolean) => void;
   /** Opens the repertoire at that position, read from `game`. */
-  onOpenInRepertoire: (departure: RepertoireDeparture, game: DepartureGame) => void;
+  onOpenInRepertoire: (
+    departure: RepertoireDeparture,
+    game: DepartureGame,
+    background: boolean,
+  ) => void;
 }
 
 /**
@@ -79,7 +84,10 @@ export function RepertoireDepartureRow({
         >
           <Menu.Item
             leftSection={<BookOpen size="0.875rem" strokeWidth={2} aria-hidden />}
-            onClick={() => onOpenInRepertoire(departure, newest)}
+            {...openControlProps(
+              () => onOpenInRepertoire(departure, newest, false),
+              () => onOpenInRepertoire(departure, newest, true),
+            )}
             data-testid="coach-repertoire-departure-repertoire"
           >
             {t("Coach.Insights.RepertoireShowInRepertoire")}
@@ -89,7 +97,10 @@ export function RepertoireDepartureRow({
           {departure.games.map((game) => (
             <Menu.Item
               key={`${game.sourceId}:${game.contentId}`}
-              onClick={() => onOpenGame(game)}
+              {...openControlProps(
+                () => onOpenGame(game, false),
+                () => onOpenGame(game, true),
+              )}
               rightSection={
                 <Text size="xs" c="dimmed" className={marks.departureGameDate}>
                   {game.date ?? "—"}

@@ -1,3 +1,4 @@
+import { wheelClick } from "@/tests/pointer";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -47,6 +48,7 @@ const game = (
     date: "2026.04.01",
   }) as CrossTableGame;
 
+const onOpenInBackground = vi.fn();
 async function render(games: CrossTableGame[], onOpen = vi.fn(), failure?: string) {
   const i18n = await catalogueI18n("de-DE");
   await act(async () =>
@@ -59,6 +61,7 @@ async function render(games: CrossTableGame[], onOpen = vi.fn(), failure?: strin
             failure={failure}
             resetKey={1}
             onOpen={onOpen}
+            onOpenInBackground={onOpenInBackground}
           />
         </MantineProvider>
       </I18nextProvider>,
@@ -101,6 +104,9 @@ test("a round robin shows the grid and its tie-break, and a result opens its gam
   expect(button.dataset.tooltip).toBe(button.getAttribute("aria-label"));
   await act(async () => button.click());
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(games[0]);
+  await wheelClick(button);
+  expect(onOpenInBackground).toHaveBeenCalledExactlyOnceWith(games[0]);
+  expect(onOpen).toHaveBeenCalledOnce();
 });
 
 test("an open shows the opponent's rank, the colour played and the result per round", async () => {

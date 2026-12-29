@@ -25,8 +25,21 @@ type OnShown = OpenReviewedGameDeps["onShown"];
 /** What every open from the Coach needs, for the game open and the repertoire open alike. */
 type SharedOpenDeps = Pick<
     OpenReviewedGameDeps,
-    "resolveDatabase" | "setTabs" | "store" | "navigateToBoard" | "requestReviewerPass" | "signal"
+    | "resolveDatabase"
+    | "setTabs"
+    | "store"
+    | "navigateToBoard"
+    | "requestReviewerPass"
+    | "signal"
+    | "background"
 >;
+
+type OpenMode = {
+    /** Opens the tab without showing it (wheel click or Ctrl/Cmd+click). */
+    background?: boolean;
+};
+/** `onShown` is told the tab that shows the game; a background open shows none. */
+type GameOpenOptions = OpenMode & { onShown?: OnShown };
 
 /** The key of a reviewed game while it is being opened: its source and content identifier. */
 export function reviewedGameKey(target: ReviewedGameTarget): string {
@@ -42,38 +55,40 @@ export function reviewedGameKey(target: ReviewedGameTarget): string {
  * Without `resolveDatabase` the current listing is resolved by look-up source key
  * (`resolveSourceDatabase`) at each click, so a panel that stayed open while databases changed
  * never uses an old list and a failed load is not kept. A newer open and unmounting abort a
- * running one. `open` is `openResult` plus a toast for `changed`, `ambiguous` and
+ * running one. A background open is apart from that: the player goes on clicking while it runs, so
+ * several run at once, none is aborted by another open or by unmounting, and none sets
+ * `openingKey`. `open` is `openResult` plus a toast for `changed`, `ambiguous` and
  * `positionMissing`.
  * `openResult` tells `failed` as OpenFailed and leaves `changed`, `ambiguous` and
  * `positionMissing` to the caller. `declined` and `cancelled` are never toasted.
  */
 export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
-    open: (target: ReviewedGameTarget, onShown?: OnShown) => Promise<void>;
+    open: (target: ReviewedGameTarget, options?: GameOpenOptions) => Promise<void>;
     /**
      * Opens the repertoire at the position where `game` left it (`openDepartureInRepertoire`).
      * Told like `open`, and a position the repertoire no longer has as a warning.
      */
-    openInRepertoire: (target: {
-        game: ReviewedGameTarget & { ply: number };
-        fileName: string;
-    }) => Promise<void>;
+    openInRepertoire: (
+        target: { game: ReviewedGameTarget & { ply: number }; fileName: string },
+        mode?: OpenMode,
+    ) => Promise<void>;
     /**
      * Opens the place of the repertoire a Coach answer links to (`openRepertoireLink`). A place
      * that is gone, unclear or not known for sure is told as a warning and opens nothing.
      */
-    openLinkedRepertoire: (link: PersonalRepertoireLink) => Promise<void>;
+    openLinkedRepertoire: (link: PersonalRepertoireLink, mode?: OpenMode) => Promise<void>;
     /**
      * Opens a game note on the board: the source game when it still resolves, otherwise a
      * reconstructed main line. Pending UI keys on the note's analysis key.
      */
-    openNote: (note: GameNote, takeaway?: GameNoteTakeaway) => Promise<void>;
+    openNote: (note: GameNote, takeaway?: GameNoteTakeaway, mode?: OpenMode) => Promise<void>;
     /**
      * Opens a reviewed game and returns the opener's result. `failed` is told as OpenFailed;
      * `changed`, `ambiguous` and `positionMissing` are left to the caller.
      */
     openResult: (
         target: ReviewedGameTarget,
-        onShown?: OnShown,
+        options?: GameOpenOptions,
     ) => Promise<OpenReviewedGameResult | null>;
     /**
      * `reviewedGameKey` of the game being opened, `repertoireLinkKey` of a repertoire link, a
@@ -100,16 +115,22 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     }, []);
 
     /**
-     * Runs one open at a time: a newer one aborts the running one, and so does unmounting. `task`
-     * gets what every open needs. Returned-status toasts belong to the caller; uncaught throws
-     * still toast OpenFailed.
+     * Runs one open at a time: a newer one aborts the running one, and so does unmounting.
+     * Background opens run beside it to their end. `task` gets what every open needs.
+     * Returned-status toasts belong to the caller; uncaught throws still toast OpenFailed.
      */
     const withOpenDeps = useCallback(
-        async (pendingKey: string, task: (deps: SharedOpenDeps) => Promise<void>) => {
-            abortRef.current?.abort();
+        async (
+            pendingKey: string,
+            { background = false }: OpenMode,
+            task: (deps: SharedOpenDeps) => Promise<void>,
+        ) => {
             const controller = new AbortController();
-            abortRef.current = controller;
-            setOpeningKey(pendingKey);
+            if (!background) {
+                abortRef.current?.abort();
+                abortRef.current = controller;
+                setOpeningKey(pendingKey);
+            }
             const resolveDatabase: ResolveDatabase =
                 resolveRef.current ??
                 ((sourceId) => resolveSourceDatabase(sourceId, { signal: controller.signal }));
@@ -121,6 +142,7 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
                     navigateToBoard: () => navigate({ to: "/" }),
                     requestReviewerPass: () => bumpTrigger((n) => n + 1),
                     signal: controller.signal,
+                    background,
                 });
             } catch (error) {
                 if (!controller.signal.aborted) {
@@ -154,9 +176,10 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     const run = useCallback(
         async (
             target: ReviewedGameTarget,
+            mode: OpenMode,
             task: (deps: SharedOpenDeps) => Promise<OpenDepartureInRepertoireResult>,
         ) => {
-            await withOpenDeps(reviewedGameKey(target), async (deps) => {
+            await withOpenDeps(reviewedGameKey(target), mode, async (deps) => {
                 const outcome = await task(deps);
                 if (deps.signal?.aborted) return;
                 if (outcome.status === "changed" || outcome.status === "ambiguous") {
@@ -179,10 +202,10 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     const openResult = useCallback(
         async (
             target: ReviewedGameTarget,
-            onShown?: OnShown,
+            { onShown, ...mode }: GameOpenOptions = {},
         ): Promise<OpenReviewedGameResult | null> => {
             let outcome: OpenReviewedGameResult | null = null;
-            await withOpenDeps(reviewedGameKey(target), async (deps) => {
+            await withOpenDeps(reviewedGameKey(target), mode, async (deps) => {
                 outcome = await openReviewedGame(target, {
                     ...deps,
                     addRecentFile,
@@ -202,8 +225,8 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     );
 
     const open = useCallback(
-        async (target: ReviewedGameTarget, onShown?: OnShown) => {
-            const outcome = await openResult(target, onShown);
+        async (target: ReviewedGameTarget, options?: GameOpenOptions) => {
+            const outcome = await openResult(target, options);
             if (outcome?.status === "changed" || outcome?.status === "ambiguous") {
                 notifyNoneOpened(outcome.status);
             } else if (outcome?.status === "positionMissing") {
@@ -217,14 +240,16 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     );
 
     const openInRepertoire = useCallback(
-        (target: { game: ReviewedGameTarget & { ply: number }; fileName: string }) =>
-            run(target.game, (deps) => openDepartureInRepertoire(target, deps)),
+        (
+            target: { game: ReviewedGameTarget & { ply: number }; fileName: string },
+            mode: OpenMode = {},
+        ) => run(target.game, mode, (deps) => openDepartureInRepertoire(target, deps)),
         [run],
     );
 
     const openLinkedRepertoire = useCallback(
-        (link: PersonalRepertoireLink) =>
-            withOpenDeps(repertoireLinkKey(link), async (deps) => {
+        (link: PersonalRepertoireLink, mode: OpenMode = {}) =>
+            withOpenDeps(repertoireLinkKey(link), mode, async (deps) => {
                 const outcome = await openRepertoireLink(link, deps);
                 if (deps.signal?.aborted) return;
                 const warn = (message: string) => notifications.show({ color: "warning", message });
@@ -242,8 +267,8 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     );
 
     const openNote = useCallback(
-        (note: GameNote, takeaway?: GameNoteTakeaway) =>
-            withOpenDeps(note.analysisKey, (deps) =>
+        (note: GameNote, takeaway?: GameNoteTakeaway, mode: OpenMode = {}) =>
+            withOpenDeps(note.analysisKey, mode, (deps) =>
                 openGameNoteOnBoard(note, takeaway, {
                     ...deps,
                     addRecentFile,

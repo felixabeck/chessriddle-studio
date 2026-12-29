@@ -1,3 +1,4 @@
+import { wheelClick } from "@/tests/pointer";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -79,7 +80,9 @@ describe("a game link in a personal Coach answer (step 9)", () => {
     const onOpen = vi.fn();
     const button = await mount(game, onOpen);
     await act(async () => button.click());
-    expect(onOpen).toHaveBeenCalledWith(game);
+    expect(onOpen).toHaveBeenCalledWith(game, false);
+    await wheelClick(button);
+    expect(onOpen).toHaveBeenLastCalledWith(game, true);
   });
 
   test("is marked busy only while its game is being opened", async () => {

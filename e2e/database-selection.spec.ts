@@ -167,6 +167,29 @@ test("Ctrl- and Shift-click select games, and the bar exports and copies them in
     await expect(selectionBar(page)).toHaveCount(0);
 });
 
+test("a wheel click opens games behind the list, which keeps its page and selection", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario(scenario());
+    await openDatabase(page);
+    const tabs = page.locator("button[data-tab-id]");
+    const before = await tabs.count();
+    await gameRow(page, 2).click();
+    await gameRow(page, 5).click({ button: "middle" });
+    await gameRow(page, 6).click({ button: "middle" });
+    await expect(tabs).toHaveCount(before + 2);
+    const lit = page.locator("[data-opened-in-background]");
+    await expect(lit).toHaveCount(0);
+    await gameRow(page, 5).click({ button: "middle" });
+    await expect(lit).toHaveCount(1);
+    await expect(lit).toContainText("White 005");
+    await expect(tabs).toHaveCount(before + 2);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
+    await expect(gameRow(page, 2)).toHaveAttribute("aria-selected", "true");
+    await expect(gameRow(page, 5)).toHaveAttribute("aria-selected", "false");
+});
+
 test("Ctrl+A selects every result of the search, also rows that are not loaded", async ({
     page,
     mockScenario,

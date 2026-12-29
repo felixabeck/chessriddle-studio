@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Schede e pagina Nuova scheda
 summary: Apri, cambia, riordina, rinomina, duplica e chiudi le schede e avvia le attività dalla pagina Nuova scheda.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 La riga di navigazione in alto contiene il menu dell’applicazione, un collegamento fissato a [[page:library]] ({{label:SideBar.Library}}), le eventuali schede di pagina aperte ([[page:accounts]], [[page:engines]], [[page:settings]]), le tue schede scacchiera e i pulsanti {{label:Navigation.Feedback}} e {{label:Navigation.Assistant}}.
@@ -25,4 +25,5 @@ Gestisci le schede scacchiera dalla barra delle schede:
 - Trascina una scheda per riordinarla.
 - Fai clic con il tasto destro su una scheda (o premi Maiusc+F10 su una scheda selezionata) per {{label:Tab.Duplicate}}, {{label:Tab.Rename}} o {{label:Tab.Close}}. Puoi anche premere F2 su una scheda selezionata per rinominarla.
 - Quando sono aperte molte schede, fai clic su {{label:Tab.AllTabs}} per scegliere qualsiasi scheda da un elenco.
+- Fai clic con la rotellina del mouse su una partita, un file o un link nella risposta del Coach per aprirlo in una nuova scheda restando dove sei. La nuova scheda si illumina per un momento. Ctrl+clic (Cmd+clic su Mac) fa lo stesso, tranne negli elenchi in cui seleziona le righe.
 - Chiudi una scheda di pagina ([[page:accounts]], [[page:engines]], [[page:settings]]) usando il relativo pulsante di chiusura.

@@ -11,6 +11,7 @@ import { setFileFreshness } from "@/state/fileFreshness";
 import { beginFileOpen, StaleFileGameError } from "@/state/fileStructureChange";
 import { getFileGameName, loadFileGame } from "./files";
 import { fileWorkspaceKey } from "./pathCapabilities";
+import { fileOpenOrigin } from "./tabFiles";
 import { createTab, type SetTabs } from "./tabs";
 import { locateBoardState } from "./treeReducer";
 
@@ -34,10 +35,13 @@ export async function openFile(
          * without focusing the notation there; at its start when the game does not hold it.
          */
         cursorAt?: string;
+        /** Open the tab without showing it (`openTabInBackground`). */
+        background?: boolean;
     },
 ) {
     // A repertoire file opens as its tree tab; one of its games opens when it is asked for.
-    if (options?.gameNumber === undefined && file.metadata.type === "repertoire") {
+    const gameOrigin = fileOpenOrigin(file, options?.gameNumber);
+    if (gameOrigin.kind === "repertoireTree") {
         const { openTreeTab } = await import("./openTreeTab");
         return openTreeTab(file, setTabs, options);
     }
@@ -70,11 +74,9 @@ export async function openFile(
             ownerId: options?.ownerId,
             store,
             signal: options?.signal,
-            gameOrigin: {
-                kind: "file",
-                file,
-                gameNumber,
-            },
+            background: options?.background,
+            landing: options?.landing,
+            gameOrigin,
         });
         if (id === null) return null;
 

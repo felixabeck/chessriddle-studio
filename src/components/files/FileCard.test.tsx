@@ -1,3 +1,4 @@
+import { ctrlClick, wheelClick } from "@/tests/pointer";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -1127,6 +1128,24 @@ describe("FileCard", () => {
       }),
     ]);
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/" });
+  });
+
+  test("a wheel click on a row or on Open game opens the game once, behind the Library", async () => {
+    mocks.readGame.mockResolvedValue(stampedGame('[Event "Fresh second"]\n\n1. d4 *'));
+    await renderActualList();
+    const list = container.querySelectorAll<HTMLElement>('[data-line-index] [role="button"]');
+    const numbers = () =>
+      getDefaultStore()
+        .get(tabsAtom)
+        .map((tab) => tab.gameOrigin.kind === "file" && tab.gameOrigin.gameNumber);
+    await wheelClick(list[1]);
+    await vi.waitFor(() => expect(numbers()).toEqual([1]));
+    await ctrlClick(list[1]);
+    await wheelClick(openButton());
+    await vi.waitFor(() => expect(numbers()).toEqual([1, 0]));
+    // The previewed game is still the first one, and the page has not changed.
+    expect(list[0].getAttribute("aria-current")).toBe("true");
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   test("row-focused Enter opens and remembers the non-first file game without a preceding click", async () => {

@@ -71,3 +71,22 @@ export async function clickAndFocus(element: HTMLElement, runTimers: () => void)
     });
     await act(async () => runTimers());
 }
+
+/** Clicks `target` with the mouse wheel; returns the press, whose default starts autoscroll. */
+export async function wheelClick(target: Element): Promise<MouseEvent> {
+    const init = { bubbles: true, cancelable: true, button: 1 };
+    const press = new MouseEvent("mousedown", init);
+    await act(async () => {
+        target.dispatchEvent(press);
+        target.dispatchEvent(new MouseEvent("auxclick", init));
+    });
+    return press;
+}
+
+/** Clicks `target` with Ctrl held. */
+export async function ctrlClick(target: Element): Promise<void> {
+    await act(async () => {
+        const init = { bubbles: true, cancelable: true, ctrlKey: true, detail: 1 };
+        target.dispatchEvent(new MouseEvent("click", init));
+    });
+}

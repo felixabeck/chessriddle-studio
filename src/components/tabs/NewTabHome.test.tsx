@@ -1,3 +1,4 @@
+import { ctrlClick, wheelClick } from "@/tests/pointer";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { MantineProvider } from "@mantine/core";
 import i18n from "i18next";
@@ -1607,4 +1608,120 @@ test("a book picked again goes on at the page and in the view it was left in", a
   await click("Home.Card.OpenBook.Button");
   await act(async () => {});
   expect(store.get(tabsAtom)[0]).toMatchObject({ book: { handle, ...left } });
+});
+
+test("a wheel click opens a recent game or file beside the New Tab page, never practice", async () => {
+  store.set(recentFilesAtom, [
+    { kind: "database", database, gameId: game.id, name: "Recent game", lastOpened: 2 },
+    { name: "Recent file", type: "game", handle: handle("recent"), lastOpened: 1 },
+  ]);
+  mocks.listing = { data: [file("Repertoire", "repertoire")], isLoading: false, error: undefined };
+  mocks.due.Repertoire = { count: 2, failed: false };
+  await render();
+  const row = (name: string) => rows().find((item) => item.textContent?.includes(name))!;
+  await wheelClick(row("Recent game"));
+  await vi.waitFor(() => expect(mocks.openGame).toHaveBeenCalledOnce());
+  expect(mocks.openGame.mock.calls[0][0]).toMatchObject({ game, background: true });
+  expect(mocks.openGame.mock.calls[0][0]).not.toHaveProperty("ownerId");
+  await ctrlClick(row("Recent file"));
+  await vi.waitFor(() => expect(mocks.openFile).toHaveBeenCalledOnce());
+  expect(mocks.openFile.mock.calls[0][2]).toEqual({ store, background: true });
+
+  await filter("due");
+  await wheelClick(row("Repertoire"));
+  expect(mocks.openFile).toHaveBeenCalledOnce();
+  expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+test("a wheel click on a file of several games asks which one, and opens the choice behind", async () => {
+  store.set(recentFilesAtom, [
+    { name: "Several", type: "game", handle: handle("several"), lastOpened: 1 },
+  ]);
+  mocks.count.mockResolvedValue(2);
+  await render();
+  await wheelClick(rows()[0]);
+  const chapter = await vi.waitFor(() => {
+    const found = host.querySelector<HTMLElement>('[data-line-index="1"] [role="button"]');
+    expect(found?.textContent).not.toContain("...");
+    return found!;
+  });
+  expect(mocks.openFile).not.toHaveBeenCalled();
+  await ctrlClick(chapter);
+  expect(mocks.openFile.mock.calls[0][2]).toMatchObject({ gameNumber: 1, background: true });
+  expect(mocks.openFile.mock.calls[0][2]).not.toHaveProperty("ownerId");
+  expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+test("a wheel click on a replaced recent file takes it off the list", async () => {
+  store.set(recentFilesAtom, [
+    { name: "Replaced", type: "game", handle: handle("replaced"), lastOpened: 1 },
+  ]);
+  await render();
+  // The open itself can report a conflict on a file that is still there.
+  mocks.openFile.mockRejectedValueOnce(replaced);
+  await wheelClick(rows()[0]);
+  expect(store.get(recentFilesAtom)).toHaveLength(1);
+  mocks.count.mockRejectedValueOnce(replaced);
+  await wheelClick(rows()[0]);
+  expect(store.get(recentFilesAtom)).toEqual([]);
+  expect(mocks.notify).toHaveBeenCalledTimes(2);
+});
+
+test("a wheel click on a file that is gone when it opens takes it off the list", async () => {
+  store.set(recentFilesAtom, [
+    { name: "Gone", type: "game", handle: handle("gone"), lastOpened: 1 },
+  ]);
+  await render();
+  mocks.openFile.mockRejectedValueOnce({ category: "not-found", message: "gone" });
+  await wheelClick(rows()[0]);
+  expect(store.get(recentFilesAtom)).toEqual([]);
+});
+
+test("a background open of a changed game lists the file's games again", async () => {
+  store.set(recentFilesAtom, [
+    { name: "Several", type: "game", handle: handle("several"), lastOpened: 1 },
+  ]);
+  mocks.count.mockResolvedValue(2);
+  await render();
+  await open("Several");
+  const chapter = await vi.waitFor(() => {
+    const found = host.querySelector<HTMLElement>('[data-line-index="1"] [role="button"]');
+    expect(found?.textContent).not.toContain("...");
+    return found!;
+  });
+  mocks.readGames.mockClear();
+  mocks.openFile.mockRejectedValueOnce(new StaleFileGameError());
+  await wheelClick(chapter);
+  await vi.waitFor(() => expect(mocks.readGames).toHaveBeenCalled());
+  expect(mocks.notify).toHaveBeenCalledOnce();
+});
+
+test("a background open that fails is told also after its list of games is gone", async () => {
+  const recent = { name: "Several", type: "game" as const, handle: handle("several") };
+  store.set(recentFilesAtom, [{ ...recent, lastOpened: 1 }]);
+  mocks.count.mockResolvedValue(2);
+  let fail!: (cause: unknown) => void;
+  mocks.openFile.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+  await render();
+  await open("Several");
+  const chapter = await vi.waitFor(() => {
+    const found = host.querySelector<HTMLElement>('[data-line-index="1"] [role="button"]');
+    expect(found?.textContent).not.toContain("...");
+    return found!;
+  });
+  await wheelClick(chapter);
+  await filter("repertoires");
+  await act(async () => fail(replaced));
+  expect(mocks.notify).toHaveBeenCalledOnce();
+  expect(store.get(recentFilesAtom)).toHaveLength(1);
+});
+
+test("a wheel click opens one of the player's own games beside the page", async () => {
+  mocks.feed.games = [{ collection, game }];
+  await render();
+  await filter("games");
+  await wheelClick(rows().find((item) => item.textContent?.includes("White - Black"))!);
+  await vi.waitFor(() => expect(mocks.openGame).toHaveBeenCalledOnce());
+  expect(mocks.openGame.mock.calls[0][0]).toMatchObject({ game, background: true });
+  expect(mocks.openGame.mock.calls[0][0]).not.toHaveProperty("ownerId");
 });

@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { gameRowActivation, OpenGameButton, useGameOpen } from "./gameOpen";
+import { gameRowActivation, OpenGameButton, rowWheelOpen, useGameOpen } from "./gameOpen";
 
 const pendingPublications = vi.hoisted(() => ({ enabled: false, record: vi.fn() }));
 vi.mock("react", async (importOriginal) => {
@@ -163,4 +163,38 @@ test("an admitted operation settles after unmount without publishing pending UI"
   });
   expect(onError).not.toHaveBeenCalled();
   expect(pendingPublications.record.mock.calls).toEqual([[true]]);
+});
+
+test("wheel clicks on a row open in the background beside a running open, nested buttons excluded", async () => {
+  const open = vi.fn((_target: number, background?: boolean) =>
+    background ? Promise.reject(new Error("unreadable")) : new Promise(() => undefined),
+  );
+  const onError = vi.fn();
+  function Rows() {
+    const { activate, openInBackground } = useGameOpen(open, onError);
+    return (
+      <div
+        data-row
+        {...gameRowActivation(1, activate)}
+        {...rowWheelOpen(() => void openInBackground(1))}
+      >
+        <span>Second</span>
+        <button>Delete</button>
+      </div>
+    );
+  }
+  await act(async () => root.render(<Rows />));
+  const press = (selector: string, type: string, button: number) =>
+    act(async () => {
+      host
+        .querySelector(selector)!
+        .dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button }));
+    });
+  await press("span", "dblclick", 0);
+  await press("span", "auxclick", 1);
+  await press("span", "auxclick", 1);
+  await press("button", "auxclick", 1);
+  await press("span", "auxclick", 2);
+  expect(open.mock.calls).toEqual([[1], [1, true], [1, true]]);
+  expect(onError).toHaveBeenCalledTimes(2);
 });

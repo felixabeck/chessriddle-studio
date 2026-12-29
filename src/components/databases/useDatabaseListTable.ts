@@ -3,7 +3,7 @@ import type { DataTableSortStatus } from "mantine-datatable";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { QueryOptions } from "@/bindings";
-import { gameRowActivation } from "@/components/common/gameOpen";
+import { gameRowActivation, rowWheelOpen } from "@/components/common/gameOpen";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import type { RecordsPerPageChoice } from "@/state/store/database";
@@ -46,6 +46,7 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
     sortOf,
     emptyText,
     activate,
+    openInBackground,
     multiSelect,
 }: {
     list: DatabaseListQueryResult<R>;
@@ -63,6 +64,8 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
     emptyText: string;
     /** Double-click or Enter on a row. */
     activate: (record: R) => void | Promise<void>;
+    /** Wheel click on a row. Ctrl/Cmd+click stays the selection's. */
+    openInBackground?: (record: R) => void | Promise<void>;
     multiSelect?: ListMultiSelect;
 }) {
     const { t } = useTranslation();
@@ -126,17 +129,23 @@ export function useDatabaseListTable<R extends { id: number }, Q extends ListQue
         scrollViewportRef,
         scrollAreaProps: tableScrollAreaProps,
         onScrollToBottom: mode === "all" ? loadMore : undefined,
-        customRowAttributes: (record: R) => ({
-            ...gameRowActivation(record, activate),
-            "aria-selected": isSelected(record.id),
-            "data-record-id": record.id,
-            // Shift-click extends the selection; it must not select the rows' text.
-            ...(multiSelect && {
-                onMouseDown: (event: React.MouseEvent) => {
-                    if (event.shiftKey) event.preventDefault();
-                },
-            }),
-        }),
+        customRowAttributes: (record: R) => {
+            const wheel = openInBackground && rowWheelOpen(() => void openInBackground(record));
+            return {
+                ...gameRowActivation(record, activate),
+                ...wheel,
+                "aria-selected": isSelected(record.id),
+                "data-record-id": record.id,
+                // Shift-click extends the selection; it must not select the rows' text. This replaces
+                // the wheel's own handler, so it runs that too.
+                ...(multiSelect && {
+                    onMouseDown: (event: React.MouseEvent) => {
+                        if (event.shiftKey) event.preventDefault();
+                        wheel?.onMouseDown(event);
+                    },
+                }),
+            };
+        },
         rowClassName: (record: R) => (isSelected(record.id) ? classes.selected : ""),
         noRecordsText:
             inlineFailureMessage(error, "database", t("Databases.LoadError.Title")) ?? emptyText,

@@ -24,6 +24,7 @@ import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { type ManagedDatabaseInfo, sameDatabaseHandle } from "@/utils/db";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import { tauri } from "@/platform/tauri";
+import { openTabInBackground } from "@/utils/backgroundTab";
 import { createTab, type GameOrigin } from "@/utils/tabs";
 import type { GameHeaders, TreeState } from "@/utils/treeReducer";
 import {
@@ -42,6 +43,7 @@ export type OpenGameNoteDeps = Pick<
     | "navigateToBoard"
     | "requestReviewerPass"
     | "signal"
+    | "background"
     | "addRecentFile"
     | "getDbGame"
     | "getGames"
@@ -135,16 +137,21 @@ async function copyNoteToAnalysisTab(
     if (!tree) return;
     const openTab = deps.createAnalysisTab ?? createTab;
     try {
-        const tabId = await openTab({
-            tab: {
-                name: `${note.white || "?"} – ${note.black || "?"}`,
-                type: "analysis",
-            },
-            setTabs: deps.setTabs,
-            initialTree: tree,
-            store: deps.store,
-        });
-        if (tabId !== null) {
+        const { background } = deps;
+        const create = () =>
+            openTab({
+                tab: {
+                    name: `${note.white || "?"} – ${note.black || "?"}`,
+                    type: "analysis",
+                },
+                setTabs: deps.setTabs,
+                initialTree: tree,
+                store: deps.store,
+                background,
+            });
+        if (background) {
+            await openTabInBackground({ store: deps.store, origin: null, open: create });
+        } else if ((await create()) !== null) {
             await deps.navigateToBoard();
         }
     } catch (error) {

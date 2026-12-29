@@ -293,6 +293,7 @@ function GameTable() {
       ? t("Databases.Game.NoAnnotatorGames")
       : t("Databases.Game.NoGamesFound"),
     activate: gameOpen.activate,
+    openInBackground: gameOpen.openInBackground,
     multiSelect: selection,
   });
   useGamesReveal({ file, store, list, isActive, revealRow });
@@ -660,6 +661,7 @@ function GameTable() {
             game={game}
             file={file}
             onOpen={gameOpen.activate}
+            onOpenInBackground={gameOpen.openInBackground}
             onEdit={openEditModal}
             pending={gameOpen.pending}
             onDeleted={(deletedFile, gameId) => {

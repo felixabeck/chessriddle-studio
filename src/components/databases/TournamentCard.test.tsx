@@ -1,3 +1,4 @@
+import { ctrlClick, wheelClick } from "@/tests/pointer";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
@@ -165,7 +166,7 @@ vi.mock("mantine-datatable", () => ({
     scrollViewportRef?: { current: HTMLDivElement | null };
     rowFactory?: unknown;
     height?: string | number;
-    onRowClick?: (row: { record: Record }) => void;
+    onRowClick?: (row: { record: Record; event: React.MouseEvent }) => void;
     customRowAttributes?: (record: Record) => object;
     rowClassName?: (record: Record) => string;
     noRecordsText?: string;
@@ -198,7 +199,7 @@ vi.mock("mantine-datatable", () => ({
                 key={game.id}
                 {...customRowAttributes?.(game)}
                 className={rowClassName?.(game)}
-                onClick={() => onRowClick?.({ record: game })}
+                onClick={(event) => onRowClick?.({ record: game, event })}
               >
                 <td>{columns?.find((column) => column.accessor === "actions")?.render?.(game)}</td>
                 <td>{game.white}</td>
@@ -1083,6 +1084,24 @@ test("a row click selects the game, and Enter or a double-click on a row opens i
   key(gameRows()[1], "Enter");
   await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledOnce());
   expect(mocks.createTab.mock.calls[0]?.[0]).toMatchObject({ headers: { id: 2 } });
+});
+
+test("Ctrl+click opens a row in the background once, and a row's Edit button only edits", async () => {
+  await renderThreeGames();
+  const [, edit] = gameRows()[1].querySelectorAll("button");
+  await ctrlClick(edit);
+  // An open would reach `createTab` only after its lookups.
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(mocks.createTab).not.toHaveBeenCalled();
+  await wheelClick(gameRows()[1]);
+  await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledTimes(1));
+  await ctrlClick(gameRows()[1]);
+  await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledTimes(2));
+  const [open] = gameRows()[1].querySelectorAll("button");
+  await ctrlClick(open);
+  await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledTimes(3));
+  for (const [args] of mocks.createTab.mock.calls)
+    expect(args).toMatchObject({ headers: { id: 2 }, background: true });
 });
 
 test("a double-click on a tournament game row opens that game", async () => {

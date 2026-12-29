@@ -21,6 +21,7 @@ import { selectStripTab } from "@/state/stripTab";
 import { dueTrainingTarget } from "@/components/panels/practice/fileDeckSources";
 import type { TrainingTarget } from "@/components/panels/practice/runPlanner";
 import type { Position } from "./practicePosition";
+import { inTurn, type Turns } from "./inTurn";
 import { fileWorkspaceKey } from "./pathCapabilities";
 import { createTab, findTreeTab, type SetTabs } from "./tabs";
 import { treeTabState } from "./treeTabState";
@@ -32,6 +33,8 @@ type OpenTreeTabOptions = {
     store?: ReturnType<typeof getDefaultStore>;
     signal?: AbortSignal;
     landing?: FocusLanding;
+    /** Leave the active tab as it is (`openTabInBackground`). */
+    background?: boolean;
 };
 
 /**
@@ -74,8 +77,8 @@ export async function dueTrainingTargetOf(
     return dueTrainingTarget(document, positions) ?? "tree";
 }
 
-/** The open of each file's tree tab that runs now: a second open of the file waits for it. */
-const opening = new Map<string, Promise<string | null>>();
+/** The opens of tree tabs, by file: a second open of a file waits for the first. */
+const opening: Turns = new Map();
 
 /**
  * Opens the tree tab of repertoire `file`, or activates the one already open (one per file, also
@@ -87,26 +90,18 @@ export async function openTreeTab(
     options?: OpenTreeTabOptions,
 ): Promise<string | null> {
     const store = options?.store ?? getDefaultStore();
-    const key = fileWorkspaceKey(file.handle);
-    // A running open of the file is waited for; its tab is then the one to activate. Waited for
-    // again when another open started meanwhile, so the check and the claim below run together.
-    for (let running = opening.get(key); running; running = opening.get(key)) {
-        await running.catch(() => null);
-    }
-    if (options?.signal?.aborted) throw cancellationError();
-    const active = activateTreeTab(file, store, options);
-    if (active !== undefined) return active;
-    const open = createTreeTab(file, setTabs, store, options);
-    opening.set(key, open);
-    try {
-        return await open;
-    } finally {
-        if (opening.get(key) === open) opening.delete(key);
-    }
+    return inTurn(opening, fileWorkspaceKey(file.handle), async () => {
+        if (options?.signal?.aborted) throw cancellationError();
+        const taken = takeTreeTab(file, store, options);
+        return taken === undefined ? createTreeTab(file, setTabs, store, options) : taken;
+    });
 }
 
-/** Activates the file's tree tab: its id, `null` when it could not be activated, else `undefined`. */
-function activateTreeTab(
+/**
+ * Takes the file's open tree tab, and shows it unless the open is a background one: its id, `null`
+ * when it could not be shown, `undefined` when none is open.
+ */
+function takeTreeTab(
     file: FileMetadata,
     store: ReturnType<typeof getDefaultStore>,
     options?: OpenTreeTabOptions,
@@ -118,12 +113,12 @@ function activateTreeTab(
         store.get(closingTabsAtom),
     );
     if (!existing) return undefined;
-    if (!store.set(activeTabAtom, existing.value)) return null;
-    focusTreeTab(file, existing.value, store, options);
+    if (!options?.background && !store.set(activeTabAtom, existing.value)) return null;
+    prepareTreeTab(file, existing.value, store, options);
     return existing.value;
 }
 
-function focusTreeTab(
+function prepareTreeTab(
     file: FileMetadata,
     id: string,
     store: ReturnType<typeof getDefaultStore>,
@@ -152,8 +147,8 @@ async function createTreeTab(
         const initialTree = await treeTabState(document, file);
         if (options?.signal?.aborted) throw cancellationError();
         // A tree tab another path opened meanwhile is the file's one tab.
-        const active = activateTreeTab(file, store, options);
-        if (active !== undefined) return active;
+        const taken = takeTreeTab(file, store, options);
+        if (taken !== undefined) return taken;
         const id = await createTab({
             tab: { name: file.name.replace(/\.pgn$/i, ""), type: "analysis" },
             setTabs,
@@ -161,6 +156,8 @@ async function createTreeTab(
             ownerId: options?.ownerId,
             store,
             signal: options?.signal,
+            background: options?.background,
+            landing: options?.landing,
             gameOrigin: {
                 kind: "repertoireTree",
                 file: { ...file, numGames: document.gameCount },
@@ -171,7 +168,7 @@ async function createTreeTab(
         if (document.tree)
             setFileFreshness(id, "verified", { verifiedRevision: document.revision });
         else setFileFreshness(id, "unverified");
-        focusTreeTab(file, id, store, options);
+        prepareTreeTab(file, id, store, options);
         return id;
     } finally {
         endOpen();

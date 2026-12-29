@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { PersonalRepertoireLink } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import { activeTabAtom, fileWorkspaceAtom, focusLandingFamily, tabsAtom } from "@/state/atoms";
+import { openedInBackgroundAtom } from "@/state/openedInBackground";
 import type { IndexedRepertoireFile, RepertoireSnapshot } from "@/state/repertoireIndex";
 import type { Tab } from "@/utils/tabs";
 import { defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
@@ -122,13 +123,14 @@ function harness(tabs: Tab[] = [GAME_TAB]) {
         store,
         openFile,
         navigateToBoard,
-        open: (target: PersonalRepertoireLink, signal?: AbortSignal) =>
+        open: (target: PersonalRepertoireLink, signal?: AbortSignal, background?: boolean) =>
             openRepertoireLink(target, {
                 store,
                 setTabs: vi.fn(),
                 navigateToBoard,
                 openFile: openFile as never,
                 signal,
+                background,
             }),
     };
 }
@@ -176,6 +178,64 @@ describe("openRepertoireLink", () => {
         });
         expect(store.get(focusLandingFamily("game"))).toBeNull();
         expect(navigateToBoard).toHaveBeenCalledOnce();
+    });
+
+    test("a background open leaves the shown tab and the page, and waits at the position", async () => {
+        show([file("f1", "Holland", [chapter(1, "Dutch", 2)])]);
+        const { open, openFile, store, navigateToBoard } = harness();
+        expect(await open(link(), undefined, true)).toEqual({ status: "opened", tabId: "opened" });
+        expect(openFile).toHaveBeenCalledWith(
+            expect.objectContaining({ name: "Holland" }),
+            expect.anything(),
+            expect.objectContaining({
+                gameNumber: 0,
+                background: true,
+                landing: { path: [2, 0], boardState: getBoardState(AFTER_D4_F5) },
+            }),
+        );
+        expect(store.get(focusLandingFamily("opened"))).toMatchObject({ path: [2, 0] });
+        expect(store.get(openedInBackgroundAtom).has("opened")).toBe(true);
+        expect(store.get(activeTabAtom)).toBe("game");
+        expect(navigateToBoard).not.toHaveBeenCalled();
+    });
+
+    test("a background open takes the chapter's open tab, and a click then shows it", async () => {
+        show([file("f1", "Holland")]);
+        const { open, openFile, store, navigateToBoard } = harness([
+            GAME_TAB,
+            chapterTab(1, tree(["d4"])),
+        ]);
+        await open(link(), undefined, true);
+        expect(store.get(activeTabAtom)).toBe("game");
+        expect(store.get(focusLandingFamily("chapter"))).toMatchObject({ path: [0, 0] });
+        await open(link());
+        expect(store.get(activeTabAtom)).toBe("chapter");
+        expect(navigateToBoard).toHaveBeenCalledOnce();
+        expect(openFile).not.toHaveBeenCalled();
+    });
+
+    test("a click while the background open runs waits for its tab instead of opening a second", async () => {
+        show([file("f1", "Holland")]);
+        const { open, openFile, store } = harness();
+        let finish!: () => void;
+        openFile.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    finish = () => {
+                        store.set(tabsAtom, [GAME_TAB, chapterTab(1, tree(["d4"]))]);
+                        resolve("chapter");
+                    };
+                }),
+        );
+        const behind = open(link(), undefined, true);
+        await vi.waitFor(() => expect(openFile).toHaveBeenCalledOnce());
+        const click = open(link());
+        await new Promise((resolve) => setTimeout(resolve));
+        finish();
+        await behind;
+        expect(await click).toEqual({ status: "opened", tabId: "chapter" });
+        expect(openFile).toHaveBeenCalledOnce();
+        expect(store.get(activeTabAtom)).toBe("chapter");
     });
 
     test("a file link opens the file's tree, without a chapter", async () => {

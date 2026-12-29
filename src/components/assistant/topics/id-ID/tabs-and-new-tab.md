@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Tab dan halaman Tab baru
 summary: Buka, ganti, susun ulang, ganti nama, duplikatkan, dan tutup tab, serta mulai bekerja dari halaman Tab baru.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 Baris navigasi di bagian atas memuat menu aplikasi, tautan tetap ke [[page:library]] ({{label:SideBar.Library}}), tab halaman yang terbuka ([[page:accounts]], [[page:engines]], [[page:settings]]), tab papan Anda, serta tombol {{label:Navigation.Feedback}} dan {{label:Navigation.Assistant}}.
@@ -25,4 +25,5 @@ Kelola tab papan dari deretan tab:
 - Seret sebuah tab untuk mengubah urutannya.
 - Klik kanan sebuah tab (atau tekan Shift+F10 pada tab yang difokus) untuk memilih {{label:Tab.Duplicate}}, {{label:Tab.Rename}}, atau {{label:Tab.Close}}. Anda juga dapat menekan F2 pada tab yang difokus untuk mengganti namanya.
 - Jika banyak tab terbuka, klik {{label:Tab.AllTabs}} untuk memilih tab dari daftar.
+- Klik partai, file, atau tautan dalam jawaban Pelatih dengan roda mouse untuk membukanya di tab baru sementara Anda tetap di tempat semula. Tab baru menyala sesaat. Ctrl+klik (Cmd+klik di Mac) melakukan hal yang sama, kecuali di daftar tempat klik itu memilih baris.
 - Tutup tab halaman ([[page:accounts]], [[page:engines]], [[page:settings]]) dengan tombol tutupnya.

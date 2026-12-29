@@ -6,7 +6,12 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import type { CrossTableGame, DatabaseHandle, Event, GameSort, NormalizedGame } from "@/bindings";
 import ConfirmModal from "@/components/common/ConfirmModal";
-import { gameRowActivation } from "@/components/common/gameOpen";
+import { openControlProps } from "@/utils/openGesture";
+import {
+  gameRowActivation,
+  isBackgroundRowClick,
+  rowWheelOpen,
+} from "@/components/common/gameOpen";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { inlineFailureMessage } from "@/components/files/notifyError";
@@ -240,11 +245,15 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
                   sortStatus={sort}
                   onSortStatusChange={setSort}
                   onScrollToBottom={mode === "all" ? list.loadMore : undefined}
-                  onRowClick={({ record }) => setSelectedGameId(record.id)}
+                  onRowClick={({ record, event }) => {
+                    if (isBackgroundRowClick(event)) void gameOpen.openInBackground(record);
+                    else setSelectedGameId(record.id);
+                  }}
                   customRowAttributes={(game) => {
                     const activation = gameRowActivation(game, gameOpen.activate);
                     return {
                       ...activation,
+                      ...rowWheelOpen(() => void gameOpen.openInBackground(game)),
                       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
                         activation.onKeyDown(event);
                         handleRowKeyDown(game, event);
@@ -264,7 +273,10 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
                             label={t("Common.Open")}
                             variant="filled"
                             color={theme.primaryColor}
-                            onClick={() => void gameOpen.activate(game)}
+                            {...openControlProps(
+                              () => void gameOpen.activate(game),
+                              () => void gameOpen.openInBackground(game),
+                            )}
                           >
                             <Eye size="1rem" strokeWidth={2} />
                           </IconAction>
@@ -359,6 +371,7 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: Databas
                   )}
                   resetKey={tournament.id}
                   onOpen={(game) => void crossTableOpen.activate(game)}
+                  onOpenInBackground={(game) => void crossTableOpen.openInBackground(game)}
                 />
               </Box>
             </Tabs.Panel>

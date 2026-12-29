@@ -598,10 +598,14 @@ export function NotebookSection({
     [openResult],
   );
 
-  const handleOpenGameNote = useCallback((note: GameNote) => openNote(note), [openNote]);
+  const handleOpenGameNote = useCallback(
+    (note: GameNote, background: boolean) => openNote(note, undefined, { background }),
+    [openNote],
+  );
 
   const handleOpenTakeaway = useCallback(
-    (note: GameNote, takeaway: GameNoteTakeaway) => openNote(note, takeaway),
+    (note: GameNote, takeaway: GameNoteTakeaway, background: boolean) =>
+      openNote(note, takeaway, { background }),
     [openNote],
   );
 
@@ -1391,8 +1395,10 @@ export function NotebookSection({
                     expanded={expandedNotes.has(note.analysisKey)}
                     onToggleExpanded={toggleNoteExpanded}
                     pending={openingKey === note.analysisKey}
-                    onOpenGame={(item) => void handleOpenGameNote(item)}
-                    onOpenTakeaway={(item, takeaway) => void handleOpenTakeaway(item, takeaway)}
+                    onOpenGame={(item, background) => void handleOpenGameNote(item, background)}
+                    onOpenTakeaway={(item, takeaway, background) =>
+                      void handleOpenTakeaway(item, takeaway, background)
+                    }
                     onEdit={(item) => setEditingGameNote(item)}
                     onRequestDelete={(item) => setDeleteTarget({ kind: "gameNote", note: item })}
                   />

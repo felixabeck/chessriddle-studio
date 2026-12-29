@@ -37,6 +37,7 @@ import type {
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { fitSelectProps } from "@/components/common/fitSelectProps";
 import { IconAction } from "@/components/common/IconAction";
+import { isBackgroundRowClick, rowWheelOpen } from "@/components/common/gameOpen";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
 import type { OnlineStatistics } from "@/components/home/PersonalCard";
@@ -729,6 +730,9 @@ function OpeningTree({
                   isSelected={isSelected}
                   onSelect={(source, game) => setSelected({ source, game })}
                   onOpen={(source, game) => void gameOpen.activate({ source, game })}
+                  onOpenInBackground={(source, game) =>
+                    void gameOpen.openInBackground({ source, game })
+                  }
                 />
               ))}
               {selected && (
@@ -1102,12 +1106,14 @@ function GamesPanel({
   isSelected,
   onSelect,
   onOpen,
+  onOpenInBackground,
 }: {
   section: OpeningSection;
   color: Color;
   isSelected: (source: OpeningTreeSource, game: NormalizedGame) => boolean;
   onSelect: (source: OpeningTreeSource, game: NormalizedGame) => void;
   onOpen: (source: OpeningTreeSource, game: NormalizedGame) => void;
+  onOpenInBackground: (source: OpeningTreeSource, game: NormalizedGame) => void;
 }) {
   const { t } = useTranslation();
   const { openings, games, loading, failed } = combined;
@@ -1142,7 +1148,12 @@ function GamesPanel({
                 className={classes.row}
                 tabIndex={0}
                 aria-selected={isSelected(source, game)}
-                onClick={() => onSelect(source, game)}
+                onClick={(event) =>
+                  isBackgroundRowClick(event)
+                    ? onOpenInBackground(source, game)
+                    : onSelect(source, game)
+                }
+                {...rowWheelOpen(() => onOpenInBackground(source, game))}
                 onDoubleClick={() => onOpen(source, game)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") onSelect(source, game);

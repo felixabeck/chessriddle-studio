@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Separadores e página Novo separador
 summary: Abra, alterne, reordene, mude o nome, duplique e feche separadores, e comece tarefas na página Novo separador.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 A barra de navegação no topo contém o menu da aplicação, uma ligação fixa para [[page:library]] ({{label:SideBar.Library}}), os separadores de página abertos ([[page:accounts]], [[page:engines]], [[page:settings]]), os seus separadores de tabuleiro e os botões {{label:Navigation.Feedback}} e {{label:Navigation.Assistant}}.
@@ -25,4 +25,5 @@ Faça a gestão dos separadores de tabuleiro na barra de separadores:
 - Arraste um separador para o reordenar.
 - Clique com o botão direito num separador (ou prima Shift+F10 num separador focado) para {{label:Tab.Duplicate}}, {{label:Tab.Rename}} ou {{label:Tab.Close}}. Também pode premir F2 num separador focado para lhe mudar o nome.
 - Quando houver muitos separadores abertos, clique em {{label:Tab.AllTabs}} para escolher qualquer separador numa lista.
+- Clique com a roda do rato numa partida, num ficheiro ou numa ligação da resposta do Coach para abrir num novo separador sem sair de onde está. O novo separador ilumina-se por um momento. Ctrl+clique (Cmd+clique num Mac) faz o mesmo, exceto nas listas em que seleciona linhas.
 - Feche um separador de página ([[page:accounts]], [[page:engines]], [[page:settings]]) usando o respetivo botão de fecho.

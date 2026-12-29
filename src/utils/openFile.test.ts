@@ -446,6 +446,15 @@ describe("openFile tab admission", () => {
         },
     );
 
+    test("a game opens standing at its landing, behind the shown tab when asked", async () => {
+        mocks.createTab.mockResolvedValueOnce("tab-id");
+        const landing = { path: [0], boardState: "landing-board" };
+        await openGame(file, setTabs, { landing, background: true });
+        expect(mocks.createTab).toHaveBeenCalledWith(
+            expect.objectContaining({ landing, background: true }),
+        );
+    });
+
     describe("a repertoire opened without a game", () => {
         test("opens its tree tab and passes the landing, owner, panel and signal on", async () => {
             mocks.openTreeTab.mockResolvedValueOnce("tree-tab");

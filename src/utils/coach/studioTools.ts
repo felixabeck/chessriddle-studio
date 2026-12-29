@@ -37,7 +37,7 @@ import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { openFile } from "@/utils/openFile";
 import { getBoardState, locatePositionAt, rootHalfMoves, type TreeNode } from "@/utils/treeReducer";
 import { openTrainer } from "@/utils/coach/openTrainer";
-import { type DatabaseGameOrigin, type SetTabs, storedGameOrigin } from "@/utils/tabs";
+import { openedGameOrigin, type SetTabs } from "@/utils/tabs";
 
 const PAGE_ROUTES: Record<StudioPage, Parameters<StudioNavigate>[0]> = {
     library: { to: "/library" },
@@ -199,14 +199,16 @@ async function showStoredGame(
 ): Promise<PersonalToolOutcome> {
     // The origin a fresh open gives the tab, so a linked collection's game is found in its file's
     // tab, as the Coach page's own open finds it.
-    const stored: DatabaseGameOrigin = { kind: "database", database, gameId: game.id };
-    let origin: GameOrigin = stored;
+    let origin: GameOrigin;
     try {
-        ({ origin } = await storedGameOrigin(stored, game, signal));
-    } catch (cause) {
-        if (isCancelled(cause, signal)) return stopped();
-        // Any other failure opens as before: the open path asks the same and reports its own
-        // failure.
+        origin = (await openedGameOrigin(database, game, signal)) ?? {
+            kind: "database",
+            database,
+            gameId: game.id,
+        };
+    } catch {
+        // `openedGameOrigin` throws nothing but a cancellation.
+        return stopped();
     }
     // The move named, at its own moment of the game: a position the game repeats lands on that
     // move, not its first occurrence. On the open tab's own tree when the game is already open

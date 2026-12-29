@@ -75,7 +75,30 @@ test("names the file, the chapter and the numbered move, and opens what it names
     "PersonalCoach.RepertoireLink.Open|Holland › 1.d4 – 7.Sc3 › 1...f5",
   );
   await act(async () => button.click());
-  expect(onOpen).toHaveBeenCalledExactlyOnceWith(position);
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(position, false);
+});
+
+test("a wheel click and Ctrl or Cmd+click open it in the background, a right click does not", async () => {
+  const onOpen = vi.fn();
+  const button = await mount(position, onOpen);
+  const press = (type: string, init: MouseEventInit) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+    button.dispatchEvent(event);
+    return event;
+  };
+  // The wheel's press would start autoscroll or paste.
+  expect(press("mousedown", { button: 1 }).defaultPrevented).toBe(true);
+  expect(press("mousedown", { button: 0 }).defaultPrevented).toBe(false);
+  press("auxclick", { button: 2 });
+  expect(onOpen).not.toHaveBeenCalled();
+  press("auxclick", { button: 1 });
+  press("click", { ctrlKey: true });
+  press("click", { metaKey: true });
+  expect(onOpen.mock.calls).toEqual([
+    [position, true],
+    [position, true],
+    [position, true],
+  ]);
 });
 
 test("a chapter and a file are named without a move", async () => {

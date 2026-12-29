@@ -35,9 +35,11 @@ import {
 import { gameSignature } from "@/utils/databaseGame";
 import { stripPgnExtension } from "@/utils/tabFiles";
 import { runTabCreation, type Tab } from "@/utils/tabs";
+import { openFileInBackground } from "@/utils/backgroundTab";
 import { openFile } from "@/utils/openFile";
 import type { TabBook } from "@/state/workspaceTypes";
 import { bookForTab, pickBookForTab } from "@/utils/openBook";
+import { openControlProps } from "@/utils/openGesture";
 import { useGameOpen } from "@/components/common/gameOpen";
 import { useDatabaseGameOpener } from "@/components/common/useOpenDatabaseGame";
 import GameSelector, { type GameSelectorRow } from "@/components/panels/info/GameSelector";
@@ -128,6 +130,7 @@ function LibraryItemRow({
   expanded,
   counting,
   onOpen,
+  onOpenInBackground,
 }: {
   row: HomeRow;
   count: number | null;
@@ -136,6 +139,8 @@ function LibraryItemRow({
   expanded?: boolean;
   counting?: boolean;
   onOpen: (row: HomeRow) => void;
+  /** Absent for a row that does not open a tab: a database, or practice. */
+  onOpenInBackground?: (row: HomeRow) => void;
 }) {
   const { t, i18n } = useTranslation();
   const time = row.opened ?? row.modified;
@@ -153,7 +158,10 @@ function LibraryItemRow({
       disabled={disabled}
       aria-expanded={row.kind === "file" ? !!expanded : undefined}
       aria-busy={counting || undefined}
-      onClick={() => onOpen(row)}
+      {...openControlProps(
+        () => onOpen(row),
+        onOpenInBackground && (() => onOpenInBackground(row)),
+      )}
       data-library-row
       data-kind={row.kind}
     >
@@ -264,13 +272,12 @@ export default function NewTabHome({ id }: { id: string }) {
     };
   }, [id, filter, search, retireRowOpens]);
 
-  const reportFileError = async (
+  /** Takes a file that can never open again off the recent list. */
+  const pruneRecentFile = (
     cause: unknown,
     file: FileMetadata,
-    request: FileRequest,
     prune: "not-found" | "not-found-or-replaced" | "never",
   ) => {
-    if (fileRequest.current !== request || request.controller.signal.aborted) return;
     // Counting resolves only the stored handle, so its conflict means the file was replaced and
     // the row can never open again. An open's conflict may come from later work on a live file.
     if (
@@ -283,6 +290,15 @@ export default function NewTabHome({ id }: { id: string }) {
         ),
       );
     }
+  };
+  const reportFileError = async (
+    cause: unknown,
+    file: FileMetadata,
+    request: FileRequest,
+    prune: "not-found" | "not-found-or-replaced" | "never",
+  ) => {
+    if (fileRequest.current !== request || request.controller.signal.aborted) return;
+    pruneRecentFile(cause, file, prune);
     notifyUnlessCancelled(t("Common.Error"), cause);
     if (cause instanceof StaleFileGameError && fileRequest.current === request) {
       try {
@@ -303,32 +319,45 @@ export default function NewTabHome({ id }: { id: string }) {
     }
   };
   const fileOpen = useGameOpen(
-    ({
-      file,
-      request,
-      index,
-      expected,
-      panel,
-    }: {
-      file: FileMetadata;
-      request: FileRequest;
-      index?: number;
-      expected?: GameSelectorRow["identity"];
-      panel?: "practice";
-    }) =>
-      runTabCreation({
+    (
+      {
+        file,
+        request,
+        index,
+        expected,
+        panel,
+      }: {
+        file: FileMetadata;
+        request: FileRequest;
+        index?: number;
+        expected?: GameSelectorRow["identity"];
+        panel?: "practice";
+      },
+      background,
+    ) => {
+      const game = index !== undefined ? { gameNumber: index, expected } : {};
+      if (background) {
+        // It outlives the list it was chosen in, so its failure is told also when that is gone.
+        return openFileInBackground(file, setTabs, { ...game, store }).catch((cause: unknown) =>
+          fileRequest.current === request
+            ? reportFileError(cause, file, request, "never")
+            : notifyUnlessCancelled(t("Common.Error"), cause),
+        );
+      }
+      return runTabCreation({
         create: () =>
           openFile(file, setTabs, {
             ownerId: id,
             store,
             signal: request.controller.signal,
-            ...(index !== undefined ? { gameNumber: index, expected } : {}),
+            ...game,
             ...(panel ? { panel } : {}),
           }),
         onSuccess: () => navigate({ to: "/" }),
         onError: (cause) =>
           reportFileError(cause, file, request, index === undefined ? "not-found" : "never"),
-      }),
+      });
+    },
     (cause) => notifyUnlessCancelled(t("Common.Error"), cause),
   );
 
@@ -385,12 +414,16 @@ export default function NewTabHome({ id }: { id: string }) {
   }, [recentFiles, updateRecentFiles]);
 
   const openRecentFile = useCallback(
-    async (file: Extract<RecentFile, { kind: "database" }>, signal: AbortSignal) => {
+    async (
+      file: Extract<RecentFile, { kind: "database" }>,
+      options: NonNullable<Parameters<typeof openDatabaseGameTab>[1]>,
+    ) => {
+      const { signal } = options;
       try {
         const result = await tauri.getDbGame(file.database, file.gameId, file.linked ?? null, {
           signal,
         });
-        if (signal.aborted) return;
+        if (signal?.aborted) return;
         if (result.kind === "missing") {
           setRecentFiles((current) =>
             current.filter((entry) => recentFileKey(entry) !== recentFileKey(file)),
@@ -403,14 +436,22 @@ export default function NewTabHome({ id }: { id: string }) {
         }
         await openDatabaseGameTab(
           { game: result.game, database: file.database, databaseTitle: file.databaseTitle },
-          { signal, ownerId: id, store },
+          options,
         );
       } catch (cause) {
-        if (!signal.aborted) notifyUnlessCancelled(t("Common.Error"), cause);
+        if (!signal?.aborted) notifyUnlessCancelled(t("Common.Error"), cause);
       }
     },
-    [setRecentFiles, openDatabaseGameTab, t, id, store],
+    [setRecentFiles, openDatabaseGameTab, t],
   );
+  const openOwnGame = (
+    { game, collection }: NonNullable<Extract<HomeRow, { kind: "game" }>["own"]>,
+    options: Parameters<typeof openDatabaseGameTab>[1],
+  ) =>
+    openDatabaseGameTab(
+      { game, database: collection.database, databaseTitle: stripPgnExtension(collection.name) },
+      options,
+    );
 
   // A book that was moved meanwhile opens too: its panel then offers "Open again…" at this page.
   const openBook = (opened: { name: string; book: TabBook }) => {
@@ -471,7 +512,7 @@ export default function NewTabHome({ id }: { id: string }) {
     opening.current = controller;
     try {
       if (row.kind === "game" && row.recent) {
-        await openRecentFile(row.recent, controller.signal);
+        await openRecentFile(row.recent, { signal: controller.signal, ownerId: id, store });
       } else if (row.kind === "database") {
         if (row.database.type !== "success") throw new Error(row.database.error);
         openDatabaseTab({ database: row.database, navigate });
@@ -501,20 +542,54 @@ export default function NewTabHome({ id }: { id: string }) {
             navigate,
           });
       } else if (row.kind === "game" && row.own) {
-        await openDatabaseGameTab(
-          {
-            game: row.own.game,
-            database: row.own.collection.database,
-            databaseTitle: stripPgnExtension(row.own.collection.name),
-          },
-          { signal: controller.signal, ownerId: id, store },
-        );
+        await openOwnGame(row.own, { signal: controller.signal, ownerId: id, store });
       }
     } catch (cause) {
       if (!controller.signal.aborted) notifyUnlessCancelled(t("Home.Library.OpenFailed"), cause);
     } finally {
       if (opening.current === controller) opening.current = null;
     }
+  };
+
+  // Opens the row's tab beside this page, which stays as it is. No other open cancels it; only the
+  // choice among a file's games is the page's own, as on a click.
+  const openRowInBackground = async (row: HomeRow) => {
+    try {
+      if (row.kind === "file") {
+        const file = libraryFileMetadata(row.file);
+        const prune = (reason: "not-found" | "not-found-or-replaced") => (cause: unknown) => {
+          pruneRecentFile(cause, file, reason);
+          throw cause;
+        };
+        const numGames = await tauri
+          .countPgnGames(file.handle)
+          .catch(prune("not-found-or-replaced"));
+        // A file of several games asks which one first, as on a click.
+        if (numGames > 1 && file.metadata.type !== "repertoire") return await openRow(row);
+        await openFileInBackground({ ...file, numGames }, setTabs, { store }).catch(
+          prune("not-found"),
+        );
+      } else if (row.kind === "game" && row.recent) {
+        await openRecentFile(row.recent, { store, background: true });
+      } else if (row.kind === "game" && row.own) {
+        await openOwnGame(row.own, { store, background: true });
+      }
+    } catch (cause) {
+      notifyUnlessCancelled(t("Home.Library.OpenFailed"), cause);
+    }
+  };
+
+  /** Opens a game of the file whose games are listed. */
+  const openListedGame = (index: number, background = false) => {
+    const chapter = chapters.get(index);
+    if (!picker || !chapter || chapter.omission || index < 0 || index >= picker.file.numGames)
+      return;
+    void (background ? fileOpen.openInBackground : fileOpen.activate)({
+      ...picker,
+      index,
+      expected: chapter.identity,
+      panel: filter === "due" ? "practice" : undefined,
+    });
   };
 
   const matches = (row: HomeRow) =>
@@ -885,6 +960,11 @@ export default function NewTabHome({ id }: { id: string }) {
                         expanded={picker?.request.key === row.key}
                         counting={countingFile === row.key}
                         onOpen={(item) => void openRow(item)}
+                        onOpenInBackground={
+                          filter !== "due" && (row.kind === "file" || row.kind === "game")
+                            ? (item) => void openRowInBackground(item)
+                            : undefined
+                        }
                       />
                       {picker?.request.key === row.key && (
                         <Box className={classes.chapters}>
@@ -892,23 +972,10 @@ export default function NewTabHome({ id }: { id: string }) {
                             maxHeight="16rem"
                             games={chapters}
                             setGames={setChapters}
-                            setPage={(index) => {
-                              const chapter = chapters.get(index);
-                              if (
-                                !chapter ||
-                                chapter.omission ||
-                                index < 0 ||
-                                index >= picker.file.numGames
-                              )
-                                return;
-                              void fileOpen.activate({
-                                file: picker.file,
-                                request: picker.request,
-                                index,
-                                expected: chapter.identity,
-                                panel: filter === "due" ? "practice" : undefined,
-                              });
-                            }}
+                            setPage={(index) => openListedGame(index)}
+                            onOpenInBackground={
+                              filter === "due" ? undefined : (index) => openListedGame(index, true)
+                            }
                             total={picker.file.numGames}
                             path={picker.file.handle}
                             activePage={-1}

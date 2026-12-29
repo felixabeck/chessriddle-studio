@@ -29,7 +29,8 @@ export function PersonalCoachGameLink({
   game: PersonalGameLink;
   /** This game is being opened. */
   opening: boolean;
-  onOpen: (game: PersonalGameLink) => void;
+  /** `background`: in a tab behind the shown one. */
+  onOpen: (game: PersonalGameLink, background: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const label = personalGameLinkLabel(t, game, i18n.language);
@@ -39,7 +40,8 @@ export function PersonalCoachGameLink({
       ariaLabel={t("PersonalCoach.GameLink.Open", { label })}
       testId="personal-coach-game-link"
       opening={opening}
-      onOpen={() => onOpen(game)}
+      onOpen={() => onOpen(game, false)}
+      onOpenInBackground={() => onOpen(game, true)}
     />
   );
 }

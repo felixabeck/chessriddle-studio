@@ -9,6 +9,7 @@ import {
     expect,
     filesWorkspaceFixture,
     gameContentId,
+    type MockScenario,
     playBoardMove,
     scrollbarFreeScreenshot,
     seedAnalysisEngines,
@@ -443,12 +444,11 @@ function repertoireCommands() {
     };
 }
 
-test("a repertoire link opens the chapter at its position with its arrows and leaves the board's tab", async ({
-    page,
-    mockScenario,
-    assertAccessible,
-    assertNoHorizontalOverflow,
-}) => {
+/** Opens a board whose Coach answers with a link to a place of the repertoire and to one gone. */
+async function answerWithRepertoireLinks(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+) {
     await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
     await prepareCoach(page);
     await page.addInitScript(
@@ -499,6 +499,16 @@ test("a repertoire link opens the chapter at its position with its arrows and le
     const name = "Open in your repertoire: Schw_Holländisch › 1.d4 mit g3 – 6.c4, 7.Sc3 › 1...f5";
     const there = shown.getByRole("button", { name, exact: true });
     await expect(there).toBeVisible();
+    return { body, shown, name, there };
+}
+
+test("a repertoire link opens the chapter at its position with its arrows and leaves the board's tab", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    const { body, shown, name, there } = await answerWithRepertoireLinks(page, mockScenario);
     await expect(shown).not.toContainText("[[");
 
     await page.mouse.move(10, 10);
@@ -543,6 +553,46 @@ test("a repertoire link opens the chapter at its position with its arrows and le
         .getByRole("button", { name, exact: true })
         .click();
     await expect(active).not.toHaveAttribute("data-tab-id", boardTabId!);
+    await expect(tabs).toHaveCount(before + 1);
+});
+
+test("a wheel click on a repertoire link opens the chapter behind the board, at its position", async ({
+    page,
+    mockScenario,
+}) => {
+    const { shown, there } = await answerWithRepertoireLinks(page, mockScenario);
+    const tabs = page.locator("button[data-tab-id]");
+    const active = page.locator("button[data-tab-id][aria-selected='true']");
+    const boardTabId = await active.getAttribute("data-tab-id");
+    const before = await tabs.count();
+    // A place that is gone is told as on a click.
+    await shown.getByRole("button", { name: /1\.\.\.e6$/ }).click({ button: "middle" });
+    await expect(page.getByText("Your repertoire no longer has this place.")).toBeVisible();
+    await expect(tabs).toHaveCount(before);
+
+    // The wheel opens the chapter behind the shown board, once, and lights its tab up.
+    const lit = page.locator("[data-opened-in-background]");
+    await there.click({ button: "middle" });
+    await expect(tabs).toHaveCount(before + 1);
+    await expect(lit).toHaveCount(1);
+    await expect(lit.locator("[data-tab-id]")).not.toHaveAttribute("data-tab-id", boardTabId!);
+    // Its label has the shown tab's text color, not the dimmed one.
+    const color = (tab: Locator) => tab.evaluate((element) => getComputedStyle(element).color);
+    expect(await color(lit.locator("[data-tab-id]"))).toBe(await color(active));
+    await expect(active).toHaveAttribute("data-tab-id", boardTabId!);
+    await expect(page.locator("#bottomRight")).toContainText("e4");
+    await expect(lit).toHaveCount(0);
+    await there.click({ modifiers: ["Control"] });
+    await expect(lit).toHaveCount(1);
+    await expect(tabs).toHaveCount(before + 1);
+    await expect(active).toHaveAttribute("data-tab-id", boardTabId!);
+
+    // The tab stands at the linked position when the player goes there.
+    await tabs.last().click();
+    await expect(active).not.toHaveAttribute("data-tab-id", boardTabId!);
+    const board = page.locator(".cg-wrap").first();
+    await expect(board).toHaveClass(/orientation-black/);
+    await expect(board.locator("svg.cg-shapes g[cgHash] line")).toHaveCount(1);
     await expect(tabs).toHaveCount(before + 1);
 });
 

@@ -24,4 +24,5 @@ Manage board tabs from the tab strip:
 - Drag a tab to reorder it.
 - Right-click a tab (or press Shift+F10 on a focused tab) to {{label:Tab.Duplicate}}, {{label:Tab.Rename}}, or {{label:Tab.Close}}. You can also press F2 on a focused tab to rename it.
 - When many tabs are open, click {{label:Tab.AllTabs}} to pick any tab from a list.
+- Click a game, a file or a link in the Coach's answer with the mouse wheel to open it in a new tab while you stay where you are. The new tab lights up for a moment. Ctrl+click (Cmd+click on a Mac) does the same, except in lists where it selects rows.
 - Close a page tab ([[page:accounts]], [[page:engines]], [[page:settings]]) using its close button.

@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 标签页与新建标签页页面
 summary: 打开、切换、排序、重命名、复制和关闭标签页，并从新建标签页页面开始工作。
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 顶部导航栏包含应用程序菜单、固定到 [[page:library]] ({{label:SideBar.Library}}) 的链接、已打开的页面标签（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盘标签页，以及 {{label:Navigation.Feedback}} 和 {{label:Navigation.Assistant}} 按钮。
@@ -25,4 +25,5 @@ source: 3f99d208908927f1
 - 拖动标签页即可重新排序。
 - 右键点击标签页（或在聚焦的标签页上按 Shift+F10）可选择 {{label:Tab.Duplicate}}、{{label:Tab.Rename}} 或 {{label:Tab.Close}}。在聚焦的标签页上按 F2 也可以重命名。
 - 打开多个标签页时，点击 {{label:Tab.AllTabs}} 从列表中选择任意标签页。
+- 用鼠标滚轮点击对局、文件或 教练回答中的链接，即可在新标签页中打开，同时停留在当前页面。新标签页会短暂亮起。Ctrl+点击（Mac 上为 Cmd+点击）效果相同，但在用它选择行的列表中除外。
 - 使用页面标签（[[page:accounts]]、[[page:engines]]、[[page:settings]]）上的关闭按钮将其关闭。

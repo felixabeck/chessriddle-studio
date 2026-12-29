@@ -1,3 +1,4 @@
+import { ctrlClick, wheelClick } from "@/tests/pointer";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig, useSWRConfig, type ScopedMutator } from "swr";
@@ -42,8 +43,15 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: mocks.notify }));
+vi.mock("@/utils/backgroundTab", () => ({
+  openTabInBackground: async ({ open }: { open: () => Promise<string | null> }) => {
+    await open();
+    return null;
+  },
+}));
 vi.mock("@/utils/databaseGame", () => ({ openDatabaseGame: mocks.openGame }));
 vi.mock("@/utils/tabs", () => ({
+  openedGameOrigin: async () => null,
   runTabCreation: (args: {
     create: () => Promise<unknown>;
     onSuccess?: () => void;
@@ -52,7 +60,11 @@ vi.mock("@/utils/tabs", () => ({
 }));
 vi.mock("@/utils/db", () => ({ query_games: mocks.queryGames }));
 vi.mock("@/state/atoms", () => ({ tabsAtom: {}, addRecentFileAtom: {} }));
-vi.mock("jotai", () => ({ useSetAtom: () => vi.fn(), useStore: () => ({ get: vi.fn() }) }));
+vi.mock("jotai", () => ({
+  atom: () => ({}),
+  useSetAtom: () => vi.fn(),
+  useStore: () => ({ get: vi.fn() }),
+}));
 vi.mock("@mantine/core", () => ({
   Box: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
     <div {...props}>{children}</div>
@@ -327,6 +339,24 @@ test("renders returned games in order and opens the clicked row", async () => {
     expect.objectContaining({ game: first, database: file }),
   );
   expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
+});
+
+test("a wheel click and Ctrl+click open the game in the background", async () => {
+  const listed = game({ id: 3, white: "Magnus", black: "Hikaru" });
+  mocks.queryGames.mockResolvedValue({ data: [listed], count: 1 });
+  await renderList();
+  const row = await vi.waitFor(() => {
+    const found = container.querySelector("button");
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  await wheelClick(row);
+  await ctrlClick(row);
+  await vi.waitFor(() => expect(mocks.openGame).toHaveBeenCalledTimes(2));
+  expect(mocks.openGame).toHaveBeenLastCalledWith(
+    expect.objectContaining({ game: listed, database: file, background: true }),
+  );
+  expect(mocks.navigate).not.toHaveBeenCalled();
 });
 
 test("an opponent stored as unrated (0) shows no rating", async () => {

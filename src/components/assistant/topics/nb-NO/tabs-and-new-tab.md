@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Faner og siden Ny fane
 summary: Åpne, bytt, omorganiser, gi nytt navn til, dupliser og lukk faner, og start oppgaver fra siden Ny fane.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 Navigasjonsraden øverst inneholder programmenyen, en festet lenke til [[page:library]] ({{label:SideBar.Library}}), eventuelle åpne sidefaner ([[page:accounts]], [[page:engines]], [[page:settings]]), brettfanene dine og knappene {{label:Navigation.Feedback}} og {{label:Navigation.Assistant}}.
@@ -25,4 +25,5 @@ Administrer brettfaner fra fanelinjen:
 - Dra en fane for å endre rekkefølgen.
 - Høyreklikk en fane (eller trykk Shift+F10 når en fane har fokus) for å {{label:Tab.Duplicate}}, {{label:Tab.Rename}} eller {{label:Tab.Close}}. Du kan også trykke F2 på en fane i fokus for å gi den nytt navn.
 - Når mange faner er åpne, klikker du {{label:Tab.AllTabs}} for å velge en fane fra en liste.
+- Klikk med musehjulet på et parti, en fil eller en lenke i svaret fra Coachen for å åpne det i en ny fane mens du blir der du er. Den nye fanen lyser opp et øyeblikk. Ctrl+klikk (Cmd+klikk på Mac) gjør det samme, unntatt i lister der det velger rader.
 - Lukk en sidefane ([[page:accounts]], [[page:engines]], [[page:settings]]) med lukkeknappen.

@@ -455,13 +455,16 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   );
   const { open: openGame, openInRepertoire, openingKey } = useOpenReviewedGame(resolveDatabase);
   const handleOpenGame = useCallback(
-    (item: ReviewedGameListItem) =>
-      openGame({
-        sourceId: item.sourceId,
-        contentId: item.contentId,
-        rowNumberHint: item.rowNumberHint,
-        identity: playersIdentity(item.summary),
-      }),
+    (item: ReviewedGameListItem, background: boolean) =>
+      openGame(
+        {
+          sourceId: item.sourceId,
+          contentId: item.contentId,
+          rowNumberHint: item.rowNumberHint,
+          identity: playersIdentity(item.summary),
+        },
+        { background },
+      ),
     [openGame],
   );
 
@@ -703,14 +706,20 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                         error={insightsError}
                         onRetry={() => setInsightsNonce((n) => n + 1)}
                         openingKey={openingKey}
-                        onOpenDepartureGame={(game) =>
-                          void openGame({ ...game, identity: playersIdentity(game) })
+                        onOpenDepartureGame={(game, background) =>
+                          void openGame(
+                            { ...game, identity: playersIdentity(game) },
+                            { background },
+                          )
                         }
-                        onOpenDepartureInRepertoire={(departure, game) =>
-                          void openInRepertoire({
-                            game: { ...game, identity: playersIdentity(game) },
-                            fileName: departure.fileName,
-                          })
+                        onOpenDepartureInRepertoire={(departure, game, background) =>
+                          void openInRepertoire(
+                            {
+                              game: { ...game, identity: playersIdentity(game) },
+                              fileName: departure.fileName,
+                            },
+                            { background },
+                          )
                         }
                       />
                     </Tabs.Panel>
@@ -721,7 +730,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                         error={gamesError}
                         openingKey={openingKey}
                         onRetry={() => setGamesNonce((n) => n + 1)}
-                        onOpenGame={(item) => void handleOpenGame(item)}
+                        onOpenGame={(item, background) => void handleOpenGame(item, background)}
                       />
                     </Tabs.Panel>
                   </div>

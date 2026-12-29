@@ -16,6 +16,7 @@ function GameCard({
   game,
   file,
   onOpen,
+  onOpenInBackground,
   onEdit,
   pending,
   onDeleted,
@@ -24,6 +25,7 @@ function GameCard({
   game?: NormalizedGame;
   file: DatabaseHandle;
   onOpen: (game: NormalizedGame) => void | Promise<void>;
+  onOpenInBackground?: (game: NormalizedGame) => void | Promise<void>;
   onEdit?: (game: NormalizedGame) => void;
   pending: boolean;
   onDeleted?: (file: DatabaseHandle, gameId: number) => void;
@@ -41,7 +43,14 @@ function GameCard({
       <ConfirmModal {...confirmProps} />
       <Stack gap="xs" className={classes.gameCardStack}>
         <Group justify="left" className={classes.gameActions}>
-          <OpenGameButton disabled={!game} pending={pending} onOpen={() => game && onOpen(game)} />
+          <OpenGameButton
+            disabled={!game}
+            pending={pending}
+            onOpen={() => game && onOpen(game)}
+            onOpenInBackground={
+              onOpenInBackground && (() => (game ? onOpenInBackground(game) : undefined))
+            }
+          />
 
           <IconAction
             label={

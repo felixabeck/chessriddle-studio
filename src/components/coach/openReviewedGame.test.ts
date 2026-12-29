@@ -1,3 +1,5 @@
+import { resolveBoardLayoutKind } from "@/state/boardLayoutKind";
+import { boardLayoutFamily } from "@/state/layoutStorage";
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type {
@@ -532,6 +534,80 @@ describe("openReviewedGame", () => {
             },
         );
         expect(result).toEqual({ status: "failed", error, tabOpened: true });
+    });
+});
+
+describe("openReviewedGame in the background", () => {
+    async function openBehind(
+        store: ReturnType<typeof createStore>,
+        openGame: NonNullable<OpenReviewedGameDeps["openGame"]>,
+        database: DatabaseHandle = fakeDatabase,
+    ) {
+        const game = makeGame({ id: 42 });
+        const navigateToBoard = vi.fn();
+        const onShown = vi.fn();
+        const contentId = await computeGameContentId(game);
+        const result = await openReviewedGame(
+            { sourceId: "database:my.db3", contentId, rowNumberHint: 42 },
+            {
+                resolveDatabase: async () => ({ database }),
+                getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                getGames: vi.fn(),
+                openGame,
+                setTabs: vi.fn(),
+                addRecentFile: vi.fn(),
+                store,
+                navigateToBoard,
+                requestReviewerPass: vi.fn(),
+                onShown,
+                background: true,
+            },
+        );
+        expect(navigateToBoard).not.toHaveBeenCalled();
+        expect(onShown).not.toHaveBeenCalled();
+        return result;
+    }
+
+    test("puts Review in front of the new tab and leaves the shown board's layout alone", async () => {
+        const store = createStore();
+        const kind = resolveBoardLayoutKind(store, "tab-behind");
+        store.set(boardLayoutFamily(kind), (layout) => ({ ...layout, tabsHidden: true }));
+        const openGame = vi.fn().mockResolvedValue("tab-behind");
+        expect(await openBehind(store, openGame)).toEqual({
+            status: "opened",
+            tabId: "tab-behind",
+        });
+        expect(openGame).toHaveBeenCalledWith(expect.objectContaining({ background: true }));
+        expect(store.get(tabFamily("tab-behind"))).toBe("report");
+        expect(store.get(boardLayoutFamily(kind)).tabsHidden).toBe(true);
+    });
+
+    test("leaves the panel of a tab that was open before as the player set it", async () => {
+        const store = createStore();
+        const database: DatabaseHandle = { id: { id: "db-1" }, kind: "database" };
+        const gameOrigin = { kind: "database", database, gameId: 42 } as const;
+        const held = { value: "held", name: "Held", type: "analysis", gameOrigin } as const;
+        store.set(tabsAtom, [held]);
+        store.set(tabFamily("held"), "info");
+        const openGame = vi.fn();
+        expect(await openBehind(store, openGame, database)).toEqual({
+            status: "opened",
+            tabId: "held",
+        });
+        expect(openGame).not.toHaveBeenCalled();
+        expect(store.get(tabFamily("held"))).toBe("info");
+    });
+
+    test("tells an open that makes no tab from one that fails", async () => {
+        const store = createStore();
+        expect(await openBehind(store, vi.fn().mockResolvedValue(null))).toEqual({
+            status: "declined",
+        });
+        const error = new Error("unreadable");
+        expect(await openBehind(store, vi.fn().mockRejectedValue(error))).toEqual({
+            status: "failed",
+            error,
+        });
     });
 });
 

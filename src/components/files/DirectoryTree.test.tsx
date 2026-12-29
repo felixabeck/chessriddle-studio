@@ -8,7 +8,7 @@ import DirectoryTree, { childUnreadableMessage, type LibraryPeer } from "./Direc
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import { registerDatabaseDropTargets } from "@/components/library/dropTargets";
-import { dragOnto } from "@/tests/pointer";
+import { ctrlClick, dragOnto, wheelClick } from "@/tests/pointer";
 import type { ErrorCategory, WorkspaceEntry } from "@/bindings";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import german from "@/translation/de-DE.json";
@@ -1307,4 +1307,44 @@ test("only repertoire file rows carry the training pause label", async () => {
   ).toBe("opaque-repertoire");
   expect(item("Root").querySelector("[data-pause-label]")).toBeNull();
   expect(item("Folder").querySelector("[data-pause-label]")).toBeNull();
+});
+
+test("a wheel click and Ctrl+click open a file in the background; one with a search index does not", async () => {
+  const store = createStore();
+  store.set(expandedDirectoriesAtom, []);
+  const indexed: FileMetadata = { ...rootFile, handle: handle("indexed-file") };
+  mocks.openFile.mockResolvedValue("tab-id");
+  mocks.navigate.mockClear();
+  const setSelectedFile = vi.fn();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <DirectoryTree
+          files={[rootFile, indexed]}
+          selectedFile={null}
+          setSelectedFile={setSelectedFile}
+          onRequestDelete={vi.fn()}
+          isCollectionSource={(file) => file === indexed}
+          search=""
+          filter=""
+        />
+      </Provider>,
+    ),
+  );
+  expect((await wheelClick(treeitems()[0])).defaultPrevented).toBe(true);
+  await ctrlClick(treeitems()[0]);
+  expect(mocks.openFile).toHaveBeenCalledTimes(2);
+  expect(mocks.openFile).toHaveBeenLastCalledWith(
+    rootFile,
+    expect.anything(),
+    expect.objectContaining({ background: true }),
+  );
+  await wheelClick(treeitems()[1]);
+  await ctrlClick(treeitems()[1]);
+  expect(mocks.openFile).toHaveBeenCalledTimes(2);
+  expect(setSelectedFile).not.toHaveBeenCalled();
+  expect(mocks.navigate).not.toHaveBeenCalled();
 });

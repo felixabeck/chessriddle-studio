@@ -8,14 +8,13 @@ import {
 import { settledRepertoire } from "@/state/settledRepertoire";
 import { chapterLabel, movesToNode } from "@/utils/coach/repertoireLinks";
 import { openFile } from "@/utils/openFile";
-import type { GameOrigin } from "@/utils/tabs";
+import { type GameOrigin, openTabOf } from "@/utils/tabs";
 import { getBoardState, getNodeAtPath, pathOfSanLine } from "@/utils/treeReducer";
 import {
     activateOrOpenTab,
     currentTreeRootOf,
     type OpenReviewedGameDeps,
     type OpenReviewedGameResult,
-    openTabOf,
 } from "./openReviewedGame";
 
 /** The key of a repertoire link while it is being opened. */
@@ -87,7 +86,7 @@ function chapterOf(
 
 export type OpenRepertoireLinkDeps = Pick<
     OpenReviewedGameDeps,
-    "setTabs" | "store" | "navigateToBoard" | "signal"
+    "setTabs" | "store" | "navigateToBoard" | "signal" | "background"
 > & { openFile?: typeof openFile };
 
 /**
@@ -101,7 +100,7 @@ export async function openRepertoireLink(
     link: PersonalRepertoireLink,
     deps: OpenRepertoireLinkDeps,
 ): Promise<OpenRepertoireLinkResult> {
-    const { signal, store } = deps;
+    const { signal, store, background } = deps;
     const workspace = store.get(fileWorkspaceAtom);
     if (workspace === null) return { status: "gone" };
     const snapshot = await settledRepertoire(workspace);
@@ -117,9 +116,10 @@ export async function openRepertoireLink(
             store,
             origin: { kind: "repertoireTree", file },
             landing: null,
-            open: () => open(file, deps.setTabs, { store, signal }),
+            open: () => open(file, deps.setTabs, { store, signal, background }),
             navigateToBoard: deps.navigateToBoard,
             signal,
+            background,
         });
     }
 
@@ -141,12 +141,20 @@ export async function openRepertoireLink(
         }
         path = live;
     }
+    const landing = { path, boardState };
     return activateOrOpenTab({
         store,
         origin,
-        landing: { path, boardState },
-        open: () => open(file, deps.setTabs, { gameNumber, store, signal }),
+        landing,
+        open: () =>
+            open(file, deps.setTabs, {
+                gameNumber,
+                store,
+                signal,
+                ...(background ? { background, landing } : {}),
+            }),
         navigateToBoard: deps.navigateToBoard,
         signal,
+        background,
     });
 }

@@ -8,13 +8,7 @@ import type {
     QueryResponse,
 } from "@/bindings";
 import { tauri } from "@/platform/tauri";
-import {
-    activeTabAtom,
-    closingTabsAtom,
-    type FocusLanding,
-    focusLandingFamily,
-    tabsAtom,
-} from "@/state/atoms";
+import { activeTabAtom, type FocusLanding, focusLandingFamily, tabFamily } from "@/state/atoms";
 import { nameSearchWords } from "@/state/ownGamesIdentity";
 import type { RecentEntryInput } from "@/state/recentFiles";
 import { selectStripTab } from "@/state/stripTab";
@@ -27,9 +21,10 @@ import {
 } from "@/utils/coach/gameIdentity";
 import type { ReviewedGameRef } from "@/utils/coach/insights";
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
+import { findOrOpenTab, openTabInBackground } from "@/utils/backgroundTab";
 import { openDatabaseGame } from "@/utils/databaseGame";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
-import { type createTab, type GameOrigin, sameOrigin, storedGameOrigin } from "@/utils/tabs";
+import { type createTab, type GameOrigin, openedGameOrigin, openTabOf } from "@/utils/tabs";
 import { currentTabTreeState } from "@/utils/tabTree";
 import {
     getBoardState,
@@ -103,6 +98,8 @@ export interface OpenReviewedGameDeps {
         addRecentFile: (entry: RecentEntryInput) => void;
         store: ReturnType<typeof getDefaultStore>;
         signal?: AbortSignal;
+        background?: boolean;
+        landing?: FocusLanding | null;
     }) => Promise<string | null>;
     setTabs: Parameters<typeof createTab>[0]["setTabs"];
     addRecentFile: (entry: RecentEntryInput) => void;
@@ -115,6 +112,8 @@ export interface OpenReviewedGameDeps {
      */
     onShown?: (tabId: string) => void;
     signal?: AbortSignal;
+    /** Opens the game without showing it: the active tab and the page stay (`openTabInBackground`). */
+    background?: boolean;
     listingPageSize?: number;
 }
 
@@ -419,15 +418,12 @@ export async function openReviewedGame(
 
     // The origin a fresh open would give the game's tab. A lookup that fails for another reason
     // than a cancel opens as before: the open path asks the same and reports its own failure.
-    let origin: GameOrigin | null = null;
+    let origin: GameOrigin | null;
     try {
-        ({ origin } = await storedGameOrigin(
-            { kind: "database", database, gameId: matchedGame.id },
-            matchedGame,
-            deps.signal,
-        ));
-    } catch (error) {
-        if (isCancelled(error, deps.signal)) return { status: "cancelled" };
+        origin = await openedGameOrigin(database, matchedGame, deps.signal);
+    } catch {
+        // `openedGameOrigin` throws nothing but a cancellation.
+        return { status: "cancelled" };
     }
     if (deps.signal?.aborted) return { status: "cancelled" };
 
@@ -453,11 +449,18 @@ export async function openReviewedGame(
                 addRecentFile: deps.addRecentFile,
                 store: deps.store,
                 signal: deps.signal,
+                ...(deps.background ? { background: true, landing } : {}),
             }),
-        onOpened: (tabId) => selectStripTab(deps.store, tabId, "report"),
+        onOpened: (tabId) => {
+            // Behind the shown tab only the new tab's own choice changes: `selectStripTab` would also
+            // unfold the shown board's tab strip or bring the second window to the front.
+            if (deps.background) deps.store.set(tabFamily(tabId), "report");
+            else selectStripTab(deps.store, tabId, "report");
+        },
         onShown: deps.onShown,
         navigateToBoard: deps.navigateToBoard,
         signal: deps.signal,
+        background: deps.background,
     });
 }
 
@@ -465,7 +468,10 @@ export async function openReviewedGame(
  * Shows a game from the Coach page: in the open tab, not one that is closing, that already holds
  * `origin`, leaving its panels and unsaved changes as they are; otherwise in the tab `open`
  * creates, after which `onOpened` runs. Either tab lands on `landing` when one is given and is told
- * to `onShown`, then the board is shown. A switch the workspace refuses, or an open that creates no tab, is `declined`.
+ * to `onShown`, then the board is shown. A switch the workspace refuses, or an open that creates no
+ * tab, is `declined`. With `background` neither the active tab nor the page changes
+ * (`openTabInBackground`), so `onShown` is not told; `open` must then create its tab in the
+ * background too, standing at `landing`.
  */
 export async function activateOrOpenTab(params: {
     store: OpenReviewedGameDeps["store"];
@@ -476,29 +482,34 @@ export async function activateOrOpenTab(params: {
     onShown?: (tabId: string) => void;
     navigateToBoard: () => void | Promise<unknown>;
     signal?: AbortSignal;
+    background?: boolean;
 }): Promise<OpenReviewedGameResult> {
-    const { store, landing } = params;
-    const openTab = params.origin ? openTabOf(store, params.origin) : null;
-    let tabOpened: string | null = null;
+    const { store, landing, origin, open, signal } = params;
+    let tabOpened = false;
     try {
-        if (openTab) {
-            if (!store.set(activeTabAtom, openTab.value)) return { status: "declined" };
-            tabOpened = openTab.value;
-            if (landing) store.set(focusLandingFamily(openTab.value), landing);
-            params.onShown?.(openTab.value);
-            await params.navigateToBoard();
-            return { status: "opened", tabId: openTab.value };
+        if (params.background) {
+            const opened = await openTabInBackground({ store, origin, landing, open });
+            if (!opened) return { status: "declined" };
+            tabOpened = true;
+            if (opened.created) params.onOpened?.(opened.tabId);
+            return { status: "opened", tabId: opened.tabId };
         }
-        const tabId = await params.open();
-        if (tabId === null) return { status: "declined" };
-        tabOpened = tabId;
+        const found = await findOrOpenTab(store, origin, open);
+        if (!found) return { status: "declined" };
+        const { tabId, created } = found;
+        if (!created) {
+            // Waiting for another open of the game gives a newer click time to take over.
+            if (signal?.aborted) return { status: "cancelled" };
+            if (!store.set(activeTabAtom, tabId)) return { status: "declined" };
+        }
+        tabOpened = true;
         if (landing) store.set(focusLandingFamily(tabId), landing);
         params.onShown?.(tabId);
-        params.onOpened?.(tabId);
+        if (created) params.onOpened?.(tabId);
         await params.navigateToBoard();
         return { status: "opened", tabId };
     } catch (error) {
-        if (isCancelled(error, params.signal)) return { status: "cancelled" };
+        if (isCancelled(error, signal)) return { status: "cancelled" };
         return tabOpened
             ? { status: "failed", error, tabOpened: true }
             : { status: "failed", error };
@@ -518,19 +529,6 @@ export function locateInOpenTab(
     const openTab = openTabOf(store, origin);
     const root = openTab ? currentTreeRootOf(openTab) : null;
     return root ? locate(root) : undefined;
-}
-
-/** The open tab, not one that is closing, whose game has `origin`. */
-export function openTabOf(store: OpenReviewedGameDeps["store"], origin: GameOrigin): Tab | null {
-    const closing = store.get(closingTabsAtom);
-    return (
-        store
-            .get(tabsAtom)
-            .find(
-                (candidate) =>
-                    !closing.has(candidate.value) && sameOrigin(candidate.gameOrigin, origin),
-            ) ?? null
-    );
 }
 
 /**

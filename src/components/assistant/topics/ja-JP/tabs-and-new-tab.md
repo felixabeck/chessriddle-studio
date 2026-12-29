@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: タブと「新しいタブ」ページ
 summary: タブを開く、切り替える、並べ替える、名前を変える、複製する、閉じる方法と、「新しいタブ」ページからの始め方です。
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 上部のナビゲーション行には、アプリケーションメニュー、[[page:library]]（{{label:SideBar.Library}}）への固定リンク、開いているページタブ（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、盤のタブ、「{{label:Navigation.Feedback}}」ボタンと「{{label:Navigation.Assistant}}」ボタンがあります。
@@ -25,4 +25,5 @@ source: 3f99d208908927f1
 - タブをドラッグすると並べ替えられます。
 - タブを右クリックする（またはフォーカスのあるタブで Shift+F10 を押す）と、「{{label:Tab.Duplicate}}」「{{label:Tab.Rename}}」「{{label:Tab.Close}}」を選べます。フォーカスのあるタブで F2 を押して名前を変えることもできます。
 - たくさんのタブを開いているときは、「{{label:Tab.AllTabs}}」をクリックすると一覧からタブを選べます。
+- 対局、ファイル、または コーチの回答内のリンクをマウスホイールでクリックすると、今の画面のまま新しいタブで開きます。新しいタブは少しの間光ります。Ctrl+クリック（Mac では Cmd+クリック）でも同じですが、行を選択するリストでは選択になります。
 - ページタブ（[[page:accounts]]、[[page:engines]]、[[page:settings]]）は、閉じるボタンで閉じます。

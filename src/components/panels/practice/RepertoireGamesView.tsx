@@ -24,6 +24,7 @@ import {
 } from "@/state/repertoireDocument";
 import { useTabAtom } from "@/state/tabScope";
 import { deleteFileGames } from "@/utils/fileGameWrite";
+import { openFileInBackground } from "@/utils/backgroundTab";
 import { openFile } from "@/utils/openFile";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { getBoardState } from "@/utils/treeReducer";
@@ -85,12 +86,20 @@ export function RepertoireGamesView({
   const shown = filtering && current ? gamesWithPosition(document, boardFen) : undefined;
   const boardState = filtering ? getBoardState(boardFen) : undefined;
   const gameOpen = useGameOpen(
-    async (index: number) => {
-      const id = await openFile(file, setTabs, {
+    async (index: number, background) => {
+      const options = {
         gameNumber: index,
         expected: games.get(index)?.identity,
         cursorAt: boardState,
-      });
+      };
+      let id: string | null;
+      if (background) {
+        const opened = await openFileInBackground(file, setTabs, {
+          ...options,
+          store: workspace,
+        });
+        id = opened?.created ? opened.tabId : null;
+      } else id = await openFile(file, setTabs, options);
       if (!id) return;
       // The new tab keeps the list the game was opened from.
       workspace.set(repertoireViewFamily(id), "games");
@@ -229,6 +238,7 @@ export function RepertoireGamesView({
               setPage(index);
               return gameOpen.activate(index);
             }}
+            onOpenInBackground={gameOpen.openInBackground}
             // Order and sections belong to the whole list, not to a part of it.
             editableSections={!shown}
             renamable

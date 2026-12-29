@@ -1,6 +1,7 @@
 import { Box, Group, Loader, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, NormalizedGame, Player, SiteTimeControls } from "@/bindings";
+import { openControlProps } from "@/utils/openGesture";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
 import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
@@ -97,7 +98,8 @@ function LastGamesList({
             game={game}
             player={player}
             pending={gameOpen.pending}
-            onOpen={() => gameOpen.activate(game)}
+            onOpen={() => void gameOpen.activate(game)}
+            onOpenInBackground={() => void gameOpen.openInBackground(game)}
           />
         ))}
     </Stack>
@@ -109,11 +111,13 @@ function LastGameRow({
   player,
   pending,
   onOpen,
+  onOpenInBackground,
 }: {
   game: NormalizedGame;
   player: Pick<Player, "id">;
   pending: boolean;
   onOpen: () => void;
+  onOpenInBackground: () => void;
 }) {
   const { t } = useTranslation();
   const isWhite = game.white_id === player.id;
@@ -131,7 +135,11 @@ function LastGameRow({
   const opening = game.eco ?? "";
 
   return (
-    <UnstyledButton className={classes.row} aria-busy={pending} onClick={() => void onOpen()}>
+    <UnstyledButton
+      className={classes.row}
+      aria-busy={pending}
+      {...openControlProps(onOpen, onOpenInBackground)}
+    >
       <Group gap="xs" wrap="wrap" justify="space-between">
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
           <Box

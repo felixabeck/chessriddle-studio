@@ -1,10 +1,12 @@
+import { ctrlClick, wheelClick } from "@/tests/pointer";
 import { MantineProvider } from "@mantine/core";
 import { Provider, createStore } from "jotai";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { NormalizedGame } from "@/bindings";
-import { moveNotationTypeAtom, tabsAtom, recentFilesAtom } from "@/state/atoms";
+import { activeTabAtom, moveNotationTypeAtom, tabsAtom, recentFilesAtom } from "@/state/atoms";
+import { openedInBackgroundAtom } from "@/state/openedInBackground";
 import { tabStorage } from "@/state/store/tabStorage";
 import { closeTreeStore, createTreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -52,7 +54,7 @@ vi.mock("mantine-datatable", () => ({
   }: {
     records: NormalizedGame[];
     columns: MockColumn[];
-    onRowClick: (event: { record: NormalizedGame }) => void;
+    onRowClick: (event: { record: NormalizedGame; event: React.MouseEvent }) => void;
     customRowAttributes?: (record: NormalizedGame) => Record<string, unknown>;
   }) => (
     <div data-mock-table>
@@ -68,7 +70,7 @@ vi.mock("mantine-datatable", () => ({
           key={record.id}
           role="row"
           {...customRowAttributes?.(record)}
-          onClick={() => onRowClick({ record })}
+          onClick={(event) => onRowClick({ record, event })}
         >
           {columns.map((column) => (
             <div key={column.accessor} role="cell" data-col={column.accessor}>
@@ -293,4 +295,24 @@ test("columns put Notation between Black and Date, omit Plies, bold the first mo
   expect(lettersCell.getAttribute("aria-description")).toBe(
     "1... e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7",
   );
+});
+
+test("a wheel click and Ctrl+click open the game once, behind the shown tab", async () => {
+  const none = { kind: "none" } as const;
+  workspace.set(tabsAtom, [{ value: "shown", name: "Shown", type: "analysis", gameOrigin: none }]);
+  mocks.parse.mockResolvedValue(defaultTree());
+  await renderTable();
+  await wheelClick(row());
+  await vi.waitFor(() => expect(workspace.get(tabsAtom)).toHaveLength(2));
+  const opened = workspace.get(tabsAtom)[1].value;
+  expect(workspace.get(openedInBackgroundAtom)).toContain(opened);
+
+  // The open ends with the mark, which the second gesture sets again on the same tab.
+  workspace.set(openedInBackgroundAtom, new Set<string>());
+  await ctrlClick(row());
+  await vi.waitFor(() => expect(workspace.get(openedInBackgroundAtom)).toContain(opened));
+  expect(workspace.get(tabsAtom)).toHaveLength(2);
+  expect(workspace.get(activeTabAtom)).toBe("shown");
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  mocks.parse.mockReset();
 });

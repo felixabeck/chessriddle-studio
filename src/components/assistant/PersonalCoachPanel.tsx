@@ -691,7 +691,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               key={key}
               link={target.link}
               opening={openingKey === repertoireLinkKey(target.link)}
-              onOpen={(link) => void openLinkedRepertoire(link)}
+              onOpen={(link, background) => void openLinkedRepertoire(link, { background })}
             />
           );
         case "game":
@@ -700,7 +700,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               key={key}
               game={target.game}
               opening={openingKey === reviewedGameKey(target.game)}
-              onOpen={(link) => void openGame(gameLinkTarget(link))}
+              onOpen={(link, background) => void openGame(gameLinkTarget(link), { background })}
             />
           );
       }

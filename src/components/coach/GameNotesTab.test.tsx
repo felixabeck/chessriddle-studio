@@ -1,3 +1,4 @@
+import { wheelClick } from "@/tests/pointer";
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider, useAtom } from "jotai";
 import { act } from "react";
@@ -633,6 +634,18 @@ describe("Game notes tab (G5, G7)", () => {
     });
     expect(mocks.createTab).toHaveBeenCalledTimes(2);
     expect(mocks.createTab.mock.calls[1][0].initialTree.position).toEqual([0]);
+    expect(mocks.navigate).toHaveBeenCalledTimes(2);
+
+    // The wheel opens both behind the notebook.
+    await wheelClick(host.querySelector(`[data-testid="game-note-open-${note.analysisKey}"]`)!);
+    await wheelClick(host.querySelector('[data-testid="game-note-takeaway-open-tk-valid"]')!);
+    await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledTimes(4));
+    expect(mocks.createTab.mock.calls.map(([args]) => args.background)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
     expect(mocks.navigate).toHaveBeenCalledTimes(2);
   });
 

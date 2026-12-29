@@ -9,9 +9,11 @@ import { useGameOpen } from "@/components/common/gameOpen";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
 import { addRecentFileAtom, tabsAtom } from "@/state/atoms";
+import { openTabInBackground } from "@/utils/backgroundTab";
 import { openDatabaseGame } from "@/utils/databaseGame";
 import { type DatabaseList, sameDatabaseHandle } from "@/utils/db";
-import { runTabCreation } from "@/utils/tabs";
+import { openedGameOrigin, runTabCreation } from "@/utils/tabs";
+import { findMainlinePath } from "@/utils/treeReducer";
 
 export type DatabaseGameTarget = {
     game: NormalizedGame;
@@ -29,7 +31,7 @@ export type DatabaseGameTarget = {
 
 type OpenOptions = Pick<
     Parameters<typeof openDatabaseGame>[0],
-    "signal" | "ownerId" | "store" | "fromPreview"
+    "signal" | "ownerId" | "store" | "fromPreview" | "background"
 > & {
     /** Called with the board tab the game opened in, before the board is shown. */
     onOpened?: (boardTabId: string) => void;
@@ -38,6 +40,7 @@ type OpenOptions = Pick<
 /**
  * The one open-a-database-game policy: admit the tab, record it in Recent under the database's
  * title, and land on the board. Resolves to the new tab id, or null when admission declined.
+ * With `background` the page stays, and a tab that already holds the game is taken.
  */
 export function useDatabaseGameOpener() {
     const setTabs = useSetAtom(tabsAtom);
@@ -50,19 +53,33 @@ export function useDatabaseGameOpener() {
             { game, database, databaseTitle, targetFens, list }: DatabaseGameTarget,
             { onOpened, ...options }: OpenOptions = {},
         ): Promise<string | null> => {
-            const id = await openDatabaseGame({
-                game,
-                database,
-                databaseTitle:
-                    databaseTitle ??
-                    listedDatabaseTitle(cache.get(DATABASE_LIST_KEY)?.data, database),
-                setTabs,
-                addRecentFile,
-                targetFens,
-                list,
-                store,
-                ...options,
-            });
+            const create = () =>
+                openDatabaseGame({
+                    game,
+                    database,
+                    databaseTitle:
+                        databaseTitle ??
+                        listedDatabaseTitle(cache.get(DATABASE_LIST_KEY)?.data, database),
+                    setTabs,
+                    addRecentFile,
+                    targetFens,
+                    list,
+                    store,
+                    ...options,
+                });
+            if (options.background) {
+                const opened = await openTabInBackground({
+                    store: options.store ?? store,
+                    origin: database
+                        ? await openedGameOrigin(database, game, options.signal)
+                        : null,
+                    locate: targetFens && ((root) => findMainlinePath(root, targetFens)),
+                    open: create,
+                });
+                if (opened?.created) onOpened?.(opened.tabId);
+                return opened?.tabId ?? null;
+            }
+            const id = await create();
             if (id !== null) {
                 onOpened?.(id);
                 await navigate({ to: "/" });
@@ -82,8 +99,11 @@ export function useOpenDatabaseGame<T>(
     const open = useDatabaseGameOpener();
     const onError = (error: unknown) => notifyUnlessCancelled(t("Common.Error"), error);
     return useGameOpen(
-        (value: T) =>
-            runTabCreation({ create: async () => open(await target(value), options), onError }),
+        (value: T, background) =>
+            runTabCreation({
+                create: async () => open(await target(value), { ...options, background }),
+                onError,
+            }),
         onError,
     );
 }

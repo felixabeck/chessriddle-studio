@@ -476,3 +476,32 @@ describe("useOpenReviewedGame: Show in repertoire (sheet row 58)", () => {
     expect(hook!.openingKey).toBeNull();
   });
 });
+
+describe("useOpenReviewedGame: background opens", () => {
+  test("run side by side and outlive the panel; only a click is aborted", async () => {
+    await mount();
+    const link = { fileKey: "f1", fileName: "Dutch", chapter: null };
+    const pending = deferred<{ status: "gone" }>();
+    mocks.openRepertoireLink.mockReturnValue(pending.promise);
+    mocks.openReviewedGame.mockReturnValue(new Promise(() => undefined));
+    await act(async () => {
+      void hook!.openLinkedRepertoire(link, { background: true });
+      void hook!.openLinkedRepertoire(link, { background: true });
+    });
+    expect(hook!.openingKey).toBeNull();
+    await act(async () => void hook!.open(target));
+    expect(hook!.openingKey).not.toBeNull();
+    const signals = mocks.openRepertoireLink.mock.calls.map(([, deps]) => {
+      expect(deps.background).toBe(true);
+      return deps.signal as AbortSignal;
+    });
+    expect(depsOf().background).toBe(false);
+
+    await act(async () => root!.unmount());
+    root = null;
+    expect(depsOf().signal?.aborted).toBe(true);
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
+    pending.resolve({ status: "gone" });
+    await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledTimes(2));
+  });
+});

@@ -41,7 +41,8 @@ export function PersonalCoachRepertoireLink({
   link: PersonalRepertoireLink;
   /** This place is being opened. */
   opening: boolean;
-  onOpen: (link: PersonalRepertoireLink) => void;
+  /** `background`: in a tab behind the shown one. */
+  onOpen: (link: PersonalRepertoireLink, background: boolean) => void;
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
@@ -76,8 +77,10 @@ export function PersonalCoachRepertoireLink({
         opening={opening}
         onOpen={() => {
           preview.close();
-          onOpen(link);
+          onOpen(link, false);
         }}
+        // The preview stays: the pointer is still on the link.
+        onOpenInBackground={() => onOpen(link, true)}
       />
       {preview.board}
     </span>

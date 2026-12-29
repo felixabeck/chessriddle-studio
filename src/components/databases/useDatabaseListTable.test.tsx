@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { QueryOptions } from "@/bindings";
 import { focusedDialogButton } from "@/tests/keyboard";
 import classes from "./styles.module.css";
-import { useDatabaseListTable } from "./useDatabaseListTable";
+import { type ListMultiSelect, useDatabaseListTable } from "./useDatabaseListTable";
 import { DEFAULT_ROW_HEIGHT_ESTIMATE, INITIAL_WINDOW_ROWS } from "./useWindowedTableRows";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -26,6 +26,7 @@ const setQuery = vi.fn();
 const setRecordsPerPage = vi.fn();
 const setSelectedId = vi.fn();
 const activate = vi.fn();
+const openInBackground = vi.fn();
 const onLoadMore = vi.fn();
 const onRetry = vi.fn();
 
@@ -38,6 +39,7 @@ function Probe(props: {
   isActive?: boolean;
   records?: Row[];
   scrollViewportRef?: RefObject<HTMLDivElement | null>;
+  multiSelect?: ListMultiSelect;
 }) {
   result = useDatabaseListTable({
     list: {
@@ -68,6 +70,8 @@ function Probe(props: {
       accessor === "game_count" ? "games" : accessor === "name" ? "name" : undefined,
     emptyText: "Nothing here",
     activate,
+    openInBackground,
+    multiSelect: props.multiSelect,
   });
   return <input aria-label="search" />;
 }
@@ -374,3 +378,32 @@ test("a revealed paged row is scrolled to the middle of its viewport, and rows c
   result.revealRow({ id: 9 }, 0);
   expect(scrollIntoView).toHaveBeenCalledOnce();
 });
+
+test.each([false, true])(
+  "a wheel click opens a row in the background without autoscroll (selection: %s)",
+  async (selectable) => {
+    const multiSelect = {
+      isSelected: () => false,
+      clickWithModifier: () => true,
+      selectOnly: vi.fn(),
+    };
+    await mount(selectable ? { multiSelect } : {});
+    const attributes = result.tableProps.customRowAttributes(records[0]) as {
+      onMouseDown: (event: unknown) => void;
+      onAuxClick: (event: unknown) => void;
+    };
+    const row = document.createElement("tr");
+    const preventDefault = vi.fn();
+    const event = { button: 1, target: row, currentTarget: row, preventDefault };
+    attributes.onMouseDown(event);
+    expect(preventDefault).toHaveBeenCalledOnce();
+    // Shift+press extends a selection, so it must not select text; a plain press keeps its default.
+    attributes.onMouseDown({ ...event, button: 0, shiftKey: false });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    attributes.onMouseDown({ ...event, button: 0, shiftKey: true });
+    expect(preventDefault).toHaveBeenCalledTimes(selectable ? 2 : 1);
+    attributes.onAuxClick({ ...event, stopPropagation: vi.fn() });
+    expect(openInBackground).toHaveBeenCalledExactlyOnceWith(records[0]);
+    expect(activate).not.toHaveBeenCalled();
+  },
+);

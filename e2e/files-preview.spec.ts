@@ -383,6 +383,17 @@ test("files-preview: other file types keep their row gestures", async ({ page, m
     await page.mouse.up();
     await expect(page.locator("[data-line-drag-preview]")).toHaveCount(0);
     expect(await lineMoves(page)).toEqual([]);
+    // The wheel opens the game, and in the tree the file, behind the Library.
+    const tabs = page.locator("button[data-tab-id]");
+    const before = await tabs.count();
+    await second.click({ button: "middle" });
+    await expect(tabs).toHaveCount(before + 1);
+    await page
+        .getByRole("tree")
+        .getByRole("treeitem", { selected: true })
+        .click({ button: "middle" });
+    await expect(tabs).toHaveCount(before + 2);
+    await expect(page).toHaveURL(/\/library$/);
     await second.click();
     await expect(second).toHaveAttribute("aria-current", "true");
     await second.dblclick();

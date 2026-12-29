@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
     publishDatabaseList: vi.fn(),
     downloadInAccountTurn: vi.fn(),
     openDatabaseGame: vi.fn(),
-    storedGameOrigin: vi.fn(),
+    openedGameOrigin: vi.fn(),
     activateOrOpenTab: vi.fn(),
     warnSafely: vi.fn(),
 }));
@@ -47,7 +47,7 @@ vi.mock("@/state/accountDownload", async (importOriginal) => ({
 vi.mock("@/utils/databaseGame", () => ({ openDatabaseGame: mocks.openDatabaseGame }));
 vi.mock("@/utils/tabs", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/utils/tabs")>()),
-    storedGameOrigin: mocks.storedGameOrigin,
+    openedGameOrigin: mocks.openedGameOrigin,
 }));
 vi.mock("@/components/coach/openReviewedGame", () => ({
     activateOrOpenTab: mocks.activateOrOpenTab,
@@ -146,7 +146,7 @@ beforeEach(() => {
         count: null,
     }));
     mocks.countPgnGames.mockResolvedValue(10);
-    mocks.storedGameOrigin.mockResolvedValue({ origin, linked: null });
+    mocks.openedGameOrigin.mockResolvedValue(origin);
     mocks.activateOrOpenTab.mockImplementation(async ({ open: create }) => {
         await create();
         return { status: "opened", tabId: "tab" };
@@ -275,9 +275,9 @@ describe("a Lichess game", () => {
 
     test("opens nothing when the link handling ends while the stored game is looked up", async () => {
         stored = [row()];
-        mocks.storedGameOrigin.mockImplementation(async () => {
+        mocks.openedGameOrigin.mockImplementation(async () => {
             controller.abort();
-            return { origin, linked: null };
+            return origin;
         });
         expect(await open(lichess, pgn())).toEqual({ status: "handled" });
         expect(mocks.activateOrOpenTab).not.toHaveBeenCalled();

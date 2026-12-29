@@ -3,6 +3,7 @@ import { DataTable, type DataTableColumn } from "mantine-datatable";
 import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { CrossTableGame } from "@/bindings";
+import { openControlProps } from "@/utils/openGesture";
 import { formatNumber } from "@/utils/format";
 import {
   buildCrossTable,
@@ -20,11 +21,13 @@ function ResultButton({
   layout,
   opponentRank,
   onOpen,
+  onOpenInBackground,
 }: {
   result: CrossTableResult;
   layout: CrossTableLayout;
   opponentRank: number | undefined;
   onOpen: (game: CrossTableGame) => void;
+  onOpenInBackground?: (game: CrossTableGame) => void;
 }) {
   const { t } = useTranslation();
   const { game, white, score } = result;
@@ -42,7 +45,10 @@ function ResultButton({
       className={classes.result}
       aria-label={label}
       data-tooltip={label}
-      onClick={() => onOpen(game)}
+      {...openControlProps(
+        () => onOpen(game),
+        onOpenInBackground && (() => onOpenInBackground(game)),
+      )}
     >
       {layout === "rounds" && <span className={classes.opponent}>{opponentRank}</span>}
       {layout !== "grid" && (
@@ -63,6 +69,7 @@ export function TournamentCrossTable({
   failure,
   resetKey,
   onOpen,
+  onOpenInBackground,
 }: {
   games: readonly CrossTableGame[];
   fetching: boolean;
@@ -71,6 +78,7 @@ export function TournamentCrossTable({
   /** Changes with the tournament, so its table starts at the top. */
   resetKey: string | number;
   onOpen: (game: CrossTableGame) => void;
+  onOpenInBackground?: (game: CrossTableGame) => void;
 }) {
   const { t, i18n } = useTranslation();
   const scrollViewportRef = useRef<HTMLDivElement | null>(null);
@@ -110,6 +118,7 @@ export function TournamentCrossTable({
               layout={layout}
               opponentRank={byPlayer.get(result.opponentId)?.rank}
               onOpen={onOpen}
+              onOpenInBackground={onOpenInBackground}
             />
           ))}
         </div>

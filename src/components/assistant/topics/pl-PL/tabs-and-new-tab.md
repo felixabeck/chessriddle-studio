@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Karty i strona Nowa karta
 summary: Otwieraj, przełączaj, zmieniaj kolejność, zmieniaj nazwy, duplikuj i zamykaj karty oraz rozpoczynaj pracę ze strony Nowa karta.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 Górny wiersz nawigacji zawiera menu aplikacji, przypięty odnośnik do [[page:library]] ({{label:SideBar.Library}}), otwarte karty stron ([[page:accounts]], [[page:engines]], [[page:settings]]), karty szachownicy oraz przyciski {{label:Navigation.Feedback}} i {{label:Navigation.Assistant}}.
@@ -25,4 +25,5 @@ Zarządzaj kartami szachownicy z poziomu paska kart:
 - Przeciągnij kartę, aby zmienić jej kolejność.
 - Kliknij kartę prawym przyciskiem myszy (lub naciśnij Shift+F10 na aktywnej karcie), aby wybrać {{label:Tab.Duplicate}}, {{label:Tab.Rename}} lub {{label:Tab.Close}}. Możesz też nacisnąć F2 na aktywnej karcie, aby zmienić jej nazwę.
 - Gdy otwartych jest wiele kart, kliknij {{label:Tab.AllTabs}}, aby wybrać dowolną kartę z listy.
+- Kliknij kółkiem myszy partię, plik lub link w odpowiedzi Coacha, aby otworzyć go w nowej karcie i pozostać tam, gdzie jesteś. Nowa karta na chwilę się podświetli. Ctrl+kliknięcie (Cmd+kliknięcie na Macu) działa tak samo, z wyjątkiem list, w których zaznacza wiersze.
 - Zamknij kartę strony ([[page:accounts]], [[page:engines]], [[page:settings]]) za pomocą jej przycisku zamykania.

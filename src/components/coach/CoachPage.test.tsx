@@ -1,3 +1,4 @@
+import { wheelClick } from "@/tests/pointer";
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
 import { act } from "react";
@@ -1721,6 +1722,12 @@ describe("CoachPage states (O9)", () => {
     const listed = host.querySelector<HTMLButtonElement>('[data-testid="coach-reviewed-game-row"]');
     await act(async () => listed!.click());
     await vi.waitFor(() => expect(mocks.openDatabaseGame).toHaveBeenCalledTimes(1));
+    mocks.openDatabaseGame.mockClear();
+    mocks.navigate.mockClear();
+    await wheelClick(listed!);
+    await vi.waitFor(() => expect(mocks.openDatabaseGame).toHaveBeenCalledTimes(1));
+    expect(mocks.openDatabaseGame.mock.calls[0][0]).toMatchObject({ background: true });
+    expect(mocks.navigate).not.toHaveBeenCalled();
 
     const departure = host.querySelector<HTMLButtonElement>(
       '[data-testid="coach-repertoire-departure-button"]',

@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Sekmeler ve Yeni sekme sayfası
 summary: Sekmeleri açma, sekmeler arasında geçiş yapma, sıralama, yeniden adlandırma, çoğaltma, kapatma ve Yeni sekme sayfasından çalışmaya başlama.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 Üst gezinme satırında uygulama menüsü, [[page:library]] ({{label:SideBar.Library}}) için sabitlenmiş bir bağlantı, açık sayfa sekmeleri ([[page:accounts]], [[page:engines]], [[page:settings]]), tahta sekmeleriniz ile {{label:Navigation.Feedback}} ve {{label:Navigation.Assistant}} düğmeleri yer alır.
@@ -25,4 +25,5 @@ Tahta sekmelerini sekme şeridinden yönetin:
 - Sırasını değiştirmek için bir sekmeyi sürükleyin.
 - {{label:Tab.Duplicate}}, {{label:Tab.Rename}} veya {{label:Tab.Close}} seçeneklerini açmak için bir sekmeye sağ tıklayın (ya da odaklanmış bir sekmede Shift+F10 tuşlarına basın). Odaklanmış bir sekmeyi yeniden adlandırmak için F2 tuşuna da basabilirsiniz.
 - Çok sayıda sekme açık olduğunda, listeden herhangi bir sekmeyi seçmek için {{label:Tab.AllTabs}} düğmesine tıklayın.
+- Bir oyuna, dosyaya veya Koçun yanıtındaki bir bağlantıya fare tekerleğiyle tıklayarak bulunduğunuz yerden ayrılmadan onu yeni bir sekmede açın. Yeni sekme kısa bir süre parlar. Ctrl+tıklama (Mac'te Cmd+tıklama) da aynısını yapar; satır seçtiği listeler bunun dışındadır.
 - Bir sayfa sekmesini ([[page:accounts]], [[page:engines]], [[page:settings]]) kapatma düğmesini kullanarak kapatın.

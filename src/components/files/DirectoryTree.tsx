@@ -16,7 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { DatabaseIcon } from "@/components/common/iconCatalog";
-import { useAtom } from "jotai";
+import { useAtom, useStore } from "jotai";
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
@@ -33,12 +33,14 @@ import {
 import type { ErrorCategory } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { expandedDirectoriesAtom, tabsAtom } from "@/state/atoms";
+import { openFileInBackground } from "@/utils/backgroundTab";
 import { openFile } from "@/utils/openFile";
 import { runTabCreation } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { pressedKey } from "@/utils/hotkeys";
 import { FILE_TYPES, findEntry, type Directory, type Entry, type FileMetadata } from "./file";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
+import { isBackgroundRowClick, rowWheelOpen } from "@/components/common/gameOpen";
 import { fileEntryDisplayName } from "@/components/library/fileLabels";
 import classes from "./DirectoryTree.module.css";
 import TrainingPauseLabel from "@/components/library/TrainingPauseLabel";
@@ -189,6 +191,7 @@ export default function DirectoryTree({
   onMoveDatabaseEntry?: (sourceKey: string, destinationKey: string) => void;
 }) {
   const { t } = useTranslation();
+  const store = useStore();
   const [expanded, setExpanded] = useAtom(expandedDirectoriesAtom);
   const [, setTabs] = useAtom(tabsAtom);
   const navigate = useNavigate();
@@ -345,6 +348,14 @@ export default function DirectoryTree({
       onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
     });
   };
+  // A file with a search index opens a database page instead of a tab, so it has none to open behind.
+  const openEntryInBackground = (entry: FileMetadata) => {
+    if (isCollectionSource?.(entry)) return;
+    void runTabCreation({
+      create: async () => (await openFileInBackground(entry, setTabs, { store }))?.tabId ?? null,
+      onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
+    });
+  };
   // Closing a folder gives up the selection it holds, its own or a nested folder's, so the create
   // target is not a folder the user has just closed. Ancestry reads the unfiltered tree, because a
   // search can hide the nested folder.
@@ -481,7 +492,12 @@ export default function DirectoryTree({
             node.move.onMove();
           }
         }}
+        {...(node.type === "file" && rowWheelOpen(() => openEntryInBackground(node)))}
         onClick={(event) => {
+          if (node.type === "file" && isBackgroundRowClick(event)) {
+            openEntryInBackground(node);
+            return;
+          }
           // The first click of each pair owns selection, even if the second hits another row.
           if (node.type === "file" && event.detail > 0 && event.detail % 2 === 0) return;
           if (node.type === "database") node.onSelect?.();

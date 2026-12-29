@@ -65,7 +65,7 @@ export function findRepertoirePosition(
 }
 
 export type OpenDepartureInRepertoireDeps = FindReviewedGameDeps &
-    Pick<OpenReviewedGameDeps, "setTabs" | "store" | "navigateToBoard"> & {
+    Pick<OpenReviewedGameDeps, "setTabs" | "store" | "navigateToBoard" | "background"> & {
         openFile?: typeof openFile;
     };
 
@@ -131,20 +131,23 @@ export async function openDepartureInRepertoire(
             .catch(() => null);
         if (signal?.aborted) return { status: "cancelled" };
     }
+    const landing = treeLanding ?? position.landing;
     const open = deps.openFile ?? openFile;
     return activateOrOpenTab({
         store: deps.store,
         origin: treeLanding
             ? { kind: "repertoireTree", file }
             : { kind: "file", file, gameNumber: position.chapter },
-        landing: treeLanding ?? position.landing,
+        landing,
         open: () =>
             open(file, deps.setTabs, {
                 ...(treeLanding ? {} : { gameNumber: position.chapter }),
                 store: deps.store,
                 signal,
+                ...(deps.background ? { background: true, landing } : {}),
             }),
         navigateToBoard: deps.navigateToBoard,
         signal,
+        background: deps.background,
     });
 }

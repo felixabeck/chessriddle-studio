@@ -2,6 +2,7 @@ import { Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { ChevronDown, ChevronUp, Eye, EyeOff, Pencil, ScanSearch, Trash2 } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openControlProps } from "@/utils/openGesture";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatMoveLabel } from "@/utils/moveNotation";
 import type { GameNote, GameNoteTakeaway } from "@/bindings";
@@ -23,7 +24,7 @@ function TakeawayRow({
   takeaway: GameNoteTakeaway;
   categoryName: string | undefined;
   pending: boolean;
-  onOpenTakeaway: (note: GameNote, takeaway: GameNoteTakeaway) => void;
+  onOpenTakeaway: (note: GameNote, takeaway: GameNoteTakeaway, background: boolean) => void;
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
@@ -78,7 +79,10 @@ function TakeawayRow({
               variant="subtle"
               leftSection={<ScanSearch size="0.8rem" strokeWidth={2} aria-hidden />}
               disabled={pending}
-              onClick={() => onOpenTakeaway(note, takeaway)}
+              {...openControlProps(
+                () => onOpenTakeaway(note, takeaway, false),
+                () => onOpenTakeaway(note, takeaway, true),
+              )}
               data-testid={`game-note-takeaway-open-${takeaway.id}`}
             >
               {t("Coach.Notebook.Action.OpenInAnalysis")}
@@ -185,8 +189,9 @@ export function GameNoteCard({
   /** Collapsed, the card shows the conclusion's first lines and its takeaways counted by kind. */
   expanded: boolean;
   onToggleExpanded: (note: GameNote) => void;
-  onOpenGame: (note: GameNote) => void;
-  onOpenTakeaway: (note: GameNote, takeaway: GameNoteTakeaway) => void;
+  /** `background`: in a tab behind the shown one. */
+  onOpenGame: (note: GameNote, background: boolean) => void;
+  onOpenTakeaway: (note: GameNote, takeaway: GameNoteTakeaway, background: boolean) => void;
   onEdit: (note: GameNote) => void;
   onRequestDelete: (note: GameNote) => void;
 }) {
@@ -242,7 +247,10 @@ export function GameNoteCard({
                 variant="default"
                 leftSection={<ScanSearch size="0.875rem" strokeWidth={2} aria-hidden />}
                 disabled={pending}
-                onClick={() => onOpenGame(note)}
+                {...openControlProps(
+                  () => onOpenGame(note, false),
+                  () => onOpenGame(note, true),
+                )}
                 data-testid={`game-note-open-${note.analysisKey}`}
               >
                 {t("Common.OpenGame")}

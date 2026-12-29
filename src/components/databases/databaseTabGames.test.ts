@@ -11,7 +11,7 @@ import {
     setGameSelection,
 } from "@/state/store/database";
 import type { NormalizedGame } from "@/bindings";
-import { openTabOf } from "@/components/coach/openReviewedGame";
+import { openTabOf } from "@/utils/tabs";
 import { tabsAtom } from "@/state/atoms";
 import { closeTreeStore, createTreeStore } from "@/state/store/tree";
 import { databaseGameToTree } from "@/utils/databaseGameTree";

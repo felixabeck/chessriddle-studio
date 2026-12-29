@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 分頁與新分頁頁面
 summary: 開啟、切換、重新排序、重新命名、複製與關閉分頁，並從新分頁頁面開始工作。
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 頂部導覽列包含應用程式選單、釘選至 [[page:library]] ({{label:SideBar.Library}}) 的連結、已開啟的頁面分頁（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盤分頁，以及 {{label:Navigation.Feedback}} 與 {{label:Navigation.Assistant}} 按鈕。
@@ -25,4 +25,5 @@ source: 3f99d208908927f1
 - 拖曳分頁即可重新排序。
 - 在分頁上按右鍵（或在聚焦的分頁上按 Shift+F10）以執行 {{label:Tab.Duplicate}}、{{label:Tab.Rename}} 或 {{label:Tab.Close}}。在聚焦的分頁上按 F2 也可以重新命名。
 - 開啟多個分頁時，點擊 {{label:Tab.AllTabs}} 從清單中選取任意分頁。
+- 用滑鼠滾輪點擊對局、檔案或 教練回答中的連結，即可在新分頁中開啟，同時停留在目前頁面。新分頁會短暫亮起。Ctrl+點擊（Mac 上為 Cmd+點擊）效果相同，但在用它選取列的清單中除外。
 - 使用頁面分頁（[[page:accounts]]、[[page:engines]]、[[page:settings]]）上的關閉按鈕將其關閉。

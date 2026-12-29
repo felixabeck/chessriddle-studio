@@ -3,15 +3,14 @@ import {
     databaseTabIdFromPath,
     boardTabId,
     boardTabPanelId,
-    closeOnMiddleClick,
     isBoardsPath,
     isCoachPath,
     isLibraryFamilyPath,
-    preventMiddleMouseAutoscroll,
     returnTargetFromPath,
     startTargetFromPath,
     pageTabOf,
 } from "./boardTabDom";
+import { preventMiddleMouseAutoscroll, runOnMiddleClick } from "@/utils/openGesture";
 
 test("the shared tab and panel ids are a function of the tab id", () => {
     expect(boardTabId("abc")).toBe("board-tab-abc");
@@ -82,7 +81,7 @@ test("middle click closes and cancels the default; other buttons do not", () => 
         preventDefault: vi.fn(),
         stopPropagation: vi.fn(),
     };
-    closeOnMiddleClick(ignored, close);
+    runOnMiddleClick(ignored, close);
     preventMiddleMouseAutoscroll(ignored);
     expect(close).not.toHaveBeenCalled();
     expect(ignored.preventDefault).not.toHaveBeenCalled();
@@ -93,7 +92,7 @@ test("middle click closes and cancels the default; other buttons do not", () => 
         preventDefault: vi.fn(),
         stopPropagation: vi.fn(),
     };
-    closeOnMiddleClick(right, close);
+    runOnMiddleClick(right, close);
     preventMiddleMouseAutoscroll(right);
     expect(close).not.toHaveBeenCalled();
     expect(right.preventDefault).not.toHaveBeenCalled();
@@ -105,7 +104,7 @@ test("middle click closes and cancels the default; other buttons do not", () => 
     };
     preventMiddleMouseAutoscroll(middle);
     expect(middle.preventDefault).toHaveBeenCalledTimes(1);
-    closeOnMiddleClick(middle, close);
+    runOnMiddleClick(middle, close);
     expect(close).toHaveBeenCalledTimes(1);
     expect(middle.preventDefault).toHaveBeenCalledTimes(2);
     expect(middle.stopPropagation).toHaveBeenCalledTimes(1);

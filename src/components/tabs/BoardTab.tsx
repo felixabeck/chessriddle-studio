@@ -20,6 +20,7 @@ import { getTabFile, tabLabelWithFile, type Tab } from "@/utils/tabs";
 import classes from "./BoardTab.module.css";
 import { FileIcon } from "../files/FileIcon";
 import { useTranslation } from "react-i18next";
+import cx from "clsx";
 import { boardTabId, boardTabPanelId } from "./boardTabDom";
 import { ClosableTab, closableTabMainClass } from "./ClosableTab";
 
@@ -30,6 +31,7 @@ export function BoardTab({
   tabStop,
   panelMounted,
   overflowing,
+  openedInBackground = false,
   dragHandleProps,
   onContextMenu,
   onKeyDown,
@@ -41,6 +43,8 @@ export function BoardTab({
   tabStop: boolean;
   panelMounted: boolean;
   overflowing: boolean;
+  /** Lights the tab up, because it was just opened behind the shown one. */
+  openedInBackground?: boolean;
   dragHandleProps: DraggableProvidedDragHandleProps | null | undefined;
   onContextMenu: MouseEventHandler<HTMLButtonElement>;
   onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
@@ -67,7 +71,8 @@ export function BoardTab({
 
   return (
     <ClosableTab
-      className={classes.tabItem}
+      className={cx(classes.tabItem, openedInBackground && classes.openedInBackground)}
+      data-opened-in-background={openedInBackground || undefined}
       selected={selected}
       overflowing={overflowing}
       closeLabel={t("Tab.CloseNamed", { name })}

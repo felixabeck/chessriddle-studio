@@ -64,7 +64,7 @@ export function useAnswerGames(
                     landingFen: fen,
                     landingHalfMoves: rootHalfMoves(fen),
                 },
-                onShown,
+                { onShown },
             );
         },
         [openGame, store],

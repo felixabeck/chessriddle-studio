@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import type { HTMLAttributes, ReactNode } from "react";
 import cx from "clsx";
 import classes from "./ClosableTab.module.css";
-import { closeOnMiddleClick, preventMiddleMouseAutoscroll } from "./boardTabDom";
+import { preventMiddleMouseAutoscroll, runOnMiddleClick } from "@/utils/openGesture";
 
 /** Class for the tab's main button; it may sit inside a wrapper such as a `Tooltip` in `children`. */
 export const closableTabMainClass = classes.main;
@@ -45,7 +45,7 @@ export function ClosableTab({
       )}
       onMouseDown={preventMiddleMouseAutoscroll}
       onAuxClick={(event) => {
-        closeOnMiddleClick(event, onClose);
+        runOnMiddleClick(event, onClose);
       }}
     >
       {children}

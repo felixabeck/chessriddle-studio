@@ -1,6 +1,6 @@
 import { getDefaultStore } from "jotai";
 import type { DatabaseHandle, GameListQuery, NormalizedGame } from "@/bindings";
-import { applyPreviewMovesHidden } from "@/state/atoms";
+import { applyPreviewMovesHidden, type FocusLanding } from "@/state/atoms";
 import { databaseGameHeaders } from "./databaseGameTree";
 import { nativeGameListQuery } from "./db";
 import { createTab } from "./tabs";
@@ -22,6 +22,8 @@ export async function openDatabaseGame({
     targetFens,
     fromPreview,
     list,
+    background,
+    landing,
 }: {
     game: NormalizedGame;
     database?: DatabaseHandle | null;
@@ -37,10 +39,23 @@ export async function openDatabaseGame({
     fromPreview?: boolean;
     /** The game list the game was opened from, so the tab can step through it. */
     list?: DatabaseGameList;
+    /** Open the tab without showing it (`openTabInBackground`). */
+    background?: boolean;
+    /** The position the tab stands at; see `createTab`. */
+    landing?: FocusLanding | null;
 }) {
     const tabStore = store ?? getDefaultStore();
     const seed = databaseGameSeed(game, database, list);
-    const id = await createTab({ ...seed, targetFens, setTabs, ownerId, store, signal });
+    const id = await createTab({
+        ...seed,
+        targetFens,
+        setTabs,
+        ownerId,
+        store,
+        signal,
+        background,
+        landing,
+    });
     if (id !== null && fromPreview) {
         applyPreviewMovesHidden(tabStore, id);
     }

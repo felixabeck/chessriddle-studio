@@ -22,7 +22,7 @@ import { databaseGameToTree } from "@/utils/databaseGameTree";
 import type { DatabaseList } from "@/utils/db";
 import { writeFileGame } from "@/utils/files";
 import { sameAccountUsername } from "@/utils/session";
-import { type GameOrigin, type SetTabs, storedGameOrigin } from "@/utils/tabs";
+import { type SetTabs, type GameOrigin, openedGameOrigin } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
 
 /** How long a click may wait until the stored game is found. */
@@ -223,15 +223,12 @@ async function openStoredGame(
     { store, setTabs, showBoard, signal }: OwnGameLinkDeps,
 ): Promise<OwnGameLinkOutcome> {
     const database: DatabaseHandle = account.database.file;
-    let origin: GameOrigin | null = null;
+    let origin: GameOrigin | null;
     try {
-        ({ origin } = await storedGameOrigin(
-            { kind: "database", database, gameId: game.id },
-            game,
-            signal,
-        ));
+        origin = await openedGameOrigin(database, game, signal);
     } catch {
-        // Only finds a tab that already shows the game. Opening asks again and reports a failure.
+        // `openedGameOrigin` throws nothing but a cancellation.
+        return { status: "handled" };
     }
     if (signal.aborted) return { status: "handled" };
     const result = await activateOrOpenTab({

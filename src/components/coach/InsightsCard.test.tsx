@@ -1,3 +1,4 @@
+import { ctrlClick, wheelClick } from "@/tests/pointer";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -857,7 +858,7 @@ describe("InsightsCard", () => {
         '[data-testid="coach-repertoire-departure-game"]',
       );
       await act(async () => games[1].click());
-      expect(onOpenDepartureGame).toHaveBeenCalledWith(older);
+      expect(onOpenDepartureGame).toHaveBeenCalledWith(older, false);
       expect(onOpenDepartureInRepertoire).not.toHaveBeenCalled();
     });
 
@@ -868,8 +869,17 @@ describe("InsightsCard", () => {
           .querySelector<HTMLElement>('[data-testid="coach-repertoire-departure-repertoire"]')!
           .click(),
       );
-      expect(onOpenDepartureInRepertoire).toHaveBeenCalledWith(departure, newer);
+      expect(onOpenDepartureInRepertoire).toHaveBeenCalledWith(departure, newer, false);
       expect(onOpenDepartureGame).not.toHaveBeenCalled();
+    });
+
+    test("a wheel click and Ctrl+click open either entry in the background", async () => {
+      const menu = await openMenu();
+      const entry = (id: string) => menu.querySelectorAll(`[data-testid="${id}"]`);
+      await wheelClick(entry("coach-repertoire-departure-game")[1]);
+      expect(onOpenDepartureGame).toHaveBeenLastCalledWith(older, true);
+      await ctrlClick(entry("coach-repertoire-departure-repertoire")[0]);
+      expect(onOpenDepartureInRepertoire).toHaveBeenLastCalledWith(departure, newer, true);
     });
 
     test("waits while a game is being opened", async () => {

@@ -22,6 +22,7 @@ import { StaleFileGameError } from "@/state/fileStructureChange";
 import { rootFontPx } from "@/hooks/useRootFontPx";
 import { OpenGameButton, useGameOpen } from "@/components/common/gameOpen";
 import NewGameButton from "@/components/boards/NewGameButton";
+import { openFileInBackground } from "@/utils/backgroundTab";
 import { openFile } from "@/utils/openFile";
 import { runTabCreation } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -317,36 +318,50 @@ function FileCard({
     notifyUnlessCancelled(t("Common.Error"), error);
   };
   const gameOpen = useGameOpen(
-    ({
-      file,
-      index,
-      expected,
-      landing,
-    }: {
-      file: FileMetadata;
-      /** The game to open; none opens the repertoire's tree tab. */
-      index?: number;
-      expected?: GameSelectorRow["identity"];
-      landing?: FocusLanding;
-    }) =>
-      runTabCreation({
-        create: () =>
-          openFile(
-            file,
-            setTabs,
-            index === undefined
-              ? { landing }
-              : { gameNumber: index, expected, fromPreview: true, landing },
-          ),
-        onSuccess: () => navigate({ to: "/" }),
+    (
+      {
+        file,
+        index,
+        expected,
+        landing,
+      }: {
+        file: FileMetadata;
+        /** The game to open; none opens the repertoire's tree tab. */
+        index?: number;
+        expected?: GameSelectorRow["identity"];
+        landing?: FocusLanding;
+      },
+      background,
+    ) => {
+      const options =
+        index === undefined
+          ? { landing }
+          : { gameNumber: index, expected, fromPreview: true, landing };
+      return runTabCreation({
+        create: background
+          ? async () =>
+              (await openFileInBackground(file, setTabs, { ...options, store: workspace }))
+                ?.tabId ?? null
+          : () => openFile(file, setTabs, options),
+        onSuccess: () => (background ? undefined : navigate({ to: "/" })),
         onError: reportOpenError,
-      }),
+      });
+    },
     reportOpenError,
   );
   const activateGame = (index: number) => {
     if (index < 0 || index >= selected.numGames) return;
     setPage(index);
     return gameOpen.activate({ file: selected, index, expected: games.get(index)?.identity });
+  };
+  // The previewed game stays: only the tab strip changes.
+  const openGameInBackground = (index: number) => {
+    if (index < 0 || index >= selected.numGames) return;
+    return gameOpen.openInBackground({
+      file: selected,
+      index,
+      expected: games.get(index)?.identity,
+    });
   };
 
   const namedEntries: NamedPositionEntry[] =
@@ -370,6 +385,7 @@ function FileCard({
   const openGame = (
     <OpenGameButton
       onOpen={() => activateGame(page)}
+      onOpenInBackground={() => openGameInBackground(page)}
       pending={gameOpen.pending}
       disabled={previewOmitted || selected.numGames <= 0 || page >= selected.numGames}
       fullWidth={narrow}
@@ -428,6 +444,7 @@ function FileCard({
             path={selected.handle}
             setPage={setPage}
             onActivate={activateGame}
+            onOpenInBackground={openGameInBackground}
             total={selected.numGames}
             repertoire={selected.metadata.type === "repertoire"}
             editableSections={selected.metadata.type === "repertoire"}

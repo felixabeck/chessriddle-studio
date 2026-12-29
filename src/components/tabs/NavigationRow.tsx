@@ -61,6 +61,7 @@ import {
   type MenuSubmenu,
 } from "@/routes/-appMenu";
 import { backgroundReviewStateAtom } from "@/state/atoms/backgroundReviewState";
+import { openedInBackgroundAtom } from "@/state/openedInBackground";
 import type { PageTab } from "@/state/pageTabs";
 import { databaseTabsAtom, type DatabaseTabRecord } from "@/state/pageTabs";
 import {
@@ -382,6 +383,7 @@ export default function NavigationRow({
     showPageTab,
     closePageTab,
   } = useTabCommands();
+  const openedInBackground = useAtomValue(openedInBackgroundAtom);
   const tabListRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [overflowing, setOverflowing] = useState(false);
@@ -471,14 +473,17 @@ export default function NavigationRow({
     if (!list) return;
     const measure = () => {
       setOverflowing(list.scrollWidth > list.clientWidth + 1);
-      list
-        .querySelector<HTMLButtonElement>('[role="tab"][tabindex="0"]')
-        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      // While tabs opened in the background are lit, the last of them is scrolled into view.
+      const lit = [...list.querySelectorAll<HTMLElement>("[data-opened-in-background]")].at(-1);
+      (lit ?? list.querySelector<HTMLElement>('[role="tab"][tabindex="0"]'))?.scrollIntoView?.({
+        block: "nearest",
+        inline: "nearest",
+      });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [activeTab, tabs.length]);
+  }, [activeTab, tabs.length, openedInBackground]);
 
   const tabStopId =
     (activeTab && tabs.some((tab) => tab.value === activeTab) ? activeTab : null) ??
@@ -720,6 +725,7 @@ export default function NavigationRow({
                             tabStop={tabStopId === tab.value}
                             panelMounted={onBoards && activeTab === tab.value}
                             overflowing={overflowing}
+                            openedInBackground={openedInBackground.has(tab.value)}
                             dragHandleProps={provided.dragHandleProps}
                             onContextMenu={(event) => {
                               event.preventDefault();

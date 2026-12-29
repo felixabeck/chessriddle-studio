@@ -48,3 +48,10 @@ export function getTabGameNumber(tab?: Tab | null): number {
 export function stripPgnExtension(name: string): string {
     return name.replace(/\.pgn$/i, "");
 }
+
+/** What `openFile` opens for `file`: a repertoire's tree without `gameNumber`, else that game. */
+export function fileOpenOrigin(file: FileMetadata, gameNumber?: number): GameOrigin {
+    return gameNumber === undefined && file.metadata.type === "repertoire"
+        ? { kind: "repertoireTree", file }
+        : { kind: "file", file, gameNumber: gameNumber ?? 0 };
+}

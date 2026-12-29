@@ -1,3 +1,4 @@
+import { ctrlClick, wheelClick } from "@/tests/pointer";
 import type { Config } from "@lichess-org/chessground/config";
 import { playersComparisonOf } from "@/state/explorerPlayers";
 import { MantineProvider, type SelectProps } from "@mantine/core";
@@ -2291,4 +2292,17 @@ test("the Time control filter asks the online games for their own time controls"
   // The online games alone state no time control for some games, and the filter offers that.
   await tick("Not stated");
   expect(timeControlInput().value).toBe("Blitz, Not stated");
+});
+
+test("a wheel click and Ctrl+click open a game of the list in the background at the shown position", async () => {
+  await render();
+  const listed = container.querySelector("[data-opening-games] tbody tr")!;
+  await wheelClick(listed);
+  await ctrlClick(listed);
+  await vi.waitFor(() => expect(mocks.openGame).toHaveBeenCalledTimes(2));
+  expect(mocks.openGame).toHaveBeenLastCalledWith(
+    expect.objectContaining({ game: first, targetFens: [INITIAL_FEN], background: true }),
+  );
+  expect(container.querySelector("[data-opening-preview]")).toBeNull();
+  expect(mocks.navigate).not.toHaveBeenCalled();
 });

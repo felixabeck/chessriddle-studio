@@ -1,3 +1,4 @@
+import { wheelClick } from "@/tests/pointer";
 import { createTheme, MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -148,6 +149,17 @@ describe("database game deletion with real SWR revalidation", () => {
     host.remove();
   });
 
+  const onOpenInBackground = vi.fn();
+
+  test("a wheel click on Open game opens it in the background", async () => {
+    await render();
+    const button = [...host.querySelectorAll("button")].find((item) =>
+      item.textContent?.includes("Open game"),
+    );
+    await wheelClick(button!);
+    expect(onOpenInBackground).toHaveBeenCalledExactlyOnceWith(game);
+  });
+
   async function render(
     selected: NormalizedGame | null = game,
     selectedFile = file,
@@ -177,6 +189,7 @@ describe("database game deletion with real SWR revalidation", () => {
                 file={selectedFile}
                 pending={pending}
                 onOpen={onOpen}
+                onOpenInBackground={onOpenInBackground}
                 onEdit={onEdit}
                 onDeleted={onDeleted}
                 onDeleteRefreshed={onDeleteRefreshed}

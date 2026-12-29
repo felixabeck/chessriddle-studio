@@ -2,7 +2,11 @@ import { DataTable } from "mantine-datatable";
 import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, NormalizedGame } from "@/bindings";
-import { gameRowActivation } from "@/components/common/gameOpen";
+import {
+  gameRowActivation,
+  isBackgroundRowClick,
+  rowWheelOpen,
+} from "@/components/common/gameOpen";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { dateColumn, tableScrollAreaProps } from "@/components/databases/databaseColumns";
 import PlayerRatingCell from "@/components/databases/PlayerRatingCell";
@@ -53,12 +57,20 @@ function GamesTable({
       recordsPerPage={20}
       page={page}
       onPageChange={setPage}
-      onRowClick={({ record }) => void gameOpen.activate(record)}
+      onRowClick={({ record, event }) =>
+        void (isBackgroundRowClick(event)
+          ? gameOpen.openInBackground(record)
+          : gameOpen.activate(record))
+      }
       customRowAttributes={(record) => {
         // Single click already opens through onRowClick, so the row takes only focus and Enter
         // from the shared activation; its double-click would open a second tab after a fast open.
         const { tabIndex, onKeyDown } = gameRowActivation(record, gameOpen.activate);
-        return { tabIndex, onKeyDown };
+        return {
+          tabIndex,
+          onKeyDown,
+          ...rowWheelOpen(() => void gameOpen.openInBackground(record)),
+        };
       }}
       columns={[
         {

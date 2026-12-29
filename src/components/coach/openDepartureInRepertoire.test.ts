@@ -207,7 +207,12 @@ describe("openDepartureInRepertoire", () => {
 
     async function open(
         store: ReturnType<typeof createStore>,
-        options: { ply?: number; signal?: AbortSignal; fileName?: string } = {},
+        options: {
+            ply?: number;
+            signal?: AbortSignal;
+            fileName?: string;
+            background?: boolean;
+        } = {},
     ) {
         const game = makeGame();
         const openFile = vi.fn().mockResolvedValue("tab-rep");
@@ -231,6 +236,7 @@ describe("openDepartureInRepertoire", () => {
                 store,
                 navigateToBoard,
                 openFile,
+                background: options.background,
                 ...(options.signal ? { signal: options.signal } : {}),
             },
         );
@@ -242,6 +248,19 @@ describe("openDepartureInRepertoire", () => {
         store.set(fileWorkspaceAtom, workspace);
         return store;
     }
+
+    test("a background open stores the position with the tab and stays on the page", async () => {
+        index.readRepertoireIndex.mockReturnValue(snapshot([file("e4.pgn", [whiteLine(1)])]));
+        const { result, openFile, navigateToBoard } = await open(storeWithWorkspace(), {
+            background: true,
+        });
+        expect(result).toEqual({ status: "opened", tabId: "tab-rep" });
+        expect(openFile.mock.calls[0][2]).toMatchObject({
+            background: true,
+            landing: { path: [0, 0], boardState: AFTER_E4_E5 },
+        });
+        expect(navigateToBoard).not.toHaveBeenCalled();
+    });
 
     test("opens the chapter at the position, read from the stored game", async () => {
         const e4 = file("e4.pgn", [whiteLine(1)]);

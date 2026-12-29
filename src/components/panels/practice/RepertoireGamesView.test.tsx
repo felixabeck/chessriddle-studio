@@ -1,3 +1,4 @@
+import { wheelClick } from "@/tests/pointer";
 import { MantineProvider } from "@mantine/core";
 import { Provider, createStore } from "jotai";
 import React, { act } from "react";
@@ -820,4 +821,22 @@ test("a file that cannot be read says so instead of passing the whole list off a
   );
   await act(async () => positionSwitch().click());
   expect(listed()).toEqual([0, 1, 2, 3]);
+});
+
+test("a wheel click opens a game behind the tab and gives only a new tab the list's view", async () => {
+  await render();
+  const control = () => row(1).querySelector<HTMLElement>('[role="button"]')!;
+  mocks.openFile.mockResolvedValue(GAME_TAB);
+  await wheelClick(control());
+  await vi.waitFor(() => expect(mocks.openFile).toHaveBeenCalledOnce());
+  expect(mocks.openFile.mock.calls[0][2]).toMatchObject({ gameNumber: 1, background: true });
+  expect(workspace.get(repertoireViewFamily(GAME_TAB))).toBe("games");
+
+  workspace.set(repertoireViewFamily(GAME_TAB), "folders");
+  const gameOrigin = { kind: "file", file, gameNumber: 1 } as const;
+  const held: Tab = { value: GAME_TAB, name: "Model", type: "analysis", gameOrigin };
+  await act(async () => void workspace.set(tabsAtom, [treeTab(), held]));
+  await wheelClick(control());
+  expect(mocks.openFile).toHaveBeenCalledOnce();
+  expect(workspace.get(repertoireViewFamily(GAME_TAB))).toBe("folders");
 });

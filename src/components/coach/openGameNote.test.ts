@@ -1,3 +1,4 @@
+import { openedInBackgroundAtom } from "@/state/openedInBackground";
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type {
@@ -149,6 +150,16 @@ function storedOrigin(note: GameNote = makeNote()): GameNote {
 }
 
 describe("openGameNoteOnBoard", () => {
+    test("a background open of a note without its game copies it behind the shown page", async () => {
+        const d = deps({ background: true });
+        await openGameNoteOnBoard(makeNote(), undefined, d);
+        expect(d.createAnalysisTab).toHaveBeenCalledWith(
+            expect.objectContaining({ background: true }),
+        );
+        expect(d.store.get(openedInBackgroundAtom).has("tab-copy")).toBe(true);
+        expect(d.navigateToBoard).not.toHaveBeenCalled();
+    });
+
     test("prefers a well-formed stored origin and does not copy", async () => {
         const d = deps();
         await openGameNoteOnBoard(storedOrigin(), undefined, d);

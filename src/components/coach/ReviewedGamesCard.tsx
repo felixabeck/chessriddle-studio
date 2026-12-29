@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { openControlProps } from "@/utils/openGesture";
 import type { ReviewedGameSummaryDocument } from "@/utils/coach/reviewDocuments";
 import { MISTAKE_KINDS, type MistakeKind } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
@@ -19,7 +20,8 @@ interface ReviewedGamesCardProps {
   error: string | null;
   openingKey: string | null;
   onRetry: () => void;
-  onOpenGame: (item: ReviewedGameListItem) => void;
+  /** `background`: in a tab behind the shown one. */
+  onOpenGame: (item: ReviewedGameListItem, background: boolean) => void;
 }
 
 const ALL_MISTAKE_KINDS: readonly (MistakeKind | "other")[] = [...MISTAKE_KINDS, "other"];
@@ -81,7 +83,10 @@ export function ReviewedGamesCard({
                   type="button"
                   className={classes.gameRow}
                   disabled={openingKey !== null}
-                  onClick={() => onOpenGame(item)}
+                  {...openControlProps(
+                    () => onOpenGame(item, false),
+                    () => onOpenGame(item, true),
+                  )}
                   data-testid="coach-reviewed-game-row"
                 >
                   <div className={classes.gameRowTop}>

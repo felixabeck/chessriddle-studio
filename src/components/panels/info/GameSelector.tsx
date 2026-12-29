@@ -11,7 +11,8 @@ import type { FileWorkspaceHandle, StampedGame, WriteStamp } from "@/bindings";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import type { DatabaseDropTarget } from "@/components/library/dropTargets";
 import { IconAction } from "@/components/common/IconAction";
-import { gameRowActivation } from "@/components/common/gameOpen";
+import { isBackgroundClick } from "@/utils/openGesture";
+import { gameRowActivation, rowWheelOpen } from "@/components/common/gameOpen";
 import { moveKeyReleasesFocus } from "@/components/common/MoveCell";
 import { GameTitle } from "@/components/files/GameTitle";
 import { lineSectionOf } from "@/components/files/lineSection";
@@ -115,6 +116,7 @@ export default function GameSelector({
   rowNote,
   onFileChanged,
   onActivate,
+  onOpenInBackground,
   editableSections = false,
   renamable = false,
   revealActivePage = false,
@@ -146,6 +148,8 @@ export default function GameSelector({
   /** Runs when the section editor wrote the file, or found that it changed. */
   onFileChanged?: () => void;
   onActivate?: (index: number) => void | Promise<void>;
+  /** Opens a game in a tab behind the shown one: wheel click, or Ctrl/Cmd+click without selection. */
+  onOpenInBackground?: (index: number) => void | Promise<void>;
   editableSections?: boolean;
   /** A repertoire's chapters can be renamed from a row's context menu. */
   renamable?: boolean;
@@ -567,6 +571,7 @@ export default function GameSelector({
               note={rowNote?.(index)}
               activePage={activePage}
               onActivate={onActivate}
+              onOpenInBackground={onOpenInBackground}
               rowHeight={ROW_HEIGHT_PX * (fontSize / 100)}
               onRowMenu={editableSections || canRename ? setMenuTarget : undefined}
               editableSections={editableSections}
@@ -706,6 +711,7 @@ function GameRow({
   onSelect,
   note,
   onActivate,
+  onOpenInBackground,
   rowHeight,
   onRowMenu,
   editableSections,
@@ -726,6 +732,8 @@ function GameRow({
   onSelect?: (index: number, range: boolean) => void;
   note?: string;
   onActivate?: (index: number) => void | Promise<void>;
+  /** Opens a game in a tab behind the shown one: wheel click, or Ctrl/Cmd+click without selection. */
+  onOpenInBackground?: (index: number) => void | Promise<void>;
   rowHeight: number;
   /** Opens the row's context menu: renaming and, where editable, its section. */
   onRowMenu?: (target: LineMenuTarget) => void;
@@ -757,6 +765,7 @@ function GameRow({
   const activation = gameRowActivation(index, onActivate ?? setPage);
   const rowControl = {
     ...activation,
+    ...(onOpenInBackground && rowWheelOpen(() => void onOpenInBackground(index))),
     onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
       activation.onKeyDown(event);
       // A button selects on Space as a click does; Enter keeps opening the game.
@@ -852,6 +861,10 @@ function GameRow({
               return;
             }
             if (omitted) return;
+            if (onOpenInBackground && isBackgroundClick(event)) {
+              void onOpenInBackground(index);
+              return;
+            }
             setPage(index);
           }}
         >

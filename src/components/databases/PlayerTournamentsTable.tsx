@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NormalizedGame, PlayerTournament } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
+import { openControlProps } from "@/utils/openGesture";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
@@ -177,7 +178,13 @@ function TournamentGames({ record }: { record: TournamentRecord }) {
                 {playerResult(game.result, white)}
               </Table.Td>
               <Table.Td w="2.5rem">
-                <IconAction label={t("Common.Open")} onClick={() => void gameOpen.activate(game)}>
+                <IconAction
+                  label={t("Common.Open")}
+                  {...openControlProps(
+                    () => void gameOpen.activate(game),
+                    () => void gameOpen.openInBackground(game),
+                  )}
+                >
                   <Eye size="1rem" strokeWidth={2} />
                 </IconAction>
               </Table.Td>

@@ -221,10 +221,11 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
         },
         {
-            // Felix's desktop app renders in WebKitGTK, where focusing the board unmarked text.
+            // Felix's desktop app renders in WebKitGTK, where focusing the board unmarked text and
+            // a wheel click is an event of its own.
             name: "coach-board-webkit",
             testMatch: /coach-board\.spec\.ts/,
-            grep: /stays marked after the release|keeps its end in view|keeps the paragraph in place|way back to its question/,
+            grep: /wheel click on a repertoire link|stays marked after the release|keeps its end in view|keeps the paragraph in place|way back to its question/,
             use: {
                 ...devices["Desktop Safari"],
                 viewport: { width: 1440, height: 900 },

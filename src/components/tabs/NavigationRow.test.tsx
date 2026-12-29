@@ -1,7 +1,9 @@
+import boardTabClasses from "./BoardTab.module.css";
+import { openedInBackgroundAtom } from "@/state/openedInBackground";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi, onTestFinished } from "vitest";
 import { MantineProvider } from "@mantine/core";
 import {
   createMemoryHistory,
@@ -515,6 +517,37 @@ test("each tab has its own close control that closes that tab", async () => {
     closeNext.click();
   });
   await vi.waitFor(() => expect(fixtures.closeWorkspaceTab).toHaveBeenCalledWith("next"));
+});
+
+test("a tab opened in the background is lit until its mark ends, and stays unselected", async () => {
+  await renderRow();
+  const lit = () =>
+    [...host!.querySelectorAll("[data-opened-in-background]")].map((item) =>
+      item.querySelector("[data-tab-id]")!.getAttribute("data-tab-id"),
+    );
+  expect(lit()).toEqual([]);
+  const scrolled: (string | null)[] = [];
+  const scrollIntoView = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    const tab = this.matches("[data-tab-id]") ? this : this.querySelector("[data-tab-id]");
+    scrolled.push(tab?.getAttribute("data-tab-id") ?? null);
+  };
+  onTestFinished(() => {
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+  await act(async () => store.set(openedInBackgroundAtom, new Set(["next"])));
+  expect(scrolled.at(-1)).toBe("next");
+  expect(lit()).toEqual(["next"]);
+  expect(tabs()[1]!.closest(`.${boardTabClasses.openedInBackground}`)).not.toBeNull();
+  expect(tabs()[1]!.getAttribute("aria-selected")).toBe("false");
+  // Of several lit tabs the last in the strip is brought into view, whatever their order.
+  scrolled.length = 0;
+  await act(async () => store.set(openedInBackgroundAtom, new Set(["next", "current"])));
+  expect(lit()).toEqual(["current", "next"]);
+  expect(scrolled.at(-1)).toBe("next");
+  await act(async () => store.set(openedInBackgroundAtom, new Set<string>()));
+  expect(lit()).toEqual([]);
+  expect(scrolled.at(-1)).toBe("current");
 });
 
 test("middle click closes a board tab without selecting it", async () => {

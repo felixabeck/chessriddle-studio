@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Onglets et page Nouvel onglet
 summary: Ouvrez, changez, réorganisez, renommez, dupliquez et fermez des onglets, et démarrez vos tâches depuis la page Nouvel onglet.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 La barre de navigation en haut regroupe le menu de l’application, un lien épinglé vers [[page:library]] ({{label:SideBar.Library}}), les onglets de page ouverts ([[page:accounts]], [[page:engines]], [[page:settings]]), vos onglets d’échiquier ainsi que les boutons {{label:Navigation.Feedback}} et {{label:Navigation.Assistant}}.
@@ -25,4 +25,5 @@ Gérez les onglets d’échiquier depuis la barre d’onglets :
 - Faites glisser un onglet pour le réorganiser.
 - Faites un clic droit sur un onglet (ou appuyez sur Maj+F10 sur un onglet sélectionné) pour {{label:Tab.Duplicate}}, {{label:Tab.Rename}} ou {{label:Tab.Close}}. Vous pouvez aussi appuyer sur F2 sur un onglet sélectionné pour le renommer.
 - Lorsque de nombreux onglets sont ouverts, cliquez sur {{label:Tab.AllTabs}} pour choisir n’importe quel onglet dans une liste.
+- Cliquez avec la molette de la souris sur une partie, un fichier ou un lien dans la réponse du Coach pour l’ouvrir dans un nouvel onglet tout en restant où vous êtes. Le nouvel onglet s’illumine un instant. Ctrl+clic (Cmd+clic sur Mac) fait de même, sauf dans les listes où il sélectionne des lignes.
 - Fermez un onglet de page ([[page:accounts]], [[page:engines]], [[page:settings]]) à l’aide de son bouton de fermeture.

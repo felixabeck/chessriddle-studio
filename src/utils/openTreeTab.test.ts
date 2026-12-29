@@ -362,3 +362,19 @@ test("the tree tab shows a position its merged tree holds for the repertoire's c
     mocks.currentRepertoireDocument.mockRejectedValue(new Error("unreadable"));
     await expect(treeLandingOf(repertoire(1), afterE5, "white")).resolves.toBeNull();
 });
+
+test("a background open finds or makes the tree tab without activating it", async () => {
+    mocks.currentRepertoireDocument.mockResolvedValue(ready(2));
+    const file = repertoire(2);
+    const { store, set } = workspace();
+    const landing = { path: [0], boardState: "after-e4" };
+    const options = { store, background: true, landing };
+    await expect(openTreeTab(file, vi.fn(), options)).resolves.toBe("tree-1");
+    opened.push("tree-1");
+    expect(mocks.createTab).toHaveBeenCalledWith(
+        expect.objectContaining({ background: true, landing }),
+    );
+    await expect(openTreeTab(file, vi.fn(), options)).resolves.toBe("tree-1");
+    expect(mocks.createTab).toHaveBeenCalledOnce();
+    expect(set).not.toHaveBeenCalledWith(activeTabAtom, expect.anything());
+});

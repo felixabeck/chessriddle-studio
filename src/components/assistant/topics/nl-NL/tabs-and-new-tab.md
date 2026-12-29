@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Tabbladen en de pagina Nieuw tabblad
 summary: Open, wissel, orden, hernoem, dupliceer en sluit tabbladen, en begin je werk op de pagina Nieuw tabblad.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 De navigatiebalk bovenaan bevat het applicatiemenu, een vaste link naar [[page:library]] ({{label:SideBar.Library}}), de geopende paginatabbladen ([[page:accounts]], [[page:engines]], [[page:settings]]), je bordtabbladen en de knoppen {{label:Navigation.Feedback}} en {{label:Navigation.Assistant}}.
@@ -25,4 +25,5 @@ Beheer bordtabbladen in de tabbalk:
 - Sleep een tabblad om de volgorde te wijzigen.
 - Klik met de rechtermuisknop op een tabblad (of druk op Shift+F10 bij een tabblad met de focus) voor {{label:Tab.Duplicate}}, {{label:Tab.Rename}} of {{label:Tab.Close}}. Je kunt bij een tabblad met de focus ook op F2 drukken om het te hernoemen.
 - Zijn er veel tabbladen open, klik dan op {{label:Tab.AllTabs}} om er een uit een lijst te kiezen.
+- Klik met het muiswiel op een partij, een bestand of een link in het antwoord van de Coach om die in een nieuw tabblad te openen terwijl je blijft waar je bent. Het nieuwe tabblad licht even op. Ctrl+klik (Cmd+klik op een Mac) doet hetzelfde, behalve in lijsten waar het rijen selecteert.
 - Sluit een paginatabblad ([[page:accounts]], [[page:engines]], [[page:settings]]) met de sluitknop ervan.

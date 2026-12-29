@@ -319,6 +319,15 @@ test("workspace-tabs: search opens a Library file outside recents and replaces o
         .fill("Unopened");
     const row = page.locator("[data-library-row]").filter({ hasText: "Unopened Najdorf" });
     await expect(row).toContainText("yesterday");
+    const all = page.locator("button[data-tab-id]");
+    await expect(all).toHaveCount(2);
+    // The wheel opens the file behind the New Tab page, which keeps its search.
+    await row.click({ button: "middle" });
+    await expect(all).toHaveCount(3);
+    expect((await activeWorkspaceTab(page))?.value).toBe(requesting.value);
+    await expect(row).toBeVisible();
+    await all.nth(2).click({ button: "middle" });
+    await expect(all).toHaveCount(2);
     await row.click();
     const opened = (await activeWorkspaceTab(page))!;
     expect(opened.type).toBe("analysis");

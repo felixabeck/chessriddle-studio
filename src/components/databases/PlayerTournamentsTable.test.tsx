@@ -1,3 +1,4 @@
+import { wheelClick } from "@/tests/pointer";
 import { MantineProvider } from "@mantine/core";
 import i18n from "i18next";
 import { act } from "react";
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getPlayerTournaments: vi.fn(),
   getPlayerTournamentGames: vi.fn(),
   activate: vi.fn(),
+  openInBackground: vi.fn(),
   unavailable: false,
   writes: 0,
   openTarget: null as null | ((game: NormalizedGame) => { database?: DatabaseHandle | null }),
@@ -54,7 +56,7 @@ vi.mock("@/state/linkedCollections", () => ({
 vi.mock("@/components/common/useOpenDatabaseGame", () => ({
   useOpenDatabaseGame: (target: (game: NormalizedGame) => { database?: DatabaseHandle | null }) => {
     mocks.openTarget = target;
-    return { activate: mocks.activate };
+    return { activate: mocks.activate, openInBackground: mocks.openInBackground };
   },
 }));
 
@@ -233,6 +235,8 @@ describe("PlayerTournamentsTable", () => {
     await act(async () => open?.click());
     expect(mocks.activate).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
     expect(mocks.openTarget?.(game({ id: 1 })).database).toBe(fileA);
+    await wheelClick(open!);
+    expect(mocks.openInBackground).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
   });
 
   test("new games leave the rows and the expanded games in place until theirs arrive", async () => {

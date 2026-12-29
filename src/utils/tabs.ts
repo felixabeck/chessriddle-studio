@@ -1,5 +1,11 @@
 import { tauri } from "@/platform/tauri";
-import { normalizeError, type AppError } from "@/platform/errors";
+import {
+    errorUnlessCancelled,
+    normalizeError,
+    safeFailureContext,
+    type AppError,
+    warnSafely,
+} from "@/platform/errors";
 import i18n from "i18next";
 import { getDefaultStore, useSetAtom, useStore } from "jotai";
 import type { StoreApi } from "zustand";
@@ -19,6 +25,7 @@ import {
 import {
     activeTabAtom,
     closingTabsAtom,
+    type FocusLanding,
     initializeWorkspace,
     reclaimTabLocalState,
     tabsAtom,
@@ -33,7 +40,12 @@ import {
 } from "@/state/store/tree";
 import { defaultPGN, parsePGN, parsePGNWithLossReport, serializeTree } from "./chess";
 import { getFileGameName, pickPgnFile, readFileGame, writeFileGame } from "./files";
-import { findMainlinePath, type GameHeaders, type TreeState } from "./treeReducer";
+import {
+    findMainlinePath,
+    type GameHeaders,
+    locateBoardState,
+    type TreeState,
+} from "./treeReducer";
 import {
     fillRepertoireColor,
     isRepertoireFile,
@@ -576,25 +588,33 @@ export function commitNewTab({
     seed,
     existingTabIds,
     id,
+    background = false,
 }: {
     tab: Omit<Tab, "value">;
     setTabs: SetTabs;
     seed?: (id: string) => void;
     existingTabIds?: Iterable<string>;
     id?: string;
+    /** Adds the tab without showing it; a lone New Tab page stays, since it may be the one shown. */
+    background?: boolean;
 }): string | null {
     const result = stageAndCommitTab({
         seed,
         existingTabIds,
         requestedId: id,
         commit: (id) =>
-            setTabs((prev) => {
-                const nextTab = { ...tab, value: id, treeKey: undefined };
-                return prev.length === 0 ||
-                    (prev.length === 1 && prev[0].type === "new" && tab.type !== "new")
-                    ? [nextTab]
-                    : [...prev, nextTab];
-            }, id),
+            setTabs(
+                (prev) => {
+                    const nextTab = { ...tab, value: id, treeKey: undefined };
+                    return !background &&
+                        prev.length === 1 &&
+                        prev[0].type === "new" &&
+                        tab.type !== "new"
+                        ? [nextTab]
+                        : [...prev, nextTab];
+                },
+                background ? undefined : id,
+            ),
     });
     return result.kind === "committed" ? result.id : null;
 }
@@ -852,6 +872,27 @@ export async function storedGameOrigin(
 }
 
 /**
+ * The origin the tab of a stored game has once it is open, to find that tab. `null` when the lookup
+ * fails: the open itself asks the same and reports the failure. Only a cancellation is thrown.
+ */
+export async function openedGameOrigin(
+    database: DatabaseHandle,
+    game: NormalizedGame,
+    signal?: AbortSignal,
+): Promise<GameOrigin | null> {
+    try {
+        const stored = { kind: "database", database, gameId: game.id } as const;
+        return (await storedGameOrigin(stored, game, signal)).origin;
+    } catch (error) {
+        const aborted = error instanceof DOMException && error.name === "AbortError";
+        if (signal?.aborted || aborted || errorUnlessCancelled(error) === null) throw error;
+        const { category, message } = safeFailureContext(error);
+        warnSafely(`The open tab of game ${game.id} was not looked up (${category}): ${message}`);
+        return null;
+    }
+}
+
+/**
  * Everything a database game tab needs before admission: the row as stored now, the linked file
  * game it may index, the tree with its row stamp, and the seeded board orientation. `presetTree`
  * replaces the row's own tree unless the row resolves to a linked file game.
@@ -914,6 +955,8 @@ export async function createTab({
     ownerId,
     store,
     signal,
+    background,
+    landing,
 }: {
     tab: Omit<Tab, "value" | "gameOrigin">;
     setTabs: SetTabs;
@@ -933,6 +976,13 @@ export async function createTab({
     ownerId?: string;
     store?: ReturnType<typeof getDefaultStore>;
     signal?: AbortSignal;
+    /** Adds the tab without showing it (`openTabInBackground`); not with `ownerId`. */
+    background?: boolean;
+    /**
+     * A place in the final tree the cursor stands at. A focus landing is only kept in memory, so a
+     * tab first shown after a restart is there by its stored cursor.
+     */
+    landing?: FocusLanding | null;
 }): Promise<string | null> {
     let treeToSeed: TreeState | undefined = initialTree;
     if (gameOrigin?.kind === "database") {
@@ -970,6 +1020,10 @@ export async function createTab({
         const path = findMainlinePath(treeToSeed.root, targetFens);
         if (path) treeToSeed.position = path;
     }
+    if (treeToSeed && landing) {
+        const found = locateBoardState(treeToSeed.root, landing.path, landing.boardState);
+        if (found) treeToSeed.position = found.position;
+    }
 
     const preparedTab = { ...tab, gameOrigin: gameOrigin ?? { kind: "none" as const } };
     if (signal?.aborted) return null;
@@ -988,6 +1042,7 @@ export async function createTab({
         setTabs,
         seed: treeToSeed ? (id) => tabStorage.seed(id, treeToSeed) : undefined,
         existingTabIds,
+        background,
     });
 }
 
@@ -1046,6 +1101,22 @@ export function gameOriginKey(origin: GameOrigin): string {
 
 export function sameOrigin(left: GameOrigin, right: GameOrigin): boolean {
     return gameOriginKey(left) === gameOriginKey(right);
+}
+
+/** The open tab, not one that is closing, whose game has `origin`. */
+export function openTabOf(
+    store: Pick<ReturnType<typeof getDefaultStore>, "get">,
+    origin: GameOrigin,
+): Tab | null {
+    const closing = store.get(closingTabsAtom);
+    return (
+        store
+            .get(tabsAtom)
+            .find(
+                (candidate) =>
+                    !closing.has(candidate.value) && sameOrigin(candidate.gameOrigin, origin),
+            ) ?? null
+    );
 }
 
 export type SaveDestination =

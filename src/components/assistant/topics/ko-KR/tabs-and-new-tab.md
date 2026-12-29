@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 탭과 새 탭 페이지
 summary: 탭 열기, 전환, 순서 변경, 이름 바꾸기, 복제, 닫기 및 새 탭 페이지에서 작업 시작하기.
-source: 3f99d208908927f1
+source: e417749b6b5657a3
 ---
 
 상단 탐색 줄에는 애플리케이션 메뉴, 고정된 [[page:library]] ({{label:SideBar.Library}}) 링크, 열려 있는 페이지 탭([[page:accounts]], [[page:engines]], [[page:settings]]), 보드 탭, 그리고 {{label:Navigation.Feedback}} 및 {{label:Navigation.Assistant}} 버튼이 있습니다.
@@ -25,4 +25,5 @@ source: 3f99d208908927f1
 - 탭을 드래그하여 순서를 바꿉니다.
 - 탭을 마우스 오른쪽 버튼으로 클릭(또는 포커스된 탭에서 Shift+F10 입력)하여 {{label:Tab.Duplicate}}, {{label:Tab.Rename}} 또는 {{label:Tab.Close}}을(를) 선택합니다. 포커스된 탭에서 F2 키를 눌러 이름을 바꿀 수도 있습니다.
 - 탭이 많이 열려 있을 때는 {{label:Tab.AllTabs}}을(를) 클릭해 목록에서 원하는 탭을 선택하세요.
+- 대국, 파일 또는 코치 답변의 링크를 마우스 휠로 클릭하면 지금 화면에 그대로 머문 채 새 탭에서 열립니다. 새 탭이 잠시 빛납니다. Ctrl+클릭(Mac에서는 Cmd+클릭)도 똑같이 작동하지만, 행을 선택하는 목록에서는 예외입니다.
 - 페이지 탭([[page:accounts]], [[page:engines]], [[page:settings]])은 닫기 버튼을 눌러 닫습니다.
