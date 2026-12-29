@@ -24142,3 +24142,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A chapter's main line is what the player built the chapter for; pausing it takes the chapter out of training and of opponent preparation. Reversal path: call `decideOneReply` again in the panel and the tool.
 * **Decided by:** Felix (leave the position open and name the chapter), Claude Code (Opus 5.6) under "full auto" (technical shape), 2026-12-29 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"eab9da67e2ebcdc311c126902aa16f5ff4be0ac822b4c1c332610161394f4b7f","input_sha256":"fb5a965424e52fd97c77014ec68b444597d8fd53eee3bc819a721994b78be160","kind":"mutation-receipt","operation":"0ed4193258430ea172977cc5f5cd485c2dd56f0b15ad33537d49df747f4f884d","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-12"],"target":"decisions-ledger","v":1} -->
+
+### d-20261229-13 — Which total bundle ceiling holds the chapters named in the one-move preview?
+
+* **Question:** Leaving a chapter's main line in training unasked and naming the chapter adds one string, one sentence of the preview and one sentence of the Guide in each of the 20 languages, and no new library. The published base had 2,083 B left under the total ceiling. Which ceiling holds the change?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 5,495,000 B; keep Entry 687,000 B and largest lazy 940,000 B. Base `2df935423`, built in a detached worktree: 686,426 B Entry, 939,318 B largest lazy (`src/routes/index.lazy.tsx`), 5,485,917 B total. Candidate: 686,690 B Entry, 939,702 B largest lazy (same route), 5,490,338 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +264 B Entry, +384 B largest lazy, +4,421 B total. Supersedes the total ceiling of d-20261229-11.
+* **Rejected:** Leaving the sentences out of the preview or the Guide: the player would not learn why a position starts unticked.
+* **Reason:** Most of the growth is text in 20 languages. Margins: Entry 310 B, largest lazy 298 B, total 4,662 B. Reversal path: restore the ceiling of d-20261229-11 when the note is removed.
+* **Decided by:** Claude Code (Opus 5.6), direct work under "full auto", 2026-12-29 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"68146c3d7043847dc1e3846809f32bda6ea942039104dcd5a1b146831db57fca","input_sha256":"d9d59654d30fe82a5a73704314f231bbc58a6f42a484b10020243f0ffafaf03e","kind":"mutation-receipt","operation":"614e353532eb0b0db25f5eea7b096d92200e749c3e1fd6304498e17cb8f0e2fd","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-13"],"target":"decisions-ledger","v":1} -->
