@@ -24019,3 +24019,16 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Nearly all of the growth is text that loads per language, not at start. Margins: Entry 2,173 B, largest lazy 1,521 B, total 3,672 B. Reversal path: restore the total of d-20261228-18.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20261228-23, 2026-12-28 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"26fd681cf25531d86cb212874286f49c903a7d062ef2062f8014395e0deb42ec","input_sha256":"cab1c7a720aa34a2e3a9e2de91836174850a51100c4e8821fed93db441244dfb","kind":"mutation-receipt","operation":"5634280470377b6a80e62373cd493b1713b421c4b28ef28b2de62c6fa2b54b38","options":{"section":null},"request_id_sha256":null,"results":["d-20261228-20"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-29 — recorded through the decisions lock
+
+### d-20261229-01 — Does the account download keep a second, whole-export mode?
+
+* **Question:** The commands `download_lichess_games` and `download_chess_com_games` have had no caller since 2026-10-25 (dedf88a10), but kept `ExportScope::Complete`: all or nothing for Chess.com, and for Lichess a coverage check after the export. Keep that mode?
+* **Governs:** f-20261228-36, `src-tauri/src/chesscom.rs`, `src-tauri/src/fs.rs`, `src-tauri/src/lichess.rs`
+* **Chosen:** No. The commands, their renderer adapters, the scope argument and the unbounded coverage probe are removed. `import_account_games` is the only account download: it keeps the finished months or the listed chunk and continues from there. The operation labels `download_*_games` stay.
+* **Rejected:** Keeping the commands for a later file download: every change to the live download had to be thought through for two modes, and several tests proved only the unreachable order of requests.
+* **Supersedes:** d-20261104-06.
+* **Reason:** Nothing could reach the mode. Reversal path: revert the removal commit of f-20261228-36, or give a new command its own rule for an unfinished export.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261228-36, 2026-12-29 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"58096df092e0f8c26a58a2d9000691294bfe8e1defe994784fdb49b6fa3d0e6c","input_sha256":"a8d266a0dee4cb2ae4cf4d9665ac3127d72ac7c408f6f400ba4e1856e5b2326e","kind":"mutation-receipt","operation":"3906744b83baa7d156e281b785161d29a78464d5859a6af69e7632397516b6a4","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-01"],"target":"decisions-ledger","v":1} -->
