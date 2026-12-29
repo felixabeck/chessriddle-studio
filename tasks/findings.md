@@ -43459,7 +43459,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A training task comment that could not be saved is lost when the player leaves the Calendar
 
-* **ID:** f-20261229-54 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-54 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 095791c5-c649-465d-b0aa-1fbfead899fe
 * **Impact class:** data-loss
 * **Found by:** the review-root-cause lens (agy) on the staged fix of f-20261229-17, 2026-12-29; confirmed by the Claude Code drain session by reading the source. Not reproduced in the running app.
@@ -43469,3 +43469,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** the same as f-20261229-17 for the Profile fields: keep unsaved comments by task id in a session-only atom (text, the stamp it started from, conflict, error, the save on its way), let a late answer update it, and reopen the field with it. Bound it: drop the entry when the task is deleted or its text is the stored one. The minutes field beside it (`TaskMinutes`) holds one number and needs none of this.
 * **Proof:** test of `TrainingDayCard`: an over-long comment, unmount, mount: the field is open with the text (red today). A save rejected with a conflict after the unmount: text and message are back (red today). Control: a saved comment leaves nothing.
 * **Prior art:** f-20261229-17, f-20261211-10
+* **Done 2026-12-29:** an open comment field lives in `coachTaskCommentEditsAtom` by task id (window memory, `coachPageState.ts`), handled by `useTaskCommentEdit.ts`. Text over the limit, text never sent and text whose save was refused or failed are there again after another day or section, with the reason or "Not saved yet". An answer that arrives after leaving updates the edit and has the notebook read again. A field left without a change, or whose text the store holds by then, is closed. Deleting the task drops its text; at most 100 texts are kept, the longest untouched give way (later repeats of a deleted series, tasks the Coach deleted).
+* **Shared with the Profile fields:** the edit's type, its save and the rule that only its own answer may change it are one helper now, `unsavedText.ts`; `ProfileSection.tsx` uses it too. Also fixed: a refusal stays named while the next save would replace the Coach's change, also when a retry failed or was cancelled.
+* **Proof:** `TrainingCalendar.test.tsx`, "leaving an unsaved comment", and `unsavedText.test.ts`; 25 single breaks of the guards each turn a test red. `e2e/coach-page.spec.ts` leaves the Training section with a comment over the limit and finds it and its message on the return. Not driven in the real app window.
+* **Commit:** "fix(coach): keep an unsaved task comment when the day or section is left".
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"0988b7b481b599f29197044715e7995ac2b97a7f2a2f3a63c3e1b7c3742f8a3d","header_sha256":"a4ba65296179fc64bf1b025b29140ae74e22ee65623c56434c74f7f122de067d","header_status":"handled","input_sha256":"03da46c8d3da7ba5b1a711d661346eab55a6a5fa9f2112c72c3ac30a63f130b6","kind":"mutation-receipt","operation":"c7690eea441d5b48bec9ed92b15d29efbbf245aab817f52e5b9363a8ee6a4900","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-54"],"target":"f-20261229-54","v":1} -->
