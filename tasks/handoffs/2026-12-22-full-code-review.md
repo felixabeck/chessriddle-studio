@@ -1,6 +1,6 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, Training and practice, and Library sync and accounts are finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, Training and practice, Library sync and accounts, and Coach UI are finished. Continue with the next open area.
 
 ## One area per session
 
@@ -29,12 +29,12 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Engines and analysis | Done at 8f7b85b76: f-20261223-09 to f-20261223-36 |
 | Game tree and notation | Done at 89eb23963: f-20261224-02 to f-20261224-40 |
 | Coach backend | Done at 077e8647e: f-20261224-43 to f-20261224-94 |
-| Coach UI | Next, because the open findings touch it least (counted 2026-12-28: 1 entry, against 9 for App state and tabs and about 19 for Remaining UI); includes the `Training*` files in `src/components/coach/` and all of `src/utils/coach/` |
+| Coach UI | Done at 4e635b25e: f-20261229-01 to f-20261229-52; included the note, game and tracking-sheet imports' state, the conversation store and menu, the Assistant panel and the pages' "save to notebook" and game note dialogs |
 | Training and practice | Done at cc962da09: f-20261225-02 to f-20261225-41; included opponent preparation |
 | Library sync and accounts | Done at ee767b8ab: f-20261228-05 to f-20261228-39; included the LibrarySync files left out of the pilot and the FIDE rating actions |
 | App state and tabs | Open; includes the shared backend helpers in `src-tauri/src/infra/` that the pilot left out (operations, blocking, net, locks, game links) |
 | Remaining UI | Open |
-| Scripts | Open; mind rule 4d, tooling hygiene is not a finding |
+| Scripts | Next, because the open findings touch it least (counted 2026-12-29: 1 entry, against 4 for App state and tabs and 9 for Remaining UI); mind rule 4d, tooling hygiene is not a finding |
 | Pass across all areas | Last: duplicated logic, wrong-way dependencies and inconsistent patterns between areas |
 
 The database area did not open the CSS modules, most test files, or the parts of `src-tauri/src/infra/` that its files call (`inode_ownership.rs`, the registry side of `path_authority/`); the latter belong to the app state area. The Coach's use of databases (`src-tauri/src/coach/personal_databases.rs`, `src/utils/coach/`) was read only where a candidate led there.
@@ -48,6 +48,8 @@ The Coach backend area read the production code of `src-tauri/src/coach/` comple
 The training area read the production code of practice, puzzles and lessons, ChessRiddle training, endgames, coordinates, training runs and opponent preparation completely, native and interface, with files the start list did not name (`src/utils/puzzles.ts`, `src/state/offlinePuzzleRecords.ts`, `src/components/panels/analysis/mistakeExercises.ts`, `src/utils/startPreparationRun.ts`, `src/utils/opponentSource.ts` and others). It did not open most CSS modules, most test files, the e2e specs and the translated Guide topics. Read only where a path led there: `src/state/store/tabStorage.ts`, `src/utils/tabs.ts`, `src/state/workspace.ts`, `src/state/pathOwners.ts` (app state and tabs), `src-tauri/src/chessriddle.rs`, `src-tauri/src/infra/token_session.rs` and `src-tauri/src/library_sync/` (Library sync and accounts), the deck part of `src-tauri/src/pgn.rs`, `src/components/files/createRepertoireFromPgn.ts`, `src/components/home/` and the recorder in `src/utils/coach/` (Coach UI). The website's side was read from its local code; whether production runs it was not checked. Nothing was run in the real app.
 
 The Library sync and accounts area read the production code of Library sync, the ChessRiddle, Lichess and Chess.com accounts, sign-in, tokens and account downloads completely, with files the start list did not name (`src-tauri/src/infra/operations/accounts.rs`, `src-tauri/src/db/linked_collections/accounts.rs`, `src/utils/chess.com/`, `src/platform/chessriddle.ts`, `src/hooks/useSignInLink.ts`, `src/state/ownGamesIdentity.ts` and others). It did not open most CSS modules, most inline and component tests, most of the e2e specs, the translated Guide topics beyond single lines, `src-tauri/src/infra/second_window.rs`, and the keyring's macOS and Windows backends. Read only where a path led there: `src-tauri/src/fs.rs` (downloads), `src-tauri/src/infra/net.rs`, `src-tauri/src/infra/path_authority/` (folder switch, database listing), the rest of `src-tauri/src/db/linked_collections/`, `src-tauri/src/main.rs`, `src/components/home/PersonalCardPanels/`, `src/components/home/Databases.tsx`. The website's side was read from its local `develop` code; whether production runs it was not checked. Nothing was run in the real app, and no outside service was asked. Two questions stay open for a later check and are not filed: whether Lichess refuses a Masters game at the address for ordinary games (one public request with a rare Masters id decides), and what Library sync does with an online-only OneDrive or iCloud file (one probe on Windows and one on macOS).
+
+The Coach UI area read the production code of the Coach page, chat, notebook, training pages, imports, background reviewer, voice and connections completely, 258 files, with files the start list did not name (`src/state/savedConversations.ts`, `src/state/aiTurnController.ts`, `src/state/assistant.ts`, `src/state/assistantTurns.ts`, `src/state/gameNoteImport.ts`, `src/state/trackingSheetImport.ts`, `src/state/personalToolOwner.ts`, `src/components/boards/SavePositionToNotebookModal.tsx`, `src/components/chessriddle/TrainingNote.tsx` and others). It did not open the CSS modules, most test files, the e2e specs, and most translated Guide topics (two English and German ones were compared with the code statement by statement, the other 17 languages by label count). Read only where a path led there: `src-tauri/src/coach/`, `src-tauri/src/speech/`, `src/state/store/tree.ts`, `src/components/tabs/fileGateShared.tsx`, `src/components/tabs/useIncomingGameLinks.ts`, `src/routes/-appMenu.ts`, `src/routes/__root.tsx`, `src/state/scoresheetPhotos.ts` not at all. `docs/coach.md` was not checked statement by statement, and the search for tests that cannot fail was only a text search. Nothing was run in the real app, with a real provider, voice or microphone; the native side was read, not run.
 
 ## Method that worked
 
@@ -138,6 +140,18 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - Name one owner for each overlapping candidate when the checkers start. The merged entry then comes from one hand.
 - `tasks/plans/` is git-ignored and old plans disappear. What a plan decided counts only if a decision or the product record says it too.
 - Use: about 6.0 million subagent tokens, 3.2 for finding and 2.8 for checking.
+
+## Lessons from the Coach UI area
+
+- Sixteen reviewers (thirteen parts, one pass on privacy and cost, one that follows a question from Send to undo, one on structure), 68 candidates, 52 findings: 18 merged (nine defects were found by two or three reviewers), 1 dropped (rare, one short line of text), none refuted. The checkers added 2, and 1 candidate was split so that its small half does not wait for Felix. Two entries wait for an answer from him.
+- Give each overlapping topic one owner when the checkers start, and let that owner answer the general question ("which open editors are reset", "which dialogs ask before discarding"). Both answers turned one candidate into a complete list.
+- Two checkers proposed repairs that contradicted each other: one check for two entries, against one check each. A third agent with one narrow question and a probe settled it, and neither proposal was right as written. Compare the repairs of entries that share a root before filing.
+- A repair can make another finding the normal case: showing the sign-in button again would have sent every next question to the other provider. Ask each checker what its repair does to the neighbouring candidates.
+- "Data loss" in an interface is often a message out of sight. Measuring the real dialog in two browser engines at ordinary window sizes gave the exact number of takeaways at which it starts.
+- A repair that follows a rule the same screen already has (a question before discarding, a notice in a dialog) is filed without waiting for Felix and named in the report, so that he can object. Only a change of what is sent, paid or counted was parked.
+- The checkers' entries can go into the ledger by a small script that takes their fields and applies named corrections. Look for leftover candidate ids, check that every cited path and line exists, then read the risky entries in full.
+- Writing the entries to the spool takes about one second each, one after the other.
+- Use: about 8.5 million subagent tokens, 5.2 for finding and 3.4 for checking.
 
 ## Report to Felix after each area
 
