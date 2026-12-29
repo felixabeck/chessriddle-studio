@@ -1752,6 +1752,30 @@ test("buildRelatedTestCommands hands changed src JSON files to Vitest (f-2026121
   );
 });
 
+test("buildRelatedTestCommands runs the topic tests for a changed Guide topic (f-20261228-41)", async (t) => {
+  const root = await temporarySchedulerRoot(t);
+  const topicModule = "src/components/assistant/topics/bundle.ts";
+  // A missing path is dropped silently, so a moved module would switch the check off.
+  assert.ok(existsSync(join(repositoryRoot, topicModule)), "the topic module must exist");
+  const topic = "src/components/assistant/topics/databases.md";
+  const translatedTopic = "src/components/assistant/topics/de-DE/databases.md";
+  const otherMarkdown = ["README.md", "src/components/assistant/notes.md"];
+  for (const path of [topicModule, topic, translatedTopic, ...otherMarkdown]) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), "fixture\n");
+  }
+  const displays = (...paths) =>
+    buildRelatedTestCommands(paths, { root }).map(({ display }) => display);
+  const topicCommand = `pnpm exec vitest related --run --passWithNoTests ${topicModule}`;
+
+  assert.deepEqual(displays(topic), [topicCommand]);
+  assert.deepEqual(displays(translatedTopic), [topicCommand]);
+  assert.deepEqual(displays(topic, translatedTopic, topicModule), [topicCommand]);
+  // A deleted topic leaves its translations and links behind, which the same tests check.
+  assert.deepEqual(displays("src/components/assistant/topics/deleted.md"), [topicCommand]);
+  assert.deepEqual(displays(...otherMarkdown), []);
+});
+
 test("related-tests runs Cargo through agent-gate with sizing mode and Vitest through agent-gate without it (f-20261125-07)", async (t) => {
   const cwd = await temporarySchedulerRoot(t);
   for (const path of ["src/utils/annotation.ts", "src-tauri/src/lexer.rs"]) {

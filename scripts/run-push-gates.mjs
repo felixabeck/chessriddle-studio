@@ -405,6 +405,13 @@ function isVitestCoveredPath(path) {
   );
 }
 
+// `vitest related` finds no test for a Guide topic, because the topics are read through a `?raw`
+// glob. The module that loads the English ones stands in for any changed or deleted topic: every
+// test of the topics reaches it, also through `topics.ts`, which loads the translations
+// (f-20261228-41).
+const GUIDE_TOPIC_PATTERN = /^src\/components\/assistant\/topics\/.+\.md$/u;
+const GUIDE_TOPIC_MODULE = "src/components/assistant/topics/bundle.ts";
+
 /**
  * The test filter for a changed Rust file. A file without tests of its own, such as one split out of
  * a larger module, is covered by the tests of its parent module: its own filter would run nothing.
@@ -425,7 +432,10 @@ function rustTestFilter(rustModule, root) {
 
 /** Build the exact Vitest and Cargo commands for the push gate's related-tests lane. */
 export function buildRelatedTestCommands(changedPaths, { root = process.cwd() } = {}) {
-  const existingPaths = [...new Set(changedPaths)]
+  const mappedPaths = changedPaths.map((path) =>
+    GUIDE_TOPIC_PATTERN.test(path) ? GUIDE_TOPIC_MODULE : path,
+  );
+  const existingPaths = [...new Set(mappedPaths)]
     .filter((path) => existsSync(resolve(root, path)))
     .sort();
   const commands = [];

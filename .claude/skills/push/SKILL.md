@@ -229,9 +229,9 @@ Changes to workflows also run every gate whose toolchain they can affect. Change
 
 In push mode (`pnpm gates:push` with `--rust`, `--frontend`, or `--bindings`), the `related-tests`
 lane runs automatically after every selected light lane terminates green. It inspects existing
-changed paths from `git merge-base HEAD @{u}..HEAD` plus dirty paths (deleted paths excluded; a
-missing upstream fails the lane). An empty changed-path set fails the lane instead of passing with
-zero commands (`f-20261124-03`). A gate proof of an already-published range, where `HEAD` = `@{u}`
+changed paths from `git merge-base HEAD @{u}..HEAD` plus dirty paths (deleted paths excluded, except
+Guide topics; a missing upstream fails the lane). An empty changed-path set fails the lane instead
+of passing with zero commands (`f-20261124-03`). A gate proof of an already-published range, where `HEAD` = `@{u}`
 (a drain resume's `push-gate` attempt), passes `--base <sha>` naming the range's start (the
 launch-upstream SHA, policy "Canonical headless gate route"), so the lane diffs from
 `git merge-base HEAD <sha>`. The same SHA replaces `@{u}` when choosing the flags (§1). No scripts branch is needed because the `contract` lane already
@@ -240,6 +240,7 @@ runs every `scripts/*-tests.mjs`.
 The lane, every pre-commit check (git skill) and build phase proofs (agent-kit build skill) use the same two commands:
 
 - JavaScript, TypeScript and JSON files under `src/**` (a changed translation catalogue selects about 550 test files, 75 to 80 s), and `scripts/**/*.mjs` other than `*-tests.mjs`: `agent-gate pnpm exec vitest related --run --passWithNoTests <paths>`. Vitest loads every core, so it waits for a machine-wide heavy-gate slot like the lane's own Vitest command (`d-20261125-13`); a wait behind other sessions' gates is expected, and exit 125 means nothing ran.
+- A changed or deleted Guide topic (`src/components/assistant/topics/**/*.md`): the same Vitest command with `src/components/assistant/topics/bundle.ts`, which every test of the topics reaches, in place of the topic, because `vitest related` finds no test for a topic itself (10 test files, 5 s).
 - `src-tauri/src/**/*.rs`: one `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- <module>:: ...` command with one filter per changed module (`src-tauri/src/a/b.rs` → `a::b::`, `mod.rs` → its directory module, a file without tests of its own → its parent module), under the shared Rust allocator. A changed `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`, `src-tauri/build.rs`, `Cargo.toml` or `Cargo.lock` runs the whole `--lib --bins` suite without filters. If `cargo` is missing, prefix with `PATH="$HOME/.cargo/bin:$PATH"`.
 
 Pre-commit checks and build phase proofs additionally run, for a changed `scripts/<name>.mjs`, `node --test` on every matching `scripts/*-tests.mjs` file (`git grep -l <name> -- 'scripts/*-tests.mjs'`) plus changed `*-tests.mjs` files themselves; at push the contract lane covers these.
