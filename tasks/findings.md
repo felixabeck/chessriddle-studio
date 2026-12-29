@@ -43173,7 +43173,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After a rejected key is corrected, Settings still says "The service rejected the key"
 
-* **ID:** f-20261229-31 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-31 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/settings/coach/CoachConnections.tsx` (`onConnectionSaved`, `ConnectionRow`), `src/components/panels/coach/AiModelSelection.tsx` (model list effect), `src/state/coach.ts` (`coachModelsAtom`)
@@ -43182,6 +43182,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** after a save that kept the handle, write that handle to `coachModelsAtom` if it is the connection whose list is held (never for another one, which would replace the chosen connection's list), and drop the row's check result. A check still running with the old key must not write its answer afterwards.
 * **Proof:** `coachModels` rejects with `keyRejected`, then resolves; save an edit that returns the same handle: expect a new `coachModels` call and no error in field or row (red today). Control: editing a connection that is not the chosen one reads no model list.
 * **Prior art:** d-20261224-31 (the handle stays on the same origin), d-20261203-01. No finding.
+* **Handled:** 2026-12-29, commit ec53422ec, by Claude Code (Opus 5.6) in a drain session. A save that keeps the handle drops the held model list and reads it again, and drops the row's check result, also one still running. A key that is refused after it replaced a working one now shows its error.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"29b6eee3d0977d6cfa26a47f5f44a76e67ef0a2a12837f42ac669e833cefdbe6","header_sha256":"5cdedf916db0336c210ffa45aecebf61a3f2bc41a07cd592d96d7752c5031231","header_status":"handled","input_sha256":"bc9846e04ba0a3811f3646dade505d100206f88e90c0904dead6353356575d3a","kind":"mutation-receipt","operation":"e027377eb6bcc6d4f6b331d3a7de52e66179a66a010f283ca125fe33c8803ec4","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-31"],"target":"f-20261229-31","v":1} -->
 
 ### An answer that starts reading by itself discards the question being dictated, or talks into the open microphone
 
