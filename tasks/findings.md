@@ -42738,7 +42738,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A waiting Coach question goes to the old model after the player chose another one
 
-* **ID:** f-20261229-06 · **Status:** open · **Area:** frontend-state · **Root:** coach-waiting-question · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-06 · **Status:** handled · **Area:** frontend-state · **Root:** coach-waiting-question · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `addWaitingQuestion` (`src/state/personalCoachTurns.ts:528-559`) stores a request that mixes two moments: the page text is read too late (when it is sent), the connection and model are fixed too early (when it is asked).
@@ -42752,6 +42752,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * The page belongs to the moment of asking, the model to the moment of sending. Say both in `docs/coach.md:134`.
 * **Proof:** red today in `src/state/personalCoach.test.ts`: change `coachSelectionAtom` while a question waits, stop the answer: no second `personalTurn` with the old connection. A panel test: the second call names the new connection and model. Controls: unchanged selection is sent as today; "questions sent while it runs join into one" stays green.
 * **Prior art:** commits 4f2412f6e, 3332f85fc; the rule in `src/components/panels/coach/useSendWhenConnected.ts:18-25`.
+* **Handled:** 2026-12-29, commit 21b88eb9b. The waiting question keeps the stored choice it was made for. A Coach panel whose resolved choice is ready and accepted points the question at it (`retargetWaitingQuestion`); otherwise `settleWaitingQuestion` gives the question back to the composer. Beyond the fix direction, the review added: the resolved target is compared too, and a connection that is no longer the one in use (`effectiveCoachConnection`: removed, needs a sign-in, or a second one makes the player choose) also gives it back. `docs/coach.md` says that the page belongs to the moment of asking and the model to the moment of sending.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1805a349c3aa870458b67e6853e07cea9b15883f0062f0f9e1fcf4ad07f17dd7","header_sha256":"d055a3777bcf9a4b9049420be9df86ebbbe2ff9e8b40a83540d695477db1c147","header_status":"handled","input_sha256":"0f73bcc60db5e9afc2ced4169d03835c0124fba6c6bb7cb14bb7b49835561cc7","kind":"mutation-receipt","operation":"6b6f42d68dc54d61379cf332ebf0d232eb450efb76b409295c813d2c1fa2d4d4","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-06"],"target":"f-20261229-06","v":1} -->
 
 ### "Explain" on a key moment replaces the text typed for the Coach, and is not asked while an answer runs
 
