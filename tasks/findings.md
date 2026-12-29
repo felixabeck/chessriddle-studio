@@ -42988,6 +42988,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Product impact:** with (a) a later import sends and charges only what is new, with (b) declined games come back each time, with (c) every import goes on sending the same games.
   * **Session:** full review "Coach UI", Claude Code, 2026-12-29 (7f260212-b9b2-4795-8173-3e74284037fc)
 * **Decision made:** (a) leave out games already read without a stored note, say how many, and offer to include them — Felix: Felix, 2026-12-29: "About the two open decisions. Do everything as you recommend and only save those decisions."
+* **With the repair:** add a dated entry with the decision above to `docs/context/PRODUCT-DECISIONS.md` in the same change.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"762a7dc19c66b5516b7d3d8497b77eac09dc7b7e72793cdad28c6a86cb7ee0c2","input_sha256":"63866aa04da3d11802c8fb268685e674e150f56d13f1bf40198720609dfb8363","kind":"mutation-receipt","operation":"55a9c09033f03120690aa6745dca05a6061df5e18c2372aa128f99396c0f2185","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-26"],"target":"f-20261229-26","v":1} -->
 
 ### Two Coach imports keep sending while "Discard?" is open
 
