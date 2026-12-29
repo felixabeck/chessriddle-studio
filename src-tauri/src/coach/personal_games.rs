@@ -678,6 +678,7 @@ mod tests {
     async fn put(cache: &Arc<ReviewCache>, g: &Game) {
         cache
             .put_game_summary(PutGameSummaryInput {
+                repertoire_key: None,
                 source_id: g.source.into(),
                 content_id: g.content.clone(),
                 state: GameSummaryState::Reviewed,
@@ -1357,6 +1358,7 @@ mod tests {
                 "src".into(),
                 RULES,
                 1,
+                None,
                 [
                     &visible,
                     &other_rules,
@@ -1380,6 +1382,7 @@ mod tests {
             .await
             .unwrap();
         let mut marked = PutGameSummaryInput {
+            repertoire_key: None,
             source_id: "src".into(),
             content_id: failed_sheet.content.clone(),
             state: GameSummaryState::Reviewed,

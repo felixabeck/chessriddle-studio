@@ -4464,6 +4464,7 @@ pub(crate) mod tests {
         let content_id = "c".repeat(64);
         cache
             .put_game_summary(PutGameSummaryInput {
+                repertoire_key: None,
                 source_id: "src".into(),
                 content_id: content_id.clone(),
                 state: GameSummaryState::Reviewed,
@@ -12104,6 +12105,7 @@ pub(crate) mod tests {
             .collect();
         cache
             .put_game_summary(PutGameSummaryInput {
+                repertoire_key: None,
                 source_id: "src".into(),
                 content_id: content_id.clone(),
                 state: GameSummaryState::Reviewed,
@@ -12938,6 +12940,7 @@ pub(crate) mod tests {
         ) {
             cache
                 .put_game_summary(PutGameSummaryInput {
+                    repertoire_key: None,
                     source_id: "src".into(),
                     content_id: content_id.into(),
                     state: GameSummaryState::Reviewed,

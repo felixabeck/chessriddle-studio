@@ -278,6 +278,7 @@ function ReportModal({
       createdAt: Date.now(),
     };
 
+    let storing = Promise.resolve();
     let released = false;
     const releaseActiveReport = () => {
       if (released) return;
@@ -315,7 +316,7 @@ function ReportModal({
       }
       const finished = { ...request, createdAt: Date.now() };
       if (store.getState().applyReport(trusted, finished)) {
-        void storeUserReport(store.getState().root, trusted, finished);
+        storing = storeUserReport(store.getState().root, trusted, finished);
         notifyReportGaps(t, trusted);
       } else if (store.getState().editMode === "read") {
         // Read refuses every edit: the tab went back to Read while the run was going.
@@ -337,7 +338,9 @@ function ReportModal({
       notifyUnlessCancelled(t("Common.Error"), reportEngineFailure(t, error));
     } finally {
       unregisterTabClose();
-      releaseActiveReport();
+      // The background reviewer goes on with a new pass once no report runs. It must find this one
+      // stored, or it could write the game's review from the analysis the report replaces.
+      void storing.finally(releaseActiveReport);
       unsubscribe();
       if ((await waitForReportOwner(tab, ownerEpoch)) && (documentReplaced || operationCurrent())) {
         // The run flags of a document installed meanwhile are not this run's.

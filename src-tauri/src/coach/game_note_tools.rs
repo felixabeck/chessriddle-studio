@@ -1223,6 +1223,7 @@ pub(crate) mod tests {
     fn reviewed_summary(content_id: &str, row: u32) -> PutGameSummaryInput {
         let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
         PutGameSummaryInput {
+            repertoire_key: None,
             source_id: "src".into(),
             content_id: content_id.into(),
             state: GameSummaryState::Reviewed,
@@ -1317,6 +1318,7 @@ pub(crate) mod tests {
         assert_eq!(classes().await.unwrap(), classical);
         cache
             .put_game_summary(PutGameSummaryInput {
+                repertoire_key: None,
                 time_class: Some(ReviewTimeClass::Blitz),
                 ..reviewed_summary(&"8".repeat(64), 9)
             })

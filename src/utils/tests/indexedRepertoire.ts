@@ -5,6 +5,7 @@ import type {
     IndexedRepertoireChapter,
     IndexedRepertoireFile,
     RepertoireChapterNode,
+    RepertoireSnapshot,
 } from "@/state/repertoireIndex";
 import { getBoardState } from "@/utils/treeReducer";
 
@@ -59,4 +60,11 @@ export function indexedRepertoireFile(
         chapters,
         partial: false,
     };
+}
+
+/** A complete reading of one White repertoire that holds `line`. */
+export function whiteRepertoireSnapshot(line: string, signature = "read-1"): RepertoireSnapshot {
+    const chapter = indexedChapter(0, [line], { orientation: "white" });
+    const files = [indexedRepertoireFile("Sicilian.pgn", [chapter])];
+    return { files, partial: false, partialReason: null, signature };
 }

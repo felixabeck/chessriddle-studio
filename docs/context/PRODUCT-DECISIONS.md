@@ -2442,3 +2442,14 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** a game with changed comments is offered again. Failed and unread games and those of a discarded review are offered again too. Closing a review in which every note is switched off counts as finishing it and asks nothing. The list stays on this computer and keeps the newest 5,000 games. This replaces the reason in D3 of `d-20261201-04` that only games with a note no longer qualify.
 - **Finding:** f-20261229-26.
 - **Date:** 2026-12-29.
+
+## 2026-12-29 — Insights and the Coach compare the player's games with today's repertoire
+
+- **Question:** Which repertoire should Insights and the Coach compare the player's games with?
+- **Choice (Felix, 2026-12-29, accepting the recommendation):** Today's repertoire. After a repertoire change the reviewed games are compared again, without the engine. A departure disappears once the move is in the repertoire.
+- **Felix's words (verbatim, 2026-12-29):** "About the two open decisions. Do everything as you recommend and only save those decisions."
+- **Ruled out:** The repertoire as it was at the review. It needs no work, but the card would have to say so, and a player who imports a repertoire later would keep empty results for the games already reviewed.
+- **In the recommendation Felix answered:** the history "how often did I leave my repertoire back then" is lost when the repertoire grows.
+- **Decided by the implementing session (not Felix's words):** only automatic review compares again, and only games inside the review window, after the games that still need a review. A repertoire that could not be read in full changes no result.
+- **Finding:** f-20261229-45.
+- **Date:** 2026-12-29.

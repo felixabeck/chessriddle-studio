@@ -918,12 +918,17 @@ test("moves added after the end leave a stored review, its look-up and a run as 
   await waitForAssertion(() => expect(store.getState().report.inProgress).toBe(false));
   expect(mocks.analyzeGame.mock.calls[0][5].moves).toEqual(["e2e4", "e7e5"]);
   expect(reviewShown()).toBe(false);
+  const { root } = store.getState();
+  const wholeKey = await sha256Hex(reportRootFingerprint(root.fen, getMainLine(root)));
+  expect(wholeKey).not.toBe(playedKey);
   // The run is stored under the played moves, where the next look-up finds it.
   await waitForAssertion(() =>
     expect(mocks.reviewCachePutAnalysis).toHaveBeenCalledWith(
       playedKey,
       REVIEW_RULES_VERSION,
       expect.any(String),
+      // The game's review is found by the whole line.
+      wholeKey,
     ),
   );
   expect(mocks.reviewCacheGetAnalysis.mock.calls.map(([key]) => key)).toEqual([playedKey]);

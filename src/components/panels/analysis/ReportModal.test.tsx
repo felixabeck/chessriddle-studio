@@ -944,12 +944,14 @@ test("a finished report is kept as the game's stored review, as the board shows 
   await act(async () => host.querySelector("button")!.click());
   await vi.waitFor(() => expect(mocks.reviewCachePutAnalysis).toHaveBeenCalledOnce());
   const { root: game, report } = tree.getState();
-  const [key, rulesVersion, json] = mocks.reviewCachePutAnalysis.mock.calls[0];
+  const [key, rulesVersion, json, wholeLineKey] = mocks.reviewCachePutAnalysis.mock.calls[0];
   expect(key).toBe(await computeAnalysisKeyFromRoot(game));
   const stored = parseUsableStoredAnalysis(json, 2, rulesVersion)!;
   expect(stored.analyzedAt).toBe(report.summary!.createdAt);
   expect(stored.engine).toBe(report.summary!.engine);
   expect(stored.derived.evaluations[1].score).toEqual(game.children[0].score);
+  // The game's review is found by the whole line.
+  expect(wholeLineKey).toBe(await computeAnalysisKeyFromRoot(game));
 });
 
 test("a report that cannot be stored still stands on the board", async () => {
@@ -962,6 +964,22 @@ test("a report that cannot be stored still stands on the board", async () => {
   await vi.waitFor(() => expect(mocks.reviewCachePutAnalysis).toHaveBeenCalledOnce());
   expect(tree.getState().report.summary?.engine).toBeDefined();
   expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(atomStore.get(activeUserReportsAtom)).toBe(0));
+});
+
+test("the background reviewer waits until the report is stored", async () => {
+  // The review's key is a real hash of the moves.
+  vi.stubGlobal("crypto", realCrypto);
+  let stored = (_: null) => {};
+  mocks.reviewCachePutAnalysis.mockReturnValueOnce(new Promise((resolve) => (stored = resolve)));
+  mocks.analyzeGame.mockResolvedValue(completedAnalysis);
+  await renderReportModal();
+  await act(async () => host.querySelector("button")!.click());
+  await vi.waitFor(() => expect(mocks.reviewCachePutAnalysis).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(tree.getState().report.inProgress).toBe(false));
+  expect(atomStore.get(activeUserReportsAtom)).toBe(1);
+  await act(async () => stored(null));
+  await vi.waitFor(() => expect(atomStore.get(activeUserReportsAtom)).toBe(0));
 });
 
 test("a complete report shows no notice and a terminal position counts as evaluated", async () => {

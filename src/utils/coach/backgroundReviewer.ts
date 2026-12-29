@@ -92,6 +92,7 @@ import {
     MIN_REVIEW_MAINLINE_PLIES,
     newestGamesFirst,
     parseUsableStoredAnalysis,
+    sha256Hex,
 } from "./reviewDocuments";
 import { buildGameSheet, GAME_SHEET_VERSION, type SheetAnalysisSource } from "./gameSheet";
 import { correctStoredSacrificeMarks } from "./storedSacrificeMarks";
@@ -174,6 +175,8 @@ export interface BackgroundReviewerNative {
         sourceId: string,
         rulesVersion: number,
         sheetVersion: number,
+        /** Makes the reviews due that compared their game with another repertoire. */
+        repertoireKey: string | null,
         seen: SeenGameInput[],
         coverage: ListingCoverage,
     ): Promise<ReconcileSourceResult>;
@@ -369,12 +372,26 @@ function classifyCacheError(error: unknown): CacheErrorAction {
     return "storeUnavailable";
 }
 
+/** The repertoire a pass compares its games with. */
+interface PassRepertoire {
+    snapshot: RepertoireSnapshot | null;
+    /** Names what the repertoire holds, for a later pass; `null` unless it was read in full. */
+    key: string | null;
+}
+
+async function passRepertoire(snapshot: RepertoireSnapshot | null): Promise<PassRepertoire> {
+    if (snapshot === null || snapshot.partial || snapshot.signature === null) {
+        return { snapshot, key: null };
+    }
+    return { snapshot, key: await sha256Hex(snapshot.signature) };
+}
+
 /** What every source of one pass is reviewed with. */
 interface PassContext {
     token: number;
     signal: AbortSignal;
     inputs: PassInputs;
-    repertoireSnapshot: RepertoireSnapshot | null;
+    repertoire: PassRepertoire;
     sourceStatuses: Record<string, BackgroundReviewSourceStatus>;
     /** Keys of the requests this pass has taken up: each is tried once per pass. */
     triedRequests: Set<string>;
@@ -391,8 +408,11 @@ interface QueuedGame {
 
 /** What a pass does with a source once its stored reviews are in line with the listing. */
 type SourceWork =
-    /** Adds the pending games inside the review window to `queue`, which the pass then reviews. */
-    | { kind: "automatic"; queue: QueuedGame[] }
+    /**
+     * Adds the pending games inside the review window to `queue`, which the pass then reviews, and
+     * the reviewed ones whose repertoire changed to `recompare`, for after that.
+     */
+    | { kind: "automatic"; queue: QueuedGame[]; recompare: QueuedGame[] }
     /** Reviews the games of these requests, whatever their age or failed tries. */
     | { kind: "requested"; requests: readonly ReviewRequest[] }
     /** Only writes again what a stored analysis covers: no engine. */
@@ -1020,13 +1040,14 @@ export class BackgroundReviewer {
         } catch {
             repertoireSnapshot = null;
         }
+        const repertoire = await passRepertoire(repertoireSnapshot);
         if (!this.isTokenCurrent(token)) return;
 
         const pass: PassContext = {
             token,
             signal,
             inputs,
-            repertoireSnapshot,
+            repertoire,
             sourceStatuses,
             triedRequests: new Set(),
         };
@@ -1051,12 +1072,15 @@ export class BackgroundReviewer {
         const automatic = kind === "review" && this.store.getSettings().enabled;
         this.runningAutomatic = automatic;
         const queue: QueuedGame[] = [];
+        const recompare: QueuedGame[] = [];
         for (const source of resolvedSources.resolved) {
             // With automatic review off, only what is open: after a change, all sources.
             const visit =
                 automatic || (this.openSources.has(source.sourceId) && this.openSourcesAreDue());
             if (!visit) continue;
-            const work: SourceWork = automatic ? { kind: "automatic", queue } : { kind: "rebuild" };
+            const work: SourceWork = automatic
+                ? { kind: "automatic", queue, recompare }
+                : { kind: "rebuild" };
             if (!(await this.reviewSource(pass, source, work))) return;
         }
         // Over all sources, so that a new game in one never waits for the old games of another.
@@ -1070,6 +1094,13 @@ export class BackgroundReviewer {
             },
         );
         if (reviewed === "stop") return;
+        // A review that cannot be written again keeps the comparison it has.
+        const compared = await this.processQueue(
+            pass,
+            newestGamesFirst(recompare, ({ item }) => item.game),
+            { withEngine: false, namesGames: true },
+        );
+        if (compared === "stop") return;
 
         if (!this.isTokenCurrent(token)) return;
         this.updateState({ sources: { ...sourceStatuses } }, token);
@@ -1229,6 +1260,7 @@ export class BackgroundReviewer {
                 source.sourceId,
                 REVIEW_RULES_VERSION,
                 GAME_SHEET_VERSION,
+                work.kind === "automatic" ? pass.repertoire.key : null,
                 listing.ownGames.map((g) => ({
                     contentId: g.contentId,
                     rowNumber: g.rowNumber,
@@ -1296,7 +1328,9 @@ export class BackgroundReviewer {
         const wanted = work.kind === "requested" ? new Set(requestedIds) : null;
         const waits = ({ item, reason }: QueuedGame) =>
             reason === "sheet" && wanted !== null && !wanted.has(item.contentId);
-        const rebuilds = pending.filter((game) => game.reason !== "review" && !waits(game));
+        const rebuilds = pending.filter(
+            (game) => game.reason !== "review" && game.reason !== "repertoire" && !waits(game),
+        );
         const rebuilt = new Set<string>();
         // What failed here waits for the next pass. The engine cannot help, and an edited game that
         // counts as failed twice would never be rebuilt.
@@ -1318,18 +1352,17 @@ export class BackgroundReviewer {
         const isLeft = ({ item }: QueuedGame) =>
             !rebuilt.has(item.contentId) && !failed.has(item.contentId);
         if (work.kind === "automatic") {
-            work.queue.push(
-                ...this.pendingGames(pending, inputs).filter(
-                    (game) =>
-                        isLeft(game) &&
-                        !this.failedInRun.has(
-                            reviewRequestKey({
-                                sourceId: source.sourceId,
-                                contentId: game.item.contentId,
-                            }),
-                        ),
-                ),
-            );
+            for (const game of this.pendingGames(pending, inputs)) {
+                if (game.reason === "repertoire") {
+                    work.recompare.push(game);
+                    continue;
+                }
+                const key = reviewRequestKey({
+                    sourceId: source.sourceId,
+                    contentId: game.item.contentId,
+                });
+                if (isLeft(game) && !this.failedInRun.has(key)) work.queue.push(game);
+            }
             return true;
         }
 
@@ -1374,7 +1407,7 @@ export class BackgroundReviewer {
             onOutcome?: (game: QueuedGame, outcome: GameOutcome) => void;
         },
     ): Promise<"next" | "sourceFailed" | "stop"> {
-        const { token, signal, repertoireSnapshot, sourceStatuses } = pass;
+        const { token, signal, repertoire, sourceStatuses } = pass;
         const failedSources = new Set<string>();
         let noEngineSinceYield = 0;
         for (const [idx, game] of queue.entries()) {
@@ -1412,7 +1445,7 @@ export class BackgroundReviewer {
                 item,
                 priorFailedAttempts,
                 engine,
-                repertoireSnapshot,
+                repertoire,
                 token,
                 signal,
             );
@@ -1462,7 +1495,8 @@ export class BackgroundReviewer {
         const now = this.timers.now();
         return pending.filter(
             ({ item, reason }) =>
-                // A finished review is kept current however old the game is.
+                // A finished review is kept current however old the game is, except for a
+                // repertoire that changed.
                 reason === "sheet" ||
                 reason === "side" ||
                 isWithinReviewWindow(
@@ -1537,6 +1571,7 @@ export class BackgroundReviewer {
             failedAttempts: attempts,
             document: JSON.stringify(failedDoc),
             ...reviewGameFacts(item.game, item.userSide),
+            repertoireKey: null,
         };
         try {
             const counts = await this.native.putGameSummary(input);
@@ -1678,7 +1713,7 @@ export class BackgroundReviewer {
         item: ListedOwnGame,
         priorFailedAttempts: number,
         engine: LocalEngine | null,
-        repertoireSnapshot: RepertoireSnapshot | null,
+        repertoire: PassRepertoire,
         token: number,
         signal: AbortSignal,
     ): Promise<GameOutcome> {
@@ -1765,6 +1800,7 @@ export class BackgroundReviewer {
                     failedAttempts: 0,
                     document: skippedJson,
                     ...reviewGameFacts(loaded, item.userSide),
+                    repertoireKey: null,
                 });
                 if (!this.isTokenCurrent(token)) return { status: "stop" };
                 this.updateState(
@@ -1906,7 +1942,7 @@ export class BackgroundReviewer {
                 userSide: item.userSide,
                 analysisKey,
                 derived,
-                repertoireSnapshot,
+                repertoireSnapshot: repertoire.snapshot,
                 rulesVersion: REVIEW_RULES_VERSION,
             });
         } catch (error) {
@@ -1945,7 +1981,7 @@ export class BackgroundReviewer {
                         derived: sheetDerived,
                         analysis: analysisSource,
                         analysisKey,
-                        repertoireSnapshot,
+                        repertoireSnapshot: repertoire.snapshot,
                         openingName: opening.name,
                     }),
                 };
@@ -1969,6 +2005,7 @@ export class BackgroundReviewer {
             failedAttempts: 0,
             document: JSON.stringify(summaryDoc),
             ...facts,
+            repertoireKey: repertoire.key,
             sheet,
         };
         try {
@@ -2055,8 +2092,15 @@ export function createProductionBackgroundReviewerNative(
         cancelAnalysis: async (id) => {
             await tauri.cancelAnalysis(id);
         },
-        reconcileSource: (sourceId, rulesVersion, sheetVersion, seen, coverage) =>
-            tauri.reviewCacheReconcileSource(sourceId, rulesVersion, sheetVersion, seen, coverage),
+        reconcileSource: (sourceId, rulesVersion, sheetVersion, repertoireKey, seen, coverage) =>
+            tauri.reviewCacheReconcileSource(
+                sourceId,
+                rulesVersion,
+                sheetVersion,
+                repertoireKey,
+                seen,
+                coverage,
+            ),
         pruneSources: (activeSourceIds, switchedOffSourceIds, rulesVersion) =>
             tauri.reviewCachePruneSources(activeSourceIds, switchedOffSourceIds, rulesVersion),
         settledGames: (sourceId, rulesVersion, contentIds) =>
@@ -2065,7 +2109,8 @@ export function createProductionBackgroundReviewerNative(
             tauri.reviewCacheGetAnalysis(analysisKey, rulesVersion),
         getSacrificeFlags: (fen, moves) => tauri.reportSacrificeFlags(fen, moves),
         putAnalysis: async (analysisKey, rulesVersion, document) => {
-            await tauri.reviewCachePutAnalysis(analysisKey, rulesVersion, document);
+            // The reviewer writes the review itself: no other is due.
+            await tauri.reviewCachePutAnalysis(analysisKey, rulesVersion, document, null);
         },
         putGameSummary: (input) => tauri.reviewCachePutGameSummary(input),
         reportInvalid: async (kind, key, sourceId) => {

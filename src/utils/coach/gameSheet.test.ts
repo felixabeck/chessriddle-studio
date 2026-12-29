@@ -4,19 +4,13 @@ import { parseSan } from "chessops/san";
 import { describe, expect, test, vi } from "vitest";
 import personalCoachSource from "../../../src-tauri/src/coach/personal.rs?raw";
 import type { NormalizedGame } from "@/bindings";
-import type {
-    IndexedRepertoireChapter,
-    IndexedRepertoireFile,
-    RepertoireChapterNode,
-    RepertoireSnapshot,
-} from "@/state/repertoireIndex";
-import { createTreeStore } from "@/state/store/tree";
+import { whiteRepertoireSnapshot } from "@/utils/tests/indexedRepertoire";
 import { ANNOTATION_INFO } from "@/utils/annotation";
 import { getMainLine, reportRootFingerprint } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { coachGameContext } from "@/utils/coachContext";
 import type { DerivedReport } from "@/utils/gameReview";
-import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
+import { createNode, defaultTree, type TreeNode } from "@/utils/treeReducer";
 import { gameClockTimes } from "./clockTimes";
 import {
     buildGameSheet,
@@ -112,50 +106,6 @@ function buildTree(sans: readonly string[], options: { annotate?: boolean } = {}
         be2.nags = [ANNOTATION_INFO["?!"].nag];
     }
     return tree.root;
-}
-
-/** A white repertoire file with one chapter holding `lines`, as the repertoire index reads it. */
-function snapshotOf(lines: string[][]): RepertoireSnapshot {
-    const store = createTreeStore(undefined, undefined);
-    for (const moves of lines) {
-        store.getState().goToStart();
-        store.getState().makeMoves({ payload: moves });
-    }
-    const nodes: RepertoireChapterNode[] = [];
-    const visit = (node: TreeNode, parent: number, path: number[]) => {
-        const index = nodes.length;
-        nodes.push({
-            boardState: getBoardState(node.fen),
-            parent,
-            san: node.san,
-            path,
-            halfMoves: node.halfMoves,
-            hasContinuation: node.children.length > 0,
-        });
-        node.children.forEach((child, i) => visit(child, index, [...path, i]));
-    };
-    visit(store.getState().root, -1, []);
-    const chapter: IndexedRepertoireChapter = {
-        chapter: 0,
-        headers: { orientation: "white", start: undefined, white: "", black: "", event: "" },
-        nodes,
-    };
-    const file: IndexedRepertoireFile = {
-        workspaceKey: "ws-1",
-        label: "Sicilian.pgn",
-        path: "Sicilian.pgn",
-        file: {
-            type: "file",
-            name: "Sicilian.pgn",
-            numGames: 1,
-            lastModified: 0,
-            handle: { id: { id: "ws-1" }, kind: "fileWorkspace" },
-            metadata: { type: "repertoire", tags: [] },
-        },
-        chapters: [chapter],
-        partial: false,
-    };
-    return { files: [file], partial: false, partialReason: null, signature: "read-1" };
 }
 
 function game(over: Partial<NormalizedGame> = {}): NormalizedGame {
@@ -403,13 +353,13 @@ describe("buildGameSheet (step 4b L1)", () => {
 
     test("the repertoire followed and left reach the review", () => {
         const left = buildGameSheet(
-            source({ repertoireSnapshot: snapshotOf([["e4", "c5", "Nc3"]]) }),
+            source({ repertoireSnapshot: whiteRepertoireSnapshot("e4 c5 Nc3") }),
         );
         expect(left.text).toContain(
             "Repertoire: the game left the player's repertoire with 2. Nf3",
         );
         const followed = buildGameSheet(
-            source({ repertoireSnapshot: snapshotOf([MAIN.slice(0, 11)]) }),
+            source({ repertoireSnapshot: whiteRepertoireSnapshot(MAIN.slice(0, 11).join(" ")) }),
         );
         expect(followed.text).toContain("Repertoire: the game followed the player's repertoire");
     });

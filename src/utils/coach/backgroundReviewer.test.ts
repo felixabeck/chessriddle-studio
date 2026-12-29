@@ -32,6 +32,7 @@ import type { BackgroundReviewSettings } from "@/state/backgroundReviewSettings"
 import type { OwnGamesIdentity } from "@/state/ownGamesIdentity";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
 import { defaultReportSettings, type ReportSettings } from "@/state/reportSettings";
+import { whiteRepertoireSnapshot } from "@/utils/tests/indexedRepertoire";
 import { positionFromFen } from "@/utils/chessops";
 import type { Engine, LocalEngine } from "@/utils/engines";
 import { deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
@@ -74,6 +75,8 @@ const prodMocks = vi.hoisted(() => ({
     readRepertoireIndex: vi.fn(),
     warn: vi.fn().mockResolvedValue(undefined),
     getOpeningFromFens: vi.fn(),
+    reviewCacheReconcileSource: vi.fn(),
+    reviewCachePutAnalysis: vi.fn(),
 }));
 
 vi.mock("@/platform/native", () => ({
@@ -85,6 +88,8 @@ vi.mock("@/platform/tauri", () => ({
     tauri: {
         linkedCollectionsSupported: prodMocks.linkedCollectionsSupported,
         getOpeningFromFens: prodMocks.getOpeningFromFens,
+        reviewCacheReconcileSource: prodMocks.reviewCacheReconcileSource,
+        reviewCachePutAnalysis: prodMocks.reviewCachePutAnalysis,
     },
 }));
 
@@ -92,7 +97,8 @@ vi.mock("@/utils/db", () => ({
     getDatabases: prodMocks.getDatabases,
 }));
 
-vi.mock("@/state/repertoireIndex", () => ({
+vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/state/repertoireIndex")>()),
     refreshRepertoireIndex: prodMocks.refreshRepertoireIndex,
     readRepertoireIndex: prodMocks.readRepertoireIndex,
 }));
@@ -259,6 +265,7 @@ class FakeHarness {
         strength: "quick",
     };
     paused = false;
+    repertoire: RepertoireSnapshot | null = null;
     requests: ReviewRequest[] = [];
     readonly requestListeners = new Set<() => void>();
     activeUserReports = 0;
@@ -336,6 +343,7 @@ class FakeHarness {
             sourceId: string,
             rulesVersion: number,
             sheetVersion: number,
+            repertoireKey: string | null,
             seen: SeenGameInput[],
             coverage: ListingCoverage,
         ): Promise<ReconcileSourceResult> => {
@@ -392,6 +400,12 @@ class FakeHarness {
                         (!sheet.present && sheet.attempts < 2))
                 ) {
                     pending.push({ contentId, priorFailedAttempts: 0, reason: "sheet" });
+                } else if (
+                    input.state === "reviewed" &&
+                    repertoireKey !== null &&
+                    input.repertoireKey !== repertoireKey
+                ) {
+                    pending.push({ contentId, priorFailedAttempts: 0, reason: "repertoire" });
                 }
             }
             return { pending, counts: this.counts(rulesVersion) };
@@ -621,8 +635,8 @@ class FakeHarness {
             analyzeGame: (id, tab, eng, engId, goMode, opts, uci) =>
                 this.analyzeGameMock(id, tab, eng, engId, goMode, opts, uci),
             cancelAnalysis: (id) => this.cancelAnalysisMock(id),
-            reconcileSource: (sid, rv, sv, seen, coverage) =>
-                this.reconcileSourceMock(sid, rv, sv, seen, coverage),
+            reconcileSource: (sid, rv, sv, repertoireKey, seen, coverage) =>
+                this.reconcileSourceMock(sid, rv, sv, repertoireKey, seen, coverage),
             settledGames: (sid, rv, ids) => this.settledGamesMock(sid, rv, ids),
             pruneSources: (ids, off, rv) => this.pruneSourcesMock(ids, off, rv),
             getAnalysis: (key, rv) => this.getAnalysisMock(key, rv),
@@ -630,7 +644,7 @@ class FakeHarness {
             putAnalysis: (key, rv, doc) => this.putAnalysisMock(key, rv, doc),
             putGameSummary: (input) => this.putGameSummaryMock(input),
             reportInvalid: (kind, key, sid) => this.reportInvalidMock(kind, key, sid),
-            readRepertoireSnapshot: async () => null,
+            readRepertoireSnapshot: async () => this.repertoire,
             subscribeDatabaseWrites: (l) => {
                 this.dbWriteListeners.add(l);
                 return () => this.dbWriteListeners.delete(l);
@@ -916,7 +930,7 @@ describe("BackgroundReviewer (O7)", () => {
         driver.start();
         await driver.waitForIdle();
 
-        const [, , , seen] = h.reconcileSourceMock.mock.calls[0];
+        const [, , , , seen] = h.reconcileSourceMock.mock.calls[0];
         expect(
             seen.map(({ rowNumber, userRating, opponentRating, platform }) => ({
                 rowNumber,
@@ -1523,7 +1537,7 @@ describe("BackgroundReviewer (O7)", () => {
         // Every full-page request used the exact fixed pageSize = 3 (never shrank to 2).
         expect(pageSizesSeen).toEqual([3, 3, 3]);
         expect(h.reconcileSourceMock).toHaveBeenCalledTimes(1);
-        const [, , , seen, coverage] = h.reconcileSourceMock.mock.calls[0];
+        const [, , , , seen, coverage] = h.reconcileSourceMock.mock.calls[0];
         expect(seen.map((s) => s.rowNumber)).toEqual([1, 3, 4, 5, 6, 7, 8]);
         expect(coverage.kind).toBe("unknown");
         await d.dispose();
@@ -1539,8 +1553,8 @@ describe("BackgroundReviewer (O7)", () => {
         dExact.start();
         await dExact.waitForIdle();
         expect(hExact.reconcileSourceMock).toHaveBeenCalledTimes(1);
-        expect(hExact.reconcileSourceMock.mock.calls[0][3]).toHaveLength(6);
-        expect(hExact.reconcileSourceMock.mock.calls[0][4]).toEqual({
+        expect(hExact.reconcileSourceMock.mock.calls[0][4]).toHaveLength(6);
+        expect(hExact.reconcileSourceMock.mock.calls[0][5]).toEqual({
             kind: "newerThan",
             dateKey: "20261120",
         });
@@ -2349,6 +2363,7 @@ describe("BackgroundReviewer (O7)", () => {
             "database:mine.db3",
             REVIEW_RULES_VERSION,
             GAME_SHEET_VERSION,
+            null,
             [],
             { kind: "full" },
         );
@@ -2382,6 +2397,7 @@ describe("BackgroundReviewer (O7)", () => {
             "database:mine.db3",
             REVIEW_RULES_VERSION,
             GAME_SHEET_VERSION,
+            null,
             [],
             { kind: "full" },
         );
@@ -3502,7 +3518,7 @@ describe("stored reviews follow edited games, names and sources without the engi
         const driver = h.createDriver({ listingPageSize: 1, maxListingGames: 2 });
         driver.start();
         await driver.waitForIdle();
-        expect(h.reconcileSourceMock.mock.lastCall![4]).toEqual({
+        expect(h.reconcileSourceMock.mock.lastCall![5]).toEqual({
             kind: "newerThan",
             dateKey: "20261110",
         });
@@ -4038,5 +4054,144 @@ describe("stored reviews follow edited games, names and sources without the engi
         expect(shownRows(h)).toEqual([2]);
         expect(h.analyzeGameMock).not.toHaveBeenCalled();
         await driver.dispose();
+    });
+
+    /** What the stored review of each shown game says about the repertoire, by row. */
+    const comparisons = (h: FakeHarness) =>
+        Object.fromEntries(
+            h
+                .shown()
+                .map(({ input }) => [
+                    input.rowNumberHint,
+                    JSON.parse(input.document).repertoire?.status,
+                ]),
+        );
+    /** What the player plays in `makeGame`, up to 3. Bb5, and a file that has 3. Bc4 instead. */
+    const HOLDS_BB5 = whiteRepertoireSnapshot("e4 e5 Nf3 Nc6 Bb5", "with Bb5");
+    const HOLDS_BC4 = whiteRepertoireSnapshot("e4 e5 Nf3 Nc6 Bc4", "with Bc4");
+
+    test("a report the player ran is what the review says after the next pass", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        const accuracy = () =>
+            Array.from(h.summaries.values(), (row) => JSON.parse(row.input.document).accuracy);
+        const before = accuracy();
+        const [[key, analysis]] = h.analyses;
+        // The report sees 4. O-O lose what the quick review held level.
+        const stored = JSON.parse(analysis.document);
+        stored.engine = "Deep Engine";
+        for (let ply = 9; ply <= 12; ply++) {
+            stored.derived.evaluations[ply].score.value = { type: "cp", value: -900 };
+        }
+        // What `review_cache_put_analysis` does for a report of the player.
+        h.analyses.set(key, {
+            ...analysis,
+            document: JSON.stringify(stored),
+        });
+        for (const row of h.summaries.values()) row.sheet!.version = 0;
+        await pass(h);
+        const write = h.putGameSummaryMock.mock.lastCall![0].sheet!;
+        expect(write.kind === "sheet" && write.sheet.text).toContain("Deep Engine");
+        expect(accuracy()[0]).toBeLessThan(before[0]);
+        await pass(h);
+        expect(h.putGameSummaryMock).toHaveBeenCalledOnce();
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+    });
+
+    test("a changed repertoire is compared again without the engine, and only once", async () => {
+        const h = new FakeHarness();
+        h.repertoire = HOLDS_BC4;
+        await review(h, [makeGame(1)]);
+        expect(comparisons(h)).toEqual({ 1: "left" });
+
+        // The same repertoire writes nothing.
+        await pass(h);
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+        h.repertoire = HOLDS_BB5;
+        await pass(h);
+        expect(comparisons(h)).toEqual({ 1: "followed" });
+        await pass(h);
+        expect(h.putGameSummaryMock).toHaveBeenCalledOnce();
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+    });
+
+    test("a game reviewed while the repertoire could not be read is compared later", async () => {
+        const h = new FakeHarness();
+        await review(h, [makeGame(1)]);
+        expect(comparisons(h)).toEqual({ 1: "unknown" });
+        h.repertoire = HOLDS_BB5;
+        await pass(h);
+        expect(comparisons(h)).toEqual({ 1: "followed" });
+    });
+
+    test("a repertoire not read in full replaces no comparison", async () => {
+        const h = new FakeHarness();
+        h.repertoire = HOLDS_BB5;
+        await review(h, [makeGame(1)]);
+        const incomplete: (RepertoireSnapshot | null)[] = [
+            null,
+            { ...HOLDS_BC4, partial: true, partialReason: "read-failed" },
+            { ...HOLDS_BC4, signature: null },
+        ];
+        for (const repertoire of incomplete) {
+            h.repertoire = repertoire;
+            await pass(h);
+            expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+        }
+        expect(comparisons(h)).toEqual({ 1: "followed" });
+    });
+
+    test("only games in the review window are compared again, and after the new games", async () => {
+        const h = new FakeHarness();
+        h.repertoire = HOLDS_BC4;
+        await review(h, [makeGame(1), OLD]);
+        h.repertoire = HOLDS_BB5;
+        // Older than the reviewed one, with moves of its own.
+        const moves = VALID_12_PLY_MOVES.replace("b5 1-0", "d6 1-0");
+        const added = makeGame(3, { date: "2026.11.01", moves });
+        h.gamesByDb.set("db-mine", [makeGame(1), OLD, added]);
+        await pass(h);
+        expect(h.putGameSummaryMock.mock.calls.map(([input]) => input.rowNumberHint)).toEqual([
+            3, 1,
+        ]);
+        expect(h.analyzeGameMock).toHaveBeenCalledOnce();
+    });
+
+    test("a comparison whose analysis is gone stays, without the engine", async () => {
+        const h = new FakeHarness();
+        h.repertoire = HOLDS_BC4;
+        await review(h, [makeGame(1)]);
+        h.analyses.clear();
+        h.repertoire = HOLDS_BB5;
+        await pass(h);
+        expect(comparisons(h)).toEqual({ 1: "left" });
+        expect(h.analyzeGameMock).not.toHaveBeenCalled();
+    });
+
+    test("a pass for a changed name alone compares no repertoire again", async () => {
+        const h = new FakeHarness();
+        h.repertoire = HOLDS_BC4;
+        await review(h, [makeGame(1)]);
+        h.settings = off;
+        h.repertoire = HOLDS_BB5;
+        await pass(h);
+        expect(h.reconcileSourceMock.mock.lastCall![3]).toBeNull();
+        expect(h.putGameSummaryMock).not.toHaveBeenCalled();
+    });
+
+    test("the production cache is asked with the repertoire, and an own analysis makes nothing due", async () => {
+        const native = createProductionBackgroundReviewerNative(createStore());
+        const coverage = { kind: "full" } as const;
+        await native.reconcileSource("src", 1, 2, "repertoire", [], coverage);
+        expect(prodMocks.reviewCacheReconcileSource).toHaveBeenCalledWith(
+            "src",
+            1,
+            2,
+            "repertoire",
+            [],
+            coverage,
+        );
+        await native.putAnalysis("key", 1, "{}");
+        expect(prodMocks.reviewCachePutAnalysis).toHaveBeenCalledWith("key", 1, "{}", null);
     });
 });

@@ -644,7 +644,7 @@ test.each([
     const invoke = () => {
         switch (command) {
             case "reviewCacheReconcileSource":
-                return tauri.reviewCacheReconcileSource("database:mine.db3", 1, 1, [], {
+                return tauri.reviewCacheReconcileSource("database:mine.db3", 1, 1, null, [], {
                     kind: "full",
                 });
             case "reviewCacheSettledGames":
@@ -654,7 +654,7 @@ test.each([
             case "reviewCacheGetAnalysis":
                 return tauri.reviewCacheGetAnalysis(key, 1);
             case "reviewCachePutAnalysis":
-                return tauri.reviewCachePutAnalysis(key, 1, "{}");
+                return tauri.reviewCachePutAnalysis(key, 1, "{}", null);
             case "reviewCachePutGameSummary":
                 return tauri.reviewCachePutGameSummary({
                     sourceId: "database:mine.db3",
@@ -671,6 +671,7 @@ test.each([
                     userRating: null,
                     opponentRating: null,
                     platform: "other",
+                    repertoireKey: null,
                 });
             case "reviewCacheReportInvalid":
                 return tauri.reviewCacheReportInvalid("analysis", key, null);

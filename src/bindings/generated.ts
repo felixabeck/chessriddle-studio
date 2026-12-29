@@ -3038,9 +3038,9 @@ async takePendingGameLinks() : Promise<Result<GameLink[], ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
-async reviewCacheReconcileSource(sourceId: string, rulesVersion: number, sheetVersion: number, seen: SeenGameInput[], coverage: ListingCoverage) : Promise<Result<ReconcileSourceResult, ReviewCacheError>> {
+async reviewCacheReconcileSource(sourceId: string, rulesVersion: number, sheetVersion: number, repertoireKey: string | null, seen: SeenGameInput[], coverage: ListingCoverage) : Promise<Result<ReconcileSourceResult, ReviewCacheError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("review_cache_reconcile_source", { sourceId, rulesVersion, sheetVersion, seen, coverage }) };
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_reconcile_source", { sourceId, rulesVersion, sheetVersion, repertoireKey, seen, coverage }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3070,9 +3070,9 @@ async reviewCacheGetAnalysis(analysisKey: string, rulesVersion: number) : Promis
     else return { status: "error", error: e  as any };
 }
 },
-async reviewCachePutAnalysis(analysisKey: string, rulesVersion: number, document: string) : Promise<Result<null, ReviewCacheError>> {
+async reviewCachePutAnalysis(analysisKey: string, rulesVersion: number, document: string, wholeLineKey: string | null) : Promise<Result<null, ReviewCacheError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("review_cache_put_analysis", { analysisKey, rulesVersion, document }) };
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_put_analysis", { analysisKey, rulesVersion, document, wholeLineKey }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -6019,7 +6019,7 @@ export type PdfBookHandle = { id: PathRef; kind: PdfBookHandleKind }
 export type PdfBookHandleKind = "pdfBook"
 export type PendingGame = { contentId: string; priorFailedAttempts: number; reason: PendingReason }
 /**
- * Why a listed game is due. Every reason but `Review` is first tried without the engine, from the
+ * Why a listed game is due. `Side`, `Sheet` and `Moved` are first tried without the engine, from the
  * stored analysis and whatever the game's age.
  */
 export type PendingReason = 
@@ -6039,7 +6039,12 @@ export type PendingReason =
  * It may be a reviewed game whose text was edited: it is at the row, or of the day, of a
  * hidden one. Only a stored analysis of its moves proves it.
  */
-"moved"
+"moved" | 
+/**
+ * Its review is current, but compared the game with another repertoire than today's. Only the
+ * stored analysis serves it, never the engine.
+ */
+"repertoire"
 /**
  * Source of an activity update during a running personal Coach turn (Carried item 5).
  */
@@ -7209,6 +7214,11 @@ activities: TrainingActivity[] }
 export type PublicChessComRequest = { kind: "account"; player: string } | { kind: "profile"; player: string } | { kind: "game"; game_type: string; game_id: string }
 export type PublicLichessRequest = { kind: "account"; username: string } | { kind: "cloud_eval"; fen: string; multi_pv: number } | { kind: "game"; game_id: string } | { kind: "tablebase"; fen: string } | { kind: "fide"; query: string } | { kind: "fide_ratings"; player_id: string }
 export type PutGameSummaryInput = { sourceId: string; contentId: string; state: GameSummaryState; rulesVersion: number; dateKey: string | null; gameTime: string | null; timeClass: ReviewTimeClass | null; userSide: ReviewUserSide | null; rowNumberHint: number; failedAttempts: number; document: string; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform; 
+/**
+ * Which repertoire the review compared the game with (a SHA-256), only for a reviewed summary;
+ * `None` when the repertoire could not be read in full.
+ */
+repertoireKey: string | null; 
 /**
  * For a reviewed summary, and only for one: its game sheet, or the mark that the sheet could
  * not be built (step 4b L2). Absent for every other state.
