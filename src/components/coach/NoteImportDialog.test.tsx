@@ -161,8 +161,8 @@ async function click(testId: string) {
 }
 
 async function type(testId: string, value: string) {
-  const field = query(testId) as HTMLTextAreaElement;
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  const field = query(testId) as HTMLTextAreaElement | HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
   await act(async () => {
     setter.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1738,7 +1738,7 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
   }
 
   /** Reads the three parts until the bound stops the reading at the second. */
-  async function readUntilTheBound() {
+  async function readUntilTheBound(plan: unknown = null) {
     expect(splitIntoParts(threeParts)).toHaveLength(3);
     mocks.coachPickDocument.mockResolvedValue({
       text: threeParts,
@@ -1752,7 +1752,7 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
     await click("note-import-read");
     // Step 11a, R5: the three parts are read at the same time.
     expect(calls).toHaveLength(3);
-    await answer(0, reply(notes(590, 0)));
+    await answer(0, { ...reply(notes(590, 0)), plan });
     await answer(1, reply(notes(11, 590)));
     // Part 3's call is ended through its reservation when the bound is reached.
     expect(calls[2].signal.aborted).toBe(true);
@@ -1820,6 +1820,48 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
     BOUND_TEST_TIMEOUT_MS,
   );
 
+  const plan = {
+    proposal: {
+      goal: "Reach 1800",
+      note: "",
+      areas: [],
+      weeklyQuestions: [],
+      monthlyQuestions: [],
+    },
+    shortened: false,
+  };
+
+  test(
+    "an unopened plan stands beside the parts left, and reading on asks before it is lost",
+    async () => {
+      await readUntilTheBound(plan);
+      await click("note-import-save");
+      expect(query("note-import-plan")).not.toBeNull();
+      expect(query("note-import-end-remaining")).not.toBeNull();
+      await click("note-import-continue");
+      expect(calls).toHaveLength(3);
+      await click("note-import-discard-plan-confirm");
+      expect(calls).toHaveLength(5);
+      expect(query("note-import-reading")).not.toBeNull();
+    },
+    BOUND_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "a discard gives the plan up: the end view offers the parts left alone",
+    async () => {
+      await readUntilTheBound(plan);
+      const close = document.querySelector<HTMLButtonElement>(".mantine-Modal-close");
+      await act(async () => close!.click());
+      await click("note-import-discard-confirm");
+      expect(query("note-import-end-remaining")).not.toBeNull();
+      expect(query("note-import-plan")).toBeNull();
+      await click("note-import-end-close");
+      expect(store.get(noteImportOpenAtom)).toBe(false);
+    },
+    BOUND_TEST_TIMEOUT_MS,
+  );
+
   test(
     "a failed save keeps the review with its error and offers nothing",
     async () => {
@@ -1875,6 +1917,167 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
     expect(query("note-import-not-read-limit")).toBeNull();
     await click("note-import-save");
     // Nothing was left by the bound: the save closes the dialog as before.
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+});
+
+describe("saving beside an open editor or an unopened plan (f-20261229-23)", () => {
+  const plan = (goal: string) => ({
+    proposal: { goal, note: "", areas: [], weeklyQuestions: [], monthlyQuestions: [] },
+    shortened: false,
+  });
+
+  /** One part answered with two notes and the given plan: the review is open. */
+  async function review(proposed: unknown = null, titles = ["First", "Second"]) {
+    mocks.coachImportPart.mockResolvedValue({
+      entries: titles.map((title) => ({
+        kind: "note",
+        title,
+        body: `${title} body`,
+        group: null,
+        shortened: false,
+        picture: null,
+      })),
+      plan: proposed,
+      leftOut: [],
+      unusable: 0,
+      beyondLimit: 0,
+    });
+    mocks.notebookImportSave.mockResolvedValue(2);
+    await show();
+    await click("note-import-paste-text");
+    await type("note-import-paste-field", "First idea.");
+    await click("note-import-read");
+    for (let tick = 0; tick < 4; tick += 1) await act(async () => {});
+    expect(query("note-import-review")).not.toBeNull();
+  }
+
+  const savedEntries = () => mocks.notebookImportSave.mock.calls[0][0] as { title: string }[];
+  const closeDialog = () =>
+    act(async () => document.querySelector<HTMLButtonElement>(".mantine-Modal-close")!.click());
+
+  test("the text of an open editor is saved without Done", async () => {
+    await review();
+    await click("note-import-edit");
+    await type("note-import-editor-title", " Corrected ");
+    await type("note-import-editor-body", "Corrected body");
+    await type("note-import-editor-group", "Plans");
+    await click("note-import-save");
+    expect(savedEntries()).toEqual([
+      { kind: "note", title: "Corrected", body: "Corrected body", group: "Plans" },
+      { kind: "note", title: "Second", body: "Second body", group: null },
+    ]);
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+
+  test("Done and then save sends the edit; Cancel and then save sends the text from before", async () => {
+    await review();
+    await click("note-import-edit");
+    await type("note-import-editor-title", "Taken");
+    await click("note-import-editor-done");
+    await click("note-import-edit");
+    await type("note-import-editor-title", "Dropped");
+    const cancel = [...query("note-import-editor")!.querySelectorAll("button")].find(
+      (button) => button.textContent === "Common.Cancel",
+    )!;
+    await act(async () => cancel.click());
+    await click("note-import-save");
+    expect(savedEntries().map(({ title }) => title)).toEqual(["Taken", "Second"]);
+  });
+
+  test("an open editor that breaks a bound holds the save and its field is shown", async () => {
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      await review();
+      await click("note-import-edit");
+      await type("note-import-editor-title", "");
+      await click("note-import-save");
+      expect(mocks.notebookImportSave).not.toHaveBeenCalled();
+      const field = query("note-import-editor-title");
+      expect(scrolled.mock.contexts).toEqual([field]);
+      expect(document.activeElement).toBe(field);
+      expect(query("note-import-editor")?.textContent).toContain(
+        "Coach.Notebook.Validation.TitleRequired",
+      );
+      // Switched off, the proposal is not saved, so its editor holds nothing.
+      const include = document.querySelector<HTMLInputElement>(
+        '[data-testid="note-import-include"]',
+      )!;
+      await act(async () => include.click());
+      await click("note-import-save");
+      expect(savedEntries().map(({ title }) => title)).toEqual(["Second"]);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  test("a refused save keeps the review with the taken text", async () => {
+    await review();
+    mocks.notebookImportSave.mockRejectedValue(new NotebookCommandError("storage"));
+    await click("note-import-edit");
+    await type("note-import-editor-title", "Corrected");
+    await click("note-import-save");
+    expect(query("note-import-save-error")).not.toBeNull();
+    expect(query("note-import-proposal")?.textContent).toContain("Corrected");
+  });
+
+  test("a save with an unopened plan keeps the plan reachable, and closing asks", async () => {
+    await review(plan("Reach 1800"));
+    await click("note-import-save");
+    expect(store.get(noteImportOpenAtom)).toBe(true);
+    expect(query("note-import-end-saved")?.textContent).toBe('Coach.Import.End.Saved:{"count":2}');
+    expect(query("note-import-end-remaining")).toBeNull();
+    expect(query("note-import-continue")).toBeNull();
+    expect(query("note-import-plan")?.textContent).toContain("Reach 1800");
+
+    await closeDialog();
+    await click("note-import-discard-plan-keep");
+    expect(query("note-import-plan")).not.toBeNull();
+    await click("note-import-end-close");
+    await click("note-import-discard-plan-confirm");
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+
+  test("a plan opened on the end view closes without a question", async () => {
+    await review(plan("Reach 1800"));
+    await click("note-import-save");
+    await click("personal-coach-proposal-review");
+    expect(store.get(planProposalReviewRequestAtom)).not.toBeNull();
+    await click("note-import-end-close");
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+
+  test("a plan opened while the save runs closes the dialog with the save", async () => {
+    await review(plan("Reach 1800"));
+    let finish: (value: number) => void = () => {};
+    mocks.notebookImportSave.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await click("note-import-save");
+    await click("personal-coach-proposal-review");
+    await act(async () => finish(2));
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+
+  test("a review of a plan alone asks on closing until the plan was opened", async () => {
+    await review(plan("Reach 1800"), []);
+    await closeDialog();
+    await click("note-import-discard-keep");
+    await click("personal-coach-proposal-review");
+    await closeDialog();
+    expect(query("note-import-discard-keep")).toBeNull();
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+
+  test("a plan opened before the save closes the dialog with the save", async () => {
+    await review(plan("Reach 1800"));
+    await click("personal-coach-proposal-review");
+    await click("note-import-save");
     expect(store.get(noteImportOpenAtom)).toBe(false);
   });
 });

@@ -14,11 +14,20 @@ import type {
 import { batchFailure, itemErrors } from "@/utils/coach/batchRuns";
 import type { ImportPart } from "@/utils/coach/importParts";
 import {
+    hasNotebookDraftErrors,
     NOTEBOOK_MAX_GROUP_CHARS,
     NOTEBOOK_MAX_SOURCE_CHARS,
+    prepareNotebookDraft,
     utf8ByteLength,
     validateLessonPosition,
 } from "@/utils/coach/notebook";
+import {
+    type ReviewEdits,
+    type TakenEdits,
+    takeOpenEdits,
+    withEdit,
+    withoutEdit,
+} from "@/utils/coach/reviewEdits";
 
 /**
  * Whether this window's notes import dialog is open (Coach step 5a). In memory only: the import
@@ -128,6 +137,9 @@ export type ImportProposal = {
     known: ImportKnownMark[];
 };
 
+/** The fields of a proposal's open editor as typed; an empty group is none. */
+export type ImportEdit = { kind: ImportKind; title: string; body: string; group: string };
+
 /** Another proposal a mark points to, and the model's reason. */
 export type ImportPairMark = { other: number; reason: string };
 
@@ -190,9 +202,13 @@ export type ImportRun = {
     stage: ImportStage;
     failure: { part: number; error: CoachError } | null;
     proposals: ImportProposal[];
+    /** The open editors of the review, by proposal. */
+    edits: ReviewEdits<ImportEdit>;
     plans: PersonalPlanProposal[];
-    /** A plan text of some part was cut at its bound. */
+    /** Some part's plan was cut or lost an item at a bound. */
     planShortened: boolean;
+    /** The player opened the proposed plan for review: from then on closing loses nothing of it. */
+    planOpened: boolean;
     /** The left-out lines by part. */
     leftOut: { part: number; lines: string[] }[];
     /** Parts skipped after a failure: listed as not read, never offered again. */
@@ -235,8 +251,10 @@ export function startImportRun(
         stage: parts.length === 0 ? "review" : "reading",
         failure: null,
         proposals: [],
+        edits: new Map(),
         plans: [],
         planShortened: false,
+        planOpened: false,
         leftOut: [],
         notRead: [],
         leftByBound: [],
@@ -485,6 +503,63 @@ export function skipImportPart(run: ImportRun): ImportRun {
     const reads = [...run.reads];
     reads[run.next] = { status: "done" };
     return settle({ ...run, reads, notRead: [...run.notRead, run.next], failure: null });
+}
+
+/** Opens the editor of proposal `id` on the proposal's own fields. */
+export function openImportEdit(run: ImportRun, id: number): ImportRun {
+    const proposal = run.proposals.find((candidate) => candidate.id === id);
+    if (!proposal) return run;
+    const { kind, title, body, group } = proposal;
+    return { ...run, edits: withEdit(run.edits, id, { kind, title, body, group: group ?? "" }) };
+}
+
+/** The player typed in the open editor of proposal `id`. */
+export function changeImportEdit(
+    run: ImportRun,
+    id: number,
+    patch: Partial<ImportEdit>,
+): ImportRun {
+    const edit = run.edits.get(id);
+    return edit ? { ...run, edits: withEdit(run.edits, id, { ...edit, ...patch }) } : run;
+}
+
+/** "Cancel" in the editor: what was typed goes, the proposal stays as it was. */
+export function cancelImportEdit(run: ImportRun, id: number): ImportRun {
+    return { ...run, edits: withoutEdit(run.edits, id) };
+}
+
+/** The notebook's reasons against the fields of an open editor. */
+export function importEditErrors({ title, body, group }: ImportEdit) {
+    return prepareNotebookDraft({ title, body, group, source: "" }).errors;
+}
+
+/** "Done" in the editor: the proposal takes its fields; `null` when one breaks a bound. */
+export function finishImportEdit(run: ImportRun, id: number): ImportRun | null {
+    const edit = run.edits.get(id);
+    if (!edit) return run;
+    if (hasNotebookDraftErrors(importEditErrors(edit))) return null;
+    return updateImportProposal(cancelImportEdit(run, id), id, {
+        kind: edit.kind,
+        title: edit.title.trim(),
+        body: edit.body,
+        group: edit.group.trim() || null,
+    });
+}
+
+/** The run a save stores: every open editor of a proposal switched on is taken first. */
+export function takeImportEdits(run: ImportRun): TakenEdits<ImportRun> {
+    const saved = run.proposals.filter(({ include }) => include).map(({ id }) => id);
+    return takeOpenEdits(run, saved, finishImportEdit);
+}
+
+/** The proposed plan was opened for review. */
+export function importPlanOpened(run: ImportRun): ImportRun {
+    return { ...run, planOpened: true };
+}
+
+/** Whether the run holds a proposed plan the player has not opened: closing would lose it. */
+export function holdsUnopenedPlan(run: ImportRun): boolean {
+    return run.plans.length > 0 && !run.planOpened;
 }
 
 /** Changes one proposal (the review's editor or its switch). */
@@ -786,13 +861,19 @@ export function acceptedPictureRead(proposal: ImportProposal): ImportPosition | 
 
 /**
  * "Use this position": the proposal becomes a lesson with the position as it stands in its field,
- * in normalised form; a refused field changes nothing.
+ * in normalised form; a refused field changes nothing. An open editor becomes a lesson with it, or
+ * taking the editor would drop the position again.
  */
 export function confirmPictureRead(run: ImportRun, id: number): ImportRun {
-    return patchProposal(run, id, (proposal) => {
-        const position = acceptedPictureRead(proposal);
-        return position ? { ...proposal, kind: "lesson", position, read: null } : proposal;
-    });
+    const confirmed = run.proposals.find((proposal) => proposal.id === id);
+    const position = confirmed ? acceptedPictureRead(confirmed) : null;
+    if (!position) return run;
+    return patchProposal(changeImportEdit(run, id, { kind: "lesson" }), id, (proposal) => ({
+        ...proposal,
+        kind: "lesson",
+        position,
+        read: null,
+    }));
 }
 
 /** "Use all positions shown": every read position accepted as it stands; the others stay. */

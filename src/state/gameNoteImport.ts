@@ -10,6 +10,13 @@ import type {
 import { batchFailure, itemErrors } from "@/utils/coach/batchRuns";
 import type { HistoryCounts, HistoryGame, HistoryReadError } from "@/utils/coach/gameHistory";
 import { resolveProposal } from "@/utils/coach/gameNoteProposal";
+import {
+    type ReviewEdits,
+    type TakenEdits,
+    takeOpenEdits,
+    withEdit,
+    withoutEdit,
+} from "@/utils/coach/reviewEdits";
 import { createZodStorage } from "./utils";
 import {
     type GameNoteMainlineMoveOption,
@@ -81,6 +88,9 @@ export type GameNoteProposalDraft = {
     shortened: boolean;
 };
 
+/** The fields of a proposal's open editor as typed. */
+export type GameNoteEdit = Pick<GameNoteProposalDraft, "conclusion" | "takeaways">;
+
 /** Why a run ended before its last game. */
 export type GameRunStop =
     | { kind: "stopped" }
@@ -100,6 +110,8 @@ export type GameNoteRun = {
     next: number;
     stage: "reading" | "review";
     proposals: GameNoteProposalDraft[];
+    /** The open editors of the review, by game. */
+    edits: ReviewEdits<GameNoteEdit>;
     /** Games the model could not read, with the code. */
     notRead: { game: number; error: CoachError }[];
     /** Games whose comments held nothing to note. */
@@ -120,6 +132,7 @@ export function startGameNoteRun(
         next: 0,
         stage: games.length === 0 ? "review" : "reading",
         proposals: [],
+        edits: new Map(),
         notRead: [],
         nothingToNote: [],
         failuresInARow: 0,
@@ -278,6 +291,64 @@ export function validateGameNoteProposal(
         takeaways: draft.takeaways.map(toDraftTakeaway),
         validCategoryIds: new Set(categories.map((category) => category.id)),
     });
+}
+
+/** Opens the editor of `game`'s proposal on the proposal's own fields. */
+export function openGameNoteEdit(run: GameNoteRun, game: number): GameNoteRun {
+    const draft = run.proposals.find((candidate) => candidate.game === game);
+    if (!draft) return run;
+    const { conclusion, takeaways } = draft;
+    return { ...run, edits: withEdit(run.edits, game, { conclusion, takeaways }) };
+}
+
+/** The player changed the open editor of `game`'s proposal. */
+export function changeGameNoteEdit(
+    run: GameNoteRun,
+    game: number,
+    change: (edit: GameNoteEdit) => GameNoteEdit,
+): GameNoteRun {
+    const edit = run.edits.get(game);
+    return edit ? { ...run, edits: withEdit(run.edits, game, change(edit)) } : run;
+}
+
+/** "Cancel" in the editor: what was typed goes, the proposal stays as it was. */
+export function cancelGameNoteEdit(run: GameNoteRun, game: number): GameNoteRun {
+    return { ...run, edits: withoutEdit(run.edits, game) };
+}
+
+/** Whether a checked proposal breaks a bound. An empty one breaks none; it is switched off. */
+export function breaksGameNoteBound(
+    validation: ReturnType<typeof validateGameNoteProposal>,
+): boolean {
+    return (
+        Boolean(validation.conclusionError || validation.takeawaysError || validation.formError) ||
+        Object.keys(validation.takeawayErrors).length > 0
+    );
+}
+
+/** "Done" in the editor: the proposal takes its fields; `null` when one breaks a bound. */
+export function finishGameNoteEdit(
+    run: GameNoteRun,
+    game: number,
+    categories: readonly MistakeCategory[],
+): GameNoteRun | null {
+    const edit = run.edits.get(game);
+    if (!edit) return run;
+    if (breaksGameNoteBound(validateGameNoteProposal(run.games[game], edit, categories))) {
+        return null;
+    }
+    return updateGameNoteProposal(cancelGameNoteEdit(run, game), game, edit);
+}
+
+/** The run a save stores: every open editor of a proposal switched on is taken first. */
+export function takeGameNoteEdits(
+    run: GameNoteRun,
+    categories: readonly MistakeCategory[],
+): TakenEdits<GameNoteRun> {
+    const saved = run.proposals.filter(({ include }) => include).map(({ game }) => game);
+    return takeOpenEdits(run, saved, (current, game) =>
+        finishGameNoteEdit(current, game, categories),
+    );
 }
 
 /** The proposals switched on, as the save takes them; `null` when one of them does not pass. */

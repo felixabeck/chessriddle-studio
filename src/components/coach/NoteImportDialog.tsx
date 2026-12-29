@@ -1,6 +1,6 @@
 import { Button, Group, Loader, Paper, Progress, Stack, Text } from "@mantine/core";
 import { useAtom, useAtomValue, useStore } from "jotai";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
@@ -16,6 +16,7 @@ import {
   confirmPictureRead,
   dismissPictureRead,
   editPictureRead,
+  holdsUnopenedPlan,
   type ImportRun,
   type ImportSource,
   importCheckFailed,
@@ -33,6 +34,7 @@ import {
   importPartsSent,
   importPartsToSend,
   importPartTotal,
+  importPlanOpened,
   importSourceText,
   keepImporting,
   MAX_PARTS_AT_ONCE,
@@ -50,6 +52,7 @@ import {
   skipImportPart,
   startImportRun,
   startReadAll,
+  takeImportEdits,
 } from "@/state/noteImport";
 import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
 import { PersonalCoachNoticeButton } from "./PersonalCoachNoticeModal";
@@ -59,9 +62,10 @@ import { DocumentSourceStep, type ImportTarget } from "./DocumentSourceStep";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
 import { coachNotebookRevisionAtom } from "./coachPageState";
+import { showRefusedField } from "./importReviewCards";
 import { formatNotebookErrorMessage, formatNotebookFailureDetail } from "./notebookErrorText";
 import type { ReviewPictureReads } from "./NoteImportPictures";
-import { NoteImportReview } from "./NoteImportReview";
+import { ImportPlan, NoteImportReview, proposalAnchor } from "./NoteImportReview";
 import { trackPositionRead, usePositionReadUnsettled } from "./positionReads";
 
 /**
@@ -85,6 +89,12 @@ export function NoteImportDialog() {
   return <NoteImportModal onClose={() => setOpened(false)} />;
 }
 
+/**
+ * What stays of a run after its save or discard: how many entries were saved (`null` after a
+ * discard), and whether the end view offers the plan the save left unopened.
+ */
+type ImportEnd = { run: ImportRun; saved: number | null; offersPlan: boolean };
+
 function NoteImportModal({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useImportErrorMessages();
@@ -93,9 +103,9 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<NotebookError | null>(null);
-  // Step 8, R1.3: after a run the 600 bound stopped is saved or discarded, the dialog stays open on
-  // a short end view that offers the parts left (`saved` is null after a discard).
-  const [end, setEnd] = useState<{ run: ImportRun; saved: number | null } | null>(null);
+  const [end, setEnd] = useState<ImportEnd | null>(null);
+  /** What the end view does once the player agreed to lose the plan it still offers. */
+  const [leaveEnd, setLeaveEnd] = useState<"close" | "continue" | null>(null);
   const store = useStore();
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -343,9 +353,19 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     setRun((current) => current && importCompareEnded(current, "skipped"));
   };
 
-  /** Stores every proposal switched on in one transaction; a refusal keeps the review as it is. */
+  /**
+   * Stores every proposal switched on in one transaction, with what stands in its open editor; an
+   * editor that breaks a bound holds the save and is shown. A refusal keeps the review as it is.
+   */
   const save = async () => {
     if (!run || saving) return;
+    const taken = takeImportEdits(run);
+    if ("refused" in taken) {
+      setSaveError(null);
+      showRefusedField(proposalAnchor(taken.refused));
+      return;
+    }
+    setRun(taken.run);
     stopPictureRead();
     const name = run.source.kind === "file" ? run.source.name : t("Coach.Import.SourcePasted");
     const date = new Intl.DateTimeFormat(i18n?.language, { dateStyle: "medium" }).format(
@@ -357,12 +377,13 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     );
     setSaving(true);
     setSaveError(null);
-    const entries = entriesToSave(run);
+    const entries = entriesToSave(taken.run);
     try {
       await tauri.notebookImportSave(entries, source);
       if (!mountedRef.current) return;
       store.set(coachNotebookRevisionAtom, (revision) => revision + 1);
-      finishRun(run, entries.length);
+      // The run as it is now: the plan may have been opened while the save ran.
+      finishRun(runRef.current ?? taken.run, entries.length);
     } catch (cause) {
       if (mountedRef.current) setSaveError(notebookErrorCode(cause));
     } finally {
@@ -375,14 +396,18 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     setRun(startImportRun(source, parts));
   };
 
-  /** A saved or discarded run: the end view when the 600 bound left parts, else the dialog closes. */
+  /**
+   * A saved or discarded run: the end view when the 600 bound left parts or a save left the plan
+   * unopened, else the dialog closes. A discard gave the plan up with the rest.
+   */
   const finishRun = (finished: ImportRun, saved: number | null) => {
-    if (finished.leftByBound.length === 0) {
+    const offersPlan = saved !== null && holdsUnopenedPlan(finished);
+    if (finished.leftByBound.length === 0 && !offersPlan) {
       onClose();
       return;
     }
     setRun(null);
-    setEnd({ run: finished, saved });
+    setEnd({ run: finished, saved, offersPlan });
   };
 
   /** The continuation over the parts the bound left, with the same connection, model and text. */
@@ -396,6 +421,13 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
     setRun(next);
   };
 
+  /** Closing the end view or reading on asks first while its plan was not opened. */
+  const requestLeaveEnd = (leave: "close" | "continue") => {
+    if (end?.offersPlan && holdsUnopenedPlan(end.run)) setLeaveEnd(leave);
+    else if (leave === "close") onClose();
+    else continueReading();
+  };
+
   /**
    * Cancel and closing ask once before discarding. Every part call in flight is ended first and
    * those parts are asked again on Keep; answers already received stay. The notebook query and the
@@ -403,7 +435,11 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
    */
   const requestDiscard = () => {
     stopPictureRead();
-    if (!run || (run.stage === "review" && run.proposals.length === 0 && run.plans.length === 0)) {
+    if (end) {
+      requestLeaveEnd("close");
+      return;
+    }
+    if (!run || (run.stage === "review" && run.proposals.length === 0 && !holdsUnopenedPlan(run))) {
       onClose();
       return;
     }
@@ -415,29 +451,48 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   };
 
   const reviewing = run?.stage === "review";
-  const pictureReads: ReviewPictureReads = {
-    provider: targetRef.current?.provider ?? "",
-    reading: pictureRead,
-    held: pictureRead !== null || windowReadUnsettled || saving,
-    readAll,
-    readAllEnd,
-    onRead: (id) => {
-      setReadAllEnd(null);
-      startPictureRead(id);
-    },
-    onReadAll: () => {
-      const current = runRef.current;
-      if (!current || pictureBusyRef.current) return;
-      setReadAllEnd(null);
-      setReadAll(startReadAll(current));
-    },
-    onStop: stopPictureRead,
-    onEdit: (id, patch) => setRun((current) => current && editPictureRead(current, id, patch)),
-    onUse: (id) => setRun((current) => current && confirmPictureRead(current, id)),
-    onUseAll: () => setRun((current) => current && confirmAllPictureReads(current)),
-    onNoPosition: (id) => setRun((current) => current && dismissPictureRead(current, id)),
-    onRemovePosition: (id) => setRun((current) => current && removeImportPosition(current, id)),
-  };
+  const provider = targetRef.current?.provider ?? "";
+  // Kept while nothing of it changes, so that typing in one editor renders no other card.
+  const pictureReads = useMemo<ReviewPictureReads>(
+    () => ({
+      provider,
+      reading: pictureRead,
+      held: pictureRead !== null || windowReadUnsettled || saving,
+      readAll,
+      readAllEnd,
+      onRead: (id) => {
+        setReadAllEnd(null);
+        startPictureRead(id);
+      },
+      onReadAll: () => {
+        const current = runRef.current;
+        if (!current || pictureBusyRef.current) return;
+        setReadAllEnd(null);
+        setReadAll(startReadAll(current));
+      },
+      onStop: stopPictureRead,
+      onEdit: (id, patch) => setRun((current) => current && editPictureRead(current, id, patch)),
+      onUse: (id) => setRun((current) => current && confirmPictureRead(current, id)),
+      onUseAll: () => setRun((current) => current && confirmAllPictureReads(current)),
+      onNoPosition: (id) => setRun((current) => current && dismissPictureRead(current, id)),
+      onRemovePosition: (id) => setRun((current) => current && removeImportPosition(current, id)),
+    }),
+    [
+      pictureRead,
+      provider,
+      readAll,
+      readAllEnd,
+      saving,
+      setReadAll,
+      startPictureRead,
+      stopPictureRead,
+      windowReadUnsettled,
+    ],
+  );
+  const changeRun = useCallback(
+    (update: (run: ImportRun) => ImportRun) => setRun((current) => current && update(current)),
+    [],
+  );
   return (
     <>
       <AppModal
@@ -452,17 +507,19 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
       >
         {end ? (
           <EndStep
-            run={end.run}
-            saved={end.saved}
+            end={end}
             target={targetRef.current}
-            onContinue={continueReading}
-            onClose={onClose}
+            onPlanOpened={() =>
+              setEnd((current) => current && { ...current, run: importPlanOpened(current.run) })
+            }
+            onContinue={() => requestLeaveEnd("continue")}
+            onClose={() => requestLeaveEnd("close")}
           />
         ) : !run ? (
           <NoteImportBody onClose={onClose} onStart={start} />
         ) : run.stage === "review" ? (
           <div className={classes.importReviewColumn} data-testid="note-import-review-column">
-            <NoteImportReview run={run} reads={pictureReads} onChange={setRun} />
+            <NoteImportReview run={run} reads={pictureReads} onChange={changeRun} />
             <SaveBar run={run} saving={saving} error={saveError} onSave={() => void save()} />
           </div>
         ) : run.stage === "reading" || run.stage === "failed" ? (
@@ -497,6 +554,20 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
           endCall();
           setConfirmDiscard(false);
           if (run) finishRun(run, null);
+          else onClose();
+        }}
+      />
+      <DiscardQuestion
+        opened={leaveEnd !== null}
+        title={t("Coach.Import.DiscardPlan.Title")}
+        body={t("Coach.Import.DiscardPlan.Body")}
+        keepLabel={t("Coach.GameImport.Discard.Keep")}
+        confirmLabel={t("Coach.Import.Discard.Confirm")}
+        testId="note-import-discard-plan"
+        onKeep={() => setLeaveEnd(null)}
+        onDiscard={() => {
+          setLeaveEnd(null);
+          if (leaveEnd === "continue") continueReading();
           else onClose();
         }}
       />
@@ -675,20 +746,21 @@ function ReadingStep({
 }
 
 /**
- * After a run the 600 bound stopped is saved or discarded (step 8, R1.3): what happened, the parts
- * not read yet, and the offer to read them with the same connection and model. The offer stands
+ * After a run is saved or discarded with something left (step 8, R1.3): what happened, the proposed
+ * plan the player has not opened, the parts the 600 bound left, and the offer to read them with
+ * the same connection and model. That offer stands
  * only while the personal Coach is still on for that connection; otherwise the gate's text does.
  */
 function EndStep({
-  run,
-  saved,
+  end: { run, saved, offersPlan },
   target,
+  onPlanOpened,
   onContinue,
   onClose,
 }: {
-  run: ImportRun;
-  saved: number | null;
+  end: ImportEnd;
   target: ImportTarget | null;
+  onPlanOpened: () => void;
   onContinue: () => void;
   onClose: () => void;
 }) {
@@ -705,10 +777,13 @@ function EndStep({
           {t("Coach.Import.End.Saved", { count: saved })}
         </Text>
       )}
-      <Text size="sm" data-testid="note-import-end-remaining">
-        {t("Coach.Import.End.Remaining", { count: remaining })}
-      </Text>
-      {!on && target && (
+      {offersPlan && <ImportPlan run={run} onOpened={onPlanOpened} />}
+      {remaining > 0 && (
+        <Text size="sm" data-testid="note-import-end-remaining">
+          {t("Coach.Import.End.Remaining", { count: remaining })}
+        </Text>
+      )}
+      {remaining > 0 && !on && target && (
         <Group gap="xs" data-testid="note-import-end-gate">
           <Text size="sm" c="dimmed">
             {connected
@@ -726,7 +801,7 @@ function EndStep({
         <Button variant="default" onClick={onClose} data-testid="note-import-end-close">
           {t("Coach.Import.End.Close")}
         </Button>
-        {on && (
+        {remaining > 0 && on && (
           <Button onClick={onContinue} data-testid="note-import-continue">
             {t("Coach.Import.End.ReadRest", { count: remaining })}
           </Button>

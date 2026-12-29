@@ -6794,9 +6794,21 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("note-import-review-end.png");
 
-    // I5: the save stores what is switched on, with the import's source, and closes the dialog:
-    // everything was read, so there is nothing to offer (step 8, R1.3).
+    // I5: the save stores what is switched on, with the import's source. The proposed plan was not
+    // opened, so the dialog stays with it and asks before it is lost (f-20261229-23).
     await page.getByTestId("note-import-save").click();
+    const end = page.getByTestId("note-import-end");
+    await expect(end.getByTestId("note-import-end-saved")).toHaveText("5 entries saved.");
+    await expect(end.getByTestId("note-import-plan")).toBeVisible();
+    await expect(end.getByTestId("note-import-end-remaining")).toHaveCount(0);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("note-import-end-plan.png");
+    await end.getByTestId("note-import-end-close").click();
+    await expect(page.getByRole("dialog", { name: "Discard the training plan?" })).toBeVisible();
+    await page.getByTestId("note-import-discard-plan-confirm").click();
     await expect(page.getByTestId("note-import-dialog")).toHaveCount(0);
     const saves = await page.evaluate(() =>
         window.__E2E_TAURI__

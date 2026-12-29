@@ -83,3 +83,34 @@ test("every merged field is cut at the bounds of the plan", () => {
     expect(merged.weeklyQuestions).toHaveLength(TRAINING_MAX_REVIEW_QUESTIONS);
     expect(merged.monthlyQuestions).toEqual(["q".repeat(TRAINING_MAX_REVIEW_QUESTION_CHARS)]);
 });
+
+test("an area or a question left out sets the mark; a full plan with repeats does not", () => {
+    const areas = (count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+            name: `Area ${i}`,
+            weeklyTargetMinutes: null,
+            activities: [],
+        }));
+    const questions = (count: number) => Array.from({ length: count }, (_, i) => `Question ${i}?`);
+    const shortened = (...plans: Partial<PersonalPlanProposal>[]) =>
+        mergeImportPlans(plans.map(plan))!.shortened;
+
+    expect(
+        shortened(
+            { areas: areas(TRAINING_MAX_AREAS) },
+            { areas: [{ name: "AREA 0", weeklyTargetMinutes: 5, activities: [] }] },
+        ),
+    ).toBe(false);
+    expect(
+        shortened(
+            { weeklyQuestions: questions(TRAINING_MAX_REVIEW_QUESTIONS) },
+            { weeklyQuestions: ["QUESTION 0?", " "] },
+        ),
+    ).toBe(false);
+    expect(
+        shortened({ areas: areas(TRAINING_MAX_AREAS) }, { areas: areas(TRAINING_MAX_AREAS + 1) }),
+    ).toBe(true);
+    const over = questions(TRAINING_MAX_REVIEW_QUESTIONS + 1);
+    expect(shortened({ weeklyQuestions: over })).toBe(true);
+    expect(shortened({ monthlyQuestions: over })).toBe(true);
+});

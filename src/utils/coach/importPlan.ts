@@ -8,7 +8,7 @@ import {
     TRAINING_MAX_REVIEW_QUESTIONS,
 } from "./training";
 
-/** The merged plan and whether merging cut any of its texts. */
+/** The merged plan and whether merging cut any of its texts or left out an area or a question. */
 export type MergedImportPlan = { proposal: PersonalPlanProposal; shortened: boolean };
 
 /** `text` cut to at most `maxBytes` of UTF-8, between two characters; a cut sets `cut.shortened`. */
@@ -46,9 +46,12 @@ function unitedQuestions(lists: string[][], cut: { shortened: boolean }): string
         const kept = chars.slice(0, TRAINING_MAX_REVIEW_QUESTION_CHARS).join("");
         const key = kept.toLowerCase();
         if (kept === "" || seen.has(key)) continue;
+        if (out.length === TRAINING_MAX_REVIEW_QUESTIONS) {
+            cut.shortened = true;
+            break;
+        }
         seen.add(key);
         out.push(kept);
-        if (out.length === TRAINING_MAX_REVIEW_QUESTIONS) break;
     }
     return out;
 }
@@ -56,7 +59,8 @@ function unitedQuestions(lists: string[][], cut: { shortened: boolean }): string
 /**
  * The plans proposed from several parts of an import as one proposal (Coach 5a, I3): goals and
  * notes joined in order, areas united by name without regard to case with the first target given,
- * questions united in order, each cut at the bounds of step 2c, and whether any of that cut a text.
+ * questions united in order, each cut at the bounds of step 2c, and whether any of that cut a text
+ * or left out an area or a question.
  * `null` when there is no plan.
  */
 export function mergeImportPlans(plans: PersonalPlanProposal[]): MergedImportPlan | null {
@@ -72,6 +76,8 @@ export function mergeImportPlans(plans: PersonalPlanProposal[]): MergedImportPla
             if (known.activities.length === 0) known.activities = area.activities;
         } else if (areas.length < TRAINING_MAX_AREAS) {
             areas.push({ ...area });
+        } else {
+            cut.shortened = true;
         }
     }
     const proposal: PersonalPlanProposal = {

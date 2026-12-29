@@ -318,6 +318,41 @@ describe("starting the import", () => {
   });
 });
 
+describe("closing while the sheet is read", () => {
+  test("no part is sent while Discard? is open; Go back asks the interrupted part again and reads on", async () => {
+    const pending: Array<{ signal?: AbortSignal; answer: () => void }> = [];
+    // The native command settles late, whatever its reservation says.
+    mocks.readPart.mockImplementation(
+      (_input: unknown, options: { signal?: AbortSignal }) =>
+        new Promise((resolve) => {
+          pending.push({ signal: options.signal, answer: () => resolve(part([])) });
+        }),
+    );
+    const numbers = () =>
+      mocks.readPart.mock.calls.map(([input]) => (input as { number: number }).number);
+    await readSheet(`${"a".repeat(12_000)}\n${"b".repeat(12_000)}`);
+    await waitFor("sheet-import-reading");
+    expect(numbers()).toEqual([1]);
+    const close = document.querySelector(
+      '[data-testid="sheet-import-dialog"] .mantine-Modal-close',
+    ) as HTMLElement;
+    await act(async () => close.click());
+    await settle();
+    expect(pending[0].signal?.aborted).toBe(true);
+    await act(async () => pending[0].answer());
+    await settle();
+    expect(numbers()).toEqual([1]);
+    await click("sheet-import-discard-keep");
+    expect(numbers()).toEqual([1, 1]);
+    await act(async () => pending[1].answer());
+    await settle();
+    expect(numbers()).toEqual([1, 1, 2]);
+    // The queue outlives the dialog: a call left running would hold back the next test's.
+    await act(async () => pending[2].answer());
+    await settle();
+  });
+});
+
 describe("the review and the save", () => {
   test("an uncommented game is found, opened from Black's side, and its edited note is saved", async () => {
     await readSheet();

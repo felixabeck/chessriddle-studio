@@ -632,6 +632,41 @@ describe("reading the games (H2)", () => {
     expect(mocks.readGame).toHaveBeenCalledTimes(1);
   });
 
+  test("while Discard? is open no game is sent; Go back asks the interrupted game again and reads on", async () => {
+    const pending: Array<{ signal: AbortSignal; answer: (text: string) => void }> = [];
+    // The native command settles late, whatever its reservation says.
+    mocks.readGame.mockImplementation(
+      (_input: unknown, options: { signal: AbortSignal }) =>
+        new Promise((resolve) => {
+          pending.push({
+            signal: options.signal,
+            answer: (text) => resolve(proposal(text)),
+          });
+        }),
+    );
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    expect(pending).toHaveLength(1);
+    await closeDialog();
+    expect(pending[0].signal.aborted).toBe(true);
+    await act(async () => pending[0].answer("ended"));
+    await settle();
+    expect(pending).toHaveLength(1);
+    await click("game-import-discard-keep");
+    expect(pending).toHaveLength(2);
+    expect(mocks.readGame.mock.calls[1][0]).toEqual(mocks.readGame.mock.calls[0][0]);
+    await act(async () => pending[1].answer("first"));
+    await settle();
+    expect(pending).toHaveLength(3);
+    await act(async () => pending[2].answer("second"));
+    await settle();
+    expect(queryAll("game-import-conclusion").map((conclusion) => conclusion.textContent)).toEqual([
+      "Conclusion: first",
+      "Conclusion: second",
+    ]);
+  });
+
   test("a game that fails alone is listed with the dialog's own text; another code stops the run with its line", async () => {
     serveRows([row(1), row(2), row(3), row(4)]);
     mocks.readGame
@@ -798,6 +833,59 @@ describe("saving (H3)", () => {
     await settle();
     expect(store.get(coachNotebookRevisionAtom)).toBe(revision + 1);
     expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+  });
+
+  const savedConclusions = () =>
+    (mocks.saveNotes.mock.calls[0][0] as { conclusion: string }[]).map((note) => note.conclusion);
+
+  test("the text of an open editor is saved without Done", async () => {
+    mocks.saveNotes.mockResolvedValue({ saved: 2, leftOut: 0 });
+    await reviewTwo();
+    await click("game-import-edit");
+    await type("game-import-editor-conclusion", "Corrected");
+    await type("game-import-editor-takeaway-text", "Look twice");
+    await click("game-import-save");
+    expect(savedConclusions()).toEqual(["Corrected", "Conclusion: second"]);
+    expect(mocks.saveNotes.mock.calls[0][0][0].takeaways[0].text).toBe("Look twice");
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+  });
+
+  test("Cancel in the editor drops its text before a save", async () => {
+    mocks.saveNotes.mockResolvedValue({ saved: 2, leftOut: 0 });
+    await reviewTwo();
+    await click("game-import-edit");
+    await type("game-import-editor-conclusion", "Dropped");
+    const cancel = [...query("game-import-editor")!.querySelectorAll("button")].find(
+      (button) => button.textContent === "Common.Cancel",
+    )!;
+    await act(async () => cancel.click());
+    await click("game-import-save");
+    expect(savedConclusions()).toEqual(["Conclusion: first", "Conclusion: second"]);
+  });
+
+  test("an open editor that breaks a bound holds the save and its field gets the focus", async () => {
+    await reviewTwo();
+    await click("game-import-edit", 1);
+    await type("game-import-editor-takeaway-text", "");
+    await click("game-import-save");
+    expect(mocks.saveNotes).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(query("game-import-editor-takeaway-text"));
+    expect(query("game-import-editor")?.textContent).toContain(
+      "Coach.Notebook.GameNote.Validation.TakeawayRequired",
+    );
+  });
+
+  test("open editors that empty every note save nothing and show the notes switched off", async () => {
+    await reviewTwo();
+    await act(async () => (queryAll("game-import-include")[1] as HTMLInputElement).click());
+    await click("game-import-edit");
+    await type("game-import-editor-conclusion", "");
+    await click("game-import-editor-remove");
+    await click("game-import-save");
+    expect(mocks.saveNotes).not.toHaveBeenCalled();
+    expect(query("game-import-save-error")).toBeNull();
+    expect(query("game-import-proposal-empty")).not.toBeNull();
+    expect((query("game-import-save") as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("an answer with notes left out says so and closes without asking", async () => {

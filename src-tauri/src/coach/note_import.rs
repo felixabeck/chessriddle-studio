@@ -494,7 +494,7 @@ pub(crate) struct ProposedEntry {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImportPlanProposal {
     pub proposal: PersonalPlanProposal,
-    /// The goal, the note or a question was cut at its bound.
+    /// A text of the plan was cut at its bound, or an area or a question beyond it was left out.
     pub shortened: bool,
 }
 
@@ -640,19 +640,28 @@ fn proposed_entry(
     })
 }
 
+/// One period's questions without repeats; a cut or a left-out one sets `shortened`.
 fn questions(value: Option<&Value>, shortened: &mut bool) -> Vec<String> {
     let Some(list) = value.and_then(Value::as_array) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
+    let mut out: Vec<String> = Vec::new();
     for question in list.iter().filter_map(Value::as_str) {
+        let Some((line, cut)) = cut_line(question, MAX_REVIEW_QUESTION_CHARS) else {
+            continue;
+        };
+        *shortened |= cut;
+        if out
+            .iter()
+            .any(|known| known.to_lowercase() == line.to_lowercase())
+        {
+            continue;
+        }
         if out.len() == MAX_REVIEW_QUESTIONS_PER_PERIOD {
+            *shortened = true;
             break;
         }
-        if let Some((line, cut)) = cut_line(question, MAX_REVIEW_QUESTION_CHARS) {
-            *shortened |= cut;
-            out.push(line);
-        }
+        out.push(line);
     }
     out
 }
@@ -674,14 +683,10 @@ fn proposed_plan(object: &serde_json::Map<String, Value>) -> Option<ImportPlanPr
         .flatten()
         .filter_map(Value::as_object)
     {
-        if areas.len() == MAX_TRAINING_AREAS {
-            break;
-        }
-        let Some(name) = area
-            .get("name")
-            .and_then(Value::as_str)
-            .and_then(|name| short_field(name, MAX_TRAINING_AREA_NAME_CHARS))
-        else {
+        let name = area.get("name").and_then(Value::as_str).unwrap_or("");
+        let Some(name) = short_field(name, MAX_TRAINING_AREA_NAME_CHARS) else {
+            // A name that cannot be kept leaves its area out; an area without one says nothing.
+            shortened |= !name.trim().is_empty();
             continue;
         };
         if areas
@@ -689,6 +694,10 @@ fn proposed_plan(object: &serde_json::Map<String, Value>) -> Option<ImportPlanPr
             .any(|known| known.name.to_lowercase() == name.to_lowercase())
         {
             continue;
+        }
+        if areas.len() == MAX_TRAINING_AREAS {
+            shortened = true;
+            break;
         }
         let weekly_target_minutes = area
             .get("weeklyTargetMinutes")
@@ -2417,6 +2426,42 @@ pub(crate) mod tests {
         );
         // An empty plan is no plan.
         assert_eq!(accept(json!({"entries": [], "plan": {}})).plan, None);
+    }
+
+    #[test]
+    fn a_plan_says_when_an_area_or_a_question_was_left_out() {
+        let shortened = |plan: Value| {
+            accept(json!({ "entries": [], "plan": plan }))
+                .plan
+                .unwrap()
+                .shortened
+        };
+        let areas = |count: usize| -> Vec<Value> {
+            (0..count)
+                .map(|i| json!({"name": format!("Area {i}")}))
+                .collect()
+        };
+        let questions = |count: usize| -> Vec<String> {
+            (0..count).map(|i| format!("Question {i}?")).collect()
+        };
+
+        // Exactly as many as the plan takes, and repeats behind them, leave nothing out.
+        let mut full_areas = areas(MAX_TRAINING_AREAS);
+        full_areas.push(json!({"name": "AREA 0"}));
+        full_areas.push(json!({"name": " "}));
+        assert!(!shortened(json!({ "areas": full_areas })));
+        let mut full_questions = questions(MAX_REVIEW_QUESTIONS_PER_PERIOD);
+        full_questions.push("QUESTION 0?".into());
+        assert!(!shortened(json!({ "weeklyQuestions": full_questions })));
+
+        assert!(shortened(json!({ "areas": areas(MAX_TRAINING_AREAS + 1) })));
+        let over = questions(MAX_REVIEW_QUESTIONS_PER_PERIOD + 1);
+        assert!(shortened(json!({ "weeklyQuestions": over })));
+        assert!(shortened(json!({ "monthlyQuestions": over })));
+        let long_name = "a".repeat(MAX_TRAINING_AREA_NAME_CHARS + 1);
+        assert!(shortened(
+            json!({"goal": "g", "areas": [{ "name": long_name }]})
+        ));
     }
 
     #[test]

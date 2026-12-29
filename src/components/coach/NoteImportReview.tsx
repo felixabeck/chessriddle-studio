@@ -15,24 +15,35 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { useStore } from "jotai";
 import { Pencil } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { DocumentPicture, PersonalPlanProposal, TrainingPlan } from "@/bindings";
 import {
+  cancelImportEdit,
+  changeImportEdit,
+  finishImportEdit,
+  type ImportEdit,
   type ImportKind,
   type ImportProposal,
   type ImportRun,
+  importEditErrors,
   importPartNumber,
   importPicture,
+  importPlanOpened,
+  openImportEdit,
   updateImportProposal,
 } from "@/state/noteImport";
 import { MAX_PART_ENTRIES } from "@/utils/coach/importParts";
 import { mergeImportPlans } from "@/utils/coach/importPlan";
-import { hasNotebookDraftErrors, prepareNotebookDraft } from "@/utils/coach/notebook";
+import { hasNotebookDraftErrors } from "@/utils/coach/notebook";
 import { openPlanProposalReview } from "./coachPageState";
+import { showReviewCard } from "./importReviewCards";
 import { formatNotebookFieldError } from "./NotebookEntryDialog";
 import { PicturesBar, ProposalPicture, type ReviewPictureReads } from "./NoteImportPictures";
 import { PersonalPlanProposalCard } from "./PersonalPlanProposalCard";
+
+/** Changes the run as it is when the change arrives, not as it was when it was shown. */
+type ChangeRun = (update: (run: ImportRun) => ImportRun) => void;
 
 const KINDS: readonly ImportKind[] = ["principle", "lesson", "note"];
 
@@ -48,12 +59,10 @@ export function NoteImportReview({
   run: ImportRun;
   /** The reading of the document's pictures, owned by the dialog (plan 5c, V3). */
   reads: ReviewPictureReads;
-  onChange: (next: ImportRun) => void;
+  /** Stable across renders: typing in one editor renders no other card. */
+  onChange: ChangeRun;
 }) {
   const { t } = useTranslation();
-  const store = useStore();
-  const navigate = useNavigate();
-  const merged = useMemo(() => mergeImportPlans(run.plans), [run.plans]);
   const titles = useMemo(
     () => new Map(run.proposals.map((proposal) => [proposal.id, proposal.title])),
     [run.proposals],
@@ -63,9 +72,6 @@ export function NoteImportReview({
     lesson: t("Coach.Notebook.Tab.Lessons"),
     note: t("Coach.Notebook.Tab.Notes"),
   };
-
-  const reviewPlan = (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) =>
-    openPlanProposalReview(store, navigate, proposal, loadedPlan);
 
   return (
     <Stack gap="lg" data-testid="note-import-review">
@@ -96,64 +102,74 @@ export function NoteImportReview({
               <ProposalCard
                 key={proposal.id}
                 proposal={proposal}
+                edit={run.edits.get(proposal.id)}
                 picture={importPicture(run.source, proposal.picture)}
                 reads={reads}
                 titles={titles}
-                onChange={(patch) => onChange(updateImportProposal(run, proposal.id, patch))}
+                onChange={onChange}
               />
             ))}
           </Stack>
         );
       })}
 
-      {merged && (
-        <Stack gap="xs" data-testid="note-import-plan">
-          <Title order={3} size="h5">
-            {t("Coach.Import.Review.PlanTitle")}
-          </Title>
-          {(run.planShortened || merged.shortened) && (
-            <Text size="xs" c="dimmed" data-testid="note-import-plan-shortened">
-              {t("Coach.Import.Review.PlanShortened")}
-            </Text>
-          )}
-          <PersonalPlanProposalCard proposal={merged.proposal} onReviewReady={reviewPlan} />
-        </Stack>
-      )}
+      <ImportPlan run={run} onOpened={() => onChange(importPlanOpened)} />
 
       <NotImported run={run} />
     </Stack>
   );
 }
 
-type ProposalPatch = Partial<Pick<ImportProposal, "kind" | "title" | "body" | "group" | "include">>;
+/** The training plan the run proposes, in the review and after a save that left it unopened. */
+export function ImportPlan({ run, onOpened }: { run: ImportRun; onOpened: () => void }) {
+  const { t } = useTranslation();
+  const store = useStore();
+  const navigate = useNavigate();
+  const merged = useMemo(() => mergeImportPlans(run.plans), [run.plans]);
+  if (!merged) return null;
+  const reviewPlan = (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => {
+    openPlanProposalReview(store, navigate, proposal, loadedPlan);
+    onOpened();
+  };
+  return (
+    <Stack gap="xs" data-testid="note-import-plan">
+      <Title order={3} size="h5">
+        {t("Coach.Import.Review.PlanTitle")}
+      </Title>
+      {(run.planShortened || merged.shortened) && (
+        <Text size="xs" c="dimmed" data-testid="note-import-plan-shortened">
+          {t("Coach.Import.Review.PlanShortened")}
+        </Text>
+      )}
+      <PersonalPlanProposalCard proposal={merged.proposal} onReviewReady={reviewPlan} />
+    </Stack>
+  );
+}
 
-/** The id of a proposal's card, the target of the links of the marks. */
-function proposalAnchor(id: number): string {
+/** The id of a proposal's card, the target of the links of the marks and of a held save. */
+export function proposalAnchor(id: number): string {
   return `note-import-proposal-${id}`;
 }
 
-function showProposal(id: number) {
-  const card = document.getElementById(proposalAnchor(id));
-  card?.scrollIntoView({ block: "center" });
-  card?.focus({ preventScroll: true });
-}
-
-function ProposalCard({
+const ProposalCard = memo(function ProposalCard({
   proposal,
+  edit,
   picture,
   reads,
   titles,
   onChange,
 }: {
   proposal: ImportProposal;
+  /** Its open editor, or none. */
+  edit: ImportEdit | undefined;
   /** The document's picture the proposal speaks about, when the import has it. */
   picture: DocumentPicture | null;
   reads: ReviewPictureReads;
   titles: Map<number, string>;
-  onChange: (patch: ProposalPatch) => void;
+  onChange: ChangeRun;
 }) {
   const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
+  const { id } = proposal;
   const links: { kind: string; label: string; other: number; reason: string | null }[] = [
     ...(proposal.doubleOf === null
       ? []
@@ -205,7 +221,10 @@ function ProposalCard({
           </Text>
           <Switch
             checked={proposal.include}
-            onChange={(event) => onChange({ include: event.currentTarget.checked })}
+            onChange={(event) => {
+              const include = event.currentTarget.checked;
+              onChange((run) => updateImportProposal(run, id, { include }));
+            }}
             label={t("Coach.Import.Review.Include")}
             labelPosition="left"
             size="sm"
@@ -276,7 +295,7 @@ function ProposalCard({
                 type="button"
                 size="xs"
                 ta="start"
-                onClick={() => showProposal(other)}
+                onClick={() => showReviewCard(proposalAnchor(other))}
                 data-testid="note-import-link"
               >
                 {titles.get(other) ?? ""}
@@ -297,14 +316,12 @@ function ProposalCard({
             reads={reads}
           />
         )}
-        {editing ? (
+        {edit ? (
           <ProposalEditor
-            proposal={proposal}
-            onDone={(patch) => {
-              onChange(patch);
-              setEditing(false);
-            }}
-            onCancel={() => setEditing(false)}
+            edit={edit}
+            onChange={(patch) => onChange((run) => changeImportEdit(run, id, patch))}
+            onDone={() => onChange((run) => finishImportEdit(run, id) ?? run)}
+            onCancel={() => onChange((run) => cancelImportEdit(run, id))}
           />
         ) : (
           <>
@@ -323,7 +340,7 @@ function ProposalCard({
                 size="compact-sm"
                 variant="subtle"
                 leftSection={<Pencil size="0.875rem" aria-hidden />}
-                onClick={() => setEditing(true)}
+                onClick={() => onChange((run) => openImportEdit(run, id))}
                 data-testid="note-import-edit"
               >
                 {t("Coach.Import.Review.Edit")}
@@ -334,35 +351,35 @@ function ProposalCard({
       </Stack>
     </Paper>
   );
-}
+});
 
 /**
  * The review's own small editor: title, body, group and kind, checked against the notebook's
- * bounds. A change that breaks one is not taken; the reason stands beside the field.
+ * bounds. A change that breaks one is not taken; the reason stands beside the field. What is typed
+ * is kept with the run, where the save finds it.
  */
 function ProposalEditor({
-  proposal,
+  edit,
+  onChange,
   onDone,
   onCancel,
 }: {
-  proposal: ImportProposal;
-  onDone: (patch: ProposalPatch) => void;
+  edit: ImportEdit;
+  onChange: (patch: Partial<ImportEdit>) => void;
+  onDone: () => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const [kind, setKind] = useState<ImportKind>(proposal.kind);
-  const [title, setTitle] = useState(proposal.title);
-  const [body, setBody] = useState(proposal.body);
-  const [group, setGroup] = useState(proposal.group ?? "");
-  const { errors } = prepareNotebookDraft({ title, body, group, source: "" });
+  const { kind, title, body, group } = edit;
+  const errors = importEditErrors(edit);
   const invalid = hasNotebookDraftErrors(errors);
 
   return (
-    <Stack gap="xs" data-testid="note-import-editor">
+    <Stack gap="xs" data-review-editor data-testid="note-import-editor">
       <SegmentedControl
         size="xs"
         value={kind}
-        onChange={(value) => setKind(value as ImportKind)}
+        onChange={(value) => onChange({ kind: value as ImportKind })}
         data={KINDS.map((value) => ({
           value,
           label: t(
@@ -379,7 +396,7 @@ function ProposalEditor({
       <TextInput
         label={t("Coach.Notebook.Dialog.TitleLabel")}
         value={title}
-        onChange={(event) => setTitle(event.currentTarget.value)}
+        onChange={(event) => onChange({ title: event.currentTarget.value })}
         error={formatNotebookFieldError(t, errors.title)}
         data-testid="note-import-editor-title"
       />
@@ -389,14 +406,14 @@ function ProposalEditor({
         minRows={3}
         maxRows={12}
         value={body}
-        onChange={(event) => setBody(event.currentTarget.value)}
+        onChange={(event) => onChange({ body: event.currentTarget.value })}
         error={formatNotebookFieldError(t, errors.body)}
         data-testid="note-import-editor-body"
       />
       <TextInput
         label={t("Coach.Notebook.Dialog.GroupLabel")}
         value={group}
-        onChange={(event) => setGroup(event.currentTarget.value)}
+        onChange={(event) => onChange({ group: event.currentTarget.value })}
         error={formatNotebookFieldError(t, errors.group)}
         data-testid="note-import-editor-group"
       />
@@ -408,14 +425,7 @@ function ProposalEditor({
           size="xs"
           variant="default"
           disabled={invalid}
-          onClick={() =>
-            onDone({
-              kind,
-              title: title.trim(),
-              body,
-              group: group.trim() === "" ? null : group.trim(),
-            })
-          }
+          onClick={onDone}
           data-testid="note-import-editor-done"
         >
           {t("Coach.Import.Review.EditDone")}

@@ -11,16 +11,22 @@ import {
   Title,
 } from "@mantine/core";
 import { Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatMoveLabel } from "@/utils/moveNotation";
 import type { CoachError, MistakeCategory } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import {
+  breaksGameNoteBound,
+  cancelGameNoteEdit,
+  changeGameNoteEdit,
+  finishGameNoteEdit,
+  type GameNoteEdit,
   type GameNoteProposalDraft,
   type GameNoteRun,
   isEmptyDraft,
+  openGameNoteEdit,
   type ReviewTakeaway,
   unreadGames,
   updateGameNoteProposal,
@@ -30,6 +36,14 @@ import type { HistoryGame } from "@/utils/coach/gameHistory";
 import { formatGameNoteFieldError } from "./GameNoteDialog";
 import classes from "./CoachPage.module.css";
 import { ScanCounts } from "./GameImportCounts";
+
+/** Changes the run as it is when the change arrives, not as it was when it was shown. */
+type ChangeRun = (update: (run: GameNoteRun) => GameNoteRun) => void;
+
+/** The id of a proposal's card, the target of a held save. */
+export function gameProposalAnchor(game: number): string {
+  return `game-import-proposal-${game}`;
+}
 
 /** "White – Black" as the game note shows its game. */
 function players(game: HistoryGame): string {
@@ -60,7 +74,8 @@ export function GameNoteImportReview({
   run: GameNoteRun;
   categories: readonly MistakeCategory[];
   errors: Record<CoachError, string>;
-  onChange: (next: GameNoteRun) => void;
+  /** Stable across renders: typing in one editor renders no other card. */
+  onChange: ChangeRun;
 }) {
   const { t } = useTranslation();
   const unread = unreadGames(run);
@@ -86,8 +101,9 @@ export function GameNoteImportReview({
           key={draft.game}
           game={run.games[draft.game]}
           draft={draft}
+          edit={run.edits.get(draft.game)}
           categories={categories}
-          onChange={(patch) => onChange(updateGameNoteProposal(run, draft.game, patch))}
+          onChange={onChange}
         />
       ))}
       <NotImported run={run} errors={errors} />
@@ -95,27 +111,35 @@ export function GameNoteImportReview({
   );
 }
 
-type ProposalPatch = Partial<Pick<GameNoteProposalDraft, "include" | "conclusion" | "takeaways">>;
-
-function ProposalCard({
+const ProposalCard = memo(function ProposalCard({
   game,
   draft,
+  edit,
   categories,
   onChange,
 }: {
   game: HistoryGame;
   draft: GameNoteProposalDraft;
+  /** Its open editor, or none. */
+  edit: GameNoteEdit | undefined;
   categories: readonly MistakeCategory[];
-  onChange: (patch: ProposalPatch) => void;
+  onChange: ChangeRun;
 }) {
   const { t } = useTranslation();
   const moveLabel = useMoveLabel();
-  const [editing, setEditing] = useState(false);
+  const id = draft.game;
   const empty = isEmptyDraft(draft);
   const names = new Map(categories.map((category) => [category.id, category.name]));
   const meta = [game.snapshot.date, game.snapshot.result].filter((part) => part.trim() !== "");
   return (
-    <Paper withBorder radius="lg" p="sm" data-testid="game-import-proposal">
+    <Paper
+      withBorder
+      radius="lg"
+      p="sm"
+      id={gameProposalAnchor(id)}
+      tabIndex={-1}
+      data-testid="game-import-proposal"
+    >
       <Stack gap="xs">
         <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
           <Stack gap={0} style={{ minWidth: 0 }}>
@@ -131,7 +155,10 @@ function ProposalCard({
           <Switch
             checked={draft.include}
             disabled={empty}
-            onChange={(event) => onChange({ include: event.currentTarget.checked })}
+            onChange={(event) => {
+              const include = event.currentTarget.checked;
+              onChange((run) => updateGameNoteProposal(run, id, { include }));
+            }}
             label={t("Coach.Import.Review.Include")}
             labelPosition="left"
             size="sm"
@@ -144,16 +171,14 @@ function ProposalCard({
             {t("Coach.GameImport.Review.Shortened")}
           </Text>
         )}
-        {editing ? (
+        {edit ? (
           <ProposalEditor
             game={game}
-            draft={draft}
+            edit={edit}
             categories={categories}
-            onDone={(patch) => {
-              onChange(patch);
-              setEditing(false);
-            }}
-            onCancel={() => setEditing(false)}
+            onChange={(change) => onChange((run) => changeGameNoteEdit(run, id, change))}
+            onDone={() => onChange((run) => finishGameNoteEdit(run, id, categories) ?? run)}
+            onCancel={() => onChange((run) => cancelGameNoteEdit(run, id))}
           />
         ) : (
           <>
@@ -209,7 +234,7 @@ function ProposalCard({
                 size="compact-sm"
                 variant="subtle"
                 leftSection={<Pencil size="0.875rem" aria-hidden />}
-                onClick={() => setEditing(true)}
+                onClick={() => onChange((run) => openGameNoteEdit(run, id))}
                 data-testid="game-import-edit"
               >
                 {t("Coach.Import.Review.Edit")}
@@ -220,33 +245,35 @@ function ProposalCard({
       </Stack>
     </Paper>
   );
-}
+});
 
 /**
  * The review's own editor: the conclusion, and each takeaway's text and kind of mistake, with
  * removing a takeaway, checked against the game note's bounds with the reason beside the field.
+ * What is typed is kept with the run, where the save finds it.
  */
 function ProposalEditor({
   game,
-  draft,
+  edit,
   categories,
+  onChange,
   onDone,
   onCancel,
 }: {
   game: HistoryGame;
-  draft: GameNoteProposalDraft;
+  edit: GameNoteEdit;
   categories: readonly MistakeCategory[];
-  onDone: (patch: ProposalPatch) => void;
+  onChange: (change: (edit: GameNoteEdit) => GameNoteEdit) => void;
+  onDone: () => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const moveLabel = useMoveLabel();
-  const [conclusion, setConclusion] = useState(draft.conclusion);
-  const [takeaways, setTakeaways] = useState(draft.takeaways);
-  const validation = validateGameNoteProposal(game, { conclusion, takeaways }, categories);
-  const invalid =
-    Boolean(validation.conclusionError || validation.takeawaysError || validation.formError) ||
-    Object.keys(validation.takeawayErrors).length > 0;
+  const { conclusion, takeaways } = edit;
+  const validation = validateGameNoteProposal(game, edit, categories);
+  const invalid = breaksGameNoteBound(validation);
+  const setTakeaways = (update: (current: ReviewTakeaway[]) => ReviewTakeaway[]) =>
+    onChange((current) => ({ ...current, takeaways: update(current.takeaways) }));
   const categoryOptions = [
     { value: "", label: t("Coach.Notebook.GameNote.NoCategory") },
     ...categories.map((category) => ({ value: category.id, label: category.name })),
@@ -259,14 +286,17 @@ function ProposalEditor({
     );
 
   return (
-    <Stack gap="sm" data-testid="game-import-editor">
+    <Stack gap="sm" data-review-editor data-testid="game-import-editor">
       <Textarea
         label={t("Coach.Notebook.GameNote.ConclusionLabel")}
         autosize
         minRows={2}
         maxRows={10}
         value={conclusion}
-        onChange={(event) => setConclusion(event.currentTarget.value)}
+        onChange={(event) => {
+          const { value } = event.currentTarget;
+          onChange((current) => ({ ...current, conclusion: value }));
+        }}
         error={formatGameNoteFieldError(t, validation.conclusionError)}
         data-testid="game-import-editor-conclusion"
       />
@@ -325,6 +355,11 @@ function ProposalEditor({
           {formatGameNoteFieldError(t, validation.takeawaysError)}
         </Text>
       )}
+      {validation.formError && (
+        <Text size="xs" c="danger">
+          {formatGameNoteFieldError(t, validation.formError)}
+        </Text>
+      )}
       <Group gap="xs" justify="flex-end">
         <Button size="xs" variant="subtle" onClick={onCancel}>
           {t("Common.Cancel")}
@@ -333,7 +368,7 @@ function ProposalEditor({
           size="xs"
           variant="default"
           disabled={invalid}
-          onClick={() => onDone({ conclusion, takeaways })}
+          onClick={onDone}
           data-testid="game-import-editor-done"
         >
           {t("Coach.Import.Review.EditDone")}

@@ -27,6 +27,7 @@ import {
   gameNoteImportOpenAtom,
   startGameNoteRun,
   stopGameNoteRun,
+  takeGameNoteEdits,
 } from "@/state/gameNoteImport";
 import {
   EMPTY_HISTORY_COUNTS,
@@ -46,7 +47,8 @@ import {
   GameImportSourcesStatus,
   useGameImportSources,
 } from "./GameImportSources";
-import { GameNoteImportReview } from "./GameNoteImportReview";
+import { GameNoteImportReview, gameProposalAnchor } from "./GameNoteImportReview";
+import { showRefusedField } from "./importReviewCards";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import { formatNotebookFailureDetail } from "./notebookErrorText";
 
@@ -98,14 +100,15 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
   useEffect(() => endCall, [endCall]);
 
   // Only the run's stage and its next game start a call, never an edit of the review; a dialog
-  // holds one run, so the first "reading" stage is the start.
+  // holds one run, so the first "reading" stage is the start. While "Discard?" is open nothing is
+  // sent: the running call ends, and its game, still the next one, is asked again on "Go back".
   const runRef = useRef(run);
   runRef.current = run;
   const stage = run?.stage;
   const next = run?.next ?? 0;
   useEffect(() => {
     const run = runRef.current;
-    if (!run || stage !== "reading") return;
+    if (!run || stage !== "reading" || confirmDiscard) return;
     const target = targetRef.current;
     const game = run.games[next];
     if (!target || !game) return;
@@ -132,7 +135,7 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
       },
     );
     return () => controller.abort();
-  }, [i18n?.language, stage, next]);
+  }, [confirmDiscard, i18n?.language, stage, next]);
 
   const start = (
     outcome: Extract<HistoryScanOutcome, { status: "done" }>,
@@ -151,17 +154,27 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
   };
 
   /**
-   * Stores every proposal switched on in one transaction. A refusal keeps the review as it is;
+   * Stores every proposal switched on in one transaction, with what stands in its open editor; an
+   * editor that breaks a bound holds the save and is shown. A refusal keeps the review as it is;
    * an answer with notes left out says so; otherwise the dialog closes. Either way the Game notes
    * tab loads its list and its tally again.
    */
   const save = async () => {
     if (!run || saving) return;
-    const notes = gameNotesToSave(run, categoriesRef.current);
-    if (!notes || notes.length === 0) {
+    const taken = takeGameNoteEdits(run, categoriesRef.current);
+    if ("refused" in taken) {
+      setSaveError(null);
+      showRefusedField(gameProposalAnchor(taken.refused));
+      return;
+    }
+    setRun(taken.run);
+    const notes = gameNotesToSave(taken.run, categoriesRef.current);
+    if (!notes) {
       setSaveError("invalidInput");
       return;
     }
+    // The open editors emptied every note: the review now shows them switched off.
+    if (notes.length === 0) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -191,6 +204,11 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
     setConfirmDiscard(true);
   };
 
+  const changeRun = useCallback(
+    (update: (run: GameNoteRun) => GameNoteRun) => setRun((current) => current && update(current)),
+    [],
+  );
+
   const reviewing = run?.stage === "review";
   return (
     <>
@@ -212,7 +230,7 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
               run={run}
               categories={categoriesRef.current}
               errors={errors}
-              onChange={setRun}
+              onChange={changeRun}
             />
             <SaveBar
               run={run}

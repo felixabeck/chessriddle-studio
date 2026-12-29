@@ -146,11 +146,13 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
   const stage = run?.stage;
   const reading = stage === "reading" ? (run?.queue[0] ?? null) : null;
 
-  // One part at a time: only the stage and the part read next start a call.
+  // One part at a time: only the stage and the part read next start a call. While "Discard?" is open
+  // nothing is sent: the running call ends, and its part, still the next one, is asked again on "Go
+  // back".
   useEffect(() => {
     const current = runRef.current;
     const target = readTargetRef.current;
-    if (!current || reading === null || !target) return;
+    if (!current || reading === null || !target || confirmDiscard) return;
     const part = current.parts[reading];
     if (!part) return;
     const controller = new AbortController();
@@ -175,7 +177,7 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
       },
     );
     return () => controller.abort();
-  }, [i18n?.language, reading]);
+  }, [confirmDiscard, i18n?.language, reading]);
 
   // The matching of the entries that have no review item yet, under its own token.
   useEffect(() => {

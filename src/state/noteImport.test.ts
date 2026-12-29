@@ -36,6 +36,7 @@ import {
     importPartsSent,
     importPartsToSend,
     cancelImportParts,
+    changeImportEdit,
     MAX_PARTS_AT_ONCE,
     importPartTotal,
     importPicture,
@@ -43,10 +44,12 @@ import {
     keepImporting,
     MAX_COMPARED_TEXT_BYTES,
     MAX_IMPORT_PROPOSALS,
+    openImportEdit,
     retryImportCheck,
     retryImportPart,
     skipImportPart,
     startImportRun,
+    takeImportEdits,
     updateImportProposal,
 } from "./noteImport";
 
@@ -658,6 +661,23 @@ describe("reading, confirming and saving a picture's position (plan 5c, V3, V4)"
             status: "read",
             fen: "not a fen",
             orientation: "black",
+        });
+    });
+
+    test("a position confirmed beside an open editor stays when a save takes the editor", () => {
+        let run = pictureReadAnswered(reviewRun(), 0, {
+            status: "position",
+            fen: START,
+            orientation: "white",
+        });
+        run = changeImportEdit(openImportEdit(run, 0), 0, { title: "Typed", kind: "note" });
+        const taken = takeImportEdits(confirmPictureRead(run, 0));
+        if (!("run" in taken)) throw new Error("the editor was refused");
+        expect(taken.run.edits.size).toBe(0);
+        expect(entriesToSave(taken.run)[0]).toMatchObject({
+            kind: "lesson",
+            title: "Typed",
+            orientation: "white",
         });
     });
 

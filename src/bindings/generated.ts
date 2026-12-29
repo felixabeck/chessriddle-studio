@@ -5386,7 +5386,7 @@ beyondLimit: number }
  */
 export type ImportPlanProposal = { proposal: PersonalPlanProposal; 
 /**
- * The goal, the note or a question was cut at its bound.
+ * A text of the plan was cut at its bound, or an area or a question beyond it was left out.
  */
 shortened: boolean }
 /**
