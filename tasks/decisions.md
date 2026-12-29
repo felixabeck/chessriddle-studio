@@ -24252,3 +24252,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the code of the three repairs. Margins: Entry 852 B, largest lazy 1,753 B, total 4,979 B. Reversal path: tighten the ceilings against a future smaller production build.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20261229-32, 2026-12-29 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"609d5db4019c861bf12422a40c00f3142db9acd32678f7b9b9dcb0fc4369ac25","input_sha256":"affceaa2acaaa913264835c3316a8a3c104956b9f0a6fc0cdb77aa3f68977708","kind":"mutation-receipt","operation":"04edbea8ef8b1ab730585560563571b3fd6afb071ca3d2d9f32e4c484796fc8b","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-23"],"target":"decisions-ledger","v":1} -->
+
+### d-20261229-24 — Do the repairs of when the Coach's voice reads still need a higher total ceiling?
+
+* **Question:** d-20261229-23 raised the total ceiling for a candidate of 5,506,021 B. Its review replaced the row's freshness bookkeeping with one native read, which made the candidate smaller. Is the raise still needed?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** No. The total ceiling of d-20261229-18 (5,506,000 B) stays, and `bundle-budgets.json` and `docs/bundle-budgets.md` are unchanged. Candidate after the review: 687,161 B Entry, 940,201 B largest lazy (`src/routes/index.lazy.tsx`), 5,505,965 B total (gzip, `vite build`, production `buildBundleReport`), 35 B below the ceiling; base `b4f21579f`: 5,505,618 B. Supersedes d-20261229-23, whose ceiling was never published.
+* **Rejected:** Keeping the raise for the next change: a ceiling rises only for a measured change that does not fit.
+* **Reason:** The change fits. Reversal path: the next change that does not fit records its own measurement.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261229-32, 2026-12-29 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"64cc9f38655afb8b5f407c7ba0d153996df84f600eccfd5d90fa600e3fefa419","input_sha256":"49ec6b124951a407178e5b80e873c0337a04e8c99d815414c4db327478c4c096","kind":"mutation-receipt","operation":"b04285d1931e43024f1ed063916ff6a5c659dd2d17c1043346931dd6e40f0bbf","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-24"],"target":"decisions-ledger","v":1} -->
