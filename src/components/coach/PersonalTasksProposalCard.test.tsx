@@ -307,6 +307,35 @@ describe("PersonalTasksProposalCard", () => {
     expect(q("personal-coach-tasks-proposal-add")?.hasAttribute("disabled")).toBe(true);
   });
 
+  test("a task left out stays left out when the card is mounted again", async () => {
+    const store = await render();
+    const current = () => {
+      const message = store.get(personalConversationAtom).messages[1];
+      return message.role === "assistant" ? message.tasksProposal : undefined;
+    };
+    const checkedTitles = () =>
+      boxes()
+        .filter((box) => box.checked)
+        .map((box) => box.getAttribute("aria-label"));
+    await click(boxes().find((box) => box.getAttribute("aria-label") === "Tactics set")!);
+    expect(checkedTitles()).toEqual(["Endgame drill", "Write down thoughts on the game"]);
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(current());
+    expect(checkedTitles()).toEqual(["Endgame drill", "Write down thoughts on the game"]);
+    mocks.notebookAddProposedTasks.mockResolvedValueOnce([
+      stored("2026-12-12"),
+      stored("2026-12-10"),
+    ]);
+    await click(q("personal-coach-tasks-proposal-add"));
+    expect(
+      mocks.notebookAddProposedTasks.mock.calls[0][0].map((task: { title: string }) => task.title),
+    ).toEqual(["Write down thoughts on the game", "Endgame drill"]);
+    // The result still shows which tasks were added.
+    expect(checkedTitles()).toEqual(["Endgame drill", "Write down thoughts on the game"]);
+  });
+
   test("dates that cannot be read are named with Try again instead of days without them", async () => {
     mocks.notebookListCalendar.mockRejectedValueOnce(new NotebookCommandError("storage"));
     await render();

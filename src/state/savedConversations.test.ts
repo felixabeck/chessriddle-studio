@@ -290,6 +290,7 @@ describe("the stored projection", () => {
                         activity: "endgames",
                     },
                 ],
+                unticked: [0],
                 added: { count: 1, firstDay: "2026-12-16" },
             },
         };

@@ -261,6 +261,11 @@ export type PersonalAnswerMessage = {
 
 export type PersonalTasksProposalMessage = PersonalTasksProposal & {
     /**
+     * The tasks the player left out, as indexes into `tasks`; absent while all are kept. Kept on
+     * the message rather than in the card, so the choice holds when the card mounts again.
+     */
+    unticked?: number[];
+    /**
      * An add of its tasks runs. Kept on the message rather than in the card, so a card that
      * unmounts and mounts again during the add cannot start a second one.
      */
@@ -314,70 +319,6 @@ export function newPersonalConversation(): PersonalConversation {
 
 /** In-memory personal Coach conversation of this window. Never persisted to web storage. */
 export const personalConversationAtom = atom<PersonalConversation>(newPersonalConversation());
-
-/**
- * Changes the answer `messageId` of conversation `conversationId` with `change`, which returns
- * `null` to leave it as it is. Nothing happens when the window's conversation is another one by
- * now (a new or cleared conversation, a restart) or no answer has that id; then the same
- * conversation object is returned.
- */
-function changeAnswer(
-    conversation: PersonalConversation,
-    conversationId: string,
-    messageId: string,
-    change: (message: PersonalAnswerMessage) => PersonalAnswerMessage | null,
-): PersonalConversation {
-    if (conversation.id !== conversationId) return conversation;
-    let changed = false;
-    const messages = conversation.messages.map((message) => {
-        if (message.id !== messageId || message.role !== "assistant") return message;
-        const next = change(message);
-        if (!next) return message;
-        changed = true;
-        return next;
-    });
-    return changed ? { ...conversation, messages } : conversation;
-}
-
-/**
- * Starts (`true`) or ends (`false`) the add of an answer's proposed tasks (step 20, D). Starting
- * changes nothing when an add runs or the tasks were added, so the caller can tell from the
- * returned object whether it may add.
- */
-export function setTasksProposalAdding(
-    conversation: PersonalConversation,
-    conversationId: string,
-    messageId: string,
-    adding: boolean,
-): PersonalConversation {
-    return changeAnswer(conversation, conversationId, messageId, (message) => {
-        const proposal = message.tasksProposal;
-        if (!proposal || proposal.added) return null;
-        if (adding) {
-            return proposal.adding
-                ? null
-                : { ...message, tasksProposal: { ...proposal, adding: true } };
-        }
-        if (!proposal.adding) return null;
-        const { adding: _ended, ...rest } = proposal;
-        return { ...message, tasksProposal: rest };
-    });
-}
-
-/** Marks an answer's proposed tasks as added (step 20, D), once, ending its add. */
-export function markTasksProposalAdded(
-    conversation: PersonalConversation,
-    conversationId: string,
-    messageId: string,
-    added: { count: number; firstDay: string },
-): PersonalConversation {
-    return changeAnswer(conversation, conversationId, messageId, (message) => {
-        const proposal = message.tasksProposal;
-        if (!proposal || proposal.added) return null;
-        const { adding: _ended, ...rest } = proposal;
-        return { ...message, tasksProposal: { ...rest, added } };
-    });
-}
 
 /** The currently running personal Coach turn in this window, if any. */
 export const personalRunningTurnAtom = atom<PersonalRunningTurn | null>(null);

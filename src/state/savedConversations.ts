@@ -138,6 +138,8 @@ const tasksProposalSchema = z.object({
             activity: z.enum(TRAINING_ACTIVITIES).nullable().default(null),
         }),
     ),
+    // Absent while every task is kept, and in conversations saved before 2026-12-29.
+    unticked: z.array(z.number().int().nonnegative()).optional(),
     added: z.object({ count: z.number(), firstDay: z.string() }).optional(),
 });
 

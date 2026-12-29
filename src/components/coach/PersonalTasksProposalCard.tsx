@@ -6,12 +6,12 @@ import type { NotebookError, ProposedTask } from "@/bindings";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { personalConversationAtom, type PersonalTasksProposalMessage } from "@/state/personalCoach";
 import {
   markTasksProposalAdded,
-  personalConversationAtom,
-  type PersonalTasksProposalMessage,
+  setProposedTaskKept,
   setTasksProposalAdding,
-} from "@/state/personalCoach";
+} from "@/state/personalTasksProposal";
 import { eventsByDay } from "@/utils/coach/calendar";
 import type { CalendarDate } from "@/utils/coach/week";
 import { coachNotebookRevisionAtom, formatCalendarDate } from "./coachPageState";
@@ -33,9 +33,9 @@ function proposedDays(tasks: ProposedTask[]): ProposedDay[] {
 
 /**
  * Tasks the Coach proposed for coming days (step 20, D), under its answer: grouped by day with the
- * dates already on each day, a checkbox per task (all on), and "Add to my training", which adds
- * the kept tasks once. The running add and the added state live on the message, so they hold when
- * the card unmounts and mounts again while the add runs. When the days' dates cannot be read, the
+ * dates already on each day, a checkbox per task (all on at first), and "Add to my training",
+ * which adds the kept tasks once. The player's choice, the running add and the added state live on
+ * the message, so they hold when the card unmounts and mounts again. When the days' dates cannot be read, the
  * card says so with Try again instead of showing days without them; a broken store says why.
  */
 export function PersonalTasksProposalCard({
@@ -52,9 +52,8 @@ export function PersonalTasksProposalCard({
   const { t, i18n } = useTranslation();
   const atoms = useAtomStore();
   const days = useMemo(() => proposedDays(proposal.tasks), [proposal.tasks]);
-  const [kept, setKept] = useState<ReadonlySet<number>>(
-    () => new Set(proposal.tasks.map((_, index) => index)),
-  );
+  const isKept = (index: number) => !proposal.unticked?.includes(index);
+  const chosen = proposal.tasks.filter((_, index) => isKept(index));
   const adding = Boolean(proposal.adding);
   const [addError, setAddError] = useState<NotebookError | null>(null);
   const mountedRef = useRef(true);
@@ -82,7 +81,6 @@ export function PersonalTasksProposalCard({
   );
 
   const add = async () => {
-    const chosen = proposal.tasks.filter((_, index) => kept.has(index));
     if (chosen.length === 0) return;
     // The claim on the message decides: a second click, or a card mounted again, gets none.
     let claimed = false;
@@ -125,12 +123,9 @@ export function PersonalTasksProposalCard({
   };
 
   const toggle = (index: number, on: boolean) => {
-    setKept((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(index);
-      else next.delete(index);
-      return next;
-    });
+    atoms.set(personalConversationAtom, (conversation) =>
+      setProposedTaskKept(conversation, conversationId, messageId, index, on),
+    );
   };
 
   return (
@@ -199,7 +194,7 @@ export function PersonalTasksProposalCard({
                   <Group key={index} gap={6} wrap="nowrap" align="flex-start">
                     <Checkbox
                       size="xs"
-                      checked={kept.has(index)}
+                      checked={isKept(index)}
                       onChange={(event) => toggle(index, event.currentTarget.checked)}
                       disabled={adding || Boolean(proposal.added)}
                       aria-label={task.title}
@@ -259,7 +254,7 @@ export function PersonalTasksProposalCard({
                 size="xs"
                 variant="default"
                 loading={adding}
-                disabled={kept.size === 0}
+                disabled={chosen.length === 0}
                 onClick={() => void add()}
                 data-testid="personal-coach-tasks-proposal-add"
               >
