@@ -43205,7 +43205,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Dictated text lands before a kept draft when the question field was not clicked first
 
-* **ID:** f-20261229-36 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-36 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/assistant/useCoachVoiceInput.tsx:115-131`; `src/state/personalCoach.ts:382`
@@ -43214,6 +43214,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** pass `null` as the selection until the field has had the focus since it was mounted. Prefer this to `setSelectionRange` on mount, which may take the focus in some WebKit versions (not tested).
 * **Proof:** `useCoachVoiceInput.test.tsx`: field with a draft and selection 0/0, never focused, expects the text at the end. Control: the existing test for text at the cursor, with the field focused.
 * **Prior art:** none.
+* **Handled 2026-12-29:** in `cd95687a8`. `useCoachVoiceInput` remembers the field that had the focus and passes no selection until the current one had it, so the text goes to the end of the draft. The microphone button taking the focus does not count and does not lose the cursor.
+* **Proof:** the test with a draft, selection 0/0 and no focus fails without the change; dropping the target check in either form fails one of the two cursor tests. Not tried in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"277ca76832bbef6c051970fc7750e06f0d52304cc9e011d39dec97ee7448df3f","header_sha256":"75254540dcb6db7163a40447166648e43ad66224136f8794b438a532dd78870a","header_status":"handled","input_sha256":"ce56c8e728c5884c92cea65c9f4b4314c9f631a099ef8a9e7012be995f3de977","kind":"mutation-receipt","operation":"05a966c9d4e3d8099aba8107107cc87807612fb5c0972ea3c84351aa44fc773d","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-36"],"target":"f-20261229-36","v":1} -->
 
 ### Commenting on a reviewed game older than 12 months removes its review from Insights and the Coach
 
