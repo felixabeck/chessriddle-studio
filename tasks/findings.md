@@ -43236,7 +43236,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### An answer read by itself never says that the Coach made changes
 
-* **ID:** f-20261229-35 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-35 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/assistant/coachReading.ts:327-344`; `src/components/assistant/useCoachReading.ts:88-102`; `src/state/personalCoachTurns.ts:246-263`, `:484-487`
@@ -43245,6 +43245,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** in `readAnswer`, just before the chunks are built, take the current message from `personalConversationAtom` by id. If its changes are still `loading`, wait for `loaded` or `failed` with a short bound. Check `isCurrent` again after that wait: f-20261226-07 was rejected because no `await` lies between the last check and `speechPlay`.
 * **Proof:** `coachReading.test.ts`: a message whose changes go from `loading` to `loaded` gives the change sentence as the last chunk; a stop during the wait sends no `speechPlay`. Control: an empty list adds no sentence.
 * **Prior art:** `docs/coach.md` (Voice, "What is spoken"); f-20261226-07.
+* **Done (2026-12-29, d7bf8ab50):** `readAnswer` takes the message from `personalConversationAtom` by id and waits up to 2 s (`CHANGES_WAIT_MS`) while its changes load; the wait ends with the job, and `isCurrent` is checked after it with no `await` before `speechPlay`. Proof: `coachReading.test.ts` (loading to loaded, empty, failed, bound, stop during the wait).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8adeef479b77ef487c38bccdf29f4ca4099076a68e1ee075875801060aa1d65d","header_sha256":"4a31770c3f74fcd858a656bbe8f4d3e88be73b548417f354daf4628464d76f16","header_status":"handled","input_sha256":"5b561dfc3506b399b0921ae89c6cbd54d579b6b2c9e1f9748d70c372446a7462","kind":"mutation-receipt","operation":"cc1d4778b455077f29d49ee96cb8f0e2c0e92de3fc23729998c03c9d79ef3cda","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-35"],"target":"f-20261229-35","v":1} -->
 
 ### Dictated text lands before a kept draft when the question field was not clicked first
 
