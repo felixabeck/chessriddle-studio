@@ -43466,7 +43466,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The architecture map repeats an early state of the Coach that `docs/coach.md` has replaced
 
-* **ID:** f-20261229-52 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-52 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `CHESS_LOGIC_MAP.md:212-233` (personal Coach turns), `:183` (background reviewer)
@@ -43475,6 +43475,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** delete `:212-233` and point to `docs/coach.md`. In the reviewer paragraph drop "`500 ms` per move". Keep the paragraph on lessons and the chess tree (`:235` on).
 * **Proof:** text search only; no permanent check. No source scan, coverage list or push-skill glob names the passage. Named readers: `CLAUDE.md:26`, `.claude/agents/review-chess-semantics.md:63`, `.claude/agents/review-engine-protocol.md:63`; they name the file, not the passage.
 * **Prior art:** f-20261223-34 ("cut, do not update"); this is what it left.
+* **Closed:** 2026-12-29, commit 346418730. The passage on personal Coach turns is deleted and points to `docs/coach.md`; the reviewer paragraph no longer names a time per move. The paragraphs on the notebook store and on lessons stay.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d435b782c4162d71ac4fc5eba78b69cb0312a652836495b296fe0601dc7699be","header_sha256":"2ae2e6c92e4730851623154fc51ec143effb7c6a2e4d77e1b7fb727434ce1a6d","header_status":"handled","input_sha256":"840e05898cde6403222345ac6aadaa3fa340d4466acb6fe058d4bd137a3ede33","kind":"mutation-receipt","operation":"0667f8ad709001d0585223893765bda058cec1510399fe0498ec3d3af99527bf","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-52"],"target":"f-20261229-52","v":1} -->
 
 ---
 
