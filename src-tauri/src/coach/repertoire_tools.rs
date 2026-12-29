@@ -26,7 +26,7 @@ use super::{
     },
     game_comments::{
         create_stored_game, CoachGameStore, GameCreateOutcome, GameCreation, GameEdit,
-        GameWriteFailure, NewGamePlace,
+        GameWriteFailure, NewGamePlace, OPEN_GAMES_UNKNOWN,
     },
     game_detail_tools::{game_pgn, new_start, resolve_moves, NewStart},
     lines::normalize_move_token,
@@ -685,7 +685,8 @@ impl CommentWriteTools<'_> {
         ))
     }
 
-    /// Adds one chapter; `false` when the change log failed and the rest is not tried.
+    /// Adds one chapter; `false` when the change log failed or the window did not answer, and
+    /// the rest is not tried.
     async fn add_chapter(
         &self,
         store: &dyn CoachGameStore,
@@ -735,7 +736,7 @@ impl CommentWriteTools<'_> {
             },
             title: format!("{title} ({})", file.name),
             pgn,
-            busy: self.busy,
+            window: self.bridge.as_deref(),
         };
         let outcome = create_stored_game(store, &self.notebook, creation, &self.cancellation).await;
         match outcome {
@@ -762,13 +763,18 @@ impl CommentWriteTools<'_> {
                 true,
             )),
             Ok(GameCreateOutcome::Refused(reason)) => refused(&reason),
-            Err(GameWriteFailure::Cancelled) => Err(CoachError::Cancelled),
-            Err(GameWriteFailure::Notebook(error)) => {
-                log::warn!(
-                    "personal_coach: {WRITE_REPERTOIRE} stopped (turn_id={}): the notebook store failed: {error:?}",
-                    self.turn_id
-                );
-                let reason = "The change log could not be written; nothing more was written.";
+            Err(failure) => {
+                let reason = match failure {
+                    GameWriteFailure::Cancelled => return Err(CoachError::Cancelled),
+                    GameWriteFailure::OpenGamesUnknown => OPEN_GAMES_UNKNOWN,
+                    GameWriteFailure::Notebook(error) => {
+                        log::warn!(
+                            "personal_coach: {WRITE_REPERTOIRE} stopped (turn_id={}): the notebook store failed: {error:?}",
+                            self.turn_id
+                        );
+                        "The change log could not be written; nothing more was written."
+                    }
+                };
                 let item = json!({ "title": title, "outcome": "notAttempted", "reason": reason });
                 Ok((item, false))
             }
@@ -856,12 +862,13 @@ impl CommentWriteTools<'_> {
                 }
                 _ => refused("the file could not be created."),
             },
-            // Creating is never answered with links, chapters or losses: the window was asked, what
-            // it did is not known.
+            // Creating is never answered with links, chapters, losses or games: the window was
+            // asked, what it did is not known.
             Ok(
                 PersonalToolOutcome::RepertoireLinks { .. }
                 | PersonalToolOutcome::TrainingPauses { .. }
-                | PersonalToolOutcome::RepertoireMoveLosses { .. },
+                | PersonalToolOutcome::RepertoireMoveLosses { .. }
+                | PersonalToolOutcome::BusyGames { .. },
             ) => unconfirmed(),
             // The window was never asked.
             Err(BridgeFailure::Unavailable) => {
@@ -934,7 +941,8 @@ impl CommentWriteTools<'_> {
             Ok(
                 PersonalToolOutcome::Error { .. }
                 | PersonalToolOutcome::RepertoireLinks { .. }
-                | PersonalToolOutcome::RepertoireMoveLosses { .. },
+                | PersonalToolOutcome::RepertoireMoveLosses { .. }
+                | PersonalToolOutcome::BusyGames { .. },
             )
             | Err(BridgeFailure::Unavailable | BridgeFailure::Lost) => {
                 return refused("the repertoire file could not be read.")

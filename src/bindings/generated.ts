@@ -6443,7 +6443,12 @@ export type PersonalToolCall =
 /**
  * Has the player's engine look at a few repertoire moves within the call.
  */
-{ kind: "confirmRepertoireMoves"; moves: RepertoireMove[] }
+{ kind: "confirmRepertoireMoves"; moves: RepertoireMove[] } | 
+/**
+ * Which stored games the Coach must not write now. Asked right before each write of a game,
+ * never by the model; answered with [`PersonalToolOutcome::BusyGames`].
+ */
+{ kind: "busyGames" }
 /**
  * Emitted to the same window when native code stops waiting for a call.
  */
@@ -6516,7 +6521,12 @@ export type PersonalToolOutcome = { kind: "ok"; text: string } |
 /**
  * The answer to [`PersonalToolCall::RepertoireMoveLosses`], one entry per move, in order.
  */
-{ kind: "repertoireMoveLosses"; moves: RepertoireMoveLoss[] } | { kind: "error"; code: PersonalToolErrorCode }
+{ kind: "repertoireMoveLosses"; moves: RepertoireMoveLoss[] } | 
+/**
+ * The answer to [`PersonalToolCall::BusyGames`]; more than [`MAX_BUSY_GAMES`] are answered as
+ * `unavailable`.
+ */
+{ kind: "busyGames"; games: BusyGameInput[] } | { kind: "error"; code: PersonalToolErrorCode }
 /**
  * Emitted to the window that started the turn.
  */
@@ -6597,11 +6607,6 @@ writesGameComments?: boolean | null;
  * then the Coach writes none.
  */
 writesTraining?: boolean | null; 
-/**
- * The stored games open in a tab with unsaved changes, in conflict, or unreadable (area 2):
- * the Coach writes none of them.
- */
-busyGames?: BusyGameInput[] | null; 
 /**
  * The player's repertoire files in the Library (`d-20261220-20`); an older renderer sends
  * none.

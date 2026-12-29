@@ -112,7 +112,8 @@ pub(crate) async fn link_repertoire(
             Ok(
                 PersonalToolOutcome::Ok { .. }
                 | PersonalToolOutcome::TrainingPauses { .. }
-                | PersonalToolOutcome::RepertoireMoveLosses { .. },
+                | PersonalToolOutcome::RepertoireMoveLosses { .. }
+                | PersonalToolOutcome::BusyGames { .. },
             ) => log::warn!(
                 "personal_coach: repertoire links not resolved (turn_id={turn_id}): the window \
                  answered another call"

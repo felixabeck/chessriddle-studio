@@ -17,7 +17,7 @@ use super::{
     game_comment_tools::{game_title, CommentWriteTools, NOT_UNDOABLE},
     game_comments::{
         create_stored_game, source_key_of, CoachGameStore, GameCreateOutcome, GameCreation,
-        GameEdit, GameWriteFailure, NewGamePlace,
+        GameEdit, GameWriteFailure, NewGamePlace, OPEN_GAMES_UNKNOWN,
     },
     lines::{normalize_move_token, resolve_move_token},
     personal::{PersonalActivity, PersonalActivitySource},
@@ -405,7 +405,7 @@ impl CommentWriteTools<'_> {
                 database: database.clone(),
                 source_key: source_key.to_owned(),
             },
-            busy: self.busy,
+            window: self.bridge.as_deref(),
             title: game_title(
                 &name(&details.white),
                 &name(&details.black),
@@ -443,6 +443,7 @@ impl CommentWriteTools<'_> {
             .to_string()),
             Ok(GameCreateOutcome::Refused(reason)) => Ok(error_result(&reason)),
             Err(GameWriteFailure::Cancelled) => Err(CoachError::Cancelled),
+            Err(GameWriteFailure::OpenGamesUnknown) => refused(OPEN_GAMES_UNKNOWN),
             Err(GameWriteFailure::Notebook(error)) => {
                 log::warn!(
                     "personal_coach: {CREATE_GAME} stopped (turn_id={}): the notebook store failed: {error:?}",

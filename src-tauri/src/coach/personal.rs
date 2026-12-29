@@ -30,7 +30,7 @@ use super::{
     engine::Analyst,
     error::CoachError,
     game_comment_tools::{self, BoardStoredGameInput, CommentWriteTools},
-    game_comments::{self, BusyGameInput, CoachGameStore, NativeCoachGames},
+    game_comments::{CoachGameStore, NativeCoachGames},
     game_note_tools::{self, BoardNoteGameInput, NoteWriteTools, ReviewSourceInput},
     lines::{GameLine, TurnPosition},
     lookup_record::{KeptRecord, LookupRecord},
@@ -324,11 +324,6 @@ pub(crate) struct PersonalTurnInput {
     #[serde(default)]
     #[specta(optional)]
     pub writes_training: Option<bool>,
-    /// The stored games open in a tab with unsaved changes, in conflict, or unreadable (area 2):
-    /// the Coach writes none of them.
-    #[serde(default)]
-    #[specta(optional)]
-    pub busy_games: Option<Vec<BusyGameInput>>,
     /// The player's repertoire files in the Library (`d-20261220-20`); an older renderer sends
     /// none.
     #[serde(default)]
@@ -731,8 +726,6 @@ pub(crate) struct PersonalTurnRequest {
     pub writes_game_comments: bool,
     /// The player lets the Coach write the training side (area 3).
     pub writes_training: bool,
-    /// The stored games the Coach does not write (area 2).
-    pub busy_games: Vec<BusyGameInput>,
     /// The player's repertoire files, by their aliases.
     pub repertoire_files: Vec<RepertoireFile>,
     /// The practice session a feedback turn carries (f-20261212-03).
@@ -945,10 +938,6 @@ impl PersonalTurnInput {
         let lookup = personal_databases::validate_lookup(self.lookup)?;
         let overview = personal_overview::validate_overview(self.overview)?;
         let review_sources = validate_review_sources(self.review_sources.unwrap_or_default())?;
-        let busy_games = self.busy_games.unwrap_or_default();
-        if busy_games.len() > game_comments::MAX_BUSY_GAMES {
-            return Err(CoachError::InvalidInput);
-        }
         let repertoire_files =
             repertoire_files::validate_repertoire_files(self.repertoire_files.unwrap_or_default())?;
         // A practice feedback turn names its session, and only such a turn names one; it is not a
@@ -985,7 +974,6 @@ impl PersonalTurnInput {
                 review_sources,
                 writes_game_comments: self.writes_game_comments.unwrap_or(false),
                 writes_training: self.writes_training.unwrap_or(false),
-                busy_games,
                 repertoire_files,
                 practice_session: self.practice_session,
             },
@@ -2230,11 +2218,11 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
                 .board
                 .as_ref()
                 .and_then(|board| Some((board.stored_game.as_ref()?, board.note_game.as_ref()))),
-            &request.busy_games,
+            context.tool_bridge.clone(),
             cancellation.clone(),
         )
         .with_resolved_games(resolved_games.clone())
-        .with_repertoire(&request.repertoire_files, context.tool_bridge.clone()),
+        .with_repertoire(&request.repertoire_files),
         training: TrainingWriteTools::new(
             Arc::clone(notebook),
             Arc::clone(material_files),
@@ -3323,7 +3311,6 @@ pub(crate) mod tests {
             writes_game_notes: false,
             writes_game_comments: false,
             writes_training: false,
-            busy_games: Vec::new(),
             repertoire_files: Vec::new(),
             practice_session: None,
             review_sources: Vec::new(),
@@ -3382,7 +3369,6 @@ pub(crate) mod tests {
             writes_game_notes: None,
             writes_game_comments: None,
             writes_training: None,
-            busy_games: None,
             repertoire_files: None,
             practice_session: None,
             review_sources: None,
@@ -3415,7 +3401,6 @@ pub(crate) mod tests {
                 writes_game_notes: None,
                 writes_game_comments: None,
                 writes_training: None,
-                busy_games: None,
                 repertoire_files: None,
                 practice_session: None,
                 review_sources: None,
@@ -3468,7 +3453,6 @@ pub(crate) mod tests {
             writes_game_notes: None,
             writes_game_comments: None,
             writes_training: None,
-            busy_games: None,
             repertoire_files: None,
             practice_session: None,
             review_sources: None,
@@ -3509,7 +3493,6 @@ pub(crate) mod tests {
             writes_game_notes: None,
             writes_game_comments: None,
             writes_training: None,
-            busy_games: None,
             repertoire_files: None,
             practice_session: None,
             review_sources: None,
@@ -3535,7 +3518,6 @@ pub(crate) mod tests {
             writes_game_notes: None,
             writes_game_comments: None,
             writes_training: None,
-            busy_games: None,
             repertoire_files: None,
             practice_session: None,
             review_sources: None,
@@ -3569,7 +3551,6 @@ pub(crate) mod tests {
             writes_game_notes: None,
             writes_game_comments: None,
             writes_training: None,
-            busy_games: None,
             repertoire_files: None,
             practice_session: None,
             review_sources: None,
@@ -7117,7 +7098,6 @@ pub(crate) mod tests {
             writes_game_notes: None,
             writes_game_comments: None,
             writes_training: None,
-            busy_games: None,
             repertoire_files: None,
             practice_session: None,
             review_sources: None,

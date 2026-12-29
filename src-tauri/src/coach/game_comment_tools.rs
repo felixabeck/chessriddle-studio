@@ -27,8 +27,8 @@ use super::{
         MAX_VARIATION_OPERATIONS, MAX_VARIATION_PLIES,
     },
     game_comments::{
-        source_key_of, write_stored_game, BusyGameInput, CoachGameStore, ExpectedLine, GameEdit,
-        GameWrite, GameWriteFailure, GameWriteOutcome,
+        source_key_of, write_stored_game, CoachGameStore, ExpectedLine, GameEdit, GameWrite,
+        GameWriteFailure, GameWriteOutcome, OPEN_GAMES_UNKNOWN,
     },
     game_detail_tools::{self, CREATE_GAME, WRITE_GAME_DETAILS},
     game_note_tools::{
@@ -514,13 +514,13 @@ pub(crate) struct CommentWriteTools<'a> {
     pub(super) sources: &'a [ReviewSourceInput],
     pub(super) access: Option<Arc<dyn LookupDatabases>>,
     board: Option<(&'a BoardStoredGameInput, Option<&'a BoardNoteGameInput>)>,
-    pub(super) busy: &'a [BusyGameInput],
     pub(super) cancellation: CancellationToken,
     /// The games this turn's answer may link; a created game joins them.
     pub(super) resolved_games: Option<ResolvedTurnGames>,
     /// The player's repertoire files the turn names.
     pub(super) repertoire_files: &'a [RepertoireFile],
-    /// The window, which creates a new repertoire file.
+    /// The window, which knows the games open with unsaved changes and creates a new repertoire
+    /// file.
     pub(super) bridge: Option<Arc<dyn PersonalToolBridge>>,
 }
 
@@ -537,7 +537,7 @@ impl<'a> CommentWriteTools<'a> {
         sources: &'a [ReviewSourceInput],
         access: Option<Arc<dyn LookupDatabases>>,
         board: Option<(&'a BoardStoredGameInput, Option<&'a BoardNoteGameInput>)>,
-        busy: &'a [BusyGameInput],
+        bridge: Option<Arc<dyn PersonalToolBridge>>,
         cancellation: CancellationToken,
     ) -> Self {
         Self {
@@ -551,21 +551,15 @@ impl<'a> CommentWriteTools<'a> {
             sources,
             access,
             board,
-            busy,
             cancellation,
             resolved_games: None,
             repertoire_files: &[],
-            bridge: None,
+            bridge,
         }
     }
 
-    pub(crate) fn with_repertoire(
-        mut self,
-        files: &'a [RepertoireFile],
-        bridge: Option<Arc<dyn PersonalToolBridge>>,
-    ) -> Self {
+    pub(crate) fn with_repertoire(mut self, files: &'a [RepertoireFile]) -> Self {
         self.repertoire_files = files;
-        self.bridge = bridge;
         self
     }
 
@@ -686,7 +680,8 @@ impl<'a> CommentWriteTools<'a> {
     }
 
     /// The outcome of each edit of [`Self::write_games`], and whether more may be written: not
-    /// after the change log failed. An edit may name the stamp of the game it was decided on.
+    /// after the change log failed or the window did not answer. An edit may name the stamp of the
+    /// game it was decided on.
     pub(super) async fn write_game_items(
         &self,
         store: &dyn CoachGameStore,
@@ -724,7 +719,7 @@ impl<'a> CommentWriteTools<'a> {
                     plain_source_key: named.plain_source_key.as_deref(),
                     title: named.title,
                     edit: &edit,
-                    busy: self.busy,
+                    window: self.bridge.as_deref(),
                     expected_line: named.expected_line.as_ref(),
                     expected_stamp: expected_stamp.as_deref(),
                 },
@@ -770,14 +765,20 @@ impl<'a> CommentWriteTools<'a> {
                     },
                 }),
                 Ok(GameWriteOutcome::Refused(reason)) => refused(reason),
-                Err(GameWriteFailure::Cancelled) => return Err(CoachError::Cancelled),
-                Err(GameWriteFailure::Notebook(err)) => {
-                    log::warn!(
-                        "personal_coach: {tool} stopped (turn_id={}): the notebook store failed: {err:?}",
-                        self.turn_id
-                    );
-                    items.push(json!({ "game": name, "outcome": "notAttempted",
-                        "reason": "The change log could not be written; nothing more was written." }));
+                Err(failure) => {
+                    let reason = match failure {
+                        GameWriteFailure::Cancelled => return Err(CoachError::Cancelled),
+                        GameWriteFailure::OpenGamesUnknown => OPEN_GAMES_UNKNOWN,
+                        GameWriteFailure::Notebook(err) => {
+                            log::warn!(
+                                "personal_coach: {tool} stopped (turn_id={}): the notebook store failed: {err:?}",
+                                self.turn_id
+                            );
+                            "The change log could not be written; nothing more was written."
+                        }
+                    };
+                    items
+                        .push(json!({ "game": name, "outcome": "notAttempted", "reason": reason }));
                     for _ in index + 1..total {
                         items.push(json!({ "outcome": "notAttempted" }));
                     }

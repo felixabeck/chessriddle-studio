@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
+    game_comments::{BusyGameInput, MAX_BUSY_GAMES},
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{resolve_position, LookupFailure, LookupList},
     personal_games::{date_key, search_text, DEFAULT_FOUND_GAMES},
@@ -188,6 +189,9 @@ pub(crate) enum PersonalToolCall {
     ConfirmRepertoireMoves {
         moves: Vec<super::repertoire_check_tools::RepertoireMove>,
     },
+    /// Which stored games the Coach must not write now. Asked right before each write of a game,
+    /// never by the model; answered with [`PersonalToolOutcome::BusyGames`].
+    BusyGames,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
@@ -314,6 +318,11 @@ pub(crate) enum PersonalToolOutcome {
     RepertoireMoveLosses {
         moves: Vec<super::repertoire_check_tools::RepertoireMoveLoss>,
     },
+    /// The answer to [`PersonalToolCall::BusyGames`]; more than [`MAX_BUSY_GAMES`] are answered as
+    /// `unavailable`.
+    BusyGames {
+        games: Vec<BusyGameInput>,
+    },
     Error {
         code: PersonalToolErrorCode,
     },
@@ -321,8 +330,8 @@ pub(crate) enum PersonalToolOutcome {
 
 impl PersonalToolOutcome {
     /// Whether the answer keeps its bounds: [`MAX_TOOL_ANSWER_BYTES`] for its text or its links as
-    /// JSON, [`MAX_PAUSE_CHAPTERS_BYTES`] for chapters as JSON.
-    fn fits(&self) -> bool {
+    /// JSON, [`MAX_PAUSE_CHAPTERS_BYTES`] for chapters as JSON, [`MAX_BUSY_GAMES`] games.
+    pub(super) fn fits(&self) -> bool {
         fn json_len<T: Serialize>(value: &T) -> usize {
             serde_json::to_string(value).map_or(usize::MAX, |json| json.len())
         }
@@ -334,6 +343,7 @@ impl PersonalToolOutcome {
                     && json_len(chapters) <= MAX_PAUSE_CHAPTERS_BYTES
             }
             Self::RepertoireMoveLosses { moves } => json_len(moves) <= MAX_TOOL_ANSWER_BYTES,
+            Self::BusyGames { games } => games.len() <= MAX_BUSY_GAMES,
             Self::Error { .. } => true,
         }
     }
@@ -435,8 +445,8 @@ impl ToolRequests {
         if !outcome.fits() {
             log::warn!(
                 "personal_coach: the answer to tool call {call} of turn {turn} was refused: over \
-                 {MAX_TOOL_ANSWER_BYTES} bytes of text or links, or {MAX_PAUSE_CHAPTERS_BYTES} of \
-                 chapters"
+                 {MAX_TOOL_ANSWER_BYTES} bytes of text or links, {MAX_PAUSE_CHAPTERS_BYTES} of \
+                 chapters, or {MAX_BUSY_GAMES} games"
             );
             let _ = entry.answer.send(PersonalToolOutcome::Error {
                 code: PersonalToolErrorCode::Unavailable,
@@ -1087,11 +1097,12 @@ pub(super) async fn ask_window(
     match bridge.ask(request, cancellation).await {
         Ok(PersonalToolOutcome::Ok { text }) => Ok(bound_tool_result(tag, &text)),
         Ok(PersonalToolOutcome::Error { code }) => Ok(error_code_result(code)),
-        // No tool asked this way is answered with links, chapters or losses.
+        // No tool asked this way is answered with links, chapters, losses or games.
         Ok(
             PersonalToolOutcome::RepertoireLinks { .. }
             | PersonalToolOutcome::TrainingPauses { .. }
-            | PersonalToolOutcome::RepertoireMoveLosses { .. },
+            | PersonalToolOutcome::RepertoireMoveLosses { .. }
+            | PersonalToolOutcome::BusyGames { .. },
         ) => Ok(error_code_result(PersonalToolErrorCode::Unavailable)),
         Err(BridgeFailure::Unavailable) => {
             Ok(error_code_result(PersonalToolErrorCode::Unavailable))
@@ -1118,9 +1129,9 @@ pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
         }
         PersonalToolCall::PracticeResults { .. } => PersonalActivity::reading_practice(),
         PersonalToolCall::OpeningBooks { .. } => PersonalActivity::reading_opening_books(),
-        PersonalToolCall::UnreviewedGames { .. } | PersonalToolCall::RequestReviews { .. } => {
-            PersonalActivity::finding_games()
-        }
+        PersonalToolCall::UnreviewedGames { .. }
+        | PersonalToolCall::RequestReviews { .. }
+        | PersonalToolCall::BusyGames => PersonalActivity::finding_games(),
         PersonalToolCall::CreateRepertoire { .. } | PersonalToolCall::TrainOneMove { .. } => {
             PersonalActivity::with_text(PersonalActivitySource::WritingRepertoire, None)
         }

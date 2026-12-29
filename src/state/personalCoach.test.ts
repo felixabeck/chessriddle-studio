@@ -1119,8 +1119,6 @@ describe("game-note and game-comment writing on the turn request and earlier ans
         expect(input(0).writesGameNotes).toBe(true);
         expect(input(0).writesGameComments).toBe(true);
         expect(input(0).writesTraining).toBe(true);
-        // No tab holds a game with unsaved changes, so the turn names none.
-        expect(input(0)).not.toHaveProperty("busyGames");
         store.set(coachWritesAtom, {
             version: 3,
             gameNotes: false,

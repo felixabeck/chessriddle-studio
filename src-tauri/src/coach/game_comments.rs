@@ -35,6 +35,7 @@ use super::{
         CoachUndoResult, CoachUndoSelection, EarlierCoachAnswer, LaterGameChange, MaterialTextUndo,
         NotebookError, NotebookStore, PlannedCoachChange,
     },
+    personal_bridge::{BridgeFailure, PersonalToolBridge, PersonalToolCall, PersonalToolOutcome},
 };
 use crate::{
     db::{
@@ -406,12 +407,15 @@ pub(crate) enum GameWriteOutcome {
 pub(crate) enum GameWriteFailure {
     Cancelled,
     Notebook(NotebookError),
+    /// The window did not tell which games are open with unsaved changes; it is not asked again
+    /// for the rest of the call.
+    OpenGamesUnknown,
 }
 
 /// A stored game open in a tab with unsaved changes, in conflict, or unreadable: the Coach does
 /// not write it. A linked game blocks by its file and position whatever the stamp, and by its
 /// stamp.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum BusyGameInput {
     #[serde(rename_all = "camelCase")]
@@ -433,8 +437,32 @@ pub(crate) enum BusyGameInput {
     WholeFile { file: FileWorkspaceHandle },
 }
 
-/// The most busy games a turn names.
+/// The most busy games the window names; with more, the Coach writes none.
 pub(crate) const MAX_BUSY_GAMES: usize = 64;
+
+/// The stored games open with unsaved work, as the window that started the turn has them now. Asked
+/// right before each write, because the player goes on editing while the Coach answers.
+async fn busy_games(
+    window: Option<&dyn PersonalToolBridge>,
+    turn_id: &str,
+    token: &CancellationToken,
+) -> Result<Vec<BusyGameInput>, GameWriteFailure> {
+    let answer = match window {
+        Some(window) => window.ask(PersonalToolCall::BusyGames, token).await,
+        None => Err(BridgeFailure::Unavailable),
+    };
+    match answer {
+        Ok(PersonalToolOutcome::BusyGames { games }) => Ok(games),
+        Err(BridgeFailure::Cancelled) => Err(GameWriteFailure::Cancelled),
+        other => {
+            log::warn!(
+                "personal_coach: no game was written, the games open with unsaved changes are not \
+                 known (turn_id={turn_id}): {other:?}"
+            );
+            Err(GameWriteFailure::OpenGamesUnknown)
+        }
+    }
+}
 
 /// Whether any tab with unsaved work shows a game of `file`: a chapter or game is not added to the
 /// file then, as a save of that tab would meet a changed file.
@@ -463,15 +491,16 @@ pub(super) fn is_busy(busy: &[BusyGameInput], location: &GameLocation, stamp: &s
 }
 
 /// What a write needs besides the edit: the turn, the game, the source key of a plain
-/// database's game (a linked game's key is its collection), the change's title, the games open
-/// with unsaved changes and, for a game known by its moves, the main line it must still have.
+/// database's game (a linked game's key is its collection), the change's title, the window
+/// that knows the games open with unsaved changes and, for a game known by its moves, the main
+/// line it must still have.
 pub(crate) struct GameWrite<'a> {
     pub turn_id: &'a str,
     pub game: CoachGameRef,
     pub plain_source_key: Option<&'a str>,
     pub title: String,
     pub edit: &'a GameEdit,
-    pub busy: &'a [BusyGameInput],
+    pub window: Option<&'a dyn PersonalToolBridge>,
     /// The stored game must still have this main line.
     pub expected_line: Option<&'a ExpectedLine>,
     /// The stored game must still be exactly the one the edit was decided on.
@@ -493,6 +522,10 @@ const BUSY: &str = "The game is open in a tab with unsaved changes; ask the play
 const FILE_BUSY: &str =
     "The file is open in a tab with unsaved changes; ask the player to save or \
                          close it first. Nothing was added.";
+/// What the model reads for [`GameWriteFailure::OpenGamesUnknown`].
+pub(super) const OPEN_GAMES_UNKNOWN: &str =
+    "Studio could not tell which games are open with unsaved changes; nothing more was written. \
+     Ask the player to save or close edited games, then try once more.";
 const NO_SOURCE: &str = "This database is not available for Coach writes right now.";
 
 const TURN_LIMIT: &str = "This answer has written as many games as one answer may; nothing more \
@@ -551,7 +584,7 @@ fn kept_game(location: &GameLocation, edit: &GameEdit) -> KeptGame {
     }
 }
 
-/// Writes one change into one game: read, edit, record, write, confirm.
+/// Writes one change into one game: read, edit, ask for unsaved work, record, write, confirm.
 pub(crate) async fn write_stored_game(
     store: &dyn CoachGameStore,
     notebook: &Arc<NotebookStore>,
@@ -588,9 +621,6 @@ pub(crate) async fn write_stored_game(
         if stored.as_deref() != Some(expected.key.as_str()) {
             return refused(expected.refusal);
         }
-    }
-    if is_busy(write.busy, &game.location, &game.stamp) {
-        return refused(BUSY);
     }
     if write
         .expected_stamp
@@ -645,6 +675,11 @@ pub(crate) async fn write_stored_game(
     };
     if token.is_cancelled() {
         return Err(GameWriteFailure::Cancelled);
+    }
+    // Asked last, so that an edit the player begins meanwhile is seen.
+    let busy = busy_games(write.window, write.turn_id, token).await?;
+    if is_busy(&busy, &game.location, &game.stamp) {
+        return refused(BUSY);
     }
     let mut previous = PreviousGame {
         source: source_key.clone(),
@@ -777,7 +812,7 @@ pub(crate) struct GameCreation<'a> {
     pub place: NewGamePlace,
     pub title: String,
     pub pgn: String,
-    pub busy: &'a [BusyGameInput],
+    pub window: Option<&'a dyn PersonalToolBridge>,
 }
 
 /// What creating one game came to.
@@ -824,7 +859,8 @@ pub(crate) async fn create_stored_game(
     if let NewGamePlace::File { file, .. } | NewGamePlace::Collection(CollectionEnd { file, .. }) =
         &place
     {
-        if file_is_busy(creation.busy, file) {
+        let busy = busy_games(creation.window, creation.turn_id, token).await?;
+        if file_is_busy(&busy, file) {
             return refused(FILE_BUSY);
         }
     }

@@ -14,18 +14,23 @@ import type { TreeNode, TreeState } from "@/utils/treeReducer";
  */
 export function currentTabTreeState(
     tab: Tab,
-): { root?: TreeNode; sourceStamp: TreeState["sourceStamp"] } | null {
+): { root?: TreeNode; sourceStamp: TreeState["sourceStamp"]; dirty: boolean } | null {
     const cached = getCachedTreeStore(tab.value);
     if (cached) {
         const state = cached.getState();
-        return { root: state.root, sourceStamp: state.sourceStamp };
+        return { root: state.root, sourceStamp: state.sourceStamp, dirty: state.dirty };
     }
     const key = getTabTreeKey(tab);
     const stored = tabStorage.inspectTree(key, key !== tab.value);
     if (stored.kind !== "available") return null;
-    const state = stored.value.state as { root?: TreeNode; sourceStamp?: unknown };
+    const state = stored.value.state as {
+        root?: TreeNode;
+        sourceStamp?: unknown;
+        dirty?: unknown;
+    };
     return {
         root: state.root,
         sourceStamp: typeof state.sourceStamp === "string" ? state.sourceStamp : null,
+        dirty: state.dirty === true,
     };
 }

@@ -10,7 +10,7 @@ import type {
 import { exactPlayer } from "@/components/databases/opponentLookup";
 import { getCardStatus, getStats, inScopeCards } from "@/components/files/opening";
 import { normalizeError, warnSafely } from "@/platform/errors";
-import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
+import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom, tabsAtom } from "@/state/atoms";
 import { coachToolHostAtom } from "@/state/coachToolHost";
 import { createFile } from "@/utils/files";
 import { reconcileWorkspaceListing } from "@/utils/workspaceListing";
@@ -819,6 +819,12 @@ export async function answerPersonalTool(
                     );
                 case "repertoireMoveLosses":
                     return await repertoireMoveLosses(request);
+                case "busyGames": {
+                    // Loaded with the turn already, which reads the board's stored game with it.
+                    const { busyGames } = await import("@/state/coachGameTabs");
+                    const games = busyGames(atoms.get(tabsAtom));
+                    return games ? { kind: "busyGames", games } : error("unavailable");
+                }
                 case "confirmRepertoireMoves":
                     return await confirmRepertoireMoves(atoms, request, controller.signal);
             }

@@ -26,7 +26,7 @@ import { isTabOfFileGame, isTreeTab } from "@/utils/tabs";
 import { currentTabTreeState } from "@/utils/tabTree";
 import { pathAcrossTrees, type TreeState } from "@/utils/treeReducer";
 
-/** The most busy games a turn may name (`MAX_BUSY_GAMES` in `coach/game_comments.rs`). */
+/** The most busy games one answer names (`MAX_BUSY_GAMES` in `coach/game_comments.rs`). */
 export const MAX_BUSY_GAMES = 64;
 
 /** A tree's stamp as its tab holds it now: the loaded store's, or the stored tree's. */
@@ -36,8 +36,9 @@ function tabSourceStamp(tab: Tab): string | null {
 
 /**
  * The stored games the Coach must not write: every tab holding one with unsaved changes, in
- * conflict or unreadable, as the quit gate judges them, loaded or only stored. `null` when there
- * are more than a turn may name; the turn then offers no comment writing at all.
+ * conflict or unreadable, as the quit gate judges them, loaded or only stored. Native code asks for
+ * them right before each write. `null` when there are more than one answer names; the Coach then
+ * writes none.
  */
 export function busyGames(tabs: readonly Tab[]): BusyGameInput[] | null {
     const busy: BusyGameInput[] = [];
@@ -241,6 +242,26 @@ async function reloadDatabaseTab(
     followMovedGame(host, tab, movedTo);
 }
 
+/**
+ * Shows a tab's conflict at once when its stored game became another version under unsaved
+ * changes, not only at its next save. `stampBefore` is the tab's stamp before the game was read: a
+ * save that landed since makes the read an older one.
+ */
+function showConflictOfEditedTab(
+    host: CoachGameTabsHost,
+    tab: Tab,
+    stampBefore: string | null,
+    stored: TreeState,
+): void {
+    if (!sameTab(host, tab)) return;
+    const current = currentTabTreeState(tab);
+    if (!current?.dirty || !stampBefore || current.sourceStamp !== stampBefore) return;
+    if (stored.sourceStamp === stampBefore) return;
+    const { state } = getFileFreshness(tab.value);
+    if (state === "conflict" || state === "unavailable") return;
+    setFileFreshness(tab.value, "conflict", { conflictReason: "changed" });
+}
+
 /** The running reloads of each database's tabs, by its handle; an entry leaves with its last one. */
 const databaseReloads = new Map<string, Promise<void>>();
 
@@ -279,9 +300,10 @@ function tabsOfDatabase(host: CoachGameTabsHost, database: DatabaseHandle): Data
 
 /**
  * Brings open tabs to a game the Coach just wrote or restored. Clean plain-database tabs showing
- * it are reloaded (`reloadDatabaseTab`). A linked game's tabs are file tabs: a verified one is
- * asked to check its file again, so the file check (`FileBackedGate`) is the one path that
- * installs the new version, whether the poll or this event reaches the tab first.
+ * it are reloaded (`reloadDatabaseTab`); one with unsaved changes shows the conflict. A linked
+ * game's tabs are file tabs: a verified one is asked to check its file again, so the file check
+ * (`FileBackedGate`) is the one path that installs the new version, whether the poll or this
+ * event reaches the tab first.
  */
 export async function refreshCoachGameTabs(
     host: CoachGameTabsHost,
@@ -294,13 +316,22 @@ export async function refreshCoachGameTabs(
                 ({ gameOrigin }) => gameOrigin.gameId === gameId,
             );
             if (showing.length === 0) return;
+            const stampsBefore = showing.map(tabSourceStamp);
             // One read serves every tab showing the game.
             const tree = readGame(host, database, gameId);
             const read = async (): Promise<GameRead> => {
                 const next = await tree;
                 return next === null || next === "failed" ? next : { tree: next };
             };
-            await Promise.all(showing.map((tab) => reloadDatabaseTab(host, tab, read)));
+            await Promise.all(
+                showing.map(async (tab, index) => {
+                    await reloadDatabaseTab(host, tab, read);
+                    const stored = await tree;
+                    if (stored && stored !== "failed") {
+                        showConflictOfEditedTab(host, tab, stampsBefore[index], stored);
+                    }
+                }),
+            );
         });
         return;
     }

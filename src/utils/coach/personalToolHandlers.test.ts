@@ -4,10 +4,12 @@ import { parseSan } from "chessops/san";
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { DatabaseHandle, FileWorkspaceHandle, PersonalToolCall } from "@/bindings";
-import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
+import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom, tabsAtom } from "@/state/atoms";
+import { MAX_BUSY_GAMES } from "@/state/coachGameTabs";
 import type { IndexedRepertoireChapter, RepertoireSnapshot } from "@/state/repertoireIndex";
 import { repertoireMark } from "@/utils/coach/repertoireLinks";
-import { getBoardState } from "@/utils/treeReducer";
+import { tabStorage } from "@/state/store/tabStorage";
+import { defaultTree, getBoardState } from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({
     refreshRepertoireIndex: vi.fn(),
@@ -712,6 +714,38 @@ describe("answerPersonalTool", () => {
         return store;
     };
     const signal = () => new AbortController().signal;
+
+    test("names the games open with unsaved changes as they are when asked", async () => {
+        const store = atoms();
+        const database: DatabaseHandle = { id: { id: "games-db" }, kind: "database" };
+        const tabs = Array.from({ length: MAX_BUSY_GAMES + 1 }, (_, index) => ({
+            value: `dddddddd-dddd-4ddd-8ddd-${String(index).padStart(12, "0")}`,
+            name: "Game",
+            type: "analysis" as const,
+            gameOrigin: { kind: "database" as const, database, gameId: index },
+        }));
+        const ask = () => answerPersonalTool(store, { kind: "busyGames" }, signal());
+        const show = (count: number, dirty: boolean) => {
+            for (const { value } of tabs.slice(0, count)) {
+                tabStorage.seed(value, { ...defaultTree(), dirty });
+            }
+            store.set(tabsAtom, tabs.slice(0, count));
+        };
+        try {
+            show(1, false);
+            expect(await ask()).toEqual({ kind: "busyGames", games: [] });
+            show(1, true);
+            const busy = { kind: "database", database, gameId: 0 };
+            expect(await ask()).toEqual({ kind: "busyGames", games: [busy] });
+            show(MAX_BUSY_GAMES, true);
+            expect(await ask()).toMatchObject({ games: { length: MAX_BUSY_GAMES } });
+            // More than one answer names: the Coach must not take the list for the whole one.
+            show(MAX_BUSY_GAMES + 1, true);
+            expect(await ask()).toEqual({ kind: "error", code: "unavailable" });
+        } finally {
+            for (const { value } of tabs) tabStorage.remove(value);
+        }
+    });
 
     test("repertoire_lookup reads with colour, line ends and chapter titles, and adds the position's practice card", async () => {
         // White's card after 1. e4 c5 (a continuation follows).

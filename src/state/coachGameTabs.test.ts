@@ -179,7 +179,7 @@ describe("busy games", () => {
         ]);
     });
 
-    test("more busy games than a turn may name write no comments at all", () => {
+    test("more busy games than one answer may name are not named at all", () => {
         const tabs = Array.from({ length: MAX_BUSY_GAMES + 1 }, (_, index) => {
             const tab = databaseTab(index + 1);
             stored(tab, game(oldStamp, "", true));
@@ -307,6 +307,97 @@ describe("a game that is gone after the undo of its creation", () => {
         await refreshCoachGameTabs(failingBackground, event());
         expect(failingBackground.getTabs()[0]).toBe(background);
         expect(storedState(background)).toMatchObject({ dirty: false, sourceStamp: oldStamp });
+    });
+});
+
+describe("a Coach write to a game with unsaved changes", () => {
+    const conflict = { state: "conflict", conflictReason: "changed" };
+
+    test("shows the conflict of its loaded and its stored tab at once and keeps the edits", async () => {
+        const open = databaseTab();
+        const store = loaded(open, game(oldStamp, "Mine", true));
+        const background = databaseTab();
+        stored(background, game(oldStamp, "Mine", true));
+        await refreshCoachGameTabs(
+            {
+                setTabs,
+                getTabs: () => [open, background],
+                readTree: async () => game(newStamp, "The Coach's"),
+            },
+            event(),
+        );
+        expect(getFileFreshness(open.value)).toMatchObject(conflict);
+        expect(getFileFreshness(background.value)).toMatchObject(conflict);
+        for (const state of [store.getState(), storedState(background)]) {
+            expect(state).toMatchObject({ dirty: true, sourceStamp: oldStamp });
+            expect(state.root.children[0].children[0].comment).toBe("Mine");
+        }
+    });
+
+    test("shows it when the editing began while the game was read", async () => {
+        const tab = databaseTab();
+        const store = loaded(tab, game(oldStamp));
+        await refreshCoachGameTabs(
+            {
+                setTabs,
+                getTabs: () => [tab],
+                readTree: async () => {
+                    await Promise.resolve();
+                    store.setState({ dirty: true });
+                    return game(newStamp);
+                },
+            },
+            event(),
+        );
+        expect(getFileFreshness(tab.value)).toMatchObject(conflict);
+    });
+
+    test("leaves a tab that was closed meanwhile, or that shows a problem already, as it is", async () => {
+        const closed = databaseTab();
+        loaded(closed, game(oldStamp, "", true));
+        let tabs = [closed];
+        const readTree = async () => {
+            await Promise.resolve();
+            tabs = [];
+            return game(newStamp);
+        };
+        await refreshCoachGameTabs({ setTabs, getTabs: () => tabs, readTree }, event());
+        expect(getFileFreshness(closed.value).state).toBe("unverified");
+
+        for (const known of [
+            { state: "unavailable", conflictReason: null },
+            { state: "conflict", conflictReason: "save-refused" },
+        ] as const) {
+            const tab = databaseTab();
+            loaded(tab, game(oldStamp, "", true));
+            setFileFreshness(tab.value, known.state, known);
+            await refreshCoachGameTabs(
+                { setTabs, getTabs: () => [tab], readTree: async () => game(newStamp) },
+                event(),
+            );
+            expect(getFileFreshness(tab.value)).toMatchObject(known);
+        }
+    });
+
+    test.each([
+        ["the stored game is the version it shows", oldStamp, oldStamp],
+        ["its own save landed during the read", newStamp, "c".repeat(64)],
+    ])("shows none when %s", async (_case, read, stampAfter) => {
+        const tab = databaseTab();
+        const store = loaded(tab, game(oldStamp, "", true));
+        await refreshCoachGameTabs(
+            {
+                setTabs,
+                getTabs: () => [tab],
+                readTree: async () => {
+                    await Promise.resolve();
+                    store.setState({ sourceStamp: stampAfter });
+                    return game(read);
+                },
+            },
+            event(),
+        );
+        expect(getFileFreshness(tab.value).state).toBe("unverified");
     });
 });
 

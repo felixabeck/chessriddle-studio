@@ -15,7 +15,7 @@ use super::{
     game_comments::{
         create_stored_game, is_busy, undo_everywhere, undo_one_everywhere, write_stored_game,
         BusyGameInput, CoachGameStore, CreatedGame, GameCreateOutcome, GameCreation, GameEdit,
-        GameWrite, GameWriteOutcome, NewGamePlace,
+        GameWrite, GameWriteFailure, GameWriteOutcome, NewGamePlace, MAX_BUSY_GAMES,
     },
     game_note_tools::ReviewSourceInput,
     material_file::MaterialFileStore,
@@ -24,6 +24,10 @@ use super::{
         CoachUndoReason, CoachUndoResult, CoachUndoSelection, CoachWriteEntryInput,
         NotebookEntryKind, NotebookError, NotebookStore, MAX_COACH_GAME_CHANGES_PER_TURN,
         MAX_COACH_GAME_CONTENTS,
+    },
+    personal_bridge::{
+        tests::FakeBridge, BridgeFailure, PersonalToolBridge, PersonalToolCall,
+        PersonalToolErrorCode, PersonalToolOutcome,
     },
 };
 use crate::{
@@ -387,6 +391,38 @@ impl CoachGameStore for MemoryGames {
     }
 }
 
+/// A window with `busy` games open with unsaved changes; `other` answers every other call.
+struct Window {
+    busy: Vec<BusyGameInput>,
+    other: Option<Arc<dyn PersonalToolBridge>>,
+}
+
+impl Window {
+    fn with(busy: &[BusyGameInput]) -> Self {
+        Self {
+            busy: busy.to_vec(),
+            other: None,
+        }
+    }
+}
+
+#[async_trait]
+impl PersonalToolBridge for Window {
+    async fn ask(
+        &self,
+        call: PersonalToolCall,
+        token: &CancellationToken,
+    ) -> Result<PersonalToolOutcome, BridgeFailure> {
+        match (call, &self.other) {
+            (PersonalToolCall::BusyGames, _) => Ok(PersonalToolOutcome::BusyGames {
+                games: self.busy.clone(),
+            }),
+            (call, Some(other)) => other.ask(call, token).await,
+            _ => Err(BridgeFailure::Unavailable),
+        }
+    }
+}
+
 pub(super) fn database() -> DatabaseHandle {
     DatabaseHandle::new(PathRef {
         id: "db-handle".into(),
@@ -475,7 +511,7 @@ async fn write_edit(
             plain_source_key: Some(SOURCE),
             title: "White – Black".into(),
             edit,
-            busy,
+            window: Some(&Window::with(busy)),
             expected_line: None,
             expected_stamp: None,
         },
@@ -788,7 +824,7 @@ async fn an_earlier_change_of_a_game_or_an_added_chapter_names_the_later_one() {
                 },
                 title: "Chapter".into(),
                 pgn: pgn.into(),
-                busy: &[],
+                window: Some(&Window::with(&[])),
             },
             &CancellationToken::new(),
         )
@@ -960,7 +996,7 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
             plain_source_key: None,
             title: "x".into(),
             edit: &GameEdit::Comments(comment("No source.")),
-            busy: &[],
+            window: Some(&Window::with(&[])),
             expected_line: None,
             expected_stamp: None,
         },
@@ -987,6 +1023,111 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
         "{outcome:?}"
     );
     assert_eq!(games.moves(), before);
+}
+
+/// The list of the turn's start says nothing about an edit made since: the window is asked right
+/// before the write, and a window that cannot tell stops it.
+#[tokio::test]
+async fn a_game_is_written_only_while_the_window_says_it_has_no_unsaved_changes() {
+    let (notebook, _files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let edit = GameEdit::Comments(comment("Asked first."));
+    let write_with = |window: Option<Arc<FakeBridge>>| {
+        let (games, notebook, edit) = (&games, &notebook, &edit);
+        async move {
+            write_stored_game(
+                &**games,
+                notebook,
+                GameWrite {
+                    turn_id: TURN,
+                    game: CoachGameRef::Database {
+                        database: database(),
+                        game_id: 7,
+                    },
+                    plain_source_key: Some(SOURCE),
+                    title: "White – Black".into(),
+                    edit,
+                    window: window
+                        .as_deref()
+                        .map(|window| window as &dyn PersonalToolBridge),
+                    expected_line: None,
+                    expected_stamp: None,
+                },
+                &CancellationToken::new(),
+            )
+            .await
+        }
+    };
+    let window = |answer| {
+        Some(Arc::new(FakeBridge {
+            answer,
+            asked: Mutex::default(),
+        }))
+    };
+    let busy = |game_id| {
+        Ok(PersonalToolOutcome::BusyGames {
+            games: vec![BusyGameInput::Database {
+                database: database(),
+                game_id,
+            }],
+        })
+    };
+    let outcome = write_with(window(busy(7))).await.unwrap();
+    assert!(
+        matches!(&outcome, GameWriteOutcome::Refused(text) if text.contains("unsaved changes")),
+        "{outcome:?}"
+    );
+    let too_many = Ok(PersonalToolOutcome::Error {
+        code: PersonalToolErrorCode::Unavailable,
+    });
+    for silent in [
+        window(Err(BridgeFailure::TooSlow)),
+        window(Err(BridgeFailure::Lost)),
+        window(too_many),
+        None,
+    ] {
+        let outcome = write_with(silent).await;
+        assert!(
+            matches!(outcome, Err(GameWriteFailure::OpenGamesUnknown)),
+            "{outcome:?}"
+        );
+    }
+    let cancelled = write_with(window(Err(BridgeFailure::Cancelled))).await;
+    assert!(matches!(cancelled, Err(GameWriteFailure::Cancelled)));
+    assert_eq!(games.moves(), e4_e5());
+    assert!(notebook
+        .list_coach_changes(Some(TURN.into()))
+        .await
+        .unwrap()
+        .is_empty());
+
+    let other_game_open = window(busy(8)).unwrap();
+    let outcome = write_with(Some(Arc::clone(&other_game_open)))
+        .await
+        .unwrap();
+    assert!(
+        matches!(outcome, GameWriteOutcome::Written { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        *other_game_open.asked.lock().unwrap(),
+        [PersonalToolCall::BusyGames]
+    );
+}
+
+#[test]
+fn a_window_names_no_more_busy_games_than_the_bound() {
+    let named = |count| PersonalToolOutcome::BusyGames {
+        games: vec![
+            BusyGameInput::Database {
+                database: database(),
+                game_id: 7,
+            };
+            count
+        ],
+    };
+    assert!(named(MAX_BUSY_GAMES).fits());
+    assert!(!named(MAX_BUSY_GAMES + 1).fits());
 }
 
 #[test]
@@ -1315,12 +1456,54 @@ async fn create_beside(
             },
             title: "Anna – Ben".into(),
             pgn: pgn.into(),
-            busy,
+            window: Some(&Window::with(busy)),
         },
         &CancellationToken::new(),
     )
     .await
     .unwrap()
+}
+
+/// A new game in a plain database touches no open tab, so no window has to answer for it.
+#[tokio::test]
+async fn a_game_is_created_in_a_plain_database_without_a_window() {
+    let (notebook, _files, _dir) = stores();
+    let games = MemoryGames::new(e4_e5());
+    let creation = |games: &Arc<MemoryGames>| {
+        let games = Arc::clone(games);
+        let notebook = Arc::clone(&notebook);
+        async move {
+            create_stored_game(
+                &*games,
+                &notebook,
+                GameCreation {
+                    turn_id: TURN,
+                    place: NewGamePlace::Database {
+                        database: database(),
+                        source_key: SOURCE.into(),
+                    },
+                    title: "Anna – Ben".into(),
+                    pgn: "1. e4 *".into(),
+                    window: None,
+                },
+                &CancellationToken::new(),
+            )
+            .await
+        }
+    };
+    // A linked collection's file may be open: without an answer it takes no game.
+    *games.linked.lock().unwrap() = Some(3);
+    let linked = creation(&games).await;
+    assert!(
+        matches!(linked, Err(GameWriteFailure::OpenGamesUnknown)),
+        "{linked:?}"
+    );
+    *games.linked.lock().unwrap() = None;
+    let plain = creation(&games).await;
+    assert!(
+        matches!(plain, Ok(GameCreateOutcome::Created { .. })),
+        "{plain:?}"
+    );
 }
 
 #[tokio::test]
@@ -1641,7 +1824,7 @@ mod tool {
                 &self.sources,
                 None,
                 board.then_some((&self.board, None)),
-                &[],
+                Some(Arc::new(Window::with(&[]))),
                 CancellationToken::new(),
             )
         }
@@ -1693,6 +1876,72 @@ mod tool {
         let many = call(&s.tools(true, true), json!({ "games": six })).await;
         assert!(many.to_string().contains("Give 1 to 5 games"), "{many}");
         assert_eq!(s.games.moves(), reviewed_moves());
+    }
+
+    /// Answers the first question with no busy game and the later ones with `later`.
+    struct ChangesMind {
+        later: Result<PersonalToolOutcome, BridgeFailure>,
+        asked: Mutex<usize>,
+    }
+
+    #[async_trait]
+    impl PersonalToolBridge for ChangesMind {
+        async fn ask(
+            &self,
+            call: PersonalToolCall,
+            _token: &CancellationToken,
+        ) -> Result<PersonalToolOutcome, BridgeFailure> {
+            assert_eq!(call, PersonalToolCall::BusyGames);
+            let mut asked = self.asked.lock().unwrap();
+            *asked += 1;
+            if *asked == 1 {
+                return Ok(PersonalToolOutcome::BusyGames { games: Vec::new() });
+            }
+            self.later.clone()
+        }
+    }
+
+    /// Three writes of one call in such a window: the outcomes, and how often it was asked.
+    async fn three_writes(later: Result<PersonalToolOutcome, BridgeFailure>) -> (Value, usize) {
+        let s = setup(reviewed_moves()).await;
+        let window = Arc::new(ChangesMind {
+            later,
+            asked: Mutex::new(0),
+        });
+        let mut tools = s.tools(true, true);
+        tools.bridge = Some(window.clone());
+        let games = ["First.", "Second.", "Third."].map(|text| on_e4("board", text));
+        let answer = call(&tools, json!({ "games": games })).await;
+        let asked = *window.asked.lock().unwrap();
+        (answer["games"].clone(), asked)
+    }
+
+    #[tokio::test]
+    async fn the_window_is_asked_again_before_each_game_of_a_call() {
+        let (games, asked) = three_writes(Ok(PersonalToolOutcome::BusyGames {
+            games: vec![BusyGameInput::Database {
+                database: database(),
+                game_id: 7,
+            }],
+        }))
+        .await;
+        assert_eq!(games[0]["outcome"], "written", "{games}");
+        for later in [&games[1], &games[2]] {
+            assert_eq!(later["outcome"], "refused", "{games}");
+            assert!(later.to_string().contains("unsaved changes"), "{games}");
+        }
+        assert_eq!(asked, 3);
+    }
+
+    /// A window that hangs holds up one game, not every game of the call.
+    #[tokio::test]
+    async fn a_window_that_stops_answering_ends_the_call() {
+        let (games, asked) = three_writes(Err(BridgeFailure::TooSlow)).await;
+        assert_eq!(games[0]["outcome"], "written", "{games}");
+        assert_eq!(games[1]["outcome"], "notAttempted", "{games}");
+        assert!(games.to_string().contains("could not tell"), "{games}");
+        assert_eq!(games[2]["outcome"], "notAttempted", "{games}");
+        assert_eq!(asked, 2);
     }
 
     #[tokio::test]
@@ -2279,7 +2528,7 @@ mod tool {
                 std::fs::read_to_string(self.fixture.path("club")).unwrap()
             }
 
-            fn tools<'a>(&'a self, busy: &'a [BusyGameInput]) -> CommentWriteTools<'a> {
+            fn tools(&self, busy: &[BusyGameInput]) -> CommentWriteTools<'_> {
                 let mut tools = CommentWriteTools::new(
                     Arc::clone(&self.setup.notebook),
                     Some(Arc::clone(&self.store)),
@@ -2291,7 +2540,7 @@ mod tool {
                     &self.setup.sources,
                     None,
                     None,
-                    busy,
+                    Some(Arc::new(Window::with(busy))),
                     CancellationToken::new(),
                 );
                 tools.access = Some(Arc::new(NativeLookupDatabases::new(
@@ -2598,7 +2847,7 @@ mod tool {
                 &s,
                 vec![head("Open games", None), head("Sicilian", Some(SICILIAN))],
             );
-            let tools = s.tools(false, false).with_repertoire(&files, None);
+            let tools = s.tools(false, false).with_repertoire(&files);
             let listing = call_text(&tools, READ_REPERTOIRE, json!({ "file": alias })).await;
             assert!(
                 listing.contains(&format!("{alias}:1 Open games")),
@@ -2619,7 +2868,7 @@ mod tool {
 
             *s.games.file_text.lock().unwrap() =
                 Some("[White \"Open games\"]\n\n1. e4 e5 *\n".into());
-            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let tools = s.tools(true, false).with_repertoire(&files);
             let answer = call_text(
                 &tools,
                 WRITE_REPERTOIRE,
@@ -2667,7 +2916,7 @@ mod tool {
             let s = setup(e4_e5()).await;
             let files = files();
             let chapter = format!("{}:1", files[0].alias);
-            let tools = s.tools(true, true).with_repertoire(&files, None);
+            let tools = s.tools(true, true).with_repertoire(&files);
             let file = "[White \"Open games\"]\n\n1. e4 e5 {Old.} 2. Nf3 *\n";
             *s.games.file_text.lock().unwrap() = Some(file.into());
             let set = |game: &str, training: &str| {
@@ -2705,7 +2954,7 @@ mod tool {
             let s = setup(e4_e5()).await;
             let files = files();
             let alias = files[0].alias.clone();
-            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let tools = s.tools(true, false).with_repertoire(&files);
             let seconds = [
                 "a3", "a4", "b3", "b4", "c3", "c4", "d3", "d4", "f3", "f4", "g3", "g4",
             ];
@@ -2766,7 +3015,7 @@ mod tool {
             let s = setup(e4_e5()).await;
             let files = files();
             let alias = files[0].alias.clone();
-            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let tools = s.tools(true, false).with_repertoire(&files);
             let chapters: Vec<Value> = (0..20)
                 .map(|n| json!({ "title": format!("{n} {}", "x".repeat(1_500)), "line": ["e4"] }))
                 .collect();
@@ -2795,7 +3044,7 @@ mod tool {
                 .map(|n| head(&format!("Chapter {n} {}", "x".repeat(40)), None))
                 .collect();
             holds(&s, heads);
-            let tools = s.tools(false, false).with_repertoire(&files, None);
+            let tools = s.tools(false, false).with_repertoire(&files);
             let mut next = Some(0);
             let mut seen = 0;
             while let Some(offset) = next {
@@ -2848,7 +3097,7 @@ mod tool {
                 &s,
                 vec![head("Sicilian", Some(SICILIAN)), head("Caro", Some(CARO))],
             );
-            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let tools = s.tools(true, false).with_repertoire(&files);
             let answer = add(&tools, line.clone()).await;
             assert!(answer.contains("Give one of these as fen"), "{answer}");
             assert!(
@@ -2891,10 +3140,10 @@ mod tool {
                 &s.sources,
                 None,
                 None,
-                &busy,
+                Some(Arc::new(Window::with(&busy))),
                 CancellationToken::new(),
             )
-            .with_repertoire(&files, None);
+            .with_repertoire(&files);
             let mut named = line;
             named["fen"] = json!(CARO);
             let answer = add(&busy_tools, named).await;
@@ -2905,6 +3154,18 @@ mod tool {
         async fn add_chapter(tools: &CommentWriteTools<'_>, alias: &str, chapter: Value) -> String {
             let arguments = json!({ "file": alias, "add_chapters": [chapter] });
             call_text(tools, WRITE_REPERTOIRE, arguments).await
+        }
+
+        /// The tools in a window without unsaved changes, whose other calls `other` answers.
+        fn in_window<'a>(
+            mut tools: CommentWriteTools<'a>,
+            other: Arc<dyn PersonalToolBridge>,
+        ) -> CommentWriteTools<'a> {
+            tools.bridge = Some(Arc::new(Window {
+                busy: Vec::new(),
+                other: Some(other),
+            }));
+            tools
         }
 
         fn bridge(answer: Result<PersonalToolOutcome, BridgeFailure>) -> Arc<FakeBridge> {
@@ -2949,7 +3210,7 @@ mod tool {
                 ],
             }));
             let window: Arc<dyn PersonalToolBridge> = fake.clone();
-            let tools = s.tools(true, false).with_repertoire(&files, Some(window));
+            let tools = in_window(s.tools(true, false).with_repertoire(&files), window);
             let apply = json!({ "file": alias, "action": "apply",
                 "keep": [{ "fen": "f", "move": "Nf3" }], "leave": ["g"] });
             let answer = call_text(&tools, TRAIN_ONE_MOVE, apply).await;
@@ -2997,7 +3258,7 @@ mod tool {
                 chapters: vec![pause_nc3(1, "read before a change".into())],
             }));
             let window: Arc<dyn PersonalToolBridge> = stale;
-            let tools = s.tools(true, false).with_repertoire(&files, Some(window));
+            let tools = in_window(s.tools(true, false).with_repertoire(&files), window);
             let apply = json!({ "file": alias, "action": "apply" });
             let answer = call_text(&tools, TRAIN_ONE_MOVE, apply).await;
             assert!(answer.contains("changed after it was read"), "{answer}");
@@ -3028,7 +3289,7 @@ mod tool {
                 chapters: vec![pause_nc3(1, stamp), black],
             }));
             let window: Arc<dyn PersonalToolBridge> = fake;
-            let tools = s.tools(true, false).with_repertoire(&files, Some(window));
+            let tools = in_window(s.tools(true, false).with_repertoire(&files), window);
             let apply = json!({ "file": files[0].alias, "action": "apply" });
             let answer = call_text(&tools, TRAIN_ONE_MOVE, apply).await;
             assert!(answer.contains("\"unchanged\""), "{answer}");
@@ -3069,7 +3330,7 @@ mod tool {
             ] {
                 let fake = bridge(answer);
                 let window: Arc<dyn PersonalToolBridge> = fake.clone();
-                let tools = s.tools(true, false).with_repertoire(&files, Some(window));
+                let tools = in_window(s.tools(true, false).with_repertoire(&files), window);
                 let text = call_text(&tools, TRAIN_ONE_MOVE, list.clone()).await;
                 assert!(text.contains(expected), "{expected}: {text}");
                 assert!(matches!(
@@ -3096,7 +3357,7 @@ mod tool {
                 (false, list.clone(), "switched off"),
             ] {
                 let window: Arc<dyn PersonalToolBridge> = fake.clone();
-                let tools = s.tools(writes, false).with_repertoire(&files, Some(window));
+                let tools = in_window(s.tools(writes, false).with_repertoire(&files), window);
                 let text = call_text(&tools, TRAIN_ONE_MOVE, arguments).await;
                 assert!(text.contains(expected), "{expected}: {text}");
             }
@@ -3149,7 +3410,7 @@ mod tool {
             ] {
                 let fake = bridge(answer);
                 let window: Arc<dyn PersonalToolBridge> = fake.clone();
-                let tools = s.tools(true, false).with_repertoire(&[], Some(window));
+                let tools = in_window(s.tools(true, false).with_repertoire(&[]), window);
                 let text = call_text(&tools, CREATE_REPERTOIRE, create.clone()).await;
                 assert!(text.contains(expected), "{expected}: {text}");
                 let asked = fake.asked.lock().unwrap();
@@ -3164,7 +3425,7 @@ mod tool {
             // Chapters from two starts make no file, and nothing is asked.
             let fake = bridge(Ok(PersonalToolOutcome::Ok { text: "x".into() }));
             let window: Arc<dyn PersonalToolBridge> = fake.clone();
-            let tools = s.tools(true, false).with_repertoire(&[], Some(window));
+            let tools = in_window(s.tools(true, false).with_repertoire(&[]), window);
             let two = json!({ "name": "Mixed", "color": "white", "chapters": [
                 { "title": "A", "line": ["e4"] },
                 { "title": "B", "line": ["d5"], "fen": CARO.replace(" w ", " b ") },
@@ -3182,7 +3443,7 @@ mod tool {
             holds(&s, vec![head("Open games", None)]);
             *s.games.file_text.lock().unwrap() =
                 Some("[White \"Open games\"]\n\n1. e4 e5 *\n".into());
-            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let tools = s.tools(true, false).with_repertoire(&files);
             let chapter = format!("{alias}:1");
             let read = call_text(
                 &tools,
@@ -3244,7 +3505,7 @@ mod tool {
             holds(&s, vec![head("Open games", None)]);
             let other_file = FileWorkspaceHandle::new(PathRef { id: "other".into() });
             let line = json!({ "title": "Scotch", "line": ["e4", "e5", "Nf3", "Nc6", "d4"] });
-            let tools_with_busy = |busy| {
+            let tools_with_busy = |busy: &[BusyGameInput]| {
                 CommentWriteTools::new(
                     Arc::clone(&s.notebook),
                     Some(s.games.clone() as Arc<dyn CoachGameStore>),
@@ -3256,10 +3517,10 @@ mod tool {
                     &s.sources,
                     None,
                     None,
-                    busy,
+                    Some(Arc::new(Window::with(busy))),
                     CancellationToken::new(),
                 )
-                .with_repertoire(&files, None)
+                .with_repertoire(&files)
             };
             // A dirty tab of the first chapter holds the file; another file's tree does not.
             let busy = [BusyGameInput::File {
@@ -3284,13 +3545,33 @@ mod tool {
             assert_eq!(s.games.created.lock().unwrap().len(), 1);
         }
 
+        /// As with games: a window that hangs is asked for the first chapter only.
+        #[tokio::test]
+        async fn a_window_that_does_not_answer_ends_the_adding_of_chapters() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            holds(&s, vec![head("Open games", None)]);
+            let silent = bridge(Err(BridgeFailure::TooSlow));
+            let mut tools = s.tools(true, false).with_repertoire(&files);
+            tools.bridge = Some(silent.clone());
+            let arguments = json!({ "file": files[0].alias, "add_chapters": [
+                { "title": "Scotch", "line": ["e4", "e5", "Nf3", "Nc6", "d4"] },
+                { "title": "Italian", "line": ["e4", "e5", "Nf3", "Nc6", "Bc4"] },
+            ] });
+            let answer = call_text(&tools, WRITE_REPERTOIRE, arguments).await;
+            assert_eq!(answer.matches("notAttempted").count(), 2, "{answer}");
+            assert!(answer.contains("could not tell"), "{answer}");
+            assert_eq!(*silent.asked.lock().unwrap(), [PersonalToolCall::BusyGames]);
+            assert!(s.games.created.lock().unwrap().is_empty());
+        }
+
         #[tokio::test]
         async fn a_chapter_without_a_known_stamp_or_confirmation_offers_no_undo() {
             let s = setup(e4_e5()).await;
             let files = files();
             let alias = files[0].alias.clone();
             holds(&s, vec![head("Open games", None)]);
-            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let tools = s.tools(true, false).with_repertoire(&files);
             *s.games.chapter_stamp_unknown.lock().unwrap() = true;
             let line = json!({ "title": "Scotch", "line": ["e4", "e5", "Nf3", "Nc6", "d4"] });
             let answer = add_chapter(&tools, &alias, line).await;
@@ -3325,7 +3606,7 @@ mod tool {
             let s = setup(e4_e5()).await;
             let files = files();
             let alias = files[0].alias.clone();
-            let tools = s.tools(true, false).with_repertoire(&files, None);
+            let tools = s.tools(true, false).with_repertoire(&files);
             for (fail, words) in [
                 ((|| Error::FileTrashed) as fn() -> Error, "in the trash"),
                 (|| Error::ResourceLimit("big".into()), "too large"),
@@ -3372,7 +3653,7 @@ mod tool {
             assert!(read.contains("no such chapter"), "{read}");
             let fake = bridge(Ok(PersonalToolOutcome::Ok { text: "x".into() }));
             let window: Arc<dyn PersonalToolBridge> = fake.clone();
-            let tools = s.tools(true, false).with_repertoire(&[], Some(window));
+            let tools = in_window(s.tools(true, false).with_repertoire(&[]), window);
             for name in ["Caro/Kann", "e4: main", ".hidden", "a|b"] {
                 let create = json!({ "name": name, "color": "black",
                                      "chapters": [{ "title": "Main", "line": ["e4", "c6"] }] });

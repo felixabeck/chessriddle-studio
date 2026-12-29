@@ -1,5 +1,4 @@
 import type {
-    BusyGameInput,
     RepertoireFileInput,
     CoachChangeRecord,
     PersonalBoardInput,
@@ -161,11 +160,6 @@ type PersonalTurnPrepared = {
     overview?: PersonalOverviewInput;
     /** The ready review sources a note the Coach writes reads its game from (area 1). */
     reviewSources?: ReviewSourceInput[];
-    /**
-     * The stored games open with unsaved changes, which the Coach's writes leave alone (area 2);
-     * `null` when there are too many to name, so the turn writes into no game or repertoire.
-     */
-    busyGames?: BusyGameInput[] | null;
     /** The player's repertoire files, which the Coach reads and adds to (d-20261220-20). */
     repertoireFiles?: RepertoireFileInput[];
 };
@@ -404,8 +398,8 @@ const controller = createAiTurnController<
             ),
         ]);
         // Read last, when the turn is about to start: the stored game behind the board while its
-        // tab still shows the asked game unchanged, then the games open with unsaved changes (area 2).
-        const { boardStoredGame, busyGames } = await import("./coachGameTabs");
+        // tab still shows the asked game unchanged (area 2).
+        const { boardStoredGame } = await import("./coachGameTabs");
         const storedGame =
             board && request.board
                 ? await boardStoredGame(atoms.get(tabsAtom), request.board)
@@ -417,7 +411,6 @@ const controller = createAiTurnController<
             lookup,
             overview,
             reviewSources,
-            busyGames: busyGames(atoms.get(tabsAtom)),
             repertoireFiles,
         };
     },
@@ -451,12 +444,11 @@ const controller = createAiTurnController<
             ...(prepared.overview ? { overview: prepared.overview } : {}),
             // Read when the turn starts: the native side offers game-note writing only when on.
             writesGameNotes: atoms.get(coachWritesAtom).gameNotes,
-            // Without a complete list of the games open with unsaved changes, no comment is written.
-            writesGameComments:
-                atoms.get(coachWritesAtom).gameComments && prepared.busyGames != null,
+            // The games open with unsaved changes are asked for right before each write
+            // (`busyGames` in `personalToolHandlers.ts`), as the player edits on meanwhile.
+            writesGameComments: atoms.get(coachWritesAtom).gameComments,
             // Area 3: the plan, the calendar, the training log, reviews and material details.
             writesTraining: atoms.get(coachWritesAtom).training,
-            ...(prepared.busyGames?.length ? { busyGames: prepared.busyGames } : {}),
             ...(prepared.repertoireFiles?.length
                 ? { repertoireFiles: prepared.repertoireFiles }
                 : {}),
