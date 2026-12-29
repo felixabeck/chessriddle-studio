@@ -42971,7 +42971,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A review the player is writing can no longer be saved once the Coach has stored one for the same period, and the message does not say why
 
-* **ID:** f-20261229-19 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-19 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `src-tauri/src/coach/notebook/training.rs:2633-2651`, `:1149-1203`; `src/components/coach/TrainingReviewDialog.tsx:429-446`
@@ -42980,6 +42980,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** answer `Conflict` for a taken period. The present conflict text promises that a second Save replaces, so make that true: on this conflict the dialog looks up the stored review of the period, keeps the draft, and the next Save updates that review with `replace`. A period stored as skipped has no readable review; there the create should turn the skipped row into the review, as `coach_write_review` already does. `skip_training_review` shares the check: a skip of a period that now has a review must never replace it.
 * **Proof:** store test: `coach_write_review`, then `create_training_review` for that week answers `Conflict` and the stored text stays (red today); change the pinned assertion at `src-tauri/src/coach/notebook/tests.rs:5545-5563`. Dialog test: conflict, draft stays, second Save updates. Control: another week is stored.
 * **Prior art:** f-20261211-05, d-20261211-02 (cover updating only).
+* **Closed 2026-12-29 (Claude Code, Opus 5.6, drain):** in the commit that closes f-20261229-18. `create_training_review` takes the `EditBase` of d-20261211-02: a period with a review answers `Conflict`, the draft stays, and the next Save sends `replace`, which updates the row in one transaction. A skipped period's row becomes the review. `skip_training_review` answers `Conflict` for a taken period and never replaces a review; the Coach page then reloads its offers without an error. Rejected: looking up the stored review in the dialog (one more command, and another write can come between).
+* **Tests:** `the_players_new_review_replaces_the_coachs_only_on_purpose`, `the_players_review_takes_the_place_of_a_skipped_period`, the capacity test in `notebook/tests.rs`, and dialog and Coach page tests for the conflict.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"498b038f049c07465970400816b58a2ab828b74e07810e4e604fc78b30e845d5","header_sha256":"95c7b4e9dc4b38a5e62264ff3f69ea4e32a40ea1746cb5f89c9b9b9dec33e418","header_status":"handled","input_sha256":"284ffdd1d8e29606e6403c55bcea68ec9cb47f5b3b220f3fc81f4efdfe001d75","kind":"mutation-receipt","operation":"772e552ce32661a094057977905a52c6fda286a53aaeef29ea08c5c7ed05297c","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-19"],"target":"f-20261229-19","v":1} -->
 
 ### Removing a training area in the plan editor takes it off all past sessions, tasks and materials without a notice, and there is no way back
 
