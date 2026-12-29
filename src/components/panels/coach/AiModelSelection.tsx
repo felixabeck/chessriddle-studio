@@ -8,6 +8,7 @@ import AppPopover from "@/components/common/AppPopover";
 import { IconAction } from "@/components/common/IconAction";
 import {
   COACH_EFFORT_LEVELS,
+  coachConnectionProblem,
   coachConnectionsAtom,
   coachEffortLevels,
   coachModelsAtom,
@@ -27,6 +28,8 @@ import { coachModelCatalog, type ModelCatalog, type ModelNote } from "./modelCat
 
 /** The effort selector's entry for "send no effort level". */
 const PROVIDER_DEFAULT = "provider-default";
+/** Its entry for "none chosen" where the Coach and the Assistant then use different levels. */
+const PANEL_DEFAULTS = "panel-defaults";
 
 export type AiModelSelectionState = {
   connectionsState: CoachConnectionsState;
@@ -35,8 +38,9 @@ export type AiModelSelectionState = {
   connection: string | null;
   modelsState: CoachModelsState;
   /**
-   * Why no model can answer although one is chosen: the keyring did not answer for the chosen
-   * connection, or its model list could not be read. `null` while that is tried again.
+   * Why no model can answer although one is chosen: the chosen connection is not ready (its
+   * sign-in ended, it needs repair, or the keyring did not answer for it), or its model list could
+   * not be read. `null` while that is tried again.
    */
   problem: CoachError | null;
   /** The chosen connection or its model list is being read; a model may be there in a moment. */
@@ -55,6 +59,8 @@ export type AiModelSelectionState = {
   /** The recommended models among them, best first; empty while the list is not loaded. */
   recommended: ModelCatalog["recommended"];
   chosen: EffectiveCoachSelection;
+  /** The effort in effect in a panel that prefers this level when the user chose none. */
+  effortPreferring: (level: string) => string | null;
   selection: CoachSelection;
   setSelection: (next: CoachSelection) => void;
 };
@@ -64,8 +70,8 @@ export type AiModelSelectionState = {
  * sole connection counts as chosen without a click, so the model list is matched to it, not only
  * to the stored one), its model catalog, and the selection checked against both, with the
  * connection's recommended model while none is chosen. The catalog is kept while its inputs stay,
- * so `chosen.model` keeps its identity between renders. `unreachable` says that the keyring did not
- * answer for the stored connection.
+ * so `chosen.model` keeps its identity between renders. `storedProblem` says why the stored
+ * connection is not ready, `null` while it is, none is stored or it was removed.
  */
 function useResolvedAiSelection(
   connectionsState: CoachConnectionsState,
@@ -81,10 +87,8 @@ function useResolvedAiSelection(
     () => listedConnections.filter((connection) => connection.status === "ready"),
     [listedConnections],
   );
-  const unreachable = listedConnections.some(
-    (connection) =>
-      connection.handle === selection.connection && connection.status === "storageUnavailable",
-  );
+  const stored = listedConnections.find((listed) => listed.handle === selection.connection);
+  const storedProblem = stored ? coachConnectionProblem(stored) : null;
   const effective = effectiveCoachConnection(selection.connection, listedConnections);
   const connection = effective?.handle ?? null;
   const listed =
@@ -95,14 +99,22 @@ function useResolvedAiSelection(
     () => (listed ? coachModelCatalog(effective, listed) : null),
     [effective, listed],
   );
-  const chosen = effectiveCoachSelection(
-    selection,
-    listedConnections,
-    catalog?.models ?? null,
-    catalog?.startingEffort ?? defaultEffort,
-    catalog?.defaultModel ?? null,
-  );
-  return { connections, connection, unreachable, catalog, chosen };
+  const choosePreferring = (effort: string | undefined) =>
+    effectiveCoachSelection(
+      selection,
+      listedConnections,
+      catalog?.models ?? null,
+      catalog?.startingEffort ?? effort,
+      catalog?.defaultModel ?? null,
+    );
+  return {
+    connections,
+    connection,
+    storedProblem,
+    catalog,
+    chosen: choosePreferring(defaultEffort),
+    effortPreferring: (level: string) => choosePreferring(level).effort,
+  };
 }
 
 /**
@@ -118,12 +130,8 @@ export function useAiModelSelection({
   const [connectionsState, reloadConnections] = useAtom(coachConnectionsAtom);
   const [modelsState, loadModels] = useAtom(coachModelsAtom);
   const [selection, setSelection] = useAtom(coachSelectionAtom);
-  const { connections, connection, unreachable, catalog, chosen } = useResolvedAiSelection(
-    connectionsState,
-    modelsState,
-    selection,
-    defaultEffort,
-  );
+  const { connections, connection, storedProblem, catalog, chosen, effortPreferring } =
+    useResolvedAiSelection(connectionsState, modelsState, selection, defaultEffort);
   const models = catalog?.models ?? null;
   const modelsError =
     connection !== null && modelsState.status === "failed" && modelsState.connection === connection
@@ -154,7 +162,7 @@ export function useAiModelSelection({
   // The keyring did not answer for the connections, and it is asked again.
   const retryingList =
     reconnecting || (connectionsState.status !== "loading" && connectionsState.retrying === true);
-  const retryingConnection = unreachable && retryingList;
+  const retryingConnection = storedProblem === "storage" && retryingList;
   // A read that was superseded answers without writing the state, so the state's connection and
   // status decide as well, not the answer alone.
   const modelsSettled =
@@ -169,10 +177,10 @@ export function useAiModelSelection({
     void readModels(connection);
   }, [connection, readModels]);
 
-  const problem = reconnecting || retryingConnection ? null : unreachable ? "storage" : modelsError;
+  const problem = reconnecting || retryingConnection ? null : (storedProblem ?? modelsError);
   const reconnect = () => {
     setReconnecting(true);
-    void (unreachable ? reloadConnections() : readModels(connection)).finally(() => {
+    void (storedProblem ? reloadConnections() : readModels(connection)).finally(() => {
       if (mounted.current) setReconnecting(false);
     });
   };
@@ -193,6 +201,7 @@ export function useAiModelSelection({
     models,
     recommended: catalog?.recommended ?? [],
     chosen,
+    effortPreferring,
     selection,
     setSelection,
   };
@@ -251,7 +260,7 @@ export function AiModelSwitch({
 
 /**
  * Handles the connection-availability gates shared by the Coach and the Assistant:
- * loading, failed list, keyring unavailable, and no ready connection.
+ * loading, failed list, keyring unavailable, an ended or damaged connection, and none at all.
  */
 export function AiConnectionGate({
   connectionsState,
@@ -303,9 +312,20 @@ export function AiConnectionGate({
     );
   }
   if (readyConnections.length === 0) {
+    // A connection that is listed but not ready is named, an ended sign-in before a damaged one.
+    const listed = connectionsState.status === "ready" ? connectionsState.connections : [];
+    const unusable =
+      listed.find((connection) => connection.status === "signInAgain") ?? listed.at(0);
+    const reason = unusable ? coachConnectionProblem(unusable) : null;
     return (
       <Stack className={classes.empty} align="flex-start" gap="sm">
-        <Text>{noConnectionText}</Text>
+        {reason ? (
+          <Text c="danger" role="alert">
+            {errors[reason]}
+          </Text>
+        ) : (
+          <Text>{noConnectionText}</Text>
+        )}
         <Button variant="default" onClick={onOpenSettings}>
           {t("Coach.OpenSettings")}
         </Button>
@@ -468,9 +488,16 @@ export function AiModelFields({
   state,
   errors,
   inPopover = false,
+  coachDefaultEffort,
 }: {
   state: AiModelSelectionState;
   errors: Record<CoachError, string>;
+  /**
+   * Settings only, which speaks for both panels: the level the Coach prefers when none is chosen.
+   * While the Coach then uses another one than `state`, the effort names both, so that every level
+   * can still be chosen.
+   */
+  coachDefaultEffort?: string;
   /** Keeps the option lists inside the popover, so choosing an option does not close it. */
   inPopover?: boolean;
 }) {
@@ -492,7 +519,15 @@ export function AiModelFields({
   const keepModelListOpen = useRef(false);
 
   const reportsEffort = (chosen.model?.effortLevels.length ?? 0) > 0;
+  const coachEffort =
+    coachDefaultEffort === undefined ? chosen.effort : state.effortPreferring(coachDefaultEffort);
+  // They differ only while no effort is stored: a stored one is in effect in both.
+  const panelDefaults =
+    coachEffort !== null && chosen.effort !== null && coachEffort !== chosen.effort
+      ? `${t("PersonalCoach.Title")}: ${effortLabel(coachEffort)} · ${t("Assistant.Title")}: ${effortLabel(chosen.effort)}`
+      : null;
   const effortOptions = [
+    ...(panelDefaults ? [{ value: PANEL_DEFAULTS, label: panelDefaults }] : []),
     ...(reportsEffort ? [] : [{ value: PROVIDER_DEFAULT, label: t("Coach.Effort.Default") }]),
     ...(chosen.model ? coachEffortLevels(chosen.model) : COACH_EFFORT_LEVELS).map((level) => ({
       value: level,
@@ -570,7 +605,11 @@ export function AiModelFields({
         label={t("Coach.Effort")}
         comboboxProps={comboboxProps}
         data={effortOptions}
-        value={chosen.effort ?? (reportsEffort ? null : PROVIDER_DEFAULT)}
+        value={
+          panelDefaults
+            ? PANEL_DEFAULTS
+            : (chosen.effort ?? (reportsEffort ? null : PROVIDER_DEFAULT))
+        }
         allowDeselect={false}
         disabled={!chosen.model}
         onChange={(level) =>
@@ -579,7 +618,7 @@ export function AiModelFields({
           setSelection({
             connection,
             model: chosen.model?.id ?? null,
-            effort: level === PROVIDER_DEFAULT ? null : level,
+            effort: level === PROVIDER_DEFAULT || level === PANEL_DEFAULTS ? null : level,
           })
         }
       />

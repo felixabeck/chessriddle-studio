@@ -1,5 +1,5 @@
 import { Alert, Badge, Box, Button, Group, Loader, Stack, Text } from "@mantine/core";
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,10 +14,12 @@ import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
+  coachConnectionProblem,
   coachConnectionsAtom,
   coachPlanNoticeSeenAtom,
   coachSelectionAtom,
   openCoachUsage,
+  rereadCoachModelsAtom,
   selectCoachConnection,
 } from "@/state/coach";
 import AppModal from "../../common/AppModal";
@@ -34,20 +36,23 @@ type CheckResult = { models: ModelList } | { error: CoachError };
 
 function ConnectionRow({
   connection,
+  saves,
   onEdit,
   onRemove,
-  onRetry,
+  onReload,
 }: {
   connection: ConnectionSummary;
+  /** How often this connection was saved here: a check made before the newest save says nothing. */
+  saves: number;
   onEdit: () => void;
   onRemove: () => void;
-  /** Reads the list again: for a connection whose keyring entry could not be read just now. */
-  onRetry: () => void;
+  /** Reads the list again: the keyring did not answer, or a check found the sign-in ended. */
+  onReload: () => void;
 }) {
   const { t } = useTranslation();
   const messages = useCoachErrorMessages();
   const { pending, run, isMounted } = useSingleFlight();
-  const [checked, setChecked] = useState<CheckResult | null>(null);
+  const [lastCheck, setLastCheck] = useState<{ result: CheckResult; saves: number } | null>(null);
   const needsRepair = connection.status === "needsRepair";
   const signInAgain = connection.status === "signInAgain";
   // The keyring did not answer: nothing but the name is known, and nothing is wrong with the
@@ -55,17 +60,22 @@ function ConnectionRow({
   const unreachable = connection.status === "storageUnavailable";
   const signedIn = connection.kind !== "api";
   const grok = connection.kind === "grok";
+  // A connection that is not ready says so itself, in place of what a check said before.
+  const problem = coachConnectionProblem(connection);
+  const checked = problem === null && lastCheck?.saves === saves ? lastCheck.result : null;
 
   const check = () =>
     run(async () => {
-      setChecked(null);
+      setLastCheck(null);
       let result: CheckResult;
       try {
         result = { models: await tauri.coachModels(connection.handle) };
       } catch (cause) {
         result = { error: coachErrorCode(cause) };
       }
-      if (isMounted()) setChecked(result);
+      // The check found the sign-in ended: the list then says so, and offers to sign in again.
+      if ("error" in result && result.error === "signInAgain") onReload();
+      if (isMounted()) setLastCheck({ result, saves });
     });
 
   return (
@@ -93,17 +103,13 @@ function ConnectionRow({
           )}
         </Group>
         <Text size="xs" c="dimmed" className="wrap-anywhere">
-          {needsRepair
-            ? t("Coach.Error.NeedsRepair")
-            : unreachable
-              ? t("Coach.Error.Storage")
-              : signInAgain
-                ? t("Coach.Error.SignInAgain")
-                : grok
-                  ? (connection.account ?? t("Settings.Coach.Grok.Note"))
-                  : signedIn
-                    ? (connection.account ?? t("Coach.Plan.Using"))
-                    : connection.address}
+          {problem !== null
+            ? messages[problem]
+            : grok
+              ? (connection.account ?? t("Settings.Coach.Grok.Note"))
+              : signedIn
+                ? (connection.account ?? t("Coach.Plan.Using"))
+                : connection.address}
         </Text>
         <div role="status" aria-live="polite">
           {checked && "models" in checked && (
@@ -129,7 +135,7 @@ function ConnectionRow({
           </Button>
         )}
         {unreachable ? (
-          <Button variant="default" size="xs" onClick={onRetry}>
+          <Button variant="default" size="xs" onClick={onReload}>
             {t("Common.Retry")}
           </Button>
         ) : (
@@ -183,13 +189,25 @@ export function CoachConnections() {
   const [planNotice, setPlanNotice] = useState(false);
   // Not `useSetAtom`: only a mounted atom follows the stored value, which the move below reads.
   const [, setSelection] = useAtom(coachSelectionAtom);
+  const rereadModels = useSetAtom(rereadCoachModelsAtom);
+  /** Counts the saves per handle, which an edit at the same server and a renewed sign-in can keep. */
+  const [saves, setSaves] = useState<Record<string, number>>({});
 
   const settled = (uncertain: boolean) => {
     setDurabilityUncertain(uncertain);
     void reload();
   };
-  const onConnectionSaved = (edited: ConnectionSummary | null, saved: ConnectionSaved) => {
-    const { handle } = saved.connection;
+  const afterSave = ({
+    connection: { handle },
+    durabilityUncertain: uncertain,
+  }: ConnectionSaved) => {
+    setSaves((current) => ({ ...current, [handle]: (current[handle] ?? 0) + 1 }));
+    // What was read with the old key or sign-in says nothing about the new one.
+    void rereadModels(handle);
+    settled(uncertain);
+  };
+  const onConnectionSaved = (edited: ConnectionSummary | null, result: ConnectionSaved) => {
+    const { handle } = result.connection;
     // An edit to another provider's address is a new connection natively. The choice follows it,
     // without the old provider's model.
     if (edited && edited.handle !== handle) {
@@ -197,14 +215,14 @@ export function CoachConnections() {
         current.connection === edited.handle ? selectCoachConnection(handle) : current,
       );
     }
-    settled(saved.durabilityUncertain);
+    afterSave(result);
   };
-  const signIn = useChatGptSignIn((saved) => {
-    settled(saved.durabilityUncertain);
+  const signIn = useChatGptSignIn((result) => {
+    afterSave(result);
     // The provider asks for this notice at the first sign-in, and only then.
     if (!planNoticeSeen) setPlanNotice(true);
   });
-  const grokSignIn = useGrokSignIn((saved) => settled(saved.durabilityUncertain));
+  const grokSignIn = useGrokSignIn(afterSave);
   const connections = state.status === "ready" ? state.connections : [];
   // One connection per sign-in: its button stays for a first sign-in and for signing in again.
   const signedInWith = (kind: ConnectionKind) =>
@@ -245,7 +263,8 @@ export function CoachConnections() {
               connection={connection}
               onEdit={() => setDialog({ kind: "edit", connection })}
               onRemove={() => setDialog({ kind: "remove", connection })}
-              onRetry={() => void reload()}
+              saves={saves[connection.handle] ?? 0}
+              onReload={() => void reload()}
             />
           ))}
         </div>
@@ -388,8 +407,8 @@ export function CoachConnections() {
         <CoachConnectionModal
           connection={dialog.kind === "edit" ? dialog.connection : null}
           onClose={() => setDialog(null)}
-          onSaved={(saved) =>
-            onConnectionSaved(dialog.kind === "edit" ? dialog.connection : null, saved)
+          onSaved={(result) =>
+            onConnectionSaved(dialog.kind === "edit" ? dialog.connection : null, result)
           }
         />
       )}

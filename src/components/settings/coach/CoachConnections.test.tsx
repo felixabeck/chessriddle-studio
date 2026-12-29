@@ -8,6 +8,7 @@ import { CoachCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { stubScrollIntoView } from "@/tests/scrollIntoView";
+import { coachModelsAtom } from "@/state/coach";
 import { CoachConnections } from "./CoachConnections";
 
 const mocks = vi.hoisted(() => ({
@@ -132,10 +133,10 @@ afterEach(async () => {
   host.remove();
 });
 
-async function render() {
+async function render(store = createStore()) {
   await act(async () =>
     root.render(
-      <Provider store={createStore()}>
+      <Provider store={store}>
         <MantineProvider env="test">
           <CoachConnections />
         </MantineProvider>
@@ -214,6 +215,89 @@ test("Check loads the model list of that connection and reports the count or the
   await click(button(row("Hosted"), "Settings.Coach.Connection.Check"));
   expect(row("Hosted").textContent).toContain("Coach.Error.KeyRejected");
   expect(row("Ollama").textContent).not.toContain("Coach.Error.KeyRejected");
+});
+
+test("a check that finds the sign-in ended marks the row and offers to sign in again", async () => {
+  mocks.coachConnections.mockResolvedValue([chatGpt]);
+  await render();
+  expect(button(host, "Settings.Coach.SignIn.ChatGpt")).toBeUndefined();
+  mocks.coachConnections.mockResolvedValue([{ ...chatGpt, status: "signInAgain" }]);
+  mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("signInAgain"));
+  await click(button(row("ChatGPT"), "Settings.Coach.Connection.Check"));
+  expect(row("ChatGPT").textContent).toContain("Settings.Coach.Connection.SignInAgain");
+  // Said once, by the row itself.
+  expect(row("ChatGPT").textContent?.split("Coach.Error.SignInAgain")).toHaveLength(2);
+  expect(button(host, "Settings.Coach.SignIn.ChatGpt")).toBeDefined();
+
+  // Signed in again under the same handle: what the check said is gone.
+  mocks.coachSignInChatgpt.mockResolvedValue({ connection: chatGpt, durabilityUncertain: false });
+  mocks.coachConnections.mockResolvedValue([chatGpt]);
+  await click(button(host, "Settings.Coach.SignIn.ChatGpt"));
+  expect(row("ChatGPT").textContent).not.toContain("Coach.Error.SignInAgain");
+});
+
+test("a check that fails otherwise reads no connection list", async () => {
+  await render();
+  mocks.coachModels.mockRejectedValueOnce(new CoachCommandError("network"));
+  await click(button(row("Ollama"), "Settings.Coach.Connection.Check"));
+  expect(row("Ollama").textContent).toContain("Coach.Error.Network");
+  expect(mocks.coachConnections).toHaveBeenCalledTimes(1);
+});
+
+/** Opens the connection's form and saves it; the native side keeps the handle. */
+async function saveEdit(connection: ConnectionSummary) {
+  await click(button(row(connection.label), "Settings.Coach.Form.EditTitle"));
+  await type(field("Settings.Coach.Form.Key"), "sk-right");
+  mocks.coachSaveApiConnection.mockResolvedValue({ connection, durabilityUncertain: false });
+  await click(button(dialog()!, "Common.Save"));
+  expect(dialog()).toBeNull();
+}
+
+test("a corrected key reads the held model list again and drops what the check said", async () => {
+  const store = createStore();
+  mocks.coachModels.mockRejectedValue(new CoachCommandError("keyRejected"));
+  await store.set(coachModelsAtom, hosted.handle);
+  await render(store);
+  await click(button(row("Hosted"), "Settings.Coach.Connection.Check"));
+  expect(row("Hosted").textContent).toContain("Coach.Error.KeyRejected");
+
+  mocks.coachModels.mockReset();
+  mocks.coachModels.mockResolvedValue({ models: [], truncated: false });
+  await saveEdit(hosted);
+  expect(mocks.coachModels).toHaveBeenCalledExactlyOnceWith(hosted.handle);
+  expect(store.get(coachModelsAtom)).toMatchObject({ connection: hosted.handle, status: "ready" });
+  expect(row("Hosted").textContent).not.toContain("Coach.Error.KeyRejected");
+});
+
+test("a key that is refused after it replaced a working one shows its error, not the old list", async () => {
+  const store = createStore();
+  mocks.coachModels.mockResolvedValueOnce({ models: [], truncated: false });
+  await store.set(coachModelsAtom, hosted.handle);
+  await render(store);
+  mocks.coachModels.mockRejectedValue(new CoachCommandError("keyRejected"));
+  await saveEdit(hosted);
+  expect(store.get(coachModelsAtom)).toEqual({
+    connection: hosted.handle,
+    status: "failed",
+    error: "keyRejected",
+  });
+});
+
+test("a check still running with the old key does not write its answer after the save", async () => {
+  const store = createStore();
+  mocks.coachModels.mockResolvedValueOnce({ models: [], truncated: false });
+  await store.set(coachModelsAtom, ollama.handle);
+  mocks.coachModels.mockClear();
+  await render(store);
+  const old = deferred<unknown>();
+  mocks.coachModels.mockReturnValueOnce(old.promise);
+  await click(button(row("Hosted"), "Settings.Coach.Connection.Check"));
+  // Hosted is not the connection whose model list is held, so saving it reads none.
+  await saveEdit(hosted);
+  expect(mocks.coachModels).toHaveBeenCalledTimes(1);
+  expect(store.get(coachModelsAtom)).toMatchObject({ connection: ollama.handle, status: "ready" });
+  await act(async () => old.reject(new CoachCommandError("keyRejected")));
+  expect(row("Hosted").textContent).not.toContain("Coach.Error.KeyRejected");
 });
 
 test("adding sends label, address and key once, then re-reads the native list", async () => {

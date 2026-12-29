@@ -534,6 +534,59 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       expect(mocks.coachModels).toHaveBeenCalledWith("conn-1");
       expect(mocks.coachModels).not.toHaveBeenCalledWith("conn-2");
     });
+
+    test("an ended sign-in is named with Retry, and nothing goes to the other connection", async () => {
+      mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+      mocks.coachModels.mockImplementation((handle: string) => {
+        if (handle !== "conn-1") return Promise.resolve(MODELS);
+        // The read finds it out; from then on the native list says so.
+        mocks.coachConnections.mockResolvedValue([{ ...CONN_1, status: "signInAgain" }, CONN_2]);
+        return Promise.reject(new CoachCommandError("signInAgain"));
+      });
+      const store = createStore();
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1", "conn-2"]);
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      await act(async () => typeDraft(el, "What should I train?"));
+      expect(problem()?.textContent).toContain(translations["Coach.Error.SignInAgain"]);
+      const reads = mocks.coachConnections.mock.calls.length;
+      await click(sendButton(el));
+      await act(async () => {});
+      expect(mocks.coachConnections).toHaveBeenCalledTimes(reads + 1);
+      expect(problem()?.textContent).toContain(translations["Coach.Error.SignInAgain"]);
+      expect(el.querySelector("textarea")!.value).toBe("What should I train?");
+      expect(mocks.personalTurn).not.toHaveBeenCalled();
+      expect(mocks.coachModels).not.toHaveBeenCalledWith("conn-2");
+    });
+
+    test("a chosen connection that needs repair is named beside a ready one", async () => {
+      mocks.coachConnections.mockResolvedValue([{ ...CONN_1, status: "needsRepair" }, CONN_2]);
+      const store = createStore();
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      expect(problem()?.textContent).toContain(translations["Coach.Error.NeedsRepair"]);
+      expect(problem()?.textContent).toContain(translations["Common.Retry"]);
+      expect(mocks.coachModels).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["signInAgain", "Coach.Error.SignInAgain"],
+      ["needsRepair", "Coach.Error.NeedsRepair"],
+    ] as const)(
+      "an only connection listed as %s is named, with the way to Settings",
+      async (status, text) => {
+        mocks.coachConnections.mockResolvedValue([{ ...CONN_1, status }]);
+        const openSettings = vi.fn();
+        const el = await mount(<PersonalCoachPanel openSettings={openSettings} />, createStore());
+        expect(el.querySelector('[role="alert"]')?.textContent).toBe(translations[text]);
+        expect(el.textContent).not.toContain(translations["PersonalCoach.NoConnection"]);
+        const settings = [...el.querySelectorAll("button")].find(
+          (candidate) => candidate.textContent === translations["Coach.OpenSettings"],
+        );
+        await click(settings ?? null);
+        expect(openSettings).toHaveBeenCalledOnce();
+      },
+    );
   });
 
   test("a picture dropped on the conversation goes out alone, and one dropped while the Coach answers waits", async () => {
@@ -1041,6 +1094,24 @@ describe("CoachIntroCard (C6)", () => {
     );
     expect(turnOnBtn).toBeDefined();
     expect(turnOnBtn?.disabled).toBe(true);
+  });
+});
+
+describe("CoachIntroCard while the chosen connection's sign-in has ended", () => {
+  test("the only ready connection is offered for choosing, never taken by itself", async () => {
+    const store = createStore();
+    store.sub(coachEnabledAtom, () => {});
+    await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
+    store.set(coachConnectionHandlesAtom, ["conn-1", "conn-2"]);
+    mocks.coachConnections.mockResolvedValue([{ ...CONN_1, status: "signInAgain" }, CONN_2]);
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null });
+    const el = await mount(<CoachIntroCard />, store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="coach-intro-card"]')).not.toBeNull(),
+    );
+    const select = el.querySelector<HTMLInputElement>('input[aria-label="Connection"]');
+    expect(select?.value).toBe("");
   });
 });
 

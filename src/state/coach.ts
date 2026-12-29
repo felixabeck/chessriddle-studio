@@ -106,7 +106,8 @@ const modelsRequestAtom = atom(0);
  * stays in place while it is read again, and a failed re-read keeps it (the failure is logged):
  * every panel mounts with a re-read, and a known list that vanished for that moment made a start
  * request read "no model" (plan 13, T1). `"loading"` is set only when there is no ready list for
- * that connection. A list the keyring kept from being read stays `"loading"` while it is read
+ * that connection. This read is what finds out that a sign-in has ended, so that answer reads the
+ * connection list again, which then says so. A list the keyring kept from being read stays `"loading"` while it is read
  * again (`KEYRING_RETRY_DELAYS_MS`), unless a known one is shown. The returned promise settles once
  * this request has answered, also when a newer request made its answer irrelevant.
  */
@@ -132,8 +133,11 @@ export const coachModelsAtom = atom(
             next = await readModelList(connection);
         }
         if (!isNewest()) return;
-        // Nothing else writes the state, so while this is the newest request the known list is
-        // still the one shown.
+        if (next.status === "failed" && next.error === "signInAgain") {
+            void set(coachConnectionsAtom);
+        }
+        // Every other write of the state comes with a newer request (`rereadCoachModelsAtom` too),
+        // so while this is the newest one the known list is still the one shown.
         if (next.status === "failed" && known) {
             warnSafely(
                 `Coach: reading the model list again failed; the known list stays (${next.error})`,
@@ -143,6 +147,17 @@ export const coachModelsAtom = atom(
         set(modelsStateAtom, next);
     },
 );
+
+/**
+ * After a save that kept a connection's handle: drops its model list and reads it again, if that is
+ * the list held. A list read with the old key is not a known one, so a key that is refused now shows
+ * its error. Another connection's list stays: the one held belongs to the chosen connection.
+ */
+export const rereadCoachModelsAtom = atom(null, async (get, set, connection: string) => {
+    if (get(modelsStateAtom).connection !== connection) return;
+    set(modelsStateAtom, { connection, status: "loading" });
+    await set(coachModelsAtom, connection);
+});
 
 /** The native bounds of a model id and an effort level. */
 const MAX_MODEL_CHARS = 200;
@@ -258,20 +273,33 @@ export function selectCoachConnection(connection: string | null): CoachSelection
 
 /**
  * The connection the Coach uses: the stored one while it is ready, otherwise the only ready
- * connection when there is exactly one, otherwise none. With several connections a gone one is
- * never replaced by a guess, and a stored one the keyring did not answer for by none at all: a
- * question must not go to a provider the player did not choose. A connection that was not chosen explicitly still has its
- * own notice, so nothing is sent to it before the user accepted that.
+ * connection when there is exactly one, otherwise none. A stored one that is listed but not ready
+ * (its sign-in ended, it needs repair, or the keyring did not answer) is never replaced: a question
+ * must not go to a provider the player did not choose. With several ready connections a removed one
+ * is not replaced by a guess either. A connection that was not chosen explicitly still has its own
+ * notice, so nothing is sent to it before the user accepted that.
  */
 export function effectiveCoachConnection(
     stored: string | null,
     connections: readonly ConnectionSummary[],
 ): ConnectionSummary | null {
     const found = connections.find((candidate) => candidate.handle === stored);
-    if (found?.status === "ready") return found;
-    if (found?.status === "storageUnavailable") return null;
+    if (found) return found.status === "ready" ? found : null;
     const ready = connections.filter((candidate) => candidate.status === "ready");
     return ready.length === 1 ? ready[0] : null;
+}
+
+/** Why a connection that is not ready cannot answer; `null` for a ready one. */
+export function coachConnectionProblem(connection: ConnectionSummary): CoachError | null {
+    switch (connection.status) {
+        case "ready":
+            return null;
+        case "storageUnavailable":
+            return "storage";
+        case "signInAgain":
+        case "needsRepair":
+            return connection.status;
+    }
 }
 
 /**

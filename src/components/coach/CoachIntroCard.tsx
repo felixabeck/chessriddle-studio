@@ -155,7 +155,8 @@ function CoachIntroCardBody({ cardState }: { cardState: IntroCardState }) {
           onOpenSettings={openAiSettings}
         >
           <Group gap="sm" align="flex-end" wrap="wrap">
-            {readyConnections.length >= 2 && (
+            {/* Also with one: it is not taken by itself while the chosen connection is out of reach. */}
+            {(readyConnections.length >= 2 || !cardConnection) && (
               <Select
                 size="sm"
                 aria-label={t("Coach.Connection")}

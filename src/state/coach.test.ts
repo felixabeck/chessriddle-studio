@@ -19,6 +19,7 @@ const {
     coachEnabledAtom,
     coachEngines,
     coachModelsAtom,
+    effectiveCoachConnection,
     coachPlanNoticeSeenAtom,
     defaultCoachEffort,
     effectiveCoachEngine,
@@ -319,14 +320,46 @@ test("a newer connection read ends the retries of an older one", async () => {
     });
 });
 
-test("a stored connection the keyring did not answer for is not replaced by the only ready one", () => {
-    const away = { ...connection("a"), status: "storageUnavailable" as const };
-    const stored = { connection: "a", model: null, effort: null };
-    expect(effectiveCoachSelection(stored, [away, connection("b")], null).connection).toBeNull();
-    const broken = { ...away, status: "needsRepair" as const };
-    expect(effectiveCoachSelection(stored, [broken, connection("b")], null).connection).toEqual(
-        connection("b"),
-    );
+test.each(["storageUnavailable", "signInAgain", "needsRepair"] as const)(
+    "a stored connection listed as %s is not replaced by the only ready one",
+    (status) => {
+        const away = { ...connection("a"), status };
+        const other = connection("b");
+        expect(effectiveCoachConnection("a", [away, other])).toBeNull();
+        // Nothing chosen, or the chosen one was removed: the only ready one is used.
+        expect(effectiveCoachConnection(null, [away, other])).toBe(other);
+        expect(effectiveCoachConnection("gone", [away, other])).toBe(other);
+    },
+);
+
+test.each([false, true])(
+    "a model list read that finds the sign-in ended reads the connections again (known list: %s)",
+    async (known) => {
+        const atoms = createStore();
+        if (known) {
+            mocks.coachModels.mockResolvedValueOnce({ models: [model("m")], truncated: false });
+            await atoms.set(coachModelsAtom, "a");
+        }
+        const ended = { ...connection("a"), status: "signInAgain" as const };
+        mocks.coachConnections.mockResolvedValue([ended]);
+        mocks.coachModels.mockRejectedValue(new CoachCommandError("signInAgain"));
+        await atoms.set(coachModelsAtom, "a");
+        await vi.waitFor(() =>
+            expect(atoms.get(coachConnectionsAtom)).toEqual({
+                status: "ready",
+                connections: [ended],
+            }),
+        );
+        expect(mocks.coachConnections).toHaveBeenCalledTimes(1);
+    },
+);
+
+test("another failure of the model list does not read the connections again", async () => {
+    const atoms = createStore();
+    mocks.coachModels.mockRejectedValue(new CoachCommandError("network"));
+    await atoms.set(coachModelsAtom, "a");
+    expect(atoms.get(coachModelsAtom)).toMatchObject({ status: "failed", error: "network" });
+    expect(mocks.coachConnections).not.toHaveBeenCalled();
 });
 
 test("a failed connection read carries the native error code", async () => {

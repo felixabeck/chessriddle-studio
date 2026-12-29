@@ -26,6 +26,7 @@ vi.mock("react-i18next", () => ({
 
 const { coachSelectionAtom } = await import("@/state/coach");
 const { AiModelFields, AiModelSwitch, useAiModelSelection } = await import("./AiModelSelection");
+const { CoachModelSetting } = await import("@/components/settings/coach/CoachModelSetting");
 const { AiAnswerStatus } = await import("./AiTranscriptFrame");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -91,11 +92,13 @@ async function render(node: React.ReactNode) {
   await act(async () => {});
 }
 
-function modelInput() {
-  const label = [...host.querySelectorAll("label")].find(
-    (node) => node.textContent === "Coach.Model",
-  )!;
+function input(name: string) {
+  const label = [...host.querySelectorAll("label")].find((node) => node.textContent === name)!;
   return document.getElementById(label.htmlFor) as HTMLInputElement;
+}
+
+function modelInput() {
+  return input("Coach.Model");
 }
 
 async function click(node: HTMLElement) {
@@ -378,6 +381,42 @@ test("ChatGPT and Gemini start at medium, also in a panel that prefers high", as
   store = createStore();
   await render(<HighPanel />);
   expect(host.querySelector("output")!.textContent).toBe("grok-4.6 high");
+});
+
+test("Settings names both default efforts while they differ, and Medium can be stored", async () => {
+  mocks.coachConnections.mockResolvedValue([{ ...gemini, kind: "grok", address: null }]);
+  mocks.coachModels.mockResolvedValue({
+    models: [model("grok-4.6", "Grok 4.6")],
+    truncated: false,
+  });
+  await render(<CoachModelSetting />);
+  const effort = () => input("Coach.Effort");
+  expect(effort().value).toBe(
+    "PersonalCoach.Title: Coach.Effort.High · Assistant.Title: Coach.Effort.Medium",
+  );
+  const restore = stubScrollIntoView();
+  try {
+    await click(effort());
+    const list = document.getElementById(effort().getAttribute("aria-controls")!)!;
+    await click(
+      [...list.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (node) => node.textContent === "Coach.Effort.Medium",
+      )!,
+    );
+  } finally {
+    restore();
+  }
+  expect(store.get(coachSelectionAtom)).toEqual({
+    connection: "gemini",
+    model: "grok-4.6",
+    effort: "medium",
+  });
+  expect(effort().value).toBe("Coach.Effort.Medium");
+});
+
+test("Settings shows the plain level where the Coach and the Assistant start alike", async () => {
+  await render(<CoachModelSetting />);
+  expect(input("Coach.Effort").value).toBe("Coach.Effort.Medium");
 });
 
 test("all models shown for one connection does not carry over to the next", async () => {
