@@ -42890,7 +42890,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### "Save position to notebook" loses the typed text when the open game is read again, for example after a Coach comment
 
-* **ID:** f-20261229-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-16 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/boards/SavePositionToNotebookModal.tsx:67-83`, `src/components/boards/BoardAnalysis.tsx:545,851-857`, `src/components/coach/NotebookEntryDialog.tsx:172-215`; trigger `src/state/store/tree.ts:2638-2660`, `src/state/coachGameTabs.ts:165`, `src/components/tabs/fileGateShared.tsx:44`
@@ -42899,6 +42899,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** take the draft once per opening. `BoardAnalysis` mounts the modal only while it is open, but the component also has an `opened` prop, so key the snapshot on the change to open, not on `headers`. Do not change the dialog's fill effect: New and Edit in the Notebook use it. The lookup of the stored game (`:115-133`) may restart on a reload, since the saved position is checked against the game it finds. One limit: a reload in the moment Save waits for that lookup aborts it, and the lesson is saved without its link to the game. Keeping the lookup per opening too removes this and is equally small.
 * **Proof:** in `src/components/boards/SavePositionToNotebookModal.test.tsx`: type a title, call `installStoredGame` with the same game plus a comment, expect the title to stay (red today). Controls: `save()` keeps it today as well; closing and opening again takes the new position.
 * **Prior art:** f-20261210-03, f-20261211-05
+* **Handled 2026-12-29** (drain session 9de93d51-b308-44a3-9d7c-783445417dd6). `SavePositionToNotebookModal` takes its draft once per mount (`useState` initialiser), and `BoardAnalysis` mounts it only while it is open, so the `opened` prop is gone. The dialog's fill effect is unchanged.
+* **Correction to the defect:** with the React Compiler, which runs in the build and in vitest, the old draft was a new object only when one of its values changed. A reload after a comment alone did not empty the form. A reload that changed the game's details (names, event, date) did.
+* **Rejected:** keeping the look-up of the stored game per opening, as the fix direction suggests. The content id of a lesson's link covers the whole move text, comments included (`computeGameContentId`), so a look-up from before the Coach's comment would store an outdated id. The look-up still starts again on a reload, no longer aborts the earlier one, and a save that waits goes on to the newest (`latestStoredGame`). The dialog subscribes to `headers` and `linkedSource` itself.
+* **Proof:** `SavePositionToNotebookModal.test.tsx`, "while the stored game is read again": typed text stays and the next opening takes the new position (red on the old code), a lesson saved after the reload links to the commented game, a waiting save does too (red on the old code), a linked file's game is looked up by its new place. `BoardAnalysis.test.tsx`: mounted for one opening. Not driven in the running app.
+* **Commit:** "fix(coach): keep a typed lesson when the open game is read again".
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"6a8ad24705ec762cddf1cf0729bb9d379fb7837829cfa69192108b2be1dbc9c8","header_sha256":"c97af237cffedc4a523a39c1a794b6f36bf598acacdadb3fe97ef3e5f28b0317","header_status":"handled","input_sha256":"2ae95bf77c4ee44a18fb9ac05591783d4aee7cc87f9f33975716cb51682e877a","kind":"mutation-receipt","operation":"5e1a8e905b2eb3d43594659e3792b6587a91e85cec7634a7edf2df86ff30ef94","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-16"],"target":"f-20261229-16","v":1} -->
 
 ### Profile text that is not saved yet is lost when the player leaves the Profile section
 
