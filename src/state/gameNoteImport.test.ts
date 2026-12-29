@@ -7,17 +7,23 @@ vi.mock("@/platform/native", async (importOriginal) => ({
     warn: vi.fn().mockResolvedValue(undefined),
 }));
 import type { CoachError, PersonalGameNoteProposal } from "@/bindings";
-import { EMPTY_HISTORY_COUNTS, type HistoryGame } from "@/utils/coach/gameHistory";
+import { EMPTY_HISTORY_COUNTS, type HistoryGame, readGameKey } from "@/utils/coach/gameHistory";
 import { GAME_NOTE_MAX_CONCLUSION_BYTES } from "@/utils/coach/notebook";
 import {
     type GameNoteRun,
     gameNoteAnswered,
     gameNoteFailed,
     GAME_IMPORT_LAST_SOURCE_KEY,
+    GAME_IMPORT_READ_GAMES_KEY,
     gameImportLastSourceAtom,
+    gameImportReadGamesAtom,
     gameNotesToSave,
+    gameReviewUnfinished,
     initialGameImportSource,
+    MAX_READ_GAMES,
+    openGameNoteEdit,
     PER_GAME_ERRORS,
+    withReadGames,
     startGameNoteRun,
     stopGameNoteRun,
     unreadGames,
@@ -286,5 +292,61 @@ describe("gameImportLastSourceAtom (step 8, R2.4)", () => {
     ])("a stored value that is %s reads as none", async (_case, raw) => {
         localStorage.setItem(GAME_IMPORT_LAST_SOURCE_KEY, raw);
         expect(await afterRestart()).toBeNull();
+    });
+});
+
+describe("the games read without a stored note (f-20261229-26)", () => {
+    afterEach(() => localStorage.removeItem(GAME_IMPORT_READ_GAMES_KEY));
+
+    const key = (index: number) => readGameKey(game(index));
+
+    /** Game 1 held nothing, 2 is kept, 3 is switched off, 4 failed, 5 was not read. */
+    function mixedRun(): GameNoteRun {
+        let state = run(5);
+        state = gameNoteAnswered(state, 0, NOTHING, CATEGORIES);
+        state = gameNoteAnswered(state, 1, PROPOSAL, CATEGORIES);
+        state = gameNoteAnswered(state, 2, PROPOSAL, CATEGORIES);
+        state = gameNoteFailed(state, 3, "proposalsUnreadable");
+        return updateGameNoteProposal(stopGameNoteRun(state), 2, { include: false });
+    }
+
+    test("keeps the empty and the declined games, never a failed or unread one", () => {
+        expect(withReadGames([], mixedRun())).toEqual([key(1), key(3)]);
+    });
+
+    test("a game whose note is saved now leaves the list", () => {
+        expect(withReadGames([key(2), key(9)], mixedRun())).toEqual([key(9), key(1), key(3)]);
+    });
+
+    test("the list is bounded, the oldest first out", () => {
+        const full = Array.from({ length: MAX_READ_GAMES }, (_, n) =>
+            n.toString(16).padStart(16, "0"),
+        );
+        const next = withReadGames(full, mixedRun());
+        expect(next).toHaveLength(MAX_READ_GAMES);
+        expect(next[0]).toBe(full[2]);
+        expect(next.slice(-2)).toEqual([key(1), key(3)]);
+    });
+
+    test("a review is finished once no note is switched on and no editor is open", () => {
+        const state = mixedRun();
+        expect(gameReviewUnfinished(state)).toBe(true);
+        const declined = updateGameNoteProposal(state, 1, { include: false });
+        expect(gameReviewUnfinished(declined)).toBe(false);
+        expect(gameReviewUnfinished(openGameNoteEdit(declined, 1))).toBe(true);
+    });
+
+    test("is read again after a restart, and what is no key is dropped", async () => {
+        const afterRestart = async () => {
+            vi.resetModules();
+            const reloaded = await import("./gameNoteImport");
+            return createStore().get(reloaded.gameImportReadGamesAtom);
+        };
+        createStore().set(gameImportReadGamesAtom, [key(1)]);
+        expect(await afterRestart()).toEqual([key(1)]);
+        localStorage.setItem(GAME_IMPORT_READ_GAMES_KEY, JSON.stringify([key(2), "x", 3]));
+        expect(await afterRestart()).toEqual([key(2)]);
+        localStorage.setItem(GAME_IMPORT_READ_GAMES_KEY, "{");
+        expect(await afterRestart()).toEqual([]);
     });
 });

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: je notitieboek
 summary: Bewaar je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities met een foutenoverzicht in Studio, met dagelijkse back-ups en export als Markdown.
-source: ede4726c4128c84b
+source: beafd5e3b5723bb0
 ---
 
 Open [[page:coach]] ({{label:SideBar.Coach}}) en ga naar [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) om je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities op één plek te bewaren. Het notitieboek begint leeg, blijft op deze computer en werkt zonder AI-verbinding.
@@ -51,7 +51,7 @@ Met een AI-verbinding kunnen partijen die je zelf hebt geannoteerd partijnotitie
 - Er wordt niets verstuurd voordat je op de knop met de naam van je verbinding klikt. Dan gaat elke partij met de zetten, kopgegevens en je commentaar naar die aanbieder, één partij tegelijk, hoogstens 200 partijen per keer. Klik op {{label:Coach.GameImport.Stop}} om te stoppen; de tot dan toe gelezen partijen blijven in de controle staan.
 - Het model gebruikt alleen wat je in je commentaar hebt geschreven. Het schrijft een conclusie en leerpunten in je eigen woorden en voegt geen eigen evaluatie of advies toe. Een leerpunt krijgt alleen een van je foutsoorten als je commentaar dat duidelijk maakt. Bij oude partijen worden geen principes beoordeeld.
 - Schakel in {{label:Coach.GameImport.Review.Title}} elke voorgestelde notitie in of uit en bewerk de conclusie en de leerpunten. De lijsten eronder tonen welke partijen niets bevatten om te noteren en welke niet konden worden gelezen.
-- De opslagknop slaat alle ingeschakelde notities in één keer op. Daarvoor wordt niets opgeslagen, een bestaande partijnotitie wordt nooit overschreven, en als je de controle sluit, wordt één keer om bevestiging gevraagd. De volgende keer gaat het verder met de partijen die nog geen partijnotitie hebben.
+- De opslagknop slaat alle ingeschakelde notities in één keer op. Daarvoor wordt niets opgeslagen, een bestaande partijnotitie wordt nooit overschreven, en als je de controle sluit, wordt één keer om bevestiging gevraagd zolang er een notitie is ingeschakeld of wordt bewerkt. De volgende keer gaat het verder met de partijen die nog niet zijn gelezen. Eerder gelezen partijen zonder partijnotitie, omdat er niets te noteren was of omdat je hun notitie hebt uitgeschakeld, worden overgeslagen en geteld; vink {{label:Coach.GameImport.IncludeRead}} aan om ze opnieuw te lezen.
 
 Met een AI-verbinding kan ook een apart overzicht van je partijen, zoals een bijhoudblad met één rij per partij, partijnotities worden:
 - Klik in de tab {{label:Coach.Notebook.Tab.GameNotes}} op {{label:Coach.SheetImport.Entry}}, kies de bron van je partijen en dan een Word-, tekst- of Markdown-bestand, of plak de tekst.

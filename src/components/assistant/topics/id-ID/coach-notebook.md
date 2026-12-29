@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Pelatih: buku catatan Anda
 summary: Simpan prinsip catur, pelajaran posisi, catatan belajar, dan catatan partai Anda sendiri beserta rekap kesalahan di Studio, dengan cadangan harian dan ekspor Markdown.
-source: ede4726c4128c84b
+source: beafd5e3b5723bb0
 ---
 
 Buka [[page:coach]] ({{label:SideBar.Coach}}) dan beralih ke [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) untuk menyimpan prinsip catur, pelajaran posisi, catatan belajar, dan catatan partai Anda sendiri di satu tempat. Buku catatan awalnya kosong, tetap di komputer ini, dan berfungsi tanpa koneksi AI.
@@ -51,7 +51,7 @@ Dengan koneksi AI, partai yang Anda anotasi sendiri dapat menjadi catatan partai
 - Tidak ada yang dikirim sebelum Anda mengeklik tombol yang menyebut nama koneksi Anda. Setelah itu setiap partai dikirim ke penyedia tersebut dengan langkah, data partai, dan komentar Anda, satu per satu, paling banyak 200 partai dalam satu kali jalan. Klik {{label:Coach.GameImport.Stop}} untuk berhenti; partai yang sudah dibaca tetap ada di pemeriksaan.
 - Model hanya memakai apa yang Anda tulis di komentar. Model menulis kesimpulan dan pelajaran penting dengan kata-kata Anda sendiri dan tidak menambahkan evaluasi atau saran sendiri. Sebuah pelajaran penting mendapat salah satu jenis kesalahan Anda hanya jika komentar Anda menyatakannya dengan jelas. Partai lama tidak mendapat penilaian prinsip.
 - Di {{label:Coach.GameImport.Review.Title}}, aktifkan atau nonaktifkan setiap catatan yang diusulkan dan edit kesimpulan serta pelajaran pentingnya. Daftar di bawahnya menunjukkan partai mana yang tidak memuat apa pun untuk dicatat dan mana yang tidak dapat dibaca.
-- Tombol simpan menyimpan semua catatan yang aktif sekaligus. Tidak ada yang disimpan sebelum itu, catatan partai yang sudah ada tidak pernah ditimpa, dan menutup pemeriksaan memunculkan satu pertanyaan. Kali berikutnya, pembacaan berlanjut dengan partai yang belum memiliki catatan.
+- Tombol simpan menyimpan semua catatan yang aktif sekaligus. Tidak ada yang disimpan sebelum itu, catatan partai yang sudah ada tidak pernah ditimpa, dan menutup pemeriksaan memunculkan satu pertanyaan selama masih ada catatan yang aktif atau sedang diedit. Kali berikutnya, pembacaan berlanjut dengan partai yang belum dibaca. Partai yang sudah pernah dibaca tanpa catatan partai, karena tidak memuat apa pun untuk dicatat atau karena Anda menonaktifkan catatannya, dilewati dan dihitung; centang {{label:Coach.GameImport.IncludeRead}} untuk membacanya lagi.
 
 Dengan koneksi AI, catatan terpisah tentang partai Anda, misalnya lembar rekap dengan satu baris per partai, juga dapat menjadi catatan partai:
 - Di tab {{label:Coach.Notebook.Tab.GameNotes}}, klik {{label:Coach.SheetImport.Entry}}, pilih sumber partai Anda, lalu berkas Word, teks, atau Markdown, atau tempelkan teksnya.

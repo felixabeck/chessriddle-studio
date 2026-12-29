@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: ede4726c4128c84b
+source: beafd5e3b5723bb0
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
@@ -51,7 +51,7 @@ Con una connessione IA, le partite che hai commentato tu stesso possono diventar
 - Non viene inviato nulla prima che tu faccia clic sul pulsante che nomina la tua connessione. Poi ogni partita va a quel fornitore con le sue mosse, le intestazioni e i tuoi commenti, una partita alla volta, al massimo 200 partite per ciclo. Fai clic su {{label:Coach.GameImport.Stop}} per fermarti; le partite lette fin lì restano nella revisione.
 - Il modello usa solo ciò che hai scritto nei tuoi commenti. Scrive una conclusione e degli insegnamenti con le tue parole e non aggiunge valutazioni o consigli propri. Un insegnamento riceve uno dei tuoi tipi di errore solo quando il tuo commento lo rende chiaro. Le partite vecchie non ricevono valutazioni dei principi.
 - In {{label:Coach.GameImport.Review.Title}}, attiva o disattiva ogni nota proposta e modificane la conclusione e gli insegnamenti. Gli elenchi sotto mostrano quali partite non contenevano nulla da annotare e quali non è stato possibile leggere.
-- Il pulsante di salvataggio salva insieme tutte le note attive. Prima non viene salvato nulla, una nota di partita esistente non viene mai sovrascritta e chiudere la revisione chiede conferma una volta. Il ciclo successivo prosegue con le partite che non hanno ancora una nota di partita.
+- Il pulsante di salvataggio salva insieme tutte le note attive. Prima non viene salvato nulla, una nota di partita esistente non viene mai sovrascritta e chiudere la revisione chiede conferma una volta finché una nota è attiva o in modifica. Il ciclo successivo prosegue con le partite non ancora lette. Le partite già lette senza nota di partita, perché non contenevano nulla da annotare o perché hai disattivato la loro nota, vengono escluse e contate; seleziona {{label:Coach.GameImport.IncludeRead}} per leggerle di nuovo.
 
 Con una connessione IA, anche un registro separato delle tue partite, per esempio una tabella con una riga per partita, può diventare note di partita:
 - Nella scheda {{label:Coach.Notebook.Tab.GameNotes}}, fai clic su {{label:Coach.SheetImport.Entry}}, scegli la fonte delle tue partite e poi un file Word, di testo o Markdown, oppure incolla il testo.

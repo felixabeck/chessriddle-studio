@@ -195,6 +195,29 @@ function collection(id: string, account: unknown) {
   };
 }
 
+const SECOND = { kind: "file", path: "/games/club.db3" };
+
+/** Two marked sources: "My games file" (col-1) first, "Club games" (col-2) second. */
+function twoSources() {
+  store.set(ownGamesIdentityAtom, {
+    names: ["Me"],
+    sources: [
+      { kind: "collection", id: "col-1" },
+      { kind: "collection", id: "col-2" },
+    ],
+    excluded: [],
+  });
+  mocks.loadGameSources.mockResolvedValue({
+    collectionsSupported: true,
+    collections: [
+      collection("col-1", null),
+      { ...collection("col-2", null), name: "Club games", database: SECOND },
+    ],
+    databases: [],
+    unread: [],
+  });
+}
+
 /** A native call that runs until its reservation is cancelled, then rejects as cancelled. */
 function untilCancelled(signal: AbortSignal | undefined): Promise<never> {
   return new Promise((_resolve, reject) => {
@@ -281,6 +304,7 @@ beforeEach(() => {
   root = createRoot(host);
   store = createStore();
   localStorage.removeItem("coach-game-import-last-source");
+  localStorage.removeItem("coach-game-import-read-games-v1");
   store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
   store.set(sessionsAtom, []);
   mocks.gate.current = "ready";
@@ -532,29 +556,6 @@ describe("choosing the games (H1), failures and switching", () => {
 });
 
 describe("the source the dialog opens on (step 8, R2.4)", () => {
-  const SECOND = { kind: "file", path: "/games/club.db3" };
-
-  /** Two marked sources: "My games file" (col-1) first, "Club games" (col-2) second. */
-  function twoSources() {
-    store.set(ownGamesIdentityAtom, {
-      names: ["Me"],
-      sources: [
-        { kind: "collection", id: "col-1" },
-        { kind: "collection", id: "col-2" },
-      ],
-      excluded: [],
-    });
-    mocks.loadGameSources.mockResolvedValue({
-      collectionsSupported: true,
-      collections: [
-        collection("col-1", null),
-        { ...collection("col-2", null), name: "Club games", database: SECOND },
-      ],
-      databases: [],
-      unread: [],
-    });
-  }
-
   const shownSource = () => (query("game-import-source-select") as HTMLInputElement).value;
 
   test("it opens on the source the player last read from, and no hint shows beside games to read", async () => {
@@ -1036,4 +1037,108 @@ describe("saving (H3)", () => {
       expect(store.get(gameNoteImportOpenAtom)).toBe(true);
     },
   );
+});
+
+describe("games read before without a stored note (f-20261229-26)", () => {
+  const nothing = { conclusion: "", takeaways: [], shortened: false };
+
+  /** Opens the dialog and reads both games with these answers. */
+  async function readBoth(...answers: PersonalGameNoteProposal[]) {
+    for (const answer of answers) mocks.readGame.mockResolvedValueOnce(answer);
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await waitFor("game-import-review");
+  }
+
+  async function openAgain() {
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+    await render(true);
+    await show();
+    await waitFor("game-import-ready");
+  }
+
+  const qualify = () => query("game-import-qualify")?.textContent;
+  const readBefore = () => query("game-import-left-readBefore")?.textContent;
+  const leftOut = (count: number) => `Coach.GameImport.Left.ReadBefore:{"count":${count}}`;
+
+  test("a review without a proposal is finished by closing; its games are named and can be included", async () => {
+    await readBoth(nothing, nothing);
+    await closeDialog();
+    expect(query("game-import-discard-confirm")).toBeNull();
+    await openAgain();
+    expect(readBefore()).toBe(leftOut(2));
+    expect(qualify()).toBe("Coach.GameImport.NoneQualify");
+    expect((query("game-import-read") as HTMLButtonElement).disabled).toBe(true);
+    await click("game-import-include-read");
+    await waitFor("game-import-ready");
+    expect(readBefore()).toBeUndefined();
+    expect(qualify()).toBe('Coach.GameImport.Qualify:{"count":2}');
+    // The choice stays in view and can be taken back.
+    await click("game-import-include-read");
+    await waitFor("game-import-ready");
+    expect(readBefore()).toBe(leftOut(2));
+  });
+
+  test("without a game read before there is no checkbox; another source starts without the choice", async () => {
+    twoSources();
+    await show();
+    await waitFor("game-import-ready");
+    expect(query("game-import-include-read")).toBeNull();
+    await readBoth(nothing, nothing);
+    await closeDialog();
+    await openAgain();
+    await click("game-import-include-read");
+    await waitFor("game-import-ready");
+    expect(qualify()).toBe('Coach.GameImport.Qualify:{"count":2}');
+    await click("game-import-source-select");
+    const other = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent === "Club games",
+    )!;
+    await act(async () => other.click());
+    await settle();
+    await waitFor("game-import-ready");
+    expect(readBefore()).toBe(leftOut(2));
+    expect((query("game-import-include-read") as HTMLInputElement).checked).toBe(false);
+  });
+
+  test("an open editor of a switched-off note still asks before closing", async () => {
+    await readBoth(proposal("first"), nothing);
+    await act(async () => (query("game-import-include") as HTMLInputElement).click());
+    await click("game-import-edit");
+    await closeDialog();
+    expect(query("game-import-discard-confirm")).not.toBeNull();
+  });
+
+  test("a save keeps the declined game out of the next run", async () => {
+    mocks.saveNotes.mockResolvedValue({ saved: 1, leftOut: 0 });
+    await readBoth(proposal("first"), proposal("second"));
+    await act(async () => (queryAll("game-import-include")[1] as HTMLInputElement).click());
+    await click("game-import-save");
+    await openAgain();
+    // The scripted store reports no note, so the saved game qualifies: only the declined one is out.
+    expect(readBefore()).toBe(leftOut(1));
+    expect(qualify()).toBe('Coach.GameImport.Qualify:{"count":1}');
+  });
+
+  test("closing with every note switched off asks nothing and keeps the games out", async () => {
+    await readBoth(proposal("first"), nothing);
+    await act(async () => (query("game-import-include") as HTMLInputElement).click());
+    await closeDialog();
+    expect(query("game-import-discard-confirm")).toBeNull();
+    await openAgain();
+    expect(readBefore()).toBe(leftOut(2));
+  });
+
+  test("a discarded review and a refused save leave every game to the next run", async () => {
+    mocks.saveNotes.mockRejectedValue(new NotebookCommandError("storage"));
+    await readBoth(proposal("first"), nothing);
+    await click("game-import-save");
+    expect(query("game-import-save-error")).not.toBeNull();
+    await closeDialog();
+    await click("game-import-discard-confirm");
+    await openAgain();
+    expect(readBefore()).toBeUndefined();
+    expect(qualify()).toBe('Coach.GameImport.Qualify:{"count":2}');
+  });
 });

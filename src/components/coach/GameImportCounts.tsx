@@ -40,6 +40,10 @@ export function ScanCounts({
       }),
     },
     { key: "hasNote", text: t("Coach.GameImport.Left.HasNote", { count: counts.hasNote }) },
+    {
+      key: "readBefore",
+      text: t("Coach.GameImport.Left.ReadBefore", { count: counts.readBefore }),
+    },
     { key: "sameMoves", text: t("Coach.GameImport.Left.SameMoves", { count: counts.sameMoves }) },
     { key: "tooLong", text: t("Coach.GameImport.Left.TooLong", { count: counts.tooLong }) },
     {

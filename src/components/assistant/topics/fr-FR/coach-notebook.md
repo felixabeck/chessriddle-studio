@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: ede4726c4128c84b
+source: beafd5e3b5723bb0
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -51,7 +51,7 @@ Avec une connexion IA, les parties que vous avez commentées vous-même peuvent 
 - Rien n'est envoyé avant que vous cliquiez sur le bouton qui nomme votre connexion. Ensuite, chaque partie part vers ce fournisseur avec ses coups, ses en-têtes et vos commentaires, une partie à la fois, au plus 200 parties par passage. Cliquez sur {{label:Coach.GameImport.Stop}} pour arrêter ; les parties lues jusque-là restent dans la relecture.
 - Le modèle n'utilise que ce que vous avez écrit dans vos commentaires. Il rédige une conclusion et des enseignements avec vos propres mots et n'ajoute ni évaluation ni conseil de son cru. Un enseignement ne reçoit l'un de vos types d'erreur que lorsque votre commentaire l'indique clairement. Les anciennes parties ne reçoivent pas d'évaluation de principes.
 - Dans {{label:Coach.GameImport.Review.Title}}, activez ou désactivez chaque note proposée et modifiez sa conclusion et ses enseignements. Les listes en dessous montrent quelles parties ne contenaient rien à noter et lesquelles n'ont pas pu être lues.
-- Le bouton d'enregistrement enregistre d'un coup toutes les notes activées. Rien n'est enregistré avant, une note de partie existante n'est jamais écrasée, et fermer la relecture demande une confirmation. Le passage suivant reprend avec les parties qui n'ont pas encore de note de partie.
+- Le bouton d'enregistrement enregistre d'un coup toutes les notes activées. Rien n'est enregistré avant, une note de partie existante n'est jamais écrasée, et fermer la relecture demande une confirmation tant qu'une note est activée ou en cours de modification. Le passage suivant reprend avec les parties qui n'ont pas encore été lues. Les parties déjà lues sans note de partie, parce qu'elles ne contenaient rien à noter ou que vous avez désactivé leur note, sont laissées de côté et comptées ; cochez {{label:Coach.GameImport.IncludeRead}} pour les relire.
 
 Avec une connexion IA, un suivi séparé de tes parties, par exemple un tableau avec une ligne par partie, peut aussi devenir des notes de partie :
 - Dans l'onglet {{label:Coach.Notebook.Tab.GameNotes}}, clique sur {{label:Coach.SheetImport.Entry}}, choisis la source de tes parties, puis un fichier Word, texte ou Markdown, ou colle le texte.

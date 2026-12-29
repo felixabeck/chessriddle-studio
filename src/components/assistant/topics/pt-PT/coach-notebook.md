@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: ede4726c4128c84b
+source: beafd5e3b5723bb0
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
@@ -51,7 +51,7 @@ Com uma ligação de IA, as partidas que comentou pessoalmente podem tornar-se n
 - Nada é enviado antes de clicar no botão que indica a sua ligação. Depois, cada partida vai para esse fornecedor com os seus lances, cabeçalhos e os seus comentários, uma partida de cada vez, no máximo 200 partidas por ronda. Clique em {{label:Coach.GameImport.Stop}} para parar; as partidas lidas até aí ficam na revisão.
 - O modelo usa apenas o que escreveu nos seus comentários. Escreve uma conclusão e lições pelas suas próprias palavras e não acrescenta avaliação nem conselho próprios. Uma lição só recebe um dos seus tipos de erro quando o seu comentário o deixa claro. As partidas antigas não recebem avaliações de princípios.
 - Em {{label:Coach.GameImport.Review.Title}}, ligue ou desligue cada nota proposta e edite a sua conclusão e lições. As listas abaixo mostram que partidas não tinham nada a anotar e quais não puderam ser lidas.
-- O botão de guardar guarda de uma vez todas as notas ligadas. Antes disso nada é guardado, uma nota de partida existente nunca é substituída e fechar a revisão pergunta uma vez. A ronda seguinte continua com as partidas que ainda não têm nota de partida.
+- O botão de guardar guarda de uma vez todas as notas ligadas. Antes disso nada é guardado, uma nota de partida existente nunca é substituída e fechar a revisão pergunta uma vez enquanto houver uma nota ligada ou em edição. A ronda seguinte continua com as partidas que ainda não foram lidas. As partidas já lidas sem nota de partida, porque não tinham nada a anotar ou porque desligou a sua nota, ficam de fora e são contadas; marque {{label:Coach.GameImport.IncludeRead}} para as ler de novo.
 
 Com uma ligação de IA, um registo à parte das tuas partidas, por exemplo uma tabela com uma linha por partida, também pode tornar-se notas de partida:
 - No separador {{label:Coach.Notebook.Tab.GameNotes}}, clica em {{label:Coach.SheetImport.Entry}}, escolhe a fonte das tuas partidas e depois um ficheiro Word, de texto ou Markdown, ou cola o texto.

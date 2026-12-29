@@ -9,6 +9,7 @@ import {
     MAX_LOOKED_AT_GAMES,
     MAX_QUALIFYING_GAMES,
     MIN_COMMENT_CHARS,
+    readGameKey,
     scanGameHistory,
     withoutComputerAnalysis,
 } from "./gameHistory";
@@ -410,4 +411,58 @@ describe("the listing", () => {
         const outcome = await scanGameHistory(DATABASE, ME, deps([{ id: 1 }], { notesFail: true }));
         expect(outcome).toMatchObject({ status: "notesFailed", counts: { hasNote: 0 } });
     });
+});
+
+describe("games read before without a stored note (f-20261229-26)", () => {
+    const rows: Row[] = [{ id: 1 }, { id: 2 }, { id: 3 }];
+
+    test("are left out and counted; a note of their own counts as that", async () => {
+        const first = done(await scanGameHistory(DATABASE, ME, deps(rows))).games;
+        const readBefore = new Set([readGameKey(first[0]), readGameKey(first[2])]);
+        const outcome = done(
+            await scanGameHistory(
+                DATABASE,
+                ME,
+                deps(rows, { withNote: new Set([first[2].analysisKey]) }),
+                { readBefore },
+            ),
+        );
+        expect(outcome.games.map((game) => game.gameId)).toEqual([2]);
+        expect(outcome.counts).toMatchObject({ lookedAt: 3, readBefore: 1, hasNote: 1 });
+    });
+
+    test("a game with a longer comment qualifies again", async () => {
+        const [read] = done(await scanGameHistory(DATABASE, ME, deps([{ id: 1 }]))).games;
+        const outcome = done(
+            await scanGameHistory(
+                DATABASE,
+                ME,
+                deps([{ id: 1, moves: moveText(1, words(MIN_COMMENT_CHARS + 1)) }]),
+                { readBefore: new Set([readGameKey(read)]) },
+            ),
+        );
+        expect(outcome.games).toHaveLength(1);
+        expect(outcome.counts.readBefore).toBe(0);
+    });
+
+    test("the same text read from the other side is another reading", () => {
+        expect(readGameKey({ text: "1. e4 e5", userSide: "white" })).not.toBe(
+            readGameKey({ text: "1. e4 e5", userSide: "black" }),
+        );
+    });
+
+    test("they take none of the places of a run", async () => {
+        const many: Row[] = Array.from({ length: MAX_QUALIFYING_GAMES + 2 }, (_, index) => ({
+            id: index + 1,
+            moves: moveText(index),
+        }));
+        const first = done(await scanGameHistory(DATABASE, ME, deps(many.slice(0, 2)))).games;
+        const outcome = done(
+            await scanGameHistory(DATABASE, ME, deps(many), {
+                readBefore: new Set(first.map(readGameKey)),
+            }),
+        );
+        expect(outcome.games).toHaveLength(MAX_QUALIFYING_GAMES);
+        expect(outcome.counts.readBefore).toBe(2);
+    }, 60_000);
 });

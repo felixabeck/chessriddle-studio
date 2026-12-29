@@ -2432,3 +2432,13 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** the player's first move of the game starts unticked, because it often stands for a whole repertoire; the switch "Show confirmed" became "Show settled"; "Confirm" keeps all moves in training, as before; nothing is paused by itself when a new alternative is added. Technical record: `d-20261229-08`.
 - **Addition (Felix, 2026-12-29, accepting the recommendation after the Coach's live test):** a position where the main move would pause the main line of a chapter (his Caro-Kann file has a chapter of its own for 2.Nf3 beside 2.Nc3) starts unticked in the preview, which names the chapter; the Coach leaves it and names it unless told which move to keep. The Coach's list links each position. Felix: "Do everything as you recommend." Ruled out for now: showing how many practice positions a step removes, and more figures in the Coach's answer than one line of totals. Technical record: `d-20261229-12`.
 - **Date:** 2026-12-29.
+
+## 2026-12-29 — The import of annotated games leaves out games it already read without storing a note
+
+- **Question:** What should the next import of annotated games do with games it already read without storing a note?
+- **Choice (Felix, 2026-12-29, accepting the recommendation):** Leave them out, say how many, and offer to include them. This holds for games in which nothing was found and for games whose note the player switched off.
+- **Felix's words (verbatim, 2026-12-29):** "About the two open decisions. Do everything as you recommend and only save those decisions."
+- **Ruled out:** Offering the declined games again each time, because it asks again about something the player refused. Only saying that they were read before, because the player would still pay for them or cancel.
+- **Decided by the implementing session (not Felix's words):** a game with changed comments is offered again. Failed and unread games and those of a discarded review are offered again too. Closing a review in which every note is switched off counts as finishing it and asks nothing. The list stays on this computer and keeps the newest 5,000 games. This replaces the reason in D3 of `d-20261201-04` that only games with a note no longer qualify.
+- **Finding:** f-20261229-26.
+- **Date:** 2026-12-29.

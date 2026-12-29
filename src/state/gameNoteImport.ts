@@ -7,7 +7,12 @@ import type {
     SaveGameNoteInput,
 } from "@/bindings";
 import { batchFailure, itemErrors } from "@/utils/coach/batchRuns";
-import type { HistoryCounts, HistoryGame, HistoryReadError } from "@/utils/coach/gameHistory";
+import {
+    type HistoryCounts,
+    type HistoryGame,
+    type HistoryReadError,
+    readGameKey,
+} from "@/utils/coach/gameHistory";
 import { resolveProposal } from "@/utils/coach/gameNoteProposal";
 import {
     type ReviewEdits,
@@ -16,6 +21,7 @@ import {
     withEdit,
     withoutEdit,
 } from "@/utils/coach/reviewEdits";
+import { digestListSchema, withDigests } from "./digestList";
 import { createZodStorage } from "./utils";
 import {
     type GameNoteMainlineMoveOption,
@@ -52,6 +58,23 @@ export function initialGameImportSource(
     if (remembered !== null && listed.includes(remembered)) return remembered;
     return listed[0] ?? null;
 }
+
+/** Storage key of the games read without a stored note; another form of `readGameKey` takes another. */
+export const GAME_IMPORT_READ_GAMES_KEY = "coach-game-import-read-games-v1";
+/** At most this many games are kept (about 95 KB); beyond it the oldest qualify again. */
+export const MAX_READ_GAMES = 5_000;
+
+/**
+ * The games earlier runs read without storing a note (`readGameKey`s, newest last), on this
+ * computer only: the model found nothing in them, or the player switched their note off. The
+ * next listing leaves them out, so they are not sent and paid for again unasked.
+ */
+export const gameImportReadGamesAtom = atomWithStorage<string[]>(
+    GAME_IMPORT_READ_GAMES_KEY,
+    [],
+    createZodStorage(digestListSchema(MAX_READ_GAMES), localStorage),
+    { getOnInit: true },
+);
 
 /**
  * Failures that belong to one game (H2): the game is listed as not read and the run goes on.
@@ -246,6 +269,31 @@ export function updateGameNoteProposal(
             return isEmptyDraft(next) ? { ...next, include: false } : next;
         }),
     };
+}
+
+/**
+ * Whether closing the review loses something: a note still switched on, or an open editor. With
+ * every note switched off the player has decided about each game.
+ */
+export function gameReviewUnfinished(run: GameNoteRun): boolean {
+    return run.edits.size > 0 || run.proposals.some(({ include }) => include);
+}
+
+/**
+ * The list of read games after a review the player finished: with the games that held nothing to
+ * note and those whose note was switched off, without those whose note was saved. Games that
+ * failed or were not read are in neither and qualify again.
+ */
+export function withReadGames(list: readonly string[], run: GameNoteRun): string[] {
+    const keys = (games: readonly number[]) => games.map((game) => readGameKey(run.games[game]));
+    const switched = (on: boolean) =>
+        run.proposals.filter(({ include }) => include === on).map(({ game }) => game);
+    const saved = new Set(keys(switched(true)));
+    return withDigests(
+        list.filter((key) => !saved.has(key)),
+        keys([...run.nothingToNote, ...switched(false)]),
+        MAX_READ_GAMES,
+    );
 }
 
 /** The games the review has not read yet: those after a stop. */

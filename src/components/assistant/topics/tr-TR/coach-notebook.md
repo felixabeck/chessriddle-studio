@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: ede4726c4128c84b
+source: beafd5e3b5723bb0
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -51,7 +51,7 @@ Bir yapay zekâ bağlantısıyla, kendi yorumladığınız oyunlar yeniden yazma
 - Bağlantınızın adını taşıyan düğmeye tıklamadan önce hiçbir şey gönderilmez. Sonra her oyun hamleleri, başlıkları ve yorumlarınızla birlikte o sağlayıcıya gider, her seferinde bir oyun, bir turda en fazla 200 oyun. Durdurmak için {{label:Coach.GameImport.Stop}} öğesine tıklayın; o ana kadar okunan oyunlar incelemede kalır.
 - Model yalnızca yorumlarınızda yazdıklarınızı kullanır. Kendi sözlerinizle bir sonuç ve çıkarımlar yazar, kendinden değerlendirme veya tavsiye eklemez. Bir çıkarım, hata türlerinizden birini yalnızca yorumunuz bunu açıkça belirttiğinde alır. Eski oyunlar ilke değerlendirmesi almaz.
 - {{label:Coach.GameImport.Review.Title}} içinde önerilen her notu açın veya kapatın, sonucunu ve çıkarımlarını düzenleyin. Alttaki listeler hangi oyunlarda not edilecek bir şey olmadığını ve hangilerinin okunamadığını gösterir.
-- Kaydet düğmesi açık olan tüm notları tek seferde kaydeder. Öncesinde hiçbir şey kaydedilmez, mevcut bir oyun notunun üzerine asla yazılmaz ve incelemeyi kapatmak bir kez onay ister. Sonraki tur henüz oyun notu olmayan oyunlarla devam eder.
+- Kaydet düğmesi açık olan tüm notları tek seferde kaydeder. Öncesinde hiçbir şey kaydedilmez, mevcut bir oyun notunun üzerine asla yazılmaz ve bir not açıkken veya düzenlenirken incelemeyi kapatmak bir kez onay ister. Sonraki tur henüz okunmamış oyunlarla devam eder. Not edilecek bir şey içermediği veya notunu kapattığınız için oyun notu olmayan, daha önce okunmuş oyunlar atlanır ve sayılır; onları yeniden okumak için {{label:Coach.GameImport.IncludeRead}} seçeneğini işaretleyin.
 
 Bir yapay zekâ bağlantısıyla, oyunlarının ayrı bir kaydı, örneğin oyun başına bir satırlık bir takip tablosu da oyun notlarına dönüşebilir:
 - {{label:Coach.Notebook.Tab.GameNotes}} sekmesinde {{label:Coach.SheetImport.Entry}} öğesine tıkla, oyunlarının kaynağını seç, sonra bir Word, metin ya da Markdown dosyası seç veya metni yapıştır.

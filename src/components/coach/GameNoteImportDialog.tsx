@@ -1,4 +1,4 @@
-import { Button, Group, Loader, Paper, Progress, Stack, Text } from "@mantine/core";
+import { Button, Checkbox, Group, Loader, Paper, Progress, Stack, Text } from "@mantine/core";
 import { useAtom, useStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,9 +21,12 @@ import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
   type GameNoteRun,
+  gameImportReadGamesAtom,
   gameNotesToSave,
   gameNoteAnswered,
   gameNoteFailed,
+  gameReviewUnfinished,
+  withReadGames,
   startGameNoteRun,
   stopGameNoteRun,
   takeGameNoteEdits,
@@ -157,6 +160,10 @@ function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () =
     setRun((current) => current && stopGameNoteRun(current));
   };
 
+  /** Keeps which games of a finished review were read without a stored note. */
+  const rememberGames = (finished: GameNoteRun) =>
+    store.set(gameImportReadGamesAtom, (list) => withReadGames(list, finished));
+
   /**
    * Stores every proposal switched on in one transaction, with what stands in its open editor; an
    * editor that breaks a bound holds the save and is shown. A refusal keeps the review as it is;
@@ -183,6 +190,7 @@ function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () =
     setSaveError(null);
     try {
       const result = await tauri.notebookSaveGameNotes(notes);
+      rememberGames(taken.run);
       if (!mountedRef.current) return;
       store.set(coachNotebookRevisionAtom, (revision) => revision + 1);
       if (result.leftOut === 0) {
@@ -197,10 +205,14 @@ function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () =
     }
   };
 
-  /** Closing asks once while games are read or unsaved proposals wait in the review. */
+  /**
+   * Closing asks once while games are read or unsaved proposals wait in the review. A review with
+   * no note switched on and no open editor is finished by closing it.
+   */
   const requestClose = () => {
-    const holds = run && !saved && (run.stage === "reading" || run.proposals.length > 0);
-    if (!holds) {
+    const unsaved = saved ? null : run;
+    if (!unsaved || (unsaved.stage === "review" && !gameReviewUnfinished(unsaved))) {
+      if (unsaved) rememberGames(unsaved);
       endCall();
       onClose();
       return;
@@ -503,6 +515,10 @@ function SourceStep({
   const { sources, chosenSource, source, ownNames, hasNames } = sourcesState;
   const [scanAttempt, setScanAttempt] = useState(0);
   const [scan, setScan] = useState<ScanState>({ status: "idle" });
+  const store = useStore();
+  // The source whose games read before are listed too; another source starts without them.
+  const [includeReadOf, setIncludeReadOf] = useState<string | null>(null);
+  const includeRead = includeReadOf !== null && includeReadOf === chosenSource;
   const controllerRef = useRef<AbortController | null>(null);
 
   // The listing of the chosen source, under its own token.
@@ -523,6 +539,7 @@ function SourceStep({
       {
         signal: controller.signal,
         sourceId: source.sourceId,
+        readBefore: includeRead ? undefined : new Set(store.get(gameImportReadGamesAtom)),
         onProgress: (counts, found) => {
           if (!controller.signal.aborted) setScan({ status: "scanning", counts, found });
         },
@@ -548,7 +565,7 @@ function SourceStep({
       controller.abort();
       if (controllerRef.current === controller) controllerRef.current = null;
     };
-  }, [source, ownNames, hasNames, scanAttempt]);
+  }, [source, ownNames, hasNames, scanAttempt, includeRead, store]);
 
   const cancel = () => {
     controllerRef.current?.abort();
@@ -596,6 +613,17 @@ function SourceStep({
       {scan.status === "ended" && scan.outcome.status === "done" && (
         <Stack gap="sm" data-testid="game-import-ready">
           <ScanCounts counts={scan.outcome.counts} lastError={scan.outcome.lastError} />
+          {(includeRead || scan.outcome.counts.readBefore > 0) && (
+            <Checkbox
+              size="sm"
+              label={t("Coach.GameImport.IncludeRead")}
+              checked={includeRead}
+              onChange={(event) =>
+                setIncludeReadOf(event.currentTarget.checked ? chosenSource : null)
+              }
+              data-testid="game-import-include-read"
+            />
+          )}
           <Text size="sm" fw={500} data-testid="game-import-qualify">
             {scan.outcome.games.length === 0
               ? t("Coach.GameImport.NoneQualify")

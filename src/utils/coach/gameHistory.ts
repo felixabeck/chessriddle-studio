@@ -8,6 +8,7 @@ import type {
 import { matchUserSide } from "@/state/ownGamesIdentity";
 import { commentedGameText } from "@/utils/coachContext";
 import { databaseGameHeaders } from "@/utils/databaseGameTree";
+import { digest64 } from "@/utils/digest64";
 import type { TreeNode, TreeState } from "@/utils/treeReducer";
 import { isCancelledError, walkSourceListing } from "./sourceListing";
 import {
@@ -98,12 +99,22 @@ export type HistoryGame = {
     snapshot: GameNoteBoardSnapshot;
 };
 
+/**
+ * What the list of games read before keeps of a game: a digest of the text that is sent and the
+ * user's side. A game whose comments changed is another text and qualifies again.
+ */
+export function readGameKey(game: Pick<HistoryGame, "text" | "userSide">): string {
+    return digest64(`${game.userSide}|${game.text}`);
+}
+
 /** Why games were left out, and how many were looked at. */
 export type HistoryCounts = {
     lookedAt: number;
     notOwn: number;
     noComments: number;
     hasNote: number;
+    /** Read by an earlier run that stored no note for them. */
+    readBefore: number;
     sameMoves: number;
     tooLong: number;
     unreadable: number;
@@ -114,6 +125,7 @@ export const EMPTY_HISTORY_COUNTS: HistoryCounts = {
     notOwn: 0,
     noComments: 0,
     hasNote: 0,
+    readBefore: 0,
     sameMoves: 0,
     tooLong: 0,
     unreadable: 0,
@@ -219,7 +231,7 @@ async function examine(
  * Looks through `database` newest first with step 1's listing and loads the user's games one by
  * one until it has looked at 2,000 games or found 200 that qualify (H1): the user's by step 1's
  * rule, at least 40 characters of comment in the text that is sent, no game note for its analysis
- * key and no earlier game of this run with the same key. Unreadable games are counted; ten in a
+ * key, not in `readBefore` (`readGameKey`) and no earlier game of this run with the same key. Unreadable games are counted; ten in a
  * row, or an end with unreadable games and none loaded, fail the listing. A failed query for
  * existing notes fails it too.
  */
@@ -231,10 +243,13 @@ export async function scanGameHistory(
         signal,
         onProgress,
         sourceId,
+        readBefore,
     }: {
         signal?: AbortSignal;
         onProgress?: (counts: HistoryCounts, found: number) => void;
         sourceId?: string;
+        /** Games an earlier run read without a stored note; they are left out and counted. */
+        readBefore?: ReadonlySet<string>;
     } = {},
 ): Promise<HistoryScanOutcome> {
     const counts: HistoryCounts = { ...EMPTY_HISTORY_COUNTS };
@@ -272,6 +287,7 @@ export async function scanGameHistory(
         }
         batch.forEach((game, index) => {
             if (exists[index]) counts.hasNote += 1;
+            else if (readBefore?.has(readGameKey(game))) counts.readBefore += 1;
             else games.push(game);
         });
         report();

@@ -7418,6 +7418,24 @@ const HISTORY_PROPOSALS = [
     },
 ];
 
+/** Seeds the profile the imports of games start from: a connection, its notice, a name and a source. */
+async function seedGameHistoryProfile(page: Page) {
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "own-games-identity",
+            JSON.stringify({
+                names: ["Felix"],
+                sources: [{ kind: "database", fileName: "my-games.db3" }],
+            }),
+        );
+    });
+}
+
 function historyCommands() {
     return {
         ...personalCoachMockCommands(),
@@ -7513,20 +7531,7 @@ test("Coach Game notes from a tracking sheet: the review names what was left out
         !["coach-page", "coach-page-320"].includes(testInfo.project.name),
         "The review's notices are proven wide and at 320 px",
     );
-    await page.addInitScript(() => {
-        localStorage.setItem(
-            "coach-selection",
-            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
-        );
-        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
-        localStorage.setItem(
-            "own-games-identity",
-            JSON.stringify({
-                names: ["Felix"],
-                sources: [{ kind: "database", fileName: "my-games.db3" }],
-            }),
-        );
-    });
+    await seedGameHistoryProfile(page);
     const entry = (opponent: string, shortened: boolean) => ({
         day: "2026-10-29",
         dateText: "29.10.26",
@@ -7577,20 +7582,7 @@ test("Coach Game notes from a tracking sheet: games of one day are told apart an
         !["coach-page", "coach-page-320"].includes(testInfo.project.name),
         "The choice of a game is proven wide and at 320 px",
     );
-    await page.addInitScript(() => {
-        localStorage.setItem(
-            "coach-selection",
-            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
-        );
-        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
-        localStorage.setItem(
-            "own-games-identity",
-            JSON.stringify({
-                names: ["Felix"],
-                sources: [{ kind: "database", fileName: "my-games.db3" }],
-            }),
-        );
-    });
+    await seedGameHistoryProfile(page);
     const games = [
         { ...HISTORY_GAMES[0], id: 1, round: "2", time: "18:20:00", eco: "C54", ply_count: 20 },
         { ...HISTORY_GAMES[0], id: 2, result: "1-0", time: "18:05:00", eco: "B40", ply_count: 61 },
@@ -7655,20 +7647,7 @@ test("Coach Game notes from annotated games: the counts before the button that n
         !["coach-page", "coach-page-dark", "coach-page-320"].includes(testInfo.project.name),
         "The game-notes dialog is pinned wide in light and dark, and at 320 px",
     );
-    await page.addInitScript(() => {
-        localStorage.setItem(
-            "coach-selection",
-            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
-        );
-        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
-        localStorage.setItem(
-            "own-games-identity",
-            JSON.stringify({
-                names: ["Felix"],
-                sources: [{ kind: "database", fileName: "my-games.db3" }],
-            }),
-        );
-    });
+    await seedGameHistoryProfile(page);
     await mockScenario({ commands: historyCommands() });
     await page.goto("/coach?section=notebook&kind=gameNote");
     await page.getByTestId("notebook-game-import-button").click();
@@ -7859,6 +7838,56 @@ test("Coach Game notes from annotated games: the counts before the button that n
             stylePath: scrollbarFreeScreenshot,
         });
     }
+});
+
+test("Coach Game notes from annotated games: games read before without a note are left out, named and can be included", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-320"].includes(testInfo.project.name),
+        "The game-notes dialog is checked wide and at 320 px",
+    );
+    await seedGameHistoryProfile(page);
+    await mockScenario({
+        commands: {
+            ...historyCommands(),
+            coach_read_game_note: { result: { conclusion: "", takeaways: [], shortened: false } },
+        },
+    });
+    await page.goto("/coach?section=notebook&kind=gameNote");
+    const open = page.getByTestId("notebook-game-import-button");
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "Notes from your annotated games" });
+    await dialog.getByTestId("game-import-read").click();
+    await expect(page.getByTestId("game-import-nothing")).toBeVisible();
+    // Nothing is left to save, so closing asks nothing.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await preserveStorageForReload(page);
+    await open.click();
+    await expect(dialog.getByTestId("game-import-left-readBefore")).toHaveText(
+        "2 games were read before and have no game note",
+    );
+    await expect(dialog.getByTestId("game-import-qualify")).toHaveText(
+        "There is no new game to read in this source.",
+    );
+    await expect(dialog.getByTestId("game-import-read")).toBeDisabled();
+    await waitForTransitionsSettled(page);
+    await page.screenshot({ path: testInfo.outputPath("game-import-read-before.png") });
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+
+    await dialog.getByLabel("Include the games read before").check();
+    await expect(dialog.getByTestId("game-import-read")).toHaveText("Read 2 games with OpenAI");
+    await expect(dialog.getByTestId("game-import-left-readBefore")).toHaveCount(0);
+    await expect(dialog.getByLabel("Include the games read before")).toBeChecked();
+    await page.screenshot({ path: testInfo.outputPath("game-import-read-included.png") });
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
 });
 
 test("The mistake tally counts the games of one time control", async ({

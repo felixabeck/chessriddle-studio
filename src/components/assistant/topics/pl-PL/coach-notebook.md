@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: ede4726c4128c84b
+source: beafd5e3b5723bb0
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -51,7 +51,7 @@ Z połączeniem AI partie, które sam skomentowałeś, mogą stać się notatkam
 - Nic nie jest wysyłane, zanim klikniesz przycisk z nazwą swojego połączenia. Potem każda partia trafia do tego dostawcy z ruchami, nagłówkami i twoimi komentarzami, jedna partia naraz, najwyżej 200 partii w jednym przebiegu. Kliknij {{label:Coach.GameImport.Stop}}, aby zatrzymać; partie przeczytane do tej pory zostają w przeglądzie.
 - Model używa tylko tego, co napisałeś w komentarzach. Pisze wniosek i lekcje twoimi słowami i nie dodaje własnej oceny ani rady. Lekcja dostaje jeden z twoich rodzajów błędów tylko wtedy, gdy twój komentarz jasno go wskazuje. Stare partie nie dostają ocen zasad.
 - W {{label:Coach.GameImport.Review.Title}} włącz lub wyłącz każdą proponowaną notatkę i edytuj jej wniosek oraz lekcje. Listy poniżej pokazują, które partie nie zawierały nic do zanotowania, a których nie udało się przeczytać.
-- Przycisk zapisu zapisuje naraz wszystkie włączone notatki. Wcześniej nic nie jest zapisywane, istniejąca notatka do partii nigdy nie jest nadpisywana, a zamknięcie przeglądu pyta raz o potwierdzenie. Następny przebieg kontynuuje z partiami, które nie mają jeszcze notatki.
+- Przycisk zapisu zapisuje naraz wszystkie włączone notatki. Wcześniej nic nie jest zapisywane, istniejąca notatka do partii nigdy nie jest nadpisywana, a zamknięcie przeglądu pyta raz o potwierdzenie, dopóki jakaś notatka jest włączona lub edytowana. Następny przebieg kontynuuje z partiami, które nie zostały jeszcze przeczytane. Partie już przeczytane bez notatki, bo nie zawierały nic do zanotowania albo ich notatka została wyłączona, są pomijane i liczone; zaznacz {{label:Coach.GameImport.IncludeRead}}, aby przeczytać je ponownie.
 
 Z połączeniem AI również osobne zestawienie twoich partii, na przykład tabela z jednym wierszem na partię, może stać się notatkami do partii:
 - W karcie {{label:Coach.Notebook.Tab.GameNotes}} kliknij {{label:Coach.SheetImport.Entry}}, wybierz źródło swoich partii, a potem plik Word, tekstowy lub Markdown albo wklej tekst.

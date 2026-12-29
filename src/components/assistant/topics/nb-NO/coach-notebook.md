@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: ede4726c4128c84b
+source: beafd5e3b5723bb0
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -51,7 +51,7 @@ Med en KI-tilkobling kan partier du har kommentert selv, bli partinotater uten a
 - Ingenting sendes før du klikker på knappen som navngir tilkoblingen din. Deretter går hvert parti til den leverandøren med trekk, hoder og kommentarene dine, ett parti om gangen, høyst 200 partier per runde. Klikk på {{label:Coach.GameImport.Stop}} for å stoppe; partiene som er lest så langt, blir værende i gjennomgangen.
 - Modellen bruker bare det du skrev i kommentarene dine. Den skriver en konklusjon og lærdommer med dine egne ord og legger ikke til egen vurdering eller egne råd. En lærdom får en av feiltypene dine bare når kommentaren din gjør det tydelig. Gamle partier får ingen prinsippvurderinger.
 - I {{label:Coach.GameImport.Review.Title}} slår du hvert foreslått notat på eller av og redigerer konklusjonen og lærdommene. Listene under viser hvilke partier som ikke hadde noe å notere, og hvilke som ikke kunne leses.
-- Lagre-knappen lagrer alle påslåtte notater på én gang. Ingenting lagres før det, et eksisterende partinotat overskrives aldri, og å lukke gjennomgangen spør én gang. Neste runde fortsetter med partiene som ennå ikke har et partinotat.
+- Lagre-knappen lagrer alle påslåtte notater på én gang. Ingenting lagres før det, et eksisterende partinotat overskrives aldri, og å lukke gjennomgangen spør én gang så lenge et notat er slått på eller redigeres. Neste runde fortsetter med partiene som ennå ikke er lest. Partier som er lest før uten partinotat, fordi de ikke hadde noe å notere eller fordi du slo av notatet, utelates og telles; kryss av for {{label:Coach.GameImport.IncludeRead}} for å lese dem på nytt.
 
 Med en KI-tilkobling kan også en egen oversikt over partiene dine, for eksempel en tabell med én rad per parti, bli partinotater:
 - I fanen {{label:Coach.Notebook.Tab.GameNotes}} klikker du {{label:Coach.SheetImport.Entry}}, velger kilden til partiene dine og så en Word-, tekst- eller Markdown-fil, eller limer inn teksten.
