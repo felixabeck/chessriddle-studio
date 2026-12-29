@@ -43064,7 +43064,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Two Coach imports keep sending while "Discard?" is open
 
-* **ID:** f-20261229-27 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-27 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/coach/GameNoteImportDialog.tsx:104-138`, `:182-191`; `src/components/coach/TrackingSheetImportDialog.tsx:144-180`, `:284-292`; right in `src/components/coach/NoteImportDialog.tsx` (`requestDiscard`)
@@ -43073,6 +43073,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** in both reading effects return early while `confirmDiscard` is true, and add it to the dependencies. The effect's cleanup then ends the running call. An aborted call reports neither answer nor failure (`coachCallQueue.ts`), so the item stays next and is read again on "Go back". The interrupted request is paid twice, as in the notes import. Leave the sheet's matching alone: it is local.
 * **Proof:** red today in `GameNoteImportDialog.test.tsx`: close during the first of four games, let the call answer: `readGame` was called once; "Go back" asks the first game again and reads on. The same with two parts in `TrackingSheetImportDialog.test.tsx`. Controls: the confirmed close (existing test) and Stop.
 * **Prior art:** d-20261201-04 (D5), `cancelImportParts` / `keepImporting`.
+* **Handled (2026-12-29, Claude Code):** commit 928655ccb. Both reading effects return early while the question is open and depend on it: the running call is ended, nothing more is sent, and "Go back" asks the interrupted game or part again and reads on. The sheet's matching is unchanged. Proof: new tests in `GameNoteImportDialog.test.tsx` and `TrackingSheetImportDialog.test.tsx`, red on the old sources.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"654cdd0e4d5e879b0321502a9b7a67d9188949a3014e7dcdb11148350df2b919","header_sha256":"06e96ee9387b86319b1f5956a109fcc526b2948c80fbdf51f3e1c93e48af747b","header_status":"handled","input_sha256":"ac7d30ebc2a6d1595ae3966ae3ab5e51913bc6690e64fad32685d02ceae7360e","kind":"mutation-receipt","operation":"92e4685e7d4d7ac790d5f8462fba90c5a176c4674f85512af37a26c4f69e8c57","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-27"],"target":"f-20261229-27","v":1} -->
 
 ### Two AI notices leave out automatic practice feedback and the book's next page
 
