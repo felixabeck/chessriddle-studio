@@ -42771,6 +42771,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Kept:** two Explains of one game join although only the newest board goes out, as this entry's proof asks. Rejected: a new text for "another game's question is waiting"; "the Coach is still answering" is true and names what to wait for.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"98ed4ee1d0d5a8875d4b39f709bed06cb4b915fe9d89f5d83da70baba492e197","header_sha256":"62888d6127ec21ae112b9e722427cdfaf7f20d330eae9625a1ab232530a18562","header_status":"handled","input_sha256":"04ea63828351200857aff8ec780709886f8dba8cc9d650e18747541c12627c5d","kind":"mutation-receipt","operation":"8dab912cd9cac99f4cab0c733fc80650919116ec7dcb3b84f615bbd2e81cffdc","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-07"],"target":"f-20261229-07","v":1} -->
 
+* **Commit after the rebase:** 341c4f5fd (the note above names 67b26417e, the same change before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"9da9061f5d9a5c67fd1c3cd8fdf831298f7e55b0f758a68047828023db01835d","input_sha256":"c86efd8edab3bbef83accfd9cfc580f1ba647dc86535c306950d7c5b2120dfc6","kind":"mutation-receipt","operation":"b92846158051d21b7a8551600338af730a957b77ddb0718006ae59172f1ad4ad","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-07"],"target":"f-20261229-07","v":1} -->
+
 ### The Coach goes on reading the old answer aloud when a new question comes from a button
 
 * **ID:** f-20261229-08 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
