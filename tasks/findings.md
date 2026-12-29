@@ -42843,7 +42843,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After an undo by hand, other change lines of the Coach keep a wrong undo state, and a refused one stays refused
 
-* **ID:** f-20261229-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-12 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/coach/CoachChangeLine.tsx:168-184`, `:267-303`, `:307`; `src/components/assistant/PersonalCoachPanel.tsx:816-825`; `src/components/coach/CoachChangesView.tsx:148`; `src/state/personalCoachTurns.ts:302-314`, `:491`; native rule `src-tauri/src/coach/notebook/coach_changes.rs:1044-1050`
@@ -42853,6 +42853,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * Tests to change on purpose: `src/components/coach/CoachChangeLine.test.tsx:453` (no `onUndone` after unmount) and `:561` (none after a changed `canUndo`); check `:434` and `:686` too. No recorded decision was found behind them.
 * **Proof:** red today: refuse the older of two `gameComment` lines, undo the newer, hand over the reread list, expect the older's Undo button; undo in the second answer and in `CoachChangesView`, expect `notebookListCoachChanges` for the first answer's turn; unmount during a running undo, expect `onUndone`. Control (green today): the first case with a `note`; reread after a settled turn; "Undo all" is still offered for two changes of one game.
 * **Prior art:** f-20261224-46 (handled) made the reasons precise. Its "Kept" line assumes that the list offers a single Undo only while it is possible; that does not hold for game kinds. d-20261224-22.
+* **Handled:** 2026-12-29, commit 83647f53b, worked beside f-20261229-05 because both change `src/state/personalCoachTurns.ts`. One function, `refreshAfterCoachUndo`, bumps the notebook revision and reads every loaded change list of the conversation again; the panel and `CoachChangesView` call it. `onUndone` runs before the mounted and token check for one undo and for "Undo all". A line drops `refused` or `failed` when its record is a newly read object, without touching the request token. The two pinned tests changed on purpose as the entry says.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3d27331b84244932251c963c0d5077810518aa95a5350ee1f04d39d9d9d2da9a","header_sha256":"5d2354e76d95cd7f23de168021eabd3c5cdc1ea470db75f0fea9eab5de1bb056","header_status":"handled","input_sha256":"04630cfcf28c78f80a1be9c95ee9b1a10a64f602c1a7f5e9f333309a42fca47f","kind":"mutation-receipt","operation":"6228a2157be24556cb39a0945bac4bafd630357741583dbd21708138f6fe606c","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-12"],"target":"f-20261229-12","v":1} -->
 
 ### Tasks the player unticked on the Coach's proposal are ticked again when the card is shown again, and "Add" then adds them
 
