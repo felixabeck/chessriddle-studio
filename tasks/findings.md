@@ -42496,7 +42496,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Import → Link reads some Chess.com daily links as live games and takes Lichess study and broadcast links for games
 
-* **ID:** f-20261228-35 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-35 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, full review "Library sync and accounts" at ee767b8ab; one agent found it, a second tried to disprove it. The link rules were run in a small probe.
 * **Where:** `src/utils/chess.com/api.tsx:209`, `:235`; `src/components/tabs/ImportModal.tsx:303-306`; the correct reading is in `browser-extension/src/core.js:31-66`
@@ -42505,6 +42505,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** Chess.com: accept `(live|daily)/game/ID` and `play/(online|daily)/game/ID` besides the present forms; keep `/game/ID` as live. Lichess: accept only `/<id>`, `/game/<id>`, `/game/export/<id>` and `/embed/game/<id>` with an id of 8 or 12 letters and digits and an optional colour, and refuse the reserved 8-letter pages that `core.js` lists. Everything else gets `Import.UnsupportedGameUrl`. Do not reuse `src-tauri/src/infra/game_link.rs`: it accepts only the two canonical forms on purpose.
 * **Proof:** table test: `/daily/game/42` and `/play/daily/game/42`: daily; study, broadcast, `/training/abcde`, `/analysis`: `Import.UnsupportedGameUrl` and no request (red). Controls: `/game/daily/42`, `/game/123` (live), `lichess.org/abcdefgh/black`, `lichess.org/abcdefgh1234`, `lichess.org/game/export/abcdefgh`.
 * **Prior art:** f-20261112-23 (positions of Chess.com games, not links).
+* **Done (2026-12-29):** commit `3f37b64ff`. Chess.com: the kind is read before or after `/game/`, on the path of the link only, and the id must fill its path part; `/game/ID` and `play/online/game/ID` stay live. Lichess: only `/<id>`, `/game/<id>`, `/game/export/<id>` and `/embed/game/<id>` with an id of 8 or 12 letters and digits and an optional colour; the nine reserved 8-letter pages and everything else get `Import.UnsupportedGameUrl` without a request.
+* **Proof:** the new table cases were red without the fix (19 failed) and are green with it; 2130 related tests green. Seven lenses, then a closure round, all approved.
+* **Kept:** a Chess.com link that names no game still shows its own notice, which names a valid link, instead of `Import.UnsupportedGameUrl`. The reserved list is a second copy of the one in `browser-extension/src/core.js`, because the extension ships that file unbundled.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"e3bbfee0435c67bba2c2f1ac7d548d62188ba456aed0de2cbf4bb4ed946c2548","header_sha256":"80eb01d9dfbf09a5d54c58836762a0ca411a415935a5964de8a39417e5667ee9","header_status":"handled","input_sha256":"83ed0d37380c692ce21fa4c58f94afa4e5165c5e7c9042a81448682d7b109c58","kind":"mutation-receipt","operation":"0f15ebf06b04237b09b49202ef18f3e2cdcf0cc5826a0e045cb8728cd91e451b","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-35"],"target":"f-20261228-35","v":1} -->
 
 ### The two old account download commands have had no caller since October, but still give the live download a second mode
 
