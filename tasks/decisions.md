@@ -24122,3 +24122,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Most of the total is text in 20 languages; the tools load with the Coach's turn. No library was added. Reversal path: restore the ceilings of d-20261229-05 when the check is removed.
 * **Decided by:** Claude Code (Opus 5.6), build of the ChessDB check, 2026-12-29 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"657331fc0bdd01bfb3a7b7f0ae0f6c38ee71cca91a4a6f4fb647fdba2cf9699b","input_sha256":"2a431efe647b1a88d056b4a238a5a6ff3feaea50618178a5c323360f5a686424","kind":"mutation-receipt","operation":"745e6eeefaa838e98abcaecae528a36b0c0a2f4070209d81b4a0909842335b0c","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-10"],"target":"decisions-ledger","v":1} -->
+
+### d-20261229-11 — Which bundle ceilings hold the ChessDB check beside training one move per position?
+
+* **Question:** The ChessDB check (d-20261229-07, d-20261229-10) was measured on `f6f38b03c`; training one own move per position (d-20261229-09) was published before it. Together they exceed both total ceilings.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 687,000 B (d-20261229-07), largest lazy 940,000 B (d-20261229-09), total 5,488,000 B. Measured on the rebased branch: 686,395 B Entry, 939,363 B largest lazy (`src/routes/index.lazy.tsx`), 5,483,345 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Against the candidate of d-20261229-09: +3,094 B Entry, +1,699 B largest lazy, +40,405 B total, which are the deltas the two decisions of the check recorded.
+* **Rejected:** Keeping the ceilings of either feature alone: each excludes the other's texts and help paragraphs.
+* **Reason:** No library was added; most of the total is text in 20 languages. Reversal path: the ceilings of d-20261229-09 when the check is removed.
+* **Decided by:** Claude Code (Opus 5.6), build of the ChessDB check, 2026-12-29 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"19883d5a6a60d98ef06f878fd46cb255cbe590585d6d54b11283ee17074ee84a","input_sha256":"9d3127c59869a3de4893c992b87a7a2a763e4a176e332767e7c873e00c068c72","kind":"mutation-receipt","operation":"9b029796606390bdc8021888c452068c8c71fe8c8cad1ce23815d1ff94475bfa","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-11"],"target":"decisions-ledger","v":1} -->
