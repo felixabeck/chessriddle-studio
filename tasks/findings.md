@@ -42689,7 +42689,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Leaving a Coach conversation while an answer runs loses the question and the answer so far
 
-* **ID:** f-20261229-03 · **Status:** open · **Area:** frontend-state · **Root:** coach-conversation-left · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-03 · **Status:** handled · **Area:** frontend-state · **Root:** coach-conversation-left · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `install` (`src/state/savedConversations.ts:424-435`) and `startNewPersonalConversation` (`src/state/personalCoachTurns.ts:620-627`) replace the conversation in memory without first storing what only memory holds: a running exchange, or a body whose save failed.
@@ -42699,6 +42699,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** When a conversation with a running turn is left, add the question and the text so far to it as a stopped exchange (same question, answer and turn ids), let the saver store it, then replace the conversation. Mark the turn orphaned first, because `saveIfChanged` skips a running turn that is not. Keep the late answer out of both conversations. Keep `appended: false` for the turn, so `settleWaitingQuestion` behaves as today. With the turn id stored, opening the conversation again loads its changes. Deleting the open conversation must still store nothing (`deleted` is set before the switch, so this holds; keep a test). The controller is shared with the Assistant, whose conversation is not saved: make this a step of the personal Coach or harmless there.
 * **Proof:** Red today with the real controller and saver: start a turn, stream text, open another conversation (and once: New conversation): a save of the old id must contain the question. Controls: Stop first is saved today; the new conversation stays empty; deleting the running conversation saves nothing.
 * **Prior art:** `d-20261215-11`, `d-20261222-14`.
+* **Handled:** 2026-12-29, commit 9669a0f69, decision d-20261229-03. Leaving a conversation (New conversation, or opening another one) adds the running question and the text so far to it as a stopped answer with the same question, answer and turn ids, after the turn was marked orphaned; the saver stores it. Quitting while an answer runs saves the same, which the finding did not name but loses the question the same way. The change list of a left answer is read again when its turn has ended, for a conversation reopened before that. The Assistant's conversation is still discarded.
+* **Proof of the fix:** `src/state/savedConversationsLeaving.test.ts` drives the real controller and saver; its cases for New conversation, opening another one, reopening and quitting fail without the fix. Controls: stopped first, deleted while running, late answer. Not driven in the real app.
+* **Rejected:** Letting the orphaned turn finish into its old conversation (a second writer of a conversation that may be open again).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"9623f83bb0716216277defdd5915be53ad5d8c531edec269a726e86a93669682","header_sha256":"0a9aecaeee4c9ae4e01a7d6672a4ab620bc93d6ed1d9ed6099c3a4203216e4cd","header_status":"handled","input_sha256":"bbca3523f6923885dbfdc1b6d74559a6753249e1471353ee15baf11e980d5a68","kind":"mutation-receipt","operation":"d71dbfdad467212229fca18b9d17becc90f96324a13bc3d585cd516f8e2378bd","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-03"],"target":"f-20261229-03","v":1} -->
 
 ### After a failed save the Coach says the conversation is kept until Studio closes, but opening another one discards it
 
