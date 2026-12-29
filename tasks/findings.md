@@ -42723,7 +42723,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A Coach question that waits goes out with the page open later, not the page it was asked about
 
-* **ID:** f-20261229-05 · **Status:** open · **Area:** frontend-state · **Root:** coach-waiting-question · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-05 · **Status:** handled · **Area:** frontend-state · **Root:** coach-waiting-question · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `addWaitingQuestion` (`src/state/personalCoachTurns.ts:528-559`) stores a request that mixes two moments: the page text is read too late (when it is sent), the connection and model are fixed too early (when it is asked).
@@ -42733,6 +42733,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** Read the page text in `addWaitingQuestion` and keep it on the request as `pageText`. `prepare` uses it when the request has that field (a present but empty value means "nothing to show" and must not be read again), and reads the page itself otherwise, so direct questions and their test stay as they are. A joined question carries the newest one's page, as documented. Correct the comment. A start that is prepared first (pattern review, practice feedback) still reads the page at its own send. The test "captures text once when sent" (`src/state/personalCoach.test.ts:1035`) calls `sendPersonalCoachMessage` directly and must stay green.
 * **Proof:** Red today: provider returns A, queue a question, provider returns B (and once: provider unregistered), end the first turn: the second input must hold A. Control: unchanged page gives A.
 * **Prior art:** none in findings or decisions; `docs/coach.md` lines 86 and 134.
+* **Handled:** 2026-12-29, commit 21b88eb9b. `addWaitingQuestion` reads the page's text and keeps it on the request as `pageText` (`null` = the page showed nothing); `prepare` uses it and reads the page itself only for a question sent at once. A joined question carries the newest one's page. Tests were seen red with the source reverted.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ad38404f843f89a504525ac1bb5ceceb63eaa2c34de267927c6f7a2dc1104c56","header_sha256":"273caa686c9be44221293282458d92185d3df55805dac96ae3629822b9d79e6b","header_status":"handled","input_sha256":"13d01c706947d7833b60a35057bbf99bf1a1011d3e2f3c194ea685777f6973cc","kind":"mutation-receipt","operation":"eb57b5f599278f827585d583afb9b68c23f8b303f0bf276f8e7565283434cd8b","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-05"],"target":"f-20261229-05","v":1} -->
 
 ### A waiting Coach question goes to the old model after the player chose another one
 
