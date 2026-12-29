@@ -41860,7 +41860,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The daily mutation check of the workspace storage is stopped after two hours in three of five runs
 
-* **ID:** f-20261228-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** mutation-run-with-own-tests-first-completed
+* **ID:** f-20261228-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** ea9a9004-e2db-4655-a30f-b08739815039
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, reading run 52182514330 before the f-20261227-07 push.
@@ -41874,7 +41874,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Change:** the mutated file's own test files run first (`scripts/vitest-mutation-config.mjs`), `treeReducer.test.ts` asserts the mark names and tree defaults, the job limit is 330 minutes and the limit of the initial run is 60.
   * **Proof so far:** a local Stryker run over three ranges of `treeReducer.ts` killed all 32 mutants with 31892 tests, against 59139 for those lines in the hosted run (36 mutants there).
   * **Re-check:** the first `Mutation` run that contains the commit (daily, 02:17 UTC, often hours late). `gh run view <id> --json jobs`: `frontend-mutation (workspace-storage)` and `(tree-path)` end `success`, or `failure` with named survivors, well under 330 minutes. Then close this entry. If one still needs more than about 200 minutes, list its slowest static mutants from `mutation.json` (`static`, `testsCompleted`, `killedBy`) and test them in the module's own test file.
-<!-- ledger-meta {"command":"set-header","effect_lines":5,"effect_sha256":"29b05051878bf8f4266d700b3f97efcb93e9b7ae1c4b96327b03f5f6eb7c0b07","header_sha256":"fde5d7390af2f1187c4ea0d2882326e7e14e0a67c91189fe6b1e8555b0fa34b0","header_status":"open","input_sha256":"3f823cf65318e066ac7a12e9dc8ec23c3df72faf1f7c77a05b45b9bfd394f088","kind":"mutation-receipt","operation":"e7f6a409d91bd6c1236d001b8806f847f4cb6938113c23740739c2cfc9b2bc50","options":{"headers":{"Blocked":"mutation-run-with-own-tests-first-completed"},"section":null},"request_id_sha256":null,"results":["f-20261228-03"],"target":"f-20261228-03","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":5,"effect_sha256":"29b05051878bf8f4266d700b3f97efcb93e9b7ae1c4b96327b03f5f6eb7c0b07","header_sha256":"0c918d1b90a3b6906cbb200ac94a3313b52a3b8062383d61ad33648c84a4af43","header_status":"open","input_sha256":"3f823cf65318e066ac7a12e9dc8ec23c3df72faf1f7c77a05b45b9bfd394f088","kind":"mutation-receipt","operation":"e7f6a409d91bd6c1236d001b8806f847f4cb6938113c23740739c2cfc9b2bc50","options":{"headers":{"Blocked":"mutation-run-with-own-tests-first-completed"},"section":null},"request_id_sha256":null,"results":["f-20261228-03"],"target":"f-20261228-03","v":1} -->
 
 ---
 
