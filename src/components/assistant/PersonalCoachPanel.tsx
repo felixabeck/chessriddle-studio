@@ -107,6 +107,7 @@ import {
 } from "@/state/personalCoach";
 import {
   checkPersonalCoachSetup,
+  refreshAfterCoachUndo,
   loadPersonalTurnChanges,
   returnWaitingQuestion,
   startNewPersonalConversation,
@@ -301,7 +302,7 @@ const Answer = memo(function Answer({
   boardStore: TreeStore | null;
   links: AnswerLinks;
   onOpenChange: (change: CoachChangeRecord) => void;
-  onChangeUndone: (messageId: string, turnId: string | undefined) => void;
+  onChangeUndone: () => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
   onReviewProposal: (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => void;
   onShowCalendar: (day: string) => void;
@@ -348,13 +349,13 @@ const Answer = memo(function Answer({
           <CoachChangeList
             changes={loadedChanges}
             onOpen={onOpenChange}
-            onUndone={() => onChangeUndone(message.id, message.turnId)}
+            onUndone={onChangeUndone}
           />
           {message.turnId && (
             <CoachUndoAll
               turnId={message.turnId}
               changes={loadedChanges}
-              onUndone={() => onChangeUndone(message.id, message.turnId)}
+              onUndone={onChangeUndone}
             />
           )}
         </div>
@@ -613,7 +614,7 @@ function PersonalTranscript({
   boardStore: TreeStore | null;
   links: AnswerLinks;
   onOpenChange: (change: CoachChangeRecord) => void;
-  onChangeUndone: (messageId: string, turnId: string | undefined) => void;
+  onChangeUndone: () => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
   onReviewProposal: (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) => void;
   onShowCalendar: (day: string) => void;
@@ -815,16 +816,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     [atoms, navigate],
   );
 
-  const handleChangeUndone = useCallback(
-    (messageId: string, turnId: string | undefined) => {
-      atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
-      if (turnId) {
-        void loadPersonalTurnChanges(atoms, messageId, turnId);
-      }
-      void checkPersonalCoachSetup(atoms);
-    },
-    [atoms],
-  );
+  const handleChangeUndone = useCallback(() => refreshAfterCoachUndo(atoms), [atoms]);
 
   const handleRetryChanges = useCallback(
     (messageId: string, turnId: string) => {

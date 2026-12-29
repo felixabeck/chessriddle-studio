@@ -1,11 +1,12 @@
 import { Alert, Button, Card, Group, Loader, Stack, Text, Title } from "@mantine/core";
-import { useAtom } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { AlertCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachChangeRecord, NotebookError } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { refreshAfterCoachUndo } from "@/state/personalCoachTurns";
 import { type CalendarDate, localTodayCalendarDate } from "@/utils/coach/week";
 import { CoachChangeLine } from "./CoachChangeLine";
 import classes from "./CoachPage.module.css";
@@ -56,7 +57,8 @@ export function CoachChangesView({
   onStoreFatal: (state: NotebookStoreFatalState) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [notebookRevision, setNotebookRevision] = useAtom(coachNotebookRevisionAtom);
+  const atoms = useStore();
+  const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
   // `null` until the log has been read once: a reload keeps what it showed, its empty line
   // included.
   const [changes, setChanges] = useState<CoachChangeRecord[] | null>(null);
@@ -145,7 +147,7 @@ export function CoachChangesView({
                     key={change.id}
                     change={change}
                     timestamp={formatChangeTime(change.changedAt, i18n?.language)}
-                    onUndone={() => setNotebookRevision((n) => n + 1)}
+                    onUndone={() => refreshAfterCoachUndo(atoms)}
                     onStoreFatal={onStoreFatal}
                   />
                 ))}

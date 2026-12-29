@@ -30,6 +30,7 @@ vi.mock("@/platform/tauri", () => ({
 }));
 
 const { CoachChangesView } = await import("./CoachChangesView");
+const { personalConversationAtom } = await import("@/state/personalCoach");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -136,6 +137,28 @@ describe("CoachChangesView", () => {
     expect(store.get(coachNotebookRevisionAtom)).toBe(before + 1);
     expect(mocks.notebookListCoachChanges).toHaveBeenCalledTimes(3);
     expect(byId("coach-change-undo-chg-1")).toBeNull();
+  });
+
+  test("an undo here reads the changes under the conversation's answers again", async () => {
+    mocks.notebookListCoachChanges.mockResolvedValue([makeChange()]);
+    mocks.notebookUndoCoachChange.mockResolvedValueOnce(null);
+    const store = await render();
+    store.set(personalConversationAtom, {
+      id: "conv-1",
+      messages: [
+        {
+          id: "a1",
+          role: "assistant",
+          text: "",
+          state: "completed",
+          turnId: "turn-1",
+          changes: { status: "loaded", changes: [makeChange()] },
+        },
+      ],
+    });
+    expect(mocks.notebookListCoachChanges).not.toHaveBeenCalledWith("turn-1");
+    await click("coach-change-undo-chg-1");
+    expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith("turn-1");
   });
 
   test("a cancelled first read offers a retry, never the empty line; a cancelled reload keeps the list", async () => {

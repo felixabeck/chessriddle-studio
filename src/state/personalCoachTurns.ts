@@ -306,12 +306,12 @@ export async function loadPersonalTurnChanges(
 }
 
 /**
- * Reads the change lists of the conversation's earlier answers again (area 1): a turn may have
- * undone some of them. Only answers whose list was already read are asked; each reload belongs to
- * its message like every other one, and a list whose undone state changed bumps the notebook
+ * Reads the change lists of the conversation's answers again: a turn (area 1) or the player may
+ * have undone some of them. Only answers whose list was already read are asked; each reload belongs
+ * to its message like every other one, and a list whose undone state changed bumps the notebook
  * revision so the Coach page shows the restored notes.
  */
-function reloadEarlierTurnChanges(atoms: Atoms, exceptMessageId: string): void {
+function reloadTurnChanges(atoms: Atoms, exceptMessageId?: string): void {
     for (const message of atoms.get(personalConversationAtom).messages) {
         if (
             message.role === "assistant" &&
@@ -323,6 +323,17 @@ function reloadEarlierTurnChanges(atoms: Atoms, exceptMessageId: string): void {
             void loadPersonalTurnChanges(atoms, message.id, message.turnId);
         }
     }
+}
+
+/**
+ * The player undid changes of the Coach, under an answer or on the Coach page. What one undo does
+ * to other changes is only known by reading them again, so every list on show follows it: the
+ * page's through the notebook revision, and those under the conversation's answers.
+ */
+export function refreshAfterCoachUndo(atoms: Atoms): void {
+    atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
+    reloadTurnChanges(atoms);
+    void checkPersonalCoachSetup(atoms);
 }
 
 const controller = createAiTurnController<
@@ -509,7 +520,7 @@ const controller = createAiTurnController<
         // The Coach can undo an earlier answer's changes (area 1): their lists are read again, and
         // the Coach page reads the notebook again, since the undone answer may be one this window
         // no longer shows (an earlier conversation or before a restart).
-        reloadEarlierTurnChanges(atoms, answer.id);
+        reloadTurnChanges(atoms, answer.id);
         atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
         void checkPersonalCoachSetup(atoms);
     },

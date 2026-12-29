@@ -65,6 +65,7 @@ const {
 const {
     activePersonalTurnCount,
     addWaitingQuestion,
+    refreshAfterCoachUndo,
     applyPersonalTurnEvent,
     checkPersonalCoachSetup,
     loadPersonalTurnChanges,
@@ -1172,6 +1173,42 @@ describe("game-note and game-comment writing on the turn request and earlier ans
             }),
         );
         expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith(turns[0]);
+        expect(store.get(coachNotebookRevisionAtom)).toBeGreaterThan(before);
+    });
+
+    test("an undo by hand reads the loaded changes of every answer again", async () => {
+        const store = createStore();
+        const older = sampleChange({ id: "chg-older", turnId: "turn-1", canUndo: false });
+        const newer = sampleChange({ id: "chg-newer", turnId: "turn-2" });
+        const answer = (id: string, turnId: string, change: CoachChangeRecord) => ({
+            id,
+            role: "assistant" as const,
+            text: "",
+            state: "completed" as const,
+            turnId,
+            changes: { status: "loaded" as const, changes: [change] },
+        });
+        store.set(personalConversationAtom, {
+            id: "conv-1",
+            messages: [answer("a1", "turn-1", older), answer("a2", "turn-2", newer)],
+        });
+        const readAgain: Record<string, CoachChangeRecord> = {
+            "turn-1": { ...older, canUndo: true },
+            "turn-2": { ...newer, undone: true, canUndo: false },
+        };
+        mocks.notebookListCoachChanges.mockImplementation(async (turnId: string) => [
+            readAgain[turnId],
+        ]);
+        const before = store.get(coachNotebookRevisionAtom);
+
+        refreshAfterCoachUndo(store);
+
+        await vi.waitFor(() =>
+            expect(store.get(personalConversationAtom).messages).toMatchObject([
+                { changes: { changes: [readAgain["turn-1"]] } },
+                { changes: { changes: [readAgain["turn-2"]] } },
+            ]),
+        );
         expect(store.get(coachNotebookRevisionAtom)).toBeGreaterThan(before);
     });
 

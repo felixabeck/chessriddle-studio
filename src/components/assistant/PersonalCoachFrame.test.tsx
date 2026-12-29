@@ -74,6 +74,7 @@ const mocks = vi.hoisted(() => ({
   coachChatTakeDroppedPictures: vi.fn(),
   notebookListCoachChanges: vi.fn(),
   notebookUndoCoachChange: vi.fn(),
+  notebookUndoCoachTurn: vi.fn(),
   notebookListEntries: vi.fn(),
   notebookGetTrainingPlan: vi.fn(),
   notebookListCalendar: vi.fn(),
@@ -112,6 +113,7 @@ vi.mock("@/platform/tauri", () => ({
     coachChatTakeDroppedPictures: mocks.coachChatTakeDroppedPictures,
     notebookListCoachChanges: mocks.notebookListCoachChanges,
     notebookUndoCoachChange: mocks.notebookUndoCoachChange,
+    notebookUndoCoachTurn: mocks.notebookUndoCoachTurn,
     notebookListEntries: mocks.notebookListEntries,
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     notebookListCalendar: mocks.notebookListCalendar,
@@ -1857,6 +1859,43 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
     });
     expect(mocks.notebookListCoachChanges).toHaveBeenCalledWith("turn-same-entry");
   });
+
+  test.each(["coach-change-undo-chg-2a", "coach-changes-undo-all-button"])(
+    "an undo under one answer (%s) reads the changes of the other answers again",
+    async (button) => {
+      const older = makeChange({ id: "chg-1", turnId: "turn-1", canUndo: false });
+      const newer = ["chg-2a", "chg-2b"].map((id) => makeChange({ id, turnId: "turn-2" }));
+      const answer = (id: string, turnId: string, changes: CoachChangeRecord[]) => ({
+        id,
+        role: "assistant" as const,
+        text: "Done.",
+        state: "completed" as const,
+        turnId,
+        changes: { status: "loaded" as const, changes },
+      });
+      const store = createStore();
+      await store.set(coachConnectionsAtom);
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+      store.set(personalConversationAtom, {
+        id: "conv-two-answers",
+        messages: [answer("a1", "turn-1", [older]), answer("a2", "turn-2", newer)],
+      });
+      mocks.notebookUndoCoachTurn.mockResolvedValue({ undone: 2, skipped: 0, failed: 0 });
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      expect(el.querySelector('[data-testid="coach-change-undo-chg-1"]')).toBeNull();
+
+      mocks.notebookListCoachChanges.mockImplementation(async (turnId: string) =>
+        turnId === "turn-1"
+          ? [{ ...older, canUndo: true }]
+          : newer.map((change) => ({ ...change, undone: true, canUndo: false })),
+      );
+      await click(el.querySelector(`[data-testid="${button}"]`));
+      await vi.waitFor(() =>
+        expect(el.querySelector('[data-testid="coach-change-undo-chg-1"]')).not.toBeNull(),
+      );
+    },
+  );
 
   test("shows retry line when changes failed to load, shows changes on cancelled/failed turns, and supports New conversation during a turn", async () => {
     const store = createStore();

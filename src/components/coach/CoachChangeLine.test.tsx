@@ -400,7 +400,7 @@ describe("CoachChangeLine", () => {
     expect(host.querySelector('[data-testid="coach-change-undo-chg-can"]')).not.toBeNull();
   });
 
-  test("ignores a late undo answer after the line is replaced or unmounted", async () => {
+  test("a late undo answer still reaches the host after the line is replaced or unmounted, and shows on no other line", async () => {
     const pending = deferred<null>();
     mocks.notebookUndoCoachChange.mockReturnValueOnce(pending.promise);
     const onUndone = vi.fn();
@@ -433,11 +433,11 @@ describe("CoachChangeLine", () => {
       await pending.promise;
     });
 
-    expect(onUndone).not.toHaveBeenCalled();
+    expect(onUndone).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="coach-change-status-chg-new"]')).toBeNull();
     expect(host.querySelector('[data-testid="coach-change-undo-chg-new"]')).not.toBeNull();
 
-    // Unmount while running also ignores late resolution.
+    // An unmounted line reports it too: the host's lists must not keep the change as not undone.
     const pending2 = deferred<null>();
     mocks.notebookUndoCoachChange.mockReturnValueOnce(pending2.promise);
     await act(async () => {
@@ -452,10 +452,10 @@ describe("CoachChangeLine", () => {
       pending2.resolve(null);
       await pending2.promise;
     });
-    expect(onUndone).not.toHaveBeenCalled();
+    expect(onUndone).toHaveBeenCalledTimes(2);
   });
 
-  test("resets stale failed/refused state and invalidates token when canUndo or undone changes for the same id", async () => {
+  test("a record read again ends a failed state, and leaves an undo that is running its answer", async () => {
     // 1) Failed state clears when host reloads same id with canUndo: false.
     mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("storage"));
     const base = makeChange({ id: "chg-same", canUndo: true, undone: false });
@@ -524,7 +524,7 @@ describe("CoachChangeLine", () => {
     expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')).toBeNull();
     expect(host.querySelector('[data-testid="coach-change-undo-chg-same"]')).not.toBeNull();
 
-    // 3) A deferred undo that resolves after canUndo changes for the same id is ignored by the token.
+    // 3) An undo that answers after its record was read again still counts.
     const pending = deferred<null>();
     const onUndone = vi.fn();
     mocks.notebookUndoCoachChange.mockReturnValueOnce(pending.promise);
@@ -556,14 +556,48 @@ describe("CoachChangeLine", () => {
       );
     });
 
+    // Still running: the records read meanwhile do not offer it a second time.
+    expect(
+      host.querySelector<HTMLButtonElement>('[data-testid="coach-change-undo-chg-same"]')?.disabled,
+    ).toBe(true);
+
     await act(async () => {
       pending.resolve(null);
       await pending.promise;
     });
-    expect(onUndone).not.toHaveBeenCalled();
-    expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')).toBeNull();
-    expect(host.querySelector('[data-testid="coach-change-undo-chg-same"]')).not.toBeNull();
+    expect(onUndone).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-testid="coach-change-status-chg-same"]')?.textContent).toBe(
+      "Coach.Notebook.Changes.Undone",
+    );
+    expect(host.querySelector('[data-testid="coach-change-undo-chg-same"]')).toBeNull();
   });
+
+  test.each(["gameComment", "note"] as const)(
+    "a refused undo of a %s is offered again once the host has read the change again",
+    async (entryKind) => {
+      const change = makeChange({ id: "chg-older", entryKind });
+      const show = (record: CoachChangeRecord) =>
+        act(async () => {
+          root.render(
+            <MantineProvider env="test">
+              <CoachChangeLine change={record} />
+            </MantineProvider>,
+          );
+        });
+      const undoButton = () =>
+        host.querySelector<HTMLButtonElement>('[data-testid="coach-change-undo-chg-older"]');
+      mocks.notebookUndoCoachChange.mockRejectedValueOnce(new NotebookCommandError("invalidInput"));
+      await show(change);
+      await act(async () => undoButton()!.click());
+      // The same record shown again changes nothing.
+      await show(change);
+      expect(undoButton()).toBeNull();
+
+      await show({ ...change });
+      expect(undoButton()).not.toBeNull();
+      expect(host.querySelector('[data-testid="coach-change-status-chg-older"]')).toBeNull();
+    },
+  );
 
   test.each(["damaged", "tooNew", "unavailable"] as const)(
     "escalates fatal store error %s via onStoreFatal",
@@ -669,29 +703,34 @@ describe("CoachUndoAll", () => {
     expect(host.querySelector('[data-testid="coach-changes-undo-all"]')).toBeNull();
   });
 
-  test("an answer for an earlier turn is not shown under the next turn", async () => {
-    const pending = deferred<{ undone: number; skipped: number; failed: number }>();
-    mocks.notebookUndoCoachTurn.mockReturnValueOnce(pending.promise);
-    const onUndone = vi.fn();
-    await renderUndoAll(twoUndoable, onUndone);
-    await clickUndoAll();
-    await act(async () => {
-      root.render(
-        <MantineProvider env="test">
-          <CoachUndoAll turnId="turn-2" changes={twoUndoable} onUndone={onUndone} />
-        </MantineProvider>,
-      );
-    });
-    await act(async () => {
-      pending.resolve({ undone: 1, skipped: 1, failed: 0 });
-    });
-    expect(onUndone).not.toHaveBeenCalled();
-    expect(host.querySelector('[data-testid="coach-changes-undo-all-skipped"]')).toBeNull();
-    expect(
-      (host.querySelector('[data-testid="coach-changes-undo-all-button"]') as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
-  });
+  test.each(["answer", "failure"])(
+    "an earlier turn's %s reaches the host and is not shown under the next turn",
+    async (outcome) => {
+      const pending = deferred<{ undone: number; skipped: number; failed: number }>();
+      mocks.notebookUndoCoachTurn.mockReturnValueOnce(pending.promise);
+      const onUndone = vi.fn();
+      await renderUndoAll(twoUndoable, onUndone);
+      await clickUndoAll();
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <CoachUndoAll turnId="turn-2" changes={twoUndoable} onUndone={onUndone} />
+          </MantineProvider>,
+        );
+      });
+      await act(async () => {
+        if (outcome === "answer") pending.resolve({ undone: 1, skipped: 1, failed: 0 });
+        else pending.reject(new NotebookCommandError("damaged"));
+      });
+      expect(onUndone).toHaveBeenCalledTimes(1);
+      expect(host.querySelector('[data-testid="coach-changes-undo-all-skipped"]')).toBeNull();
+      expect(host.querySelector('[data-testid="coach-changes-undo-all-failed"]')).toBeNull();
+      expect(
+        (host.querySelector('[data-testid="coach-changes-undo-all-button"]') as HTMLButtonElement)
+          .disabled,
+      ).toBe(false);
+    },
+  );
 
   test("a cancelled undo returns to the button without a message and reloads", async () => {
     mocks.notebookUndoCoachTurn.mockRejectedValueOnce(new NotebookCommandError("cancelled"));

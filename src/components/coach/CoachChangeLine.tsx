@@ -181,14 +181,15 @@ export function CoachUndoAll({
         (change) => isInGameStore(change.entryKind) && change.canUndo && !change.undone,
       );
       const result = await tauri.notebookUndoCoachTurn(turnId, await undoSources(restoresGames));
+      // The host's lists follow the undo even when this line is gone or shows another turn by now.
+      onUndone();
       if (!mountedRef.current || requestTokenRef.current !== token) return;
       setState({ status: "done", skipped: result.skipped, failed: result.failed });
-      onUndone();
     } catch (error) {
+      onUndone();
       if (!mountedRef.current || requestTokenRef.current !== token) return;
       const code = notebookErrorCode(error);
       setState(code === "cancelled" ? { status: "idle" } : { status: "failed", code });
-      onUndone();
     }
   }, [changes, onUndone, turnId, undoSources]);
 
@@ -275,7 +276,14 @@ export function CoachChangeLine({
   useEffect(() => {
     requestTokenRef.current += 1;
     setUndoState({ status: "idle" });
-  }, [change.id, change.canUndo, change.undone]);
+  }, [change.id]);
+  // A record read again may be possible to undo now, for example after a newer change was undone, so
+  // an earlier refusal or failure is over. An undo that is still running keeps its answer.
+  useEffect(() => {
+    setUndoState((current) =>
+      current.status === "refused" || current.status === "failed" ? { status: "idle" } : current,
+    );
+  }, [change]);
 
   const handleUndo = useCallback(async () => {
     const token = ++requestTokenRef.current;
@@ -285,9 +293,10 @@ export function CoachChangeLine({
         change.id,
         await undoSources(isInGameStore(change.entryKind)),
       );
+      // The host's lists follow the undo even when this line is gone by now.
+      onUndone?.(change);
       if (!mountedRef.current || requestTokenRef.current !== token) return;
       setUndoState({ status: "undone" });
-      onUndone?.(change);
     } catch (error) {
       if (!mountedRef.current || requestTokenRef.current !== token) return;
       const code = notebookErrorCode(error);
