@@ -11,8 +11,9 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { NotebookCommandError } from "@/platform/coach";
 import type { TreeStoreState } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { replayLessonLine, validateLessonPosition } from "@/utils/coach/notebook";
-import { defaultTree, type TreeNode } from "@/utils/treeReducer";
+import { defaultTree, type TreeNode, type TreeState } from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -243,7 +244,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
           <MantineProvider env="test">
-            <SavePositionToNotebookModal opened onClose={onClose} />
+            <SavePositionToNotebookModal onClose={onClose} />
           </MantineProvider>
         </TreeStateContext.Provider>,
       );
@@ -371,7 +372,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
           <MantineProvider env="test">
-            <SavePositionToNotebookModal opened onClose={vi.fn()} />
+            <SavePositionToNotebookModal onClose={vi.fn()} />
           </MantineProvider>
         </TreeStateContext.Provider>,
       );
@@ -420,7 +421,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
           <MantineProvider env="test">
-            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
+            <SavePositionToNotebookModal onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
           </MantineProvider>
         </TreeStateContext.Provider>,
       );
@@ -483,7 +484,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
           <MantineProvider env="test">
-            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
+            <SavePositionToNotebookModal onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
           </MantineProvider>
         </TreeStateContext.Provider>,
       );
@@ -542,7 +543,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
           <MantineProvider env="test">
-            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={gameOrigin} />
+            <SavePositionToNotebookModal onClose={vi.fn()} gameOrigin={gameOrigin} />
           </MantineProvider>
         </TreeStateContext.Provider>,
       );
@@ -684,7 +685,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
           <MantineProvider env="test">
-            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
+            <SavePositionToNotebookModal onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
           </MantineProvider>
         </TreeStateContext.Provider>,
       );
@@ -737,7 +738,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
           <MantineProvider env="test">
-            <SavePositionToNotebookModal opened onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
+            <SavePositionToNotebookModal onClose={vi.fn()} gameOrigin={GAME_ORIGIN} />
           </MantineProvider>
         </TreeStateContext.Provider>,
       );
@@ -815,7 +816,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
           <MantineProvider env="test">
-            <SavePositionToNotebookModal opened onClose={onClose} gameOrigin={GAME_ORIGIN} />
+            <SavePositionToNotebookModal onClose={onClose} gameOrigin={GAME_ORIGIN} />
           </MantineProvider>
         </TreeStateContext.Provider>,
       );
@@ -834,13 +835,7 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
     await act(async () => {
       root.render(
         <TreeStateContext.Provider value={treeStore}>
-          <MantineProvider env="test">
-            <SavePositionToNotebookModal
-              opened={false}
-              onClose={onClose}
-              gameOrigin={GAME_ORIGIN}
-            />
-          </MantineProvider>
+          <MantineProvider env="test">{null}</MantineProvider>
         </TreeStateContext.Provider>,
       );
     });
@@ -851,5 +846,152 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       true,
     );
     expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(expect.objectContaining(emptyOrigin));
+  });
+
+  describe("while the stored game is read again", () => {
+    const COMMENTED_MOVES = "1. e4 e5 {A Coach comment} 2. Nf3 Nc6 1-0";
+
+    function field(name: string) {
+      return document.querySelector(`[data-testid="notebook-dialog-${name}"]`) as HTMLInputElement;
+    }
+
+    function saveButton() {
+      return document.querySelector('[data-testid="notebook-dialog-save"]') as HTMLButtonElement;
+    }
+
+    async function renderModal(
+      treeStore: ReturnType<typeof createTreeStore>,
+      opened = true,
+      gameOrigin = GAME_ORIGIN,
+    ) {
+      await act(async () => {
+        root.render(
+          <TreeStateContext.Provider value={treeStore}>
+            <MantineProvider env="test">
+              {opened && <SavePositionToNotebookModal onClose={vi.fn()} gameOrigin={gameOrigin} />}
+            </MantineProvider>
+          </TreeStateContext.Provider>,
+        );
+      });
+    }
+
+    function boardAt(position: number[]) {
+      const treeStore = createTreeStore();
+      treeStore.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6"] });
+      treeStore.getState().goToMove(position);
+      treeStore.getState().save();
+      return treeStore;
+    }
+
+    /** The open game is read again after the Coach commented on it, and changed `details` too. */
+    async function installChangedGame(
+      treeStore: ReturnType<typeof createTreeStore>,
+      details: Partial<TreeState["headers"]> = {},
+    ) {
+      const { root: storedRoot, headers } = treeStore.getState();
+      const tree = {
+        ...defaultTree(),
+        root: structuredClone(storedRoot),
+        headers: { ...headers, ...details },
+      };
+      tree.root.children[0].children[0].comment = "A Coach comment";
+      await act(async () => treeStore.getState().installStoredGame(tree));
+    }
+
+    async function typeTitleAndSave() {
+      await act(async () => setNativeValue(field("title"), "After e5"));
+      await act(async () => saveButton().click());
+    }
+
+    beforeEach(() => {
+      mocks.notebookCreateEntry.mockResolvedValue({ id: "l-reload" } as NotebookEntry);
+    });
+
+    test("keeps what the player typed, and takes the new position on the next opening", async () => {
+      mocks.getDbGame.mockResolvedValue({ kind: "found", game: storedGame() });
+      const treeStore = boardAt([0, 0]);
+      const firstFen = treeStore.getState().currentNode().fen;
+      await renderModal(treeStore);
+      await act(async () => setNativeValue(field("title"), "My lesson"));
+
+      await installChangedGame(treeStore, {
+        white: "Felix",
+        black: "Elena",
+        event: "Karlsbad",
+      });
+      expect(field("title").value).toBe("My lesson");
+      expect(field("position").value).toBe(firstFen);
+      expect(field("source").value).not.toContain("Karlsbad");
+
+      await renderModal(treeStore, false);
+      treeStore.getState().goToMove([0, 0, 0]);
+      await renderModal(treeStore);
+      expect(field("title").value).toBe("");
+      expect(field("position").value).toBe(treeStore.getState().currentNode().fen);
+      expect(field("position").value).not.toBe(firstFen);
+      expect(field("source").value).toContain("Karlsbad");
+    });
+
+    test("links the lesson to the game as it is stored after the reload", async () => {
+      const commented = storedGame({ moves: COMMENTED_MOVES });
+      mocks.getDbGame.mockResolvedValueOnce({ kind: "found", game: storedGame() });
+      mocks.getDbGame.mockResolvedValue({ kind: "found", game: commented });
+      const treeStore = boardAt([0, 0]);
+      await renderModal(treeStore);
+      await installChangedGame(treeStore);
+      await typeTitleAndSave();
+      await vi.waitFor(() => expect(mocks.notebookCreateEntry).toHaveBeenCalled());
+      expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ contentId: await computeGameContentId(commented) }),
+      );
+    });
+
+    test("a save that waits for the look-up links to the game as it is stored now", async () => {
+      const commented = storedGame({ moves: COMMENTED_MOVES });
+      let answer!: (loaded: { kind: "found"; game: NormalizedGame }) => void;
+      mocks.getDbGame.mockImplementationOnce(
+        (_database, _gameId, _linked, options?: { signal?: AbortSignal }) =>
+          new Promise((resolve, reject) => {
+            answer = resolve;
+            options?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+      mocks.getDbGame.mockResolvedValue({ kind: "found", game: commented });
+      const treeStore = boardAt([0, 0]);
+      await renderModal(treeStore);
+      await typeTitleAndSave();
+      expect(mocks.notebookCreateEntry).not.toHaveBeenCalled();
+
+      await installChangedGame(treeStore);
+      await act(async () => answer({ kind: "found", game: storedGame() }));
+      await vi.waitFor(() => expect(mocks.notebookCreateEntry).toHaveBeenCalled());
+      expect(mocks.notebookCreateEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceId: "database:mine.db3",
+          rowNumberHint: 12,
+          contentId: await computeGameContentId(commented),
+        }),
+      );
+    });
+
+    test("looks a file's game up again by its new place in the linked collection", async () => {
+      const listing = listingFor(DATABASE);
+      mocks.getDatabases.mockResolvedValue({
+        ...listing,
+        databases: [{ ...listing.databases[0], collection: { id: "col-1", status: "ready" } }],
+      });
+      mocks.getDbGame.mockResolvedValue({ kind: "found", game: storedGame() });
+      const locator = { collection: "col-1", generation: "g1", ordinal: 3, stamp: "s1" };
+      const treeStore = boardAt([0, 0]);
+      treeStore.getState().setLinkedSource(locator);
+      await renderModal(treeStore, true, { kind: "file", gameNumber: 3 } as GameOrigin);
+      expect(mocks.getDbGame.mock.lastCall?.[2]).toMatchObject({ locator });
+
+      const moved = { ...locator, generation: "g2", stamp: "s2" };
+      await act(async () => treeStore.getState().setLinkedSource(moved));
+      expect(mocks.getDbGame.mock.lastCall?.[2]).toMatchObject({ locator: moved });
+    });
   });
 });

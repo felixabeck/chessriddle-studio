@@ -1,8 +1,9 @@
 import { Anchor, Group, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import type { LinkedGameLocator, NormalizedGame } from "@/bindings";
 import {
   NotebookEntryDialog,
@@ -43,36 +44,34 @@ const EMPTY_ORIGIN: NotebookDialogCreateOrigin = {
   originWhite: null,
 };
 
+/** Mounted only while it is open: one mount is one opening. */
 export default function SavePositionToNotebookModal({
-  opened,
   onClose,
   gameOrigin,
-  linkedSource,
-  headers,
 }: {
-  opened: boolean;
   onClose: () => void;
   gameOrigin?: GameOrigin;
-  linkedSource?: LinkedGameLocator | null;
-  headers?: GameHeaders;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const store = useContext(TreeStateContext)!;
+  const headers = useStore(store, (s) => s.headers);
+  const linkedSource = useStore(store, (s) => s.linkedSource);
   const [groups, setGroups] = useState<string[]>([]);
   const storedRef = useRef<Promise<PrefetchedStoredGame> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Snapshot the selected move, orientation, following line and headers read-only on open (D7).
-  const initialDraft = useMemo(() => {
-    if (!opened) return undefined;
+  // Snapshot the selected move, orientation, following line and headers read-only on open (D7). It is
+  // taken once: a stored game read again while the dialog is open (the Coach changed its details)
+  // must not fill the dialog anew, which would empty what the player typed.
+  const [initialDraft] = useState(() => {
     const state = store.getState();
     // The position on the board, a move played in Read beside a repertoire included.
     const shown = shownTree(state);
     const defaults = buildLessonDefaultsFromTree({
       root: shown.root,
       position: shown.position,
-      headers: headers ?? state.headers,
+      headers: state.headers,
     });
     return {
       positionFen: defaults.positionFen,
@@ -80,13 +79,9 @@ export default function SavePositionToNotebookModal({
       lineText: defaults.lineText,
       source: defaults.source,
     };
-  }, [opened, store, headers]);
+  });
 
   useEffect(() => {
-    if (!opened) {
-      storedRef.current = null;
-      return;
-    }
     let cancelled = false;
     void tauri
       .notebookListEntries({
@@ -110,31 +105,34 @@ export default function SavePositionToNotebookModal({
     return () => {
       cancelled = true;
     };
-  }, [opened]);
+  }, []);
 
+  // One signal per opening, set up before the look-up below uses it.
   useEffect(() => {
-    if (!opened) {
-      storedRef.current = null;
-      abortRef.current = null;
-      return;
-    }
     const controller = new AbortController();
     abortRef.current = controller;
-    storedRef.current = prefetchStoredGame({
-      gameOrigin,
-      linkedSource: linkedSource ?? store.getState().linkedSource ?? null,
-      headers: headers ?? store.getState().headers,
-      signal: controller.signal,
-    });
     return () => {
       controller.abort();
     };
-  }, [opened, gameOrigin, linkedSource, headers, store]);
+  }, []);
+
+  // Looked up again when the stored game is read again, because the lesson's link covers the game's
+  // comments. A save that waits for the earlier look-up goes on to this one (`latestStoredGame`).
+  useEffect(() => {
+    const signal = abortRef.current?.signal;
+    if (!signal) return;
+    storedRef.current = prefetchStoredGame({
+      gameOrigin,
+      linkedSource: linkedSource ?? null,
+      headers,
+      signal,
+    });
+  }, [gameOrigin, linkedSource, headers]);
 
   const getCreateOrigin = useCallback(
     async (positionFen: string | null): Promise<NotebookDialogCreateOrigin> => {
       return resolveLessonOrigin({
-        stored: storedRef.current,
+        storedRef,
         positionFen: positionFen ?? undefined,
         signal: abortRef.current?.signal,
         originKind: gameOrigin?.kind ?? "none",
@@ -176,7 +174,7 @@ export default function SavePositionToNotebookModal({
 
   return (
     <NotebookEntryDialog
-      opened={opened}
+      opened
       mode="create"
       initialKind="lesson"
       lockKind
@@ -230,8 +228,19 @@ async function prefetchStoredGame(params: {
   }
 }
 
+/** What the newest look-up found, also when it started while an earlier one was awaited. */
+async function latestStoredGame(
+  storedRef: RefObject<Promise<PrefetchedStoredGame> | null>,
+): Promise<PrefetchedStoredGame | null> {
+  for (;;) {
+    const lookup = storedRef.current;
+    const stored = await lookup;
+    if (lookup === storedRef.current) return stored;
+  }
+}
+
 async function resolveLessonOrigin(params: {
-  stored: Promise<PrefetchedStoredGame> | null;
+  storedRef: RefObject<Promise<PrefetchedStoredGame> | null>;
   positionFen: string | undefined;
   signal?: AbortSignal;
   originKind: string;
@@ -248,12 +257,12 @@ async function resolveLessonOrigin(params: {
     return EMPTY_ORIGIN;
   }
   if (params.signal?.aborted) return cancelled();
-  if (!params.stored) {
-    warn("no stored game origin");
-    return EMPTY_ORIGIN;
-  }
   try {
-    const stored = await params.stored;
+    const stored = await latestStoredGame(params.storedRef);
+    if (!stored) {
+      warn("no stored game origin");
+      return EMPTY_ORIGIN;
+    }
     if (params.signal?.aborted || stored.status === "cancelled") return cancelled();
     if (stored.status === "load-failed") {
       warnSafely(`Save position: load failed (${params.originKind}) (${stored.message})`);
