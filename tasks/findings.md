@@ -43372,7 +43372,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A broken engine uses up the tries of the newest games, and automatic review never offers them again
 
-* **ID:** f-20261229-42 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-42 · **Status:** handled · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/utils/coach/backgroundReviewer.ts:1467-1482`, `:527-548`; `src-tauri/src/coach/review_cache.rs:248`, `:1114-1127`; `docs/coach.md:257`; test `src/utils/coach/backgroundReviewer.test.ts:954`
@@ -43381,6 +43381,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** find out who is at fault before storing. After an engine failure, run one very short analysis of a fixed position with the same engine. If that fails too, stop with `engineFailed` and store nothing; if it works, store the try for the game as today. This also covers one or two waiting games. Do NOT only hold failures in memory until a later game succeeds: a single game that crashes a working engine would then stop the reviewer in every session, or be tried at every poll. The probe run needs the same token, abort and operation-id handling as a game. Games already given up can be offered once more by a repair step of the cache schema (state `failed`, set `FailedAttempts` to 0). Correct the test and the document.
 * **Proof:** red today: engine fails for two passes, then works: every game is `reviewed` (cases with 5 games and with 1). Control: one game fails twice while the short analysis works: given up after two tries.
 * **Prior art:** d-20261130-73 bounds the tries of a sheet, not of a game. d-20261219-08: a failed engine holds requests. Nothing filed.
+* **Handled:** 2026-12-30, Claude Code (Opus 5.6), commit 3acb30581. After a failed analysis the reviewer runs a 100 ms analysis of the starting position with the same engine and options, under its own operation id, token and cancellation (`runEngine`, `checkEngine`). If that fails too, the phase is `engineFailed` and nothing is stored; if it works, the game gets its failed try, and three such games in a row still stop the reviewer. An analysis that cannot be prepared is no try either. Review cache schema 8 sets `FailedAttempts` of failed games to 0, so games already given up are offered again. `docs/coach.md` says so.
+* **Proof:** the new tests in `backgroundReviewer.test.ts` (1 and 5 waiting games, engine broken for two passes, then working) were red on the old reviewer. Control: a game that fails with a working engine is given up after two tries. Migration test in `review_cache.rs`. Not reproduced in the running app.
+* **Rejected:** a check with the player's own limit (slow, and the three-in-a-row stop covers an engine that fails only there); holding failures in memory (this entry's own reason).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"a298b14f9bd5f0722a987a45a43dff0d998c4378575ce81f3abf62a76562374e","header_sha256":"69e19b53a492ee55b450eeb896f56071c28bc08972f9f5866e5e667392e3d9a9","header_status":"handled","input_sha256":"24bf982100f8ff3b6751899f8a305b577e821acad96740d932a0ef6347e45811","kind":"mutation-receipt","operation":"aa81df9517f0a992b7aaf1edbb9ca33e5fbb9876fe47454b848a04f7416d288a","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-42"],"target":"f-20261229-42","v":1} -->
 
 ### A game played during a long background review waits until the whole backlog is done
 
