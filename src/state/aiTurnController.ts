@@ -231,6 +231,11 @@ export type AiTurnControllerConfig<
     applyRunningEvent: (turn: TRunning, update: Exclude<TUpdate, TTerminal>) => TRunning;
     /** The controller saves the answer under the id the running turn was shown with. */
     answerOf: (update: TTerminal, request: TRequest) => Omit<TAnswer, "id">;
+    /**
+     * The answer a running turn leaves in its conversation when that is left: the text so far, as
+     * stopped. Absent when a left conversation is discarded (the Assistant's).
+     */
+    leftAnswerOf?: (turn: TRunning, turnId: string) => Omit<TAnswer, "id">;
     cancelledUpdate: (text: string) => TTerminal;
     busyUpdate: () => TTerminal;
     /** Maps a rejected native command call to a terminal update (with the running turn's streamed text). */
@@ -243,14 +248,10 @@ export type AiTurnControllerConfig<
         request: TRequest;
     }) => TTerminal;
     /**
-     * Optional hook called right after the native command has settled (fulfilled or rejected).
-     * `appended` is `true` when the answer was added to the active conversation, and `false` if
-     * the turn had been orphaned or its conversation replaced (C5, C6).
+     * Optional hook called right after the native command has settled (fulfilled or rejected),
+     * also when the turn had been orphaned and its answer was added nowhere (C5, C6).
      */
-    onCommandSettled?: (
-        atoms: Atoms,
-        args: { turnId: string; answer: TAnswer; appended: boolean },
-    ) => void;
+    onCommandSettled?: (atoms: Atoms, args: { turnId: string; answer: TAnswer }) => void;
 };
 
 /** How a turn ended: its answer, and whether it was added to the conversation that asked it. */
@@ -281,9 +282,12 @@ export function createAiTurnController<
         });
     }
 
-    function appendExchange(atoms: Atoms, active: ActiveAiTurn, answer: TAnswer): boolean {
-        const conversation = atoms.get(config.conversationAtom);
-        if (active.orphaned || conversation.id !== active.conversationId) return false;
+    /** `conversation` with the turn's question and `answer` at its end, within its bounds. */
+    function withExchange(
+        conversation: AiConversation<AiUserMessage | TAnswer>,
+        active: ActiveAiTurn,
+        answer: TAnswer,
+    ): AiConversation<AiUserMessage | TAnswer> {
         const userMessage: AiUserMessage = {
             id: active.questionId,
             role: "user",
@@ -294,11 +298,31 @@ export function createAiTurnController<
             ...conversation,
             messages: [...conversation.messages, userMessage, answer],
         });
-        atoms.set(config.conversationAtom, {
-            ...bounded,
-            messages: keepNewestPictures(bounded.messages),
-        });
+        return { ...bounded, messages: keepNewestPictures(bounded.messages) };
+    }
+
+    function appendExchange(atoms: Atoms, active: ActiveAiTurn, answer: TAnswer): boolean {
+        const conversation = atoms.get(config.conversationAtom);
+        if (active.orphaned || conversation.id !== active.conversationId) return false;
+        atoms.set(config.conversationAtom, withExchange(conversation, active, answer));
         return true;
+    }
+
+    /**
+     * The conversation as it stays behind when it is left now: with the running question and the
+     * text so far. `null` when no turn runs in it, or a left conversation is discarded.
+     */
+    function conversationIfLeft(atoms: Atoms): AiConversation<AiUserMessage | TAnswer> | null {
+        const active = activeTurn;
+        const running = atoms.get(config.runningTurnAtom);
+        const conversation = atoms.get(config.conversationAtom);
+        if (!config.leftAnswerOf || !active || active.orphaned || !running) return null;
+        if (conversation.id !== active.conversationId) return null;
+        const answer = {
+            ...config.leftAnswerOf(running, active.turnId),
+            id: active.answerId,
+        } as TAnswer;
+        return withExchange(conversation, active, answer);
     }
 
     function finish(atoms: Atoms, active: ActiveAiTurn, update: TTerminal, commandSettled = false) {
@@ -314,7 +338,6 @@ export function createAiTurnController<
             config.onCommandSettled?.(atoms, {
                 turnId: active.turnId,
                 answer,
-                appended,
             });
         }
     }
@@ -485,11 +508,15 @@ export function createAiTurnController<
 
     function startNewConversation(atoms: Atoms) {
         const active = activeTurn;
+        const left = conversationIfLeft(atoms);
         if (active) {
             active.orphaned = true;
             publish(atoms, (turn) => turn && { ...turn, stopping: true, orphaned: true });
             if (!active.stopRequested) requestStop(active);
         }
+        // Set before the new one, for whoever saves the conversation; the turn is orphaned by now,
+        // so its own end adds nothing more.
+        if (left) atoms.set(config.conversationAtom, left);
         atoms.set(config.conversationAtom, newAiConversation<AiUserMessage | TAnswer>());
     }
 
@@ -507,6 +534,7 @@ export function createAiTurnController<
         applyEvent,
         stop,
         startNewConversation,
+        conversationIfLeft,
         activeTurnCount,
         resetForTests,
     };

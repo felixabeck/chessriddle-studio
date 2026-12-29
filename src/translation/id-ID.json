@@ -3563,7 +3563,7 @@
     "PersonalCoach.RepertoireLink.Open": "Buka di repertoar Anda: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Mari bahas tinjauan bulanan saya untuk {{period}}.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "Mari bahas tinjauan mingguan saya untuk {{period}}.",
-    "PersonalCoach.SaveFailed": "Percakapan ini tidak dapat disimpan. Percakapan tetap ada sampai Anda menutup Studio.",
+    "PersonalCoach.SaveFailed": "Sebuah percakapan tidak dapat disimpan. Penyimpanan akan dicoba lagi sampai Anda menutup Studio.",
     "PersonalCoach.SearchingDatabase": "Mencari di basis data Anda…",
     "PersonalCoach.SearchingDatabaseDetail": "Mencari di “{{title}}”…",
     "PersonalCoach.SearchingMaterialDetail": "Menelusuri “{{title}}”…",

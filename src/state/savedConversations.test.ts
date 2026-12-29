@@ -37,6 +37,7 @@ const { newPersonalConversation, personalConversationAtom, personalRunningTurnAt
 
 vi.mock("./personalCoachTurns", () => ({
     loadPersonalTurnChanges: mocks.loadChanges,
+    personalConversationIfLeft: () => null,
     startNewPersonalConversation: (atoms: ReturnType<typeof createStore>) => {
         atoms.set(personalRunningTurnAtom, (turn) => (turn ? { ...turn, orphaned: true } : turn));
         atoms.set(personalConversationAtom, newPersonalConversation());
@@ -50,6 +51,7 @@ const {
     drainSavedConversations,
     MAX_STORED_BODY_BYTES,
     MAX_TITLE_CHARS,
+    MAX_WAITING_SAVES,
     readStoredConversation,
     refreshSavedConversations,
     renameSavedConversation,
@@ -111,7 +113,8 @@ function deferred<T>() {
     return { promise, resolve, reject };
 }
 
-const flush = () => drainSavedConversations();
+/** Lets the queue run dry; unlike the quit drain it tries nothing again. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 let atoms: Store;
 let stopSaver: (() => void) | null = null;
@@ -534,6 +537,155 @@ describe("saving", () => {
         expect(mocks.save).toHaveBeenCalledTimes(2);
         expect(atoms.get(savedConversationSaveErrorAtom)).toBeNull();
     });
+
+    describe("after a failed save", () => {
+        const refused = new SavedConversationCommandError("storage");
+        const savedIds = () => mocks.save.mock.calls.map(([sent]) => sent.id);
+
+        /** `conversation()` failed to save `times` times or, without a number, always does. */
+        async function failToSave(times = Number.POSITIVE_INFINITY) {
+            stopSaver = startSavedConversationSaver(atoms);
+            let left = times;
+            mocks.save.mockImplementation(async (sent: { id: string }) => {
+                if (sent.id === ID && left-- > 0) throw refused;
+                return null;
+            });
+            atoms.set(personalConversationAtom, conversation());
+            await flush();
+            expect(atoms.get(savedConversationSaveErrorAtom)).toBe("storage");
+        }
+
+        test("leaving the conversation tries it again, with its own time", async () => {
+            await failToSave(1);
+            atoms.set(personalConversationAtom, newPersonalConversation());
+            await flush();
+            expect(savedIds()).toEqual([ID, ID]);
+            expect(mocks.save.mock.calls[1]).toEqual(mocks.save.mock.calls[0]);
+            expect(atoms.get(savedConversationSaveErrorAtom)).toBeNull();
+        });
+
+        test("the next save of another conversation tries it again and keeps the warning while it fails", async () => {
+            await failToSave();
+            atoms.set(personalConversationAtom, conversation(OTHER));
+            await flush();
+            expect(savedIds()).toEqual([ID, ID, OTHER]);
+            expect(atoms.get(savedConversationSaveErrorAtom)).toBe("storage");
+
+            mocks.save.mockResolvedValue(null);
+            mocks.save.mockClear();
+            atoms.set(personalConversationAtom, {
+                ...conversation(OTHER),
+                messages: conversation().messages.slice(0, 1),
+            });
+            await flush();
+            expect(savedIds()).toEqual([ID, OTHER]);
+            expect(atoms.get(savedConversationSaveErrorAtom)).toBeNull();
+        });
+
+        test("a change that alters nothing stored, elsewhere, does not try it again", async () => {
+            await failToSave();
+            atoms.set(personalConversationAtom, newPersonalConversation());
+            await flush();
+            mocks.save.mockClear();
+            atoms.set(personalConversationAtom, { ...atoms.get(personalConversationAtom) });
+            await flush();
+            expect(mocks.save).not.toHaveBeenCalled();
+        });
+
+        test("leaving through an empty conversation and quitting right after try it once", async () => {
+            await failToSave();
+            mocks.save.mockClear();
+            atoms.set(personalConversationAtom, newPersonalConversation());
+            atoms.set(personalConversationAtom, conversation(OTHER));
+            await drainSavedConversations(atoms);
+            expect(savedIds()).toEqual([ID, OTHER]);
+        });
+
+        test("quitting tries it again", async () => {
+            await failToSave(1);
+            await drainSavedConversations(atoms);
+            expect(savedIds()).toEqual([ID, ID]);
+        });
+
+        test("opening it shows the unsaved state, not the older stored one", async () => {
+            await failToSave();
+            atoms.set(personalConversationAtom, conversation(OTHER));
+            mocks.read.mockResolvedValue(
+                storedBody({ id: ID, messages: conversation().messages.slice(0, 1) }),
+            );
+            await resumeSavedConversation(atoms, ID);
+            expect(atoms.get(personalConversationAtom)).toEqual(conversation());
+        });
+
+        test("deleting it drops it and its warning", async () => {
+            await failToSave();
+            atoms.set(personalConversationAtom, newPersonalConversation());
+            await flush();
+            mocks.save.mockClear();
+            await deleteSavedConversation(atoms, ID);
+            expect(atoms.get(savedConversationSaveErrorAtom)).toBeNull();
+            await drainSavedConversations(atoms);
+            expect(mocks.save).not.toHaveBeenCalled();
+        });
+
+        test("deleting one of two keeps the warning for the other", async () => {
+            stopSaver = startSavedConversationSaver(atoms);
+            mocks.save.mockRejectedValue(refused);
+            atoms.set(personalConversationAtom, conversation());
+            atoms.set(personalConversationAtom, conversation(OTHER));
+            await flush();
+            await deleteSavedConversation(atoms, ID);
+            expect(atoms.get(savedConversationSaveErrorAtom)).toBe("storage");
+        });
+
+        test("only the newest unsaved conversations are kept", async () => {
+            stopSaver = startSavedConversationSaver(atoms);
+            mocks.save.mockRejectedValue(refused);
+            const ids = Array.from({ length: MAX_WAITING_SAVES + 1 }, () => crypto.randomUUID());
+            const [first, second, ...later] = ids;
+            const longer = [...conversation().messages, { id: "q2", role: "user", text: "And?" }];
+            for (const next of [
+                conversation(first),
+                conversation(second),
+                // Changed since: now newer than the second.
+                conversation(first, { messages: longer } as Partial<Conversation>),
+                ...later.map((id) => conversation(id)),
+            ]) {
+                atoms.set(personalConversationAtom, next);
+                await flush();
+            }
+            mocks.save.mockClear();
+            mocks.save.mockResolvedValue(null);
+            await drainSavedConversations(atoms);
+            expect(savedIds()).toEqual([first, ...later]);
+        });
+    });
+
+    test("a change during a running save is saved after it, and an older waiting body never", async () => {
+        stopSaver = startSavedConversationSaver(atoms);
+        const slow = deferred<null>();
+        mocks.save.mockReturnValueOnce(slow.promise);
+        const withQuestions = (id: string, count: number) =>
+            conversation(id, {
+                messages: Array.from({ length: count }, (_, index) => ({
+                    id: `q${index}`,
+                    role: "user",
+                    text: "And?",
+                })),
+            });
+        atoms.set(personalConversationAtom, withQuestions(ID, 1));
+        atoms.set(personalConversationAtom, withQuestions(OTHER, 1));
+        await flush();
+        atoms.set(personalConversationAtom, withQuestions(ID, 2));
+        atoms.set(personalConversationAtom, withQuestions(OTHER, 2));
+        slow.resolve(null);
+        await flush();
+        expect(mocks.save.mock.calls.map(([sent]) => [sent.id, sent.messages])).toEqual([
+            [ID, 1],
+            [ID, 2],
+            [OTHER, 2],
+        ]);
+    });
 });
 
 describe("resuming", () => {
@@ -823,7 +975,7 @@ describe("the quit drain", () => {
         stopSaver = startSavedConversationSaver(atoms);
         atoms.set(personalConversationAtom, conversation());
         let drained = false;
-        const draining = drainSavedConversations().then(() => {
+        const draining = drainSavedConversations(atoms).then(() => {
             drained = true;
         });
         await new Promise((resolve) => setTimeout(resolve, 20));

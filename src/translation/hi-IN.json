@@ -3709,7 +3709,7 @@
     "PersonalCoach.RepertoireLink.Open": "अपने रेपर्टोयर में खोलें: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "आइए {{period}} के मेरे मासिक पुनरावलोकन पर बात करें।",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "आइए {{period}} के मेरे साप्ताहिक पुनरावलोकन पर बात करें।",
-    "PersonalCoach.SaveFailed": "यह बातचीत सहेजी नहीं जा सकी। यह Studio बंद होने तक रहेगी।",
+    "PersonalCoach.SaveFailed": "एक बातचीत सहेजी नहीं जा सकी। Studio बंद होने तक फिर कोशिश करेगा।",
     "PersonalCoach.SearchingDatabase": "आपके डेटाबेस देखे जा रहे हैं…",
     "PersonalCoach.SearchingDatabaseDetail": "“{{title}}” में खोजा जा रहा है…",
     "PersonalCoach.SearchingMaterialDetail": "“{{title}}” देखी जा रही है…",

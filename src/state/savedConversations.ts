@@ -18,7 +18,11 @@ import {
     personalConversationAtom,
     personalRunningTurnAtom,
 } from "./personalCoach";
-import { loadPersonalTurnChanges, startNewPersonalConversation } from "./personalCoachTurns";
+import {
+    loadPersonalTurnChanges,
+    personalConversationIfLeft,
+    startNewPersonalConversation,
+} from "./personalCoachTurns";
 
 /**
  * Saved Coach conversations (2026-12-15): the window's conversation is kept in the native store
@@ -29,14 +33,18 @@ import { loadPersonalTurnChanges, startNewPersonalConversation } from "./persona
  * its count), an answer's notebook changes are left out (resuming reads them again by its turn id)
  * and so is the transient "adding" mark of a task proposal. A save runs only when that projection
  * differs from the last one saved or read for the conversation, so reading, resuming and reloading
- * changes never write and never move a conversation's time. Every save, rename, delete and list
- * read of the window runs through one queue, in order.
+ * changes never write and never move a conversation's time. A conversation left while an answer
+ * runs keeps the question and the text so far. A save that fails stays in memory and is tried again
+ * with the next save, when a conversation is left and before quitting. Every save, rename, delete
+ * and list read of the window runs through one queue, in order.
  */
 
 /** Characters a title keeps of the first question, and a name of the user's own may have. */
 export const MAX_TITLE_CHARS = 120;
 /** The native body bound (`MAX_BODY_BYTES`), less room for the envelope. */
 export const MAX_STORED_BODY_BYTES = 1024 * 1024 - 1024;
+/** Conversations kept in memory at most while they cannot be saved; the oldest goes first. */
+export const MAX_WAITING_SAVES = 20;
 const TRUNCATION_MARK = " […]";
 
 const gameLinkSchema = z.object({
@@ -290,7 +298,13 @@ const lastBodies = new Map<string, string>();
 const createdAt = new Map<string, number>();
 /** Conversations deleted in this window: no later save of the window brings one back. */
 const deleted = new Set<string>();
+/** Conversations whose newest body is not stored yet: queued, or refused and tried again. */
+const waiting = new Map<string, { summary: SavedConversationSummary; body: string }>();
+/** The conversation the saver saw last, to notice that it was left. */
+let watchedId: string | null = null;
 let queue: Promise<unknown> = Promise.resolve();
+/** A pass over `waiting` is queued and has not begun: it takes whatever joins until then. */
+let storeQueued = false;
 /** Bumped by every resume: a newer resume makes an older read change nothing. */
 let generation = 0;
 let startupResumeTried = false;
@@ -301,7 +315,7 @@ function enqueue<T>(work: () => Promise<T>): Promise<T> {
     return run;
 }
 
-/** The last save's failure, shown as one line in the panel until a save succeeds. */
+/** Why a conversation is not saved, shown as one line in the panel until every one is. */
 export const savedConversationSaveErrorAtom = atom<SavedConversationError | null>(null);
 
 export type SavedConversationList =
@@ -329,11 +343,38 @@ function logFailure(operation: string, cause: unknown, id?: string) {
     );
 }
 
-function saveIfChanged(atoms: Atoms): void {
-    const running = atoms.get(personalRunningTurnAtom);
-    const conversation = atoms.get(personalConversationAtom);
-    // An answer that is still coming is saved once it settled into the conversation.
-    if (running && !running.orphaned) return;
+/** Stores every waiting conversation, oldest first; the warning stays while one is refused. */
+async function storeWaiting(atoms: Atoms): Promise<void> {
+    let failure: SavedConversationError | null = null;
+    for (const save of [...waiting.values()]) {
+        const { summary, body } = save;
+        // Deleted, or replaced by a newer body with its own turn in the queue.
+        if (waiting.get(summary.id) !== save) continue;
+        try {
+            await tauri.coachConversationSave(summary, body);
+            if (waiting.get(summary.id) === save) waiting.delete(summary.id);
+        } catch (cause) {
+            // Also saved again with the next change: the body that failed is not "last saved".
+            if (lastBodies.get(summary.id) === body) lastBodies.delete(summary.id);
+            failure = savedConversationErrorCode(cause);
+            if (failure !== "unavailable") logFailure("save", cause, summary.id);
+        }
+    }
+    atoms.set(savedConversationSaveErrorAtom, failure);
+}
+
+/** Queues one pass over the waiting conversations, unless one is queued already. */
+function queueStore(atoms: Atoms): void {
+    if (storeQueued) return;
+    storeQueued = true;
+    void enqueue(() => {
+        storeQueued = false;
+        return storeWaiting(atoms);
+    });
+}
+
+/** Queues a save of `conversation` when its stored projection changed. */
+function queueSave(atoms: Atoms, conversation: PersonalConversation): void {
     if (deleted.has(conversation.id)) return;
     const body = storedBody(conversation);
     const title = conversationTitle(conversation);
@@ -348,22 +389,23 @@ function saveIfChanged(atoms: Atoms): void {
         updatedAt: Math.max(now, createdAt.get(conversation.id) ?? now),
         messages: conversation.messages.length,
     };
-    void enqueue(async () => {
-        // Deleted after this save was queued: it is dropped.
-        if (deleted.has(summary.id)) return;
-        try {
-            await tauri.coachConversationSave(summary, body);
-            if (atoms.get(savedConversationSaveErrorAtom) !== null) {
-                atoms.set(savedConversationSaveErrorAtom, null);
-            }
-        } catch (cause) {
-            // Saved again with the next change: the body that failed is no longer "last saved".
-            if (lastBodies.get(summary.id) === body) lastBodies.delete(summary.id);
-            const code = savedConversationErrorCode(cause);
-            atoms.set(savedConversationSaveErrorAtom, code);
-            if (code !== "unavailable") logFailure("save", cause, summary.id);
-        }
-    });
+    // Taken out first, so the newest is last and the bound drops the oldest.
+    waiting.delete(conversation.id);
+    waiting.set(conversation.id, { summary, body });
+    if (waiting.size > MAX_WAITING_SAVES) waiting.delete([...waiting.keys()][0]);
+    queueStore(atoms);
+}
+
+function saveIfChanged(atoms: Atoms): void {
+    const running = atoms.get(personalRunningTurnAtom);
+    const conversation = atoms.get(personalConversationAtom);
+    const left = watchedId !== null && watchedId !== conversation.id;
+    watchedId = conversation.id;
+    // Leaving a conversation tries again what could not be saved.
+    if (left && atoms.get(savedConversationSaveErrorAtom) !== null) queueStore(atoms);
+    // While its answer is still coming, the open conversation is saved once that has settled.
+    if (running && !running.orphaned) return;
+    queueSave(atoms, conversation);
 }
 
 /**
@@ -380,8 +422,14 @@ export function startSavedConversationSaver(atoms: Atoms): () => void {
     };
 }
 
-/** Waits for the queued saves; the quit gate bounds the wait. */
-export async function drainSavedConversations(): Promise<void> {
+/**
+ * Saves what quitting would lose: a question that is still being answered, with the text so far,
+ * and what could not be saved before. The quit gate bounds the wait.
+ */
+export async function drainSavedConversations(atoms: Atoms): Promise<void> {
+    const unfinished = personalConversationIfLeft(atoms);
+    if (unfinished) queueSave(atoms, unfinished);
+    if (atoms.get(savedConversationSaveErrorAtom) !== null) queueStore(atoms);
     await queue;
 }
 
@@ -408,7 +456,9 @@ async function readConversation(
 ): Promise<PersonalConversation | SavedConversationError | "unreadable"> {
     return enqueue(async () => {
         try {
-            const conversation = readStoredConversation(await tauri.coachConversationRead(id));
+            // A body that could not be saved is newer than the stored one.
+            const body = waiting.get(id)?.body ?? (await tauri.coachConversationRead(id));
+            const conversation = readStoredConversation(body);
             if (conversation?.id === id) return conversation;
         } catch (cause) {
             const code = savedConversationErrorCode(cause);
@@ -507,6 +557,8 @@ export function deleteSavedConversation(atoms: Atoms, id: string): Promise<void>
         }
         deleted.add(id);
         lastBodies.delete(id);
+        waiting.delete(id);
+        if (waiting.size === 0) atoms.set(savedConversationSaveErrorAtom, null);
         atoms.set(unreadableConversationsAtom, (ids) => {
             if (!ids.has(id)) return ids;
             const next = new Set(ids);
@@ -561,7 +613,10 @@ export function resetSavedConversationsForTests(): void {
     lastBodies.clear();
     createdAt.clear();
     deleted.clear();
+    waiting.clear();
+    watchedId = null;
     queue = Promise.resolve();
+    storeQueued = false;
     generation = 0;
     startupResumeTried = false;
 }

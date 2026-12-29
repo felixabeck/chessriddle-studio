@@ -4001,7 +4001,7 @@
     "PersonalCoach.RepertoireLink.Open": "Открыть в репертуаре: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Давай обсудим мой месячный обзор за {{period}}.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "Давай обсудим мой недельный обзор за {{period}}.",
-    "PersonalCoach.SaveFailed": "Не удалось сохранить этот разговор. Он сохранится до закрытия Studio.",
+    "PersonalCoach.SaveFailed": "Не удалось сохранить разговор. До закрытия Studio будут новые попытки.",
     "PersonalCoach.SearchingDatabase": "Поиск в ваших базах…",
     "PersonalCoach.SearchingDatabaseDetail": "Поиск в «{{title}}»…",
     "PersonalCoach.SearchingMaterialDetail": "Поиск в «{{title}}»…",

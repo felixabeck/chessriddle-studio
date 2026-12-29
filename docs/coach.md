@@ -381,7 +381,8 @@ It runs on the Coach's model loop with its own slots and `TURN_DEADLINE`. Only l
 
 The window's conversation is kept in `conversations.db3` and the newest one is opened at the start (`saved_conversations.rs`, `src/state/savedConversations.ts`). Nothing of it leaves the computer until a question is asked in it.
 
-- It is saved when an answer has settled and something changed. Reading or resuming never saves, so it never moves a conversation's time. Saves, reads and deletes run in one queue; quitting waits for it for a short time only.
+- It is saved when an answer has settled and something changed. Leaving it, or quitting, while an answer runs stores the question and the text so far as a stopped answer. Reading or resuming never saves, so it never moves a conversation's time. Saves, reads and deletes run in one queue; quitting waits for it for a short time only.
+- A save that fails stays in memory (`MAX_WAITING_SAVES`) and is tried again with the next save, when a conversation is left and before quitting. The panel's line stays until everything is saved. Opening such a conversation shows the unsaved state.
 - Stored are the texts, the marks and the number of pictures, not the pictures. Over the bound the oldest messages go first.
 - A resumed conversation answers about whatever is open now. A failed read keeps the current conversation.
 - Known limit: when two windows write the same conversation, the later save stays.

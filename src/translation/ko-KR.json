@@ -3563,7 +3563,7 @@
     "PersonalCoach.RepertoireLink.Open": "레퍼토리에서 열기: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "{{period}} 월간 회고를 함께 살펴봐요.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "{{period}} 주간 회고를 함께 살펴봐요.",
-    "PersonalCoach.SaveFailed": "이 대화를 저장할 수 없습니다. Studio를 닫을 때까지 유지됩니다.",
+    "PersonalCoach.SaveFailed": "대화를 저장할 수 없습니다. Studio를 닫을 때까지 다시 시도합니다.",
     "PersonalCoach.SearchingDatabase": "데이터베이스를 살펴보는 중…",
     "PersonalCoach.SearchingDatabaseDetail": "“{{title}}”에서 조회하는 중…",
     "PersonalCoach.SearchingMaterialDetail": "“{{title}}”을(를) 살펴보는 중…",

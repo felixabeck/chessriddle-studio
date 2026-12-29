@@ -3855,7 +3855,7 @@
     "PersonalCoach.RepertoireLink.Open": "Ouvrir dans votre répertoire : {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Passons en revue mon bilan mensuel de {{period}}.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "Passons en revue mon bilan hebdomadaire de {{period}}.",
-    "PersonalCoach.SaveFailed": "Cette conversation n’a pas pu être enregistrée. Elle reste disponible jusqu’à la fermeture de Studio.",
+    "PersonalCoach.SaveFailed": "Une conversation n’a pas pu être enregistrée. De nouveaux essais suivront jusqu’à la fermeture de Studio.",
     "PersonalCoach.SearchingDatabase": "Recherche dans vos bases…",
     "PersonalCoach.SearchingDatabaseDetail": "Recherche dans « {{title}} »…",
     "PersonalCoach.SearchingMaterialDetail": "Recherche dans « {{title}} »…",

@@ -3855,7 +3855,7 @@
     "PersonalCoach.RepertoireLink.Open": "Abrir no seu repertório: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Vamos rever o meu balanço mensal de {{period}}.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "Vamos rever o meu balanço semanal de {{period}}.",
-    "PersonalCoach.SaveFailed": "Não foi possível guardar esta conversa. Fica disponível até fechar o Studio.",
+    "PersonalCoach.SaveFailed": "Não foi possível guardar uma conversa. Serão feitas novas tentativas até fechar o Studio.",
     "PersonalCoach.SearchingDatabase": "A consultar as suas bases de dados…",
     "PersonalCoach.SearchingDatabaseDetail": "A consultar «{{title}}»…",
     "PersonalCoach.SearchingMaterialDetail": "A procurar em «{{title}}»…",

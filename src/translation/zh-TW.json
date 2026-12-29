@@ -3563,7 +3563,7 @@
     "PersonalCoach.RepertoireLink.Open": "在開局庫中開啟：{{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "我們來討論一下我 {{period}} 的月度回顧。",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "我們來討論一下我 {{period}} 的每週回顧。",
-    "PersonalCoach.SaveFailed": "無法儲存此對話。它會保留到你關閉 Studio 為止。",
+    "PersonalCoach.SaveFailed": "有對話無法儲存。在你關閉 Studio 之前，會再次嘗試儲存。",
     "PersonalCoach.SearchingDatabase": "正在查看你的資料庫…",
     "PersonalCoach.SearchingDatabaseDetail": "正在「{{title}}」中查詢…",
     "PersonalCoach.SearchingMaterialDetail": "正在查找「{{title}}」…",

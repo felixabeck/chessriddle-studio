@@ -9,7 +9,7 @@ const loadSavedConversations = createLazyModuleLoader(() => import("@/state/save
 /**
  * Keeps the window's Coach conversation saved, mounted by the application shell while the Coach is
  * available: it starts the saver, resumes the most recent saved conversation once at the start of
- * the window, and lets the quit gate wait for the queued saves.
+ * the window, and lets the quit gate wait for what is not saved yet.
  */
 export function SavedConversationsHost() {
   const atoms = useStore();
@@ -20,7 +20,7 @@ export function SavedConversationsHost() {
       .then((saved) => {
         if (stopped) return;
         const stopSaver = saved.startSavedConversationSaver(atoms);
-        const unregister = registerExitDrain(() => saved.drainSavedConversations());
+        const unregister = registerExitDrain(() => saved.drainSavedConversations(atoms));
         cleanup = () => {
           stopSaver();
           unregister();

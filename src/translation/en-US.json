@@ -3709,7 +3709,7 @@
     "PersonalCoach.RepertoireLink.Open": "Open in your repertoire: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Let's talk through my monthly review for {{period}}.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "Let's talk through my weekly review for {{period}}.",
-    "PersonalCoach.SaveFailed": "This conversation could not be saved. It is kept until you close Studio.",
+    "PersonalCoach.SaveFailed": "A conversation could not be saved. Saving is tried again until you close Studio.",
     "PersonalCoach.SearchingDatabase": "Looking through your databases…",
     "PersonalCoach.SearchingDatabaseDetail": "Looking up in “{{title}}”…",
     "PersonalCoach.SearchingMaterialDetail": "Looking through “{{title}}”…",

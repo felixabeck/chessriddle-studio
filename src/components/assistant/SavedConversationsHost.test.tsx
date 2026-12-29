@@ -52,7 +52,7 @@ test("starts the saver, resumes once, lets the quit wait for the queue, and stop
   expect(mocks.start).toHaveBeenCalledExactlyOnceWith(store);
   expect(mocks.register).toHaveBeenCalledOnce();
   mocks.register.mock.calls[0][0]();
-  expect(mocks.drain).toHaveBeenCalledOnce();
+  expect(mocks.drain).toHaveBeenCalledExactlyOnceWith(store);
   expect(mocks.stop).not.toHaveBeenCalled();
 
   await act(async () => root.render(null));

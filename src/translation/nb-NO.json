@@ -3709,7 +3709,7 @@
     "PersonalCoach.RepertoireLink.Open": "Åpne i repertoaret ditt: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "La oss gå gjennom månedsoppsummeringen min for {{period}}.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "La oss gå gjennom ukeoppsummeringen min for {{period}}.",
-    "PersonalCoach.SaveFailed": "Denne samtalen kunne ikke lagres. Den beholdes til du lukker Studio.",
+    "PersonalCoach.SaveFailed": "En samtale kunne ikke lagres. Det blir prøvd igjen til du lukker Studio.",
     "PersonalCoach.SearchingDatabase": "Ser gjennom databasene dine…",
     "PersonalCoach.SearchingDatabaseDetail": "Slår opp i «{{title}}»…",
     "PersonalCoach.SearchingMaterialDetail": "Ser gjennom «{{title}}»…",

@@ -44,6 +44,7 @@ import {
     type PersonalCoachSetupCheckState,
     type PersonalAnswerMessage,
     personalCoachNoticeAcceptedAtom,
+    type PersonalConversation,
     personalConversationAtom,
     personalDraftAtom,
     personalHistory,
@@ -468,6 +469,13 @@ const controller = createAiTurnController<
         }
     },
     answerOf,
+    // A left conversation is saved and can be opened again; its turn id finds the turn's changes.
+    leftAnswerOf: (turn, turnId) => ({
+        role: "assistant",
+        text: turn.text,
+        state: "cancelled",
+        turnId,
+    }),
     cancelledUpdate: (text) => ({ type: "cancelled", text }),
     busyUpdate: () => ({ type: "failed", error: "busy", text: "" }),
     // C5: A rejected command keeps streamed text; cancelled if stop/new conversation or, for a
@@ -478,12 +486,11 @@ const controller = createAiTurnController<
         (request.board !== undefined && personalBoardAbandoned(atoms, request.board))
             ? { type: "cancelled", text: streamedText }
             : { type: "failed", error: coachErrorCode(cause), text: streamedText },
-    // C5 / C6: Ask the notebook change log for appended answers, and always re-check setup status
-    // when the command settles (even if orphaned, since an in-flight turn may have written a note).
-    onCommandSettled: (atoms, { turnId, answer, appended }) => {
-        if (appended) {
-            void loadPersonalTurnChanges(atoms, answer.id, turnId);
-        }
+    // C5 / C6: Ask the notebook change log for the answer's changes, and always re-check setup
+    // status when the command settles (even if orphaned, since an in-flight turn may have written a
+    // note). An orphaned turn's answer is there only when its conversation was opened again.
+    onCommandSettled: (atoms, { turnId, answer }) => {
+        void loadPersonalTurnChanges(atoms, answer.id, turnId);
         // The Coach can undo an earlier answer's changes (area 1): their lists are read again, and
         // the Coach page reads the notebook again, since the undone answer may be one this window
         // no longer shows (an earlier conversation or before a restart).
@@ -615,13 +622,24 @@ export function stopPersonalCoachTurn(atoms: Atoms): void {
     controller.stop(atoms);
 }
 
-/** Starts a fresh personal Coach conversation. Any running turn is stopped and orphaned. */
+/**
+ * Starts a fresh personal Coach conversation. Any running turn is stopped and orphaned; its question
+ * and the text so far stay in the conversation left behind, which the saver stores.
+ */
 export function startNewPersonalConversation(atoms: Atoms): void {
     messageChangeTokens.clear();
     // A question waiting in the old conversation goes back to the composer, not into the new one.
     returnWaitingQuestion(atoms);
     controller.startNewConversation(atoms);
     void checkPersonalCoachSetup(atoms);
+}
+
+/**
+ * The window's conversation with the running question and the text so far, as it would stay behind
+ * if it were left now; `null` when no turn runs in it.
+ */
+export function personalConversationIfLeft(atoms: Atoms): PersonalConversation | null {
+    return controller.conversationIfLeft(atoms);
 }
 
 /** Test seam: whether a personal Coach turn is currently active. */

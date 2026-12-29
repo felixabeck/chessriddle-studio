@@ -3709,7 +3709,7 @@
     "PersonalCoach.RepertoireLink.Open": "Repertuvarınızda açın: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "{{period}} aylık değerlendirmemi birlikte konuşalım.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "{{period}} haftalık değerlendirmemi birlikte konuşalım.",
-    "PersonalCoach.SaveFailed": "Bu konuşma kaydedilemedi. Studio'yu kapatana kadar korunur.",
+    "PersonalCoach.SaveFailed": "Bir konuşma kaydedilemedi. Studio'yu kapatana kadar yeniden denenir.",
     "PersonalCoach.SearchingDatabase": "Veritabanlarınıza bakılıyor…",
     "PersonalCoach.SearchingDatabaseDetail": "“{{title}}” içinde aranıyor…",
     "PersonalCoach.SearchingMaterialDetail": "“{{title}}” içinde aranıyor…",

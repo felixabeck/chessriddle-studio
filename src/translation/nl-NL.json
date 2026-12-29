@@ -3709,7 +3709,7 @@
     "PersonalCoach.RepertoireLink.Open": "Openen in je repertoire: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Laten we mijn maandelijkse terugblik over {{period}} bespreken.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "Laten we mijn wekelijkse terugblik over {{period}} bespreken.",
-    "PersonalCoach.SaveFailed": "Dit gesprek kon niet worden opgeslagen. Het blijft bewaard totdat je Studio sluit.",
+    "PersonalCoach.SaveFailed": "Een gesprek kon niet worden opgeslagen. Tot je Studio sluit, wordt het opnieuw geprobeerd.",
     "PersonalCoach.SearchingDatabase": "Je databases worden doorzocht…",
     "PersonalCoach.SearchingDatabaseDetail": "Opzoeken in “{{title}}”…",
     "PersonalCoach.SearchingMaterialDetail": "“{{title}}” wordt doorzocht…",

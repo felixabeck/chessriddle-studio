@@ -3563,7 +3563,7 @@
     "PersonalCoach.RepertoireLink.Open": "レパートリーで開く: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "{{period}} の月次の振り返りについて話しましょう。",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "{{period}} の週次の振り返りについて話しましょう。",
-    "PersonalCoach.SaveFailed": "この会話を保存できませんでした。Studio を閉じるまでは残ります。",
+    "PersonalCoach.SaveFailed": "会話を保存できませんでした。Studio を閉じるまで、保存を再試行します。",
     "PersonalCoach.SearchingDatabase": "データベースを調べています…",
     "PersonalCoach.SearchingDatabaseDetail": "「{{title}}」で検索しています…",
     "PersonalCoach.SearchingMaterialDetail": "「{{title}}」の中を調べています…",

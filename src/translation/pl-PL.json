@@ -4001,7 +4001,7 @@
     "PersonalCoach.RepertoireLink.Open": "Otwórz w repertuarze: {{label}}",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Przejdźmy przez moje podsumowanie miesiąca za {{period}}.",
     "PersonalCoach.ReviewTalk.FirstMessage.Week": "Przejdźmy przez moje podsumowanie tygodnia za {{period}}.",
-    "PersonalCoach.SaveFailed": "Nie udało się zapisać tej rozmowy. Pozostanie dostępna do zamknięcia Studio.",
+    "PersonalCoach.SaveFailed": "Nie udało się zapisać rozmowy. Do zamknięcia Studio będą podejmowane kolejne próby.",
     "PersonalCoach.SearchingDatabase": "Przeszukiwanie twoich baz…",
     "PersonalCoach.SearchingDatabaseDetail": "Przeszukiwanie „{{title}}”…",
     "PersonalCoach.SearchingMaterialDetail": "Przeszukiwanie „{{title}}”…",
