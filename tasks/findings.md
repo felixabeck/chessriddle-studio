@@ -42865,7 +42865,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Tasks the player unticked on the Coach's proposal are ticked again when the card is shown again, and "Add" then adds them
 
-* **ID:** f-20261229-13 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-13 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/coach/PersonalTasksProposalCard.tsx:55-57`, `:85`; `src/state/personalCoach.ts:258`, `:343-376`; `src/state/savedConversations.ts:118-135`, `:186-189`
@@ -42874,6 +42874,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** keep the unticked indexes on `PersonalTasksProposalMessage`, changed through `changeAnswer`; the card reads them from there. Save them with the conversation as an optional field of `tasksProposalSchema`, since the unanswered proposal itself survives a restart. Old saved conversations then stay readable.
 * **Proof:** untick one, unmount, mount: it is still unticked and `notebookAddProposedTasks` is called without it (red today); the same through save and load. Control: `added` survives the remount.
 * **Prior art:** d-20261205-10 ("adds the tasks the player keeps", running add and result on the message); the choice is not discussed there.
+* **Handled 2026-12-29:** in `0da70e5a6`. The unticked tasks are indexes on `PersonalTasksProposalMessage` (`unticked`, absent while all are kept), changed by `setProposedTaskKept` and saved as an optional field, so older saved conversations stay readable. A running add and the result fix the choice, and the added card still shows which tasks were added.
+* **Also:** the functions for proposed tasks moved to `src/state/personalTasksProposal.ts`. `personalCoach.ts` is part of Entry, which was 74 B under its ceiling; with the move Entry measures 686,718 B (686,926 B before this change).
+* **Proof:** the remount test and the save and load test fail without the change; `checks:pre-review` and 1,519 related tests pass. Not tried in the running app; the layout is unchanged.
+* **Rejected:** raising the Entry ceiling.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"d095d0f52249a50c36829dd5c3c24b7132c31e7b031f1cd498e2efedd1ed833b","header_sha256":"83d025f55352ac5a1138e445e89e7208aa86f371f61146dd4923e607f0dd7f83","header_status":"handled","input_sha256":"8cadd8357e24e3dd8559d1c76e60f9be89390626254a7a695a39dca4220d05e0","kind":"mutation-receipt","operation":"ff8163b221907d3b265d16612f986188e987d21c87453fc829ebeaeaaf11d29e","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-13"],"target":"f-20261229-13","v":1} -->
 
 ### The Coach says it switched to Dim although nothing changes in Light or Auto, and twelve settings have neither a Coach tool nor a named gap
 
