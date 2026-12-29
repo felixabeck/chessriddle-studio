@@ -180,7 +180,7 @@ and own names (`src/state/ownGamesIdentity.ts`), walks sources newest-first via 
 `5,000` rows per pass, falling back row by row on a failing page), reconciles content SHA-256 ids
 with the cache, skips games outside `10..=400` plies, reuses stored analyses keyed by the Review
 panel's `reportRootFingerprint` SHA-256, and otherwise runs `analyze_game` under `prepare_analysis`
-with tab name `"background-review"` (`500 ms` per move, `Threads = 1`, `Hash <= 128 MiB`, no novelty
+with tab name `"background-review"` (`Threads = 1`, `Hash <= 128 MiB`, no novelty
 lookup). Every run carries a cancellation token and aborts immediately when paused, switched off,
 when the user starts a manual report (`activeUserReportsAtom`), when the engine changes or retires,
 or when the cache becomes unavailable. Stored reviews never modify PGNs or databases: a
@@ -209,28 +209,7 @@ replacement. `notebook_export_markdown` writes one Markdown document (entries wi
 archived appendix, game notes, training plan, materials, session notes by month, and written reviews)
 via `workspace_commands::save_native_export`.
 
-Personal Coach turns (`src-tauri/src/coach/personal.rs`, `personal_briefing.rs`, `personal_tools.rs`, `notebook_note_tools.rs`)
-run through `coach::personal_turn(id, ticket, turn)` under a window-owned `prepare_native_read`
-reservation and `Coach.personal_turns` (`MAX_PERSONAL_TURNS = 2`, 1 per window):
-- `personal_briefing::build_briefing` reads `NotebookStore` (date/language, active `coachNote` entries,
-  training plan, focus principles, this/last week training, newest weekly/monthly reviews, notebook
-  counts) and joins them with the renderer-supplied `PersonalGamesDigest` (`src/utils/coach/gamesDigest.ts`
-  and shared `src/utils/coach/reviewedWindow.ts`) inside bounded `<tag>…</tag>` fences (`<= 32 KiB`).
-- `PersonalTurnInput` also carries `PersonalPageKind` (`src/utils/coach/pageKind.ts`) and optional
-  fenced `<open_page>` text (`<= 6 KiB`) captured at send time from `src/state/pageContext.ts`
-  (Coach page providers in `src/components/coach/coachPageContext.ts`).
-- `PersonalTools` exposes `search_notebook`, `read_notebook`, `training_log`, `reviews`,
-  `write_note`, `change_note`, `archive_note` (at most `6` Coach store changes per turn, atomic with
-  `CoachChanges`, reversible via `notebook_undo_coach_change` while untouched by the user), and
-  `propose_plan` (returns `PersonalPlanProposal` for `TrainingPlanDialog` without storing).
-- After `personal::drive_turn` returns, `personal::wait_for_store` awaits pending `NotebookStore`
-  operations before resolving `personal_turn`; `src/state/personalCoachTurns.ts` shares turn
-  lifecycle and bounded window-only conversation logic (`src/state/aiTurnController.ts`) with the
-  Assistant, ending turns on command settlement and fetching `notebook_list_coach_changes(turnId)`.
-- `src/state/dockMode.ts`, `src/state/coachAvailability.ts`, and `src/components/assistant/AssistantPanelHost.tsx`
-  render the Coach mode inside the shared right dock on non-analysis pages (with `PersonalCoachPanel`
-  lazily loaded) and hide Coach-mode dock on analysis tabs, where "Ask the Coach" focuses the board's
-  `coach` strip tab (`selectStripTab`).
+Personal Coach turns (briefing, tools, limits, saved conversations) are described in `docs/coach.md`.
 
 Lessons meet the chess tree in `src/utils/coach/notebook.ts`:
 - `validateLessonPosition` runs the board's setup validation (`positionFromFen`) and normalises via
