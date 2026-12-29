@@ -43159,7 +43159,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### For Grok, Settings shows effort "Medium" while the Coach answers with "High", and choosing Medium there does nothing
 
-* **ID:** f-20261229-30 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-30 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/settings/coach/CoachModelSetting.tsx`, `src/components/panels/coach/AiModelSelection.tsx` (`AiModelFields`, `useAiModelSelection`), `src/components/assistant/PersonalCoachPanel.tsx`
@@ -43168,6 +43168,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** keep the defaults. In Settings, while no effort is stored and the two defaults differ, show an entry of its own, such as "Default (Coach: High, Assistant: Medium)", so every level can be picked and stored. Do not just pass `high` to Settings: then it is wrong for the Assistant. New text in all catalogues.
 * **Proof:** one Grok connection, nothing stored: `CoachModelSetting` must not show plain Medium, and choosing Medium must store `effort: "medium"` (red today). Control: with Gemini, Settings and Coach both show Medium.
 * **Prior art:** d-20261205-02, d-20261216-19, d-20261220-13. No finding.
+* **Handled:** 2026-12-29, commit ec53422ec, by Claude Code (Opus 5.6) in a drain session. Settings shows "Coach: High · Assistant: Medium" while no effort is stored and the two differ, and Medium can be stored. The label is built from existing titles, because a new text in 20 catalogues exceeded the total bundle ceiling (d-20261229-21).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1bcdd0b27f39c3c30f82b1025b2310a077a07e370006f5f832920666f27aa6ea","header_sha256":"780973a1d0264e855ef55702f89eff11fe1ab4d76c3cc9c778a6d04b0db0823e","header_status":"handled","input_sha256":"24d3676d69771e3135b952903cb3dfc4e7aed7c8a340179fa3d4882c1c348ffc","kind":"mutation-receipt","operation":"e7a7483715f243c4fc725357fc25589ed61589e032575f8c50a3fd705a0a51b9","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-30"],"target":"f-20261229-30","v":1} -->
 
 ### After a rejected key is corrected, Settings still says "The service rejected the key"
 
