@@ -166,7 +166,7 @@ test("apply names the marks per chapter, from 1, with its stamp, and leaves firs
     ]);
     expect(outcome).toMatchObject({
         text: expect.stringMatching(
-            /^In all: positions settled 1, moves paused 1, chapters to change 1, positions left for a chapter's main line 0\.\n.*first moves were left.*\n.*Nf3 kept, Nc3 paused$/,
+            /^In all: positions settled 1, moves paused 1, chapters to change 1, positions settled by a pause before them 0; positions left for a chapter's main line 0, left because leave names them 0, left as first moves 1\.\n.*first moves were left.*\n.*Nf3 kept, Nc3 paused$/,
         ),
     });
 });
@@ -306,16 +306,66 @@ test("a settled file lists nothing, and an ended turn answers nothing", async ()
     ).toEqual({ kind: "error", code: "tooSlow" });
 });
 
+test("the totals account for every open position, each under one reason", async () => {
+    const document = documentOf([
+        {
+            lines: [
+                ["e4", "e5", "Nf3", "Nc6", "Bb5"],
+                ["e4", "e5", "Nf3", "Nc6", "Bc4"],
+                // Two moves below one that is paused.
+                ["e4", "e5", "Bc4", "Nf6", "d3"],
+                ["e4", "e5", "Bc4", "Nf6", "Nc3"],
+                ["e4", "c5", "Nf3"],
+                ["e4", "c5", "Nc3"],
+                ["d4"],
+            ],
+        },
+    ]);
+    const sicilian = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    expect(textOf(await ask(document, { action: "list", offset: 0 }))).toContain("1 to 5 of 5");
+    expect(await apply(document, [], [sicilian])).toMatchObject({
+        text: expect.stringContaining(
+            "positions settled 2, moves paused 2, chapters to change 1, positions settled by a pause before them 1; positions left for a chapter's main line 0, left because leave names them 1, left as first moves 1.",
+        ),
+    });
+    // A first move that leave names counts once.
+    expect(await apply(document, [], [sicilian, START])).toMatchObject({
+        text: expect.stringContaining(
+            "positions settled 2, moves paused 2, chapters to change 1, positions settled by a pause before them 1; positions left for a chapter's main line 0, left because leave names them 2, left as first moves 0.",
+        ),
+    });
+});
+
 test("left, confirmed and settled positions are not touched", async () => {
     const document = documentOf(TWO);
-    expect(textOf(await apply(document, [], [OPEN_GAME]))).toContain("Nothing to write");
+    const all = textOf(await apply(document, [], [OPEN_GAME, START]));
+    // What leave names is still open.
+    expect(all).toContain("Nothing to write: no other position is open.");
+    expect(all).toContain("left because leave names them 2, left as first moves 0.");
     const entry = severalReplies(document.tree!.root, "white").find(({ path }) => path.length > 0)!;
     store.set(confirmedRepliesAtom, [entry.key]);
     expect(textOf(await apply(document))).toContain("Nothing to write");
     expect(textOf(await ask(document, { action: "list", offset: 0 }))).toContain("1 to 1 of 1");
+    // Leaving a confirmed position changes no count: it was not open.
+    expect(textOf(await apply(document, [], [OPEN_GAME]))).toContain(
+        "settled by a pause before them 0; positions left for a chapter's main line 0, left because leave names them 0, left as first moves 1.",
+    );
     // The player may still ask for one of them.
     const keep = [{ fen: OPEN_GAME, move: "Nf3" }];
-    expect(chaptersOf(await apply(document, keep)).map(({ chapter }) => chapter)).toEqual([2]);
+    const asked = await apply(document, keep);
+    expect(chaptersOf(asked).map(({ chapter }) => chapter)).toEqual([2]);
+    expect(asked).toMatchObject({
+        text: expect.stringMatching(
+            /^In all: positions settled 0, moves paused 1, .*left as first moves 1; positions keep names that were not open 1\.\n/,
+        ),
+    });
+});
+
+test("apply on a file without an open position says that every position is settled", async () => {
+    const document = documentOf([{ lines: [["e4", "e5", "Nf3"]] }]);
+    expect(textOf(await apply(document))).toContain(
+        "Nothing to write: every position is settled.\nIn all: positions settled 0, moves paused 0,",
+    );
 });
 
 test("a paused chapter is not written, and its move is not kept", async () => {
@@ -422,7 +472,7 @@ test("a move that is a chapter's main line is not paused unasked, and the answer
     expect(chaptersOf(outcome)[0].moves).toHaveLength(2);
     expect(outcome).toMatchObject({
         text: expect.stringMatching(
-            /settled 1, moves paused 2, chapters to change 1, positions left for a chapter's main line 1\.\n.*left as it is, Nf3 is the main line of chapter 3 "Special preparation", and the main move is Nc3\n/,
+            /settled 1, moves paused 2, chapters to change 1, positions settled by a pause before them 0; positions left for a chapter's main line 1, .*\n.*left as it is, Nf3 is the main line of chapter 3 "Special preparation", and the main move is Nc3\n/,
         ),
     });
 

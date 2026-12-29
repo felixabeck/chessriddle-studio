@@ -343,15 +343,26 @@ function applyChoices(
             `${san} ${lineTo(root, entries.get(unreachable)!.path)} would not be trained: it stands only in a paused chapter or after a move that is paused. Keep another move there, or have the player resume that line first.`,
         );
     }
-    const leftOut = leftOutText(
-        repertoire,
-        conflicts,
-        (position) => firstMoves.has(position) && !left.has(position) && !choices.has(position),
+    const undecided = [...open].filter(
+        (position) => !kept.has(position) && !conflicts.has(position),
     );
+    const byRequest = undecided.filter((position) => left.has(position));
+    const first = undecided.filter((position) => firstMoves.has(position) && !left.has(position));
+    const leftOut = leftOutText(repertoire, conflicts, first);
+    const settled = decisions.filter(({ boardState }) => open.has(boardState)).length;
+    const totals = totalsText(decisions, chapters.length, {
+        settled,
+        notOpen: decisions.length - settled,
+        conflicts: conflicts.size,
+        byRequest: byRequest.length,
+        first: first.length,
+        // What remains has one own move at most left in training: a pause earlier in the line took
+        // the position or its other moves out.
+        pausedBefore: undecided.length - byRequest.length - first.length,
+    });
     if (chapters.length === 0) {
-        const others =
-            leftOut.length > 0 ? "no other position is open" : "every position is settled";
-        return ok([`Nothing to write: ${others}.`, ...leftOut].join("\n"));
+        const reason = open.size > 0 ? "no other position is open" : "every position is settled";
+        return ok([`Nothing to write: ${reason}.`, totals, ...leftOut].join("\n"));
     }
     if (chapters.length > MAX_WRITTEN_CHAPTERS) {
         return nothingWritten(
@@ -366,7 +377,7 @@ function applyChoices(
     chapters.sort((a, b) => Number(resumes(b)) - Number(resumes(a)));
     return {
         kind: "trainingPauses",
-        text: decidedText(root, decisions, chapters.length, conflicts.size, leftOut),
+        text: decidedText(root, decisions, totals, leftOut),
         chapters,
     };
 }
@@ -375,9 +386,9 @@ function applyChoices(
 function leftOutText(
     repertoire: Repertoire,
     conflicts: ReadonlyMap<string, OneReplyDecision>,
-    isLeftFirst: (position: string) => boolean,
+    first: readonly string[],
 ): string[] {
-    const { root, open, entries } = repertoire;
+    const { root, entries } = repertoire;
     const named = [...conflicts.values()]
         .slice(0, NAMED_DECISIONS)
         .map(
@@ -386,8 +397,7 @@ function leftOutText(
         );
     const more = conflicts.size - named.length;
     if (more > 0) named.push(`${more} more positions left as they are for a chapter's main line`);
-    const first = [...open].filter(isLeftFirst).slice(0, NAMED_DECISIONS);
-    for (const position of first) {
+    for (const position of first.slice(0, NAMED_DECISIONS)) {
         named.push(
             `${lineTo(root, entries.get(position)!.path)}: the first moves were left as they are`,
         );
@@ -395,14 +405,33 @@ function leftOutText(
     return named;
 }
 
+/** The positions that were open, each counted once, and the ones `keep` names beyond them. */
+type PositionCounts = {
+    settled: number;
+    pausedBefore: number;
+    conflicts: number;
+    byRequest: number;
+    first: number;
+    notOpen: number;
+};
+
+/** One line that accounts for every position that was open. */
+function totalsText(
+    decisions: readonly OneReplyDecision[],
+    chapters: number,
+    { settled, pausedBefore, conflicts, byRequest, first, notOpen }: PositionCounts,
+): string {
+    const moves = decisions.reduce((sum, { paused }) => sum + paused.length, 0);
+    const beyond = notOpen > 0 ? `; positions keep names that were not open ${notOpen}` : "";
+    return `In all: positions settled ${settled}, moves paused ${moves}, chapters to change ${chapters}, positions settled by a pause before them ${pausedBefore}; positions left for a chapter's main line ${conflicts}, left because leave names them ${byRequest}, left as first moves ${first}${beyond}.`;
+}
+
 function decidedText(
     root: TreeNode,
     decisions: readonly OneReplyDecision[],
-    chapters: number,
-    conflicts: number,
+    totals: string,
     leftOut: readonly string[],
 ): string {
-    const moves = decisions.reduce((sum, { paused }) => sum + paused.length, 0);
     const named = decisions
         .slice(0, NAMED_DECISIONS)
         .map(
@@ -412,13 +441,7 @@ function decidedText(
     if (decisions.length > named.length)
         named.push(`${decisions.length - named.length} more positions`);
     // What the player still has to decide goes first: a long text is cut at its end.
-    return fittingText(
-        [
-            `In all: positions settled ${decisions.length}, moves paused ${moves}, chapters to change ${chapters}, positions left for a chapter's main line ${conflicts}.`,
-            ...leftOut,
-            ...named,
-        ].join("\n"),
-    );
+    return fittingText([totals, ...leftOut, ...named].join("\n"));
 }
 
 /** The file in the repertoire's index, or `undefined` when that cannot be read now. */
