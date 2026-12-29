@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import type {
   CalendarEvent,
   NotebookError,
+  TaskDeleteScope,
   TrainingArea,
   TrainingPlan,
   TrainingSessionNote,
@@ -19,6 +20,7 @@ import { monthsBetween, weeksBetween } from "@/utils/coach/calendar";
 import { type CalendarDate, monthOfDate, shiftMonth, weekOfDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import {
+  coachTaskCommentEditsAtom,
   coachTrainingCalendarDayRequestAtom,
   coachTrainingMonthOffsetAtom,
   coachTrainingOffsetsTodayAtom,
@@ -29,6 +31,7 @@ import {
   formatCalendarDate,
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
+  withTaskCommentEdit,
 } from "./coachPageState";
 import { TrainingDayCard } from "./TrainingDayCard";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
@@ -146,6 +149,12 @@ export function TrainingCalendarView({
     shownMonth.endDate,
     shownMonth.startDate,
   ]);
+
+  const setCommentEdits = useSetAtom(coachTaskCommentEditsAtom);
+  const removeTask = async (task: TrainingTask, scope: TaskDeleteScope) => {
+    await tauri.notebookDeleteTask(task.id, scope);
+    setCommentEdits((edits) => withTaskCommentEdit(edits, task.id, null));
+  };
 
   const exportCalendar = async () => {
     setExporting(true);
@@ -305,13 +314,13 @@ export function TrainingCalendarView({
         }
         dialogTestId="training-task-delete-dialog"
         confirmTestId="training-task-confirm-delete"
-        onDelete={(task) => tauri.notebookDeleteTask(task.id, "one")}
+        onDelete={(task) => removeTask(task, "one")}
         alternative={
           deleteTask?.seriesId
             ? {
                 label: t("Coach.Training.Task.DeleteFollowing"),
                 testId: "training-task-confirm-delete-following",
-                onDelete: (task) => tauri.notebookDeleteTask(task.id, "thisAndLater"),
+                onDelete: (task) => removeTask(task, "thisAndLater"),
               }
             : null
         }

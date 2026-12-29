@@ -36,11 +36,12 @@ import {
   type ProfileFieldEdit,
   type ProfileFieldEdits,
 } from "./coachPageState";
-import { editBaseOf, isEditConflict } from "./editBase";
+import { isEditConflict } from "./editBase";
 import { formatNotebookErrorMessage } from "./notebookErrorText";
 import { NotebookSection } from "./NotebookSection";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
 import { PROFILE_FIELDS, useProfileFieldLabel } from "./profileFields";
+import { saveUnsavedText, withUnsavedText } from "./unsavedText";
 
 /** Most characters of one short field, as the native store allows (`MAX_PROFILE_FIELD_CHARS`). */
 export const PROFILE_FIELD_MAX_CHARS = 600;
@@ -174,12 +175,7 @@ export function ProfileSection({
 
   const setEdit = useCallback(
     (field: ProfileField, edit: ProfileFieldEdit | null) => {
-      setEdits((current) => {
-        const next = { ...current };
-        if (edit) next[field] = edit;
-        else delete next[field];
-        return next;
-      });
+      setEdits((current) => withUnsavedText(current, field, edit));
     },
     [setEdits],
   );
@@ -272,41 +268,32 @@ export function ProfileSection({
       if (trimmedLength(text) > profileFieldMaxChars(field)) return;
       // Leaving the field again without a change: the save on its way holds this text.
       if (edit.saving?.text === text) return;
-      // Only the newest save of a field may write its result back.
-      const saving = { text };
-      setEdit(field, { ...edit, error: null, saving });
-      try {
-        const next = await tauri.notebookSetPlayerProfileField(
-          field,
-          text,
-          editBaseOf(edit.base, edit.conflict),
-        );
-        const current = atoms.get(coachProfileEditsAtom)[field];
-        if (current?.saving !== saving) return;
-        // Only this field: another field's save or a reload may have answered in between.
-        setProfile((shown) => (shown ? withField(shown, next, field) : next));
-        // Typing after the blur wins: it stays, and starts from what was stored just now.
-        setEdit(
-          field,
-          current.text.trim() === text ? null : newEdit(current.text, stampOf(next, field)),
-        );
-        setSavedField(field);
-      } catch (error) {
-        const current = atoms.get(coachProfileEditsAtom)[field];
-        if (current?.saving !== saving) return;
-        const failed = { ...current, saving: null };
-        const code = notebookErrorCode(error);
-        if (isEditConflict(code)) {
-          // Nothing was written: show the field's change behind the text, keep the text, and let
-          // the next save replace that change on purpose.
-          setEdit(field, { ...failed, conflict: true });
-          if (mountedRef.current) void load();
-          return;
-        }
-        // Kept on the field also when the store failed as a whole: this section may be gone.
-        setEdit(field, { ...failed, error: code === "cancelled" ? null : code });
-        failWith(code);
-      }
+      await saveUnsavedText({
+        edit,
+        text,
+        current: () => atoms.get(coachProfileEditsAtom)[field] ?? null,
+        set: (next) => setEdit(field, next),
+        send: (sent, base) => tauri.notebookSetPlayerProfileField(field, sent, base),
+        onStored: (next, own) => {
+          // Only the newest save of a field may write its result back.
+          if (!own) return;
+          // Only this field: another field's save or a reload may have answered in between.
+          setProfile((shown) => (shown ? withField(shown, next, field) : next));
+          // Typing after the blur wins: it stays, and starts from what was stored just now.
+          setEdit(field, own.text.trim() === text ? null : newEdit(own.text, stampOf(next, field)));
+          setSavedField(field);
+        },
+        onFailed: (cause, own) => {
+          if (!own) return;
+          const code = notebookErrorCode(cause);
+          if (isEditConflict(code)) {
+            // Nothing was written: show the field's change behind the text the player keeps.
+            if (mountedRef.current) void load();
+            return;
+          }
+          failWith(code);
+        },
+      });
     },
     [atoms, failWith, load, setEdit, setProfile],
   );
@@ -592,7 +579,7 @@ export function ProfileSection({
           count: tabCounts[view],
           alert: fieldsOfView(view).some(isUnsaved)
             ? {
-                label: t("Coach.Profile.TabUnsaved"),
+                label: t("Coach.NotSavedYet"),
                 testId: `coach-profile-tab-unsaved-${view}`,
               }
             : undefined,

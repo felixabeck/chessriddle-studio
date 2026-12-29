@@ -8088,6 +8088,23 @@ test("Coach Training Calendar: add, tick and comment a task, add a tournament, a
     await expect(page).toHaveScreenshot("coach-training-month.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+
+    // A comment over the limit is never sent: it is still there, and named, after another section.
+    const comment = page.getByTestId("training-task-comment-input");
+    const tooLong = "x".repeat(2 * 1024 + 1); // CALENDAR_MAX_COMMENT_BYTES and one more
+    await open.getByTestId("training-task-comment-open").click();
+    await comment.fill(tooLong);
+    const sections = page.getByTestId("coach-section-switch");
+    await sections.getByText("Notebook", { exact: true }).click();
+    await expect(comment).toBeHidden();
+    await sections.getByText("Training", { exact: true }).click();
+    await expect(comment).toHaveValue(tooLong);
+    await expect(open).toContainText("Note is too long.");
+    expect(await invocations("notebook_set_task_comment")).toHaveLength(1);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await comment.press("Escape");
+    await expect(comment).toBeHidden();
 });
 
 test("Coach Training Calendar: stepping through the days and months never blanks the card or moves what is below", async ({

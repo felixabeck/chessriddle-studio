@@ -43,7 +43,6 @@ import {
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
 } from "./coachPageState";
-import { editBaseOf, isEditConflict } from "./editBase";
 import { TaskStartButton, TodayTrainingProvider, TrainingDueRows } from "./TrainingDueRows";
 import { TrainingCountSessionDialog } from "./TrainingCountSessionDialog";
 import { TrainingAdditionalSessions, useAdditionalSessions } from "./TrainingAdditionalSessions";
@@ -52,6 +51,7 @@ import { RangeState } from "./TrainingPeriodDays";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useCalendarRange } from "./useCalendarRange";
 import { useHeldAnswer, withNeighbourWeeks } from "./useRangeRead";
+import { useTaskCommentEdit } from "./useTaskCommentEdit";
 
 /**
  * The selected day on top of the Calendar view (rows 43, 44): its dates, what was planned (its tasks
@@ -532,58 +532,20 @@ function TrainingTaskRow({
     if (!writingRef.current) void writeTick();
   };
 
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(task.comment);
-  const [saving, setSaving] = useState(false);
-  const [commentError, setCommentError] = useState<string | null>(null);
-  // The task as the comment field opened it (f-20261211-10): a Coach addition stored after that is
-  // refused, not replaced, and the next save after a refusal replaces it on purpose.
-  const commentBaseRef = useRef(task.updatedAt);
-  const replaceCommentRef = useRef(false);
-
-  const openComment = () => {
-    setDraft(task.comment);
-    setCommentError(null);
-    commentBaseRef.current = task.updatedAt;
-    replaceCommentRef.current = false;
-    setEditing(true);
-  };
-
-  const saveComment = async () => {
-    if (saving) return;
-    if (draft === task.comment) {
-      setEditing(false);
-      return;
+  const comment = useTaskCommentEdit({ task, onStored, onChanged, onError });
+  const commentEdit = comment.edit;
+  const commentMessage = () => {
+    if (!commentEdit) return undefined;
+    if (isCommentTooLong(commentEdit.text)) return t("Coach.Training.Validation.TextTooLong");
+    // A refusal is named until it is settled: the next save replaces the newer comment.
+    const problems: NotebookError[] = commentEdit.conflict ? ["conflict"] : [];
+    if (commentEdit.error) problems.push(commentEdit.error);
+    if (problems.length > 0) {
+      return problems.map((code) => formatTrainingErrorMessage(t, code, "tasks")).join(" ");
     }
-    if (isCommentTooLong(draft)) {
-      setCommentError(t("Coach.Training.Validation.TextTooLong"));
-      return;
-    }
-    setSaving(true);
-    setCommentError(null);
-    try {
-      const stored = await tauri.notebookSetTaskComment(
-        task.id,
-        draft,
-        editBaseOf(commentBaseRef.current, replaceCommentRef.current),
-      );
-      // Also when the row is gone: the days read ahead keep the comment for coming back.
-      onStored(stored);
-      if (!mountedRef.current) return;
-      setEditing(false);
-    } catch (cause) {
-      if (!mountedRef.current) return;
-      const code = onError(cause);
-      if (code && isEditConflict(code)) {
-        // Keep the draft for a deliberate replace, and reload so the row (and Escape) shows the
-        // comment as stored now.
-        replaceCommentRef.current = true;
-        onChanged();
-      }
-      if (code) setCommentError(formatTrainingErrorMessage(t, code, "tasks"));
-    } finally {
-      if (mountedRef.current) setSaving(false);
-    }
+    // Text left behind looks like a stored comment otherwise.
+    if (comment.restored && !commentEdit.saving) return t("Coach.NotSavedYet");
+    return undefined;
   };
 
   const details = [
@@ -657,22 +619,20 @@ function TrainingTaskRow({
               <TaskStartButton activity={task.activity} title={task.title} />
             )}
           </Group>
-          {editing ? (
+          {commentEdit ? (
             <Stack gap={4} mt={4}>
               <Textarea
-                value={draft}
-                onChange={(event) => setDraft(event.currentTarget.value)}
-                onBlur={() => void saveComment()}
+                value={commentEdit.text}
+                onChange={(event) => comment.change(event.currentTarget.value)}
+                onBlur={() => void comment.save()}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
                     event.preventDefault();
                     event.stopPropagation();
-                    setDraft(task.comment);
-                    setCommentError(null);
-                    setEditing(false);
+                    comment.discard();
                   } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
                     event.preventDefault();
-                    void saveComment();
+                    void comment.save();
                   }
                 }}
                 placeholder={t("Coach.Training.Day.CommentPlaceholder")}
@@ -680,9 +640,9 @@ function TrainingTaskRow({
                 autosize
                 minRows={1}
                 maxRows={6}
-                autoFocus
-                disabled={saving}
-                error={commentError ?? undefined}
+                autoFocus={!comment.restored}
+                disabled={commentEdit.saving !== null}
+                error={commentMessage()}
                 data-testid="training-task-comment-input"
               />
             </Stack>
@@ -692,7 +652,7 @@ function TrainingTaskRow({
                 size="sm"
                 c="dimmed"
                 className={classes.dayTaskComment}
-                onClick={openComment}
+                onClick={comment.open}
                 data-testid="training-task-comment"
               >
                 {task.comment}
@@ -701,12 +661,12 @@ function TrainingTaskRow({
           )}
         </div>
         <div className={classes.notebookCardActions}>
-          {!editing && (
+          {!commentEdit && (
             <IconAction
               variant="subtle"
               size="sm"
               label={t("Coach.Training.Day.Comment")}
-              onClick={openComment}
+              onClick={comment.open}
               data-testid="training-task-comment-open"
             >
               <MessageSquare size="0.875rem" strokeWidth={2} aria-hidden />

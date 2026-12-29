@@ -29,6 +29,7 @@ import { coachNotebookRevisionAtom } from "@/state/coachNotebookRevision";
 import { formatMistakeKind, type MistakeKind } from "@/utils/gameReview";
 import type { ReviewTimeClass } from "@/utils/timeControl";
 import type { NotebookContextItem } from "./coachPageContext";
+import { type UnsavedText, withUnsavedText } from "./unsavedText";
 
 export { coachNotebookRevisionAtom };
 
@@ -76,18 +77,9 @@ export type CoachProfileView = (typeof COACH_PROFILE_VIEWS)[number];
 export const coachProfileViewAtom = atom<CoachProfileView>("about");
 
 /** What the player typed into a Profile field and the store does not have yet. */
-export type ProfileFieldEdit = {
-    text: string;
-    /** The stored `updatedAt` the text was typed on, `null` for a field without text. */
-    base: number | null;
-    /** The store refused the text over a newer change; the next save replaces that change. */
-    conflict: boolean;
-    /** Why the last save failed. */
-    error: NotebookError | null;
+export type ProfileFieldEdit = UnsavedText & {
     /** The player left the section before the text was saved and is back. */
     restored: boolean;
-    /** The newest save on its way, with what it sent; only its own answer may change the edit. */
-    saving: { readonly text: string } | null;
 };
 export type ProfileFieldEdits = Partial<Record<ProfileField, ProfileFieldEdit>>;
 
@@ -246,6 +238,35 @@ const DEFAULT_COACH_TRAINING_SNAPSHOT: CoachTrainingSnapshot = {
     error: null,
     storeFatal: null,
 };
+
+/** An open comment field of a training task. */
+export type TaskCommentEdit = UnsavedText & {
+    /** The stored comment the field opened with. */
+    openedText: string;
+};
+export type TaskCommentEdits = Readonly<Partial<Record<string, TaskCommentEdit>>>;
+
+/**
+ * Most unsaved comments the window keeps. Only tasks deleted elsewhere (by the Coach, or as later
+ * repeats) leave an edit no row shows again, so the oldest ones give way.
+ */
+export const MAX_TASK_COMMENT_EDITS = 100;
+
+/**
+ * Session-only open comment fields of the Training calendar, by task id, last changed last: unsaved text
+ * survives leaving the day or the section (f-20261229-54) and is deliberately not persisted.
+ */
+export const coachTaskCommentEditsAtom = atom<TaskCommentEdits>({});
+
+/** `edits` with the edit of `taskId` as `edit`, or without it for `null`. */
+export function withTaskCommentEdit(
+    edits: TaskCommentEdits,
+    taskId: string,
+    edit: TaskCommentEdit | null,
+): TaskCommentEdits {
+    const entries = Object.entries(withUnsavedText(edits, taskId, edit));
+    return Object.fromEntries(entries.slice(-MAX_TASK_COMMENT_EDITS));
+}
 
 /** Session-only snapshot of Training view state for the Coach page-context provider (C3b). */
 export const coachTrainingSnapshotAtom = atom<CoachTrainingSnapshot>(

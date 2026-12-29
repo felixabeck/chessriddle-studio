@@ -18,12 +18,18 @@ import { NotebookCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import { activeTabAtom } from "@/state/atoms";
+import { CALENDAR_MAX_COMMENT_BYTES } from "@/utils/coach/calendar";
 import {
+  coachTaskCommentEditsAtom,
   coachTrainingMonthOffsetAtom,
   coachTrainingPeriodKindAtom,
   coachTrainingSelectedDayAtom,
   coachTrainingSnapshotAtom,
   coachTrainingWeekOffsetAtom,
+  MAX_TASK_COMMENT_EDITS,
+  type TaskCommentEdit,
+  type TaskCommentEdits,
+  withTaskCommentEdit,
 } from "./coachPageState";
 import { HOLD_ANSWER_MS } from "./useRangeRead";
 
@@ -822,6 +828,273 @@ describe("Training calendar view", () => {
       kind: "replace",
     });
     expect(container.querySelector('[data-testid="training-task-comment-input"]')).toBeNull();
+  });
+
+  describe("leaving an unsaved comment (f-20261229-54)", () => {
+    const field = () => inputOf("training-task-comment-input");
+    const TOO_LONG = "a".repeat(CALENDAR_MAX_COMMENT_BYTES + 1);
+    /** Opens the first task's comment and types `text`. */
+    async function write(text: string) {
+      await click(rows()[0].querySelector('[data-testid="training-task-comment-open"]'));
+      await type(field(), text);
+    }
+    /** The player opens another section. */
+    async function leave() {
+      await act(async () => root.unmount());
+      root = createRoot(container);
+    }
+    const NOT_SAVED = "Coach.NotSavedYet";
+
+    test("a too long comment is there after another section and after another day", async () => {
+      const store = await render();
+      await write(TOO_LONG);
+      await blur(field());
+      await leave();
+      await render(store);
+      expect(field().value).toBe(TOO_LONG);
+      expect(rows()[0].textContent).toContain("Coach.Training.Validation.TextTooLong");
+      // It does not take the focus from what the player came for.
+      expect(document.activeElement).not.toBe(field());
+      await click(byTestId("training-day-next"));
+      expect(field()).toBeNull();
+      await click(byTestId("training-day-prev"));
+      expect(field().value).toBe(TOO_LONG);
+      expect(mocks.notebookSetTaskComment).not.toHaveBeenCalled();
+
+      // Shortened, it is marked until it is saved, over the task it started from.
+      await type(field(), "Missed a fork");
+      expect(rows()[0].textContent).toContain(NOT_SAVED);
+      mocks.notebookSetTaskComment.mockResolvedValueOnce(
+        makeTask({ id: "t1", comment: "Missed a fork" }),
+      );
+      await blur(field());
+      await flush();
+      expect(mocks.notebookSetTaskComment).toHaveBeenCalledWith("t1", "Missed a fork", {
+        kind: "loaded",
+        updatedAt: 0,
+      });
+      expect(field()).toBeNull();
+      expect(store.get(coachTaskCommentEditsAtom)).toEqual({});
+    });
+
+    test("a save refused after leaving brings the text back and the next save replaces", async () => {
+      const store = await render();
+      await write("Mine");
+      const answer = deferred<TrainingTask>();
+      mocks.notebookSetTaskComment.mockReturnValueOnce(answer.promise);
+      await blur(field());
+      await leave();
+      await render(store);
+      // The save is still on its way.
+      expect(field().disabled).toBe(true);
+      expect(rows()[0].textContent).not.toContain(NOT_SAVED);
+      await leave();
+      const revision = store.get(coachNotebookRevisionAtom);
+      await act(async () => answer.reject(new NotebookCommandError("conflict")));
+      // A calendar opened since may have read the task before the Coach's change.
+      expect(store.get(coachNotebookRevisionAtom)).toBe(revision + 1);
+      stored.tasks[0] = makeTask({ id: "t1", comment: "Coach: slow down.", updatedAt: 5 });
+      await render(store);
+      expect(field().value).toBe("Mine");
+      expect(field().disabled).toBe(false);
+      expect(rows()[0].textContent).toContain("Coach.Notebook.Error.Conflict");
+      mocks.notebookSetTaskComment.mockResolvedValueOnce(
+        makeTask({ id: "t1", comment: "Mine", updatedAt: 6 }),
+      );
+      await blur(field());
+      await flush();
+      expect(mocks.notebookSetTaskComment).toHaveBeenLastCalledWith("t1", "Mine", {
+        kind: "replace",
+      });
+      expect(field()).toBeNull();
+    });
+
+    test("a store that breaks after the day was left is handed on and the text stays", async () => {
+      await render();
+      await write("Mine");
+      const answer = deferred<TrainingTask>();
+      mocks.notebookSetTaskComment.mockReturnValueOnce(answer.promise);
+      await blur(field());
+      await click(byTestId("training-day-next"));
+      await act(async () => answer.reject(new NotebookCommandError("damaged")));
+      expect(onStoreFatal).toHaveBeenCalledWith("damaged");
+      await click(byTestId("training-day-prev"));
+      expect(field().value).toBe("Mine");
+      expect(rows()[0].textContent).toContain("Coach.Notebook.Error.Damaged");
+    });
+
+    test("a save stored after leaving closes the field and has an open calendar read again", async () => {
+      const store = await render();
+      await write("Missed a fork");
+      const answer = deferred<TrainingTask>();
+      mocks.notebookSetTaskComment.mockReturnValueOnce(answer.promise);
+      await blur(field());
+      await leave();
+      await render(store);
+      const revision = store.get(coachNotebookRevisionAtom);
+      await act(async () => answer.resolve(makeTask({ id: "t1", comment: "Missed a fork" })));
+      expect(field()).toBeNull();
+      expect(store.get(coachNotebookRevisionAtom)).toBe(revision + 1);
+    });
+
+    test("a field left without a change is closed on the return, also when the Coach wrote since", async () => {
+      const store = await render();
+      await click(rows()[1].querySelector('[data-testid="training-task-comment"]'));
+      expect(field().value).toBe("Lucena twice");
+      await leave();
+      stored.tasks[1] = { ...stored.tasks[1], comment: "Coach: Lucena, then Philidor" };
+      await render(store);
+      expect(field()).toBeNull();
+      expect(rows()[1].textContent).toContain("Coach: Lucena, then Philidor");
+      expect(store.get(coachTaskCommentEditsAtom)).toEqual({});
+    });
+
+    test("text the store holds by the return is not shown as unsaved", async () => {
+      const store = await render();
+      await write("Missed a fork");
+      await leave();
+      stored.tasks[0] = makeTask({ id: "t1", comment: "Missed a fork", updatedAt: 5 });
+      await render(store);
+      expect(field()).toBeNull();
+      expect(rows()[0].textContent).toContain("Missed a fork");
+    });
+
+    test("deleting the task drops its text, and a save on its way does not bring it back", async () => {
+      const store = await render();
+      await write("Mine");
+      const answer = deferred<TrainingTask>();
+      mocks.notebookSetTaskComment.mockReturnValueOnce(answer.promise);
+      await blur(field());
+      mocks.notebookDeleteTask.mockResolvedValueOnce(null);
+      await click(rows()[0].querySelector('[data-testid="training-task-delete"]'));
+      await click(byTestId("training-task-confirm-delete"));
+      expect(store.get(coachTaskCommentEditsAtom)).toEqual({});
+      await act(async () => answer.reject(new NotebookCommandError("notFound")));
+      expect(store.get(coachTaskCommentEditsAtom)).toEqual({});
+    });
+
+    test("deleting this and the following repeats drops the text; a failed deletion keeps it", async () => {
+      const store = await render();
+      await click(rows()[1].querySelector('[data-testid="training-task-comment"]'));
+      await type(field(), "Mine");
+      // The dialog takes the focus, so the field saves; the answer never comes here.
+      mocks.notebookSetTaskComment.mockReturnValueOnce(deferred<TrainingTask>().promise);
+      mocks.notebookDeleteTask.mockRejectedValueOnce(new NotebookCommandError("storage"));
+      await click(rows()[1].querySelector('[data-testid="training-task-delete"]'));
+      await click(byTestId("training-task-confirm-delete-following"));
+      expect(store.get(coachTaskCommentEditsAtom).t2?.text).toBe("Mine");
+      mocks.notebookDeleteTask.mockResolvedValueOnce(null);
+      await click(byTestId("training-task-confirm-delete-following"));
+      expect(store.get(coachTaskCommentEditsAtom)).toEqual({});
+    });
+
+    test("a store that breaks after leaving the section is read again by the calendar opened since", async () => {
+      const store = await render();
+      await write("Mine");
+      const answer = deferred<TrainingTask>();
+      mocks.notebookSetTaskComment.mockReturnValueOnce(answer.promise);
+      await blur(field());
+      await leave();
+      await render(store);
+      const revision = store.get(coachNotebookRevisionAtom);
+      await act(async () => answer.reject(new NotebookCommandError("damaged")));
+      expect(store.get(coachNotebookRevisionAtom)).toBe(revision + 1);
+    });
+
+    test("a refusal stays named after the next save fails, and the opened text can still replace", async () => {
+      const store = await render();
+      const revision = store.get(coachNotebookRevisionAtom);
+      await click(rows()[1].querySelector('[data-testid="training-task-comment"]'));
+      await type(field(), "Mine");
+      stored.tasks[1] = { ...stored.tasks[1], comment: "Coach: Philidor", updatedAt: 5 };
+      mocks.notebookSetTaskComment
+        .mockRejectedValueOnce(new NotebookCommandError("conflict"))
+        .mockRejectedValueOnce(new NotebookCommandError("storage"))
+        .mockRejectedValueOnce(new NotebookCommandError("cancelled"))
+        .mockResolvedValueOnce(makeTask({ id: "t2", comment: "Lucena twice", updatedAt: 6 }));
+      await blur(field());
+      await flush();
+      expect(rows()[1].textContent).toContain("Coach.Notebook.Error.Conflict");
+      await blur(field());
+      await flush();
+      expect(rows()[1].textContent).toContain(
+        "Coach.Notebook.Error.Conflict Coach.Notebook.Error.Storage",
+      );
+      await blur(field());
+      await flush();
+      expect(rows()[1].textContent).toContain("Coach.Notebook.Error.Conflict");
+      expect(rows()[1].textContent).not.toContain("Coach.Notebook.Error.Cancelled");
+      // The row was there for every answer, so nothing else had to read again.
+      expect(store.get(coachNotebookRevisionAtom)).toBe(revision);
+
+      await leave();
+      await render(store);
+      await type(field(), "Lucena twice");
+      await blur(field());
+      await flush();
+      expect(mocks.notebookSetTaskComment).toHaveBeenLastCalledWith("t2", "Lucena twice", {
+        kind: "replace",
+      });
+    });
+
+    test("a save on its way is sent once and stays open on the return until it is answered", async () => {
+      const store = await render();
+      await write("Missed a fork");
+      const answer = deferred<TrainingTask>();
+      mocks.notebookSetTaskComment.mockReturnValueOnce(answer.promise);
+      const input = field();
+      await act(async () => {
+        for (let n = 0; n < 2; n += 1) {
+          input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+        }
+      });
+      expect(mocks.notebookSetTaskComment).toHaveBeenCalledTimes(1);
+      await leave();
+      // The store has the text already, only its answer is missing.
+      stored.tasks[0] = makeTask({ id: "t1", comment: "Missed a fork", updatedAt: 5 });
+      await render(store);
+      expect(field().disabled).toBe(true);
+      await act(async () => answer.resolve(stored.tasks[0]));
+      expect(field()).toBeNull();
+    });
+
+    test("a discarded text opens again as a fresh field", async () => {
+      const store = await render();
+      await write("Mine");
+      await leave();
+      await render(store);
+      expect(rows()[0].textContent).toContain(NOT_SAVED);
+      await act(async () =>
+        field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+      );
+      await click(rows()[0].querySelector('[data-testid="training-task-comment-open"]'));
+      expect(field().value).toBe("");
+      expect(rows()[0].textContent).not.toContain(NOT_SAVED);
+      expect(document.activeElement).toBe(field());
+    });
+
+    test("the window keeps a bounded number of texts and drops the oldest", () => {
+      const edit = (text: string): TaskCommentEdit => ({
+        text,
+        openedText: "",
+        base: 0,
+        conflict: false,
+        error: null,
+        saving: null,
+      });
+      let edits: TaskCommentEdits = {};
+      for (let n = 0; n <= MAX_TASK_COMMENT_EDITS; n += 1) {
+        edits = withTaskCommentEdit(edits, `task-${n}`, edit(`${n}`));
+      }
+      expect(Object.keys(edits)).toHaveLength(MAX_TASK_COMMENT_EDITS);
+      expect(edits["task-0"]).toBeUndefined();
+      // Text still being written is not the oldest.
+      edits = withTaskCommentEdit(edits, "task-1", edit("typed"));
+      edits = withTaskCommentEdit(edits, "one more", edit(""));
+      expect(edits["task-1"]?.text).toBe("typed");
+      expect(edits["task-2"]).toBeUndefined();
+      expect(edits[`task-${MAX_TASK_COMMENT_EDITS}`]?.text).toBe(`${MAX_TASK_COMMENT_EDITS}`);
+    });
   });
 
   test("Enter adds a task once, and a failed add keeps the title", async () => {

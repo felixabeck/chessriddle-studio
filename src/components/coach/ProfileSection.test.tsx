@@ -373,6 +373,8 @@ describe("ProfileSection", () => {
     // The player is still in the field: nothing failed and nothing was left behind.
     expect(unsavedMark("about")).toBeNull();
 
+    // Only what is sent matters here; the answers stay out.
+    mocks.notebookSetPlayerProfileField.mockReturnValue(new Promise(() => {}));
     // The later blur sends the typed text based on the empty field it was typed on, so the store
     // can refuse it over the Coach's text; the untouched field is based on the reload.
     await act(async () => {
