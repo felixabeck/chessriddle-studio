@@ -1,0 +1,15 @@
+/* Below this width the button wraps under the text instead of squeezing it. */
+.part {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.icon,
+.showWhole {
+  flex: none;
+}
+
+/* Narrower than the label, `wrap-button` breaks it onto a second line instead of cutting it. */
+.showWhole {
+  max-width: 100%;
+}

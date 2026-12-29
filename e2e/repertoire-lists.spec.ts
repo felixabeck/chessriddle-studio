@@ -3,6 +3,7 @@ import type { Token } from "../src/bindings/generated";
 import {
     activeWorkspaceTab,
     expect,
+    expectButtonUncut,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     playBoardMove,
@@ -202,6 +203,9 @@ test("repertoire-lists: Several replies goes to a position, and a confirmed entr
 
     // A click on the entry moves the board there, and the list stays open.
     const afterE5 = list.locator('[data-replies-entry="0.0"]');
+    // At 200 px neither button fits beside the replies, and each fits on a row of its own.
+    for (const action of ["[data-replies-train-only]", "[data-replies-confirm]"])
+        await expectButtonUncut(afterE5, afterE5.locator(action), [200]);
     await afterE5.locator("[data-replies-position]").click();
     await expect(entries).toHaveCount(2);
     await afterE5.locator("[data-replies-confirm]").click();

@@ -1,5 +1,5 @@
 import { useTabAtom } from "@/state/tabScope";
-import { Group, Menu, SegmentedControl, Stack, Text, UnstyledButton, Button } from "@mantine/core";
+import { Box, Group, Menu, SegmentedControl, Stack, Text, UnstyledButton } from "@mantine/core";
 import {
   BadgeAlert,
   Check,
@@ -13,7 +13,6 @@ import {
   TableProperties,
   Timer,
   Gauge,
-  Crosshair,
   ChevronsDownUp,
   ChevronsUpDown,
 } from "lucide-react";
@@ -39,6 +38,7 @@ import type { TreeNode } from "@/utils/treeReducer";
 import { movePathKey } from "./notationRows";
 import { MenuCheckboxItem } from "./MenuCheckboxItem";
 import styles from "./GameNotation.module.css";
+import { FocusPartRow } from "./FocusPartRow";
 import OpeningName from "./OpeningName";
 import { type NamedPathPart, useFocusLabel } from "@/components/boards/useNotationFocus";
 
@@ -345,30 +345,15 @@ function PathRow({ way, currentPathKey }: { way: NotationWay; currentPathKey: st
   );
 }
 
-/** The focused part: its name or move line, and the way back to the whole repertoire. */
+/** The focused part: its name or last move, and the way back to the whole repertoire. */
 function FocusHeader({ focus }: { focus: FocusHeaderState }) {
   const { t } = useTranslation();
-  const label = useFocusLabel(focus.root, focus.path);
+  const { position, line } = useFocusLabel(focus.root, focus.path);
   return (
-    <Group
-      justify="space-between"
-      align="center"
-      gap="xs"
-      px="sm"
-      py="xs"
-      wrap="nowrap"
-      className={styles.focusRow}
-      data-notation-focus-header
-    >
-      <Group gap={6} wrap="nowrap" miw={0}>
-        <Crosshair size="0.875rem" aria-hidden style={{ flexShrink: 0 }} />
-        <Text size="xs" className="wrap-anywhere" data-tooltip={label}>
-          {t("Notation.Focus.Showing", { position: label })}
-        </Text>
-      </Group>
-      <Button size="compact-xs" variant="subtle" onClick={focus.onShowWhole}>
-        {t("Notation.Focus.ShowWhole")}
-      </Button>
-    </Group>
+    <Box px="sm" py="xs" className={styles.focusRow} data-notation-focus-header>
+      <FocusPartRow line={line} onShowWhole={focus.onShowWhole} withIcon textProps={{ size: "xs" }}>
+        {t("Notation.Focus.Showing", { position })}
+      </FocusPartRow>
+    </Box>
   );
 }

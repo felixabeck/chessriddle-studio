@@ -51,6 +51,7 @@
           "src/components/common/EvalChart.tsx",
           "src/components/common/ExplainedLabel.tsx",
           "src/components/common/ExplanationTooltip.tsx",
+          "src/components/common/FocusPartRow.tsx",
           "src/components/common/GameInfo.tsx",
           "src/components/common/GameNotation.tsx",
           "src/components/common/GameReference.tsx",

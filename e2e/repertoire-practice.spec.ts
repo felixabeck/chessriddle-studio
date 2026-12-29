@@ -3,6 +3,7 @@ import type { Token } from "../src/bindings/generated";
 import {
     activeWorkspaceTab,
     expect,
+    expectButtonUncut,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     playBoardMove,
@@ -165,7 +166,7 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     );
     await entry.getByRole("button", { name: /Open game/ }).click();
     await expect(notation.locator("[data-notation-focus-header]")).toContainText(
-        "Lines from Open game",
+        "Showing only lines after Open game",
     );
     await page.locator("#topRight").getByRole("tab", { name: "Practice", exact: true }).click();
     const part = page.locator("[data-practice-part]");
@@ -177,6 +178,15 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     await expect(page.locator("[data-practice-part]")).toHaveScreenshot(
         "repertoire-practice-part.png",
         { stylePath: scrollbarFreeScreenshot },
+    );
+    await expect(part.getByText("Training the lines from Open game")).toHaveAttribute(
+        "data-tooltip",
+        "1. e4 e5",
+    );
+    await expectButtonUncut(
+        part,
+        part.getByRole("button", { name: "Show whole repertoire", exact: true }),
+        [90, 220],
     );
 
     // A new card is learned first: the prompt names its move; the notation stays hidden.
@@ -266,7 +276,7 @@ test("repertoire-practice: several own replies all count, and a focused part in 
     await page.getByRole("menuitem", { name: "Train this part", exact: true }).click();
     await expect(practiceTab).toHaveAttribute("aria-selected", "true");
     await expect(notation.locator("[data-notation-focus-header]")).toContainText(
-        "Lines from Open game",
+        "Showing only lines after Open game",
     );
     await expect(newMove("2. Nf3")).toBeVisible();
     await expect(left(2)).toBeVisible();

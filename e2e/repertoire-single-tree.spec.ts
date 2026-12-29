@@ -181,7 +181,7 @@ test("repertoire-single-tree: the Library card lists named positions and opens t
     await expect(notation.locator("[data-notation-focus-header]")).toHaveCount(0);
     await notation.locator('[data-repertoire-mode="read"]').click();
     await expect(notation.locator("[data-notation-focus-header]")).toContainText(
-        "Lines from Ruy Lopez",
+        "Showing only lines after Ruy Lopez",
     );
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

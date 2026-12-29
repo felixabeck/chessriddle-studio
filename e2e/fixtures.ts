@@ -3389,3 +3389,21 @@ export async function holdZeroDelayTimers(page: Page): Promise<void> {
         window.setTimeout = patched as typeof window.setTimeout;
     });
 }
+
+/** Narrows `container` to each width and checks that `button` stays inside it, its label whole. */
+export async function expectButtonUncut(
+    container: Locator,
+    button: Locator,
+    widths: readonly number[],
+): Promise<void> {
+    for (const width of widths) {
+        await container.evaluate((element, px) => (element.style.width = `${px}px`), width);
+        await assertButtonGlyphsUnclipped(button);
+        const label = button.locator(".mantine-Button-label");
+        expect(await label.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+        const [outer, inner] = [await container.boundingBox(), await button.boundingBox()];
+        expect(inner!.x).toBeGreaterThanOrEqual(outer!.x);
+        expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width);
+    }
+    await container.evaluate((element) => element.style.removeProperty("width"));
+}

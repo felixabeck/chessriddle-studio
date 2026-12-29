@@ -4317,7 +4317,7 @@ describe("repertoire view: focus and folding", () => {
     repertoire();
     store.getState().goToMove([0, 1]);
     store.getState().setEditMode("read");
-    // A focus of the tab stays for Edit; Read shows no focus header and no boundary.
+    // A focus of the tab stays for Edit; Read shows no focus header.
     focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
     try {
       await renderNotation();
@@ -4325,7 +4325,6 @@ describe("repertoire view: focus and folding", () => {
       expect(shown()).toEqual(["e4", "c5"]);
       expect(host.querySelector("[data-notation-fold]")).toBeNull();
       expect(host.querySelector("[data-notation-focus-header]")).toBeNull();
-      expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
       // The line has no headings, so there is nothing to collapse.
       expect(host.querySelector('[aria-label="Notation.CollapseAll"]')).toBeNull();
 
@@ -4589,12 +4588,11 @@ describe("repertoire view: focus and folding", () => {
     expect(virtualizerMock.indexRequests.some((request) => request.align === "center")).toBe(true);
   });
 
-  test("a focus shows the lead-in, the boundary and the part below; Show whole repertoire clears it", async () => {
+  test("a focus shows the lead-in and the part below; Show whole repertoire clears it", async () => {
     repertoire();
     store.getState().goToMove([0, 0]);
     focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
     await renderNotation();
-    expect(host.querySelector("[data-notation-focus-boundary]")).not.toBeNull();
     expect(shown()).toEqual(["e4", "e5", "Nf3", "Nc6"]);
     const header = host.querySelector("[data-notation-focus-header]")!;
     expect(header.textContent).toContain("Notation.Focus.Showing");
@@ -4609,7 +4607,7 @@ describe("repertoire view: focus and folding", () => {
     expect(virtualizerMock.indexRequests).toContainEqual(
       expect.objectContaining({ align: "center" }),
     );
-    expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
+    expect(host.querySelector("[data-notation-focus-header]")).toBeNull();
     // "Open game" titles its continuation, which comes before the alternative 1...c5.
     expect(shown()).toEqual(["e4", "e5", "Nf3", "Nc6", "c5", "Nc3"]);
   });
@@ -4618,17 +4616,17 @@ describe("repertoire view: focus and folding", () => {
     repertoire();
     focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
     await renderNotation();
-    expect(host.querySelector("[data-notation-focus-boundary]")).not.toBeNull();
+    expect(host.querySelector("[data-notation-focus-header]")).not.toBeNull();
     // Another document in the same tab (a chapter switch, a reload from disk).
     await act(async () => repertoire());
-    expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
+    expect(host.querySelector("[data-notation-focus-header]")).toBeNull();
   });
 
   test("a notation outside the repertoire view ignores the tab's focus and folds nothing", async () => {
     repertoire();
     focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5"] };
     await renderNotation(false);
-    expect(host.querySelector("[data-notation-focus-boundary]")).toBeNull();
+    expect(host.querySelector("[data-notation-focus-header]")).toBeNull();
     expect(host.querySelector("[data-notation-fold]")).toBeNull();
     expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-position-name")).toBe(
       "Open game",
@@ -4646,13 +4644,18 @@ describe("repertoire view: focus and folding", () => {
     expect(focusState.value?.tokens).toEqual(["e4"]);
   });
 
-  test("the header names an unnamed focus by its move line", async () => {
+  test("the header carries the whole line and the way back as hover hints", async () => {
     repertoire();
     store.getState().goToMove([0, 0, 0]);
     focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5", "Nf3"] };
     await renderNotation();
-    const label = host.querySelector("[data-notation-focus-header] [data-tooltip]");
-    expect(label?.getAttribute("data-tooltip")).toBe("1. e4 e5 2. Nf3");
+    const header = host.querySelector("[data-notation-focus-header]")!;
+    expect(header.querySelector("[data-tooltip]")?.getAttribute("data-tooltip")).toBe(
+      "1. e4 e5 2. Nf3",
+    );
+    expect(header.querySelector("button")?.getAttribute("data-tooltip")).toBe(
+      "Notation.Focus.ShowWholeHint",
+    );
   });
 
   test("an opponent preparation view in the tab switches folding off", async () => {

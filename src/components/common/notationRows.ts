@@ -121,11 +121,6 @@ export type DiagramNotationRow = BlockPlacement & {
     coachComment?: string;
 };
 
-/** The line between the moves leading to the focused position and the tree below it. */
-export type FocusBoundaryNotationRow = {
-    type: "focusBoundary";
-};
-
 /**
  * A named position with a continuation, directly below its move: its name, the lines below it and
  * a toggle. It heads the continuation, which follows one level deeper as its own block, before
@@ -146,7 +141,6 @@ export type NotationRow =
     | DiagramNotationRow
     | HiddenVariationsNotationRow
     | GameEndNotationRow
-    | FocusBoundaryNotationRow
     | FoldNotationRow;
 
 export type GameEndNotationRow = BlockPlacement & {
@@ -192,7 +186,7 @@ export type NotationRowOptions = {
     openVariations?: OpenVariationCheck;
     /**
      * A node of the tree other than the root: the moves leading to it are shown as one plain line
-     * with their comments and no side lines, then a boundary, then the complete tree below it.
+     * with their comments and no side lines, then the complete tree below it.
      */
     focus?: TreeNode;
     /** Fold named positions below the focus (or anywhere, without one). */
@@ -1014,9 +1008,23 @@ function appendTableRows(
 
         if (!isWhite) {
             const hasVariations = hasSideLines(current, options);
-            addTableRow(rows, rowForNode, moveNumber, null, child, false, options, {
-                black: childFold,
-            });
+            // A White focus ends the lead-in with its own row: Black's reply completes it, unless
+            // text, a diagram or the end of the game stands between them.
+            const above = rows.at(-1);
+            if (
+                above?.type === "table" &&
+                above.white?.node === current &&
+                !above.black &&
+                current !== options.gameEnd
+            ) {
+                above.black = tableMove(child, options, childFold);
+                above.splitRow = false;
+                rowForNode.set(child, rows.length - 1);
+            } else {
+                addTableRow(rows, rowForNode, moveNumber, null, child, false, options, {
+                    black: childFold,
+                });
+            }
             addTableMoveNote(rows, rowForNode, child, options);
             if (childFold !== undefined)
                 addFoldRow(rows, rowForNode, MAIN_LINE, child, childFold, options);
@@ -1080,7 +1088,7 @@ function appendTableRows(
 }
 
 /** The nodes from the root's child down to the end of `path`, in order, as far as they exist. */
-function nodesOnPath(root: TreeNode, path: readonly number[]): TreeNode[] {
+export function nodesOnPath(root: TreeNode, path: readonly number[]): TreeNode[] {
     const nodes: TreeNode[] = [];
     let node = root;
     for (const childIndex of path) {
@@ -1096,13 +1104,14 @@ function nodesOnPath(root: TreeNode, path: readonly number[]): TreeNode[] {
  * The moves from the root to a node (the focus, or a Read line's current move) as one plain
  * line: every move with its comment (in Read with `commentsAt`, only the current move's, the
  * others marked), no side lines, no fold points. Table view pairs a White move
- * with Black's reply as the main line does.
+ * with Black's reply as the main line does. With `continues`, more moves follow below the last one.
  */
 function appendLeadInRows(
     rows: NotationRow[],
     rowForNode: Map<TreeNode, number>,
     leadIn: TreeNode[],
     options: RowBuildOptions,
+    continues = false,
 ): void {
     if (options.tableView) {
         for (let i = 0; i < leadIn.length; i += 1) {
@@ -1125,7 +1134,8 @@ function appendLeadInRows(
                 addTableMoveNote(rows, rowForNode, next, options);
                 i += 1;
             } else if (isWhite) {
-                addTableRow(rows, rowForNode, moveNumber, node, null, next !== undefined, options);
+                const splitRow = next !== undefined || continues;
+                addTableRow(rows, rowForNode, moveNumber, node, null, splitRow, options);
                 addTableMoveNote(rows, rowForNode, node, options);
             } else {
                 addTableRow(rows, rowForNode, moveNumber, null, node, false, options);
@@ -1208,8 +1218,13 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
             buildOptions,
         );
     } else if (focus && focusPath !== undefined) {
-        appendLeadInRows(rows, rowForNode, nodesOnPath(root, focusPath), buildOptions);
-        addRow(rows, rowForNode, { type: "focusBoundary" });
+        appendLeadInRows(
+            rows,
+            rowForNode,
+            nodesOnPath(root, focusPath),
+            buildOptions,
+            focus.children.length > 0,
+        );
         if (options.tableView) {
             appendTableRows(rows, rowForNode, focus, buildOptions);
         } else {

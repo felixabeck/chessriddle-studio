@@ -1366,8 +1366,6 @@ function rowSummary(rows: NotationRow[]): string[] {
                         : "…";
                 return `table:${cell(row.white)} ${cell(row.black)}`;
             }
-            case "focusBoundary":
-                return "boundary";
             case "fold":
                 return `fold@${row.depth}:${row.name}:${row.lines}:${row.folded ? "folded" : "open"}`;
             case "comment":
@@ -1383,13 +1381,12 @@ function foldsFor(root: TreeNode, states: Map<string, boolean> = new Map()) {
 }
 
 describe("focus", () => {
-    test("inline: a plain lead-in with its comments, a boundary, then the whole part below", () => {
+    test("inline: a plain lead-in with its comments, then the whole part below", () => {
         const tree = focusTree();
         tree.e4.comment = "King's pawn";
         const model = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, focus: tree.e5 });
         expect(rowSummary(model.rows)).toEqual([
             "moves@0:e4 e5",
-            "boundary",
             "moves@0:Nf3",
             "moves@1:Bc4",
             "moves@0:Nc6",
@@ -1408,7 +1405,7 @@ describe("focus", () => {
         expect(leadIn.moves[0].node.comment).toBe("King's pawn");
     });
 
-    test("table view from a Black-to-move start: lead-in rows, boundary, part in table rows", () => {
+    test("table view from a Black-to-move start: lead-in rows, then the part in table rows", () => {
         const tree = focusTree(1);
         const model = buildNotationRows(tree.root, {
             ...FOCUS_OPTIONS,
@@ -1418,9 +1415,7 @@ describe("focus", () => {
         // From a Black-to-move start e4 is Black's move and e5 White's.
         expect(rowSummary(model.rows)).toEqual([
             "table:… e4",
-            "table:e5 …",
-            "boundary",
-            "table:… Nf3",
+            "table:e5 Nf3",
             "moves@1:Bc4",
             "table:Nc6 …",
         ]);
@@ -1436,7 +1431,7 @@ describe("focus", () => {
             tableView: true,
             focus: tree.nc6,
         });
-        expect(rowSummary(paired.rows)).toEqual(["table:e4 e5", "table:Nf3 Nc6", "boundary"]);
+        expect(rowSummary(paired.rows)).toEqual(["table:e4 e5", "table:Nf3 Nc6"]);
         tree.nf3.comment = "Develops";
         const split = buildNotationRows(tree.root, {
             ...FOCUS_OPTIONS,
@@ -1448,8 +1443,62 @@ describe("focus", () => {
             "table:Nf3 …",
             "comment:Develops",
             "table:… Nc6",
-            "boundary",
         ]);
+    });
+
+    test("table view: Black's reply completes the row of a White focus", () => {
+        const tree = focusTree();
+        const options = { ...FOCUS_OPTIONS, tableView: true, focus: tree.nf3 };
+        const model = buildNotationRows(tree.root, options);
+        expect(rowSummary(model.rows)).toEqual(["table:e4 e5", "table:Nf3 Nc6"]);
+        expect(model.rows[1]).toMatchObject({ type: "table", splitRow: false });
+        expect(model.rowForNode.get(tree.nc6)).toBe(1);
+        // Text after the focus keeps the reply on its own row, and the first row says so.
+        tree.nf3.comment = "Develops";
+        const split = buildNotationRows(tree.root, options);
+        expect(rowSummary(split.rows)).toEqual([
+            "table:e4 e5",
+            "table:Nf3 …",
+            "comment:Develops",
+            "table:… Nc6",
+        ]);
+        expect(split.rows[1]).toMatchObject({ type: "table", splitRow: true });
+        // So do the Coach's text, text before the reply, and the end of the game.
+        const reply = (change: (changed: ReturnType<typeof focusTree>) => void) => {
+            const changed = focusTree();
+            change(changed);
+            return rowSummary(
+                buildNotationRows(changed.root, { ...options, focus: changed.nf3 }).rows,
+            ).slice(1);
+        };
+        expect(reply(({ nf3 }) => (nf3.coachComment = "Pins"))).toEqual([
+            "table:Nf3 …",
+            "comment:",
+            "table:… Nc6",
+        ]);
+        expect(reply(({ nc6 }) => (nc6.startingComment = "Best"))).toEqual([
+            "table:Nf3 …",
+            "comment:Best",
+            "table:… Nc6",
+        ]);
+        expect(reply(({ nf3 }) => (nf3.gameEnd = {}))).toEqual(["table:Nf3 …", "table:… Nc6"]);
+        // A named reply is titled by its heading alone, not in its cell too.
+        const named = focusTree();
+        named.nc6.positionName = "Open game";
+        named.nc6.children = [fixtureNode("Bb5", { halfMoves: 5 })];
+        const folded = buildNotationRows(named.root, {
+            ...options,
+            focus: named.nf3,
+            folds: foldsFor(named.root),
+        });
+        expect(rowSummary(folded.rows).slice(1, 3)).toEqual([
+            "table:Nf3 Nc6",
+            "fold@0:Open game:1:open",
+        ]);
+        // Nothing follows a leaf.
+        tree.nf3.children = [];
+        const leaf = buildNotationRows(tree.root, options);
+        expect(leaf.rows[1]).toMatchObject({ type: "table", splitRow: false });
     });
 
     test("a Coach comment alone on a White move splits its table row, in the lead-in and below it", () => {
@@ -1482,10 +1531,10 @@ describe("focus", () => {
         expect(rowSummary(rootFocus.rows)).toEqual(rowSummary(plain.rows));
     });
 
-    test("a focus on a leaf shows its lead-in and the boundary only", () => {
+    test("a focus on a leaf shows its lead-in only", () => {
         const tree = focusTree();
         const model = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, focus: tree.nc6 });
-        expect(rowSummary(model.rows)).toEqual(["moves@0:e4 e5 Nf3 Nc6", "boundary"]);
+        expect(rowSummary(model.rows)).toEqual(["moves@0:e4 e5 Nf3 Nc6"]);
     });
 
     test("resolveFocusPath follows the move tokens after lines are reordered or deleted", () => {
@@ -1700,7 +1749,6 @@ describe("folding named positions", () => {
         });
         expect(rowSummary(model.rows)).toEqual([
             "moves@0:e4 e5",
-            "boundary",
             "moves@0:Nf3",
             "fold@0:King's knight:1:folded",
             "moves@1:Bc4",

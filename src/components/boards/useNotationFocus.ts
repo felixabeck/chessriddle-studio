@@ -1,13 +1,13 @@
 import { getDefaultStore, useAtom } from "jotai";
 import { createContext, useCallback, useContext, useMemo } from "react";
 import { useFormatSan } from "@/hooks/useFormatSan";
-import { formatNumberedMove, numberMoves } from "@/utils/format";
+import { formatNumberedLine, MOVE_NUMBER_NO_BREAK } from "@/utils/format";
 import type { TreeNode } from "@/utils/treeReducer";
 import { useStore } from "zustand";
 import { notationFocusFamily } from "@/state/atoms";
 import { registerStoredGameReloadCleanup, type TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
-import { focusTokens, resolveFocusPath } from "../common/notationRows";
+import { focusTokens, nodesOnPath, resolveFocusPath } from "../common/notationRows";
 import { TreeStateContext } from "../common/TreeStateContext";
 
 // The only writer of the focus clears it on a reload from disk. The reload keeps the document id
@@ -83,30 +83,35 @@ export function useNotationFocus(
     return { path, resolved, focusAt, setFocusPath, clearFocus };
 }
 
-/**
- * How a part of the tree is named on screen: the name of the position it starts at, else the moves
- * leading to it ("1. e4 e5 2. Nf3").
- */
-export function useFocusLabel(root: TreeNode, path: readonly number[]): string {
+/** How a part of the tree is named on screen. */
+export type FocusLabel = {
+    /** The name of the position the part starts at, else the move leading to it ("2. Nf3"). */
+    position: string;
+    /** Every move leading to it ("1. e4 e5 2. Nf3"). */
+    line: string;
+};
+
+export function useFocusLabel(root: TreeNode, path: readonly number[]): FocusLabel {
     const formatSan = useFormatSan();
     return useMemo(() => {
-        const line: TreeNode[] = [];
-        let node = root;
-        for (const index of path) {
-            const child = node.children[index];
-            if (!child) break;
-            line.push(child);
-            node = child;
-        }
-        if (line.length === 0) return "";
-        const last = line[line.length - 1];
-        if (last.positionName !== undefined) return last.positionName;
-        return numberMoves(
-            line.map((move) => move.san ?? ""),
-            line[0].halfMoves - 1,
-        )
-            .map((move) => formatNumberedMove(move, formatSan))
-            .join(" ");
+        const nodes = nodesOnPath(root, path);
+        const last = nodes.at(-1);
+        if (last === undefined) return { position: "", line: "" };
+        return {
+            position:
+                last.positionName ??
+                formatNumberedLine(
+                    [last.san ?? ""],
+                    last.halfMoves - 1,
+                    formatSan,
+                    MOVE_NUMBER_NO_BREAK,
+                ),
+            line: formatNumberedLine(
+                nodes.map((move) => move.san ?? ""),
+                nodes[0].halfMoves - 1,
+                formatSan,
+            ),
+        };
     }, [formatSan, path, root]);
 }
 

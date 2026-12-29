@@ -445,13 +445,6 @@
   border-bottom: 1px solid var(--cf-border);
 }
 
-/* The boundary between the moves leading to the focus and the part below it. */
-.focusBoundary {
-  margin: 2px var(--mantine-spacing-sm);
-  padding: 2px 0;
-  border-top: 1px dashed var(--cf-border);
-}
-
 /* A named position's fold row: its chevron centres on the guide column of the lines it folds. */
 .foldRow {
   padding: 1px 0 1px

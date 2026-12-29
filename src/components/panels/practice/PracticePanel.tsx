@@ -1,5 +1,6 @@
 import { useTabAtom, useOwnerTab } from "@/state/tabScope";
 import {
+  Box,
   Alert,
   Button,
   Divider,
@@ -28,6 +29,7 @@ import {
 import { useStore } from "zustand";
 import { useSettledPair, useTreeViewDeferred } from "@/state/deferredTreeView";
 import ConfirmModal from "@/components/common/ConfirmModal";
+import { FocusPartRow } from "@/components/common/FocusPartRow";
 import { MoveComments } from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { IconAction } from "@/components/common/IconAction";
@@ -572,8 +574,8 @@ function PracticePanel() {
               )}
               {deck.unappliedReviews > 0 && !deck.orphansAcknowledged && (
                 <Alert color="warning">
-                  <Group justify="space-between" wrap="nowrap">
-                    <Text fz="sm">
+                  <Group justify="space-between">
+                    <Text fz="sm" flex="1 1 10rem">
                       {t("Board.Practice.UnappliedReviews", {
                         count: deck.unappliedReviews,
                       })}
@@ -581,6 +583,7 @@ function PracticePanel() {
                     <Button
                       variant="subtle"
                       size="compact-xs"
+                      flex="none"
                       onClick={() => setDeck({ type: "acknowledge" })}
                     >
                       {t("Board.Practice.DismissUnappliedReviews")}
@@ -600,14 +603,15 @@ function PracticePanel() {
                         {t("Board.Practice.Explanation")}
                       </Text>
                       {partKeys && (
-                        <Group gap="xs" justify="space-between" wrap="nowrap" data-practice-part>
-                          <Text fz="sm" fw={500} className="wrap-anywhere">
-                            {t("Board.Practice.TrainingPart", { position: partLabel })}
-                          </Text>
-                          <Button size="compact-xs" variant="subtle" onClick={clearFocus}>
-                            {t("Notation.Focus.ShowWhole")}
-                          </Button>
-                        </Group>
+                        <Box data-practice-part>
+                          <FocusPartRow
+                            line={partLabel.line}
+                            onShowWhole={clearFocus}
+                            textProps={{ size: "sm", fw: 500 }}
+                          >
+                            {t("Board.Practice.TrainingPart", { position: partLabel.position })}
+                          </FocusPartRow>
+                        </Box>
                       )}
                       {nothingToStart && (
                         <Paper p="sm" withBorder>

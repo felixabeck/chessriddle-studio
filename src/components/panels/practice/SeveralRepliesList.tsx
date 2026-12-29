@@ -353,10 +353,10 @@ export function SeveralRepliesList({
                       )}
                     </UnstyledButton>
                   </Group>
-                  <Group gap={4} justify="space-between" wrap="nowrap">
+                  <Group gap={4} justify="space-between">
                     <Group gap={4}>{entry.replies.map((reply) => replyButton(entry, reply))}</Group>
                     {!plan && (
-                      <Group gap={4} wrap="nowrap">
+                      <Group gap={4}>
                         {onPause && (
                           <TrainOnlyMenu
                             root={root}

@@ -81,7 +81,6 @@ export function NotationVirtualRow({
       {row.type === "hiddenVariations" && (
         <HiddenVariationsRow row={row} onReveal={() => onRevealVariation(row.parent)} />
       )}
-      {row.type === "focusBoundary" && <FocusBoundaryRow />}
       {row.type === "fold" && (
         <FoldRow row={row} onToggle={() => onToggleFold(row.node, row.folded)} />
       )}
@@ -437,18 +436,6 @@ function HiddenVariationsRow({
           })}
         </span>
       </UnstyledButton>
-    </Box>
-  );
-}
-
-/** Where the moves leading to the focus end and the part below it begins. */
-function FocusBoundaryRow() {
-  const { t } = useTranslation();
-  return (
-    <Box className={styles.focusBoundary} data-notation-focus-boundary>
-      <Text size="xs" c="dimmed">
-        {t("Notation.Focus.Boundary")}
-      </Text>
     </Box>
   );
 }

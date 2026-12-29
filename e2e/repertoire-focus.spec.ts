@@ -3,6 +3,7 @@ import type { PositionStats, Token } from "../src/bindings/generated";
 import {
     activeWorkspaceTab,
     expect,
+    expectButtonUncut,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
     preserveStorageForReload,
@@ -110,12 +111,11 @@ test("repertoire-focus: named positions fold, a focus shows the lead-in and the 
         stylePath: scrollbarFreeScreenshot,
     });
 
-    // Show lines from 1...e5: the lead-in, the boundary and everything below, no side lines above.
+    // Show lines from 1...e5: the lead-in and everything below, no side lines above.
     await notation.getByRole("button", { name: "e5", exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Show lines from here", exact: true }).click();
     const header = notation.locator("[data-notation-focus-header]");
-    await expect(header).toContainText("Lines from Open game");
-    await expect(notation.locator("[data-notation-focus-boundary]")).toHaveCount(1);
+    await expect(header).toContainText("Showing only lines after Open game");
     await expect(notation.getByRole("button", { name: "c5", exact: true })).toHaveCount(0);
     await expect(fold("Open game")).toHaveCount(0);
 
@@ -129,7 +129,22 @@ test("repertoire-focus: named positions fold, a focus shows the lead-in and the 
         stylePath: scrollbarFreeScreenshot,
     });
 
-    await header.getByRole("button", { name: "Show whole repertoire", exact: true }).click();
+    // However narrow the panel, the way back keeps its whole label; it moves below the text.
+    const showWhole = header.getByRole("button", { name: "Show whole repertoire", exact: true });
+    await expect(showWhole).toHaveAttribute(
+        "data-tooltip",
+        "Other lines are hidden. Click to show them again.",
+    );
+    const text = header.getByText(/^Showing only lines after/);
+    await expect(text).toHaveAttribute("data-tooltip", "1. e4 e5");
+    // 90 px is narrower than the label itself.
+    await expectButtonUncut(header, showWhole, [90, 220]);
+    await header.evaluate((element) => (element.style.width = "220px"));
+    const [textBox, buttonBox] = [await text.boundingBox(), await showWhole.boundingBox()];
+    expect(buttonBox!.y).toBeGreaterThanOrEqual(textBox!.y + textBox!.height);
+    await header.evaluate((element) => element.style.removeProperty("width"));
+
+    await showWhole.click();
     await expect(header).toHaveCount(0);
     await expect(notation.getByRole("button", { name: "c5", exact: true })).toHaveCount(1);
 
