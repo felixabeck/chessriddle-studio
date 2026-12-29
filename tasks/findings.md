@@ -43187,7 +43187,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### An answer that starts reading by itself discards the question being dictated, or talks into the open microphone
 
-* **ID:** f-20261229-32 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-32 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/assistant/useCoachReading.ts:83-104`; `src/components/assistant/coachReading.ts:278-304`; `src-tauri/src/speech/mod.rs:337-338`; `src-tauri/src/speech/capture.rs:267-275`; `src/components/assistant/coachVoiceInput.ts:143-172`
@@ -43196,6 +43196,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** in `useCoachReading`, do not start an automatic reading unless `voiceInputAtom` is idle (all three other phases). The answer keeps its Read button. No import cycle: the hook may import `coachVoiceInput`. a click on Read has the same loss; disable that button while voice input is not idle, rather than cancelling the dictation. Leave the native preemption and its test.
 * **Proof:** `useCoachReading.test.tsx`: with `voiceInputAtom` at `starting`, `recording` and `recognizing`, a completed answer to a voice question does not call `readAnswer`. Control: `idle` calls it once. The test mocks `./coachReading`, which `coachVoiceInput` also imports, so the mock needs `speechCatalog` and `speechReadiness` too.
 * **Prior art:** product decision 2026-12-21 (voice), f-20261226-07.
+* **Done (2026-12-29, d7bf8ab50):** `useCoachReading` starts no automatic reading unless `voiceInputAtom` is idle, and the Read button is off for all three other phases. The native preemption and its test are unchanged. Proof: `useCoachReading.test.tsx` (three phases, control idle), `CoachReadAloud.test.tsx`; `pnpm verify:app --coach-voice` passed in the real app, with Read dimmed while it records.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"bb7f4462d3b1d756721d780a63725775d995a62aa69f108013dd105d7804b8ea","header_sha256":"6145c725ee5aee530cf5a47cc454a32ce37b71bd6fa4244211b9ce2e7679d441","header_status":"handled","input_sha256":"f0e0c1bf685bfe795802aa72681e02a314375c50ef1e329dd6d335ed56d7a27c","kind":"mutation-receipt","operation":"e414d8a5f4f2867d18dbaa43e02bf66c967df9979bcc069ef514a8b16b890008","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-32"],"target":"f-20261229-32","v":1} -->
 
 ### A voice download that ends after the player moved on reads the old answer aloud, with no visible Stop
 
