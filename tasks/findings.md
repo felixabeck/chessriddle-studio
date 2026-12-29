@@ -42600,7 +42600,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A changed Guide topic runs no test in the push gate or before a commit, so a broken translation shows up only in CI
 
-* **ID:** f-20261228-41 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-41 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 62788bd8-60d7-40e4-8ca3-7cbb41674853
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, tests lens on the fix of f-20261228-30.
@@ -42610,6 +42610,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** map a changed topic file to `src/components/assistant/topics.test.ts` among the paths given to `vitest related`, and say so in the push skill's "Related tests".
 * **Proof:** a runner test: a range with only a topic file selects `topics.test.ts` (red today). Control: another Markdown file selects nothing.
 * **Prior art:** f-20261216-05 (the same gap for JSON files).
+* **Handled (2026-12-29):** commit 94f54e086 "fix(gates): run the topic tests for a changed Guide topic". `buildRelatedTestCommands` replaces a changed or deleted `src/components/assistant/topics/**/*.md` with `src/components/assistant/topics/bundle.ts`, the module that loads the topics. The push skill's "Related tests" says the same for the check before a commit.
+* **Differs from the fix direction:** the module instead of `topics.test.ts`, because `GuidePage.test.tsx` checks the topics too (correctness and root-cause lenses). The module selects 10 test files in 5 s.
+* **Proof:** the new runner test failed before the fix and passes after it; other Markdown selects nothing. With an English topic changed without its translations and a second topic's title changed, the selected command failed in `topics.test.ts` and `GuidePage.test.tsx`.
+* **Not covered:** `src/catalogs/*.json`, read with `?raw`, except for `engines.json` in part (measured), as in f-20261216-05: no failure from them has been recorded.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"13f13b27147f78d98ed99a18b70cd3aa5a15c7ddc2794a8639d300c77accfaac","header_sha256":"91c3818404c4ce10b3fe9e6e6d34046e058f6cfd5219ed27d2c7dbedbb0bec0b","header_status":"handled","input_sha256":"189306995a28e3a18761bb287cd88eb1d2862a7c44c39fc40315a1c5a55d95c5","kind":"mutation-receipt","operation":"4ca6687b0b2f4e87761405bebab6b488053cba643f62f02699d25a9c2139c086","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-41"],"target":"f-20261228-41","v":1} -->
 
 ### On Linux and macOS the Library shows the "Online games" folder of the account files in English in every language
 
