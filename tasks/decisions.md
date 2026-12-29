@@ -11801,7 +11801,7 @@ Former private decision identifier: d-20261029-14
 * **Chosen:** No. It keeps whole-export semantics and fails as today, publishing nothing; the export scope is an explicit argument chosen by each caller.
 * **Rejected:** Publishing a silently partial file (it has no caller that can continue).
 * **Reason:** A partial file without continuation would be silently incomplete. Reversal path: route it through the resumable scope once a caller can continue.
-* **Decided by:** Claude (Opus) planner under full auto, 4 plan-review rounds approved; adopted by drain session c6681a98, 2026-11-04. · **Superseded-by:** -
+* **Decided by:** Claude (Opus) planner under full auto, 4 plan-review rounds approved; adopted by drain session c6681a98, 2026-11-04. · **Superseded-by:** d-20261229-01
 
 ### d-20261104-07 — What does `MAX_ARCHIVES` bound for Chess.com exports?
 
@@ -11811,7 +11811,7 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Keeping it as an index refusal (a long-lived account then never syncs). Dropping it (the per-export work bound becomes byte- and time-only).
 * **Reason:** Keeps a work bound per export without refusing old accounts. Reversal path: restore the index check.
 * **Decided by:** Claude (Opus) planner under full auto, 4 plan-review rounds approved; adopted by drain session c6681a98, 2026-11-04. · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":53,"effect_sha256":"bcc6b267c32684fbdee3eb707c8dcea39221ddffa75b3a135f2423aee5f732e6","input_sha256":"8b8292bc2bbec00deffd7e34870be2c57bb7d0d8fb40fa00f3db5ddef536dfa4","kind":"mutation-receipt","operation":"1bd1fe88ea9fafd232379cd80b3e79389d7f7da2eeb314a56d8f58b219c7ee12","options":{"section":null},"request_id_sha256":null,"results":["d-20261104-02","d-20261104-03","d-20261104-04","d-20261104-05","d-20261104-06","d-20261104-07"],"target":"decisions-ledger","v":1} -->
+<!-- ledger-meta {"command":"record-decision","effect_lines":53,"effect_sha256":"398d18c60297e738a0cc72961e34c82d4633ac6ee2e2aa202b51d5f600e2cdd9","input_sha256":"8b8292bc2bbec00deffd7e34870be2c57bb7d0d8fb40fa00f3db5ddef536dfa4","kind":"mutation-receipt","operation":"1bd1fe88ea9fafd232379cd80b3e79389d7f7da2eeb314a56d8f58b219c7ee12","options":{"section":null},"request_id_sha256":null,"results":["d-20261104-02","d-20261104-03","d-20261104-04","d-20261104-05","d-20261104-06","d-20261104-07"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261104-08 — What owns the workspace trash?
 
