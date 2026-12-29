@@ -2,6 +2,59 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## 1.21.0
+
+### Repertoires and opening training
+
+- The list of positions where your repertoire holds several moves of yours can now settle them. "Train only one move" keeps the move you choose and pauses the others with everything after them. "Train only the main moves…" does it for the whole list after a preview, as one undo step. A position where this would pause a chapter's main line starts unticked and names the chapter.
+- In a repertoire's tree that list covers all chapters. "Confirm" still keeps all moves in training.
+- When training pauses at a commented move, the comment is now the main thing on the panel, in larger text. "Continue" is a small button below it.
+- Your right answers and the moves Studio plays on the way to the next position now have the move sound.
+
+### Coach
+
+- New: ask the Coach to check your repertoire, or a part of it, against ChessDB, a free public database of evaluated positions. The check runs in the background, about one position per second, and goes on after a restart. The Coach then tells you which of your moves lose how much, with links to the positions, and remembers the moves you play on purpose. Before the first check a notice says what is sent to chessdb.cn, and nothing is sent until you accept it.
+- The Coach can also settle positions with several moves of your own, one by one or for a whole repertoire file.
+- Text you typed is no longer lost: in the profile, a task's comment, the training plan, a lesson and the review of an import, also when you leave the page, the Coach changes something meanwhile or a save fails. The Coach's editors ask before they close with unsaved text.
+- Leaving a conversation while the Coach is answering keeps your question and the answer so far. A conversation that could not be saved is saved again later.
+- An import goes on when you leave the Coach page, and its review is still there when you come back.
+- A question that waits for the running answer is asked about the page you were on, and goes to the model you have chosen since.
+- "Explain" on a key moment no longer replaces a question you are typing.
+- A review stays when you edit a comment in the game, correct your name or switch a source off and on again. Studio brings it up to date without the engine.
+- After an undo, all lists of changes show what can still be undone.
+- The Coach no longer writes to a game you began to edit while it was answering.
+- Changes the Coach makes to the open game no longer land in another game when you go to the next one before it starts to answer.
+- Stepping through the days, weeks and months of the training calendar no longer makes the page flash or jump.
+
+### Library sync
+
+- Choosing another database folder no longer deletes the website copies of the databases in the old one. Sync of databases pauses, and Studio asks whether to keep or remove the copies.
+- A file you unticked stays unticked when you restore it from the trash, rename it in the file manager, or turn sync off with the copies kept and on again.
+- Turning sync off with the copies kept and on again goes on with the same website files instead of uploading second copies.
+- When a file here and a file on the website only share the name, Studio asks which one to keep, or keeps both.
+- Games downloaded from your online accounts, and an opponent's downloaded games, stay on this computer. Copies already on the website are removed after the next download of those games.
+- A file you untick, delete or stop syncing on one computer is no longer uploaded again by another one. There it shows "Removed on another computer", with "Upload again".
+- A file renamed on another computer is no longer taken for a changed one.
+- Clicks in the sync dialog take effect at once, also during a long upload.
+- Sync goes on by itself after a failed save. If the system's keyring cannot be read, the dialog says so.
+- A new file without a game waits for its first game instead of showing a problem.
+
+### Accounts and online games
+
+- Studio opens without waiting for a locked keyring. The keyring asks for its password only when an account is used.
+- You can cancel a sign-in to Lichess or ChessRiddle that waits for the browser.
+- If you approve a different Lichess account in the browser than the one you typed, Studio names the problem.
+- Signing in to Lichess again now also ends the old access on Lichess.
+- When a ChessRiddle session ends during a puzzle, your solution is sent after you sign in again with the same account.
+- An account card says when new games could not be fetched. New games are also fetched when you return to a Studio window that was hidden at the start.
+- The explorer says when Lichess is still collecting a player's games, and asks again when you come back to the position.
+- Importing a game by its link now works for Chess.com daily games, and says so when a Lichess link is not a game.
+
+### Databases
+
+- FIDE ratings now follow the event's name when a game has no time control: a game of a "World Rapid Championship" gets the rapid rating. Run "Replace ratings with FIDE" again to correct ratings filled in before.
+- The folder with your downloaded online games is shown in the app's language everywhere.
+
 ## 1.20.0
 
 ### Opening training
