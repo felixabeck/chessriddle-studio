@@ -42908,7 +42908,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Profile text that is not saved yet is lost when the player leaves the Profile section
 
-* **ID:** f-20261229-17 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-17 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/coach/ProfileSection.tsx` (`drafts`, `basesRef`, `conflicts`, `saveErrors`, `load`, `save`, `reloadedDrafts`), `src/components/coach/CoachPage.tsx:589-594`, `src/components/coach/coachPageState.ts`
@@ -42921,6 +42921,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * (4) This also covers (3): the draft comes back, marked as not saved. A question on leaving is not needed.
 * **Proof:** `src/components/coach/ProfileSection.test.tsx`: 601 characters, blur, unmount, mount: draft and mark are back (red today). A save rejected with a conflict after the unmount: draft and conflict are back (red today). Controls: 600 characters are sent once and leave no draft or mark; "keep the stored change" leaves no draft.
 * **Prior art:** f-20261210-03, f-20261211-10
+* **Done 2026-12-29:** a Profile field's unsaved text, the stamp it started from, its conflict or error and the save on its way live in `coachProfileEditsAtom`, compared with `coachStoredProfileAtom` (both window memory, `coachPageState.ts`). An answer that arrives after leaving updates them; text left behind comes back with the "Not saved yet" mark; text the store holds by now does not. Also fixed there: a read overtaken by a save is read again, and leaving a field twice sends its text once instead of conflicting with itself.
+* **Proof:** `ProfileSection.test.tsx`, "leaving the section" (red on the old source except one control); the save, read and restore guards, each broken alone, turn the file red. `e2e/coach-page.spec.ts` leaves the Profile section with 601 characters and finds them and the mark on the return. Not driven in the real app window.
+* **Not covered:** the task comment in the Training calendar loses text the same way; filed as its own finding ("A training task comment that could not be saved is lost when the player leaves the Calendar").
+* **Commit:** "fix(coach): keep unsaved Profile text and name the open view to the Coach".
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"8d6d6d21043676466480698b3b9f7b27576fa3a1a3e9a57cfbfeba8d9680a1af","header_sha256":"c1b2f52162aae73f5d79892a765b4d8c7e4031e24af4d244770d73e8d92f47d3","header_status":"handled","input_sha256":"5a5fd06384e6ace4eeaeff8131c2a488e2125f489fea1afd55431c2fdd76ee1e","kind":"mutation-receipt","operation":"58f298fddbcce2a0debde758fc56425bd62c8ba1e78c492bebbca5ff9b378564","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-17"],"target":"f-20261229-17","v":1} -->
 
 ### A training review started from the Coach page's offer can keep too few minutes for good, because puzzles solved on the website or in the app are not logged yet
 
