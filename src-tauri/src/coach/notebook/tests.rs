@@ -5534,40 +5534,46 @@ async fn training_reviews_crud_duplicate_skip_paging_and_offer_facts() {
     // Create a written weekly review.
     let stored_facts = r#"{"version":1,"training":{"status":"unavailable"},"ownGames":{"status":"unavailable"},"gameNotes":{"status":"unavailable"}}"#.to_string();
     let r1 = store
-        .create_training_review(CreateTrainingReviewInput {
-            period_kind: TrainingReviewPeriodKind::Week,
-            start_date: "2026-11-16".into(),
-            end_date: "2026-11-22".into(),
-            answers: vec![TrainingReviewAnswer {
-                question: "What went well?".into(),
-                answer: "Consistent tactics".into(),
-                writer: NotebookEntryWriter::User,
-            }],
-            ratings: Vec::new(),
-            facts_json: Some(stored_facts.clone()),
-        })
+        .create_training_review(
+            CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-16".into(),
+                end_date: "2026-11-22".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "What went well?".into(),
+                    answer: "Consistent tactics".into(),
+                    writer: NotebookEntryWriter::User,
+                }],
+                ratings: Vec::new(),
+                facts_json: Some(stored_facts.clone()),
+            },
+            EditBase::Nothing,
+        )
         .await
         .unwrap();
     assert_eq!(r1.period_kind, TrainingReviewPeriodKind::Week);
     assert_eq!(r1.facts_json.as_deref(), Some(stored_facts.as_str()));
 
-    // Second record for same kind & start_date is refused with InvalidInput and leaves first unchanged.
+    // Second record for same kind & start_date is refused with Conflict and leaves first unchanged.
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-16".into(),
-                end_date: "2026-11-22".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "Other".into(),
-                    answer: "Overwrite attempt".into(),
-                    writer: NotebookEntryWriter::User,
-                }],
-                ratings: Vec::new(),
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-16".into(),
+                    end_date: "2026-11-22".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "Other".into(),
+                        answer: "Overwrite attempt".into(),
+                        writer: NotebookEntryWriter::User,
+                    }],
+                    ratings: Vec::new(),
+                    facts_json: None,
+                },
+                EditBase::Nothing
+            )
             .await,
-        Err(NotebookError::InvalidInput)
+        Err(NotebookError::Conflict)
     );
     let fetched = store.get_training_review(r1.id.clone()).await.unwrap();
     assert_eq!(fetched.answers[0].answer, "Consistent tactics");
@@ -5609,7 +5615,7 @@ async fn training_reviews_crud_duplicate_skip_paging_and_offer_facts() {
                 end_date: "2026-10-31".into(),
             })
             .await,
-        Err(NotebookError::InvalidInput)
+        Err(NotebookError::Conflict)
     );
 
     let facts2 = store
@@ -5629,14 +5635,17 @@ async fn training_reviews_crud_duplicate_skip_paging_and_offer_facts() {
 
     // Add a second written weekly review (newer) and verify paging & newest-first order.
     let r2 = store
-        .create_training_review(CreateTrainingReviewInput {
-            period_kind: TrainingReviewPeriodKind::Week,
-            start_date: "2026-11-23".into(),
-            end_date: "2026-11-29".into(),
-            answers: Vec::new(),
-            ratings: Vec::new(),
-            facts_json: None,
-        })
+        .create_training_review(
+            CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-23".into(),
+                end_date: "2026-11-29".into(),
+                answers: Vec::new(),
+                ratings: Vec::new(),
+                facts_json: None,
+            },
+            EditBase::Nothing,
+        )
         .await
         .unwrap();
 
@@ -5681,69 +5690,81 @@ async fn training_reviews_bounds_capacity_and_earlier_monthly_ratings() {
     // Facts over 16 KiB refused.
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-01".into(),
-                end_date: "2026-11-07".into(),
-                answers: Vec::new(),
-                ratings: Vec::new(),
-                facts_json: Some("x".repeat(MAX_REVIEW_FACTS_BYTES + 1)),
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-01".into(),
+                    end_date: "2026-11-07".into(),
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                    facts_json: Some("x".repeat(MAX_REVIEW_FACTS_BYTES + 1)),
+                },
+                EditBase::Nothing
+            )
             .await,
         Err(NotebookError::InvalidInput)
     );
     // Answer over 4 KiB refused.
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-01".into(),
-                end_date: "2026-11-07".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "Q".into(),
-                    answer: "a".repeat(MAX_REVIEW_ANSWER_BYTES + 1),
-                    writer: NotebookEntryWriter::User,
-                }],
-                ratings: Vec::new(),
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-01".into(),
+                    end_date: "2026-11-07".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "Q".into(),
+                        answer: "a".repeat(MAX_REVIEW_ANSWER_BYTES + 1),
+                        writer: NotebookEntryWriter::User,
+                    }],
+                    ratings: Vec::new(),
+                    facts_json: None,
+                },
+                EditBase::Nothing
+            )
             .await,
         Err(NotebookError::InvalidInput)
     );
     // Rating over 4,000 or > 6 lines refused.
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Month,
-                start_date: "2026-01-01".into(),
-                end_date: "2026-01-31".into(),
-                answers: Vec::new(),
-                ratings: vec![TrainingReviewRatingLine {
-                    label: "Rapid".into(),
-                    value: MAX_REVIEW_RATING_VALUE + 1,
-                    writer: NotebookEntryWriter::User,
-                }],
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-01-01".into(),
+                    end_date: "2026-01-31".into(),
+                    answers: Vec::new(),
+                    ratings: vec![TrainingReviewRatingLine {
+                        label: "Rapid".into(),
+                        value: MAX_REVIEW_RATING_VALUE + 1,
+                        writer: NotebookEntryWriter::User,
+                    }],
+                    facts_json: None,
+                },
+                EditBase::Nothing
+            )
             .await,
         Err(NotebookError::InvalidInput)
     );
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Month,
-                start_date: "2026-01-01".into(),
-                end_date: "2026-01-31".into(),
-                answers: Vec::new(),
-                ratings: (0..=MAX_REVIEW_RATING_LINES)
-                    .map(|i| TrainingReviewRatingLine {
-                        label: format!("R{i}"),
-                        value: 1500,
-                        writer: NotebookEntryWriter::User,
-                    })
-                    .collect(),
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-01-01".into(),
+                    end_date: "2026-01-31".into(),
+                    answers: Vec::new(),
+                    ratings: (0..=MAX_REVIEW_RATING_LINES)
+                        .map(|i| TrainingReviewRatingLine {
+                            label: format!("R{i}"),
+                            value: 1500,
+                            writer: NotebookEntryWriter::User,
+                        })
+                        .collect(),
+                    facts_json: None,
+                },
+                EditBase::Nothing
+            )
             .await,
         Err(NotebookError::InvalidInput)
     );
@@ -5751,18 +5772,21 @@ async fn training_reviews_bounds_capacity_and_earlier_monthly_ratings() {
     // Create 7 monthly reviews + 1 skipped = 8 (hits max_reviews = 8).
     for month in 1..=7u32 {
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Month,
-                start_date: format!("2026-{month:02}-01"),
-                end_date: format!("2026-{month:02}-28"),
-                answers: Vec::new(),
-                ratings: vec![TrainingReviewRatingLine {
-                    label: "Lichess rapid".into(),
-                    value: 1500 + month * 10,
-                    writer: NotebookEntryWriter::User,
-                }],
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: format!("2026-{month:02}-01"),
+                    end_date: format!("2026-{month:02}-28"),
+                    answers: Vec::new(),
+                    ratings: vec![TrainingReviewRatingLine {
+                        label: "Lichess rapid".into(),
+                        value: 1500 + month * 10,
+                        writer: NotebookEntryWriter::User,
+                    }],
+                    facts_json: None,
+                },
+                EditBase::Nothing,
+            )
             .await
             .unwrap();
     }
@@ -5778,14 +5802,17 @@ async fn training_reviews_bounds_capacity_and_earlier_monthly_ratings() {
     // 9th review hits Full.
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Month,
-                start_date: "2026-09-01".into(),
-                end_date: "2026-09-30".into(),
-                answers: Vec::new(),
-                ratings: Vec::new(),
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-09-01".into(),
+                    end_date: "2026-09-30".into(),
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                    facts_json: None,
+                },
+                EditBase::Nothing
+            )
             .await,
         Err(NotebookError::Full)
     );
@@ -5800,6 +5827,22 @@ async fn training_reviews_bounds_capacity_and_earlier_monthly_ratings() {
     assert_eq!(earlier[0].ratings[0].value, 1570);
     assert_eq!(earlier[5].start_date, "2026-02-01");
     assert_eq!(earlier[5].ratings[0].value, 1520);
+
+    // A period that has a row needs no room: the skipped August becomes a review.
+    store
+        .create_training_review(
+            CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Month,
+                start_date: "2026-08-01".into(),
+                end_date: "2026-08-31".into(),
+                answers: Vec::new(),
+                ratings: Vec::new(),
+                facts_json: None,
+            },
+            EditBase::Nothing,
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -6122,39 +6165,45 @@ async fn export_markdown_includes_training_plan_materials_sessions_by_month_and_
     .to_string();
 
     store
-        .create_training_review(CreateTrainingReviewInput {
-            period_kind: TrainingReviewPeriodKind::Week,
-            start_date: "2026-11-16".into(),
-            end_date: "2026-11-22".into(),
-            answers: vec![TrainingReviewAnswer {
-                question: "What went well?".into(),
-                answer: "Focused calculation".into(),
-                writer: NotebookEntryWriter::User,
-            }],
-            ratings: Vec::new(),
-            facts_json: Some(valid_facts),
-        })
+        .create_training_review(
+            CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-16".into(),
+                end_date: "2026-11-22".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "What went well?".into(),
+                    answer: "Focused calculation".into(),
+                    writer: NotebookEntryWriter::User,
+                }],
+                ratings: Vec::new(),
+                facts_json: Some(valid_facts),
+            },
+            EditBase::Nothing,
+        )
         .await
         .unwrap();
 
     // Review with unreadable / newer-version facts must NOT fail export.
     store
-        .create_training_review(CreateTrainingReviewInput {
-            period_kind: TrainingReviewPeriodKind::Month,
-            start_date: "2026-10-01".into(),
-            end_date: "2026-10-31".into(),
-            answers: vec![TrainingReviewAnswer {
-                question: "What improved?".into(),
-                answer: "Endgame conversion".into(),
-                writer: NotebookEntryWriter::User,
-            }],
-            ratings: vec![TrainingReviewRatingLine {
-                label: "Rapid".into(),
-                value: 1650,
-                writer: NotebookEntryWriter::User,
-            }],
-            facts_json: Some(r#"{"version":99,"future":true}"#.into()),
-        })
+        .create_training_review(
+            CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Month,
+                start_date: "2026-10-01".into(),
+                end_date: "2026-10-31".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "What improved?".into(),
+                    answer: "Endgame conversion".into(),
+                    writer: NotebookEntryWriter::User,
+                }],
+                ratings: vec![TrainingReviewRatingLine {
+                    label: "Rapid".into(),
+                    value: 1650,
+                    writer: NotebookEntryWriter::User,
+                }],
+                facts_json: Some(r#"{"version":99,"future":true}"#.into()),
+            },
+            EditBase::Nothing,
+        )
         .await
         .unwrap();
 
@@ -6197,22 +6246,25 @@ async fn corrupt_review_answers_or_ratings_return_storage_and_export_degrades_cl
     let store = make_store(&dir, true, 100);
 
     let r1 = store
-        .create_training_review(CreateTrainingReviewInput {
-            period_kind: TrainingReviewPeriodKind::Month,
-            start_date: "2026-09-01".into(),
-            end_date: "2026-09-30".into(),
-            answers: vec![TrainingReviewAnswer {
-                question: "Q1".into(),
-                answer: "Real answer".into(),
-                writer: NotebookEntryWriter::User,
-            }],
-            ratings: vec![TrainingReviewRatingLine {
-                label: "Rapid".into(),
-                value: 1650,
-                writer: NotebookEntryWriter::User,
-            }],
-            facts_json: None,
-        })
+        .create_training_review(
+            CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Month,
+                start_date: "2026-09-01".into(),
+                end_date: "2026-09-30".into(),
+                answers: vec![TrainingReviewAnswer {
+                    question: "Q1".into(),
+                    answer: "Real answer".into(),
+                    writer: NotebookEntryWriter::User,
+                }],
+                ratings: vec![TrainingReviewRatingLine {
+                    label: "Rapid".into(),
+                    value: 1650,
+                    writer: NotebookEntryWriter::User,
+                }],
+                facts_json: None,
+            },
+            EditBase::Nothing,
+        )
         .await
         .unwrap();
 
@@ -6294,20 +6346,23 @@ async fn training_reviews_unguarded_validation_and_capacity_branches() {
     // Answers over 8 refused.
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-02".into(),
-                end_date: "2026-11-08".into(),
-                answers: (0..=MAX_REVIEW_QUESTIONS_PER_PERIOD)
-                    .map(|i| TrainingReviewAnswer {
-                        question: format!("Q{i}"),
-                        answer: "ok".into(),
-                        writer: NotebookEntryWriter::User,
-                    })
-                    .collect(),
-                ratings: Vec::new(),
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-02".into(),
+                    end_date: "2026-11-08".into(),
+                    answers: (0..=MAX_REVIEW_QUESTIONS_PER_PERIOD)
+                        .map(|i| TrainingReviewAnswer {
+                            question: format!("Q{i}"),
+                            answer: "ok".into(),
+                            writer: NotebookEntryWriter::User,
+                        })
+                        .collect(),
+                    ratings: Vec::new(),
+                    facts_json: None,
+                },
+                EditBase::Nothing
+            )
             .await,
         Err(NotebookError::InvalidInput)
     );
@@ -6315,18 +6370,21 @@ async fn training_reviews_unguarded_validation_and_capacity_branches() {
     // Question over 200 chars refused.
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-02".into(),
-                end_date: "2026-11-08".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "q".repeat(MAX_REVIEW_QUESTION_CHARS + 1),
-                    answer: "ok".into(),
-                    writer: NotebookEntryWriter::User,
-                }],
-                ratings: Vec::new(),
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-02".into(),
+                    end_date: "2026-11-08".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "q".repeat(MAX_REVIEW_QUESTION_CHARS + 1),
+                        answer: "ok".into(),
+                        writer: NotebookEntryWriter::User,
+                    }],
+                    ratings: Vec::new(),
+                    facts_json: None,
+                },
+                EditBase::Nothing
+            )
             .await,
         Err(NotebookError::InvalidInput)
     );
@@ -6335,18 +6393,21 @@ async fn training_reviews_unguarded_validation_and_capacity_branches() {
     for bad_label in ["", "   ", &"r".repeat(MAX_REVIEW_RATING_LABEL_CHARS + 1)] {
         assert_eq!(
             store
-                .create_training_review(CreateTrainingReviewInput {
-                    period_kind: TrainingReviewPeriodKind::Month,
-                    start_date: "2026-10-01".into(),
-                    end_date: "2026-10-31".into(),
-                    answers: Vec::new(),
-                    ratings: vec![TrainingReviewRatingLine {
-                        label: bad_label.into(),
-                        value: 1500,
-                        writer: NotebookEntryWriter::User,
-                    }],
-                    facts_json: None,
-                })
+                .create_training_review(
+                    CreateTrainingReviewInput {
+                        period_kind: TrainingReviewPeriodKind::Month,
+                        start_date: "2026-10-01".into(),
+                        end_date: "2026-10-31".into(),
+                        answers: Vec::new(),
+                        ratings: vec![TrainingReviewRatingLine {
+                            label: bad_label.into(),
+                            value: 1500,
+                            writer: NotebookEntryWriter::User,
+                        }],
+                        facts_json: None,
+                    },
+                    EditBase::Nothing
+                )
                 .await,
             Err(NotebookError::InvalidInput)
         );
@@ -6377,14 +6438,17 @@ async fn training_reviews_unguarded_validation_and_capacity_branches() {
     );
     assert_eq!(
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-22".into(),
-                end_date: "2026-11-16".into(),
-                answers: Vec::new(),
-                ratings: Vec::new(),
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-22".into(),
+                    end_date: "2026-11-16".into(),
+                    answers: Vec::new(),
+                    ratings: Vec::new(),
+                    facts_json: None,
+                },
+                EditBase::Nothing
+            )
             .await,
         Err(NotebookError::InvalidInput)
     );
@@ -9467,14 +9531,17 @@ async fn training_saves_based_on_an_older_load_are_refused() {
         writer: NotebookEntryWriter::User,
     };
     let review = store
-        .create_training_review(CreateTrainingReviewInput {
-            period_kind: TrainingReviewPeriodKind::Week,
-            start_date: "2026-11-16".into(),
-            end_date: "2026-11-22".into(),
-            answers: vec![answer("Tactics")],
-            ratings: Vec::new(),
-            facts_json: None,
-        })
+        .create_training_review(
+            CreateTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-11-16".into(),
+                end_date: "2026-11-22".into(),
+                answers: vec![answer("Tactics")],
+                ratings: Vec::new(),
+                facts_json: None,
+            },
+            EditBase::Nothing,
+        )
         .await
         .unwrap();
     let review_input = |text: &str| UpdateTrainingReviewInput {

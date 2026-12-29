@@ -40,20 +40,30 @@ export type TrainingReviewFactBlocks = {
     training: Promise<ReviewFactsTrainingBlock>;
     ownGames: Promise<ReviewFactsOwnGamesBlock>;
     gameNotes: Promise<ReviewFactsGameNotesBlock>;
+    /** Whether the training log was complete when the minutes were read. */
+    logComplete: Promise<boolean>;
 };
 
-/** Starts loading the three fact blocks of a review period independently. */
+/**
+ * Starts loading the three fact blocks of a review period independently. The training minutes are
+ * read once the update of the training log ended (`updateTrainingLog`, which answers whether the
+ * log is complete): a review keeps its figures, so training no pass has logged yet would be missing
+ * from it for good. Reviews loaded together share one.
+ */
 export function loadTrainingReviewFactBlocks(
     period: TrainingReviewFactsPeriod,
+    logComplete: Promise<boolean>,
 ): TrainingReviewFactBlocks {
     const startDateKey = dateKeyOfCalendarDate(period.startDate);
     const endDateKey = dateKeyOfCalendarDate(period.endDate);
+    // A log that could not be brought up to date still gives a block.
+    const logRead = logComplete.catch(() => false);
     // Each call starts inside a promise, so even a call that throws at once ends as unavailable.
     const areas = period.areas;
     const training: Promise<ReviewFactsTrainingBlock> =
         areas === null
             ? Promise.resolve({ status: "unavailable" })
-            : Promise.resolve()
+            : logRead
                   .then(() =>
                       tauri.notebookTrainingMinutesSummary({
                           startDate: period.startDate,
@@ -111,7 +121,7 @@ export function loadTrainingReviewFactBlocks(
             warnSafely(`coach: review game-notes facts failed (${notebookErrorCode(error)})`);
             return { status: "unavailable" };
         });
-    return { training, ownGames, gameNotes };
+    return { training, ownGames, gameNotes, logComplete: logRead };
 }
 
 export type TrainingReviewFacts = {
@@ -129,20 +139,24 @@ export type FilledReviewFacts = {
 /**
  * Stores the facts of a review the Coach created without them, once all three blocks ended
  * (area 3). The stored facts are written once and never again, so they are stored only when every
- * block is complete: a block that was unavailable is shown, not stored, and the next view tries
- * again. Only a review that still has none takes them. Always ends with the facts to show.
+ * block is complete: a block that was unavailable, or training minutes read from a log that may
+ * lack entries, is shown, not stored, and the next view tries again. Only a review that still has none takes them. Always ends with the facts to show.
  */
 export async function fillReviewFacts(
     reviewId: string,
     blocks: TrainingReviewFactBlocks,
 ): Promise<FilledReviewFacts> {
-    const [training, ownGames, gameNotes] = await Promise.all([
+    const [training, ownGames, gameNotes, logComplete] = await Promise.all([
         blocks.training,
         blocks.ownGames,
         blocks.gameNotes,
+        blocks.logComplete,
     ]);
     const facts = { training, ownGames, gameNotes };
-    if ([training, ownGames, gameNotes].some((block) => block.status === "unavailable")) {
+    if (
+        !logComplete ||
+        [training, ownGames, gameNotes].some((block) => block.status === "unavailable")
+    ) {
         return { facts, storedJson: null };
     }
     const factsJson = serializeTrainingReviewFacts(facts);

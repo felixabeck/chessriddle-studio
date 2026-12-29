@@ -2726,8 +2726,9 @@ mod tests {
             UpdateTrainingTaskInput,
         },
         tests::{test_store, test_store_on},
-        CoachChangeRecord, CoachUndoReason, CoachWriteEntryInput, CreateTrainingSessionNoteInput,
-        NotebookEntryKind, SkipTrainingReviewInput, TrainingArea, UpdateTrainingReviewInput,
+        CoachChangeRecord, CoachUndoReason, CoachWriteEntryInput, CreateTrainingReviewInput,
+        CreateTrainingSessionNoteInput, NotebookEntryKind, SkipTrainingReviewInput, TrainingArea,
+        UpdateTrainingReviewInput,
     };
     use super::*;
     use crate::coach::notebook::EditBase;
@@ -3493,6 +3494,96 @@ mod tests {
             .unwrap();
         assert_eq!(refused, Err(CoachTrainingRefusal::PlayersItem));
         assert!(!change_of(&store, &written.change_id).await.can_undo);
+    }
+
+    fn players_week(answer: &str) -> CreateTrainingReviewInput {
+        CreateTrainingReviewInput {
+            period_kind: TrainingReviewPeriodKind::Week,
+            start_date: "2026-12-07".into(),
+            end_date: "2026-12-13".into(),
+            answers: vec![TrainingReviewAnswer {
+                question: "What next?".into(),
+                answer: answer.into(),
+                writer: NotebookEntryWriter::User,
+            }],
+            ratings: vec![],
+            facts_json: Some("{}".into()),
+        }
+    }
+
+    /// The Coach stores a week while the player types their own answers for it: their save is
+    /// refused once and replaces on purpose the second time; a skip never replaces it.
+    #[tokio::test]
+    async fn the_players_new_review_replaces_the_coachs_only_on_purpose() {
+        let (store, _dir) = test_store().await;
+        let week = || store.list_training_reviews_by_kind(TrainingReviewPeriodKind::Week, 4);
+        let written = store
+            .coach_write_review(
+                TURN.into(),
+                week_answer("What next?", "Endgames.", CoachTextMode::Add),
+                false,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+
+        let refused = store
+            .create_training_review(players_week("Mine."), EditBase::Nothing)
+            .await;
+        assert_eq!(refused, Err(NotebookError::Conflict));
+        let skipped = store
+            .skip_training_review(SkipTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-12-07".into(),
+                end_date: "2026-12-13".into(),
+            })
+            .await;
+        assert_eq!(skipped, Err(NotebookError::Conflict));
+        assert_eq!(week().await.unwrap()[0].answers[0].answer, "Endgames.");
+
+        let replaced = store
+            .create_training_review(players_week("Mine."), EditBase::Replace)
+            .await
+            .unwrap();
+        assert_eq!(replaced.id, written.item.id);
+        assert_eq!(replaced.answers, players_week("Mine.").answers);
+        assert_eq!(replaced.facts_json.as_deref(), Some("{}"));
+        assert_eq!(week().await.unwrap(), [replaced]);
+        assert!(!change_of(&store, &written.change_id).await.can_undo);
+
+        // Another week is stored at once.
+        let mut other = players_week("Mine too.");
+        other.start_date = "2026-11-30".into();
+        other.end_date = "2026-12-06".into();
+        store
+            .create_training_review(other, EditBase::Nothing)
+            .await
+            .unwrap();
+        assert_eq!(week().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_players_review_takes_the_place_of_a_skipped_period() {
+        let (store, _dir) = test_store().await;
+        store
+            .skip_training_review(SkipTrainingReviewInput {
+                period_kind: TrainingReviewPeriodKind::Week,
+                start_date: "2026-12-07".into(),
+                end_date: "2026-12-13".into(),
+            })
+            .await
+            .unwrap();
+        let review = store
+            .create_training_review(players_week("Mine."), EditBase::Nothing)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .list_training_reviews_by_kind(TrainingReviewPeriodKind::Week, 4)
+                .await
+                .unwrap(),
+            [review]
+        );
     }
 
     #[tokio::test]

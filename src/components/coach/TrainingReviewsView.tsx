@@ -9,6 +9,7 @@ import { IconAction } from "@/components/common/IconAction";
 import { AiChatIcon } from "@/components/common/iconCatalog";
 import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
+import { updateTrainingLog } from "@/state/trainingLogPasses";
 import { notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
@@ -130,14 +131,24 @@ export function TrainingReviewsView({
 
   // A review the Coach saved has no facts yet (area 3): they are loaded as for a new review and
   // shown; complete facts are also stored once, and the card keeps them without reading the list
-  // again. Each review is tried once per view; facts that were not stored are tried on the next.
-  const factsTriedRef = useRef(new Set<string>());
+  // again. Each review is tried once per view; facts that were not stored are tried on the next,
+  // and those of an incomplete training log when the list is read again.
+  const atoms = useStore();
+  const factsTriesRef = useRef(new Map<string, { again: boolean }>());
   useEffect(() => {
     const pending = reviews.filter(
-      (review) => review.factsJson === null && !factsTriedRef.current.has(review.id),
+      (review) =>
+        review.factsJson === null && (factsTriesRef.current.get(review.id)?.again ?? true),
     );
     if (pending.length === 0) return;
-    for (const review of pending) factsTriedRef.current.add(review.id);
+    const attempt = { again: false };
+    for (const review of pending) factsTriesRef.current.set(review.id, attempt);
+    // One update of the training log for all of them.
+    const logComplete = updateTrainingLog(atoms);
+    // A late pass that writes entries reloads the list, and the figures are then read again.
+    void logComplete.then((complete) => {
+      attempt.again = !complete;
+    });
     void (async () => {
       // Without a readable plan the training block is unavailable, never counted without areas.
       let areas: readonly TrainingArea[] | null = null;
@@ -153,16 +164,19 @@ export function TrainingReviewsView({
         pending.map(async (review) => {
           const { facts, storedJson } = await fillReviewFacts(
             review.id,
-            loadTrainingReviewFactBlocks({
-              periodKind: review.periodKind,
-              startDate: review.startDate,
-              endDate: review.endDate,
-              areas,
-              firstWeekday,
-              noteTimeClasses,
-            }),
+            loadTrainingReviewFactBlocks(
+              {
+                periodKind: review.periodKind,
+                startDate: review.startDate,
+                endDate: review.endDate,
+                areas,
+                firstWeekday,
+                noteTimeClasses,
+              },
+              logComplete,
+            ),
           );
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || factsTriesRef.current.get(review.id) !== attempt) return;
           setLoadedFacts((prev) => new Map(prev).set(review.id, facts));
           if (storedJson !== null) {
             setReviews((prev) =>
@@ -176,13 +190,12 @@ export function TrainingReviewsView({
         }),
       );
     })();
-  }, [reviews, noteTimeClasses]);
+  }, [atoms, reviews, noteTimeClasses]);
 
   const hasOffers = offers.weekly !== null || offers.monthly !== null;
 
   // "Discuss with the Coach" on the newest written review of each kind only (step 4, K5): the
   // list is ordered newest first, as the Coach's `reviews` tool reads the newest of a kind.
-  const atoms = useStore();
   const coachUsable = useAtomValue(assistantAvailableAtom);
   const newestIds = new Set(
     (["week", "month"] as const)

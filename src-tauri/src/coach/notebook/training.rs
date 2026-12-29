@@ -1157,9 +1157,14 @@ impl NotebookStore {
         .await
     }
 
+    /// Stores the player's review of a period. `base` is what the dialog knows of a stored review
+    /// of that period: [`EditBase::Nothing`] is refused when one was written meanwhile, by the
+    /// Coach for example, and [`EditBase::Replace`] puts this one in its place. A period stored as
+    /// skipped has no review, so its row becomes the review.
     pub(crate) async fn create_training_review(
         self: &Arc<Self>,
         input: CreateTrainingReviewInput,
+        base: EditBase,
     ) -> Result<TrainingReview, NotebookError> {
         let (start_date, end_date) =
             validate_calendar_date_range(&input.start_date, &input.end_date)?;
@@ -1173,38 +1178,68 @@ impl NotebookStore {
             serde_json::to_string(&ratings).map_err(|_| NotebookError::InvalidInput)?;
 
         let period_kind = input.period_kind;
-        let id = uuid::Uuid::new_v4().to_string();
         let now = self.now_ms();
         let today = self.local_now().date();
         let max_reviews = self.max_reviews;
 
         self.run_db("create_training_review", move |open, _max_entries, cancel| {
-            prepare_training_review_insert(
-                open,
-                period_kind,
-                &start_date,
-                max_reviews,
-                today,
-                cancel,
+            let stored = stored_review_of_period(&open.connection, period_kind, &start_date)?;
+            ensure_edit_base(
+                base,
+                stored
+                    .as_ref()
+                    .filter(|stored| !stored.skipped)
+                    .map(|stored| stored.updated_at),
             )?;
+            if stored.is_none() {
+                ensure_room_for_review(&open.connection, max_reviews)?;
+            }
+            maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "INSERT INTO TrainingReviews \
-                 (Id, PeriodKind, StartDate, EndDate, Skipped, AnswersJson, RatingsJson, FactsJson, CreatedAt, UpdatedAt) \
-                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9)",
-                params![
-                    &id,
-                    period_kind.as_db(),
-                    &start_date,
-                    &end_date,
-                    &answers_json,
-                    &ratings_json,
-                    facts_json.as_deref(),
-                    now,
-                    now,
-                ],
-            )?;
+            let id = match stored {
+                Some(StoredPeriodReview { id, .. }) => {
+                    tx.execute(
+                        "UPDATE TrainingReviews \
+                         SET EndDate = ?2, Skipped = 0, AnswersJson = ?3, RatingsJson = ?4, \
+                             FactsJson = ?5, UpdatedAt = ?6 \
+                         WHERE Id = ?1",
+                        params![
+                            &id,
+                            &end_date,
+                            &answers_json,
+                            &ratings_json,
+                            facts_json.as_deref(),
+                            now,
+                        ],
+                    )?;
+                    coach_training::mark_player_write(
+                        &tx,
+                        coach_training::OwnedTable::Reviews,
+                        &id,
+                    )?;
+                    id
+                }
+                None => {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    tx.execute(
+                        "INSERT INTO TrainingReviews \
+                         (Id, PeriodKind, StartDate, EndDate, Skipped, AnswersJson, RatingsJson, FactsJson, CreatedAt, UpdatedAt) \
+                         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?8)",
+                        params![
+                            &id,
+                            period_kind.as_db(),
+                            &start_date,
+                            &end_date,
+                            &answers_json,
+                            &ratings_json,
+                            facts_json.as_deref(),
+                            now,
+                        ],
+                    )?;
+                    id
+                }
+            };
             let review = fetch_training_review_by_id(&tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::Storage))?;
             tx.commit()?;
@@ -1213,6 +1248,8 @@ impl NotebookStore {
         .await
     }
 
+    /// Marks a period as skipped. One that already has a row, a review or a skip, is refused with
+    /// [`NotebookError::Conflict`]: skipping never replaces a review.
     pub(crate) async fn skip_training_review(
         self: &Arc<Self>,
         input: SkipTrainingReviewInput,
@@ -1227,14 +1264,11 @@ impl NotebookStore {
         let max_reviews = self.max_reviews;
 
         self.run_db("skip_training_review", move |open, _max_entries, cancel| {
-            prepare_training_review_insert(
-                open,
-                period_kind,
-                &start_date,
-                max_reviews,
-                today,
-                cancel,
-            )?;
+            if stored_review_of_period(&open.connection, period_kind, &start_date)?.is_some() {
+                return Err(StoreOpError::Domain(NotebookError::Conflict));
+            }
+            ensure_room_for_review(&open.connection, max_reviews)?;
+            maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
             tx.execute(
@@ -2675,31 +2709,42 @@ pub(super) fn validate_calendar_date_range(
     Ok((start, end))
 }
 
-pub(super) fn prepare_training_review_insert(
-    open: &mut OpenNotebook,
+/// The row a period already has: a review, or the mark that the player skipped it.
+struct StoredPeriodReview {
+    id: String,
+    skipped: bool,
+    updated_at: f64,
+}
+
+fn stored_review_of_period(
+    conn: &Connection,
     period_kind: TrainingReviewPeriodKind,
     start_date: &str,
-    max_reviews: usize,
-    today: NaiveDate,
-    cancel: &CancellationToken,
-) -> Result<(), StoreOpError<NotebookError>> {
-    let duplicate: i64 = open.connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM TrainingReviews WHERE PeriodKind = ?1 AND StartDate = ?2)",
+) -> rusqlite::Result<Option<StoredPeriodReview>> {
+    conn.query_row(
+        "SELECT Id, Skipped, UpdatedAt FROM TrainingReviews \
+         WHERE PeriodKind = ?1 AND StartDate = ?2",
         params![period_kind.as_db(), start_date],
-        |row| row.get(0),
-    )?;
-    if duplicate != 0 {
-        return Err(StoreOpError::Domain(NotebookError::InvalidInput));
-    }
+        |row| {
+            Ok(StoredPeriodReview {
+                id: row.get(0)?,
+                skipped: row.get::<_, i64>(1)? != 0,
+                updated_at: row.get::<_, i64>(2)? as f64,
+            })
+        },
+    )
+    .optional()
+}
 
+fn ensure_room_for_review(
+    conn: &Connection,
+    max_reviews: usize,
+) -> Result<(), StoreOpError<NotebookError>> {
     let count: i64 =
-        open.connection
-            .query_row("SELECT COUNT(*) FROM TrainingReviews", [], |row| row.get(0))?;
+        conn.query_row("SELECT COUNT(*) FROM TrainingReviews", [], |row| row.get(0))?;
     if usize::try_from(count).unwrap_or(usize::MAX) >= max_reviews {
         return Err(StoreOpError::Domain(NotebookError::Full));
     }
-
-    maybe_run_daily_backup(open, today, cancel);
     Ok(())
 }
 
@@ -2757,9 +2802,10 @@ pub(crate) async fn notebook_training_review_offer_facts(
 #[specta::specta]
 pub(crate) async fn notebook_create_training_review(
     input: CreateTrainingReviewInput,
+    base: EditBase,
     state: tauri::State<'_, StudioState>,
 ) -> Result<TrainingReview, NotebookError> {
-    state.notebook.create_training_review(input).await
+    state.notebook.create_training_review(input, base).await
 }
 
 #[tauri::command]

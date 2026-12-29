@@ -1095,14 +1095,17 @@ test.each([
                     monthEndDate: "2026-10-31",
                 });
             case "notebookCreateTrainingReview":
-                return tauri.notebookCreateTrainingReview({
-                    periodKind: "week",
-                    startDate: "2026-11-16",
-                    endDate: "2026-11-22",
-                    answers: [],
-                    ratings: [],
-                    factsJson: null,
-                });
+                return tauri.notebookCreateTrainingReview(
+                    {
+                        periodKind: "week",
+                        startDate: "2026-11-16",
+                        endDate: "2026-11-22",
+                        answers: [],
+                        ratings: [],
+                        factsJson: null,
+                    },
+                    { kind: "nothing" },
+                );
             case "notebookSkipTrainingReview":
                 return tauri.notebookSkipTrainingReview({
                     periodKind: "week",

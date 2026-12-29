@@ -77,6 +77,7 @@ vi.mock("./LessonPicture", async () => {
       ),
   };
 });
+vi.mock("@/state/trainingLogPasses", () => ({ updateTrainingLog: async () => true }));
 vi.mock("@/utils/coach/trainingReviewFacts", () => ({
   fillReviewFacts: vi.fn(),
   loadTrainingReviewFactBlocks: () => ({

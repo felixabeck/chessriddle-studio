@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
   GameNoteFactsSummary,
   ReviewedWindowResult,
+  TrainingLogged,
   TrainingMinutesSummary,
   TrainingPlan,
   TrainingReview,
@@ -24,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
   notebookGetTrainingPlan: vi.fn(),
   notebookTrainingMinutesSummary: vi.fn(),
+  notebookLogPendingSessions: vi.fn(),
+  notebookLogAccountTraining: vi.fn(),
   notebookListCalendar: vi.fn(),
   notebookCreateTasks: vi.fn(),
   notebookUpdateTask: vi.fn(),
@@ -62,10 +65,15 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+vi.mock("@/state/playedGamesLog", () => ({
+  logPlayedGames: async () => ({ written: 0, complete: true }),
+}));
 vi.mock("@/platform/tauri", () => ({
   tauri: {
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     notebookTrainingMinutesSummary: mocks.notebookTrainingMinutesSummary,
+    notebookLogPendingSessions: mocks.notebookLogPendingSessions,
+    notebookLogAccountTraining: mocks.notebookLogAccountTraining,
     notebookListCalendar: mocks.notebookListCalendar,
     notebookCreateTasks: mocks.notebookCreateTasks,
     notebookUpdateTask: mocks.notebookUpdateTask,
@@ -90,6 +98,8 @@ vi.mock("@/platform/tauri", () => ({
 
 installMatchMediaStub();
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const noop = () => {};
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -211,6 +221,8 @@ beforeEach(() => {
     principlesBroken: 3,
   } satisfies GameNoteFactsSummary);
   mocks.notebookEarlierMonthlyRatings.mockResolvedValue([]);
+  mocks.notebookLogPendingSessions.mockResolvedValue({ written: 0, complete: true });
+  mocks.notebookLogAccountTraining.mockResolvedValue({ written: 0, complete: true });
   mocks.notebookListTrainingReviews.mockResolvedValue({ reviews: [], total: 0 });
 });
 
@@ -220,10 +232,9 @@ afterEach(async () => {
 });
 
 async function flush() {
+  // The passes that update the training log load a module, which takes more than microtasks.
   await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -632,6 +643,93 @@ describe("TrainingReviewDialog", () => {
     }
   });
 
+  test("a review stored for the period meanwhile is replaced only by the second save", async () => {
+    const onSaved = vi.fn();
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingReviewDialog
+            target={{
+              mode: "create",
+              offer: { periodKind: "week", startDate: "2026-11-16", endDate: "2026-11-22" },
+            }}
+            onClose={vi.fn()}
+            onSaved={onSaved}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flush();
+    const answer = document.querySelector(
+      '[data-testid="training-review-answer-0"]',
+    ) as HTMLTextAreaElement;
+    await act(async () => setInputValue(answer, "Keep this text"));
+    const save = async () => {
+      await act(async () => {
+        document
+          .querySelector<HTMLButtonElement>('[data-testid="training-review-save-button"]')
+          ?.click();
+      });
+      await flush();
+    };
+
+    mocks.notebookCreateTrainingReview.mockRejectedValueOnce(new NotebookCommandError("conflict"));
+    await save();
+    expect(
+      document.querySelector('[data-testid="training-review-dialog-error"]')?.textContent,
+    ).toBe("Coach.Notebook.Error.Conflict");
+    expect(answer.value).toBe("Keep this text");
+    expect(onSaved).not.toHaveBeenCalled();
+
+    mocks.notebookCreateTrainingReview.mockResolvedValueOnce({ id: "rev-coach" });
+    await save();
+    const calls = mocks.notebookCreateTrainingReview.mock.calls;
+    expect(calls.map(([, base]) => base)).toEqual([{ kind: "nothing" }, { kind: "replace" }]);
+    expect(calls[1][0]).toEqual(calls[0][0]);
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  test("a new review waits with its training minutes and Save for puzzles solved elsewhere", async () => {
+    const account = deferred<TrainingLogged>();
+    mocks.notebookLogAccountTraining.mockReturnValueOnce(account.promise);
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingReviewDialog
+            target={{
+              mode: "create",
+              offer: { periodKind: "week", startDate: "2026-11-16", endDate: "2026-11-22" },
+            }}
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flush();
+    const save = document.querySelector<HTMLButtonElement>(
+      '[data-testid="training-review-save-button"]',
+    );
+    expect(save?.disabled).toBe(true);
+    expect(mocks.notebookTrainingMinutesSummary).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('[data-testid="training-review-facts-mistake-allowsMate"]'),
+    ).not.toBeNull();
+    // An account that could not be read holds nothing back: the shown figures are saved.
+    await act(async () => account.resolve({ written: 0, complete: false }));
+    await flush();
+    expect(mocks.notebookTrainingMinutesSummary).toHaveBeenCalledTimes(1);
+    expect(save?.disabled).toBe(false);
+    mocks.notebookCreateTrainingReview.mockResolvedValueOnce({ id: "rev-new" });
+    await act(async () => save?.click());
+    await flush();
+    const { factsJson } = mocks.notebookCreateTrainingReview.mock.calls[0][0];
+    expect(parseTrainingReviewFacts(factsJson)?.training).toMatchObject({
+      status: "ok",
+      totalMinutes: 165,
+    });
+  });
+
   test("renderer field refusals appear beside their fields and send nothing (item 20)", async () => {
     await act(async () => {
       root.render(
@@ -947,6 +1045,8 @@ describe("TrainingReviewDialog", () => {
       principlesKept: 0,
       principlesBroken: 0,
     });
+    const account = deferred<TrainingLogged>();
+    mocks.notebookLogAccountTraining.mockReturnValueOnce(account.promise);
     mocks.notebookFillTrainingReviewFacts.mockResolvedValueOnce(true);
     mocks.notebookUpdateTrainingReview.mockResolvedValueOnce(stored);
     getDefaultStore().set(noteTimeClassesAtom, ["classical"]);
@@ -962,6 +1062,8 @@ describe("TrainingReviewDialog", () => {
       );
     });
     await flush();
+    expect(mocks.notebookTrainingMinutesSummary).not.toHaveBeenCalled();
+    await act(async () => account.resolve({ written: 0, complete: true }));
     await flush();
     expect(document.body.textContent).not.toContain("Coach.Training.Review.Facts.StoredUnreadable");
     expect(mocks.notebookFillTrainingReviewFacts).toHaveBeenCalledTimes(1);
@@ -1328,6 +1430,76 @@ describe("TrainingReviewsView", () => {
     expect(host.querySelector(`[data-testid="${facts}-training-total"]`)).not.toBeNull();
     expect(host.querySelector(`[data-testid="${facts}-own-games-empty"]`)).not.toBeNull();
     expect(host.querySelector('[data-testid$="-loading"]')).toBeNull();
+  });
+
+  const coachWeek = (id: string, startDate: string, endDate: string): TrainingReview => ({
+    id,
+    periodKind: "week",
+    startDate,
+    endDate,
+    answers: [{ question: "Q?", answer: "A.", writer: "coach" }],
+    ratings: [],
+    factsJson: null,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const renderReviews = async (reloadKey = 0) => {
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingReviewsView
+            offers={{ weekly: null, monthly: null }}
+            skippingByKind={IDLE_SKIPPING_OFFERS}
+            skipError={null}
+            onStartReview={vi.fn()}
+            onSkipOffer={vi.fn()}
+            onEditReview={vi.fn()}
+            onReviewDeleted={vi.fn()}
+            reloadKey={reloadKey}
+            onStoreFatal={noop}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flush();
+  };
+
+  test("reviews without facts wait for one update of the training log", async () => {
+    const account = deferred<TrainingLogged>();
+    mocks.notebookLogAccountTraining.mockReturnValueOnce(account.promise);
+    mocks.notebookFillTrainingReviewFacts.mockResolvedValue(true);
+    mocks.notebookListTrainingReviews.mockResolvedValueOnce({
+      reviews: [
+        coachWeek("rev-b", "2026-12-14", "2026-12-20"),
+        coachWeek("rev-a", "2026-12-07", "2026-12-13"),
+      ],
+      total: 2,
+    });
+    await renderReviews();
+    expect(mocks.notebookTrainingMinutesSummary).not.toHaveBeenCalled();
+    expect(mocks.notebookFillTrainingReviewFacts).not.toHaveBeenCalled();
+    await act(async () => account.resolve({ written: 0, complete: true }));
+    await flush();
+    expect(mocks.notebookFillTrainingReviewFacts).toHaveBeenCalledTimes(2);
+    expect(mocks.notebookLogPendingSessions).toHaveBeenCalledTimes(1);
+    expect(mocks.notebookLogAccountTraining).toHaveBeenCalledTimes(1);
+  });
+
+  test("facts read from an incomplete log are shown, and read again with the list", async () => {
+    mocks.notebookLogAccountTraining.mockResolvedValueOnce({ written: 0, complete: false });
+    mocks.notebookFillTrainingReviewFacts.mockResolvedValue(true);
+    // Every read answers with a list of its own, as the command does.
+    mocks.notebookListTrainingReviews.mockImplementation(async () => ({
+      reviews: [coachWeek("rev-a", "2026-12-07", "2026-12-13")],
+      total: 1,
+    }));
+    await renderReviews();
+    expect(
+      host.querySelector('[data-testid="training-review-card-facts-rev-a-training-total"]'),
+    ).not.toBeNull();
+    expect(mocks.notebookFillTrainingReviewFacts).not.toHaveBeenCalled();
+    await renderReviews(1);
+    expect(mocks.notebookFillTrainingReviewFacts).toHaveBeenCalledTimes(1);
   });
 
   test("a Coach review's facts are shown but not stored when a block or the plan is unavailable, and a failed store still ends loading (area 3)", async () => {

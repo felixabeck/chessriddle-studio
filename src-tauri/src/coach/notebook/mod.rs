@@ -182,7 +182,8 @@ pub(crate) enum EditBase {
         #[serde(rename = "updatedAt")]
         updated_at: f64,
     },
-    /// The editor found no stored item (a game without a note, no training plan yet).
+    /// The editor found no stored item (a game without a note, no training plan yet, a
+    /// period without a review).
     Nothing,
     /// The player was told the item changed meanwhile and saves their version anyway.
     Replace,

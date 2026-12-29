@@ -16,7 +16,7 @@ use rusqlite::Connection;
 
 use super::{
     auto_log_since, meta_ms, note_failure, set_meta_ms, write_sessions, LoggedSession, PassFailure,
-    PassWritten, MAX_ACTIVE_GAP_MS,
+    PassWritten, TrainingLogged, MAX_ACTIVE_GAP_MS,
 };
 use crate::{
     chessriddle::{AccountError, AccountOwner},
@@ -42,8 +42,26 @@ const READ_TO_KEY: &str = "account_log_read_to";
 /// a day to spare for a clock set wrong and for answers that reach the server late.
 const READ_AGAIN_MS: i64 = 48 * 60 * 60 * 1000;
 
-/// A Coach turn and the Training page wait for the account, which may be busy or offline.
+/// A Coach turn, the Training page and a review reading its figures wait for the account, which may
+/// be busy or offline.
 const ACCOUNT_LOG_WAIT: Duration = Duration::from_secs(5);
+
+/// What one pass over the account did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AccountPass {
+    pub(crate) written: PassWritten,
+    /// `false` when a connected account could not be read, so puzzles may be missing from the log.
+    pub(crate) complete: bool,
+}
+
+impl From<PassWritten> for AccountPass {
+    fn from(written: PassWritten) -> Self {
+        Self {
+            written,
+            complete: true,
+        }
+    }
+}
 
 /// What a pass asks the account for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,9 +215,9 @@ pub(crate) async fn log_account_training(
     account: Option<&OnceLock<AccountOwner>>,
     notebook: &Arc<NotebookStore>,
     trigger: &str,
-) -> Result<PassWritten, NotebookError> {
+) -> Result<AccountPass, NotebookError> {
     let Some(owner) = account.and_then(OnceLock::get) else {
-        return Ok(PassWritten::default());
+        return Ok(PassWritten::default().into());
     };
     let report = |error: &NotebookError| {
         if *error != NotebookError::Cancelled {
@@ -213,7 +231,7 @@ pub(crate) async fn log_account_training(
         // Nothing to read yet: the pass that sets where logging starts.
         .filter(|window| window.from < window.to)
     else {
-        return Ok(PassWritten::default());
+        return Ok(PassWritten::default().into());
     };
     let read = tokio::time::timeout(
         ACCOUNT_LOG_WAIT,
@@ -230,39 +248,44 @@ pub(crate) async fn log_account_training(
                 );
             }
             let days = account_days(&period.attempts, window, &notebook.local_day());
-            notebook.write_account_log(window, days).await
+            notebook
+                .write_account_log(window, days)
+                .await
+                .map(AccountPass::from)
         }
         Err(AccountError::NotConnected) => notebook
             .restart_account_log(window.to)
             .await
-            .map(|()| PassWritten::default()),
+            .map(|()| PassWritten::default().into()),
         Err(error) => {
             log::warn!(
                 "notebook: puzzles solved elsewhere not logged after {trigger}: {error:?}; the \
                  next pass tries again"
             );
-            Ok(PassWritten::default())
+            Ok(AccountPass {
+                written: PassWritten::default(),
+                complete: false,
+            })
         }
     }
     .inspect_err(report)
 }
 
 /// Logs the ChessRiddle puzzles solved on the website or in the app, for the Training page that
-/// opens; answers how many training log entries were written or updated, so the page reads again
-/// when it is more than 0. Without a connected account, or with one that cannot be read now, 0; a
-/// notebook error is returned.
+/// opens and for the training figures of a review. Incomplete when a connected account could not be
+/// read; a notebook error is returned.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_log_account_training(
     state: tauri::State<'_, crate::StudioState>,
-) -> Result<u32, NotebookError> {
+) -> Result<TrainingLogged, NotebookError> {
     log_account_training(
         Some(&state.chessriddle),
         &state.notebook,
-        "the Training page opening",
+        "the Training page opening or a review reading its figures",
     )
     .await
-    .map(|written| written.created + written.updated)
+    .map(|pass| TrainingLogged::new(pass.written, pass.complete))
 }
 
 #[cfg(test)]

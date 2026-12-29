@@ -141,6 +141,9 @@ vi.mock("react-i18next", () => ({
 }));
 
 // Today's due rows read the Library; TrainingCalendar.test covers them (#21).
+vi.mock("@/state/playedGamesLog", () => ({
+  logPlayedGames: async () => ({ written: 0, complete: true }),
+}));
 vi.mock("./TrainingDueRows", () => ({
   TodayTrainingProvider: ({ children }: { children: React.ReactNode }) => children,
   TrainingDueRows: () => null,
@@ -371,8 +374,8 @@ beforeEach(() => {
   });
   mocks.notebookSkipTrainingReview.mockResolvedValue(undefined);
   mocks.notebookListTrainingReviews.mockResolvedValue({ reviews: [], total: 0 });
-  mocks.notebookLogPendingSessions.mockResolvedValue(0);
-  mocks.notebookLogAccountTraining.mockResolvedValue(0);
+  mocks.notebookLogPendingSessions.mockResolvedValue({ written: 0, complete: true });
+  mocks.notebookLogAccountTraining.mockResolvedValue({ written: 0, complete: true });
   mocks.notebookGetAutoLog.mockResolvedValue(true);
   mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
   mocks.notebookListCalendar.mockResolvedValue({
@@ -2070,6 +2073,40 @@ describe("CoachPage states (O9)", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
+    expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).toBeNull();
+  });
+
+  test("skipping a period the Coach reviewed meanwhile drops the offer without an error", async () => {
+    const facts = (newestWeeklyEndDate: string | null) => ({
+      planExists: true,
+      firstWeekday: 1,
+      newestWeeklyEndDate,
+      newestMonthlyEndDate: "2026-10-31",
+      hasWeekSessionNote: false,
+      hasMonthSessionNote: false,
+    });
+    mocks.notebookTrainingReviewOfferFacts.mockResolvedValueOnce(facts(null));
+    await act(async () => {
+      root.render(
+        <MantineProvider>
+          <Provider store={createTestStore()}>
+            <CoachPage today="2026-11-29" />
+          </Provider>
+        </MantineProvider>,
+      );
+    });
+    await act(async () => {});
+    const skip = host.querySelector<HTMLButtonElement>(
+      '[data-testid="coach-review-offer-skip-week"]',
+    );
+    expect(skip).not.toBeNull();
+    mocks.notebookSkipTrainingReview.mockRejectedValueOnce(new NotebookCommandError("conflict"));
+    mocks.notebookTrainingReviewOfferFacts.mockResolvedValueOnce(facts("2026-11-22"));
+    await act(async () => {
+      skip?.click();
+      for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    });
+    expect(host.querySelector('[data-testid="coach-review-offer-skip-error"]')).toBeNull();
     expect(host.querySelector('[data-testid="coach-review-offer-bar"]')).toBeNull();
   });
 

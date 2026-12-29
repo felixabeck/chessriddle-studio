@@ -3514,11 +3514,10 @@ async notebookSetAutoLog(settings: AutoLogSettings) : Promise<Result<AutoLogSett
 },
 /**
  * Logs the practice sessions no pass has logged yet, open ones up to their last answer, for the
- * Training page that opens (#21); answers how many training log entries were written or updated, so
- * the page reads again when it is more than 0. An unreadable practice store answers 0; a notebook
- * error is returned.
+ * Training page that opens (#21) and for the training figures of a review. Incomplete when the
+ * practice store could not be read; a notebook error is returned.
  */
-async notebookLogPendingSessions() : Promise<Result<number, NotebookError>> {
+async notebookLogPendingSessions() : Promise<Result<TrainingLogged, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_log_pending_sessions") };
 } catch (e) {
@@ -3528,11 +3527,10 @@ async notebookLogPendingSessions() : Promise<Result<number, NotebookError>> {
 },
 /**
  * Logs the ChessRiddle puzzles solved on the website or in the app, for the Training page that
- * opens; answers how many training log entries were written or updated, so the page reads again
- * when it is more than 0. Without a connected account, or with one that cannot be read now, 0; a
- * notebook error is returned.
+ * opens and for the training figures of a review. Incomplete when a connected account could not be
+ * read; a notebook error is returned.
  */
-async notebookLogAccountTraining() : Promise<Result<number, NotebookError>> {
+async notebookLogAccountTraining() : Promise<Result<TrainingLogged, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_log_account_training") };
 } catch (e) {
@@ -3548,9 +3546,9 @@ async notebookTrainingReviewOfferFacts(query: TrainingReviewOfferFactsQuery) : P
     else return { status: "error", error: e  as any };
 }
 },
-async notebookCreateTrainingReview(input: CreateTrainingReviewInput) : Promise<Result<TrainingReview, NotebookError>> {
+async notebookCreateTrainingReview(input: CreateTrainingReviewInput, base: EditBase) : Promise<Result<TrainingReview, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_create_training_review", { input }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_create_training_review", { input, base }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -4908,7 +4906,8 @@ export type EditBase =
  */
 { kind: "loaded"; updatedAt: number } | 
 /**
- * The editor found no stored item (a game without a note, no training plan yet).
+ * The editor found no stored item (a game without a note, no training plan yet, a
+ * period without a review).
  */
 { kind: "nothing" } | 
 /**
@@ -8115,6 +8114,20 @@ ply: number }
  * A hint for the position reached by `moves` (UCI) from the puzzle's decision position.
  */
 export type TrainingHintRequest = { puzzleId: number; decisionFen: string; moves: string[] }
+/**
+ * What a pass that the renderer asked for did.
+ */
+export type TrainingLogged = { 
+/**
+ * How many training log entries were written or updated; the page reads again when it is more
+ * than 0.
+ */
+written: number; 
+/**
+ * `false` when a source of the pass could not be read, so the log may lack training until a
+ * later pass.
+ */
+complete: boolean }
 export type TrainingMaterial = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; 
 /**
  * Where the material comes from, such as a course platform, a publisher or an author.

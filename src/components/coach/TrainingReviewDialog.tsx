@@ -1,4 +1,4 @@
-import { useAtomValue } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { noteTimeClassesAtom } from "@/state/atoms";
 import {
   Alert,
@@ -25,6 +25,7 @@ import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardG
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { updateTrainingLog } from "@/state/trainingLogPasses";
 import {
   buildRatingHistoryByLabel,
   parseTrainingReviewFacts,
@@ -117,6 +118,7 @@ export function TrainingReviewDialog({
 }) {
   const { t, i18n } = useTranslation();
   const noteTimeClasses = useAtomValue(noteTimeClassesAtom);
+  const atoms = useStore();
   const opened = target !== null;
 
   const [headerLoading, setHeaderLoading] = useState(false);
@@ -128,7 +130,7 @@ export function TrainingReviewDialog({
   const [endDate, setEndDate] = useState("");
   const [editReviewId, setEditReviewId] = useState<string | null>(null);
   // The `updatedAt` of the review being edited as loaded, and whether the next save replaces a
-  // change made since then (see `editBaseOf`).
+  // change made since then, for a new review one stored for its period (see `editBaseOf`).
   const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<number | null>(null);
   const [replaceChange, setReplaceChange] = useState(false);
 
@@ -253,14 +255,17 @@ export function TrainingReviewDialog({
             setStoredFactsReadable(true);
             const planState = await tauri.notebookGetTrainingPlan();
             if (isStale()) return;
-            const blocks = loadTrainingReviewFactBlocks({
-              periodKind: review.periodKind,
-              startDate: review.startDate,
-              endDate: review.endDate,
-              areas: planState.plan?.areas ?? [],
-              firstWeekday: planState.plan?.firstWeekday ?? 1,
-              noteTimeClasses,
-            });
+            const blocks = loadTrainingReviewFactBlocks(
+              {
+                periodKind: review.periodKind,
+                startDate: review.startDate,
+                endDate: review.endDate,
+                areas: planState.plan?.areas ?? [],
+                firstWeekday: planState.plan?.firstWeekday ?? 1,
+                noteTimeClasses,
+              },
+              updateTrainingLog(atoms),
+            );
             showFactBlocks(blocks, isStale);
             void fillReviewFacts(review.id, blocks);
           } else {
@@ -363,18 +368,21 @@ export function TrainingReviewDialog({
 
       // Load the three fact blocks independently; each ends as ok or unavailable.
       showFactBlocks(
-        loadTrainingReviewFactBlocks({
-          periodKind: offer.periodKind,
-          startDate: offer.startDate,
-          endDate: offer.endDate,
-          areas: loadedPlan?.areas ?? [],
-          firstWeekday: loadedPlan?.firstWeekday ?? 1,
-          noteTimeClasses,
-        }),
+        loadTrainingReviewFactBlocks(
+          {
+            periodKind: offer.periodKind,
+            startDate: offer.startDate,
+            endDate: offer.endDate,
+            areas: loadedPlan?.areas ?? [],
+            firstWeekday: loadedPlan?.firstWeekday ?? 1,
+            noteTimeClasses,
+          },
+          updateTrainingLog(atoms),
+        ),
         isStale,
       );
     },
-    [mintKey, showFactBlocks, noteTimeClasses, markFilled],
+    [atoms, mintKey, showFactBlocks, noteTimeClasses, markFilled],
   );
 
   useEffect(() => {
@@ -446,14 +454,17 @@ export function TrainingReviewDialog({
         return;
       }
 
-      const saved = await tauri.notebookCreateTrainingReview({
-        periodKind,
-        startDate,
-        endDate,
-        answers: prepared.answers,
-        ratings: prepared.ratings,
-        factsJson,
-      });
+      const saved = await tauri.notebookCreateTrainingReview(
+        {
+          periodKind,
+          startDate,
+          endDate,
+          answers: prepared.answers,
+          ratings: prepared.ratings,
+          factsJson,
+        },
+        editBaseOf(null, replaceChange),
+      );
       if (!openedRef.current) return;
       onSaved(saved);
     } catch (error) {

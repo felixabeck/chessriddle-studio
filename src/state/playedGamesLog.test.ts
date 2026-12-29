@@ -90,7 +90,7 @@ test("sends the player's finished games with their start, time and class, once",
         game(6, { time_control: "180+2" }),
         game(7, { date: "2026.12.07" }),
     );
-    expect(await logPlayedGames(store)).toBe(1);
+    expect(await logPlayedGames(store)).toEqual({ written: 1, complete: true });
     const sent = mocks.log.mock.calls[0][0];
     expect(sent).toEqual([
         {
@@ -107,13 +107,13 @@ test("sends the player's finished games with their start, time and class, once",
     const { coachNotebookRevisionAtom: revision } = await import("./coachNotebookRevision");
     expect(store.get(revision as typeof coachNotebookRevisionAtom)).toBe(1);
 
-    expect(await logPlayedGames(store)).toBe(0);
+    expect(await logPlayedGames(store)).toEqual({ written: 0, complete: true });
     expect(mocks.log).toHaveBeenCalledOnce();
 });
 
 test("reads no game while automatic logging is off", async () => {
     mocks.since.mockResolvedValue(null);
-    expect(await logPlayedGames(store)).toBe(0);
+    expect(await logPlayedGames(store)).toEqual({ written: 0, complete: true });
     expect(mocks.getGames).not.toHaveBeenCalled();
 });
 
@@ -123,7 +123,7 @@ test("games of a failed write go out with the next run; the failure is logged on
     await expect(logPlayedGames(store)).rejects.toThrow("busy");
     await expect(logPlayedGames(store)).rejects.toThrow("busy");
     expect(mocks.warnSafely).toHaveBeenCalledOnce();
-    expect(await logPlayedGames(store)).toBe(1);
+    expect(await logPlayedGames(store)).toEqual({ written: 1, complete: true });
 
     // A run that worked starts over: the next failure is said again.
     mocks.since.mockRejectedValueOnce(new Error("busy"));
@@ -140,10 +140,15 @@ test("a source that cannot be read is logged once and leaves the others alone", 
         if (id === "broken") throw new Error("no file");
         return { data: [game(1)], count: 1 };
     });
-    expect(await logPlayedGames(store)).toBe(1);
+    expect(await logPlayedGames(store)).toEqual({ written: 1, complete: false });
     await logPlayedGames(store);
     expect(mocks.warnSafely).toHaveBeenCalledOnce();
     expect(mocks.warnSafely.mock.calls[0][0]).toContain("no file");
+});
+
+test("a cancelled read of a source leaves the log incomplete", async () => {
+    mocks.getGames.mockRejectedValue(new DOMException("stopped", "AbortError"));
+    expect(await logPlayedGames(store)).toEqual({ written: 0, complete: false });
 });
 
 test("a queued run starts after a failed one and answers with its own failure", async () => {

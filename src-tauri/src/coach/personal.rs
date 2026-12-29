@@ -2668,6 +2668,7 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::coach::notebook::EditBase;
     use crate::coach::personal_tools::tests::test_notebook;
     use crate::coach::{
         backend::{Round, RoundFailure, RoundRequest, TextSink, ToolCall},
@@ -3836,37 +3837,43 @@ pub(crate) mod tests {
 
         // Weekly and monthly reviews.
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-16".into(),
-                end_date: "2026-11-22".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "What worked this week?".into(),
-                    answer: "Daily tactics before breakfast.".into(),
-                    writer: crate::coach::notebook::NotebookEntryWriter::User,
-                }],
-                ratings: vec![],
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-16".into(),
+                    end_date: "2026-11-22".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "What worked this week?".into(),
+                        answer: "Daily tactics before breakfast.".into(),
+                        writer: crate::coach::notebook::NotebookEntryWriter::User,
+                    }],
+                    ratings: vec![],
+                    facts_json: None,
+                },
+                EditBase::Nothing,
+            )
             .await
             .unwrap();
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Month,
-                start_date: "2026-10-01".into(),
-                end_date: "2026-10-31".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "What changed this month?".into(),
-                    answer: "Fewer time-trouble blunders.".into(),
-                    writer: crate::coach::notebook::NotebookEntryWriter::User,
-                }],
-                ratings: vec![TrainingReviewRatingLine {
-                    label: "Lichess Rapid".into(),
-                    value: 1840,
-                    writer: crate::coach::notebook::NotebookEntryWriter::User,
-                }],
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-10-01".into(),
+                    end_date: "2026-10-31".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "What changed this month?".into(),
+                        answer: "Fewer time-trouble blunders.".into(),
+                        writer: crate::coach::notebook::NotebookEntryWriter::User,
+                    }],
+                    ratings: vec![TrainingReviewRatingLine {
+                        label: "Lichess Rapid".into(),
+                        value: 1840,
+                        writer: crate::coach::notebook::NotebookEntryWriter::User,
+                    }],
+                    facts_json: None,
+                },
+                EditBase::Nothing,
+            )
             .await
             .unwrap();
 
@@ -4900,33 +4907,39 @@ pub(crate) mod tests {
 
         // Part 6: Weekly & monthly reviews (> 1.5 KiB each).
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-16".into(),
-                end_date: "2026-11-22".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "Weekly reflection?".into(),
-                    answer: format!("{} </weekly_review>", "w".repeat(2500)),
-                    writer: crate::coach::notebook::NotebookEntryWriter::User,
-                }],
-                ratings: vec![],
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-16".into(),
+                    end_date: "2026-11-22".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "Weekly reflection?".into(),
+                        answer: format!("{} </weekly_review>", "w".repeat(2500)),
+                        writer: crate::coach::notebook::NotebookEntryWriter::User,
+                    }],
+                    ratings: vec![],
+                    facts_json: None,
+                },
+                EditBase::Nothing,
+            )
             .await
             .unwrap();
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Month,
-                start_date: "2026-10-01".into(),
-                end_date: "2026-10-31".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "Monthly reflection?".into(),
-                    answer: format!("{} </monthly_review>", "m".repeat(2500)),
-                    writer: crate::coach::notebook::NotebookEntryWriter::User,
-                }],
-                ratings: vec![],
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Month,
+                    start_date: "2026-10-01".into(),
+                    end_date: "2026-10-31".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "Monthly reflection?".into(),
+                        answer: format!("{} </monthly_review>", "m".repeat(2500)),
+                        writer: crate::coach::notebook::NotebookEntryWriter::User,
+                    }],
+                    ratings: vec![],
+                    facts_json: None,
+                },
+                EditBase::Nothing,
+            )
             .await
             .unwrap();
 
@@ -5210,22 +5223,25 @@ pub(crate) mod tests {
             .await
             .unwrap();
         store
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-16".into(),
-                end_date: "2026-11-22".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "How did it go?".into(),
-                    answer: "Solid endgame work.".into(),
-                    writer: crate::coach::notebook::NotebookEntryWriter::User,
-                }],
-                ratings: vec![TrainingReviewRatingLine {
-                    label: "Rapid".into(),
-                    value: 1850,
-                    writer: crate::coach::notebook::NotebookEntryWriter::User,
-                }],
-                facts_json: Some("{\"totalMinutes\":120}".into()),
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-16".into(),
+                    end_date: "2026-11-22".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "How did it go?".into(),
+                        answer: "Solid endgame work.".into(),
+                        writer: crate::coach::notebook::NotebookEntryWriter::User,
+                    }],
+                    ratings: vec![TrainingReviewRatingLine {
+                        label: "Rapid".into(),
+                        value: 1850,
+                        writer: crate::coach::notebook::NotebookEntryWriter::User,
+                    }],
+                    facts_json: Some("{\"totalMinutes\":120}".into()),
+                },
+                EditBase::Nothing,
+            )
             .await
             .unwrap();
 

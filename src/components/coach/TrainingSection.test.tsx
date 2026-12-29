@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
+  TrainingLogged,
   TrainingMaterial,
   TrainingMaterialListResult,
   TrainingMinutesSummary,
@@ -338,9 +339,9 @@ describe("TrainingSection", () => {
       truncated: false,
     });
     mocks.notebookTrainingMinutesSummary.mockResolvedValue(makeMinutesSummary());
-    mocks.notebookLogPendingSessions.mockResolvedValue(0);
-    mocks.logPlayedGames.mockResolvedValue(0);
-    mocks.notebookLogAccountTraining.mockResolvedValue(0);
+    mocks.notebookLogPendingSessions.mockResolvedValue({ written: 0, complete: true });
+    mocks.logPlayedGames.mockResolvedValue({ written: 0, complete: true });
+    mocks.notebookLogAccountTraining.mockResolvedValue({ written: 0, complete: true });
     mocks.notebookGetAutoLog.mockResolvedValue(true);
     mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
     mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
@@ -2486,9 +2487,9 @@ describe("TrainingSection", () => {
 
   test("opening the page logs pending sessions once and reads the week again when it wrote (#21)", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
-    let answer!: (written: number) => void;
+    let answer!: (logged: TrainingLogged) => void;
     mocks.notebookLogPendingSessions.mockReturnValueOnce(
-      new Promise<number>((resolve) => {
+      new Promise<TrainingLogged>((resolve) => {
         answer = resolve;
       }),
     );
@@ -2500,7 +2501,7 @@ describe("TrainingSection", () => {
       ).length;
     const before = mocks.notebookListSessionNotes.mock.calls.length;
     const dayBefore = dayReads();
-    await act(async () => answer(2));
+    await act(async () => answer({ written: 2, complete: true }));
     expect(mocks.notebookLogPendingSessions).toHaveBeenCalledTimes(1);
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(before);
     // The day card too: its tasks' logged minutes and ticks come from the new entries.
@@ -2509,11 +2510,11 @@ describe("TrainingSection", () => {
 
   test("online games the page logs are read at once", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
-    let answer!: (written: number) => void;
+    let answer!: (logged: TrainingLogged) => void;
     mocks.logPlayedGames.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     await renderTraining("week");
     const before = mocks.notebookListSessionNotes.mock.calls.length;
-    await act(async () => answer(1));
+    await act(async () => answer({ written: 1, complete: true }));
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBeGreaterThan(before);
   });
 
@@ -2527,25 +2528,25 @@ describe("TrainingSection", () => {
 
   test("puzzles solved on the website reach the week without holding up the local pass", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
-    let answerLocal!: (written: number) => void;
-    let answerAccount!: (written: number) => void;
+    let answerLocal!: (logged: TrainingLogged) => void;
+    let answerAccount!: (logged: TrainingLogged) => void;
     mocks.notebookLogPendingSessions.mockReturnValueOnce(
-      new Promise<number>((resolve) => {
+      new Promise<TrainingLogged>((resolve) => {
         answerLocal = resolve;
       }),
     );
     mocks.notebookLogAccountTraining.mockReturnValueOnce(
-      new Promise<number>((resolve) => {
+      new Promise<TrainingLogged>((resolve) => {
         answerAccount = resolve;
       }),
     );
     await renderTraining("week");
     const reads = () => mocks.notebookListSessionNotes.mock.calls.length;
     const opened = reads();
-    await act(async () => answerLocal(1));
+    await act(async () => answerLocal({ written: 1, complete: true }));
     const afterLocal = reads();
     expect(afterLocal).toBeGreaterThan(opened);
-    await act(async () => answerAccount(1));
+    await act(async () => answerAccount({ written: 1, complete: true }));
     expect(mocks.notebookLogAccountTraining).toHaveBeenCalledTimes(1);
     expect(reads()).toBeGreaterThan(afterLocal);
   });
@@ -2570,15 +2571,15 @@ describe("TrainingSection", () => {
 
   test("a pass that writes nothing reads nothing again; a failed one leaves the page, a broken store shows its card (#21)", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
-    let answer!: (written: number) => void;
+    let answer!: (logged: TrainingLogged) => void;
     mocks.notebookLogPendingSessions.mockReturnValueOnce(
-      new Promise<number>((resolve) => {
+      new Promise<TrainingLogged>((resolve) => {
         answer = resolve;
       }),
     );
     await renderTraining("week");
     const before = mocks.notebookListSessionNotes.mock.calls.length;
-    await act(async () => answer(0));
+    await act(async () => answer({ written: 0, complete: true }));
     expect(mocks.notebookListSessionNotes.mock.calls.length).toBe(before);
 
     mocks.notebookLogPendingSessions.mockRejectedValueOnce(new NotebookCommandError("storage"));

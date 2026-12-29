@@ -253,16 +253,16 @@ async fn the_training_pages_pass_counts_an_entry_a_resumed_run_updated() {
     end_session(&sessions, "run-1".into(), DAY_START + 3 * MINUTE)
         .await
         .unwrap();
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(1));
 
     // The run is resumed and ends again: the page's pass updates its entry and says so.
     session(&sessions, riddle("run-1"), DAY_START + 5 * MINUTE, 2).await;
     end_session(&sessions, "run-1".into(), DAY_START + 7 * MINUTE)
         .await
         .unwrap();
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(1));
     assert_eq!(entries(&store).await.remove(0).exercises, Some(6));
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(0));
 }
 
 #[tokio::test]
@@ -1062,12 +1062,18 @@ async fn the_training_pages_pass_fails_open_on_the_practice_store_and_reports_th
         .await
         .unwrap();
     // A finished session no pass logged yet reaches the log when the page opens.
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(0));
 
     // The practice records cannot be read: the page reads on.
     let unconfigured = PracticeSessionStore::new();
-    assert_eq!(log_for_training_page(&unconfigured, &store).await, Ok(0));
+    assert_eq!(
+        log_for_training_page(&unconfigured, &store).await,
+        Ok(TrainingLogged {
+            written: 0,
+            complete: false
+        })
+    );
 
     // The notebook cannot be read: the page is told.
     let closed = NotebookStore::for_test_in_zone(
@@ -1088,6 +1094,14 @@ async fn the_training_pages_pass_fails_open_on_the_practice_store_and_reports_th
         log_for_training_page(&sessions, &store).await,
         Err(NotebookError::Cancelled)
     );
+}
+
+/// What a pass that read its source answers.
+fn logged(written: u32) -> Result<TrainingLogged, NotebookError> {
+    Ok(TrainingLogged {
+        written,
+        complete: true,
+    })
 }
 
 /// The one entry, whose session or task may have changed since.
@@ -1208,12 +1222,12 @@ async fn an_open_session_is_logged_up_to_its_last_answer_and_its_entry_grows() {
     let store = notebook(&dir).await;
     let sessions = practice_store(&dir);
     session(&sessions, riddle("tab"), DAY_START + MINUTE, 6).await;
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(1));
     let first = only_entry(&store).await;
     assert_eq!((first.minutes, first.exercises), (5, Some(6)));
 
     session(&sessions, riddle("tab"), DAY_START + 7 * MINUTE, 2).await;
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(1));
     let grown = only_entry(&store).await;
     assert_eq!(grown.id, first.id);
     assert_eq!((grown.minutes, grown.exercises), (7, Some(8)));
@@ -1222,7 +1236,7 @@ async fn an_open_session_is_logged_up_to_its_last_answer_and_its_entry_grows() {
     end(&sessions, &store, "tab").await;
     assert_eq!(only_entry(&store).await, grown);
     session(&sessions, practice("open"), DAY_START + 60 * MINUTE, 6).await;
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(1));
     let open = entries(&store)
         .await
         .into_iter()
@@ -1230,7 +1244,7 @@ async fn an_open_session_is_logged_up_to_its_last_answer_and_its_entry_grows() {
         .unwrap();
     store.delete_session_note(open.id).await.unwrap();
     session(&sessions, practice("open"), DAY_START + 66 * MINUTE, 6).await;
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(0));
     assert_eq!(only_entry(&store).await.id, first.id);
 }
 
@@ -1282,7 +1296,7 @@ async fn an_entry_grows_after_an_edit_that_keeps_its_minutes_and_not_after_one_t
     input.minutes = 6;
     save(&store, input).await;
     session(&sessions, riddle("tab"), DAY_START + 9 * MINUTE, 4).await;
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(0));
     assert_eq!(only_entry(&store).await.minutes, 6);
 }
 
@@ -1620,9 +1634,9 @@ async fn the_pass_attaches_an_entry_that_lost_its_task_to_another_of_its_trainer
         .await
         .unwrap();
     assert_eq!(only_entry(&store).await.task_id, None);
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(1));
     assert_eq!(only_entry(&store).await.task_id, Some(second.id));
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(0));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(0));
 }
 
 #[tokio::test]
@@ -1676,7 +1690,7 @@ async fn an_entry_whose_deletion_is_undone_grows_with_its_session_again() {
     assert!(entries(&store).await.is_empty());
     store.undo_coach_change(deleted.change_id).await.unwrap();
     session(&sessions, riddle("tab"), DAY_START + 7 * MINUTE, 2).await;
-    assert_eq!(log_for_training_page(&sessions, &store).await, Ok(1));
+    assert_eq!(log_for_training_page(&sessions, &store).await, logged(1));
     let back = only_entry(&store).await;
     assert_eq!((back.id, back.minutes), (id, 7));
 }

@@ -8,6 +8,7 @@ import { AppModal } from "@/components/common/AppModal";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import type { CoachTrainingView } from "@/routes/coach";
+import { startTrainingLogPasses } from "@/state/trainingLogPasses";
 import { mapProposalToEditorSuggestion, type PlanEditorSuggestion } from "@/utils/coach/training";
 import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
 import type { CalendarDate } from "@/utils/coach/week";
@@ -188,14 +189,10 @@ export function TrainingSection({
     // An answer is kept while the page is mounted, even after a newer pass started (a plan
     // Retry): what an earlier pass wrote is read again either way.
     void reloadNonce;
-    for (const pass of [
-      tauri.notebookLogPendingSessions(),
-      tauri.notebookLogAccountTraining(),
-      // The player's online games: the renderer knows their databases, so it hands them over.
-      import("@/state/playedGamesLog").then(({ logPlayedGames }) => logPlayedGames(atoms)),
-    ]) {
+    const { sessions, account, games } = startTrainingLogPasses(atoms);
+    for (const pass of [sessions, account, games]) {
       pass
-        .then((written) => {
+        .then(({ written }) => {
           if (mountedRef.current && written > 0) setSessionsReloadNonce((n) => n + 1);
         })
         .catch((error: unknown) => {

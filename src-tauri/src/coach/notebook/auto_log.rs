@@ -41,6 +41,8 @@ use std::{
 };
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use specta::Type;
 use uuid::Uuid;
 
 use super::{
@@ -465,6 +467,27 @@ pub(crate) struct PassWritten {
     pub(crate) updated: u32,
 }
 
+/// What a pass that the renderer asked for did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingLogged {
+    /// How many training log entries were written or updated; the page reads again when it is more
+    /// than 0.
+    pub(crate) written: u32,
+    /// `false` when a source of the pass could not be read, so the log may lack training until a
+    /// later pass.
+    pub(crate) complete: bool,
+}
+
+impl TrainingLogged {
+    fn new(written: PassWritten, complete: bool) -> Self {
+        Self {
+            written: written.created + written.updated,
+            complete,
+        }
+    }
+}
+
 /// The ledger id of a day's short sessions of one activity is this, the activity and the date.
 const SHORT_SESSIONS_PREFIX: &str = "short-";
 
@@ -781,33 +804,32 @@ pub(crate) async fn log_pending_sessions(
     result
 }
 
-/// The pass the Training page runs when it opens (#21), beside its first reads: sessions no pass
-/// logged yet (one still open in a trainer's tab, one the practice store's open sweep closed, or
-/// one whose end hook failed) reach the log, and the page reads again when this answers more than
-/// 0. Answers how many entries were written or updated. A practice store that cannot be read fails
-/// open (`0`, logged by the pass); a notebook failure, `Cancelled` included, is the page's to
+/// The pass the Training page runs when it opens (#21), beside its first reads, and a review before
+/// it reads its figures: sessions no pass logged yet (one still open in a trainer's tab, one the
+/// practice store's open sweep closed, or one whose end hook failed) reach the log. A practice
+/// store that cannot be read fails open (incomplete, logged by the pass); a notebook failure, `Cancelled` included, is the page's to
 /// handle.
 pub(crate) async fn log_for_training_page(
     practice: &PracticeSessionStore,
     notebook: &Arc<NotebookStore>,
-) -> Result<u32, NotebookError> {
-    match log_pending_sessions(practice, notebook, "the Training page opening").await {
-        Ok(written) => Ok(written.created + written.updated),
+) -> Result<TrainingLogged, NotebookError> {
+    let trigger = "the Training page opening or a review reading its figures";
+    match log_pending_sessions(practice, notebook, trigger).await {
+        Ok(written) => Ok(TrainingLogged::new(written, true)),
         Err(PassFailure::Cancelled) => Err(NotebookError::Cancelled),
         Err(PassFailure::Notebook(error)) => Err(error),
-        Err(PassFailure::Practice(_)) => Ok(0),
+        Err(PassFailure::Practice(_)) => Ok(TrainingLogged::new(PassWritten::default(), false)),
     }
 }
 
 /// Logs the practice sessions no pass has logged yet, open ones up to their last answer, for the
-/// Training page that opens (#21); answers how many training log entries were written or updated, so
-/// the page reads again when it is more than 0. An unreadable practice store answers 0; a notebook
-/// error is returned.
+/// Training page that opens (#21) and for the training figures of a review. Incomplete when the
+/// practice store could not be read; a notebook error is returned.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_log_pending_sessions(
     state: tauri::State<'_, crate::StudioState>,
-) -> Result<u32, NotebookError> {
+) -> Result<TrainingLogged, NotebookError> {
     log_for_training_page(&state.practice_sessions, &state.notebook).await
 }
 

@@ -144,8 +144,8 @@ beforeEach(() => {
     },
     setupDismissed: false,
   });
-  mocks.notebookLogPendingSessions.mockResolvedValue(0);
-  mocks.notebookLogAccountTraining.mockResolvedValue(0);
+  mocks.notebookLogPendingSessions.mockResolvedValue({ written: 0, complete: true });
+  mocks.notebookLogAccountTraining.mockResolvedValue({ written: 0, complete: true });
   mocks.notebookGetAutoLog.mockResolvedValue(true);
   mocks.notebookSetAutoLog.mockImplementation(async (on: boolean) => on);
   mocks.notebookListCalendar.mockResolvedValue({

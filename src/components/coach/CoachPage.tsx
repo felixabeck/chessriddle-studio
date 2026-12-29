@@ -260,7 +260,10 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
       } catch (error) {
         if (!mountedRef.current) return;
         const code = notebookErrorCode(error);
-        if (code !== "cancelled") {
+        if (code === "conflict") {
+          // The period has a review by now, by the Coach for example: the offer is out of date.
+          await loadReviewOffers();
+        } else if (code !== "cancelled") {
           setSkipOfferError(code);
         }
       } finally {

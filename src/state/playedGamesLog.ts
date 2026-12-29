@@ -1,5 +1,5 @@
 import type { createStore } from "jotai";
-import type { NormalizedGame, PlayedGameInput } from "@/bindings";
+import type { NormalizedGame, PlayedGameInput, TrainingLogged } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
@@ -42,7 +42,13 @@ async function playedMs(game: NormalizedGame): Promise<number> {
 /** Ids of the games native has taken since Studio started. */
 const taken = new Set<string>();
 
-async function collectGames(store: Store, since: number): Promise<PlayedGameInput[]> {
+type CollectedGames = {
+    games: PlayedGameInput[];
+    /** `false` when a source's list could not be read; a later run may find its games. */
+    complete: boolean;
+};
+
+async function collectGames(store: Store, since: number): Promise<CollectedGames> {
     const identity = store.get(ownGamesIdentityAtom);
     const sessions = store.get(sessionsAtom);
     const ownNames = effectiveOwnNames(identity.names, sessions);
@@ -51,6 +57,7 @@ async function collectGames(store: Store, since: number): Promise<PlayedGameInpu
     const oldest = Math.max(since, Date.now() - MAX_LOOK_BACK_MS) - DAY_MS;
     const oldestDate = new Date(oldest).toISOString().slice(0, 10).replaceAll("-", ".");
     const found = new Map<string, PlayedGameInput>();
+    let complete = true;
 
     const readGame = async (game: NormalizedGame) => {
         const startedAt = startOfGame(game);
@@ -90,6 +97,8 @@ async function collectGames(store: Store, since: number): Promise<PlayedGameInpu
                 return "continue";
             },
         );
+        // Cancelled too: the database folder may have changed while the list was read.
+        if (outcome.status !== "ok") complete = false;
         if (outcome.status === "failed") {
             failed += 1;
             lastError = outcome.error;
@@ -106,7 +115,7 @@ async function collectGames(store: Store, since: number): Promise<PlayedGameInpu
             logged.delete(`source ${source.sourceId}`);
         }
     }
-    return [...found.values()];
+    return { games: [...found.values()], complete };
 }
 
 /** The failures logged since they last went away, so one that stays is logged once. */
@@ -120,11 +129,11 @@ function logOnce(kind: string, message: string): void {
 }
 
 /** One run; a failure is logged once until a run works again. */
-async function runOnce(store: Store): Promise<number> {
+async function runOnce(store: Store): Promise<TrainingLogged> {
     try {
-        const written = await writeGames(store);
+        const result = await writeGames(store);
         for (const kind of logged) if (kind.startsWith(NOTEBOOK_KIND)) logged.delete(kind);
-        return written;
+        return result;
     } catch (error) {
         logOnce(
             `${NOTEBOOK_KIND}${notebookErrorCode(error)}`,
@@ -134,10 +143,10 @@ async function runOnce(store: Store): Promise<number> {
     }
 }
 
-async function writeGames(store: Store): Promise<number> {
+async function writeGames(store: Store): Promise<TrainingLogged> {
     const since = await tauri.notebookPlayedGamesSince();
-    if (since === null) return 0;
-    const games = await collectGames(store, since);
+    if (since === null) return { written: 0, complete: true };
+    const { games, complete } = await collectGames(store, since);
     let written = 0;
     for (let from = 0; from < games.length; from += GAMES_PER_CALL) {
         const batch = games.slice(from, from + GAMES_PER_CALL);
@@ -145,20 +154,20 @@ async function writeGames(store: Store): Promise<number> {
         for (const { contentId } of batch) taken.add(contentId);
     }
     if (written > 0) store.set(coachNotebookRevisionAtom, (n) => n + 1);
-    return written;
+    return { written, complete };
 }
 
-let running: Promise<number> | null = null;
-let following: Promise<number> | null = null;
+let running: Promise<TrainingLogged> | null = null;
+let following: Promise<TrainingLogged> | null = null;
 
 /**
  * Writes the player's online games that the training log does not have yet, and answers how many
- * entries it wrote. One run at a time: a call during a run gets the one run that follows it, so
+ * entries it wrote and whether it could read every source. One run at a time: a call during a run gets the one run that follows it, so
  * games downloaded meanwhile are not missed. Rejects with the notebook's error.
  */
-export function logPlayedGames(store: Store): Promise<number> {
+export function logPlayedGames(store: Store): Promise<TrainingLogged> {
     if (following) return following;
-    const start = (): Promise<number> => {
+    const start = (): Promise<TrainingLogged> => {
         const run = runOnce(store).finally(() => {
             if (running === run) running = null;
         });
@@ -167,7 +176,7 @@ export function logPlayedGames(store: Store): Promise<number> {
     };
     if (!running) return start();
     const next = running
-        .catch(() => 0)
+        .catch(() => undefined)
         .then(() => {
             following = null;
             return start();

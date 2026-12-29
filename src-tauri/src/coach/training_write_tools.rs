@@ -2994,18 +2994,21 @@ mod tests {
 
         // The player's own answer sent back beside a new one stays the player's.
         fx.notebook
-            .create_training_review(CreateTrainingReviewInput {
-                period_kind: TrainingReviewPeriodKind::Week,
-                start_date: "2026-11-16".into(),
-                end_date: "2026-11-22".into(),
-                answers: vec![TrainingReviewAnswer {
-                    question: "Mood".into(),
-                    answer: "Good.".into(),
-                    writer: NotebookEntryWriter::User,
-                }],
-                ratings: vec![],
-                facts_json: None,
-            })
+            .create_training_review(
+                CreateTrainingReviewInput {
+                    period_kind: TrainingReviewPeriodKind::Week,
+                    start_date: "2026-11-16".into(),
+                    end_date: "2026-11-22".into(),
+                    answers: vec![TrainingReviewAnswer {
+                        question: "Mood".into(),
+                        answer: "Good.".into(),
+                        writer: NotebookEntryWriter::User,
+                    }],
+                    ratings: vec![],
+                    facts_json: None,
+                },
+                EditBase::Nothing,
+            )
             .await
             .unwrap();
         let both = json!({ "period": "week", "date": "2026-11-18",

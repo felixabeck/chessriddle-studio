@@ -2084,11 +2084,11 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         // The automatic training log (#21): on, and nothing new to log when the page opens.
         notebook_get_auto_log: { result: { on: true, fastGames: false } },
         notebook_set_auto_log: { result: { on: false, fastGames: false } },
-        notebook_log_pending_sessions: { result: 0 },
+        notebook_log_pending_sessions: { result: { written: 0, complete: true } },
         // No online games are read and no time on own games is kept.
         notebook_played_games_since: { result: null },
         notebook_record_analysis_time: { result: 0 },
-        notebook_log_account_training: { result: 0 },
+        notebook_log_account_training: { result: { written: 0, complete: true } },
         notebook_lesson_training_items: { result: { items: [], groups: [] } },
         notebook_create_tasks: {
             result: [

@@ -67,7 +67,8 @@ impl Fixture {
         let (owner, _running, _dir) = connected(&server).await;
         let written = log_account_training(Some(&owner), &self.store, "a test")
             .await
-            .unwrap();
+            .unwrap()
+            .written;
         (written, server.asked())
     }
 }
@@ -172,10 +173,10 @@ async fn attempts_in_studio_duels_and_arenas_are_left_out() {
     });
     let (owner, _running, _dir) = connected(&Server::answering(&arena.to_string())).await;
     fx.now.store(DAY_START + 2 * DAY_MS, Ordering::SeqCst);
-    let written = log_account_training(Some(&owner), &fx.store, "a test")
+    let pass = log_account_training(Some(&owner), &fx.store, "a test")
         .await
         .unwrap();
-    assert_eq!(written, PassWritten::default());
+    assert_eq!(pass, PassWritten::default().into());
 }
 
 #[tokio::test]
@@ -283,10 +284,10 @@ async fn without_a_connected_account_logging_starts_when_one_is_connected() {
     )
     .await;
     fx.now.store(DAY_START + 9 * HOUR, Ordering::SeqCst);
-    let written = log_account_training(Some(&owner), &fx.store, "a test")
+    let pass = log_account_training(Some(&owner), &fx.store, "a test")
         .await
         .unwrap();
-    assert_eq!(written, PassWritten::default());
+    assert_eq!(pass, PassWritten::default().into());
     let (_, asked) = fx.pass(DAY_START + 10 * HOUR, &[]).await;
     assert_eq!(since(&asked), "2023-11-15T09:00:00.000Z");
 }
@@ -296,10 +297,11 @@ async fn an_account_that_cannot_be_read_is_read_from_the_same_moment_later() {
     let fx = Fixture::new().await;
     fx.now.store(DAY_START + 9 * HOUR, Ordering::SeqCst);
     let (owner, _running, _dir) = connected(&Server::answering("no answer")).await;
-    let written = log_account_training(Some(&owner), &fx.store, "a test")
+    let pass = log_account_training(Some(&owner), &fx.store, "a test")
         .await
         .unwrap();
-    assert_eq!(written, PassWritten::default());
+    assert_eq!(pass.written, PassWritten::default());
+    assert!(!pass.complete);
     let (written, asked) = fx
         .pass(DAY_START + 10 * HOUR, &website(1, DAY_START + 8 * HOUR, 3))
         .await;
