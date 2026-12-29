@@ -43265,7 +43265,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### With automatic review off, paused or without an engine, switching a game source off or removing a name changes nothing in Insights
 
-* **ID:** f-20261229-40 · **Status:** open · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-40 · **Status:** handled · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `reconcile_source` (`src-tauri/src/coach/review_cache.rs:1041-1177`) decides from the content id and the listing alone which stored review is shown, due or deleted. It knows neither the player's side nor that an edited game is the same game, and it deletes a review before its successor exists.
@@ -43278,6 +43278,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** renderer, red today: review one game, `enabled: false`, switch the source off: the window is empty and `analyzeGame` did not run again; switch it on, still disabled: the review is back. Same with the name removed and added. Controls: with review on the source also leaves; a source gone from the catalog is deleted; `Analyses` is unchanged.
   * Tests that pin the deletion today: `prune_sources_deletes_dropped_source_summaries` and the prune cases of `backgroundReviewer.test.ts`; agent choices, no quoted decision of Felix asks for deletion. `docs/coach.md:257` ("a pause ... holds it") needs one clause.
 * **Prior art:** f-20261224-73 is another effect of "no pass while off", handled in its own place. d-20261129-24 wants the visible state to follow the switch at once.
+* **Done, 2026-12-29:** settled together with f-20261229-37, -38, -39 and -40 in one change (commit "fix(coach): keep the review of an edited, renamed or switched-off game"); decision recorded in the same push.
+* **What changed:** `SwitchedOffSources` (cache schema 7) hides a switched-off source and brings it back complete. While the phase is `off`, `paused`, `noEngine` or `engineFailed`, a pass without the engine follows changed sources and names, once per change and once after the start; a source that could not be read is tried again after the poll interval.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"e481702c0a4c774cb23415e953f1339becbea308b27f9f50837a088233ad401a","header_sha256":"2c672fe19facdc89d4a39829db3aa2630c79b306773f5009d4b7c4cc3e8df323","header_status":"handled","input_sha256":"18983b1dbf0a6a6cf75cb62647e94b8c0f9866e544f60dffb51d617ad53ccd75","kind":"mutation-receipt","operation":"53e49e1c8bf8dc255327f7b614d2dc173113a03c3f5adb9eab761c45440894d6","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-40"],"target":"f-20261229-40","v":1} -->
 
 ### A review the player asked the Coach for is dropped without a word when the game gets a comment before it was reviewed
 
