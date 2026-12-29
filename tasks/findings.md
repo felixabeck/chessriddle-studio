@@ -42882,7 +42882,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The Coach says it switched to Dim although nothing changes in Light or Auto, and twelve settings have neither a Coach tool nor a named gap
 
-* **ID:** f-20261229-14 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-14 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `src/utils/coach/studioSettingsRegistry.ts:113-128`; `src/utils/coach/studioTools.ts:296-340`; `src/state/atoms/preferences.ts:162-164`; `src/components/settings/ThemeButton.tsx:20-39`; `src/state/coachToolHost.ts`; `src/App.tsx:284`, `:304-310`; `src-tauri/src/coach/studio_tools.rs` (`StudioSettingKey`, tool description); `docs/coach.md:399-420`
@@ -42892,6 +42892,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * The settings with neither a tool nor a line: (1) theme Auto, Light, Dark; (2) automatic review on/off; (3) include older games; (4) what a report does with marks; (5) last-move highlight colour and (6) its opacity; (7) board border colour; (8) spell check; (9) language; (10) title bar; (11) restore open tabs; (12) keyboard shortcuts and drawing keys. Said only in code: the working folders, the Coach's own model and engine. Outside Settings (not a complete search): offline puzzle rating range and theme, reply pace, coordinates options.
 * **Proof:** with the scheme `light`, set the theme to `dim` through `studioSettings` and expect `isDimActive` true and the scheme `dark` (red today). Control: with `dark` it works today. For each added setting: `read` lists it and `set` stores it.
 * **Prior art:** d-20261220-20; commit 4af25194c brought the list and gives no reason for the missing ones.
+* **Closed:** 2026-12-29, commit 1e528628e. `theme` (auto, light, dark, dim) replaces `themeVariant` in `studio_settings`, through `src/state/themeChoice.ts`, which the Settings control uses too. `ThemeVariantSync`, inside Mantine's provider, hands the scheme's setter and its stored value to the Coach (`coachColorSchemeAtom`); a refused write is taken back and answered `notStored`.
+  * Added to the list: automatic review, older games, report marks, last-move colour and opacity, border colour, spell check, language, title bar (only where Settings offers it), restored tabs, and from outside Settings the reply pace and the offline puzzles' rating range. Named in the gap list of `docs/coach.md` with the reason: keyboard shortcuts and drawing keys, the working folders, the Coach's model, effort and engine, the offline puzzles' theme, the options of the Coordinates tab.
+  * The five atoms for one field of a settings object share `fieldAtom`. The total bundle ceiling rose with `d-20261229-15`.
+  * **Proof:** `ThemeVariantSync.test.tsx` sets Dim on Light through `studioSettings` with Mantine's real manager and sees the window in Dim; `studioTools.test.ts` covers each added setting, refused writes and a stopped language change. Not driven in the real application window.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"a5833d601d9edd236897ade56231c3b508c0eb35590e76166088b53890c8b779","header_sha256":"06d79d4574d280594ac69c1226e38c07def6dc5a9f9b906c365e2936668e70da","header_status":"handled","input_sha256":"1a7d7af39d9928dd231f9c061ec159f675ed437913e5c9b3d161baf090c60eb1","kind":"mutation-receipt","operation":"dd805eeb5805bf0cf778e4931fea4aca658d301469b0c4de83361005ab329487","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-14"],"target":"f-20261229-14","v":1} -->
 
 ### A finished Coach answer wipes what the player is typing in the open training plan editor, and the conflict check never fires
 
