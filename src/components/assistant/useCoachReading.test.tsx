@@ -27,11 +27,14 @@ vi.mock("./coachReading", async () => {
     readAnswer: mocks.readAnswer,
     stopReading: mocks.stopReading,
     syncReadingSpeed: mocks.syncReadingSpeed,
+    speechCatalog: vi.fn(),
+    speechReadiness: vi.fn(),
   };
 });
 
 const { coachReadAloudAtom, coachVoiceSpeedAtom } = await import("@/state/atoms");
 const { coachReadingAtom, voiceQuestionIdsAtom } = await import("./coachReading");
+const { voiceInputAtom } = await import("./coachVoiceInput");
 const { useCoachReading } = await import("./useCoachReading");
 
 const question = (id: string, text = "Welcher Zug?"): PersonalMessage => ({
@@ -113,6 +116,25 @@ describe("useCoachReading", () => {
       list: [question("q1"), answer("a1"), question("q2"), answer("a2")],
     });
     expect(mocks.readAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    { kind: "starting", sessionId: "s" },
+    { kind: "recording", sessionId: "s", level: 0, startedAt: 0 },
+    { kind: "recognizing", sessionId: "s" },
+  ] as const)("an answer completing while voice input is $kind is not read", (status) => {
+    const first = [question("q1")];
+    store.set(voiceQuestionIdsAtom, new Set(["q1", "q2"]));
+    const view = mount("c1", first);
+    act(() => store.set(voiceInputAtom, status));
+    view.rerender({ id: "c1", list: [...first, answer("a1")] });
+    expect(mocks.readAnswer).not.toHaveBeenCalled();
+
+    // Nor afterwards; the next answer is read again.
+    act(() => store.set(voiceInputAtom, { kind: "idle" }));
+    view.rerender({ id: "c1", list: [...first, answer("a1"), question("q2"), answer("a2")] });
+    expect(mocks.readAnswer).toHaveBeenCalledTimes(1);
+    expect(mocks.readAnswer.mock.calls[0][1]).toMatchObject({ id: "a2" });
   });
 
   test("another conversation's answers are not read by themselves, and the reading stops", () => {

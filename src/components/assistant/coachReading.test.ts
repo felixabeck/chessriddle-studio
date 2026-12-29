@@ -1,8 +1,9 @@
 import { createStore } from "jotai";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { PersonalSegment } from "@/bindings";
-import type { PersonalAnswerMessage } from "@/state/personalCoach";
-import type { SpeechCatalogEntry, SpeechVoiceEntry } from "@/utils/coach/speechCatalog";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { CoachChangeRecord, PersonalSegment } from "@/bindings";
+import type { PersonalAnswerChangesState, PersonalAnswerMessage } from "@/state/personalCoach";
+import { LINUX_SPEECH_HELPER as HELPER, signedDownload } from "@/tests/speechCatalog";
+import type { SpeechVoiceEntry } from "@/utils/coach/speechCatalog";
 
 const mocks = vi.hoisted(() => ({
     speechInstalled: vi.fn(),
@@ -34,9 +35,11 @@ vi.mock("@/utils/coach/speechCatalog", async (importOriginal) => ({
 }));
 
 const { coachVoicesAtom, coachVoiceSpeedAtom, soundVolumeAtom } = await import("@/state/atoms");
+const { newPersonalConversation, personalConversationAtom } = await import("@/state/personalCoach");
 const reading = await import("./coachReading");
 const {
     applyPlaybackEvent,
+    CHANGES_WAIT_MS,
     coachReadingAtom,
     coachReadingProblemAtom,
     installOfferedVoice,
@@ -50,20 +53,10 @@ const {
     voiceOfferAtom,
 } = reading;
 
-const signed = { size: 1, downloadLink: "https://example.com/a.tar.gz", signature: "sig" };
 const credit = {
     author: "A",
     website: "https://example.com",
     license: { name: "CC0", url: "https://example.com/cc0" },
-};
-const HELPER: SpeechCatalogEntry = {
-    kind: "helper",
-    id: "helper-linux",
-    os: "linux",
-    version: "1.0.0",
-    protocol: 1,
-    sha256: "a".repeat(64),
-    ...signed,
 };
 const GERMAN: SpeechVoiceEntry = {
     kind: "voice",
@@ -73,7 +66,7 @@ const GERMAN: SpeechVoiceEntry = {
     name: "Thorsten",
     credit,
     sha256: "b".repeat(64),
-    ...signed,
+    ...signedDownload,
 };
 const OTHER: SpeechVoiceEntry = {
     ...GERMAN,
@@ -238,6 +231,65 @@ describe("readAnswer", () => {
         await Promise.all([first, second]);
         expect(mocks.speechPlay).toHaveBeenCalledTimes(1);
         expect(store.get(coachReadingAtom)?.messageId).toBe("answer-2");
+    });
+});
+
+describe("the changes an answer made", () => {
+    const change = { id: "change-1" } as CoachChangeRecord;
+    const show = (changes: PersonalAnswerChangesState) =>
+        store.set(personalConversationAtom, {
+            ...newPersonalConversation(),
+            messages: [{ ...GERMAN_ANSWER, changes }],
+        });
+    const spoken = () =>
+        mocks.speechPlay.mock.calls[0][0].chunks.map((chunk: { text: string }) => chunk.text);
+
+    /** A reading that has everything but the list of changes. */
+    async function waiting() {
+        vi.useFakeTimers();
+        show({ status: "loading" });
+        // As it was added to the conversation: without its changes.
+        const done = readAnswer(store, GERMAN_ANSWER, null, "en-US", true);
+        await vi.advanceTimersByTimeAsync(CHANGES_WAIT_MS / 2);
+        expect(mocks.speechPlay).not.toHaveBeenCalled();
+        return { done };
+    }
+    afterEach(() => vi.useRealTimers());
+
+    test("are said when their list is read only after the answer was added", async () => {
+        const { done } = await waiting();
+        // The conversation moves on in other ways first.
+        show({ status: "loading" });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(mocks.speechPlay).not.toHaveBeenCalled();
+        show({ status: "loaded", changes: [change] });
+        await done;
+        expect(spoken().at(-1)).toBe("Changes");
+    });
+
+    test.each<PersonalAnswerChangesState>([
+        { status: "loaded", changes: [] },
+        { status: "failed" },
+    ])("an empty or failed list adds no sentence", async (changes) => {
+        const { done } = await waiting();
+        show(changes);
+        await done;
+        expect(spoken()).not.toContain("Changes");
+    });
+
+    test("a list that does not come does not hold the answer back", async () => {
+        const { done } = await waiting();
+        await vi.advanceTimersByTimeAsync(CHANGES_WAIT_MS / 2);
+        await done;
+        expect(spoken()).not.toContain("Changes");
+    });
+
+    test("a stop during the wait plays nothing", async () => {
+        const { done } = await waiting();
+        stopReading(store);
+        // The wait ends with the reading, before its list or its bound.
+        await done;
+        expect(mocks.speechPlay).not.toHaveBeenCalled();
     });
 });
 

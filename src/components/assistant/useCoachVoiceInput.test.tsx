@@ -2,6 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
 import { act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { mutate } from "swr";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { VoiceInput } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -9,6 +10,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 const mocks = vi.hoisted(() => ({
   listen: vi.fn(),
   unlisten: vi.fn(),
+  speechInstalled: vi.fn(),
   voiceInputCancel: vi.fn(async () => true),
 }));
 
@@ -17,10 +19,7 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@/platform/tauri", () => ({
   tauri: {
-    speechInstalled: async () => [
-      { id: "helper-linux", sha256: "a" },
-      { id: "recognizer", sha256: "b" },
-    ],
+    speechInstalled: mocks.speechInstalled,
     voiceInputStart: async () => null,
     voiceInputStop: async () => true,
     voiceInputCancel: mocks.voiceInputCancel,
@@ -28,16 +27,28 @@ vi.mock("@/platform/tauri", () => ({
   tauriSubscriptions: { voiceInput: mocks.listen },
 }));
 vi.mock("@/platform/native", () => ({ platform: () => "linux", warn: vi.fn() }));
+vi.mock("@/hooks/useProgress", () => ({
+  useProgress: () => ({ progress: 0, finished: false, isActive: false, item: null }),
+}));
 vi.mock("@/utils/coach/speechCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/utils/coach/speechCatalog")>()),
   getSpeechCatalog: async () => [
     { kind: "helper", id: "helper-linux", os: "linux", version: "1", protocol: 1, sha256: "a" },
-    { kind: "recognizer", id: "recognizer", sha256: "b" },
+    {
+      kind: "recognizer",
+      id: "recognizer",
+      sha256: "b",
+      size: 1,
+      credit: { author: "A", website: "https://e.com", license: { name: "MIT", url: "" } },
+    },
   ],
 }));
 
 const { useCoachVoiceInput } = await import("./useCoachVoiceInput");
 const { startVoiceInput, voiceInputAtom } = await import("./coachVoiceInput");
+
+const HELPER = { id: "helper-linux", sha256: "a" };
+const RECOGNIZER = { id: "recognizer", sha256: "b" };
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -102,6 +113,7 @@ const text = (value: string): VoiceInput["kind"] => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.listen.mockResolvedValue(mocks.unlisten);
+  mocks.speechInstalled.mockResolvedValue([HELPER, RECOGNIZER]);
   store = createStore();
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -165,6 +177,28 @@ describe("useCoachVoiceInput", () => {
     expect(active).toBe(true);
     send(id, text("Sf3"));
     expect(active).toBe(false);
+  });
+
+  test("the request for the recognizer stays until it is there", async () => {
+    const request = () => host.querySelector('[data-testid="coach-voice-input-downloads"]');
+    render();
+    mocks.speechInstalled.mockResolvedValue([HELPER]);
+    await act(() => startVoiceInput(store, Promise.resolve()));
+    // A shared list that is wrong does not count, nor does typing look again and again.
+    await act(async () => mutate("speech_installed", [HELPER, RECOGNIZER], { revalidate: false }));
+    expect(request()).not.toBeNull();
+    mocks.speechInstalled.mockClear();
+    act(() => type("And"));
+    act(() => type("And now?"));
+    expect(mocks.speechInstalled).not.toHaveBeenCalled();
+    await act(async () => mutate("speech_installed"));
+    expect(request()).not.toBeNull();
+
+    mocks.speechInstalled.mockResolvedValue([HELPER, RECOGNIZER]);
+    await act(async () => mutate("speech_installed"));
+    await vi.waitFor(() => expect(request()).toBeNull());
+    // The next click records; nothing starts by itself.
+    expect(store.get(voiceInputAtom).kind).toBe("idle");
   });
 
   test("another conversation cancels the recording and drops its text", async () => {

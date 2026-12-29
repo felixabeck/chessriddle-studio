@@ -1,6 +1,7 @@
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { VoiceInput } from "@/bindings";
+import { LINUX_SPEECH_HELPER as HELPER, signedDownload } from "@/tests/speechCatalog";
 import type { SpeechCatalogEntry } from "@/utils/coach/speechCatalog";
 
 const mocks = vi.hoisted(() => ({
@@ -40,16 +41,6 @@ const {
     voiceInputProblemAtom,
 } = await import("./coachVoiceInput");
 
-const signed = { size: 1, downloadLink: "https://example.com/a.tar.gz", signature: "sig" };
-const HELPER: SpeechCatalogEntry = {
-    kind: "helper",
-    id: "helper-linux",
-    os: "linux",
-    version: "1.0.0",
-    protocol: 1,
-    sha256: "a".repeat(64),
-    ...signed,
-};
 const RECOGNIZER: SpeechCatalogEntry = {
     kind: "recognizer",
     id: "recognizer-whisper-small",
@@ -60,7 +51,7 @@ const RECOGNIZER: SpeechCatalogEntry = {
         license: { name: "MIT", url: "https://example.com/mit" },
     },
     sha256: "c".repeat(64),
-    ...signed,
+    ...signedDownload,
 };
 const installed = (...entries: SpeechCatalogEntry[]) =>
     entries.map((entry) => ({ id: entry.id, sha256: entry.sha256 }));

@@ -5,13 +5,22 @@ import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import type { PersonalAnswerMessage } from "@/state/personalCoach";
-import { coachReadingAtom, coachReadingProblemAtom, readAnswer, stopReading } from "./coachReading";
+import {
+  coachReadingAtom,
+  coachReadingProblemAtom,
+  readAnswer,
+  settleSpeechDownloads,
+  stopReading,
+} from "./coachReading";
+import { voiceInputAtom } from "./coachVoiceInput";
 import { SpeechDownloads } from "./SpeechDownloads";
 import { languageName } from "./SpeechEntryRow";
 
 /**
  * Reading one completed answer aloud (O8): the speaker button starts it, and stops it while it
- * reads; the other controls are in `CoachReadingBar`. Why it cannot read shows here: no voice for the
+ * reads; it is off while a question is dictated: a reading would end that or talk into
+ * the microphone. The other controls are in
+ * `CoachReadingBar`. Why it cannot read shows here: no voice for the
  * answer's language, or the downloads it needs first.
  */
 export function CoachReadAloud({
@@ -26,6 +35,7 @@ export function CoachReadAloud({
   const store = useAtomStore();
   const reading = useAtomValue(coachReadingAtom);
   const problem = useAtomValue(coachReadingProblemAtom);
+  const dictating = useAtomValue(voiceInputAtom).kind !== "idle";
   const mine = reading?.messageId === message.id;
   const myProblem = problem?.messageId === message.id ? problem.problem : null;
   const start = () => void readAnswer(store, message, question, i18n.language);
@@ -38,6 +48,7 @@ export function CoachReadAloud({
           size="sm"
           variant={mine ? "light" : "subtle"}
           label={mine ? t("CoachVoice.Stop") : t("CoachVoice.Read")}
+          disabled={dictating}
           onClick={mine ? () => stopReading(store) : start}
           data-testid="coach-read-aloud-start"
         >
@@ -65,8 +76,7 @@ export function CoachReadAloud({
         <SpeechDownloads
           label={t("CoachVoice.NeedsDownload")}
           entries={myProblem.entries}
-          // Everything there now: read the answer that asked for it.
-          onReady={start}
+          onReady={() => settleSpeechDownloads(store)}
           testId="coach-read-aloud-downloads"
         />
       )}

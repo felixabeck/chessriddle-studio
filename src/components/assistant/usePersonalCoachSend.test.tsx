@@ -94,6 +94,8 @@ describe("usePersonalCoachSend", () => {
       language: "de-DE",
       page: "coach",
     });
+    // An answer being read, or waiting for its downloads, is not heard over the new question.
+    expect(mocks.stopReading).toHaveBeenCalledWith(store);
   });
 
   test("sends nothing without the player's agreement for the chosen connection", async () => {

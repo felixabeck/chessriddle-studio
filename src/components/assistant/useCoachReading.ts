@@ -14,6 +14,7 @@ import {
     syncReadingSpeed,
     voiceQuestionIdsAtom,
 } from "./coachReading";
+import { voiceInputAtom } from "./coachVoiceInput";
 
 /** The question an answer at `index` replies to: the user message before it. */
 export function questionBefore(
@@ -29,7 +30,8 @@ export function questionBefore(
 /**
  * The Coach's reading while its panel is shown: playback events reach the current job, Esc stops
  * it, a new voice speed applies to it at once, closing the Coach or changing the conversation stops it, and an answer that completes while
- * the panel is shown is read by itself when "Read answers aloud" says so.
+ * the panel is shown is read by itself when "Read answers aloud" says so and no question is being
+ * dictated.
  */
 export function useCoachReading(conversationId: string, messages: readonly PersonalMessage[]) {
     const store = useAtomStore();
@@ -93,6 +95,8 @@ export function useCoachReading(conversationId: string, messages: readonly Perso
             const askedByVoice =
                 question !== null && store.get(voiceQuestionIdsAtom).has(question.id);
             if (!shouldReadAloud(store.get(coachReadAloudAtom), askedByVoice)) return;
+            // A reading would end the recognition of what was said, or talk into the microphone.
+            if (store.get(voiceInputAtom).kind !== "idle") return;
             void readAnswer(
                 store,
                 message,

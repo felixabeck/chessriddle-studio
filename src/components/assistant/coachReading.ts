@@ -5,7 +5,8 @@ import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
 import { coachVoicesAtom, coachVoiceSpeedAtom, soundVolumeAtom } from "@/state/atoms";
 import type { CoachReadAloud } from "@/state/preferenceSchemas";
-import type { PersonalAnswerMessage } from "@/state/personalCoach";
+import { type PersonalAnswerMessage, personalConversationAtom } from "@/state/personalCoach";
+import { isAbortError, subscribeUntil } from "@/state/subscribeUntil";
 import { personalGameLinkLabel } from "./PersonalCoachGameLink";
 import { repertoireLinkParts } from "./PersonalCoachRepertoireLink";
 import {
@@ -91,6 +92,22 @@ export const coachReadingProblemAtom = atom<{
     messageId: string;
     problem: CoachReadingProblem;
 } | null>(null);
+
+/**
+ * What to read once the downloads that `coachReadingProblemAtom` asks for are there. Whatever ends
+ * a reading ends this wish too; the downloads and their request go on.
+ */
+const readOnceDownloadedAtom = atom<ReadingRequest | null>(null);
+
+/**
+ * The downloads that `coachReadingProblemAtom` asks for are there: the answer that waits for them
+ * is read, and a request nobody waits for any more just goes.
+ */
+export function settleSpeechDownloads(store: Store): void {
+    const wished = store.get(readOnceDownloadedAtom);
+    if (wished) void readAnswer(store, wished.message, wished.question, wished.uiLanguage);
+    else store.set(coachReadingProblemAtom, null);
+}
 
 /**
  * A voice the player picked, shown by `CoachVoiceOffer`: it takes over once it is installed, and
@@ -271,9 +288,56 @@ export function speechReadiness<E extends SpeechCatalogEntry>(
 
 const isCurrent = (store: Store, jobId: string) => store.get(coachReadingAtom)?.jobId === jobId;
 
+/** How long a reading waits at most for the list of changes its answer made. */
+export const CHANGES_WAIT_MS = 2000;
+
 /**
- * Reads `message` aloud, ending any reading that runs. Problems (no voice for the language, a
- * download needed, a failure) are left in `coachReadingProblemAtom` for the answer to show.
+ * `message` as the conversation has it now, once its list of changes is read: an answer is added
+ * before that list, so one read by itself would not say that the Coach made changes. The wait ends
+ * with the job, and after `CHANGES_WAIT_MS`.
+ */
+async function withItsChanges(
+    store: Store,
+    jobId: string,
+    message: PersonalAnswerMessage,
+): Promise<PersonalAnswerMessage> {
+    const current = () =>
+        store
+            .get(personalConversationAtom)
+            .messages.find(
+                (candidate): candidate is PersonalAnswerMessage =>
+                    candidate.id === message.id && candidate.role === "assistant",
+            ) ?? message;
+    const bound = new AbortController();
+    const timer = setTimeout(() => bound.abort(), CHANGES_WAIT_MS);
+    try {
+        return await subscribeUntil(
+            bound.signal,
+            (check) => {
+                const stops = [personalConversationAtom, coachReadingAtom].map((source) =>
+                    store.sub(source, check),
+                );
+                return () => stops.forEach((stop) => stop());
+            },
+            () => {
+                const answer = current();
+                return answer.changes?.status === "loading" && isCurrent(store, jobId)
+                    ? undefined
+                    : answer;
+            },
+        );
+    } catch (error) {
+        if (!isAbortError(error)) throw error;
+        return current();
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
+ * Reads `message` aloud, ending any reading that runs or waits for its downloads. Problems (no voice for the language, a
+ * download needed, a failure) are left in `coachReadingProblemAtom` for the answer to show; one that
+ * needs a download is read after it (`settleSpeechDownloads`).
  */
 export async function readAnswer(
     store: Store,
@@ -286,6 +350,7 @@ export async function readAnswer(
     if (!segments || segments.length === 0) return;
     stopReading(store);
     const jobId = crypto.randomUUID();
+    const request = { message, question, uiLanguage };
     store.set(coachReadingAtom, {
         jobId,
         messageId: message.id,
@@ -302,6 +367,7 @@ export async function readAnswer(
         if (!isCurrent(store, jobId)) return;
         store.set(coachReadingAtom, null);
         store.set(coachReadingProblemAtom, { messageId: message.id, problem });
+        if (problem.kind === "needsDownload") store.set(readOnceDownloadedAtom, request);
     };
     try {
         const [entries, installed, language] = await Promise.all([
@@ -323,15 +389,16 @@ export async function readAnswer(
         if (readiness.kind !== "ready") return fail(readiness);
         const { helper } = readiness;
         const t = await translationFor(language);
+        const answer = await withItsChanges(store, jobId, message);
         if (!isCurrent(store, jobId)) return;
         const chunks = answerSpeechChunks(
             segments,
-            message.board?.fen ?? "",
+            answer.board?.fen ?? "",
             words,
             (segment) => linkLabel(t, language, segment),
             {
-                changes: message.changes?.status === "loaded" && message.changes.changes.length > 0,
-                proposal: Boolean(message.planProposal || message.tasksProposal),
+                changes: answer.changes?.status === "loaded" && answer.changes.changes.length > 0,
+                proposal: Boolean(answer.planProposal || answer.tasksProposal),
             },
             rootHalfMoves,
         );
@@ -341,7 +408,6 @@ export async function readAnswer(
             return;
         }
         const speed = chosenSpeed(store);
-        const request = { message, question, uiLanguage };
         store.set(
             coachReadingAtom,
             (reading) =>
@@ -381,8 +447,9 @@ function control(jobId: string, action: PlaybackControl): void {
     });
 }
 
-/** Ends the reading that runs, if any. */
+/** Ends the reading that runs or waits for its downloads, if any. */
 export function stopReading(store: Store): void {
+    store.set(readOnceDownloadedAtom, null);
     store.set(voiceOfferAtom, (offer) => offer && { ...offer, again: null });
     const reading = store.get(coachReadingAtom);
     if (!reading) return;
