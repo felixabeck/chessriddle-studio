@@ -43419,7 +43419,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Insights compares a game with the repertoire only once, so it goes on naming departures the repertoire now holds
 
-* **ID:** f-20261229-45 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-45 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `src/utils/coach/backgroundReviewer.ts:866-874`; `src/utils/coach/reviewDocuments.ts:577-618`; `src/utils/coach/insights.ts:323-352`; `src/utils/coach/gameSheet.ts:198-200`; `src-tauri/src/coach/review_cache.rs:1110-1137`; `src/components/coach/InsightsCard.tsx:411-415`
@@ -43437,6 +43437,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Decision made:** (a) compare with today's repertoire: after a repertoire change the reviewed games are compared again, without the engine — Felix: Felix, 2026-12-29: "About the two open decisions. Do everything as you recommend and only save those decisions."
 * **With the repair:** add a dated entry with the decision above to `docs/context/PRODUCT-DECISIONS.md` in the same change.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"762a7dc19c66b5516b7d3d8497b77eac09dc7b7e72793cdad28c6a86cb7ee0c2","input_sha256":"63866aa04da3d11802c8fb268685e674e150f56d13f1bf40198720609dfb8363","kind":"mutation-receipt","operation":"7f4c9a7970f8fb439c7ae033a2bf2609582bfa2189b22107af3bb6280f757fae","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-45"],"target":"f-20261229-45","v":1} -->
+
+* **Handled:** 2026-12-30, Claude Code (Opus 5.6), commit b7bc9ebe2, option (a) as Felix decided. `GameSummaries.RepertoireKey` (schema 9) holds a hash of `RepertoireSnapshot.signature`; a review with another key is due as `repertoire`, only in an automatic pass, inside the review window, after the games that need a review, and never with the engine. Reviews stored before the update name no repertoire and are compared once. A review written while the repertoire is not readable in full keeps the comparison an earlier one of the same moves and side has (`with_kept_comparison`) and is compared later; until then the text of its sheet says that the repertoire was not read.
+* **Proof:** `backgroundReviewer.test.ts`: `left` becomes `followed` after the repertoire holds the move, without the engine, and the same repertoire writes nothing; an incomplete repertoire changes nothing; order and window. `review_cache.rs`: due reasons, migration from version 8, kept comparison. Not reproduced in the running app.
+* **Recorded:** the decision is in `docs/context/PRODUCT-DECISIONS.md`, 2026-12-29.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"6e97108bd89c3dcafbebc87b258192d0d9f79471e8bace4caea4c85b56c93bd6","header_sha256":"b11c7297f789a4a49f7ddda6bd6b0ed633ca37bfc8eab7137a7c417026d5f1c7","header_status":"handled","input_sha256":"9bd5b3692b814322d1185205efdefba273ce749947eecf4b97c802c3ae01ff80","kind":"mutation-receipt","operation":"eb4d907387894e3aa2f9a55616cf0bffd937e20013cd295b0516a617a1d4f470","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-45"],"target":"f-20261229-45","v":1} -->
 
 ### Insights says "You left your repertoire first in 0 games" when no game was compared with a repertoire
 
