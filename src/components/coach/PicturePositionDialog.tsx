@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { useTranslation } from "react-i18next";
 import type { CoachError } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { CastlingRightsControl } from "@/components/common/CastlingRightsControl";
 import { FreeBoardEditor } from "@/components/boards/FreeBoardEditor";
 import { UnavailableHint } from "@/components/common/UnavailableHint";
@@ -136,6 +137,14 @@ export function PicturePositionDialog({
     dialogFen(startPlacement, null, presetCastling(startPlacement)),
   );
 
+  const { changed } = useFilledDraft(JSON.stringify([turn, fen]));
+  const { requestClose, question } = useDiscardGuard({
+    opened: true,
+    changed,
+    onClose,
+    testId: `${testIdPrefix}-discard`,
+  });
+
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const hasConnection = useAtomValue(assistantAvailableAtom);
   const refreshAvailability = useSetAtom(refreshAssistantAvailabilityAtom);
@@ -173,117 +182,120 @@ export function PicturePositionDialog({
     problem !== null ? problemText(problem) : turn === null ? chooseSideText : null;
 
   return (
-    <AppModal
-      opened
-      pending={analysing}
-      onClose={onClose}
-      size="auto"
-      title={title}
-      data-testid={`${testIdPrefix}-dialog`}
-    >
-      <Stack gap="sm">
-        <Group align="flex-start" gap="lg">
-          <FreeBoardEditor
-            fen={fen}
-            onChange={onEdited}
-            boardTestId={`${testIdPrefix}-board`}
-            belowBoard={
-              // The board takes its column's width, which this row sets. Its height makes the
-              // column as tall as the six rows of pieces beside it, so board and pieces start level.
-              <Group gap="xs" w="20rem" mih="2.75rem" align="flex-start">
-                <Button
-                  size="xs"
-                  variant="default"
-                  leftSection={<RotateCw size="0.875rem" aria-hidden />}
-                  onClick={() => setFen((current) => turnedDialogFen(current, turn))}
-                  data-testid={`${testIdPrefix}-turn`}
-                >
-                  {t("Book.Dialog.TurnBoard")}
-                </Button>
-              </Group>
-            }
-          />
-          <Stack gap="sm" className={classes.pictureColumn}>
-            <img
-              src={picture}
-              alt={pictureAlt}
-              className={classes.picture}
-              data-testid={`${testIdPrefix}-picture`}
+    <>
+      <AppModal
+        opened
+        pending={analysing}
+        onClose={requestClose}
+        size="auto"
+        title={title}
+        data-testid={`${testIdPrefix}-dialog`}
+      >
+        <Stack gap="sm">
+          <Group align="flex-start" gap="lg">
+            <FreeBoardEditor
+              fen={fen}
+              onChange={onEdited}
+              boardTestId={`${testIdPrefix}-board`}
+              belowBoard={
+                // The board takes its column's width, which this row sets. Its height makes the
+                // column as tall as the six rows of pieces beside it, so board and pieces start level.
+                <Group gap="xs" w="20rem" mih="2.75rem" align="flex-start">
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<RotateCw size="0.875rem" aria-hidden />}
+                    onClick={() => setFen((current) => turnedDialogFen(current, turn))}
+                    data-testid={`${testIdPrefix}-turn`}
+                  >
+                    {t("Book.Dialog.TurnBoard")}
+                  </Button>
+                </Group>
+              }
             />
-            {canUseAi && (
-              <PictureAiReading
-                testIdPrefix={testIdPrefix}
-                picture={picture}
-                sideToMove={turn ?? undefined}
-                analysing={analysing}
-                reading={reading}
-                onRead={(readFen) => {
-                  const readTurn = turnFromFen(readFen) ?? "white";
-                  setTurn(readTurn);
-                  setFen(
-                    withEnPassant(
-                      dialogFen(placementOf(readFen), readTurn, readFen.split(/\s+/)[2] ?? "-"),
-                      enPassantOf(readFen),
-                    ),
-                  );
-                }}
+            <Stack gap="sm" className={classes.pictureColumn}>
+              <img
+                src={picture}
+                alt={pictureAlt}
+                className={classes.picture}
+                data-testid={`${testIdPrefix}-picture`}
               />
-            )}
-          </Stack>
-        </Group>
-        {belowPicture}
-        <Group align="flex-start" gap="xl">
-          <SideToMoveControl
-            fen={fen}
-            onChange={setFen}
-            selection={{ side: turn, onSelect: chooseTurn, label: t("Book.Dialog.WhoMoves") }}
-            testId={`${testIdPrefix}-side`}
-          />
-          <CastlingRightsControl fen={fen} onChange={setFen} onlyPossible />
-        </Group>
-        {canUseAi && extra?.(confirmedFen, unavailable)}
-        <Group justify="flex-end" gap="xs">
-          {problem !== null ? (
-            <Text
-              size="sm"
-              c="danger"
-              role="alert"
-              className={classes.reason}
-              data-testid={`${testIdPrefix}-problem`}
-            >
-              {unavailable}
-            </Text>
-          ) : (
-            unavailable !== null && (
+              {canUseAi && (
+                <PictureAiReading
+                  testIdPrefix={testIdPrefix}
+                  picture={picture}
+                  sideToMove={turn ?? undefined}
+                  analysing={analysing}
+                  reading={reading}
+                  onRead={(readFen) => {
+                    const readTurn = turnFromFen(readFen) ?? "white";
+                    setTurn(readTurn);
+                    setFen(
+                      withEnPassant(
+                        dialogFen(placementOf(readFen), readTurn, readFen.split(/\s+/)[2] ?? "-"),
+                        enPassantOf(readFen),
+                      ),
+                    );
+                  }}
+                />
+              )}
+            </Stack>
+          </Group>
+          {belowPicture}
+          <Group align="flex-start" gap="xl">
+            <SideToMoveControl
+              fen={fen}
+              onChange={setFen}
+              selection={{ side: turn, onSelect: chooseTurn, label: t("Book.Dialog.WhoMoves") }}
+              testId={`${testIdPrefix}-side`}
+            />
+            <CastlingRightsControl fen={fen} onChange={setFen} onlyPossible />
+          </Group>
+          {canUseAi && extra?.(confirmedFen, unavailable)}
+          <Group justify="flex-end" gap="xs">
+            {problem !== null ? (
               <Text
                 size="sm"
-                fw={500}
+                c="danger"
+                role="alert"
                 className={classes.reason}
-                data-testid={`${testIdPrefix}-choose-side`}
+                data-testid={`${testIdPrefix}-problem`}
               >
                 {unavailable}
               </Text>
-            )
-          )}
-          <Button variant="default" onClick={onClose} disabled={analysing}>
-            {t("Common.Cancel")}
-          </Button>
-          <UnavailableHint reason={unavailable}>
-            <Button
-              disabled={!valid || analysing}
-              loading={analysing}
-              aria-description={unavailable ?? undefined}
-              onClick={() => {
-                if (confirmedFen !== null) onAnalyse(confirmedFen);
-              }}
-              data-testid={`${testIdPrefix}-analyse`}
-            >
-              {analyseLabel}
+            ) : (
+              unavailable !== null && (
+                <Text
+                  size="sm"
+                  fw={500}
+                  className={classes.reason}
+                  data-testid={`${testIdPrefix}-choose-side`}
+                >
+                  {unavailable}
+                </Text>
+              )
+            )}
+            <Button variant="default" onClick={requestClose} disabled={analysing}>
+              {t("Common.Cancel")}
             </Button>
-          </UnavailableHint>
-        </Group>
-      </Stack>
-    </AppModal>
+            <UnavailableHint reason={unavailable}>
+              <Button
+                disabled={!valid || analysing}
+                loading={analysing}
+                aria-description={unavailable ?? undefined}
+                onClick={() => {
+                  if (confirmedFen !== null) onAnalyse(confirmedFen);
+                }}
+                data-testid={`${testIdPrefix}-analyse`}
+              >
+                {analyseLabel}
+              </Button>
+            </UnavailableHint>
+          </Group>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }
 

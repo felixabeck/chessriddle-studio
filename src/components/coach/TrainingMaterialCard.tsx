@@ -6,7 +6,7 @@ import { ExternalLink } from "@/components/common/ExternalLink";
 import { IconAction } from "@/components/common/IconAction";
 import { parseExternalMaterialLocation } from "@/utils/coach/training";
 import classes from "./CoachPage.module.css";
-import { MaterialFileLine } from "./MaterialFileLine";
+import { type MaterialFileActions, MaterialFileLine } from "./MaterialFileLine";
 import { MaterialStatusSelect } from "./MaterialStatusSelect";
 
 /** One training material with its own status, file, note and actions. */
@@ -15,26 +15,26 @@ export function TrainingMaterialCard({
   areaName,
   groupNames,
   file,
+  fileActions,
   coachUsable,
   filesUnavailable,
   pending,
   onStatus,
   onEdit,
   onDelete,
-  onFileChanged,
 }: {
   material: TrainingMaterial;
   areaName: string | undefined;
   /** The source and series no group heading above the card names already. */
   groupNames: readonly string[];
   file: MaterialFileInfo | undefined;
+  fileActions: MaterialFileActions;
   coachUsable: boolean;
   filesUnavailable: boolean;
   pending: boolean;
   onStatus: (material: TrainingMaterial, status: TrainingMaterialStatus | null) => void;
   onEdit: (material: TrainingMaterial) => void;
   onDelete: (material: TrainingMaterial) => void;
-  onFileChanged: () => void;
 }) {
   const { t } = useTranslation();
   const externalHref = parseExternalMaterialLocation(material.location);
@@ -120,11 +120,10 @@ export function TrainingMaterialCard({
         )}
 
         <MaterialFileLine
-          material={material}
           file={file}
+          actions={fileActions}
           coachUsable={coachUsable}
           filesUnavailable={filesUnavailable}
-          onChanged={onFileChanged}
         />
       </Stack>
     </Card>

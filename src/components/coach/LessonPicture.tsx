@@ -81,7 +81,7 @@ export function LessonPicture({
   onRetryPicture,
   onRead,
   onRestore,
-  onCloseDialog,
+  onLeaveDialog,
 }: {
   /** The dialog's small board and its controls; the picture sits beside it for comparison. */
   board: ReactNode;
@@ -106,7 +106,8 @@ export function LessonPicture({
   onRead: (fen: string, orientation: BoardOrientation) => void;
   /** Puts back what the field held before the reading. */
   onRestore: (fen: string, orientation: BoardOrientation) => void;
-  onCloseDialog: () => void;
+  /** Closes the dialog, after its question about unsaved changes, and then runs `then`. */
+  onLeaveDialog: (then: () => void) => void;
 }) {
   const { t } = useTranslation();
   const errorMessages = usePictureErrorMessages();
@@ -319,7 +320,9 @@ export function LessonPicture({
           onRestore={onRestore}
         />
       ) : (
-        noConnectionKnown && <PictureNeedsConnection onCloseDialog={onCloseDialog} />
+        noConnectionKnown && (
+          <PictureNeedsConnection disabled={saving} onLeaveDialog={onLeaveDialog} />
+        )
       )}
 
       {/* With a reader, Remove picture sits in the reader's model row. */}
@@ -332,7 +335,13 @@ export function LessonPicture({
   );
 }
 
-function PictureNeedsConnection({ onCloseDialog }: { onCloseDialog: () => void }) {
+function PictureNeedsConnection({
+  disabled,
+  onLeaveDialog,
+}: {
+  disabled: boolean;
+  onLeaveDialog: (then: () => void) => void;
+}) {
   const { t } = useTranslation();
   const store = useStore();
   const { showPageTab } = useTabCommands();
@@ -344,10 +353,12 @@ function PictureNeedsConnection({ onCloseDialog }: { onCloseDialog: () => void }
       <Button
         size="compact-sm"
         variant="subtle"
+        disabled={disabled}
         onClick={() => {
-          onCloseDialog();
-          requestSettingsNavigation({ kind: "category", category: "coach" }, store);
-          void showPageTab("settings");
+          onLeaveDialog(() => {
+            requestSettingsNavigation({ kind: "category", category: "coach" }, store);
+            void showPageTab("settings");
+          });
         }}
       >
         {t("Scoresheet.Intake.OpenAiSettings")}

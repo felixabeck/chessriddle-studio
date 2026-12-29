@@ -25,6 +25,7 @@ import type {
   NotebookError,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -44,6 +45,7 @@ import { MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import classes from "./GameNoteDialog.module.css";
 import { formatNotebookErrorMessage } from "./notebookErrorText";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 
 const WHOLE_GAME_VALUE = "__whole__";
@@ -182,7 +184,6 @@ export function GameNoteDialog({
   const [saving, setSaving] = useState(false);
 
   const [confirmDeleteEmpty, setConfirmDeleteEmpty] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [categoriesDialogOpen, setCategoriesDialogOpen] = useState(false);
 
   const loadTokenRef = useRef(0);
@@ -207,7 +208,6 @@ export function GameNoteDialog({
     setEmptyNoteHint(false);
     setInitialTakeawayWarning(null);
     setConfirmDeleteEmpty(false);
-    setConfirmDiscard(false);
 
     try {
       const [note, loadedCategories, principlesResult] = await Promise.all([
@@ -379,14 +379,12 @@ export function GameNoteDialog({
     ];
   }, [categories, t]);
 
-  const requestClose = useCallback(() => {
-    if (saving) return;
-    if (isDirty && !confirmDiscard) {
-      setConfirmDiscard(true);
-      return;
-    }
-    onClose();
-  }, [saving, isDirty, confirmDiscard, onClose]);
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed: isDirty,
+    onClose,
+    testId: "game-note-discard",
+  });
 
   const handleAddTakeaway = () => {
     if (takeaways.length >= GAME_NOTE_MAX_TAKEAWAYS) return;
@@ -410,7 +408,6 @@ export function GameNoteDialog({
     if (!snapshot || saving) return;
     setSubmitError(null);
     setEmptyNoteHint(false);
-    setConfirmDiscard(false);
 
     const marks: GameNotePrincipleMark[] = [];
     for (const row of principleRows) {
@@ -611,98 +608,6 @@ export function GameNoteDialog({
                       date: existingNote.date || "?",
                     })}
                   </Text>
-                </Alert>
-              )}
-
-              {submitError && (
-                <Alert
-                  color="danger"
-                  variant="light"
-                  icon={<AlertCircle size="1rem" />}
-                  data-testid="game-note-submit-error"
-                >
-                  <Text size="sm">{formatNotebookErrorMessage(t, submitError)}</Text>
-                </Alert>
-              )}
-
-              {validation?.formError && (
-                <Alert color="danger" variant="light" icon={<AlertCircle size="1rem" />}>
-                  <Text size="sm">{formatGameNoteFieldError(t, validation.formError)}</Text>
-                </Alert>
-              )}
-
-              {emptyNoteHint && (
-                <Alert
-                  color="warning"
-                  variant="light"
-                  icon={<TriangleAlert size="1rem" />}
-                  data-testid="game-note-empty-hint"
-                >
-                  <Text size="sm">{t("Coach.Notebook.GameNote.EmptyHint")}</Text>
-                </Alert>
-              )}
-
-              {confirmDeleteEmpty && (
-                <Alert
-                  color="warning"
-                  variant="light"
-                  icon={<TriangleAlert size="1rem" />}
-                  data-testid="game-note-delete-empty-confirm"
-                >
-                  <Stack gap="xs">
-                    <Text size="sm">{t("Coach.Notebook.GameNote.DeleteEmptyConfirm")}</Text>
-                    <Group justify="flex-end" gap="xs">
-                      <Button
-                        size="xs"
-                        variant="default"
-                        onClick={() => setConfirmDeleteEmpty(false)}
-                        disabled={saving}
-                      >
-                        {t("Common.Cancel")}
-                      </Button>
-                      <Button
-                        size="xs"
-                        color="danger"
-                        loading={saving}
-                        onClick={() => void handleConfirmDeleteEmpty()}
-                        data-testid="game-note-delete-empty-yes"
-                      >
-                        {t("Common.Delete")}
-                      </Button>
-                    </Group>
-                  </Stack>
-                </Alert>
-              )}
-
-              {confirmDiscard && (
-                <Alert
-                  color="warning"
-                  variant="light"
-                  icon={<TriangleAlert size="1rem" />}
-                  data-testid="game-note-discard-confirm"
-                >
-                  <Stack gap="xs">
-                    <Text size="sm">{t("Coach.Notebook.GameNote.DiscardConfirm")}</Text>
-                    <Group justify="flex-end" gap="xs">
-                      <Button
-                        size="xs"
-                        variant="default"
-                        onClick={() => setConfirmDiscard(false)}
-                        disabled={saving}
-                      >
-                        {t("Coach.Notebook.GameNote.KeepEditing")}
-                      </Button>
-                      <Button
-                        size="xs"
-                        color="danger"
-                        onClick={onClose}
-                        disabled={saving}
-                        data-testid="game-note-discard-yes"
-                      >
-                        {t("Coach.Notebook.GameNote.Discard")}
-                      </Button>
-                    </Group>
-                  </Stack>
                 </Alert>
               )}
 
@@ -987,6 +892,51 @@ export function GameNoteDialog({
                 })}
               </Stack>
 
+              {submitError && (
+                <DialogSaveAlert testId="game-note-submit-error">
+                  {formatNotebookErrorMessage(t, submitError)}
+                </DialogSaveAlert>
+              )}
+
+              {validation?.formError && (
+                <DialogSaveAlert>
+                  {formatGameNoteFieldError(t, validation.formError)}
+                </DialogSaveAlert>
+              )}
+
+              {emptyNoteHint && (
+                <DialogSaveAlert tone="warning" testId="game-note-empty-hint">
+                  {t("Coach.Notebook.GameNote.EmptyHint")}
+                </DialogSaveAlert>
+              )}
+
+              {confirmDeleteEmpty && (
+                <DialogSaveAlert tone="warning" testId="game-note-delete-empty-confirm">
+                  <Stack gap="xs">
+                    <Text size="sm">{t("Coach.Notebook.GameNote.DeleteEmptyConfirm")}</Text>
+                    <Group justify="flex-end" gap="xs">
+                      <Button
+                        size="xs"
+                        variant="default"
+                        onClick={() => setConfirmDeleteEmpty(false)}
+                        disabled={saving}
+                      >
+                        {t("Common.Cancel")}
+                      </Button>
+                      <Button
+                        size="xs"
+                        color="danger"
+                        loading={saving}
+                        onClick={() => void handleConfirmDeleteEmpty()}
+                        data-testid="game-note-delete-empty-yes"
+                      >
+                        {t("Common.Delete")}
+                      </Button>
+                    </Group>
+                  </Stack>
+                </DialogSaveAlert>
+              )}
+
               <Group justify="flex-end" gap="sm" mt="xs">
                 <Button variant="default" onClick={requestClose} disabled={saving}>
                   {t("Common.Cancel")}
@@ -1003,6 +953,7 @@ export function GameNoteDialog({
           )}
         </Stack>
       </AppModal>
+      {question}
 
       <MistakeCategoriesDialog
         opened={categoriesDialogOpen}

@@ -11,19 +11,12 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
-import {
-  AlertCircle,
-  ChevronDown,
-  ChevronUp,
-  Info,
-  Plus,
-  Trash2,
-  TriangleAlert,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingActivity, TrainingPlan } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -43,6 +36,7 @@ import {
   validateTrainingPlanDraft,
 } from "@/utils/coach/training";
 import { activityLabel, TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivity";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { weekdaySelectOptions } from "./trainingFormat";
@@ -194,7 +188,7 @@ function QuestionListEditor({
   );
 }
 
-function serializePlanDraftSnapshot(fields: {
+function serializePlanDraft(fields: {
   goal: string;
   note: string;
   firstWeekday: number;
@@ -247,12 +241,20 @@ export function TrainingPlanDialog({
 
   const openedRef = useRef(opened);
   openedRef.current = opened;
-  const initialSnapshotRef = useRef<string | null>(null);
+  const { changed, markFilled } = useFilledDraft(
+    serializePlanDraft({ goal, note, firstWeekday, areas, weeklyQuestions, monthlyQuestions }),
+  );
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed,
+    onClose,
+    testId: "training-plan-discard",
+  });
 
   useEffect(() => {
     if (!opened) {
-      initialSnapshotRef.current = null;
-      onDirtyChange?.(false);
+      // What was given up is no change of the next opening, not even until its fill.
+      markFilled();
       return;
     }
     const source = isCoachProposalSuggestion(suggestion)
@@ -323,34 +325,17 @@ export function TrainingPlanDialog({
     setAreas(nextAreas);
     setWeeklyQuestions(nextWeeklyQuestions);
     setMonthlyQuestions(nextMonthlyQuestions);
-    initialSnapshotRef.current = serializePlanDraftSnapshot({
-      goal: source.goal,
-      note: source.note,
-      firstWeekday: source.firstWeekday,
-      areas: nextAreas,
-      weeklyQuestions: nextWeeklyQuestions,
-      monthlyQuestions: nextMonthlyQuestions,
-    });
-    onDirtyChange?.(false);
     setFieldErrors(EMPTY_ERRORS);
     setSubmitError(null);
     setLoadedUpdatedAt(initialPlan?.updatedAt ?? null);
     setReplaceChange(false);
     setSubmitting(false);
-  }, [opened, initialPlan, suggestion, onDirtyChange]);
+    markFilled();
+  }, [opened, initialPlan, suggestion, markFilled]);
 
   useEffect(() => {
-    if (!opened || initialSnapshotRef.current === null) return;
-    const currentSnapshot = serializePlanDraftSnapshot({
-      goal,
-      note,
-      firstWeekday,
-      areas,
-      weeklyQuestions,
-      monthlyQuestions,
-    });
-    onDirtyChange?.(currentSnapshot !== initialSnapshotRef.current);
-  }, [opened, goal, note, firstWeekday, areas, weeklyQuestions, monthlyQuestions, onDirtyChange]);
+    onDirtyChange?.(opened && changed);
+  }, [opened, changed, onDirtyChange]);
 
   const moveRow = <T,>(list: T[], index: number, delta: -1 | 1): T[] => {
     const target = index + delta;
@@ -425,356 +410,360 @@ export function TrainingPlanDialog({
         : undefined;
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={submitting}
-      title={
-        initialPlan
-          ? t("Coach.Training.PlanDialog.EditTitle")
-          : t("Coach.Training.PlanDialog.CreateTitle")
-      }
-      size="lg"
-      centered
-    >
-      <Stack gap="md" data-testid="training-plan-dialog">
-        {submitError && (
-          <Alert
-            color="danger"
-            variant="light"
-            icon={<AlertCircle size="1rem" />}
-            data-testid="training-plan-dialog-error"
-          >
-            <Text size="sm">{formatTrainingErrorMessage(t, submitError, "plan")}</Text>
-          </Alert>
-        )}
-
-        {suggestion && (
-          <Alert
-            color="info"
-            variant="light"
-            icon={<Info size="1rem" />}
-            data-testid="training-plan-suggestion-banner"
-          >
-            <Text size="sm">
-              {isCoachProposalSuggestion(suggestion)
-                ? t("PersonalCoach.Proposal.EditorBanner")
-                : t("Coach.Training.Template.Banner", { hours: suggestion.hoursPerWeek })}
-            </Text>
-          </Alert>
-        )}
-
-        {isCoachProposalSuggestion(suggestion) && suggestion.leftOutAreaNames.length > 0 && (
-          <Alert
-            color="warning"
-            variant="light"
-            icon={<TriangleAlert size="1rem" />}
-            data-testid="training-plan-left-out-areas"
-          >
-            <Text size="sm">
-              {t("PersonalCoach.Proposal.LeftOutAreas", {
-                areas: suggestion.leftOutAreaNames.join(", "),
-              })}
-            </Text>
-          </Alert>
-        )}
-
-        <Textarea
-          label={t("Coach.Training.PlanDialog.GoalLabel")}
-          placeholder={t("Coach.Training.PlanDialog.GoalPlaceholder")}
-          value={goal}
-          onChange={(event) => {
-            setGoal(event.currentTarget.value);
-            if (fieldErrors.goal) {
-              setFieldErrors((prev) => ({ ...prev, goal: undefined }));
-            }
-          }}
-          error={goalError}
-          autosize
-          minRows={2}
-          maxRows={4}
-          disabled={submitting}
-          data-testid="training-plan-goal-input"
-        />
-
-        <Textarea
-          label={t("Coach.Training.PlanDialog.NoteLabel")}
-          description={t("Coach.Training.PlanDialog.NoteHint")}
-          value={note}
-          onChange={(event) => {
-            setNote(event.currentTarget.value);
-            if (fieldErrors.note) {
-              setFieldErrors((prev) => ({ ...prev, note: undefined }));
-            }
-          }}
-          error={noteError}
-          autosize
-          minRows={2}
-          maxRows={6}
-          disabled={submitting}
-          data-testid="training-plan-note-input"
-        />
-
-        <Select
-          label={t("Coach.Training.PlanDialog.FirstWeekdayLabel")}
-          value={String(firstWeekday)}
-          onChange={(val) => {
-            if (val) setFirstWeekday(Number(val));
-          }}
-          data={weekdaySelectOptions(t)}
-          allowDeselect={false}
-          disabled={submitting}
-          data-testid="training-plan-weekday-select"
-        />
-
-        <Divider />
-
-        <Stack gap="xs">
-          <Group justify="space-between" align="center" wrap="wrap">
-            <Text size="sm" fw={600}>
-              {t("Coach.Training.PlanDialog.AreasHeading")}
-            </Text>
-            <Button
-              size="xs"
-              variant="default"
-              leftSection={<Plus size="0.875rem" strokeWidth={2} aria-hidden />}
-              disabled={submitting || areas.length >= TRAINING_MAX_AREAS}
-              onClick={() =>
-                setAreas((prev) => [
-                  ...prev,
-                  {
-                    key: makeKey("area"),
-                    id: null,
-                    name: "",
-                    weeklyTargetText: "",
-                    activities: [],
-                  },
-                ])
-              }
-              data-testid="training-plan-add-area"
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={submitting}
+        title={
+          initialPlan
+            ? t("Coach.Training.PlanDialog.EditTitle")
+            : t("Coach.Training.PlanDialog.CreateTitle")
+        }
+        size="lg"
+        centered
+      >
+        <Stack gap="md" data-testid="training-plan-dialog">
+          {suggestion && (
+            <Alert
+              color="info"
+              variant="light"
+              icon={<Info size="1rem" />}
+              data-testid="training-plan-suggestion-banner"
             >
-              {t("Coach.Training.PlanDialog.AddArea")}
+              <Text size="sm">
+                {isCoachProposalSuggestion(suggestion)
+                  ? t("PersonalCoach.Proposal.EditorBanner")
+                  : t("Coach.Training.Template.Banner", { hours: suggestion.hoursPerWeek })}
+              </Text>
+            </Alert>
+          )}
+
+          {isCoachProposalSuggestion(suggestion) && suggestion.leftOutAreaNames.length > 0 && (
+            <Alert
+              color="warning"
+              variant="light"
+              icon={<TriangleAlert size="1rem" />}
+              data-testid="training-plan-left-out-areas"
+            >
+              <Text size="sm">
+                {t("PersonalCoach.Proposal.LeftOutAreas", {
+                  areas: suggestion.leftOutAreaNames.join(", "),
+                })}
+              </Text>
+            </Alert>
+          )}
+
+          <Textarea
+            label={t("Coach.Training.PlanDialog.GoalLabel")}
+            placeholder={t("Coach.Training.PlanDialog.GoalPlaceholder")}
+            value={goal}
+            onChange={(event) => {
+              setGoal(event.currentTarget.value);
+              if (fieldErrors.goal) {
+                setFieldErrors((prev) => ({ ...prev, goal: undefined }));
+              }
+            }}
+            error={goalError}
+            autosize
+            minRows={2}
+            maxRows={4}
+            disabled={submitting}
+            data-testid="training-plan-goal-input"
+          />
+
+          <Textarea
+            label={t("Coach.Training.PlanDialog.NoteLabel")}
+            description={t("Coach.Training.PlanDialog.NoteHint")}
+            value={note}
+            onChange={(event) => {
+              setNote(event.currentTarget.value);
+              if (fieldErrors.note) {
+                setFieldErrors((prev) => ({ ...prev, note: undefined }));
+              }
+            }}
+            error={noteError}
+            autosize
+            minRows={2}
+            maxRows={6}
+            disabled={submitting}
+            data-testid="training-plan-note-input"
+          />
+
+          <Select
+            label={t("Coach.Training.PlanDialog.FirstWeekdayLabel")}
+            value={String(firstWeekday)}
+            onChange={(val) => {
+              if (val) setFirstWeekday(Number(val));
+            }}
+            data={weekdaySelectOptions(t)}
+            allowDeselect={false}
+            disabled={submitting}
+            data-testid="training-plan-weekday-select"
+          />
+
+          <Divider />
+
+          <Stack gap="xs">
+            <Group justify="space-between" align="center" wrap="wrap">
+              <Text size="sm" fw={600}>
+                {t("Coach.Training.PlanDialog.AreasHeading")}
+              </Text>
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<Plus size="0.875rem" strokeWidth={2} aria-hidden />}
+                disabled={submitting || areas.length >= TRAINING_MAX_AREAS}
+                onClick={() =>
+                  setAreas((prev) => [
+                    ...prev,
+                    {
+                      key: makeKey("area"),
+                      id: null,
+                      name: "",
+                      weeklyTargetText: "",
+                      activities: [],
+                    },
+                  ])
+                }
+                data-testid="training-plan-add-area"
+              >
+                {t("Coach.Training.PlanDialog.AddArea")}
+              </Button>
+            </Group>
+
+            {fieldErrors.areasCount && (
+              <Text size="xs" c="danger">
+                {t("Coach.Training.Validation.TooManyAreas", { max: TRAINING_MAX_AREAS })}
+              </Text>
+            )}
+
+            {areas.length === 0 ? (
+              <Text size="xs" c="dimmed">
+                {t("Coach.Training.PlanDialog.NoAreasHint")}
+              </Text>
+            ) : (
+              <Stack gap="xs">
+                {areas.map((row, index) => {
+                  const rowErr = fieldErrors.areaByKey[row.key];
+                  return (
+                    <Paper
+                      key={row.key}
+                      variant="inset"
+                      withBorder
+                      p="xs"
+                      radius="md"
+                      data-testid="training-plan-area-row"
+                    >
+                      <Group align="flex-start" gap="xs" wrap="wrap">
+                        <TextInput
+                          style={{ flex: "1 1 11rem" }}
+                          label={t("Coach.Training.PlanDialog.AreaNameLabel")}
+                          value={row.name}
+                          onChange={(event) => {
+                            const value = event.currentTarget.value;
+                            setAreas((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key ? { ...item, name: value } : item,
+                              ),
+                            );
+                            if (fieldErrors.areaByKey[row.key]?.name) {
+                              setFieldErrors((prev) => ({
+                                ...prev,
+                                areaByKey: {
+                                  ...prev.areaByKey,
+                                  [row.key]: { ...prev.areaByKey[row.key], name: undefined },
+                                },
+                              }));
+                            }
+                          }}
+                          error={formatAreaNameError(t, rowErr?.name)}
+                          disabled={submitting}
+                          data-testid="training-plan-area-name"
+                        />
+                        <TextInput
+                          style={{ width: "8rem" }}
+                          label={t("Coach.Training.PlanDialog.AreaTargetLabel")}
+                          placeholder={t("Coach.Training.Optional")}
+                          inputMode="numeric"
+                          value={row.weeklyTargetText}
+                          onChange={(event) => {
+                            const value = event.currentTarget.value;
+                            setAreas((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key ? { ...item, weeklyTargetText: value } : item,
+                              ),
+                            );
+                            if (fieldErrors.areaByKey[row.key]?.weeklyTarget) {
+                              setFieldErrors((prev) => ({
+                                ...prev,
+                                areaByKey: {
+                                  ...prev.areaByKey,
+                                  [row.key]: {
+                                    ...prev.areaByKey[row.key],
+                                    weeklyTarget: undefined,
+                                  },
+                                },
+                              }));
+                            }
+                          }}
+                          error={formatTargetError(t, rowErr?.weeklyTarget)}
+                          disabled={submitting}
+                          data-testid="training-plan-area-target"
+                        />
+                        <Group gap={4} mt="1.5rem">
+                          <IconAction
+                            variant="subtle"
+                            size="sm"
+                            label={t("Coach.Training.Action.MoveUp")}
+                            disabled={submitting || index === 0}
+                            onClick={() => setAreas((prev) => moveRow(prev, index, -1))}
+                          >
+                            <ChevronUp size="0.875rem" strokeWidth={2} aria-hidden />
+                          </IconAction>
+                          <IconAction
+                            variant="subtle"
+                            size="sm"
+                            label={t("Coach.Training.Action.MoveDown")}
+                            disabled={submitting || index === areas.length - 1}
+                            onClick={() => setAreas((prev) => moveRow(prev, index, 1))}
+                          >
+                            <ChevronDown size="0.875rem" strokeWidth={2} aria-hidden />
+                          </IconAction>
+                          <IconAction
+                            variant="subtle"
+                            color="danger"
+                            size="sm"
+                            label={t("Coach.Training.Action.RemoveArea")}
+                            disabled={submitting}
+                            onClick={() =>
+                              setAreas((prev) => prev.filter((item) => item.key !== row.key))
+                            }
+                          >
+                            <Trash2 size="0.875rem" strokeWidth={2} aria-hidden />
+                          </IconAction>
+                        </Group>
+                      </Group>
+                      <MultiSelect
+                        mt="xs"
+                        size="xs"
+                        label={t("Coach.Training.PlanDialog.ActivitiesLabel")}
+                        description={
+                          index === 0 ? t("Coach.Training.PlanDialog.ActivitiesHint") : undefined
+                        }
+                        data={TRAINING_ACTIVITIES.map((activity) => ({
+                          value: activity,
+                          label: activityLabel(t, activity),
+                        }))}
+                        value={row.activities}
+                        onChange={(chosen) => {
+                          const activities = TRAINING_ACTIVITIES.filter((one) =>
+                            chosen.includes(one),
+                          );
+                          // An activity belongs to one area: chosen here, it leaves the other.
+                          setAreas((prev) =>
+                            prev.map((item) => ({
+                              ...item,
+                              activities:
+                                item.key === row.key
+                                  ? activities
+                                  : item.activities.filter((one) => !activities.includes(one)),
+                            })),
+                          );
+                        }}
+                        disabled={submitting}
+                        data-testid="training-plan-area-activities"
+                      />
+                    </Paper>
+                  );
+                })}
+              </Stack>
+            )}
+          </Stack>
+
+          <Divider />
+
+          <QuestionListEditor
+            heading={t("Coach.Training.PlanDialog.WeeklyQuestionsHeading")}
+            rows={weeklyQuestions}
+            errorsByKey={fieldErrors.weeklyQuestionByKey}
+            addTestId="training-plan-add-weekly-question"
+            inputTestId="training-plan-weekly-question-input"
+            inputLabel={(index) =>
+              t("Coach.Training.PlanDialog.WeeklyQuestionInputLabel", { index: index + 1 })
+            }
+            submitting={submitting}
+            onAdd={() => setWeeklyQuestions((prev) => [...prev, { key: makeKey("wq"), text: "" }])}
+            onChange={(key, value) => {
+              setWeeklyQuestions((prev) =>
+                prev.map((item) => (item.key === key ? { ...item, text: value } : item)),
+              );
+              if (fieldErrors.weeklyQuestionByKey[key]) {
+                setFieldErrors((prev) => {
+                  const copy = { ...prev.weeklyQuestionByKey };
+                  delete copy[key];
+                  return { ...prev, weeklyQuestionByKey: copy };
+                });
+              }
+            }}
+            onMove={(index, delta) => setWeeklyQuestions((prev) => moveRow(prev, index, delta))}
+            onRemove={(key) =>
+              setWeeklyQuestions((prev) => prev.filter((item) => item.key !== key))
+            }
+          />
+
+          <Divider />
+
+          <QuestionListEditor
+            heading={t("Coach.Training.PlanDialog.MonthlyQuestionsHeading")}
+            rows={monthlyQuestions}
+            errorsByKey={fieldErrors.monthlyQuestionByKey}
+            addTestId="training-plan-add-monthly-question"
+            inputTestId="training-plan-monthly-question-input"
+            inputLabel={(index) =>
+              t("Coach.Training.PlanDialog.MonthlyQuestionInputLabel", { index: index + 1 })
+            }
+            submitting={submitting}
+            onAdd={() => setMonthlyQuestions((prev) => [...prev, { key: makeKey("mq"), text: "" }])}
+            onChange={(key, value) => {
+              setMonthlyQuestions((prev) =>
+                prev.map((item) => (item.key === key ? { ...item, text: value } : item)),
+              );
+              if (fieldErrors.monthlyQuestionByKey[key]) {
+                setFieldErrors((prev) => {
+                  const copy = { ...prev.monthlyQuestionByKey };
+                  delete copy[key];
+                  return { ...prev, monthlyQuestionByKey: copy };
+                });
+              }
+            }}
+            onMove={(index, delta) => setMonthlyQuestions((prev) => moveRow(prev, index, delta))}
+            onRemove={(key) =>
+              setMonthlyQuestions((prev) => prev.filter((item) => item.key !== key))
+            }
+          />
+
+          {submitError && (
+            <DialogSaveAlert testId="training-plan-dialog-error">
+              {formatTrainingErrorMessage(t, submitError, "plan")}
+            </DialogSaveAlert>
+          )}
+          <Group justify="flex-end" gap="sm" mt="xs">
+            <Button variant="default" onClick={requestClose} disabled={submitting}>
+              {t("Common.Cancel")}
+            </Button>
+            <Button
+              variant="filled"
+              loading={submitting}
+              onClick={() => void handleSave()}
+              data-testid="training-plan-save-button"
+            >
+              {t("Common.Save")}
             </Button>
           </Group>
-
-          {fieldErrors.areasCount && (
-            <Text size="xs" c="danger">
-              {t("Coach.Training.Validation.TooManyAreas", { max: TRAINING_MAX_AREAS })}
-            </Text>
-          )}
-
-          {areas.length === 0 ? (
-            <Text size="xs" c="dimmed">
-              {t("Coach.Training.PlanDialog.NoAreasHint")}
-            </Text>
-          ) : (
-            <Stack gap="xs">
-              {areas.map((row, index) => {
-                const rowErr = fieldErrors.areaByKey[row.key];
-                return (
-                  <Paper
-                    key={row.key}
-                    variant="inset"
-                    withBorder
-                    p="xs"
-                    radius="md"
-                    data-testid="training-plan-area-row"
-                  >
-                    <Group align="flex-start" gap="xs" wrap="wrap">
-                      <TextInput
-                        style={{ flex: "1 1 11rem" }}
-                        label={t("Coach.Training.PlanDialog.AreaNameLabel")}
-                        value={row.name}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
-                          setAreas((prev) =>
-                            prev.map((item) =>
-                              item.key === row.key ? { ...item, name: value } : item,
-                            ),
-                          );
-                          if (fieldErrors.areaByKey[row.key]?.name) {
-                            setFieldErrors((prev) => ({
-                              ...prev,
-                              areaByKey: {
-                                ...prev.areaByKey,
-                                [row.key]: { ...prev.areaByKey[row.key], name: undefined },
-                              },
-                            }));
-                          }
-                        }}
-                        error={formatAreaNameError(t, rowErr?.name)}
-                        disabled={submitting}
-                        data-testid="training-plan-area-name"
-                      />
-                      <TextInput
-                        style={{ width: "8rem" }}
-                        label={t("Coach.Training.PlanDialog.AreaTargetLabel")}
-                        placeholder={t("Coach.Training.Optional")}
-                        inputMode="numeric"
-                        value={row.weeklyTargetText}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
-                          setAreas((prev) =>
-                            prev.map((item) =>
-                              item.key === row.key ? { ...item, weeklyTargetText: value } : item,
-                            ),
-                          );
-                          if (fieldErrors.areaByKey[row.key]?.weeklyTarget) {
-                            setFieldErrors((prev) => ({
-                              ...prev,
-                              areaByKey: {
-                                ...prev.areaByKey,
-                                [row.key]: { ...prev.areaByKey[row.key], weeklyTarget: undefined },
-                              },
-                            }));
-                          }
-                        }}
-                        error={formatTargetError(t, rowErr?.weeklyTarget)}
-                        disabled={submitting}
-                        data-testid="training-plan-area-target"
-                      />
-                      <Group gap={4} mt="1.5rem">
-                        <IconAction
-                          variant="subtle"
-                          size="sm"
-                          label={t("Coach.Training.Action.MoveUp")}
-                          disabled={submitting || index === 0}
-                          onClick={() => setAreas((prev) => moveRow(prev, index, -1))}
-                        >
-                          <ChevronUp size="0.875rem" strokeWidth={2} aria-hidden />
-                        </IconAction>
-                        <IconAction
-                          variant="subtle"
-                          size="sm"
-                          label={t("Coach.Training.Action.MoveDown")}
-                          disabled={submitting || index === areas.length - 1}
-                          onClick={() => setAreas((prev) => moveRow(prev, index, 1))}
-                        >
-                          <ChevronDown size="0.875rem" strokeWidth={2} aria-hidden />
-                        </IconAction>
-                        <IconAction
-                          variant="subtle"
-                          color="danger"
-                          size="sm"
-                          label={t("Coach.Training.Action.RemoveArea")}
-                          disabled={submitting}
-                          onClick={() =>
-                            setAreas((prev) => prev.filter((item) => item.key !== row.key))
-                          }
-                        >
-                          <Trash2 size="0.875rem" strokeWidth={2} aria-hidden />
-                        </IconAction>
-                      </Group>
-                    </Group>
-                    <MultiSelect
-                      mt="xs"
-                      size="xs"
-                      label={t("Coach.Training.PlanDialog.ActivitiesLabel")}
-                      description={
-                        index === 0 ? t("Coach.Training.PlanDialog.ActivitiesHint") : undefined
-                      }
-                      data={TRAINING_ACTIVITIES.map((activity) => ({
-                        value: activity,
-                        label: activityLabel(t, activity),
-                      }))}
-                      value={row.activities}
-                      onChange={(chosen) => {
-                        const activities = TRAINING_ACTIVITIES.filter((one) =>
-                          chosen.includes(one),
-                        );
-                        // An activity belongs to one area: chosen here, it leaves the other.
-                        setAreas((prev) =>
-                          prev.map((item) => ({
-                            ...item,
-                            activities:
-                              item.key === row.key
-                                ? activities
-                                : item.activities.filter((one) => !activities.includes(one)),
-                          })),
-                        );
-                      }}
-                      disabled={submitting}
-                      data-testid="training-plan-area-activities"
-                    />
-                  </Paper>
-                );
-              })}
-            </Stack>
-          )}
         </Stack>
-
-        <Divider />
-
-        <QuestionListEditor
-          heading={t("Coach.Training.PlanDialog.WeeklyQuestionsHeading")}
-          rows={weeklyQuestions}
-          errorsByKey={fieldErrors.weeklyQuestionByKey}
-          addTestId="training-plan-add-weekly-question"
-          inputTestId="training-plan-weekly-question-input"
-          inputLabel={(index) =>
-            t("Coach.Training.PlanDialog.WeeklyQuestionInputLabel", { index: index + 1 })
-          }
-          submitting={submitting}
-          onAdd={() => setWeeklyQuestions((prev) => [...prev, { key: makeKey("wq"), text: "" }])}
-          onChange={(key, value) => {
-            setWeeklyQuestions((prev) =>
-              prev.map((item) => (item.key === key ? { ...item, text: value } : item)),
-            );
-            if (fieldErrors.weeklyQuestionByKey[key]) {
-              setFieldErrors((prev) => {
-                const copy = { ...prev.weeklyQuestionByKey };
-                delete copy[key];
-                return { ...prev, weeklyQuestionByKey: copy };
-              });
-            }
-          }}
-          onMove={(index, delta) => setWeeklyQuestions((prev) => moveRow(prev, index, delta))}
-          onRemove={(key) => setWeeklyQuestions((prev) => prev.filter((item) => item.key !== key))}
-        />
-
-        <Divider />
-
-        <QuestionListEditor
-          heading={t("Coach.Training.PlanDialog.MonthlyQuestionsHeading")}
-          rows={monthlyQuestions}
-          errorsByKey={fieldErrors.monthlyQuestionByKey}
-          addTestId="training-plan-add-monthly-question"
-          inputTestId="training-plan-monthly-question-input"
-          inputLabel={(index) =>
-            t("Coach.Training.PlanDialog.MonthlyQuestionInputLabel", { index: index + 1 })
-          }
-          submitting={submitting}
-          onAdd={() => setMonthlyQuestions((prev) => [...prev, { key: makeKey("mq"), text: "" }])}
-          onChange={(key, value) => {
-            setMonthlyQuestions((prev) =>
-              prev.map((item) => (item.key === key ? { ...item, text: value } : item)),
-            );
-            if (fieldErrors.monthlyQuestionByKey[key]) {
-              setFieldErrors((prev) => {
-                const copy = { ...prev.monthlyQuestionByKey };
-                delete copy[key];
-                return { ...prev, monthlyQuestionByKey: copy };
-              });
-            }
-          }}
-          onMove={(index, delta) => setMonthlyQuestions((prev) => moveRow(prev, index, delta))}
-          onRemove={(key) => setMonthlyQuestions((prev) => prev.filter((item) => item.key !== key))}
-        />
-
-        <Group justify="flex-end" gap="sm" mt="xs">
-          <Button variant="default" onClick={onClose} disabled={submitting}>
-            {t("Common.Cancel")}
-          </Button>
-          <Button
-            variant="filled"
-            loading={submitting}
-            onClick={() => void handleSave()}
-            data-testid="training-plan-save-button"
-          >
-            {t("Common.Save")}
-          </Button>
-        </Group>
-      </Stack>
-    </AppModal>
+      </AppModal>
+      {question}
+    </>
   );
 }

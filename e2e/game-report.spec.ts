@@ -941,7 +941,7 @@ test("game report: a key-moment Note action opens the game note dialog with a pr
 
     // Dismiss unsaved draft and open Note on the second key moment (3... Nf6??, better g6).
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await dialog.getByTestId("game-note-discard-yes").click();
+    await page.getByTestId("game-note-discard-confirm").click();
     await expect(dialog).toBeHidden();
 
     await moments.nth(1).getByRole("button", { name: "Note", exact: true }).click();

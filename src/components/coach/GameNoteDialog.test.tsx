@@ -537,7 +537,7 @@ describe("GameNoteDialog", () => {
 
     await act(async () => {
       root.render(
-        <MantineProvider>
+        <MantineProvider env="test">
           <GameNoteDialog opened snapshot={SAMPLE_SNAPSHOT} onClose={onClose} />
         </MantineProvider>,
       );
@@ -558,10 +558,12 @@ describe("GameNoteDialog", () => {
       cancelBtn.click();
     });
     expect(onClose).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-testid="game-note-discard-confirm"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="game-note-discard-keep"]')).not.toBeNull();
 
     await act(async () => {
-      document.querySelector<HTMLButtonElement>('[data-testid="game-note-discard-yes"]')!.click();
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="game-note-discard-confirm"]')!
+        .click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -1694,7 +1696,7 @@ describe("MistakeCategoriesDialog", () => {
     await act(async () => {
       cancelBtn.click();
     });
-    expect(document.querySelector('[data-testid="game-note-discard-confirm"]')).toBeNull();
+    expect(document.querySelector('[data-testid="game-note-discard-keep"]')).toBeNull();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

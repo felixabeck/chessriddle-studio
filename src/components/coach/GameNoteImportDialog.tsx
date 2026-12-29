@@ -9,6 +9,7 @@ import type {
   NotebookError,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DiscardQuestion } from "@/components/common/DiscardQuestion";
 import {
   AiModelButton,
   aiSelectionHint,
@@ -35,7 +36,7 @@ import {
   scanGameHistory,
 } from "@/utils/coach/gameHistory";
 import { parsePGN } from "@/utils/chess";
-import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
+import { CoachCallGate } from "./CoachCallGate";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
 import { coachNotebookRevisionAtom, isNotebookStoreFatalError } from "./coachPageState";

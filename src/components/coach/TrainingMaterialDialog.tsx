@@ -1,16 +1,5 @@
-import {
-  Alert,
-  Autocomplete,
-  Button,
-  Group,
-  Select,
-  Stack,
-  Text,
-  Textarea,
-  TextInput,
-} from "@mantine/core";
+import { Autocomplete, Button, Group, Select, Stack, Textarea, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { AlertCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -20,6 +9,7 @@ import type {
   TrainingMaterialStatus,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { useMaterialFileErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -33,6 +23,7 @@ import {
   type TrainingMaterialFieldError,
   validateTrainingMaterialDraft,
 } from "@/utils/coach/training";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { MaterialFileChoice, useMaterialFileChoice } from "./MaterialFileChoice";
 import { MaterialStatusSelect } from "./MaterialStatusSelect";
@@ -128,6 +119,16 @@ export function TrainingMaterialDialog({
     setFieldErrors((prev) => ({ ...prev, title: undefined }));
   });
 
+  const { changed, markFilled } = useFilledDraft(
+    JSON.stringify([title, kind, areaId, location, note, source, series, status]),
+  );
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed: changed || fileChoice.chosen !== null,
+    onClose,
+    testId: "training-material-discard",
+  });
+
   const openedRef = useRef(opened);
   openedRef.current = opened;
 
@@ -157,7 +158,8 @@ export function TrainingMaterialDialog({
     setLoadedUpdatedAt(mode === "edit" && material ? material.updatedAt : null);
     setReplaceChange(false);
     setSubmitting(false);
-  }, [opened, mode, material]);
+    markFilled();
+  }, [opened, mode, material, markFilled]);
 
   /** Attaches the chosen file to the material just saved; a failure leaves the material without. */
   const attachChosen = async (saved: TrainingMaterial, choice: string) => {
@@ -228,162 +230,159 @@ export function TrainingMaterialDialog({
   };
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={submitting}
-      title={
-        mode === "edit"
-          ? t("Coach.Training.MaterialDialog.EditTitle")
-          : t("Coach.Training.MaterialDialog.CreateTitle")
-      }
-      size="md"
-      centered
-    >
-      <Stack gap="sm" data-testid="training-material-dialog">
-        {submitError && (
-          <Alert
-            color="danger"
-            variant="light"
-            icon={<AlertCircle size="1rem" />}
-            data-testid="training-material-dialog-error"
-          >
-            <Text size="sm">{formatTrainingErrorMessage(t, submitError, "materials")}</Text>
-          </Alert>
-        )}
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={submitting}
+        title={
+          mode === "edit"
+            ? t("Coach.Training.MaterialDialog.EditTitle")
+            : t("Coach.Training.MaterialDialog.CreateTitle")
+        }
+        size="md"
+        centered
+      >
+        <Stack gap="sm" data-testid="training-material-dialog">
+          {withFile && <MaterialFileChoice choice={fileChoice} disabled={submitting} />}
 
-        {withFile && <MaterialFileChoice choice={fileChoice} disabled={submitting} />}
-
-        <TextInput
-          label={t("Coach.Training.MaterialDialog.TitleLabel")}
-          value={title}
-          onChange={(event) => {
-            setTitle(event.currentTarget.value);
-            if (fieldErrors.title) {
-              setFieldErrors((prev) => ({ ...prev, title: undefined }));
-            }
-          }}
-          error={formatMaterialFieldError(t, fieldErrors.title)}
-          required
-          disabled={submitting}
-          data-testid="training-material-title-input"
-        />
-
-        {/* The app's own suggestion lists: the names in use are offered, a new one is typed. */}
-        {(
-          [
-            {
-              field: "kind",
-              label: t("Coach.Training.MaterialDialog.KindLabel"),
-              placeholder: t("Coach.Training.MaterialDialog.KindPlaceholder"),
-              data: kinds,
-              value: kind,
-              setValue: setKind,
-            },
-            {
-              field: "source",
-              label: t("Coach.Training.MaterialDialog.SourceLabel"),
-              placeholder: t("Coach.Training.MaterialDialog.SourcePlaceholder"),
-              data: sources,
-              value: source,
-              setValue: setSource,
-            },
-            {
-              field: "series",
-              label: t("Coach.Training.MaterialDialog.SeriesLabel"),
-              placeholder: t("Coach.Training.MaterialDialog.SeriesPlaceholder"),
-              data: knownSeries,
-              value: series,
-              setValue: setSeries,
-            },
-          ] as const
-        ).map(({ field, label, placeholder, data, value, setValue }) => (
-          <Autocomplete
-            key={field}
-            label={label}
-            placeholder={placeholder}
-            data={data}
-            value={value}
-            onChange={(next) => {
-              setValue(next);
-              if (fieldErrors[field]) {
-                setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+          <TextInput
+            label={t("Coach.Training.MaterialDialog.TitleLabel")}
+            value={title}
+            onChange={(event) => {
+              setTitle(event.currentTarget.value);
+              if (fieldErrors.title) {
+                setFieldErrors((prev) => ({ ...prev, title: undefined }));
               }
             }}
-            error={formatMaterialFieldError(t, fieldErrors[field])}
+            error={formatMaterialFieldError(t, fieldErrors.title)}
+            required
             disabled={submitting}
-            data-testid={`training-material-${field}-input`}
+            data-testid="training-material-title-input"
           />
-        ))}
 
-        <MaterialStatusSelect
-          label={t("Coach.Training.MaterialDialog.StatusLabel")}
-          value={status}
-          onChange={setStatus}
-          disabled={submitting}
-          data-testid="training-material-status-input"
-        />
+          {/* The app's own suggestion lists: the names in use are offered, a new one is typed. */}
+          {(
+            [
+              {
+                field: "kind",
+                label: t("Coach.Training.MaterialDialog.KindLabel"),
+                placeholder: t("Coach.Training.MaterialDialog.KindPlaceholder"),
+                data: kinds,
+                value: kind,
+                setValue: setKind,
+              },
+              {
+                field: "source",
+                label: t("Coach.Training.MaterialDialog.SourceLabel"),
+                placeholder: t("Coach.Training.MaterialDialog.SourcePlaceholder"),
+                data: sources,
+                value: source,
+                setValue: setSource,
+              },
+              {
+                field: "series",
+                label: t("Coach.Training.MaterialDialog.SeriesLabel"),
+                placeholder: t("Coach.Training.MaterialDialog.SeriesPlaceholder"),
+                data: knownSeries,
+                value: series,
+                setValue: setSeries,
+              },
+            ] as const
+          ).map(({ field, label, placeholder, data, value, setValue }) => (
+            <Autocomplete
+              key={field}
+              label={label}
+              placeholder={placeholder}
+              data={data}
+              value={value}
+              onChange={(next) => {
+                setValue(next);
+                if (fieldErrors[field]) {
+                  setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+                }
+              }}
+              error={formatMaterialFieldError(t, fieldErrors[field])}
+              disabled={submitting}
+              data-testid={`training-material-${field}-input`}
+            />
+          ))}
 
-        {areas.length > 0 && (
-          <Select
-            label={t("Coach.Training.MaterialDialog.AreaLabel")}
-            placeholder={t("Coach.Training.MaterialDialog.AreaPlaceholder")}
-            value={areaId}
-            onChange={(value) => setAreaId(value)}
-            data={areas.map((area) => ({ value: area.id, label: area.name }))}
-            clearable
+          <MaterialStatusSelect
+            label={t("Coach.Training.MaterialDialog.StatusLabel")}
+            value={status}
+            onChange={setStatus}
             disabled={submitting}
-            data-testid="training-material-area-select"
+            data-testid="training-material-status-input"
           />
-        )}
 
-        <TextInput
-          label={t("Coach.Training.MaterialDialog.LocationLabel")}
-          placeholder={t("Coach.Training.MaterialDialog.LocationPlaceholder")}
-          value={location}
-          onChange={(event) => {
-            setLocation(event.currentTarget.value);
-            if (fieldErrors.location) {
-              setFieldErrors((prev) => ({ ...prev, location: undefined }));
-            }
-          }}
-          error={formatMaterialFieldError(t, fieldErrors.location)}
-          disabled={submitting}
-          data-testid="training-material-location-input"
-        />
+          {areas.length > 0 && (
+            <Select
+              label={t("Coach.Training.MaterialDialog.AreaLabel")}
+              placeholder={t("Coach.Training.MaterialDialog.AreaPlaceholder")}
+              value={areaId}
+              onChange={(value) => setAreaId(value)}
+              data={areas.map((area) => ({ value: area.id, label: area.name }))}
+              clearable
+              disabled={submitting}
+              data-testid="training-material-area-select"
+            />
+          )}
 
-        <Textarea
-          label={t("Coach.Training.MaterialDialog.NoteLabel")}
-          value={note}
-          onChange={(event) => {
-            setNote(event.currentTarget.value);
-            if (fieldErrors.note) {
-              setFieldErrors((prev) => ({ ...prev, note: undefined }));
-            }
-          }}
-          error={formatMaterialFieldError(t, fieldErrors.note)}
-          autosize
-          minRows={2}
-          maxRows={5}
-          disabled={submitting}
-          data-testid="training-material-note-input"
-        />
+          <TextInput
+            label={t("Coach.Training.MaterialDialog.LocationLabel")}
+            placeholder={t("Coach.Training.MaterialDialog.LocationPlaceholder")}
+            value={location}
+            onChange={(event) => {
+              setLocation(event.currentTarget.value);
+              if (fieldErrors.location) {
+                setFieldErrors((prev) => ({ ...prev, location: undefined }));
+              }
+            }}
+            error={formatMaterialFieldError(t, fieldErrors.location)}
+            disabled={submitting}
+            data-testid="training-material-location-input"
+          />
 
-        <Group justify="flex-end" gap="sm" mt="xs">
-          <Button variant="default" onClick={onClose} disabled={submitting}>
-            {t("Common.Cancel")}
-          </Button>
-          <Button
-            variant="filled"
-            loading={submitting}
-            disabled={fileChoice.reading}
-            onClick={() => void handleSubmit()}
-            data-testid="training-material-save-button"
-          >
-            {t("Common.Save")}
-          </Button>
-        </Group>
-      </Stack>
-    </AppModal>
+          <Textarea
+            label={t("Coach.Training.MaterialDialog.NoteLabel")}
+            value={note}
+            onChange={(event) => {
+              setNote(event.currentTarget.value);
+              if (fieldErrors.note) {
+                setFieldErrors((prev) => ({ ...prev, note: undefined }));
+              }
+            }}
+            error={formatMaterialFieldError(t, fieldErrors.note)}
+            autosize
+            minRows={2}
+            maxRows={5}
+            disabled={submitting}
+            data-testid="training-material-note-input"
+          />
+
+          {submitError && (
+            <DialogSaveAlert testId="training-material-dialog-error">
+              {formatTrainingErrorMessage(t, submitError, "materials")}
+            </DialogSaveAlert>
+          )}
+          <Group justify="flex-end" gap="sm" mt="xs">
+            <Button variant="default" onClick={requestClose} disabled={submitting}>
+              {t("Common.Cancel")}
+            </Button>
+            <Button
+              variant="filled"
+              loading={submitting}
+              disabled={fileChoice.reading}
+              onClick={() => void handleSubmit()}
+              data-testid="training-material-save-button"
+            >
+              {t("Common.Save")}
+            </Button>
+          </Group>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

@@ -1,15 +1,16 @@
 import { Button, Group, Loader, Stack, Text, Textarea } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { FileText } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MaterialFileInfo, MaterialFilePartView, TrainingMaterial } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { useMaterialFileErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { CoachCommandError, coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { editBaseOf, isEditConflict } from "./editBase";
-import { MaterialFileReading, useMaterialFileReading } from "./MaterialFileReading";
+import { MaterialFileReading, useMaterialFileReadings } from "./MaterialFileReading";
 
 /** A file's name and its parts, with its pictures when a Word document brought some. */
 export function useMaterialFileSummary() {
@@ -24,43 +25,10 @@ export function useMaterialFileSummary() {
   };
 }
 
-/**
- * The attached file of one training material (Coach step 6): the attach action while the personal
- * Coach is on, "Reading the file…" with Cancel while the native read runs, and the file's name and
- * parts with Open, Replace and Remove. Open loads parts into the reader modal; a text file's editor
- * concatenates every part and Save sends that full string.
- */
-export function MaterialFileLine({
-  material,
-  file,
-  coachUsable,
-  filesUnavailable,
-  onChanged,
-}: {
-  material: TrainingMaterial;
-  file: MaterialFileInfo | undefined;
-  coachUsable: boolean;
-  filesUnavailable: boolean;
-  onChanged: () => void;
-}) {
-  const { t } = useTranslation();
+/** Shows why a command about a material's file failed; a cancelled one says nothing. */
+function useShowMaterialFileError() {
   const errors = useMaterialFileErrorMessages();
-  const summary = useMaterialFileSummary();
-  const { reading, cancelling, run, cancel } = useMaterialFileReading();
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [readerOpen, setReaderOpen] = useState(false);
-  const mountedRef = useRef(true);
-  const closeReader = useCallback(() => setReaderOpen(false), []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const showError = useCallback(
+  return useCallback(
     (cause: unknown) => {
       const code = coachErrorCode(cause);
       if (code === "cancelled") return;
@@ -68,38 +36,130 @@ export function MaterialFileLine({
     },
     [errors],
   );
+}
 
-  const attach = useCallback(
-    () =>
-      run(async (signal) => {
-        try {
-          await tauri.coachAttachMaterialFile(material.id, { signal });
-          if (!mountedRef.current || signal.aborted) return;
-          onChanged();
-        } catch (cause) {
-          if (!mountedRef.current || signal.aborted) return;
-          showError(cause);
-        }
-      }),
-    [material.id, onChanged, run, showError],
+/** What a material's card shows of its file's reading, and what it can start. */
+export type MaterialFileActions = {
+  reading: { cancelling: boolean } | undefined;
+  onAttach: () => void;
+  onCancelReading: () => void;
+  onOpen: (file: MaterialFileInfo) => void;
+  /** Whether the file was removed; a failure has been shown. */
+  onRemove: () => Promise<boolean>;
+};
+
+/**
+ * The running file readings of a list of materials and its one open reader. They belong to the
+ * list and not to a material's card, because a card goes away when a filter leaves the material
+ * out or the material moves into another group. Leaving the list cancels every reading; a material
+ * that is no longer in `materials` (`null` before they are loaded) loses its reading and reader.
+ */
+export function useMaterialFiles({
+  materials,
+  onChanged,
+}: {
+  materials: readonly TrainingMaterial[] | null;
+  onChanged: () => void;
+}): { actionsOf: (materialId: string) => MaterialFileActions; reader: ReactNode } {
+  const showError = useShowMaterialFileError();
+  const { readings, run, cancel } = useMaterialFileReadings();
+  // The last opened file stays while its reader closes.
+  const [reader, setReader] = useState<{ file: MaterialFileInfo; opened: boolean } | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const closeReader = useCallback(
+    () => setReader((prev) => prev && { ...prev, opened: false }),
+    [],
   );
+
+  useEffect(() => {
+    if (!materials) return;
+    const ids = new Set(materials.map(({ id }) => id));
+    for (const id of readings.keys()) if (!ids.has(id)) cancel(id);
+    if (reader?.opened && !ids.has(reader.file.materialId)) closeReader();
+  }, [materials, readings, cancel, reader, closeReader]);
+
+  const attach = (materialId: string) =>
+    run(materialId, async (signal) => {
+      try {
+        await tauri.coachAttachMaterialFile(materialId, { signal });
+      } catch (cause) {
+        if (mountedRef.current && !signal.aborted) showError(cause);
+      }
+      // Also after a cancel: the file may have been stored while the cancel was on its way.
+      if (mountedRef.current) onChanged();
+    });
+
+  const remove = async (materialId: string) => {
+    try {
+      await tauri.coachRemoveMaterialFile(materialId);
+    } catch (cause) {
+      if (mountedRef.current) showError(cause);
+      return false;
+    }
+    if (mountedRef.current) onChanged();
+    return true;
+  };
+
+  return {
+    actionsOf: (materialId) => ({
+      reading: readings.get(materialId),
+      onAttach: () => void attach(materialId),
+      onCancelReading: () => cancel(materialId),
+      onOpen: (file) => setReader({ file, opened: true }),
+      onRemove: () => remove(materialId),
+    }),
+    reader: reader && (
+      <MaterialFileReader
+        materialId={reader.file.materialId}
+        file={reader.file}
+        opened={reader.opened}
+        onClose={closeReader}
+        onChanged={onChanged}
+        showError={showError}
+      />
+    ),
+  };
+}
+
+/**
+ * The attached file of one training material (Coach step 6): the attach action while the personal
+ * Coach is on, "Reading the file…" with Cancel while the native read runs, and the file's name and
+ * parts with Open, Replace and Remove. The reading and the reader Open shows belong to the list
+ * (`useMaterialFiles`).
+ */
+export function MaterialFileLine({
+  file,
+  actions,
+  coachUsable,
+  filesUnavailable,
+}: {
+  file: MaterialFileInfo | undefined;
+  actions: MaterialFileActions;
+  coachUsable: boolean;
+  filesUnavailable: boolean;
+}) {
+  const { t } = useTranslation();
+  const summary = useMaterialFileSummary();
+  const { reading, onAttach, onCancelReading, onOpen, onRemove } = actions;
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   const remove = async () => {
     setRemoving(true);
-    try {
-      await tauri.coachRemoveMaterialFile(material.id);
-      if (!mountedRef.current) return;
-      setConfirmRemove(false);
-      onChanged();
-    } catch (cause) {
-      if (!mountedRef.current) return;
-      showError(cause);
-    } finally {
-      if (mountedRef.current) setRemoving(false);
-    }
+    if (await onRemove()) setConfirmRemove(false);
+    setRemoving(false);
   };
 
-  if (reading) return <MaterialFileReading cancelling={cancelling} onCancel={cancel} />;
+  if (reading) {
+    return <MaterialFileReading cancelling={reading.cancelling} onCancel={onCancelReading} />;
+  }
 
   if (!file) {
     if (!coachUsable || filesUnavailable) return null;
@@ -112,7 +172,7 @@ export function MaterialFileLine({
           size="compact-xs"
           variant="subtle"
           leftSection={<FileText size="0.875rem" strokeWidth={2} aria-hidden />}
-          onClick={() => void attach()}
+          onClick={onAttach}
           data-testid="training-material-file-attach"
         >
           {t("Coach.Training.Materials.File.Attach")}
@@ -143,7 +203,7 @@ export function MaterialFileLine({
           <Button
             size="compact-xs"
             variant="subtle"
-            onClick={() => setReaderOpen(true)}
+            onClick={() => onOpen(file)}
             data-testid="training-material-file-open"
           >
             {t("Coach.Training.Materials.File.Open")}
@@ -152,7 +212,7 @@ export function MaterialFileLine({
             <Button
               size="compact-xs"
               variant="subtle"
-              onClick={() => void attach()}
+              onClick={onAttach}
               data-testid="training-material-file-replace"
             >
               {t("Coach.Training.Materials.File.Replace")}
@@ -183,14 +243,6 @@ export function MaterialFileLine({
           {t("Coach.Training.Materials.File.UnreadablePages", { count: file.unreadablePages })}
         </Text>
       )}
-      <MaterialFileReader
-        materialId={material.id}
-        file={file}
-        opened={readerOpen}
-        onClose={closeReader}
-        onChanged={onChanged}
-        showError={showError}
-      />
       <AppModal
         opened={confirmRemove}
         onClose={() => setConfirmRemove(false)}
@@ -273,6 +325,10 @@ async function readFirstAndDraft(materialId: string): Promise<LoadedMaterialFile
   return { info: first.info, part: first.part, draft };
 }
 
+/**
+ * The reader of one file: its parts to page through, and a text file's editor, which holds every
+ * part joined and saves that whole text.
+ */
 function MaterialFileReader({
   materialId,
   file,
@@ -299,6 +355,14 @@ function MaterialFileReader({
   const [loading, setLoading] = useState(false);
   const [paging, setPaging] = useState(false);
   const [saving, setSaving] = useState(false);
+  const { changed, markFilled } = useFilledDraft(draft);
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed,
+    onClose,
+    testId: "training-material-file-discard",
+  });
+
   const loadSeqRef = useRef(0);
   const mountedRef = useRef(true);
   const onCloseRef = useRef(onClose);
@@ -317,21 +381,30 @@ function MaterialFileReader({
     };
   }, []);
 
-  const applyRead = (number: number, next: MaterialFileInfo, view: MaterialFilePartView | null) => {
-    setInfo(next);
-    setPartNumber(number);
-    setPart(view);
-  };
+  const applyRead = useCallback(
+    (number: number, next: MaterialFileInfo, view: MaterialFilePartView | null) => {
+      setInfo(next);
+      setPartNumber(number);
+      setPart(view);
+    },
+    [],
+  );
 
-  const applyLoaded = (loaded: LoadedMaterialFile) => {
-    applyRead(1, loaded.info, loaded.part);
-    if (loaded.draft != null) setDraft(loaded.draft);
-    setDraftVersion(loaded.info.addedAt);
-  };
+  const applyLoaded = useCallback(
+    (loaded: LoadedMaterialFile) => {
+      applyRead(1, loaded.info, loaded.part);
+      if (loaded.draft != null) setDraft(loaded.draft);
+      setDraftVersion(loaded.info.addedAt);
+      markFilled();
+    },
+    [applyRead, markFilled],
+  );
 
   useEffect(() => {
     setReplaceChange(false);
     setDraftVersion(null);
+    // Opening and closing both empty the draft below.
+    markFilled();
     if (!opened) {
       loadSeqRef.current += 1;
       setLoading(false);
@@ -364,7 +437,7 @@ function MaterialFileReader({
         if (loadSeqRef.current === seq && mountedRef.current) setLoading(false);
       }
     })();
-  }, [opened, materialId]);
+  }, [opened, materialId, applyLoaded, markFilled]);
 
   const goToPart = async (number: number) => {
     if (number < 1 || number > info.parts || paging || loading || saving) return;
@@ -399,118 +472,123 @@ function MaterialFileReader({
       if (loadSeqRef.current !== seq) return;
       setInfo(saved);
       setDraftVersion(saved.addedAt);
+      markFilled();
       setReplaceChange(false);
       onChangedRef.current();
       const loaded = await loadFirstAndDraft(materialId);
       if (loadSeqRef.current !== seq || !mountedRef.current) return;
       applyLoaded(loaded);
     } catch (cause) {
-      if (!mountedRef.current) return;
+      // The reader may show another file by now.
+      if (loadSeqRef.current !== seq || !mountedRef.current) return;
       if (isEditConflict(coachErrorCode(cause))) setReplaceChange(true);
       else showErrorRef.current(cause);
     } finally {
-      if (mountedRef.current) setSaving(false);
+      if (loadSeqRef.current === seq && mountedRef.current) setSaving(false);
     }
   };
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={saving}
-      title={info.name}
-      size="lg"
-      centered
-    >
-      <Stack gap="md" data-testid="training-material-file-reader">
-        {loading ? (
-          <Group
-            gap="xs"
-            justify="center"
-            py="md"
-            data-testid="training-material-file-reader-loading"
-          >
-            <Loader size="sm" />
-          </Group>
-        ) : (
-          <>
-            <Group gap="xs" wrap="nowrap" justify="space-between">
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                disabled={partNumber <= 1 || paging || saving}
-                onClick={() => void goToPart(partNumber - 1)}
-                data-testid="training-material-file-part-previous"
-              >
-                {t("Coach.Training.Materials.File.Previous")}
-              </Button>
-              <Text size="sm" data-testid="training-material-file-part-label">
-                {t("Coach.Training.Materials.File.Part", { n: partNumber, total: info.parts })}
-              </Text>
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                disabled={partNumber >= info.parts || paging || saving}
-                onClick={() => void goToPart(partNumber + 1)}
-                data-testid="training-material-file-part-next"
-              >
-                {t("Coach.Training.Materials.File.Next")}
-              </Button>
-            </Group>
-            <Text
-              size="sm"
-              data-testid="training-material-file-part"
-              style={{
-                maxHeight: "12rem",
-                overflow: "auto",
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere",
-                background: "var(--cf-surface-inset)",
-                border: "1px solid var(--cf-border)",
-                borderRadius: "var(--cf-radius-lg)",
-                padding: "var(--mantine-spacing-sm)",
-                color: "var(--cf-foreground)",
-              }}
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={saving}
+        title={info.name}
+        size="lg"
+        centered
+      >
+        <Stack gap="md" data-testid="training-material-file-reader">
+          {loading ? (
+            <Group
+              gap="xs"
+              justify="center"
+              py="md"
+              data-testid="training-material-file-reader-loading"
             >
-              {part?.text ?? ""}
-            </Text>
-            {info.kind === "text" && (
-              <>
-                <Textarea
-                  value={draft}
-                  onChange={(event) => setDraft(event.currentTarget.value)}
-                  autosize
-                  minRows={8}
-                  maxRows={20}
-                  disabled={saving}
-                  data-testid="training-material-file-editor"
-                />
-                {replaceChange && (
-                  <Text
-                    size="sm"
-                    c="danger"
-                    role="alert"
-                    data-testid="training-material-file-conflict"
-                  >
-                    {t("Coach.Notebook.Error.Conflict")}
-                  </Text>
-                )}
-                <Group justify="flex-end">
-                  <Button
-                    variant="filled"
-                    loading={saving}
-                    disabled={paging}
-                    onClick={() => void save()}
-                    data-testid="training-material-file-save"
-                  >
-                    {t("Common.Save")}
-                  </Button>
-                </Group>
-              </>
-            )}
-          </>
-        )}
-      </Stack>
-    </AppModal>
+              <Loader size="sm" />
+            </Group>
+          ) : (
+            <>
+              <Group gap="xs" wrap="nowrap" justify="space-between">
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  disabled={partNumber <= 1 || paging || saving}
+                  onClick={() => void goToPart(partNumber - 1)}
+                  data-testid="training-material-file-part-previous"
+                >
+                  {t("Coach.Training.Materials.File.Previous")}
+                </Button>
+                <Text size="sm" data-testid="training-material-file-part-label">
+                  {t("Coach.Training.Materials.File.Part", { n: partNumber, total: info.parts })}
+                </Text>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  disabled={partNumber >= info.parts || paging || saving}
+                  onClick={() => void goToPart(partNumber + 1)}
+                  data-testid="training-material-file-part-next"
+                >
+                  {t("Coach.Training.Materials.File.Next")}
+                </Button>
+              </Group>
+              <Text
+                size="sm"
+                data-testid="training-material-file-part"
+                style={{
+                  maxHeight: "12rem",
+                  overflow: "auto",
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                  background: "var(--cf-surface-inset)",
+                  border: "1px solid var(--cf-border)",
+                  borderRadius: "var(--cf-radius-lg)",
+                  padding: "var(--mantine-spacing-sm)",
+                  color: "var(--cf-foreground)",
+                }}
+              >
+                {part?.text ?? ""}
+              </Text>
+              {info.kind === "text" && (
+                <>
+                  <Textarea
+                    value={draft}
+                    onChange={(event) => setDraft(event.currentTarget.value)}
+                    autosize
+                    minRows={8}
+                    maxRows={20}
+                    disabled={saving}
+                    data-testid="training-material-file-editor"
+                  />
+                  {replaceChange && (
+                    <Text
+                      size="sm"
+                      c="danger"
+                      role="alert"
+                      data-testid="training-material-file-conflict"
+                    >
+                      {t("Coach.Notebook.Error.Conflict")}
+                    </Text>
+                  )}
+                  <Group justify="flex-end">
+                    <Button
+                      variant="filled"
+                      loading={saving}
+                      disabled={paging}
+                      onClick={() => void save()}
+                      data-testid="training-material-file-save"
+                    >
+                      {t("Common.Save")}
+                    </Button>
+                  </Group>
+                </>
+              )}
+            </>
+          )}
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

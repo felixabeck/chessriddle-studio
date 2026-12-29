@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MistakeCategory, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -13,6 +14,7 @@ import {
   type MistakeCategoryNameError,
   validateMistakeCategoryName,
 } from "@/utils/coach/notebook";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import { formatNotebookErrorMessage } from "./notebookErrorText";
 
@@ -65,6 +67,16 @@ export function MistakeCategoriesDialog({
   >(null);
 
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+
+  // A category that is gone meanwhile has no row to rename.
+  const renaming = categories.find(({ id }) => id === editingId);
+  const renamed = renaming !== undefined && renaming.name !== editingName;
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed: loaded && (newName.trim() !== "" || renamed),
+    onClose,
+    testId: "mistake-categories-discard",
+  });
 
   const loadTokenRef = useRef(0);
   const openedRef = useRef(opened);
@@ -245,242 +257,236 @@ export function MistakeCategoriesDialog({
   const canRetryLoad = loadError !== null && loadError !== "damaged" && loadError !== "tooNew";
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={mutating}
-      title={t("Coach.Notebook.Categories.Title")}
-      size="md"
-      centered
-    >
-      <Stack gap="sm" data-testid="mistake-categories-dialog">
-        {loadError && (
-          <Stack gap="sm" data-testid="mistake-categories-load-error">
-            <Alert color="danger" variant="light" icon={<AlertCircle size="1rem" />}>
-              <Text size="sm">{formatNotebookErrorMessage(t, loadError)}</Text>
-            </Alert>
-            <Group justify="flex-end" gap="sm">
-              <Button variant="default" onClick={onClose}>
-                {t("Common.Close")}
-              </Button>
-              {canRetryLoad && (
-                <Button
-                  onClick={() => void loadCategories()}
-                  data-testid="mistake-categories-retry"
-                >
-                  {t("Common.Retry")}
-                </Button>
-              )}
-            </Group>
-          </Stack>
-        )}
-
-        {!loadError && (loading || !loaded) && (
-          <Text size="sm" c="dimmed" data-testid="mistake-categories-loading">
-            {t("Common.Loading")}
-          </Text>
-        )}
-
-        {!loadError && !loading && loaded && (
-          <>
-            {topError && (
-              <Alert
-                color="danger"
-                variant="light"
-                icon={<AlertCircle size="1rem" />}
-                data-testid="mistake-categories-error"
-              >
-                <Text size="sm">
-                  {topError === "full"
-                    ? t("Coach.Notebook.Categories.LimitReached", {
-                        max: GAME_NOTE_MAX_CATEGORIES,
-                      })
-                    : formatNotebookErrorMessage(t, topError)}
-                </Text>
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={mutating}
+        title={t("Coach.Notebook.Categories.Title")}
+        size="md"
+        centered
+      >
+        <Stack gap="sm" data-testid="mistake-categories-dialog">
+          {loadError && (
+            <Stack gap="sm" data-testid="mistake-categories-load-error">
+              <Alert color="danger" variant="light" icon={<AlertCircle size="1rem" />}>
+                <Text size="sm">{formatNotebookErrorMessage(t, loadError)}</Text>
               </Alert>
-            )}
+              <Group justify="flex-end" gap="sm">
+                <Button variant="default" onClick={onClose}>
+                  {t("Common.Close")}
+                </Button>
+                {canRetryLoad && (
+                  <Button
+                    onClick={() => void loadCategories()}
+                    data-testid="mistake-categories-retry"
+                  >
+                    {t("Common.Retry")}
+                  </Button>
+                )}
+              </Group>
+            </Stack>
+          )}
 
-            {categories.length === 0 ? (
-              <Text size="sm" c="dimmed" data-testid="mistake-categories-empty">
-                {t("Coach.Notebook.Categories.Empty")}
-              </Text>
-            ) : (
-              <Stack gap="xs" data-testid="mistake-categories-list">
-                {categories.map((cat, index) => {
-                  const isEditing = editingId === cat.id;
-                  const isConfirmingRemove = confirmRemoveId === cat.id;
+          {!loadError && (loading || !loaded) && (
+            <Text size="sm" c="dimmed" data-testid="mistake-categories-loading">
+              {t("Common.Loading")}
+            </Text>
+          )}
 
-                  return (
-                    <Paper
-                      key={cat.id}
-                      withBorder
-                      variant="inset"
-                      p="xs"
-                      data-testid={`mistake-category-row-${cat.id}`}
-                    >
-                      {isEditing ? (
-                        <Stack gap="xs">
-                          <TextInput
-                            aria-label={t("Coach.Notebook.Categories.RenameLabel")}
-                            value={editingName}
-                            onChange={(event) => {
-                              setEditingName(event.currentTarget.value);
-                              if (editFieldError) setEditFieldError(null);
-                            }}
-                            error={formatCategoryNameError(t, editFieldError)}
-                            disabled={mutating}
-                            data-testid={`mistake-category-rename-input-${cat.id}`}
-                          />
-                          <Group justify="flex-end" gap="xs">
-                            <Button
-                              size="xs"
-                              variant="default"
-                              leftSection={<X size="0.875rem" aria-hidden />}
-                              onClick={() => {
-                                setEditingId(null);
-                                setEditingName("");
-                                setEditFieldError(null);
+          {!loadError && !loading && loaded && (
+            <>
+              {topError && (
+                <DialogSaveAlert testId="mistake-categories-error">
+                  {topError === "full"
+                    ? t("Coach.Notebook.Categories.LimitReached", { max: GAME_NOTE_MAX_CATEGORIES })
+                    : formatNotebookErrorMessage(t, topError)}
+                </DialogSaveAlert>
+              )}
+
+              {categories.length === 0 ? (
+                <Text size="sm" c="dimmed" data-testid="mistake-categories-empty">
+                  {t("Coach.Notebook.Categories.Empty")}
+                </Text>
+              ) : (
+                <Stack gap="xs" data-testid="mistake-categories-list">
+                  {categories.map((cat, index) => {
+                    const isEditing = editingId === cat.id;
+                    const isConfirmingRemove = confirmRemoveId === cat.id;
+
+                    return (
+                      <Paper
+                        key={cat.id}
+                        withBorder
+                        variant="inset"
+                        p="xs"
+                        data-testid={`mistake-category-row-${cat.id}`}
+                      >
+                        {isEditing ? (
+                          <Stack gap="xs">
+                            <TextInput
+                              aria-label={t("Coach.Notebook.Categories.RenameLabel")}
+                              value={editingName}
+                              onChange={(event) => {
+                                setEditingName(event.currentTarget.value);
+                                if (editFieldError) setEditFieldError(null);
                               }}
+                              error={formatCategoryNameError(t, editFieldError)}
                               disabled={mutating}
+                              data-testid={`mistake-category-rename-input-${cat.id}`}
+                            />
+                            <Group justify="flex-end" gap="xs">
+                              <Button
+                                size="xs"
+                                variant="default"
+                                leftSection={<X size="0.875rem" aria-hidden />}
+                                onClick={() => {
+                                  setEditingId(null);
+                                  setEditingName("");
+                                  setEditFieldError(null);
+                                }}
+                                disabled={mutating}
+                              >
+                                {t("Common.Cancel")}
+                              </Button>
+                              <Button
+                                size="xs"
+                                leftSection={<Check size="0.875rem" aria-hidden />}
+                                onClick={() => void handleSaveRename()}
+                                disabled={mutating}
+                                data-testid={`mistake-category-rename-save-${cat.id}`}
+                              >
+                                {t("Common.Save")}
+                              </Button>
+                            </Group>
+                          </Stack>
+                        ) : isConfirmingRemove ? (
+                          <Stack gap="xs" data-testid={`mistake-category-remove-confirm-${cat.id}`}>
+                            <Text size="sm">
+                              {t("Coach.Notebook.Categories.RemoveConfirm", { name: cat.name })}
+                            </Text>
+                            <Group justify="flex-end" gap="xs">
+                              <Button
+                                size="xs"
+                                variant="default"
+                                onClick={() => setConfirmRemoveId(null)}
+                                disabled={mutating}
+                              >
+                                {t("Common.Cancel")}
+                              </Button>
+                              <Button
+                                size="xs"
+                                color="danger"
+                                onClick={() => void handleConfirmRemove(cat.id)}
+                                disabled={mutating}
+                                data-testid={`mistake-category-remove-yes-${cat.id}`}
+                              >
+                                {t("Common.Delete")}
+                              </Button>
+                            </Group>
+                          </Stack>
+                        ) : (
+                          <Group justify="space-between" gap="xs" wrap="nowrap">
+                            <Text
+                              size="sm"
+                              style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}
                             >
-                              {t("Common.Cancel")}
-                            </Button>
-                            <Button
-                              size="xs"
-                              leftSection={<Check size="0.875rem" aria-hidden />}
-                              onClick={() => void handleSaveRename()}
-                              disabled={mutating}
-                              data-testid={`mistake-category-rename-save-${cat.id}`}
-                            >
-                              {t("Common.Save")}
-                            </Button>
+                              {cat.name}
+                            </Text>
+                            <Group gap={4} wrap="nowrap">
+                              <IconAction
+                                label={t("Coach.Notebook.Categories.MoveUp")}
+                                size="sm"
+                                variant="subtle"
+                                disabled={mutating || index === 0}
+                                onClick={() => void handleMove(index, -1)}
+                                data-testid={`mistake-category-up-${cat.id}`}
+                              >
+                                <ChevronUp size="0.875rem" aria-hidden />
+                              </IconAction>
+                              <IconAction
+                                label={t("Coach.Notebook.Categories.MoveDown")}
+                                size="sm"
+                                variant="subtle"
+                                disabled={mutating || index === categories.length - 1}
+                                onClick={() => void handleMove(index, 1)}
+                                data-testid={`mistake-category-down-${cat.id}`}
+                              >
+                                <ChevronDown size="0.875rem" aria-hidden />
+                              </IconAction>
+                              <IconAction
+                                label={t("Coach.Notebook.Categories.Rename")}
+                                size="sm"
+                                variant="subtle"
+                                disabled={mutating}
+                                onClick={() => {
+                                  setConfirmRemoveId(null);
+                                  setEditingId(cat.id);
+                                  setEditingName(cat.name);
+                                  setEditFieldError(null);
+                                }}
+                                data-testid={`mistake-category-rename-${cat.id}`}
+                              >
+                                <Pencil size="0.875rem" aria-hidden />
+                              </IconAction>
+                              <IconAction
+                                label={t("Common.Delete")}
+                                size="sm"
+                                variant="subtle"
+                                color="danger"
+                                disabled={mutating}
+                                onClick={() => {
+                                  setEditingId(null);
+                                  setConfirmRemoveId(cat.id);
+                                }}
+                                data-testid={`mistake-category-remove-${cat.id}`}
+                              >
+                                <Trash2 size="0.875rem" aria-hidden />
+                              </IconAction>
+                            </Group>
                           </Group>
-                        </Stack>
-                      ) : isConfirmingRemove ? (
-                        <Stack gap="xs" data-testid={`mistake-category-remove-confirm-${cat.id}`}>
-                          <Text size="sm">
-                            {t("Coach.Notebook.Categories.RemoveConfirm", { name: cat.name })}
-                          </Text>
-                          <Group justify="flex-end" gap="xs">
-                            <Button
-                              size="xs"
-                              variant="default"
-                              onClick={() => setConfirmRemoveId(null)}
-                              disabled={mutating}
-                            >
-                              {t("Common.Cancel")}
-                            </Button>
-                            <Button
-                              size="xs"
-                              color="danger"
-                              onClick={() => void handleConfirmRemove(cat.id)}
-                              disabled={mutating}
-                              data-testid={`mistake-category-remove-yes-${cat.id}`}
-                            >
-                              {t("Common.Delete")}
-                            </Button>
-                          </Group>
-                        </Stack>
-                      ) : (
-                        <Group justify="space-between" gap="xs" wrap="nowrap">
-                          <Text
-                            size="sm"
-                            style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}
-                          >
-                            {cat.name}
-                          </Text>
-                          <Group gap={4} wrap="nowrap">
-                            <IconAction
-                              label={t("Coach.Notebook.Categories.MoveUp")}
-                              size="sm"
-                              variant="subtle"
-                              disabled={mutating || index === 0}
-                              onClick={() => void handleMove(index, -1)}
-                              data-testid={`mistake-category-up-${cat.id}`}
-                            >
-                              <ChevronUp size="0.875rem" aria-hidden />
-                            </IconAction>
-                            <IconAction
-                              label={t("Coach.Notebook.Categories.MoveDown")}
-                              size="sm"
-                              variant="subtle"
-                              disabled={mutating || index === categories.length - 1}
-                              onClick={() => void handleMove(index, 1)}
-                              data-testid={`mistake-category-down-${cat.id}`}
-                            >
-                              <ChevronDown size="0.875rem" aria-hidden />
-                            </IconAction>
-                            <IconAction
-                              label={t("Coach.Notebook.Categories.Rename")}
-                              size="sm"
-                              variant="subtle"
-                              disabled={mutating}
-                              onClick={() => {
-                                setConfirmRemoveId(null);
-                                setEditingId(cat.id);
-                                setEditingName(cat.name);
-                                setEditFieldError(null);
-                              }}
-                              data-testid={`mistake-category-rename-${cat.id}`}
-                            >
-                              <Pencil size="0.875rem" aria-hidden />
-                            </IconAction>
-                            <IconAction
-                              label={t("Common.Delete")}
-                              size="sm"
-                              variant="subtle"
-                              color="danger"
-                              disabled={mutating}
-                              onClick={() => {
-                                setEditingId(null);
-                                setConfirmRemoveId(cat.id);
-                              }}
-                              data-testid={`mistake-category-remove-${cat.id}`}
-                            >
-                              <Trash2 size="0.875rem" aria-hidden />
-                            </IconAction>
-                          </Group>
-                        </Group>
-                      )}
-                    </Paper>
-                  );
-                })}
-              </Stack>
-            )}
+                        )}
+                      </Paper>
+                    );
+                  })}
+                </Stack>
+              )}
 
-            <Group align="flex-start" gap="xs" wrap="wrap">
-              <TextInput
-                style={{ flex: 1, minWidth: "12rem" }}
-                aria-label={t("Coach.Notebook.Categories.AddLabel")}
-                placeholder={t("Coach.Notebook.Categories.AddPlaceholder")}
-                value={newName}
-                onChange={(event) => {
-                  setNewName(event.currentTarget.value);
-                  if (addFieldError) setAddFieldError(null);
-                }}
-                error={formatCategoryNameError(t, addFieldError)}
-                disabled={mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES}
-                data-testid="mistake-category-add-input"
-              />
-              <Button
-                variant="default"
-                leftSection={<Plus size="0.875rem" aria-hidden />}
-                onClick={() => void handleAdd()}
-                disabled={mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES}
-                data-testid="mistake-category-add-button"
-              >
-                {t("Coach.Notebook.Categories.Add")}
-              </Button>
-            </Group>
+              <Group align="flex-start" gap="xs" wrap="wrap">
+                <TextInput
+                  style={{ flex: 1, minWidth: "12rem" }}
+                  aria-label={t("Coach.Notebook.Categories.AddLabel")}
+                  placeholder={t("Coach.Notebook.Categories.AddPlaceholder")}
+                  value={newName}
+                  onChange={(event) => {
+                    setNewName(event.currentTarget.value);
+                    if (addFieldError) setAddFieldError(null);
+                  }}
+                  error={formatCategoryNameError(t, addFieldError)}
+                  disabled={mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES}
+                  data-testid="mistake-category-add-input"
+                />
+                <Button
+                  variant="default"
+                  leftSection={<Plus size="0.875rem" aria-hidden />}
+                  onClick={() => void handleAdd()}
+                  disabled={mutating || categories.length >= GAME_NOTE_MAX_CATEGORIES}
+                  data-testid="mistake-category-add-button"
+                >
+                  {t("Coach.Notebook.Categories.Add")}
+                </Button>
+              </Group>
 
-            <Group justify="flex-end" mt="xs">
-              <Button variant="default" onClick={onClose} disabled={mutating}>
-                {t("Common.Close")}
-              </Button>
-            </Group>
-          </>
-        )}
-      </Stack>
-    </AppModal>
+              <Group justify="flex-end" mt="xs">
+                <Button variant="default" onClick={requestClose} disabled={mutating}>
+                  {t("Common.Close")}
+                </Button>
+              </Group>
+            </>
+          )}
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

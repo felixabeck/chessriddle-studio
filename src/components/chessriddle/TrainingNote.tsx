@@ -4,6 +4,7 @@ import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import type { MistakeCategory, NotebookError, PracticeAttemptNote } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { getDefaultMistakeCategoryNames } from "@/components/coach/mistakeCategoryNames";
 import { editBaseOf, isEditConflict } from "@/components/coach/editBase";
 import { formatNotebookErrorMessage } from "@/components/coach/notebookErrorText";
@@ -79,6 +80,13 @@ export function TrainingNoteDialog({
   const [newer, setNewer] = useState<PracticeAttemptNote | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<NotebookError | null>(null);
+  const { changed, markFilled } = useFilledDraft(JSON.stringify([category, text]));
+  const { requestClose, question } = useDiscardGuard({
+    opened: true,
+    changed,
+    onClose,
+    testId: "training-note-discard",
+  });
   const { solved, session, number } = attempt;
   // A save that ends after the dialog is gone, such as after a tab switch, must not go on.
   const mounted = useRef(false);
@@ -98,6 +106,7 @@ export function TrainingNoteDialog({
         setCategory(stored?.note.category ?? null);
         setText(stored?.note.text ?? "");
         setLoadedUpdatedAt(stored?.updatedAt ?? null);
+        markFilled();
         chessRiddleTrainingSessions.noted(id, { session, number }, stored?.note ?? null);
       },
       (cause) => current && setError(notebookErrorCode(cause)),
@@ -105,7 +114,7 @@ export function TrainingNoteDialog({
     return () => {
       current = false;
     };
-  }, [id, session, number]);
+  }, [id, session, number, markFilled]);
   useEffect(() => {
     if (solved) return;
     let current = true;
@@ -155,93 +164,100 @@ export function TrainingNoteDialog({
   // A pasted tab or another control character is a space; the store takes line breaks only.
   const saveShown = () => void save({ category, text: text.replace(/[^\P{Cc}\n]/gu, " ").trim() });
   return (
-    <AppModal
-      opened
-      onClose={onClose}
-      pending={saving}
-      title={solved ? t("Training.Note.Add") : t("Training.Note.Title")}
-    >
-      <Stack
-        data-training-note-dialog
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.repeat) return;
-          event.preventDefault();
-          if (!empty && !pending) saveShown();
-        }}
+    <>
+      <AppModal
+        opened
+        onClose={requestClose}
+        pending={saving}
+        title={solved ? t("Training.Note.Add") : t("Training.Note.Title")}
       >
-        <Text size="sm" c="dimmed">
-          {t("Training.Note.Intro")}
-        </Text>
-        {categories === "failed" && (
-          <Text size="sm" c="warning" role="status">
-            {t("Training.Note.CategoriesFailed")}
+        <Stack
+          data-training-note-dialog
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.repeat) return;
+            event.preventDefault();
+            if (!empty && !pending) saveShown();
+          }}
+        >
+          <Text size="sm" c="dimmed">
+            {t("Training.Note.Intro")}
           </Text>
-        )}
-        {!solved && (
-          <Select
-            label={t("Training.Note.Category")}
-            placeholder={t("Coach.Notebook.GameNote.NoCategory")}
-            data={names}
-            value={category}
-            onChange={setCategory}
-            clearable
-            disabled={pending}
-          />
-        )}
-        <Textarea
-          data-autofocus
-          label={t("Training.Note.Text")}
-          value={text}
-          onChange={(event) => setText(event.currentTarget.value)}
-          maxLength={MAX_NOTE_CHARS}
-          autosize
-          minRows={3}
-          maxRows={8}
-          disabled={saving}
-          // Not disabled while the note loads, which would take the focus from the field.
-          readOnly={pending}
-        />
-        {error && (
-          <Text size="sm" c="danger" role="alert">
-            {error === "notFound" ? t("Training.Note.Gone") : formatNotebookErrorMessage(t, error)}
-          </Text>
-        )}
-        {error && isEditConflict(error) && newer && (
-          <Text size="sm" data-training-note-newer>
-            {[newer.category, newer.text].filter(Boolean).join(": ")}
-          </Text>
-        )}
-        <Group justify="flex-end">
-          {attempt.note && (
-            <Button
-              variant="subtle"
-              color="danger"
-              disabled={pending}
-              onClick={() => void save(null)}
-            >
-              {t("Training.Note.Remove")}
-            </Button>
+          {categories === "failed" && (
+            <Text size="sm" c="warning" role="status">
+              {t("Training.Note.CategoriesFailed")}
+            </Text>
           )}
-          <Button
-            variant="default"
+          {!solved && (
+            <Select
+              label={t("Training.Note.Category")}
+              placeholder={t("Coach.Notebook.GameNote.NoCategory")}
+              data={names}
+              value={category}
+              onChange={setCategory}
+              clearable
+              disabled={pending}
+            />
+          )}
+          <Textarea
+            data-autofocus
+            label={t("Training.Note.Text")}
+            value={text}
+            onChange={(event) => setText(event.currentTarget.value)}
+            maxLength={MAX_NOTE_CHARS}
+            autosize
+            minRows={3}
+            maxRows={8}
             disabled={saving}
-            onClick={() => {
-              onClose();
-              onGoOn?.();
-            }}
-          >
-            {onGoOn ? t("TrainingRun.Skip") : t("Common.Cancel")}
-          </Button>
-          <Button
-            loading={saving}
-            disabled={empty || pending}
-            aria-keyshortcuts="Control+Enter Meta+Enter"
-            onClick={saveShown}
-          >
-            {t("Common.Save")}
-          </Button>
-        </Group>
-      </Stack>
-    </AppModal>
+            // Not disabled while the note loads, which would take the focus from the field.
+            readOnly={pending}
+          />
+          {error && (
+            <Text size="sm" c="danger" role="alert">
+              {error === "notFound"
+                ? t("Training.Note.Gone")
+                : formatNotebookErrorMessage(t, error)}
+            </Text>
+          )}
+          {error && isEditConflict(error) && newer && (
+            <Text size="sm" data-training-note-newer>
+              {[newer.category, newer.text].filter(Boolean).join(": ")}
+            </Text>
+          )}
+          <Group justify="flex-end">
+            {attempt.note && (
+              <Button
+                variant="subtle"
+                color="danger"
+                disabled={pending}
+                onClick={() => void save(null)}
+              >
+                {t("Training.Note.Remove")}
+              </Button>
+            )}
+            <Button
+              variant="default"
+              disabled={saving}
+              onClick={() => {
+                // Skip says itself that nothing is written.
+                if (!onGoOn) return requestClose();
+                onClose();
+                onGoOn();
+              }}
+            >
+              {onGoOn ? t("TrainingRun.Skip") : t("Common.Cancel")}
+            </Button>
+            <Button
+              loading={saving}
+              disabled={empty || pending}
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              onClick={saveShown}
+            >
+              {t("Common.Save")}
+            </Button>
+          </Group>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

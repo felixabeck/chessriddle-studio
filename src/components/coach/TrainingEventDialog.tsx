@@ -1,5 +1,4 @@
 import {
-  Alert,
   Button,
   Group,
   Pill,
@@ -10,7 +9,6 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
-import { AlertCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -21,6 +19,7 @@ import type {
   NotebookError,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { REACHABLE_PILL_REMOVE } from "@/components/common/reachablePillRemove";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -41,6 +40,7 @@ import {
 } from "./coachPageState";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
 import { useEventKindLabel } from "./TrainingEventLine";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 
@@ -165,6 +165,14 @@ export function TrainingEventDialog({
   /** The last real date in "From", so a date typed one character at a time still moves "To". */
   const validStartRef = useRef("");
 
+  const { changed, markFilled } = useFilledDraft(JSON.stringify(input));
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed,
+    onClose,
+    testId: "training-event-discard",
+  });
+
   const openedRef = useRef(opened);
   openedRef.current = opened;
   useEffect(() => {
@@ -182,7 +190,8 @@ export function TrainingEventDialog({
     setSubmitError(null);
     setReplaceChange(false);
     setSubmitting(false);
-  }, [target]);
+    markFilled();
+  }, [target, markFilled]);
 
   const set = <K extends keyof CalendarEventInput>(key: K, value: CalendarEventInput[K]) => {
     setInput((prev) => ({ ...prev, [key]: value }));
@@ -231,205 +240,203 @@ export function TrainingEventDialog({
   const skippedDays = normalized(input).skippedDays;
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={submitting}
-      title={edited ? t("Coach.Training.Event.EditTitle") : t("Coach.Training.Action.AddEvent")}
-      size="md"
-      centered
-    >
-      <Stack gap="sm" data-testid="training-event-dialog">
-        {submitError && (
-          <Alert
-            color="danger"
-            variant="light"
-            icon={<AlertCircle size="1rem" />}
-            data-testid="training-event-dialog-error"
-          >
-            <Text size="sm">{formatTrainingErrorMessage(t, submitError, "events")}</Text>
-          </Alert>
-        )}
-        <SegmentedControl
-          value={input.kind}
-          onChange={(value) => set("kind", value as CalendarEventKind)}
-          data={CALENDAR_EVENT_KINDS.map((kind) => ({ value: kind, label: kindLabel(kind) }))}
-          disabled={submitting}
-          data-testid="training-event-kind"
-        />
-        <TextInput
-          label={t("Coach.Training.Event.TitleLabel")}
-          value={input.title}
-          onChange={(event) => set("title", event.currentTarget.value)}
-          error={fieldMessage("title")}
-          required
-          data-autofocus
-          disabled={submitting}
-          data-testid="training-event-title-input"
-        />
-        <Group grow align="flex-start">
-          <StrictCalendarDateInput
-            label={t("Coach.Training.Event.From")}
-            value={input.startDate}
-            onChange={(next) => {
-              // Once "From" is a real date again, a one-day date's end follows it, and so does an
-              // end that would lie before it.
-              const lastStart = validStartRef.current;
-              const valid = isValidCalendarDate(next);
-              if (valid) validStartRef.current = next;
-              setInput((prev) => ({
-                ...prev,
-                startDate: next,
-                endDate:
-                  valid && (prev.endDate === lastStart || prev.endDate < next)
-                    ? next
-                    : prev.endDate,
-              }));
-            }}
-            error={fieldMessage("startDate")}
-            required
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={submitting}
+        title={edited ? t("Coach.Training.Event.EditTitle") : t("Coach.Training.Action.AddEvent")}
+        size="md"
+        centered
+      >
+        <Stack gap="sm" data-testid="training-event-dialog">
+          <SegmentedControl
+            value={input.kind}
+            onChange={(value) => set("kind", value as CalendarEventKind)}
+            data={CALENDAR_EVENT_KINDS.map((kind) => ({ value: kind, label: kindLabel(kind) }))}
             disabled={submitting}
-            testId="training-event-start-input"
+            data-testid="training-event-kind"
           />
-          <StrictCalendarDateInput
-            label={t("Coach.Training.Event.To")}
-            value={input.endDate}
-            onChange={(next) => set("endDate", next)}
-            error={fieldMessage("endDate")}
+          <TextInput
+            label={t("Coach.Training.Event.TitleLabel")}
+            value={input.title}
+            onChange={(event) => set("title", event.currentTarget.value)}
+            error={fieldMessage("title")}
             required
+            data-autofocus
             disabled={submitting}
-            testId="training-event-end-input"
+            data-testid="training-event-title-input"
           />
-        </Group>
-        {oneDay && (
           <Group grow align="flex-start">
-            <TextInput
-              label={t("Coach.Training.Event.StartTime")}
-              placeholder="19:00"
-              value={input.startTime ?? ""}
-              onChange={(event) => set("startTime", event.currentTarget.value.trim() || null)}
-              error={fieldMessage("startTime")}
+            <StrictCalendarDateInput
+              label={t("Coach.Training.Event.From")}
+              value={input.startDate}
+              onChange={(next) => {
+                // Once "From" is a real date again, a one-day date's end follows it, and so does an
+                // end that would lie before it.
+                const lastStart = validStartRef.current;
+                const valid = isValidCalendarDate(next);
+                if (valid) validStartRef.current = next;
+                setInput((prev) => ({
+                  ...prev,
+                  startDate: next,
+                  endDate:
+                    valid && (prev.endDate === lastStart || prev.endDate < next)
+                      ? next
+                      : prev.endDate,
+                }));
+              }}
+              error={fieldMessage("startDate")}
+              required
               disabled={submitting}
-              data-testid="training-event-start-time"
+              testId="training-event-start-input"
             />
-            <TextInput
-              label={t("Coach.Training.Event.EndTime")}
-              placeholder="22:00"
-              value={input.endTime ?? ""}
-              onChange={(event) => set("endTime", event.currentTarget.value.trim() || null)}
-              error={fieldMessage("endTime")}
-              disabled={submitting || !input.startTime}
-              data-testid="training-event-end-time"
+            <StrictCalendarDateInput
+              label={t("Coach.Training.Event.To")}
+              value={input.endDate}
+              onChange={(next) => set("endDate", next)}
+              error={fieldMessage("endDate")}
+              required
+              disabled={submitting}
+              testId="training-event-end-input"
             />
           </Group>
-        )}
-        <TextInput
-          label={t("Coach.Training.Event.Location")}
-          placeholder={t("Coach.Training.Optional")}
-          value={input.location}
-          onChange={(event) => set("location", event.currentTarget.value)}
-          error={fieldMessage("location")}
-          disabled={submitting}
-          data-testid="training-event-location-input"
-        />
-        <Textarea
-          label={t("Coach.Training.MaterialDialog.NoteLabel")}
-          placeholder={t("Coach.Training.Optional")}
-          value={input.note}
-          onChange={(event) => set("note", event.currentTarget.value)}
-          error={fieldMessage("note")}
-          autosize
-          minRows={2}
-          maxRows={5}
-          disabled={submitting}
-          data-testid="training-event-note-input"
-        />
-        {oneDay && (
-          <Group gap="sm" align="flex-end">
-            <Switch
-              label={t("Coach.Training.Event.RepeatsWeekly")}
-              checked={input.repeatWeekly}
-              onChange={(event) => set("repeatWeekly", event.currentTarget.checked)}
-              disabled={submitting}
-              data-testid="training-event-repeat-switch"
-            />
-            {input.repeatWeekly && (
-              <StrictCalendarDateInput
-                label={t("Coach.Training.Task.Until")}
-                value={input.repeatUntil ?? ""}
-                onChange={(next) => set("repeatUntil", next || null)}
-                error={fieldMessage("repeatUntil")}
-                clearable
+          {oneDay && (
+            <Group grow align="flex-start">
+              <TextInput
+                label={t("Coach.Training.Event.StartTime")}
+                placeholder="19:00"
+                value={input.startTime ?? ""}
+                onChange={(event) => set("startTime", event.currentTarget.value.trim() || null)}
+                error={fieldMessage("startTime")}
                 disabled={submitting}
-                testId="training-event-until-input"
+                data-testid="training-event-start-time"
               />
-            )}
-          </Group>
-        )}
-        {skippedDays.length > 0 && (
-          <Stack gap={4} data-testid="training-event-skipped-weeks">
-            <Text size="sm" fw={500}>
-              {t("Coach.Training.Event.SkippedWeeks")}
-            </Text>
-            <Pill.Group aria-label={t("Coach.Training.Event.SkippedWeeks")}>
-              {skippedDays.map((day) => {
-                const label = formatCalendarDate(day, i18n?.language);
-                return (
-                  <Pill
-                    key={day}
-                    withRemoveButton
-                    disabled={submitting}
-                    onRemove={() =>
-                      set(
-                        "skippedDays",
-                        input.skippedDays.filter((skipped) => skipped !== day),
-                      )
-                    }
-                    removeButtonProps={{
-                      ...REACHABLE_PILL_REMOVE,
-                      "aria-label": t("Coach.Training.Event.RestoreWeek", { day: label }),
-                    }}
-                  >
-                    {label}
-                  </Pill>
-                );
-              })}
-            </Pill.Group>
-          </Stack>
-        )}
-        <Text size="xs" c="dimmed" data-testid="training-event-google-note">
-          {t("Coach.Training.Event.GoogleNote")}
-          {skippedDays.length > 0 && ` ${t("Coach.Training.Event.GoogleEveryWeek")}`}
-        </Text>
-        <Group justify="space-between" gap="sm" mt="xs">
-          {edited ? (
-            <Button
-              variant="subtle"
-              color="danger"
-              onClick={() => onDelete(edited.event, edited.day)}
-              disabled={submitting}
-              data-testid="training-event-delete"
-            >
-              {t("Common.Delete")}
-            </Button>
-          ) : (
-            <span />
+              <TextInput
+                label={t("Coach.Training.Event.EndTime")}
+                placeholder="22:00"
+                value={input.endTime ?? ""}
+                onChange={(event) => set("endTime", event.currentTarget.value.trim() || null)}
+                error={fieldMessage("endTime")}
+                disabled={submitting || !input.startTime}
+                data-testid="training-event-end-time"
+              />
+            </Group>
           )}
-          <Group gap="sm">
-            <Button variant="default" onClick={onClose} disabled={submitting}>
-              {t("Common.Cancel")}
-            </Button>
-            <Button
-              variant="filled"
-              loading={submitting}
-              onClick={() => void handleSubmit()}
-              data-testid="training-event-save-button"
-            >
-              {t("Common.Save")}
-            </Button>
+          <TextInput
+            label={t("Coach.Training.Event.Location")}
+            placeholder={t("Coach.Training.Optional")}
+            value={input.location}
+            onChange={(event) => set("location", event.currentTarget.value)}
+            error={fieldMessage("location")}
+            disabled={submitting}
+            data-testid="training-event-location-input"
+          />
+          <Textarea
+            label={t("Coach.Training.MaterialDialog.NoteLabel")}
+            placeholder={t("Coach.Training.Optional")}
+            value={input.note}
+            onChange={(event) => set("note", event.currentTarget.value)}
+            error={fieldMessage("note")}
+            autosize
+            minRows={2}
+            maxRows={5}
+            disabled={submitting}
+            data-testid="training-event-note-input"
+          />
+          {oneDay && (
+            <Group gap="sm" align="flex-end">
+              <Switch
+                label={t("Coach.Training.Event.RepeatsWeekly")}
+                checked={input.repeatWeekly}
+                onChange={(event) => set("repeatWeekly", event.currentTarget.checked)}
+                disabled={submitting}
+                data-testid="training-event-repeat-switch"
+              />
+              {input.repeatWeekly && (
+                <StrictCalendarDateInput
+                  label={t("Coach.Training.Task.Until")}
+                  value={input.repeatUntil ?? ""}
+                  onChange={(next) => set("repeatUntil", next || null)}
+                  error={fieldMessage("repeatUntil")}
+                  clearable
+                  disabled={submitting}
+                  testId="training-event-until-input"
+                />
+              )}
+            </Group>
+          )}
+          {skippedDays.length > 0 && (
+            <Stack gap={4} data-testid="training-event-skipped-weeks">
+              <Text size="sm" fw={500}>
+                {t("Coach.Training.Event.SkippedWeeks")}
+              </Text>
+              <Pill.Group aria-label={t("Coach.Training.Event.SkippedWeeks")}>
+                {skippedDays.map((day) => {
+                  const label = formatCalendarDate(day, i18n?.language);
+                  return (
+                    <Pill
+                      key={day}
+                      withRemoveButton
+                      disabled={submitting}
+                      onRemove={() =>
+                        set(
+                          "skippedDays",
+                          input.skippedDays.filter((skipped) => skipped !== day),
+                        )
+                      }
+                      removeButtonProps={{
+                        ...REACHABLE_PILL_REMOVE,
+                        "aria-label": t("Coach.Training.Event.RestoreWeek", { day: label }),
+                      }}
+                    >
+                      {label}
+                    </Pill>
+                  );
+                })}
+              </Pill.Group>
+            </Stack>
+          )}
+          <Text size="xs" c="dimmed" data-testid="training-event-google-note">
+            {t("Coach.Training.Event.GoogleNote")}
+            {skippedDays.length > 0 && ` ${t("Coach.Training.Event.GoogleEveryWeek")}`}
+          </Text>
+          {submitError && (
+            <DialogSaveAlert testId="training-event-dialog-error">
+              {formatTrainingErrorMessage(t, submitError, "events")}
+            </DialogSaveAlert>
+          )}
+          <Group justify="space-between" gap="sm" mt="xs">
+            {edited ? (
+              <Button
+                variant="subtle"
+                color="danger"
+                onClick={() => onDelete(edited.event, edited.day)}
+                disabled={submitting}
+                data-testid="training-event-delete"
+              >
+                {t("Common.Delete")}
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Group gap="sm">
+              <Button variant="default" onClick={requestClose} disabled={submitting}>
+                {t("Common.Cancel")}
+              </Button>
+              <Button
+                variant="filled"
+                loading={submitting}
+                onClick={() => void handleSubmit()}
+                data-testid="training-event-save-button"
+              >
+                {t("Common.Save")}
+              </Button>
+            </Group>
           </Group>
-        </Group>
-      </Stack>
-    </AppModal>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

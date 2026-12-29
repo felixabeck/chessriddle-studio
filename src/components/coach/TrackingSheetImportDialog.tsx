@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError, GameNotesImportResult, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DiscardQuestion } from "@/components/common/DiscardQuestion";
 import SettingsSelect from "@/components/settings/SettingsSelect";
 import { useImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { notebookErrorCode } from "@/platform/coach";
@@ -52,7 +53,7 @@ import {
   type SheetCandidate,
   storedNotes,
 } from "@/utils/coach/trackingSheet";
-import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
+import { CoachCallGate } from "./CoachCallGate";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
 import { coachNotebookRevisionAtom, isNotebookStoreFatalError } from "./coachPageState";

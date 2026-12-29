@@ -1,9 +1,8 @@
-import { Button, Group, Stack, Text } from "@mantine/core";
+import { Group, Stack, Text } from "@mantine/core";
 import { useAtomValue, useStore } from "jotai";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError } from "@/bindings";
-import { AppModal } from "@/components/common/AppModal";
 import {
   AiConnectionGate,
   AiModelButton,
@@ -84,50 +83,5 @@ export function CoachCallGate({
         children(chosen.connection.label)
       )}
     </AiConnectionGate>
-  );
-}
-
-/** The question before a run with something in it is discarded (Coach 5a, 5b). */
-export function DiscardQuestion({
-  opened,
-  title,
-  body,
-  keepLabel,
-  confirmLabel,
-  testId,
-  onKeep,
-  onDiscard,
-}: {
-  opened: boolean;
-  title: string;
-  body: string;
-  keepLabel: string;
-  confirmLabel: string;
-  /** The modal's test id; its buttons are `<testId>-keep` and `<testId>-confirm`. */
-  testId: string;
-  onKeep: () => void;
-  onDiscard: () => void;
-}) {
-  return (
-    <AppModal
-      opened={opened}
-      onClose={onKeep}
-      title={title}
-      size="sm"
-      centered
-      data-testid={testId}
-    >
-      <Stack gap="md">
-        <Text size="sm">{body}</Text>
-        <Group justify="flex-end" gap="xs">
-          <Button variant="default" onClick={onKeep} data-testid={`${testId}-keep`}>
-            {keepLabel}
-          </Button>
-          <Button color="danger" onClick={onDiscard} data-testid={`${testId}-confirm`}>
-            {confirmLabel}
-          </Button>
-        </Group>
-      </Stack>
-    </AppModal>
   );
 }

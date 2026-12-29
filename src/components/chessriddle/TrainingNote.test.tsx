@@ -310,3 +310,47 @@ test("N opens the note and Ctrl or Cmd with Enter saves it, but not an empty one
     expect(dialog()).toBeNull();
   }
 });
+
+test("typed words are asked about on every way out but Skip, and a loaded note is no change", async () => {
+  const onClose = vi.fn();
+  const onGoOn = vi.fn();
+  mocks.read.mockResolvedValue({ note: { category: null, text: "By the Coach" }, updatedAt: 7 });
+  const renderNote = (goOn?: () => void) =>
+    act(async () =>
+      root.render(
+        <MantineProvider env="test">
+          <TrainingNoteDialog id="tab" attempt={attempt} onClose={onClose} onGoOn={goOn} />
+        </MantineProvider>,
+      ),
+    );
+  const question = () => document.querySelector('[data-testid="training-note-discard-keep"]');
+  await renderNote();
+  expect(textarea().value).toBe("By the Coach");
+  await press(document.body, "Escape");
+  expect(question()).toBeNull();
+  expect(onClose).toHaveBeenCalledOnce();
+
+  await type("By me");
+  for (const leave of [
+    () => press(document.body, "Escape"),
+    () => click(button("Common.Cancel")),
+  ]) {
+    await leave();
+    expect(question()).not.toBeNull();
+    await press(document.body, "Escape");
+    expect(question()).toBeNull();
+  }
+  expect(textarea().value).toBe("By me");
+  expect(onClose).toHaveBeenCalledOnce();
+  await press(document.body, "Escape");
+  await click(
+    document.querySelector<HTMLElement>('[data-testid="training-note-discard-confirm"]')!,
+  );
+  expect(onClose).toHaveBeenCalledTimes(2);
+
+  await renderNote(onGoOn);
+  await click(button("TrainingRun.Skip"));
+  expect(question()).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(3);
+  expect(onGoOn).toHaveBeenCalledOnce();
+});

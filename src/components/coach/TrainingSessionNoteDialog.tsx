@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingSessionNote } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
@@ -26,6 +27,7 @@ import {
 import { automaticEntryLine } from "@/utils/coach/trainingActivity";
 import { type CalendarDate, isValidCalendarDate } from "@/utils/coach/week";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useCalendarRange } from "./useCalendarRange";
@@ -156,6 +158,16 @@ export function TrainingSessionNoteDialog({
   const [replaceChange, setReplaceChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const { changed, markFilled } = useFilledDraft(
+    JSON.stringify([date, minutesText, areaId, materialId, taskId, text]),
+  );
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed,
+    onClose,
+    testId: "training-session-discard",
+  });
+
   const openedRef = useRef(opened);
   openedRef.current = opened;
   // The date only seeds a new note when the dialog opens; a midnight change of `today` while the
@@ -200,7 +212,8 @@ export function TrainingSessionNoteDialog({
     setLoadedUpdatedAt(mode === "edit" && note ? note.updatedAt : null);
     setReplaceChange(false);
     setSubmitting(false);
-  }, [opened, mode, note]);
+    markFilled();
+  }, [opened, mode, note, markFilled]);
 
   const handleSubmit = async () => {
     if (!optionsLoaded || loadingOptions || loadError !== null) {
@@ -247,171 +260,168 @@ export function TrainingSessionNoteDialog({
   };
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={submitting}
-      title={
-        mode === "edit"
-          ? t("Coach.Training.SessionDialog.EditTitle")
-          : t("Coach.Training.Action.LogSession")
-      }
-      size="md"
-      centered
-    >
-      <Stack gap="sm" data-testid="training-session-dialog">
-        {loadError && (
-          <Alert
-            color="danger"
-            variant="light"
-            icon={<AlertCircle size="1rem" />}
-            data-testid="training-session-dialog-load-error"
-          >
-            <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-              <Text size="sm">{formatTrainingErrorMessage(t, loadError, "sessionNotes")}</Text>
-              <Button
-                size="xs"
-                variant="default"
-                onClick={loadOptions}
-                data-testid="training-session-dialog-retry"
-              >
-                {t("Common.Retry")}
-              </Button>
-            </Group>
-          </Alert>
-        )}
-
-        {loadingOptions && !loadError && (
-          <Group justify="center" py="md" data-testid="training-session-dialog-loading">
-            <Loader size="sm" />
-          </Group>
-        )}
-
-        {optionsLoaded && !loadError && (
-          <>
-            {submitError && (
-              <Alert
-                color="danger"
-                variant="light"
-                icon={<AlertCircle size="1rem" />}
-                data-testid="training-session-dialog-error"
-              >
-                <Text size="sm">{formatTrainingErrorMessage(t, submitError, "sessionNotes")}</Text>
-              </Alert>
-            )}
-
-            <StrictCalendarDateInput
-              label={t("Common.Date")}
-              value={date}
-              onChange={(next) => {
-                setDate(next);
-                // A session counts toward a task of its own day only (#21).
-                if (next !== date) setTaskId(null);
-                if (fieldErrors.date) {
-                  setFieldErrors((prev) => ({ ...prev, date: undefined }));
-                }
-              }}
-              error={formatSessionFieldError(t, fieldErrors.date)}
-              required
-              disabled={submitting}
-              testId="training-session-date-input"
-            />
-
-            <TextInput
-              label={t("Coach.Training.SessionDialog.MinutesLabel")}
-              inputMode="numeric"
-              value={minutesText}
-              onChange={(event) => {
-                setMinutesText(event.currentTarget.value);
-                if (fieldErrors.minutes) {
-                  setFieldErrors((prev) => ({ ...prev, minutes: undefined }));
-                }
-              }}
-              error={formatSessionFieldError(t, fieldErrors.minutes)}
-              required
-              disabled={submitting}
-              data-testid="training-session-minutes-input"
-            />
-
-            {areaOptions.length > 0 && (
-              <Select
-                label={t("Coach.Training.MaterialDialog.AreaLabel")}
-                placeholder={t("Coach.Training.MaterialDialog.AreaPlaceholder")}
-                value={areaId}
-                onChange={(value) => setAreaId(value)}
-                data={areaOptions}
-                clearable
-                disabled={submitting}
-                data-testid="training-session-area-select"
-              />
-            )}
-
-            {materialOptions.length > 0 && (
-              <Select
-                label={t("Coach.Training.SessionDialog.MaterialLabel")}
-                placeholder={t("Coach.Training.Optional")}
-                value={materialId}
-                onChange={(value) => setMaterialId(value)}
-                data={materialOptions}
-                searchable
-                nothingFoundMessage={t("Common.NoResults")}
-                clearable
-                disabled={submitting}
-                data-testid="training-session-material-select"
-              />
-            )}
-
-            {isValidCalendarDate(date.trim()) && (
-              <SessionTaskSelect
-                key={date.trim()}
-                date={date.trim()}
-                value={taskId}
-                onChange={setTaskId}
-                disabled={submitting}
-              />
-            )}
-
-            {mode === "edit" && note?.source && (
-              <Text size="xs" c="dimmed" data-testid="training-session-dialog-source">
-                {automaticEntryLine(t, note)}
-              </Text>
-            )}
-
-            <Textarea
-              label={t("Coach.Training.MaterialDialog.NoteLabel")}
-              value={text}
-              onChange={(event) => {
-                setText(event.currentTarget.value);
-                if (fieldErrors.text) {
-                  setFieldErrors((prev) => ({ ...prev, text: undefined }));
-                }
-              }}
-              error={formatSessionFieldError(t, fieldErrors.text)}
-              autosize
-              minRows={2}
-              maxRows={5}
-              disabled={submitting}
-              data-testid="training-session-text-input"
-            />
-          </>
-        )}
-
-        <Group justify="flex-end" gap="sm" mt="xs">
-          <Button variant="default" onClick={onClose} disabled={submitting}>
-            {t("Common.Cancel")}
-          </Button>
-          {optionsLoaded && !loadError && (
-            <Button
-              variant="filled"
-              loading={submitting}
-              onClick={() => void handleSubmit()}
-              data-testid="training-session-save-button"
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={submitting}
+        title={
+          mode === "edit"
+            ? t("Coach.Training.SessionDialog.EditTitle")
+            : t("Coach.Training.Action.LogSession")
+        }
+        size="md"
+        centered
+      >
+        <Stack gap="sm" data-testid="training-session-dialog">
+          {loadError && (
+            <Alert
+              color="danger"
+              variant="light"
+              icon={<AlertCircle size="1rem" />}
+              data-testid="training-session-dialog-load-error"
             >
-              {t("Common.Save")}
-            </Button>
+              <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                <Text size="sm">{formatTrainingErrorMessage(t, loadError, "sessionNotes")}</Text>
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={loadOptions}
+                  data-testid="training-session-dialog-retry"
+                >
+                  {t("Common.Retry")}
+                </Button>
+              </Group>
+            </Alert>
           )}
-        </Group>
-      </Stack>
-    </AppModal>
+
+          {loadingOptions && !loadError && (
+            <Group justify="center" py="md" data-testid="training-session-dialog-loading">
+              <Loader size="sm" />
+            </Group>
+          )}
+
+          {optionsLoaded && !loadError && (
+            <>
+              <StrictCalendarDateInput
+                label={t("Common.Date")}
+                value={date}
+                onChange={(next) => {
+                  setDate(next);
+                  // A session counts toward a task of its own day only (#21).
+                  if (next !== date) setTaskId(null);
+                  if (fieldErrors.date) {
+                    setFieldErrors((prev) => ({ ...prev, date: undefined }));
+                  }
+                }}
+                error={formatSessionFieldError(t, fieldErrors.date)}
+                required
+                disabled={submitting}
+                testId="training-session-date-input"
+              />
+
+              <TextInput
+                label={t("Coach.Training.SessionDialog.MinutesLabel")}
+                inputMode="numeric"
+                value={minutesText}
+                onChange={(event) => {
+                  setMinutesText(event.currentTarget.value);
+                  if (fieldErrors.minutes) {
+                    setFieldErrors((prev) => ({ ...prev, minutes: undefined }));
+                  }
+                }}
+                error={formatSessionFieldError(t, fieldErrors.minutes)}
+                required
+                disabled={submitting}
+                data-testid="training-session-minutes-input"
+              />
+
+              {areaOptions.length > 0 && (
+                <Select
+                  label={t("Coach.Training.MaterialDialog.AreaLabel")}
+                  placeholder={t("Coach.Training.MaterialDialog.AreaPlaceholder")}
+                  value={areaId}
+                  onChange={(value) => setAreaId(value)}
+                  data={areaOptions}
+                  clearable
+                  disabled={submitting}
+                  data-testid="training-session-area-select"
+                />
+              )}
+
+              {materialOptions.length > 0 && (
+                <Select
+                  label={t("Coach.Training.SessionDialog.MaterialLabel")}
+                  placeholder={t("Coach.Training.Optional")}
+                  value={materialId}
+                  onChange={(value) => setMaterialId(value)}
+                  data={materialOptions}
+                  searchable
+                  nothingFoundMessage={t("Common.NoResults")}
+                  clearable
+                  disabled={submitting}
+                  data-testid="training-session-material-select"
+                />
+              )}
+
+              {isValidCalendarDate(date.trim()) && (
+                <SessionTaskSelect
+                  key={date.trim()}
+                  date={date.trim()}
+                  value={taskId}
+                  onChange={setTaskId}
+                  disabled={submitting}
+                />
+              )}
+
+              {mode === "edit" && note?.source && (
+                <Text size="xs" c="dimmed" data-testid="training-session-dialog-source">
+                  {automaticEntryLine(t, note)}
+                </Text>
+              )}
+
+              <Textarea
+                label={t("Coach.Training.MaterialDialog.NoteLabel")}
+                value={text}
+                onChange={(event) => {
+                  setText(event.currentTarget.value);
+                  if (fieldErrors.text) {
+                    setFieldErrors((prev) => ({ ...prev, text: undefined }));
+                  }
+                }}
+                error={formatSessionFieldError(t, fieldErrors.text)}
+                autosize
+                minRows={2}
+                maxRows={5}
+                disabled={submitting}
+                data-testid="training-session-text-input"
+              />
+            </>
+          )}
+
+          {submitError && (
+            <DialogSaveAlert testId="training-session-dialog-error">
+              {formatTrainingErrorMessage(t, submitError, "sessionNotes")}
+            </DialogSaveAlert>
+          )}
+          <Group justify="flex-end" gap="sm" mt="xs">
+            <Button variant="default" onClick={requestClose} disabled={submitting}>
+              {t("Common.Cancel")}
+            </Button>
+            {optionsLoaded && !loadError && (
+              <Button
+                variant="filled"
+                loading={submitting}
+                onClick={() => void handleSubmit()}
+                data-testid="training-session-save-button"
+              >
+                {t("Common.Save")}
+              </Button>
+            )}
+          </Group>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

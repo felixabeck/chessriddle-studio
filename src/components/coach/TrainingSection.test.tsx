@@ -465,6 +465,11 @@ describe("TrainingSection", () => {
         .click();
     });
     await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="training-session-discard-confirm"]')!
+        .click();
+    });
+    await act(async () => {
       (
         container.querySelector('[data-testid="training-log-session-button"]') as HTMLButtonElement
       ).click();

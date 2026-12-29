@@ -21,6 +21,7 @@ import type {
   TrainingReviewPeriodKind,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -51,6 +52,7 @@ import {
 import { CoachTrendPlot } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { formatCalendarDateRange } from "./coachPageState";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { type FactBlockState, TrainingReviewFactsView } from "./TrainingReviewFactsView";
@@ -151,6 +153,21 @@ export function TrainingReviewDialog({
   });
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // The questions and the names of the ratings are filled in; the fact blocks are not edited.
+  const { changed, markFilled } = useFilledDraft(
+    JSON.stringify([
+      answers.map((row) => row.answer),
+      ratings.map((row) => [row.label, row.valueText]),
+    ]),
+  );
+  // Until its load has ended the form still holds what the dialog showed before.
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed: changed && headerLoaded,
+    onClose,
+    testId: "training-review-discard",
+  });
 
   const nextKeyRef = useRef(0);
   const mintKey = useCallback((prefix: string) => {
@@ -271,6 +288,7 @@ export function TrainingReviewDialog({
             })),
           );
           setRatingHistory(buildRatingHistoryByLabel(earlier));
+          markFilled();
           setHeaderLoaded(true);
           setHeaderError(null);
         } catch (error) {
@@ -330,6 +348,7 @@ export function TrainingReviewDialog({
           setRatingHistory(new Map());
         }
 
+        markFilled();
         setHeaderLoaded(true);
         setHeaderError(null);
         setHeaderLoading(false);
@@ -355,7 +374,7 @@ export function TrainingReviewDialog({
         isStale,
       );
     },
-    [mintKey, showFactBlocks, noteTimeClasses],
+    [mintKey, showFactBlocks, noteTimeClasses, markFilled],
   );
 
   useEffect(() => {
@@ -452,276 +471,273 @@ export function TrainingReviewDialog({
   };
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={submitting}
-      title={modalTitle}
-      size="lg"
-      centered
-    >
-      <Stack gap="md" data-testid="training-review-dialog">
-        {startDate && endDate && (
-          <Text
-            size="sm"
-            c="dimmed"
-            className={classes.tabular}
-            data-testid="training-review-period"
-          >
-            {formatCalendarDateRange(startDate, endDate, i18n?.language)}
-          </Text>
-        )}
-
-        {headerError && (
-          <Alert
-            color="danger"
-            variant="light"
-            icon={<AlertCircle size="1rem" />}
-            data-testid="training-review-dialog-load-error"
-          >
-            <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-              <Text size="sm">{formatTrainingErrorMessage(t, headerError, "reviews")}</Text>
-              <Button
-                size="xs"
-                variant="default"
-                onClick={() => {
-                  if (target) void loadForTarget(target);
-                }}
-                data-testid="training-review-dialog-retry"
-              >
-                {t("Common.Retry")}
-              </Button>
-            </Group>
-          </Alert>
-        )}
-
-        {headerLoading && !headerError && (
-          <Group justify="center" py="md" data-testid="training-review-dialog-loading">
-            <Loader size="sm" />
-          </Group>
-        )}
-
-        {headerLoaded && !headerError && (
-          <>
-            {submitError && (
-              <Alert
-                color="danger"
-                variant="light"
-                icon={<AlertCircle size="1rem" />}
-                data-testid="training-review-dialog-error"
-              >
-                <Text size="sm">{formatTrainingErrorMessage(t, submitError, "reviews")}</Text>
-              </Alert>
-            )}
-
-            {target?.mode === "edit" && !storedFactsReadable ? (
-              <Paper
-                withBorder
-                variant="inset"
-                radius="md"
-                p="sm"
-                data-testid="training-review-facts-unreadable"
-              >
-                <Text size="sm" c="dimmed">
-                  {t("Coach.Training.Review.Facts.StoredUnreadable")}
-                </Text>
-              </Paper>
-            ) : (
-              <TrainingReviewFactsView
-                training={trainingBlock}
-                ownGames={ownGamesBlock}
-                gameNotes={gameNotesBlock}
-              />
-            )}
-
-            {isMonthly && (
-              <Stack gap="xs" data-testid="training-review-ratings-section">
-                <div className={classes.sectionHeading}>
-                  <Text size="sm" fw={600}>
-                    {t("Coach.Training.Review.RatingsTitle")}
-                  </Text>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    leftSection={<Plus size="0.875rem" strokeWidth={2} aria-hidden />}
-                    disabled={submitting || ratings.length >= TRAINING_MAX_REVIEW_RATING_LINES}
-                    onClick={() =>
-                      setRatings((prev) => [
-                        ...prev,
-                        { key: mintKey("rat"), label: "", valueText: "" },
-                      ])
-                    }
-                    data-testid="training-review-add-rating"
-                  >
-                    {t("Coach.Training.Review.AddRating")}
-                  </Button>
-                </div>
-
-                {fieldErrors.ratingsCount && (
-                  <Text size="xs" c="danger">
-                    {t("Coach.Training.Validation.MaxRatings", {
-                      max: TRAINING_MAX_REVIEW_RATING_LINES,
-                    })}
-                  </Text>
-                )}
-
-                {ratings.map((row, index) => {
-                  const rowError = fieldErrors.ratingByKey[row.key];
-                  const earlierValues = ratingHistory.get(row.label.trim()) ?? [];
-                  return (
-                    <Stack
-                      key={row.key}
-                      gap={4}
-                      className={classes.ratingRow}
-                      data-testid={`training-review-rating-row-${index}`}
-                    >
-                      <Group gap="xs" align="flex-start" wrap="nowrap">
-                        <TextInput
-                          style={{ flex: 2 }}
-                          label={index === 0 ? t("Coach.Training.Review.RatingLabel") : undefined}
-                          aria-label={t("Coach.Training.Review.RatingLabel")}
-                          placeholder={t("Coach.Training.Review.RatingLabelPlaceholder")}
-                          value={row.label}
-                          onChange={(event) => {
-                            const nextLabel = event.currentTarget.value;
-                            setRatings((prev) =>
-                              prev.map((item) =>
-                                item.key === row.key ? { ...item, label: nextLabel } : item,
-                              ),
-                            );
-                            if (rowError?.label) {
-                              setFieldErrors((prev) => ({
-                                ...prev,
-                                ratingByKey: {
-                                  ...prev.ratingByKey,
-                                  [row.key]: { ...prev.ratingByKey[row.key], label: undefined },
-                                },
-                              }));
-                            }
-                          }}
-                          error={formatRatingLabelError(t, rowError?.label)}
-                          disabled={submitting}
-                          data-testid={`training-review-rating-label-${index}`}
-                        />
-                        <TextInput
-                          style={{ flex: 1 }}
-                          label={index === 0 ? t("Coach.Training.Review.RatingValue") : undefined}
-                          aria-label={t("Coach.Training.Review.RatingValue")}
-                          inputMode="numeric"
-                          value={row.valueText}
-                          onChange={(event) => {
-                            const nextValue = event.currentTarget.value;
-                            setRatings((prev) =>
-                              prev.map((item) =>
-                                item.key === row.key ? { ...item, valueText: nextValue } : item,
-                              ),
-                            );
-                            if (rowError?.value) {
-                              setFieldErrors((prev) => ({
-                                ...prev,
-                                ratingByKey: {
-                                  ...prev.ratingByKey,
-                                  [row.key]: { ...prev.ratingByKey[row.key], value: undefined },
-                                },
-                              }));
-                            }
-                          }}
-                          error={formatRatingValueError(t, rowError?.value)}
-                          disabled={submitting}
-                          data-testid={`training-review-rating-value-${index}`}
-                        />
-                        <IconAction
-                          variant="subtle"
-                          color="danger"
-                          size="sm"
-                          label={t("Common.Delete")}
-                          onClick={() =>
-                            setRatings((prev) => prev.filter((item) => item.key !== row.key))
-                          }
-                          disabled={submitting}
-                          style={index === 0 ? { marginTop: "1.625rem" } : undefined}
-                          data-testid={`training-review-rating-remove-${index}`}
-                        >
-                          <Trash2 size="0.875rem" strokeWidth={2} aria-hidden />
-                        </IconAction>
-                      </Group>
-
-                      {earlierValues.length > 0 && (
-                        <div
-                          className={classes.ratingHistoryRow}
-                          data-testid={`training-review-rating-history-${index}`}
-                        >
-                          <CoachTrendPlot
-                            points={earlierValues}
-                            ariaLabel={t("Coach.Training.Review.RatingHistoryLabel", {
-                              label: row.label.trim(),
-                              values: earlierValues.join(", "),
-                            })}
-                            data-testid={`training-review-rating-trend-${index}`}
-                          />
-                          <Text size="xs" c="dimmed" className={classes.tabular}>
-                            {t("Coach.Training.Review.EarlierRatings", {
-                              values: earlierValues.join(" · "),
-                            })}
-                          </Text>
-                        </div>
-                      )}
-                    </Stack>
-                  );
-                })}
-              </Stack>
-            )}
-
-            <Stack gap="sm" data-testid="training-review-answers-section">
-              {answers.map((row, index) => (
-                <Textarea
-                  key={row.key}
-                  label={row.question || t("Coach.Training.PlanDialog.NoteLabel")}
-                  value={row.answer}
-                  onChange={(event) => {
-                    const nextAnswer = event.currentTarget.value;
-                    setAnswers((prev) =>
-                      prev.map((item) =>
-                        item.key === row.key ? { ...item, answer: nextAnswer } : item,
-                      ),
-                    );
-                    if (fieldErrors.answerByKey[row.key]) {
-                      setFieldErrors((prev) => {
-                        const next = { ...prev.answerByKey };
-                        delete next[row.key];
-                        return { ...prev, answerByKey: next };
-                      });
-                    }
-                  }}
-                  error={formatAnswerFieldError(t, fieldErrors.answerByKey[row.key])}
-                  autosize
-                  minRows={2}
-                  maxRows={6}
-                  disabled={submitting}
-                  data-testid={`training-review-answer-${index}`}
-                />
-              ))}
-            </Stack>
-          </>
-        )}
-
-        <Group justify="flex-end" gap="sm" mt="xs">
-          <Button variant="default" onClick={onClose} disabled={submitting}>
-            {t("Common.Cancel")}
-          </Button>
-          {headerLoaded && !headerError && (
-            <Button
-              variant="filled"
-              loading={submitting}
-              disabled={!canSave}
-              onClick={() => void handleSubmit()}
-              data-testid="training-review-save-button"
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={submitting}
+        title={modalTitle}
+        size="lg"
+        centered
+      >
+        <Stack gap="md" data-testid="training-review-dialog">
+          {startDate && endDate && (
+            <Text
+              size="sm"
+              c="dimmed"
+              className={classes.tabular}
+              data-testid="training-review-period"
             >
-              {t("Common.Save")}
-            </Button>
+              {formatCalendarDateRange(startDate, endDate, i18n?.language)}
+            </Text>
           )}
-        </Group>
-      </Stack>
-    </AppModal>
+
+          {headerError && (
+            <Alert
+              color="danger"
+              variant="light"
+              icon={<AlertCircle size="1rem" />}
+              data-testid="training-review-dialog-load-error"
+            >
+              <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                <Text size="sm">{formatTrainingErrorMessage(t, headerError, "reviews")}</Text>
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() => {
+                    if (target) void loadForTarget(target);
+                  }}
+                  data-testid="training-review-dialog-retry"
+                >
+                  {t("Common.Retry")}
+                </Button>
+              </Group>
+            </Alert>
+          )}
+
+          {headerLoading && !headerError && (
+            <Group justify="center" py="md" data-testid="training-review-dialog-loading">
+              <Loader size="sm" />
+            </Group>
+          )}
+
+          {headerLoaded && !headerError && (
+            <>
+              {target?.mode === "edit" && !storedFactsReadable ? (
+                <Paper
+                  withBorder
+                  variant="inset"
+                  radius="md"
+                  p="sm"
+                  data-testid="training-review-facts-unreadable"
+                >
+                  <Text size="sm" c="dimmed">
+                    {t("Coach.Training.Review.Facts.StoredUnreadable")}
+                  </Text>
+                </Paper>
+              ) : (
+                <TrainingReviewFactsView
+                  training={trainingBlock}
+                  ownGames={ownGamesBlock}
+                  gameNotes={gameNotesBlock}
+                />
+              )}
+
+              {isMonthly && (
+                <Stack gap="xs" data-testid="training-review-ratings-section">
+                  <div className={classes.sectionHeading}>
+                    <Text size="sm" fw={600}>
+                      {t("Coach.Training.Review.RatingsTitle")}
+                    </Text>
+                    <Button
+                      size="xs"
+                      variant="default"
+                      leftSection={<Plus size="0.875rem" strokeWidth={2} aria-hidden />}
+                      disabled={submitting || ratings.length >= TRAINING_MAX_REVIEW_RATING_LINES}
+                      onClick={() =>
+                        setRatings((prev) => [
+                          ...prev,
+                          { key: mintKey("rat"), label: "", valueText: "" },
+                        ])
+                      }
+                      data-testid="training-review-add-rating"
+                    >
+                      {t("Coach.Training.Review.AddRating")}
+                    </Button>
+                  </div>
+
+                  {fieldErrors.ratingsCount && (
+                    <Text size="xs" c="danger">
+                      {t("Coach.Training.Validation.MaxRatings", {
+                        max: TRAINING_MAX_REVIEW_RATING_LINES,
+                      })}
+                    </Text>
+                  )}
+
+                  {ratings.map((row, index) => {
+                    const rowError = fieldErrors.ratingByKey[row.key];
+                    const earlierValues = ratingHistory.get(row.label.trim()) ?? [];
+                    return (
+                      <Stack
+                        key={row.key}
+                        gap={4}
+                        className={classes.ratingRow}
+                        data-testid={`training-review-rating-row-${index}`}
+                      >
+                        <Group gap="xs" align="flex-start" wrap="nowrap">
+                          <TextInput
+                            style={{ flex: 2 }}
+                            label={index === 0 ? t("Coach.Training.Review.RatingLabel") : undefined}
+                            aria-label={t("Coach.Training.Review.RatingLabel")}
+                            placeholder={t("Coach.Training.Review.RatingLabelPlaceholder")}
+                            value={row.label}
+                            onChange={(event) => {
+                              const nextLabel = event.currentTarget.value;
+                              setRatings((prev) =>
+                                prev.map((item) =>
+                                  item.key === row.key ? { ...item, label: nextLabel } : item,
+                                ),
+                              );
+                              if (rowError?.label) {
+                                setFieldErrors((prev) => ({
+                                  ...prev,
+                                  ratingByKey: {
+                                    ...prev.ratingByKey,
+                                    [row.key]: { ...prev.ratingByKey[row.key], label: undefined },
+                                  },
+                                }));
+                              }
+                            }}
+                            error={formatRatingLabelError(t, rowError?.label)}
+                            disabled={submitting}
+                            data-testid={`training-review-rating-label-${index}`}
+                          />
+                          <TextInput
+                            style={{ flex: 1 }}
+                            label={index === 0 ? t("Coach.Training.Review.RatingValue") : undefined}
+                            aria-label={t("Coach.Training.Review.RatingValue")}
+                            inputMode="numeric"
+                            value={row.valueText}
+                            onChange={(event) => {
+                              const nextValue = event.currentTarget.value;
+                              setRatings((prev) =>
+                                prev.map((item) =>
+                                  item.key === row.key ? { ...item, valueText: nextValue } : item,
+                                ),
+                              );
+                              if (rowError?.value) {
+                                setFieldErrors((prev) => ({
+                                  ...prev,
+                                  ratingByKey: {
+                                    ...prev.ratingByKey,
+                                    [row.key]: { ...prev.ratingByKey[row.key], value: undefined },
+                                  },
+                                }));
+                              }
+                            }}
+                            error={formatRatingValueError(t, rowError?.value)}
+                            disabled={submitting}
+                            data-testid={`training-review-rating-value-${index}`}
+                          />
+                          <IconAction
+                            variant="subtle"
+                            color="danger"
+                            size="sm"
+                            label={t("Common.Delete")}
+                            onClick={() =>
+                              setRatings((prev) => prev.filter((item) => item.key !== row.key))
+                            }
+                            disabled={submitting}
+                            style={index === 0 ? { marginTop: "1.625rem" } : undefined}
+                            data-testid={`training-review-rating-remove-${index}`}
+                          >
+                            <Trash2 size="0.875rem" strokeWidth={2} aria-hidden />
+                          </IconAction>
+                        </Group>
+
+                        {earlierValues.length > 0 && (
+                          <div
+                            className={classes.ratingHistoryRow}
+                            data-testid={`training-review-rating-history-${index}`}
+                          >
+                            <CoachTrendPlot
+                              points={earlierValues}
+                              ariaLabel={t("Coach.Training.Review.RatingHistoryLabel", {
+                                label: row.label.trim(),
+                                values: earlierValues.join(", "),
+                              })}
+                              data-testid={`training-review-rating-trend-${index}`}
+                            />
+                            <Text size="xs" c="dimmed" className={classes.tabular}>
+                              {t("Coach.Training.Review.EarlierRatings", {
+                                values: earlierValues.join(" · "),
+                              })}
+                            </Text>
+                          </div>
+                        )}
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              )}
+
+              <Stack gap="sm" data-testid="training-review-answers-section">
+                {answers.map((row, index) => (
+                  <Textarea
+                    key={row.key}
+                    label={row.question || t("Coach.Training.PlanDialog.NoteLabel")}
+                    value={row.answer}
+                    onChange={(event) => {
+                      const nextAnswer = event.currentTarget.value;
+                      setAnswers((prev) =>
+                        prev.map((item) =>
+                          item.key === row.key ? { ...item, answer: nextAnswer } : item,
+                        ),
+                      );
+                      if (fieldErrors.answerByKey[row.key]) {
+                        setFieldErrors((prev) => {
+                          const next = { ...prev.answerByKey };
+                          delete next[row.key];
+                          return { ...prev, answerByKey: next };
+                        });
+                      }
+                    }}
+                    error={formatAnswerFieldError(t, fieldErrors.answerByKey[row.key])}
+                    autosize
+                    minRows={2}
+                    maxRows={6}
+                    disabled={submitting}
+                    data-testid={`training-review-answer-${index}`}
+                  />
+                ))}
+              </Stack>
+            </>
+          )}
+
+          {submitError && (
+            <DialogSaveAlert testId="training-review-dialog-error">
+              {formatTrainingErrorMessage(t, submitError, "reviews")}
+            </DialogSaveAlert>
+          )}
+          <Group justify="flex-end" gap="sm" mt="xs">
+            <Button variant="default" onClick={requestClose} disabled={submitting}>
+              {t("Common.Cancel")}
+            </Button>
+            {headerLoaded && !headerError && (
+              <Button
+                variant="filled"
+                loading={submitting}
+                disabled={!canSave}
+                onClick={() => void handleSubmit()}
+                data-testid="training-review-save-button"
+              >
+                {t("Common.Save")}
+              </Button>
+            )}
+          </Group>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

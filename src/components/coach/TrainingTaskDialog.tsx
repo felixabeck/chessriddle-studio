@@ -16,6 +16,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingActivity, TrainingTask } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
@@ -31,6 +32,7 @@ import { activityLabel, TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivi
 import { addCalendarDays, type CalendarDate, weekdayOfCalendarDate } from "@/utils/coach/week";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
 import { StrictCalendarDateInput } from "./StrictCalendarDateInput";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { useTrainingMaterialOptions } from "./useTrainingMaterialOptions";
@@ -108,6 +110,26 @@ export function TrainingTaskDialog({
   const [replaceChange, setReplaceChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const { changed, markFilled } = useFilledDraft(
+    JSON.stringify([
+      title,
+      date,
+      minutesText,
+      areaId,
+      materialId,
+      activity,
+      repeat,
+      weekdays,
+      until,
+    ]),
+  );
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed,
+    onClose,
+    testId: "training-task-discard",
+  });
+
   const openedRef = useRef(opened);
   openedRef.current = opened;
   useEffect(() => {
@@ -146,7 +168,8 @@ export function TrainingTaskDialog({
     setSubmitError(null);
     setReplaceChange(false);
     setSubmitting(false);
-  }, [target]);
+    markFilled();
+  }, [target, markFilled]);
 
   const handleSubmit = async () => {
     if (!target || !options.loaded || options.error) return;
@@ -206,194 +229,192 @@ export function TrainingTaskDialog({
   };
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={submitting}
-      title={editTask ? t("Coach.Training.Task.EditTitle") : t("Coach.Training.Task.AddTitle")}
-      size="md"
-      centered
-    >
-      <Stack gap="sm" data-testid="training-task-dialog">
-        {options.error && (
-          <Alert color="danger" variant="light" icon={<AlertCircle size="1rem" />}>
-            <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-              <Text size="sm">{formatTrainingErrorMessage(t, options.error, "tasks")}</Text>
-              <Button size="xs" variant="default" onClick={options.reload}>
-                {t("Common.Retry")}
-              </Button>
-            </Group>
-          </Alert>
-        )}
-        {options.loading && !options.error && (
-          <Group justify="center" py="md">
-            <Loader size="sm" />
-          </Group>
-        )}
-        {options.loaded && !options.error && (
-          <>
-            {submitError && (
-              <Alert
-                color="danger"
-                variant="light"
-                icon={<AlertCircle size="1rem" />}
-                data-testid="training-task-dialog-error"
-              >
-                <Text size="sm">{formatTrainingErrorMessage(t, submitError, "tasks")}</Text>
-              </Alert>
-            )}
-            <TextInput
-              label={t("Coach.Training.Task.TitleLabel")}
-              value={title}
-              onChange={(event) => {
-                setTitle(event.currentTarget.value);
-                clear("title");
-              }}
-              error={fieldError(errors, "title")}
-              required
-              data-autofocus
-              disabled={submitting}
-              data-testid="training-task-title-input"
-            />
-            <Group grow align="flex-start">
-              <StrictCalendarDateInput
-                label={t("Common.Date")}
-                value={date}
-                onChange={(next) => {
-                  setDate(next);
-                  clear("date");
-                }}
-                error={fieldError(errors, "date")}
-                required
-                disabled={submitting}
-                testId="training-task-date-input"
-              />
-              <TextInput
-                label={t("Coach.Training.SessionDialog.MinutesLabel")}
-                placeholder={t("Coach.Training.Optional")}
-                inputMode="numeric"
-                value={minutesText}
-                onChange={(event) => {
-                  setMinutesText(event.currentTarget.value);
-                  clear("minutes");
-                }}
-                error={fieldError(errors, "minutes")}
-                disabled={submitting}
-                data-testid="training-task-minutes-input"
-              />
-            </Group>
-            {options.areaOptions.length > 0 && (
-              <Select
-                label={t("Coach.Training.MaterialDialog.AreaLabel")}
-                placeholder={t("Coach.Training.MaterialDialog.AreaPlaceholder")}
-                value={areaId}
-                onChange={setAreaId}
-                data={options.areaOptions}
-                clearable
-                disabled={submitting}
-                data-testid="training-task-area-select"
-              />
-            )}
-            {options.materialOptions.length > 0 && (
-              <Select
-                label={t("Coach.Training.SessionDialog.MaterialLabel")}
-                placeholder={t("Coach.Training.Optional")}
-                value={materialId}
-                onChange={setMaterialId}
-                data={options.materialOptions}
-                searchable
-                nothingFoundMessage={t("Common.NoResults")}
-                clearable
-                disabled={submitting}
-                data-testid="training-task-material-select"
-              />
-            )}
-            <Select
-              label={t("Coach.Training.Task.ActivityLabel")}
-              placeholder={t("Coach.Training.Optional")}
-              description={t("Coach.Training.Task.ActivityHint")}
-              value={activity}
-              onChange={(next) =>
-                setActivity(TRAINING_ACTIVITIES.find((item) => item === next) ?? null)
-              }
-              data={TRAINING_ACTIVITIES.map((item) => ({
-                value: item,
-                label: activityLabel(t, item),
-              }))}
-              clearable
-              disabled={submitting}
-              data-testid="training-task-activity-select"
-            />
-            {!editTask && (
-              <Stack gap="xs">
-                <Switch
-                  label={t("Coach.Training.Task.Repeat")}
-                  checked={repeat}
-                  onChange={(event) => {
-                    setRepeat(event.currentTarget.checked);
-                    clear("repeat");
-                  }}
-                  disabled={submitting}
-                  data-testid="training-task-repeat-switch"
-                />
-                {repeat && (
-                  <>
-                    <Chip.Group
-                      multiple
-                      value={weekdays.map(String)}
-                      onChange={(values) => {
-                        setWeekdays(values.map(Number));
-                        clear("repeat");
-                      }}
-                    >
-                      <Group gap={6} data-testid="training-task-weekdays">
-                        {WEEKDAYS.map((weekday) => (
-                          <Chip
-                            key={weekday}
-                            value={String(weekday)}
-                            size="xs"
-                            disabled={submitting}
-                          >
-                            {/* 2024-01-01 is a Monday: ISO weekday n falls on 2024-01-0n. */}
-                            {formatWeekdayShort(`2024-01-0${weekday}`, i18n?.language)}
-                          </Chip>
-                        ))}
-                      </Group>
-                    </Chip.Group>
-                    <StrictCalendarDateInput
-                      label={t("Coach.Training.Task.Until")}
-                      value={until}
-                      onChange={(next) => {
-                        setUntil(next);
-                        clear("repeat");
-                      }}
-                      error={fieldError(errors, "repeat")}
-                      required
-                      disabled={submitting}
-                      testId="training-task-until-input"
-                    />
-                  </>
-                )}
-              </Stack>
-            )}
-          </>
-        )}
-        <Group justify="flex-end" gap="sm" mt="xs">
-          <Button variant="default" onClick={onClose} disabled={submitting}>
-            {t("Common.Cancel")}
-          </Button>
-          {options.loaded && !options.error && (
-            <Button
-              variant="filled"
-              loading={submitting}
-              onClick={() => void handleSubmit()}
-              data-testid="training-task-save-button"
-            >
-              {t("Common.Save")}
-            </Button>
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={submitting}
+        title={editTask ? t("Coach.Training.Task.EditTitle") : t("Coach.Training.Task.AddTitle")}
+        size="md"
+        centered
+      >
+        <Stack gap="sm" data-testid="training-task-dialog">
+          {options.error && (
+            <Alert color="danger" variant="light" icon={<AlertCircle size="1rem" />}>
+              <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                <Text size="sm">{formatTrainingErrorMessage(t, options.error, "tasks")}</Text>
+                <Button size="xs" variant="default" onClick={options.reload}>
+                  {t("Common.Retry")}
+                </Button>
+              </Group>
+            </Alert>
           )}
-        </Group>
-      </Stack>
-    </AppModal>
+          {options.loading && !options.error && (
+            <Group justify="center" py="md">
+              <Loader size="sm" />
+            </Group>
+          )}
+          {options.loaded && !options.error && (
+            <>
+              <TextInput
+                label={t("Coach.Training.Task.TitleLabel")}
+                value={title}
+                onChange={(event) => {
+                  setTitle(event.currentTarget.value);
+                  clear("title");
+                }}
+                error={fieldError(errors, "title")}
+                required
+                data-autofocus
+                disabled={submitting}
+                data-testid="training-task-title-input"
+              />
+              <Group grow align="flex-start">
+                <StrictCalendarDateInput
+                  label={t("Common.Date")}
+                  value={date}
+                  onChange={(next) => {
+                    setDate(next);
+                    clear("date");
+                  }}
+                  error={fieldError(errors, "date")}
+                  required
+                  disabled={submitting}
+                  testId="training-task-date-input"
+                />
+                <TextInput
+                  label={t("Coach.Training.SessionDialog.MinutesLabel")}
+                  placeholder={t("Coach.Training.Optional")}
+                  inputMode="numeric"
+                  value={minutesText}
+                  onChange={(event) => {
+                    setMinutesText(event.currentTarget.value);
+                    clear("minutes");
+                  }}
+                  error={fieldError(errors, "minutes")}
+                  disabled={submitting}
+                  data-testid="training-task-minutes-input"
+                />
+              </Group>
+              {options.areaOptions.length > 0 && (
+                <Select
+                  label={t("Coach.Training.MaterialDialog.AreaLabel")}
+                  placeholder={t("Coach.Training.MaterialDialog.AreaPlaceholder")}
+                  value={areaId}
+                  onChange={setAreaId}
+                  data={options.areaOptions}
+                  clearable
+                  disabled={submitting}
+                  data-testid="training-task-area-select"
+                />
+              )}
+              {options.materialOptions.length > 0 && (
+                <Select
+                  label={t("Coach.Training.SessionDialog.MaterialLabel")}
+                  placeholder={t("Coach.Training.Optional")}
+                  value={materialId}
+                  onChange={setMaterialId}
+                  data={options.materialOptions}
+                  searchable
+                  nothingFoundMessage={t("Common.NoResults")}
+                  clearable
+                  disabled={submitting}
+                  data-testid="training-task-material-select"
+                />
+              )}
+              <Select
+                label={t("Coach.Training.Task.ActivityLabel")}
+                placeholder={t("Coach.Training.Optional")}
+                description={t("Coach.Training.Task.ActivityHint")}
+                value={activity}
+                onChange={(next) =>
+                  setActivity(TRAINING_ACTIVITIES.find((item) => item === next) ?? null)
+                }
+                data={TRAINING_ACTIVITIES.map((item) => ({
+                  value: item,
+                  label: activityLabel(t, item),
+                }))}
+                clearable
+                disabled={submitting}
+                data-testid="training-task-activity-select"
+              />
+              {!editTask && (
+                <Stack gap="xs">
+                  <Switch
+                    label={t("Coach.Training.Task.Repeat")}
+                    checked={repeat}
+                    onChange={(event) => {
+                      setRepeat(event.currentTarget.checked);
+                      clear("repeat");
+                    }}
+                    disabled={submitting}
+                    data-testid="training-task-repeat-switch"
+                  />
+                  {repeat && (
+                    <>
+                      <Chip.Group
+                        multiple
+                        value={weekdays.map(String)}
+                        onChange={(values) => {
+                          setWeekdays(values.map(Number));
+                          clear("repeat");
+                        }}
+                      >
+                        <Group gap={6} data-testid="training-task-weekdays">
+                          {WEEKDAYS.map((weekday) => (
+                            <Chip
+                              key={weekday}
+                              value={String(weekday)}
+                              size="xs"
+                              disabled={submitting}
+                            >
+                              {/* 2024-01-01 is a Monday: ISO weekday n falls on 2024-01-0n. */}
+                              {formatWeekdayShort(`2024-01-0${weekday}`, i18n?.language)}
+                            </Chip>
+                          ))}
+                        </Group>
+                      </Chip.Group>
+                      <StrictCalendarDateInput
+                        label={t("Coach.Training.Task.Until")}
+                        value={until}
+                        onChange={(next) => {
+                          setUntil(next);
+                          clear("repeat");
+                        }}
+                        error={fieldError(errors, "repeat")}
+                        required
+                        disabled={submitting}
+                        testId="training-task-until-input"
+                      />
+                    </>
+                  )}
+                </Stack>
+              )}
+            </>
+          )}
+          {submitError && (
+            <DialogSaveAlert testId="training-task-dialog-error">
+              {formatTrainingErrorMessage(t, submitError, "tasks")}
+            </DialogSaveAlert>
+          )}
+          <Group justify="flex-end" gap="sm" mt="xs">
+            <Button variant="default" onClick={requestClose} disabled={submitting}>
+              {t("Common.Cancel")}
+            </Button>
+            {options.loaded && !options.error && (
+              <Button
+                variant="filled"
+                loading={submitting}
+                onClick={() => void handleSubmit()}
+                data-testid="training-task-save-button"
+              >
+                {t("Common.Save")}
+              </Button>
+            )}
+          </Group>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

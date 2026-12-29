@@ -237,6 +237,18 @@ describe("the position of a chat picture", () => {
     expect(document.body.textContent).not.toContain("Book.Error.InvalidInput");
   });
 
+  test("a corrected position is asked about before it is dropped, an untouched one is not", async () => {
+    await showDialog();
+    await act(async () => dispatchEscape(document.body));
+    expect(onClose).toHaveBeenCalledOnce();
+    await chooseSide("white");
+    await act(async () => dispatchEscape(document.body));
+    expect(query("chat-picture-position-discard-keep")).not.toBeNull();
+    expect(onClose).toHaveBeenCalledOnce();
+    await click(query("chat-picture-position-discard-confirm"));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   test("while the new board opens, the dialog cannot be cancelled", async () => {
     let finish: (id: string) => void = () => {};
     mocks.createTab.mockReset().mockImplementation(

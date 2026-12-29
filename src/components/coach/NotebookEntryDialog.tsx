@@ -1,22 +1,21 @@
 import {
-  Alert,
   Autocomplete,
   Button,
   Group,
   SegmentedControl,
   Stack,
   Switch,
-  Text,
   Textarea,
   TextInput,
 } from "@mantine/core";
 import type { Color } from "chessops";
-import { AlertCircle, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardOrientation, NotebookEntry, NotebookEntryKind, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -43,6 +42,7 @@ import { LESSON_DIALOG_BOARD_SIZE, LessonBoardPreview } from "./LessonBoardPrevi
 import { LessonPicture, type LessonPictureView } from "./LessonPicture";
 import { LessonPositionSetup } from "./LessonPositionSetup";
 import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
+import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { useStoredPicture } from "./useStoredPicture";
 import { formatNotebookErrorMessage } from "./notebookErrorText";
@@ -169,6 +169,29 @@ export function NotebookEntryDialog({
   const [chosenSide, setChosenSide] = useState<Color>("white");
   const [setUpOpen, setSetUpOpen] = useState(false);
 
+  // Without the kind and the side for an empty board: neither is something the player wrote.
+  const { changed, markFilled } = useFilledDraft(
+    JSON.stringify([
+      title,
+      body,
+      group,
+      source,
+      whenToUse,
+      inFocus,
+      positionFen,
+      orientation,
+      lineText,
+      pictureId,
+      newPicture,
+    ]),
+  );
+  const { requestClose, requestLeave, question } = useDiscardGuard({
+    opened,
+    changed,
+    onClose,
+    testId: "notebook-dialog-discard",
+  });
+
   useEffect(() => {
     if (!opened) return;
     if (mode === "edit" && entry) {
@@ -212,7 +235,8 @@ export function NotebookEntryDialog({
     setReplaceChange(false);
     setPictureSaveFailed(false);
     setSubmitting(false);
-  }, [opened, mode, entry, initialKind, initialDraft]);
+    markFilled();
+  }, [opened, mode, entry, initialKind, initialDraft, markFilled]);
 
   const effectiveKind = mode === "edit" && entry ? entry.kind : kind;
   const canToggleFocus = effectiveKind === "principle" && !(mode === "edit" && entry?.archived);
@@ -391,279 +415,271 @@ export function NotebookEntryDialog({
         : t("Coach.Notebook.Dialog.CreateTitle");
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={onClose}
-      pending={submitting}
-      title={modalTitle}
-      size="lg"
-      centered
-    >
-      <Stack gap="sm" data-testid="notebook-entry-dialog">
-        {pictureSaveFailed && (
-          <Alert
-            color="danger"
-            variant="light"
-            icon={<AlertCircle size="1rem" />}
-            data-testid="notebook-dialog-picture-save-error"
-          >
-            <Text size="sm">{t("Coach.Notebook.Picture.SaveFailed")}</Text>
-          </Alert>
-        )}
-        {submitError && (
-          <Alert
-            color="danger"
-            variant="light"
-            icon={<AlertCircle size="1rem" />}
-            data-testid="notebook-dialog-error"
-          >
-            <Text size="sm">{formatNotebookErrorMessage(t, submitError)}</Text>
-          </Alert>
-        )}
-
-        {mode === "create" && !lockKind && (
-          <SegmentedControl
-            fullWidth
-            value={kind}
-            onChange={(value) => {
-              const nextKind: NotebookEntryKind =
-                value === "lesson" ? "lesson" : value === "note" ? "note" : "principle";
-              setKind(nextKind);
-              if (nextKind !== "principle") {
-                setInFocus(false);
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={submitting}
+        title={modalTitle}
+        size="lg"
+        centered
+      >
+        <Stack gap="sm" data-testid="notebook-entry-dialog">
+          {mode === "create" && !lockKind && (
+            <SegmentedControl
+              fullWidth
+              value={kind}
+              onChange={(value) => {
+                const nextKind: NotebookEntryKind =
+                  value === "lesson" ? "lesson" : value === "note" ? "note" : "principle";
+                setKind(nextKind);
+                if (nextKind !== "principle") {
+                  setInFocus(false);
+                }
+                if (nextKind !== "lesson") {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    positionFen: undefined,
+                    line: undefined,
+                    invalidMove: undefined,
+                  }));
+                }
+              }}
+              data={[
+                { value: "principle", label: t("Coach.Notebook.Kind.Principle") },
+                { value: "lesson", label: t("Coach.Notebook.Kind.Lesson") },
+                { value: "note", label: t("Coach.Notebook.Kind.Note") },
+              ]}
+              disabled={submitting}
+              aria-label={t("Coach.Notebook.Dialog.KindLabel")}
+              aria-describedby={
+                kind === "procedure"
+                  ? undefined
+                  : notebookKindDescriptionId(kindDescriptionIdPrefix, kind)
               }
-              if (nextKind !== "lesson") {
-                setFieldErrors((prev) => ({
-                  ...prev,
-                  positionFen: undefined,
-                  line: undefined,
-                  invalidMove: undefined,
-                }));
-              }
-            }}
-            data={[
-              { value: "principle", label: t("Coach.Notebook.Kind.Principle") },
-              { value: "lesson", label: t("Coach.Notebook.Kind.Lesson") },
-              { value: "note", label: t("Coach.Notebook.Kind.Note") },
-            ]}
-            disabled={submitting}
-            aria-label={t("Coach.Notebook.Dialog.KindLabel")}
-            aria-describedby={
-              kind === "procedure"
-                ? undefined
-                : notebookKindDescriptionId(kindDescriptionIdPrefix, kind)
-            }
-          />
-        )}
+            />
+          )}
 
-        {mode === "create" && kind !== "procedure" && (
-          <NotebookKindDescription
-            kinds={lockKind ? [kind] : CHOOSABLE_KINDS}
-            active={kind}
-            idPrefix={kindDescriptionIdPrefix}
-            testId="notebook-dialog-kind-description"
-          />
-        )}
+          {mode === "create" && kind !== "procedure" && (
+            <NotebookKindDescription
+              kinds={lockKind ? [kind] : CHOOSABLE_KINDS}
+              active={kind}
+              idPrefix={kindDescriptionIdPrefix}
+              testId="notebook-dialog-kind-description"
+            />
+          )}
 
-        <TextInput
-          label={t("Coach.Notebook.Dialog.TitleLabel")}
-          placeholder={t("Coach.Notebook.Dialog.TitlePlaceholder")}
-          value={title}
-          onChange={(event) => {
-            setTitle(event.currentTarget.value);
-            if (fieldErrors.title) {
-              setFieldErrors((prev) => ({ ...prev, title: undefined }));
-            }
-          }}
-          error={formatNotebookFieldError(t, fieldErrors.title)}
-          disabled={submitting}
-          required
-          data-testid="notebook-dialog-title"
-        />
-
-        {isProcedure && (
           <TextInput
-            label={t("Coach.Notebook.Dialog.WhenToUseLabel")}
-            description={t("Coach.Notebook.Dialog.WhenToUseHint")}
-            placeholder={t("Coach.Notebook.Dialog.WhenToUsePlaceholder")}
-            value={whenToUse}
+            label={t("Coach.Notebook.Dialog.TitleLabel")}
+            placeholder={t("Coach.Notebook.Dialog.TitlePlaceholder")}
+            value={title}
             onChange={(event) => {
-              setWhenToUse(event.currentTarget.value);
-              if (fieldErrors.whenToUse) {
-                setFieldErrors((prev) => ({ ...prev, whenToUse: undefined }));
+              setTitle(event.currentTarget.value);
+              if (fieldErrors.title) {
+                setFieldErrors((prev) => ({ ...prev, title: undefined }));
               }
             }}
-            error={formatNotebookFieldError(t, fieldErrors.whenToUse)}
+            error={formatNotebookFieldError(t, fieldErrors.title)}
             disabled={submitting}
             required
-            data-testid="notebook-dialog-when-to-use"
+            data-testid="notebook-dialog-title"
           />
-        )}
 
-        {isLesson && (
-          <Stack gap="xs">
-            {opened ? (
-              <LessonPicture
-                board={boardBlock}
-                picture={pictureView}
-                coachEnabled={coachEnabled}
-                hasPosition={positionPreview?.status === "ok"}
-                positionFen={positionFen}
-                orientation={orientation}
-                sideToMove={sideToMove}
-                saving={submitting}
-                pasteBlocked={setUpOpen}
-                onPictureTaken={setNewPicture}
-                onRemovePicture={removePicture}
-                onRetryPicture={storedPicture.retry}
-                onRead={writePositionField}
-                onRestore={writePositionField}
-                onCloseDialog={onClose}
+          {isProcedure && (
+            <TextInput
+              label={t("Coach.Notebook.Dialog.WhenToUseLabel")}
+              description={t("Coach.Notebook.Dialog.WhenToUseHint")}
+              placeholder={t("Coach.Notebook.Dialog.WhenToUsePlaceholder")}
+              value={whenToUse}
+              onChange={(event) => {
+                setWhenToUse(event.currentTarget.value);
+                if (fieldErrors.whenToUse) {
+                  setFieldErrors((prev) => ({ ...prev, whenToUse: undefined }));
+                }
+              }}
+              error={formatNotebookFieldError(t, fieldErrors.whenToUse)}
+              disabled={submitting}
+              required
+              data-testid="notebook-dialog-when-to-use"
+            />
+          )}
+
+          {isLesson && (
+            <Stack gap="xs">
+              {opened ? (
+                <LessonPicture
+                  board={boardBlock}
+                  picture={pictureView}
+                  coachEnabled={coachEnabled}
+                  hasPosition={positionPreview?.status === "ok"}
+                  positionFen={positionFen}
+                  orientation={orientation}
+                  sideToMove={sideToMove}
+                  saving={submitting}
+                  pasteBlocked={setUpOpen}
+                  onPictureTaken={setNewPicture}
+                  onRemovePicture={removePicture}
+                  onRetryPicture={storedPicture.retry}
+                  onRead={writePositionField}
+                  onRestore={writePositionField}
+                  onLeaveDialog={requestLeave}
+                />
+              ) : (
+                boardBlock
+              )}
+              <LessonPositionSetup
+                opened={setUpOpen}
+                initialFen={
+                  positionPreview?.status === "ok"
+                    ? positionPreview.fen
+                    : boardPresetFen("start", sideToMove)
+                }
+                initialOrientation={orientation}
+                picture={pictureDataUrl}
+                onApply={(fen, nextOrientation) => {
+                  writePositionField(fen, nextOrientation);
+                  setChosenSide(turnFromFen(fen) ?? chosenSide);
+                  setSetUpOpen(false);
+                }}
+                onClose={() => setSetUpOpen(false)}
               />
-            ) : (
-              boardBlock
-            )}
-            <LessonPositionSetup
-              opened={setUpOpen}
-              initialFen={
-                positionPreview?.status === "ok"
-                  ? positionPreview.fen
-                  : boardPresetFen("start", sideToMove)
+
+              <TextInput
+                label={t("Coach.Notebook.Dialog.PositionLabel")}
+                placeholder={t("Coach.Notebook.Dialog.PositionPlaceholder")}
+                value={positionFen}
+                onChange={(event) => {
+                  setPositionFen(event.currentTarget.value);
+                  setFieldErrors((prev) =>
+                    prev.positionFen ? { ...prev, positionFen: undefined } : prev,
+                  );
+                }}
+                error={formatNotebookFieldError(t, fieldErrors.positionFen)}
+                disabled={submitting}
+                data-testid="notebook-dialog-position"
+              />
+
+              {/* The preview's onLineValidity owns the live Line error. */}
+              <TextInput
+                label={t("Coach.Notebook.Dialog.LineLabel")}
+                description={t("Coach.Notebook.Dialog.LineHint")}
+                placeholder={t("Coach.Notebook.Dialog.LinePlaceholder")}
+                value={lineText}
+                onChange={(event) => {
+                  setLineText(event.currentTarget.value);
+                }}
+                rightSection={
+                  lineText.trim().length > 0 ? (
+                    <IconAction
+                      variant="subtle"
+                      color="gray"
+                      size="sm"
+                      label={t("Coach.Notebook.Dialog.ClearLine")}
+                      onClick={() => {
+                        setLineText("");
+                      }}
+                      disabled={submitting}
+                      data-testid="notebook-dialog-clear-line"
+                    >
+                      <X size="0.875rem" strokeWidth={2} aria-hidden />
+                    </IconAction>
+                  ) : undefined
+                }
+                error={formatNotebookFieldError(t, fieldErrors.line, fieldErrors.invalidMove)}
+                disabled={submitting}
+                data-testid="notebook-dialog-line"
+              />
+            </Stack>
+          )}
+
+          <Textarea
+            label={t("Coach.Notebook.Dialog.BodyLabel")}
+            description={t("Coach.Notebook.Dialog.BodyHint")}
+            placeholder={t("Coach.Notebook.Dialog.BodyPlaceholder")}
+            value={body}
+            onChange={(event) => {
+              setBody(event.currentTarget.value);
+              if (fieldErrors.body) {
+                setFieldErrors((prev) => ({ ...prev, body: undefined }));
               }
-              initialOrientation={orientation}
-              picture={pictureDataUrl}
-              onApply={(fen, nextOrientation) => {
-                writePositionField(fen, nextOrientation);
-                setChosenSide(turnFromFen(fen) ?? chosenSide);
-                setSetUpOpen(false);
-              }}
-              onClose={() => setSetUpOpen(false)}
-            />
-
-            <TextInput
-              label={t("Coach.Notebook.Dialog.PositionLabel")}
-              placeholder={t("Coach.Notebook.Dialog.PositionPlaceholder")}
-              value={positionFen}
-              onChange={(event) => {
-                setPositionFen(event.currentTarget.value);
-                setFieldErrors((prev) =>
-                  prev.positionFen ? { ...prev, positionFen: undefined } : prev,
-                );
-              }}
-              error={formatNotebookFieldError(t, fieldErrors.positionFen)}
-              disabled={submitting}
-              data-testid="notebook-dialog-position"
-            />
-
-            {/* The preview's onLineValidity owns the live Line error. */}
-            <TextInput
-              label={t("Coach.Notebook.Dialog.LineLabel")}
-              description={t("Coach.Notebook.Dialog.LineHint")}
-              placeholder={t("Coach.Notebook.Dialog.LinePlaceholder")}
-              value={lineText}
-              onChange={(event) => {
-                setLineText(event.currentTarget.value);
-              }}
-              rightSection={
-                lineText.trim().length > 0 ? (
-                  <IconAction
-                    variant="subtle"
-                    color="gray"
-                    size="sm"
-                    label={t("Coach.Notebook.Dialog.ClearLine")}
-                    onClick={() => {
-                      setLineText("");
-                    }}
-                    disabled={submitting}
-                    data-testid="notebook-dialog-clear-line"
-                  >
-                    <X size="0.875rem" strokeWidth={2} aria-hidden />
-                  </IconAction>
-                ) : undefined
-              }
-              error={formatNotebookFieldError(t, fieldErrors.line, fieldErrors.invalidMove)}
-              disabled={submitting}
-              data-testid="notebook-dialog-line"
-            />
-          </Stack>
-        )}
-
-        <Textarea
-          label={t("Coach.Notebook.Dialog.BodyLabel")}
-          description={t("Coach.Notebook.Dialog.BodyHint")}
-          placeholder={t("Coach.Notebook.Dialog.BodyPlaceholder")}
-          value={body}
-          onChange={(event) => {
-            setBody(event.currentTarget.value);
-            if (fieldErrors.body) {
-              setFieldErrors((prev) => ({ ...prev, body: undefined }));
-            }
-          }}
-          error={formatNotebookFieldError(t, fieldErrors.body)}
-          disabled={submitting}
-          autosize
-          minRows={4}
-          maxRows={12}
-          data-testid="notebook-dialog-body"
-        />
-
-        {/* The app's own suggestion list: existing groups are offered, a new name is typed. */}
-        <Autocomplete
-          label={t("Coach.Notebook.Dialog.GroupLabel")}
-          placeholder={t("Coach.Notebook.Dialog.GroupPlaceholder")}
-          data={groups}
-          value={group}
-          onChange={(value) => {
-            setGroup(value);
-            if (fieldErrors.group) {
-              setFieldErrors((prev) => ({ ...prev, group: undefined }));
-            }
-          }}
-          error={formatNotebookFieldError(t, fieldErrors.group)}
-          disabled={submitting}
-          comboboxProps={{ withinPortal: true }}
-          data-testid="notebook-dialog-group"
-        />
-
-        <TextInput
-          label={t("Coach.Notebook.Dialog.SourceLabel")}
-          placeholder={t("Coach.Notebook.Dialog.SourcePlaceholder")}
-          value={source}
-          onChange={(event) => {
-            setSource(event.currentTarget.value);
-            if (fieldErrors.source) {
-              setFieldErrors((prev) => ({ ...prev, source: undefined }));
-            }
-          }}
-          error={formatNotebookFieldError(t, fieldErrors.source)}
-          disabled={submitting}
-          data-testid="notebook-dialog-source"
-        />
-
-        {canToggleFocus && (
-          <Switch
-            label={t("Coach.Notebook.Dialog.InFocusLabel")}
-            description={t("Coach.Notebook.Dialog.InFocusHint")}
-            checked={inFocus}
-            onChange={(event) => setInFocus(event.currentTarget.checked)}
+            }}
+            error={formatNotebookFieldError(t, fieldErrors.body)}
             disabled={submitting}
-            data-testid="notebook-dialog-focus"
+            autosize
+            minRows={4}
+            maxRows={12}
+            data-testid="notebook-dialog-body"
           />
-        )}
 
-        <Group justify="flex-end" gap="sm" mt="xs">
-          <Button variant="default" onClick={onClose} disabled={submitting}>
-            {t("Common.Cancel")}
-          </Button>
-          <Button
-            onClick={() => void handleSubmit()}
-            loading={submitting}
-            data-testid="notebook-dialog-save"
-          >
-            {t("Common.Save")}
-          </Button>
-        </Group>
-      </Stack>
-    </AppModal>
+          {/* The app's own suggestion list: existing groups are offered, a new name is typed. */}
+          <Autocomplete
+            label={t("Coach.Notebook.Dialog.GroupLabel")}
+            placeholder={t("Coach.Notebook.Dialog.GroupPlaceholder")}
+            data={groups}
+            value={group}
+            onChange={(value) => {
+              setGroup(value);
+              if (fieldErrors.group) {
+                setFieldErrors((prev) => ({ ...prev, group: undefined }));
+              }
+            }}
+            error={formatNotebookFieldError(t, fieldErrors.group)}
+            disabled={submitting}
+            comboboxProps={{ withinPortal: true }}
+            data-testid="notebook-dialog-group"
+          />
+
+          <TextInput
+            label={t("Coach.Notebook.Dialog.SourceLabel")}
+            placeholder={t("Coach.Notebook.Dialog.SourcePlaceholder")}
+            value={source}
+            onChange={(event) => {
+              setSource(event.currentTarget.value);
+              if (fieldErrors.source) {
+                setFieldErrors((prev) => ({ ...prev, source: undefined }));
+              }
+            }}
+            error={formatNotebookFieldError(t, fieldErrors.source)}
+            disabled={submitting}
+            data-testid="notebook-dialog-source"
+          />
+
+          {canToggleFocus && (
+            <Switch
+              label={t("Coach.Notebook.Dialog.InFocusLabel")}
+              description={t("Coach.Notebook.Dialog.InFocusHint")}
+              checked={inFocus}
+              onChange={(event) => setInFocus(event.currentTarget.checked)}
+              disabled={submitting}
+              data-testid="notebook-dialog-focus"
+            />
+          )}
+
+          {pictureSaveFailed && (
+            <DialogSaveAlert testId="notebook-dialog-picture-save-error">
+              {t("Coach.Notebook.Picture.SaveFailed")}
+            </DialogSaveAlert>
+          )}
+          {submitError && (
+            <DialogSaveAlert testId="notebook-dialog-error">
+              {formatNotebookErrorMessage(t, submitError)}
+            </DialogSaveAlert>
+          )}
+          <Group justify="flex-end" gap="sm" mt="xs">
+            <Button variant="default" onClick={requestClose} disabled={submitting}>
+              {t("Common.Cancel")}
+            </Button>
+            <Button
+              onClick={() => void handleSubmit()}
+              loading={submitting}
+              data-testid="notebook-dialog-save"
+            >
+              {t("Common.Save")}
+            </Button>
+          </Group>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }

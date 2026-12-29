@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
   ChosenMaterialFile,
   CoachChangeRecord,
+  MaterialFileInfo,
   TrainingMaterial,
   TrainingMaterialListResult,
 } from "@/bindings";
@@ -20,6 +21,10 @@ const mocks = vi.hoisted(() => ({
   notebookSetMaterialStatus: vi.fn(),
   notebookUndoCoachTurn: vi.fn(),
   coachChooseMaterialFile: vi.fn(),
+  coachAttachMaterialFile: vi.fn(),
+  coachReadMaterialFile: vi.fn(),
+  coachSaveMaterialText: vi.fn(),
+  coachRemoveMaterialFile: vi.fn(),
   coachAttachChosenMaterialFile: vi.fn(),
   coachDiscardChosenMaterialFile: vi.fn(),
   notificationsShow: vi.fn(),
@@ -134,6 +139,16 @@ async function render(node: ReactNode, store = createStore()) {
   return store;
 }
 
+function held<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 const view = (reloadKey = 0) => (
   <TrainingMaterialsView reloadKey={reloadKey} onStoreFatal={vi.fn()} />
 );
@@ -210,14 +225,13 @@ describe("TrainingMaterialsView", () => {
     // The headings above name source and series; the card does not repeat them.
     expect(fifth.textContent).not.toContain("ChessMood");
 
-    // Folding keeps the cards, and what the player folded stays so over a reload.
-    const node = fifth;
+    // What the player folded stays so over a reload.
     await click(minds);
     expect(cards()).toHaveLength(0);
     await render(view(1), store);
     expect(toggle("Minds").getAttribute("aria-expanded")).toBe("false");
     await click(toggle("Minds"));
-    expect(cards()[5]).toBe(node);
+    expect(cards()[5].textContent).toContain("In Grandmasters' Mind 5");
   }, 15_000);
 
   test("a material alone in its series is a plain row that names its source and series", async () => {
@@ -313,6 +327,133 @@ describe("TrainingMaterialsView", () => {
   });
 });
 
+describe("file readings and the open reader belong to the list, not to a card (f-20261229-21)", () => {
+  const NOTES: MaterialFileInfo = {
+    materialId: "a",
+    name: "notes.txt",
+    kind: "text",
+    parts: 1,
+    textBytes: 6,
+    cut: false,
+    unreadablePages: 0,
+    pictures: 0,
+    picturesMissing: false,
+    addedAt: 100,
+  };
+  const reading = () => all("training-material-file-reading");
+  const signalOf = (call: number) =>
+    (mocks.coachAttachMaterialFile.mock.calls[call][1] as { signal: AbortSignal }).signal;
+  const editor = () =>
+    document.querySelector<HTMLTextAreaElement>(
+      'textarea[data-testid="training-material-file-editor"]',
+    );
+
+  test("a reading outlives a reload that moves the filter, and a click on another filter", async () => {
+    mocks.coachAttachMaterialFile.mockReturnValue(held<MaterialFileInfo>().promise);
+    serve([material("a"), material("b")]);
+    const store = await render(view());
+    await click(all("training-material-file-attach")[0]);
+    serve([material("a"), material("b", { status: "active" })]);
+    await render(view(1), store);
+    expect(cards()).toHaveLength(1);
+    expect(reading()).toHaveLength(0);
+    await click(filterInput("completed"));
+    await click(filterInput("all"));
+    expect(signalOf(0).aborted).toBe(false);
+    expect(reading()).toHaveLength(1);
+
+    // Each material has a reading of its own.
+    await click(all("training-material-file-attach")[0]);
+    expect(mocks.coachAttachMaterialFile.mock.calls.map(([id]) => id).sort()).toEqual(["a", "b"]);
+    expect(reading()).toHaveLength(2);
+    await render(null, store);
+    expect([signalOf(0).aborted, signalOf(1).aborted]).toEqual([true, true]);
+  });
+
+  test("the open text editor keeps its draft while its material moves into a group", async () => {
+    mocks.coachReadMaterialFile.mockResolvedValue({
+      info: NOTES,
+      part: { text: "stored", lineContinues: false },
+    });
+    serve([material("a", { source: "ChessMood" }), material("b")], { files: [NOTES] });
+    const store = await render(view());
+    await click(all("training-material-file-open")[0]);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        editor(),
+        "typed",
+      );
+      editor()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    serve([material("a", { source: "ChessMood" }), material("b", { source: "ChessMood" })], {
+      files: [NOTES],
+    });
+    await render(view(1), store);
+    expect(all("training-material-group")).toHaveLength(1);
+    expect(editor()?.value).toBe("typed");
+    expect(mocks.coachReadMaterialFile).toHaveBeenCalledOnce();
+  });
+
+  test("a material that is gone loses its reading and its reader", async () => {
+    mocks.coachAttachMaterialFile.mockReturnValue(held<MaterialFileInfo>().promise);
+    mocks.coachReadMaterialFile.mockResolvedValue({
+      info: NOTES,
+      part: { text: "stored", lineContinues: false },
+    });
+    serve([material("a"), material("b"), material("c")], { files: [NOTES] });
+    const store = await render(view());
+    await click(all("training-material-file-attach")[0]);
+    await click(all("training-material-file-open")[0]);
+    expect(editor()).not.toBeNull();
+    serve([material("c")]);
+    await render(view(1), store);
+    expect(signalOf(0).aborted).toBe(true);
+    expect(editor()).toBeNull();
+  });
+
+  test("a save that fails after its material is gone leaves the next opened file alone", async () => {
+    mocks.coachReadMaterialFile.mockResolvedValue({
+      info: NOTES,
+      part: { text: "stored", lineContinues: false },
+    });
+    const saving = held<MaterialFileInfo>();
+    mocks.coachSaveMaterialText.mockReturnValueOnce(saving.promise);
+    const other = { ...NOTES, materialId: "b" };
+    serve([material("a"), material("b")], { files: [NOTES, other] });
+    const store = await render(view());
+    await click(all("training-material-file-open")[0]);
+    await click(all("training-material-file-save")[0]);
+    serve([material("b")], { files: [other] });
+    await render(view(1), store);
+    await click(all("training-material-file-open")[0]);
+    const next = held<MaterialFileInfo>();
+    mocks.coachSaveMaterialText.mockReturnValueOnce(next.promise);
+    await click(all("training-material-file-save")[0]);
+    await act(async () => saving.reject(new CoachCommandError("conflict")));
+    // Neither the older save's refusal nor its end reaches the file that is being saved now.
+    expect(all("training-material-file-conflict")).toHaveLength(0);
+    expect(editor()!.disabled).toBe(true);
+    expect(mocks.coachSaveMaterialText).toHaveBeenLastCalledWith("b", "stored", {
+      kind: "loaded",
+      updatedAt: 100,
+    });
+  });
+
+  test("a removal that ends after its material moved into a group still reloads the list", async () => {
+    const removing = held<null>();
+    mocks.coachRemoveMaterialFile.mockReturnValue(removing.promise);
+    serve([material("a", { source: "ChessMood" }), material("b")], { files: [NOTES] });
+    const store = await render(view());
+    await click(all("training-material-file-remove")[0]);
+    await click(all("training-material-file-confirm-remove")[0]);
+    serve([material("a", { source: "ChessMood" }), material("b", { source: "ChessMood" })]);
+    await render(view(1), store);
+    const lists = mocks.notebookListMaterials.mock.calls.length;
+    await act(async () => removing.resolve(null));
+    expect(mocks.notebookListMaterials.mock.calls.length).toBeGreaterThan(lists);
+  });
+});
+
 describe("a file chosen while adding a material", () => {
   const FILE: ChosenMaterialFile = {
     name: "Schach-Training.docx",
@@ -338,15 +479,6 @@ describe("a file chosen while adding a material", () => {
         (el) => el.textContent === "Common.Cancel",
       )!,
     );
-  function held<T>() {
-    let resolve!: (value: T) => void;
-    let reject!: (cause: unknown) => void;
-    const promise = new Promise<T>((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    return { promise, resolve, reject };
-  }
   /** The identifier the dialog gave its `n`-th choice. */
   const choiceOf = (n: number) => mocks.coachChooseMaterialFile.mock.calls[n][0] as string;
   const dropped = () => mocks.coachDiscardChosenMaterialFile.mock.calls.map(([choice]) => choice);
@@ -486,6 +618,7 @@ describe("a file chosen while adding a material", () => {
     mocks.coachChooseMaterialFile.mockRejectedValueOnce(new CoachCommandError("materialEmpty"));
     await click(one("training-material-file-choose")!);
     await cancelDialog();
+    await click(one("training-material-discard-confirm")!);
     expect(dropped()).toEqual([choiceOf(0), choiceOf(2), choiceOf(1)]);
     await click(one("training-materials-add-button")!);
     expect(one("training-material-file-chosen")).toBeUndefined();

@@ -1658,6 +1658,48 @@ test("Analysis board More menu opens Game note dialog with principles and takeaw
     await assertAccessible();
 });
 
+test("a refused game note save and the question about unsaved text are in view with two takeaways (f-20261229-47)", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}, testInfo) => {
+    test.skip(testInfo.project.name !== "coach-page", "One laptop-sized window");
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await mockScenario({ commands: { notebook_save_game_note: { error: "conflict" } } });
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    const box = (await page.locator("cg-board").boundingBox())!;
+    await page.mouse.click(box.x + (box.width * 4.5) / 8, box.y + (box.height * 6.5) / 8);
+    await page.mouse.click(box.x + (box.width * 4.5) / 8, box.y + (box.height * 4.5) / 8);
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Game note…", exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Game note", exact: true });
+    await dialog.getByTestId("game-note-conclusion").fill("Mine");
+    for (const index of [0, 1]) {
+        await dialog.getByTestId("game-note-add-takeaway").click();
+        await dialog.getByTestId(`game-note-takeaway-text-${index}`).fill(`Takeaway ${index}`);
+    }
+    const save = dialog.getByTestId("game-note-save");
+    await save.click();
+    await expect(dialog.getByTestId("game-note-submit-error")).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await waitForTransitionsSettled(page);
+    await page.screenshot({ path: testInfo.outputPath("refused-save.png") });
+
+    const question = page.getByRole("dialog", { name: "Discard unsaved changes?", exact: true });
+    await page.keyboard.press("Escape");
+    await expect(question.getByRole("button", { name: "Discard", exact: true })).toBeInViewport({
+        ratio: 1,
+    });
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await page.screenshot({ path: testInfo.outputPath("discard-question.png") });
+    await page.keyboard.press("Escape");
+    await expect(question).toBeHidden();
+    await expect(dialog.getByTestId("game-note-takeaway-text-1")).toHaveValue("Takeaway 1");
+});
+
 test("Coach Notebook menu shows Export as Markdown and the latest backup date", async ({
     page,
     mockScenario,
@@ -2592,6 +2634,7 @@ test("Coach Training Materials view shows attached files, the attach action, rea
         page.getByRole("dialog").filter({ has: page.getByTestId("training-material-dialog") }),
     ).toHaveScreenshot("coach-training-material-add.png", { stylePath: dialogScreenshot });
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByTestId("training-material-discard-confirm").click();
     await expect(page.getByTestId("training-material-dialog")).toHaveCount(0);
 
     if (testInfo.project.name !== "coach-page") return;

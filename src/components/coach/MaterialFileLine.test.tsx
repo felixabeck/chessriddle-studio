@@ -10,7 +10,7 @@ import type {
 } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { MaterialFileLine } from "./MaterialFileLine";
+import { MaterialFileLine, useMaterialFiles } from "./MaterialFileLine";
 
 const mocks = vi.hoisted(() => ({
   attach: vi.fn(),
@@ -83,6 +83,27 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const MATERIALS = [material];
+
+/** One material's line and its list's reader, as the materials view shows them. */
+function Harness({
+  onChanged,
+  ...line
+}: {
+  file: MaterialFileInfo | undefined;
+  coachUsable: boolean;
+  filesUnavailable: boolean;
+  onChanged: () => void;
+}) {
+  const files = useMaterialFiles({ materials: MATERIALS, onChanged });
+  return (
+    <>
+      <MaterialFileLine {...line} actions={files.actionsOf(material.id)} />
+      {files.reader}
+    </>
+  );
+}
+
 describe("MaterialFileLine", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -116,8 +137,7 @@ describe("MaterialFileLine", () => {
     act(() => {
       root.render(
         <MantineProvider env="test">
-          <MaterialFileLine
-            material={material}
+          <Harness
             file={props.file}
             coachUsable={props.coachUsable ?? true}
             filesUnavailable={props.filesUnavailable ?? false}
@@ -251,7 +271,8 @@ describe("MaterialFileLine", () => {
     expect(byTestId("training-material-file-reading")).toBeNull();
     expect(byTestId("training-material-file-attach")).not.toBeNull();
     expect(mocks.notificationsShow).not.toHaveBeenCalled();
-    expect(onChanged).not.toHaveBeenCalled();
+    // A cancel can come too late, so the list is read again.
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   test("reloads after a successful attach", async () => {

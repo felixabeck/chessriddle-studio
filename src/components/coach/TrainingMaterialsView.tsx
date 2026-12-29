@@ -32,6 +32,7 @@ import {
   type MaterialStatusFilter,
   type NotebookStoreFatalState,
 } from "./coachPageState";
+import { useMaterialFiles } from "./MaterialFileLine";
 import { useMaterialStatusLabel } from "./MaterialStatusSelect";
 import { readTrainingMaterials } from "./readTrainingMaterials";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
@@ -81,8 +82,7 @@ export function TrainingMaterialsView({
     };
   }, []);
 
-  // A reload keeps the list on screen, so a file that is still being read on another material
-  // keeps its read (and its ticket).
+  // A reload keeps the list on screen.
   const fetchMaterials = useCallback(async () => {
     const token = ++requestTokenRef.current;
     const isCurrent = () => mountedRef.current && requestTokenRef.current === token;
@@ -122,6 +122,10 @@ export function TrainingMaterialsView({
   const showFileHelper =
     materials.length > 0 && !filesUnavailable && (coachUsable || fileByMaterial.size > 0);
   const reloadList = useCallback(() => setLocalReload((n) => n + 1), []);
+  const materialFiles = useMaterialFiles({
+    materials: loaded?.materials ?? null,
+    onChanged: reloadList,
+  });
 
   const counts = useMemo(() => countByStatus(materials), [materials]);
   const filter = chosenFilter ?? (counts.active > 0 ? "active" : "all");
@@ -282,6 +286,7 @@ export function TrainingMaterialsView({
                 areaName={material.areaId ? areaNameById.get(material.areaId) : undefined}
                 groupNames={groupNames}
                 file={fileByMaterial.get(material.id)}
+                fileActions={materialFiles.actionsOf(material.id)}
                 coachUsable={coachUsable}
                 filesUnavailable={filesUnavailable}
                 pending={pendingIds.has(material.id)}
@@ -290,12 +295,13 @@ export function TrainingMaterialsView({
                   setDialogState({ opened: true, mode: "edit", material: target })
                 }
                 onDelete={setDeleteTarget}
-                onFileChanged={reloadList}
               />
             )}
           />
         </Stack>
       )}
+
+      {materialFiles.reader}
 
       <TrainingMaterialDialog
         opened={dialogState.opened}

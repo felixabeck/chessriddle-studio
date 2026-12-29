@@ -214,7 +214,7 @@ test("notation-menu: mainline move offers Add takeaway on an analysis board, sid
     await expect(dialog.getByTestId("game-note-takeaway-move-0")).toHaveValue("1... e5");
     await expect(dialog.getByTestId("game-note-takeaway-text-0")).toHaveValue("");
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await dialog.getByTestId("game-note-discard-yes").click();
+    await page.getByTestId("game-note-discard-confirm").click();
     await expect(dialog).toBeHidden();
 
     // Side-line move c5 has no "Add takeaway".

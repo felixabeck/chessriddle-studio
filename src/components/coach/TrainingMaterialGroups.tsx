@@ -1,7 +1,7 @@
 import { Stack, Text, UnstyledButton } from "@mantine/core";
 import { useAtom } from "jotai";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrainingMaterial } from "@/bindings";
 import {
@@ -61,9 +61,6 @@ function MaterialGroupSection({
   const bodyId = useId();
   const [openByKey, setOpenByKey] = useAtom(coachMaterialGroupsOpenAtom);
   const open = openByKey[group.key] ?? group.openByDefault;
-  // Folding hides the cards and keeps them, so a file that is still being read keeps its read.
-  const [unfoldedOnce, setUnfoldedOnce] = useState(open);
-  if (open && !unfoldedOnce) setUnfoldedOnce(true);
 
   const counts = countByStatus(group.materials);
   const progress = MATERIAL_STATUSES.filter((status) => status !== "library" && counts[status] > 0)
@@ -92,7 +89,7 @@ function MaterialGroupSection({
         </span>
       </UnstyledButton>
       <div id={bodyId} hidden={!open} className={classes.materialGroupBody}>
-        {unfoldedOnce && (
+        {open && (
           <Stack gap="sm">
             <TrainingMaterialGroups
               entries={group.entries}

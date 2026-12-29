@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError, NotebookError } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { DiscardQuestion } from "@/components/common/DiscardQuestion";
 import { useImportErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -53,7 +54,7 @@ import {
 import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
 import { PersonalCoachNoticeButton } from "./PersonalCoachNoticeModal";
 import type { ImportPart } from "@/utils/coach/importParts";
-import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
+import { CoachCallGate } from "./CoachCallGate";
 import { DocumentSourceStep, type ImportTarget } from "./DocumentSourceStep";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
