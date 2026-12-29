@@ -42773,7 +42773,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The Coach goes on reading the old answer aloud when a new question comes from a button
 
-* **ID:** f-20261229-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-08 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/assistant/PersonalCoachPanel.tsx:962-963`, `:1013`, `:1204`, `:1214`; `src/components/assistant/usePersonalCoachSend.ts:168-188`; senders in `src/components/assistant/personalCoachStart.tsx:350`, `:410`, `:440`, `:494`, `:508`, `:522`
@@ -42782,6 +42782,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** call `stopReading(atoms)` in `send` and `wait` of `usePersonalCoachSend`, once the question is really sent or waits, and remove it from `submit`. The composer and a waiting Explain (see the entry on "Explain") are then covered as well. Keep `voice.cancel()` in `submit`: a recording is the player's next question, and a button should not discard it. Do NOT put the stop into `sendPersonalCoachMessage`: a waiting question goes out through it just as the finished answer starts to be read, and would cut that reading off. `coachReading.ts` does not import the send hook directly; check for an import cycle through its link components.
 * **Proof:** red today: a reading `playing`, an `explain` request, then `coachReadingAtom` is `null` and `speechPlaybackControl` got "stop"; the same for a review talk with "continue". Controls: the composer test at `PersonalCoachFrame.test.tsx:710`; a waiting question that goes out by itself does not end the reading of the answer that just completed.
 * **Prior art:** commit 759510c1e (reading aloud, 2026-12-21); the finding at `tasks/findings.md:41434` (Stop while preparing) is a different mechanism. No entry on this.
+* **Handled:** 2026-12-29, commit 67b26417e, together with f-20261229-07. `stopReading` moved from the composer's `submit` into `send` and `wait` of `usePersonalCoachSend`, after the question is really sent or waits. A refused question leaves the reading alone, and a waiting question that goes out by itself does not cut off the answer that just finished. `voice.cancel()` stays in `submit`.
+* **Proof:** Explain sent and waiting in `PersonalCoachDebrief.test.tsx` and the continued review talk in `PersonalCoachStartRequest.test.tsx`, red with the old production files; refusals in `usePersonalCoachSend.test.tsx`. Not driven in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"6b1ad1ccdcbc1220d8afd7bf47f267e47a067d06cc79ff341df2cf1fbff24ddd","header_sha256":"c566e74d6516d1e17067cddd7cd319c0e4483c191eb20928e7b687b41e828429","header_status":"handled","input_sha256":"96ffb4cacea6a5a68ff06af9298ecd6906a67605cb175e4ec013f75ad85b9f5d","kind":"mutation-receipt","operation":"95e5a1686777a048dfaa76b49a45285baefd0462cd232c27def5000515c28188","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-08"],"target":"f-20261229-08","v":1} -->
 
 ### The Coach is not told which My games tab is open, nor that Game notes are filtered by a kind of mistake
 
