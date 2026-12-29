@@ -43199,6 +43199,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Done (2026-12-29, d7bf8ab50):** `useCoachReading` starts no automatic reading unless `voiceInputAtom` is idle, and the Read button is off for all three other phases. The native preemption and its test are unchanged. Proof: `useCoachReading.test.tsx` (three phases, control idle), `CoachReadAloud.test.tsx`; `pnpm verify:app --coach-voice` passed in the real app, with Read dimmed while it records.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"bb7f4462d3b1d756721d780a63725775d995a62aa69f108013dd105d7804b8ea","header_sha256":"6145c725ee5aee530cf5a47cc454a32ce37b71bd6fa4244211b9ce2e7679d441","header_status":"handled","input_sha256":"f0e0c1bf685bfe795802aa72681e02a314375c50ef1e329dd6d335ed56d7a27c","kind":"mutation-receipt","operation":"e414d8a5f4f2867d18dbaa43e02bf66c967df9979bcc069ef514a8b16b890008","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-32"],"target":"f-20261229-32","v":1} -->
 
+* **Commit after the rebase:** b3636fb21 (named d7bf8ab50 above), also for f-20261229-33 and f-20261229-35.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"d260d90d539eb3ca7df8ff98f3f41c6f39117513ef4ce3b2682adaf91bc88c8c","input_sha256":"c02981f12abe1dc60ab37dd65f98bd1acf1d50a32838f1a52eefee251bde2bff","kind":"mutation-receipt","operation":"0d4712641cfaa3dc3a4350ff2a496c3954f766b509f04411348c54e1c288971c","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-32"],"target":"f-20261229-32","v":1} -->
+
 ### A voice download that ends after the player moved on reads the old answer aloud, with no visible Stop
 
 * **ID:** f-20261229-33 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
