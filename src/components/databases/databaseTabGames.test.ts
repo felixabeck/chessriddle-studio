@@ -1,4 +1,4 @@
-import { createStore } from "jotai";
+import { createStore, getDefaultStore } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
     databaseTabReturnStore,
@@ -10,6 +10,11 @@ import {
     requestGamesReveal,
     setGameSelection,
 } from "@/state/store/database";
+import type { NormalizedGame } from "@/bindings";
+import { openTabOf } from "@/components/coach/openReviewedGame";
+import { tabsAtom } from "@/state/atoms";
+import { closeTreeStore, createTreeStore } from "@/state/store/tree";
+import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { resetDatabaseTabs } from "@/tests/databaseTabs";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import {
@@ -24,6 +29,17 @@ vi.mock("@/platform/native", () => ({
     warn: vi.fn().mockResolvedValue(undefined),
     error: vi.fn().mockResolvedValue(undefined),
 }));
+
+const native = vi.hoisted(() => ({
+    getDbGame: vi.fn(),
+    getGames: vi.fn(),
+    lexPgn: vi.fn(),
+    inferGameOrientation: vi.fn(async () => null),
+}));
+vi.mock("@/platform/tauri", async (importOriginal) => {
+    const original = await importOriginal<typeof import("@/platform/tauri")>();
+    return { ...original, tauri: { ...original.tauri, ...native } };
+});
 
 const listed = (id: string) =>
     ({
@@ -175,5 +191,54 @@ test("a selected number that stopped being valid is dropped or moved even when s
         expect(selectedRow(id)).toBeUndefined();
     } finally {
         write.mockRestore();
+    }
+});
+
+test("an open board follows its game through a replaced database, and a link to the game now under its old number does not bring it up", async () => {
+    const stored = (id: number, white: string, moves: string, stamp: string) =>
+        ({
+            id,
+            white,
+            black: "X",
+            date: "2026.12.01",
+            event: "Club",
+            site: "",
+            result: "*",
+            fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            moves,
+            stamp,
+        }) as NormalizedGame;
+    native.lexPgn.mockImplementation(async (moves: string) =>
+        moves.split(" ").map((value) => ({ type: "San", value })),
+    );
+    const anna = stored(7, "Anna", "e4 e5", "a".repeat(64));
+    const boris = stored(7, "Boris", "d4 d5", "b".repeat(64));
+    const rematch = stored(2, "Anna", "e4 c5", "c".repeat(64));
+    native.getDbGame.mockResolvedValue({ kind: "found", game: boris });
+    native.getGames.mockResolvedValue({
+        data: [boris, rematch, stored(3, "Anna", "e4 e5", "d".repeat(64))],
+        count: null,
+    });
+
+    const jotai = getDefaultStore();
+    const value = "eeeeeeee-eeee-4eee-8eee-000000000001";
+    const origin = (gameId: number) => ({ kind: "database" as const, database: club.file, gameId });
+    const tree = createTreeStore(value, await databaseGameToTree(anna));
+    const before = jotai.get(tabsAtom);
+    jotai.set(tabsAtom, [{ value, name: "Anna", type: "analysis", gameOrigin: origin(7) }]);
+    try {
+        await refreshReplacedDatabases({
+            databases: [club.file],
+            refresh: async () => {},
+            cache: new Map(),
+            mutate: vi.fn().mockResolvedValue([]),
+        });
+        expect(openTabOf(jotai, origin(7))).toBeNull();
+        expect(openTabOf(jotai, origin(3))?.value).toBe(value);
+        expect(tree.getState()).toMatchObject({ sourceStamp: "d".repeat(64), dirty: false });
+        expect(tree.getState().headers.white).toBe("Anna");
+    } finally {
+        jotai.set(tabsAtom, before);
+        closeTreeStore(value);
     }
 });

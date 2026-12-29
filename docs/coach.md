@@ -218,6 +218,7 @@ Felix, 2026-12-20: "I want the coach to have god-like access to create everythin
 - An edit is all or nothing and is refused for a game that cannot be written back byte for byte. A linked collection's PGN file is replaced atomically, read back, and every other game stays identical and keeps its number.
 - The change is recorded before the game is written. Undo writes the old content back only while the game still carries the version the Coach wrote.
 - A game with unsaved changes in an open tab is not written (`busyGames`), and a file with such a tab gets no new chapter or game. Clean tabs that show a written game move to the new version.
+- `board` names the stored game only while the tab still holds the game the question was asked about, and its main line goes along (`mainlineKey`): the native side refuses a stored game with other moves, because a sync download or a restored version numbers games anew. Two games with the same moves cannot be told apart this way.
 - A created repertoire file has no undo.
 
 **Lessons.** `write_note` and `change_note` give a lesson a position from a FEN or from a move of a stored game, a line that is replayed for legality, a source and an orientation. The position check accepts and repairs exactly what the lesson dialog does; one shared fixture pins both sides. A lesson from a game remembers where it came from by the look-up identity of its database, so renaming a standalone database file breaks that link (known limit, as for game notes). Pictures stay the player's.

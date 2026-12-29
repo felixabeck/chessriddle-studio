@@ -30,6 +30,8 @@ export type PersonalBoardSend = {
     origin?: string;
     /** The tab's tree store the part is built from; a retired store ends the turn. */
     tree: TreeStore;
+    /** The game the store held when the question was sent: stepping keeps the tab and its store. */
+    documentId: number;
     root: TreeNode;
     headers: GameHeaders;
     /** The position the question is about: its FEN and its path in the tree when it was sent. */

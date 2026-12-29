@@ -34,7 +34,7 @@ use crate::{
             ReadRefusal, RestoreOutcome, RestoreTarget,
         },
         coach_repertoire::FileChapters,
-        encoding::encode_move,
+        encoding::{encode_comment, encode_move},
         linked_collections::CollectionEnd,
     },
     error::Error,
@@ -168,7 +168,7 @@ impl CoachGameStore for MemoryGames {
         })))
     }
 
-    /// Any change adds one move, so the write shows; White named "bad" is out of bounds.
+    /// Any change adds one comment, so the write shows and the main line stays; White named "bad" is out of bounds.
     async fn prepare_details(
         &self,
         game: &GameForEdit,
@@ -179,7 +179,7 @@ impl CoachGameStore for MemoryGames {
             return Err(Error::InvalidInput("White cannot be bad".into()));
         }
         let mut moves = game.moves.clone();
-        moves.extend(encoded(&["e4"]));
+        encode_comment("details", &mut moves);
         let mut write = prepare_write(game, moves, token)?.expect("a write");
         // As for a plain database: only the write tells the stamp.
         write.written_stamp = String::new();
@@ -476,7 +476,7 @@ async fn write_edit(
             title: "White – Black".into(),
             edit,
             busy,
-            reviewed_key: None,
+            expected_line: None,
         },
         &CancellationToken::new(),
     )
@@ -960,7 +960,7 @@ async fn busy_games_unknown_sources_and_the_turn_cap_refuse() {
             title: "x".into(),
             edit: &GameEdit::Comments(comment("No source.")),
             busy: &[],
-            reviewed_key: None,
+            expected_line: None,
         },
         &CancellationToken::new(),
     )
@@ -1555,8 +1555,10 @@ mod tool {
     use super::*;
     use crate::coach::{
         backend::ToolCall,
+        game_comment_edit::mainline_uci,
         game_comment_tools::{BoardStoredGameInput, CommentWriteTools, WRITE_GAME_COMMENTS},
         game_detail_tools::{CREATE_GAME, MAX_DETAILS_PER_CALL, WRITE_GAME_DETAILS},
+        game_note_game::stored_line_key,
         game_note_tools::tests::{
             add_twin, note_former_id, notebook, parse_result, review_id, reviewed_cache, RULES,
         },
@@ -1584,7 +1586,13 @@ mod tool {
         _dirs: Vec<tempfile::TempDir>,
     }
 
+    /// The key the renderer sends for a board showing `moves` from the standard start.
+    fn line_key(moves: &[u8]) -> String {
+        stored_line_key("", &mainline_uci(moves, &Chess::default()).unwrap()).unwrap()
+    }
+
     async fn setup(moves: Vec<u8>) -> Setup {
+        let board_key = line_key(&moves);
         let (notebook, notebook_dir) = notebook(true);
         let (cache, cache_dir) = reviewed_cache().await;
         let list = validate_lookup(Some(PersonalLookupInput::List {
@@ -1610,6 +1618,7 @@ mod tool {
             board: BoardStoredGameInput::Database {
                 database: database(),
                 game_id: 7,
+                mainline_key: board_key,
             },
             _dirs: vec![notebook_dir, cache_dir],
         }
@@ -1962,6 +1971,89 @@ mod tool {
         assert_eq!(games[0]["outcome"], "notAttempted");
         assert_eq!(games[1]["outcome"], "notAttempted");
         assert_eq!(s.games.moves(), reviewed_moves());
+    }
+
+    /// f-20261229-02: after a sync download the board's number can name another game.
+    #[tokio::test]
+    async fn a_board_whose_row_holds_other_moves_is_not_written() {
+        for (stored, shown) in [
+            (e4_e5(), reviewed_moves()),
+            (encoded(&["d4", "d5"]), e4_e5()),
+            (e4_e5(), Vec::new()),
+        ] {
+            let mut s = setup(stored.clone()).await;
+            s.board = BoardStoredGameInput::Database {
+                database: database(),
+                game_id: 7,
+                mainline_key: line_key(&shown),
+            };
+            let tools = s.tools(true, true);
+            let details = json!({ "games": [{ "game": "board", "event": "Club Championship" }] });
+            let details = parse_result(&call_text(&tools, WRITE_GAME_DETAILS, details).await);
+            let comments = call(&tools, json!({ "games": [on_e4("board", "X.")] })).await;
+            for answer in [details, comments] {
+                assert_eq!(answer["games"][0]["outcome"], "refused", "{answer}");
+                assert!(answer["games"][0]["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("no longer has the moves on the board"));
+            }
+            assert_eq!(s.games.moves(), stored);
+            assert_eq!(s.games.changed(), 0);
+            assert!(s
+                .notebook
+                .list_coach_changes(Some(TURN.into()))
+                .await
+                .unwrap()
+                .is_empty());
+        }
+    }
+
+    /// The same check for a board tab of a PGN file, whose number is the game's place in it.
+    #[tokio::test]
+    async fn a_file_board_is_written_only_while_its_place_holds_its_moves() {
+        let mut s = setup(e4_e5()).await;
+        s.board = BoardStoredGameInput::File {
+            file: collection_file(),
+            game_number: 0,
+            mainline_key: line_key(&e4_e5()),
+        };
+        for (text, outcome) in [("1. d4 d5 *\n", "refused"), ("1. e4 e5 *\n", "written")] {
+            *s.games.file_text.lock().unwrap() = Some(text.into());
+            let answer = call(
+                &s.tools(true, true),
+                json!({ "games": [on_e4("board", "X.")] }),
+            )
+            .await;
+            assert_eq!(answer["games"][0]["outcome"], outcome, "{answer}");
+            let refused = answer
+                .to_string()
+                .contains("no longer has the moves on the board");
+            assert_eq!(refused, outcome == "refused", "{answer}");
+        }
+    }
+
+    /// Comments and details leave the main line alone, so one answer writes the board's game
+    /// repeatedly; a game without moves is written too.
+    #[tokio::test]
+    async fn a_board_with_its_own_game_is_written_twice_and_without_moves() {
+        let s = setup(e4_e5()).await;
+        let twice = call(
+            &s.tools(true, true),
+            json!({ "games": [on_e4("board", "One."), on_e4("board", "Two.")] }),
+        )
+        .await;
+        for game in twice["games"].as_array().unwrap() {
+            assert_eq!(game["outcome"], "written", "{twice}");
+        }
+        let empty = setup(Vec::new()).await;
+        let details = json!({ "games": [{ "game": "board", "white": "Anna" }] });
+        let answer = call_text(&empty.tools(true, true), WRITE_GAME_DETAILS, details).await;
+        assert_eq!(
+            parse_result(&answer)["games"][0]["outcome"],
+            "written",
+            "{answer}"
+        );
     }
 
     #[tokio::test]

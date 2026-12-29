@@ -77,6 +77,7 @@ const {
 } = await import("./personalCoach");
 const {
     activePersonalTurnCount,
+    addWaitingQuestion,
     applyPersonalTurnEvent,
     resetPersonalTurnForTests,
     sendPersonalCoachMessage,
@@ -130,6 +131,7 @@ function boardSend(tab: string, tree: ReturnType<typeof createTreeStore>) {
     return {
         tab,
         tree,
+        documentId: state.documentId,
         root: state.root,
         headers: state.headers,
         fen: state.currentNode().fen,
@@ -313,7 +315,12 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         try {
             await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
             let input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
-            expect(input.board?.storedGame).toEqual({ kind: "database", database, gameId: 7 });
+            expect(input.board?.storedGame).toEqual({
+                kind: "database",
+                database,
+                gameId: 7,
+                mainlineKey: KEY,
+            });
             expect(input.busyGames).toEqual([{ kind: "database", database, gameId: 9 }]);
             expect(input.writesGameComments).toBe(true);
 
@@ -325,6 +332,66 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         } finally {
             tabStorage.remove(busyTab);
         }
+    });
+
+    /** A clean board on game 7, a turn that runs, and a question about that game which waits. */
+    async function waitingAboutGame7() {
+        const atoms = acceptedStore();
+        const database: DatabaseHandle = { id: { id: "games-db" }, kind: "database" };
+        const { tab, tree } = openTab();
+        tree.getState().save("b".repeat(64));
+        const showGame = (gameId: number) =>
+            atoms.set(tabsAtom, [
+                {
+                    value: tab,
+                    name: "Game",
+                    type: "analysis",
+                    gameOrigin: { kind: "database", database, gameId },
+                },
+            ]);
+        showGame(7);
+        const first = deferred<typeof completedBoard>();
+        mocks.personalTurn.mockReturnValueOnce(first.promise);
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        const running = sendPersonalCoachMessage(atoms, request());
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+        expect(addWaitingQuestion(atoms, request(boardSend(tab, tree)))).toBeNull();
+        return {
+            tree,
+            showGame,
+            answered: async () => {
+                first.resolve(completedBoard);
+                await running;
+                await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+                await vi.waitFor(() => expect(activePersonalTurnCount()).toBe(0));
+                return (mocks.personalTurn.mock.calls[1][2] as PersonalTurnInput).board;
+            },
+        };
+    }
+
+    test("a waiting question names no stored game once the tab stepped to another one", async () => {
+        const { tree, showGame, answered } = await waitingAboutGame7();
+        const next = defaultTree();
+        next.sourceStamp = "c".repeat(64);
+        tree.getState().setState(next);
+        showGame(8);
+        const board = await answered();
+        expect(board?.mainline).toEqual(["e2e4", "e7e5"]);
+        expect(board).not.toHaveProperty("storedGame");
+    });
+
+    test("a waiting question still names its game after a move was added and saved", async () => {
+        const { tree, answered } = await waitingAboutGame7();
+        tree.getState().makeMoves({ payload: ["Nf3"] });
+        tree.getState().save("c".repeat(64));
+        const saved = "d".repeat(64);
+        mocks.computeAnalysisKeyFromRoot.mockImplementation(async (root) =>
+            root === tree.getState().root ? saved : KEY,
+        );
+        // The key of the line as saved, not the one from when the question was asked.
+        const board = await answered();
+        expect(board?.analysisKey).toBe(KEY);
+        expect(board?.storedGame).toMatchObject({ gameId: 7, mainlineKey: saved });
     });
 
     test("more games open with unsaved changes than a turn names write no comments", async () => {

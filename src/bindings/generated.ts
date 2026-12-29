@@ -4002,9 +4002,11 @@ export type BishopRelation = "oppositeColoured" | "sameColoured"
 export type BoardNoteGameInput = { white: string; black: string; date?: string | null; result: string; event: string; orientation: BoardOrientation; timeClass?: ReviewTimeClass | null }
 export type BoardOrientation = "white" | "black"
 /**
- * The stored game behind the board, sent only while the board's tab has no unsaved changes.
+ * The stored game behind the board, sent only while the board's tab has no unsaved changes and
+ * still shows the game the question was asked about. `mainline_key` is the analysis key of the
+ * tab's main line when the turn began; a write is refused when the stored game has another one.
  */
-export type BoardStoredGameInput = { kind: "database"; database: DatabaseHandle; gameId: number } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number }
+export type BoardStoredGameInput = { kind: "database"; database: DatabaseHandle; gameId: number; mainlineKey: string } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number; mainlineKey: string }
 /**
  * One entry of a book's table of contents.
  */

@@ -27,12 +27,13 @@ use super::{
         MAX_VARIATION_OPERATIONS, MAX_VARIATION_PLIES,
     },
     game_comments::{
-        source_key_of, write_stored_game, BusyGameInput, CoachGameStore, GameEdit, GameWrite,
-        GameWriteFailure, GameWriteOutcome,
+        source_key_of, write_stored_game, BusyGameInput, CoachGameStore, ExpectedLine, GameEdit,
+        GameWrite, GameWriteFailure, GameWriteOutcome,
     },
     game_detail_tools::{self, CREATE_GAME, WRITE_GAME_DETAILS},
     game_note_tools::{
         resolve_stored_game_name, BoardNoteGameInput, ReviewSourceInput, StoredGameName,
+        NOT_WHERE_REVIEWED,
     },
     notebook::NotebookStore,
     personal::{PersonalActivity, PersonalActivitySource},
@@ -65,7 +66,14 @@ pub(super) const NOT_UNDOABLE: &str = "The change is stored, but it cannot be un
 const PAUSE_NEEDS_CHAPTER: &str = "Training is paused only in a repertoire: name the chapter as \
     '<file alias>:<chapter>'. Nothing was changed.";
 
-/// The stored game behind the board, sent only while the board's tab has no unsaved changes.
+/// The refusal of a `board` write whose stored game has other moves than the board.
+const NOT_THE_BOARDS_GAME: &str =
+    "The stored game no longer has the moves on the board: the database or file changed. Nothing \
+     was written; ask the player to open the game again.";
+
+/// The stored game behind the board, sent only while the board's tab has no unsaved changes and
+/// still shows the game the question was asked about. `mainline_key` is the analysis key of the
+/// tab's main line when the turn began; a write is refused when the stored game has another one.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum BoardStoredGameInput {
@@ -73,11 +81,13 @@ pub(crate) enum BoardStoredGameInput {
     Database {
         database: DatabaseHandle,
         game_id: i32,
+        mainline_key: String,
     },
     #[serde(rename_all = "camelCase")]
     File {
         file: FileWorkspaceHandle,
         game_number: i32,
+        mainline_key: String,
     },
 }
 
@@ -484,8 +494,8 @@ struct NamedGame {
     game: CoachGameRef,
     plain_source_key: Option<String>,
     title: String,
-    /// A reviewed game's analysis key, which the stored game must still have.
-    analysis_key: Option<String>,
+    /// The main line the stored game must still have.
+    expected_line: Option<ExpectedLine>,
     link: Option<String>,
 }
 
@@ -707,7 +717,7 @@ impl<'a> CommentWriteTools<'a> {
                     title: named.title,
                     edit: &edit,
                     busy: self.busy,
-                    reviewed_key: named.analysis_key.as_deref(),
+                    expected_line: named.expected_line.as_ref(),
                 },
                 &self.cancellation,
             )
@@ -781,8 +791,9 @@ impl<'a> CommentWriteTools<'a> {
         if name == "board" {
             let Some((stored, header)) = self.board else {
                 return Ok(Err(
-                    "The game on the board has unsaved changes or is not stored in a database; \
-                     ask the player to save it."
+                    "The game on the board has unsaved changes, is not stored in a database, or \
+                     the tab shows another game than when the question was asked. Ask the player \
+                     to save it, or to ask again with the game on the board."
                         .to_owned(),
                 ));
             };
@@ -798,24 +809,38 @@ impl<'a> CommentWriteTools<'a> {
                 },
             );
             return Ok(Ok(match stored {
-                BoardStoredGameInput::Database { database, game_id } => NamedGame {
+                BoardStoredGameInput::Database {
+                    database,
+                    game_id,
+                    mainline_key,
+                } => NamedGame {
                     plain_source_key: source_key_of(self.sources, database).map(str::to_owned),
                     game: CoachGameRef::Database {
                         database: database.clone(),
                         game_id: *game_id,
                     },
                     title,
-                    analysis_key: None,
+                    expected_line: Some(ExpectedLine {
+                        key: mainline_key.clone(),
+                        refusal: NOT_THE_BOARDS_GAME,
+                    }),
                     link: None,
                 },
-                BoardStoredGameInput::File { file, game_number } => NamedGame {
+                BoardStoredGameInput::File {
+                    file,
+                    game_number,
+                    mainline_key,
+                } => NamedGame {
                     plain_source_key: None,
                     game: CoachGameRef::File {
                         file: file.clone(),
                         ordinal: *game_number,
                     },
                     title,
-                    analysis_key: None,
+                    expected_line: Some(ExpectedLine {
+                        key: mainline_key.clone(),
+                        refusal: NOT_THE_BOARDS_GAME,
+                    }),
                     link: None,
                 },
             }));
@@ -825,7 +850,7 @@ impl<'a> CommentWriteTools<'a> {
                 plain_source_key: None,
                 game: chapter_ref(file, chapter),
                 title: format!("{} {chapter}", file.name),
-                analysis_key: None,
+                expected_line: None,
                 link: None,
             }));
         }
@@ -853,7 +878,7 @@ impl<'a> CommentWriteTools<'a> {
                     plain_source_key: source_key_of(self.sources, &database).map(str::to_owned),
                     game: CoachGameRef::Database { database, game_id },
                     title,
-                    analysis_key: None,
+                    expected_line: None,
                     link: None,
                 }))
             }
@@ -873,7 +898,10 @@ impl<'a> CommentWriteTools<'a> {
                         game_id: row,
                     },
                     title,
-                    analysis_key: Some(target.analysis_key),
+                    expected_line: Some(ExpectedLine {
+                        key: target.analysis_key,
+                        refusal: NOT_WHERE_REVIEWED,
+                    }),
                     link: Some(format!("[[game:{id}]]")),
                 }))
             }

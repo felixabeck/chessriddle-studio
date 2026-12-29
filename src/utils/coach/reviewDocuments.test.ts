@@ -101,6 +101,12 @@ function makeNormalizedGame(overrides: Partial<NormalizedGame> = {}): Normalized
 }
 
 describe("reviewDocuments (O6)", () => {
+    test("a game without moves has a key, the one game_note_game.rs pins", async () => {
+        expect(await computeAnalysisKeyFromRoot(defaultTree().root)).toBe(
+            "47f10bf6f726852c09c119b1fa849ab3d69f30d4f4061d3475e822895c094a51",
+        );
+    });
+
     test("analysis document round-trips and rejects malformed JSON or schema violations", async () => {
         const tree = buildTreeFromSan([
             { san: "e4" },

@@ -1,7 +1,13 @@
-import type { BoardStoredGameInput, BusyGameInput, CoachGameChanged } from "@/bindings";
+import type {
+    BoardStoredGameInput,
+    BusyGameInput,
+    CoachGameChanged,
+    DatabaseHandle,
+} from "@/bindings";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { changedDuringCheck, getFileFreshness, setFileFreshness } from "@/state/fileFreshness";
+import type { PersonalBoardSend } from "@/state/personalCoachBoard";
 import { scanBlockingTabs } from "@/state/quitGate";
 import { tabStorage } from "@/state/store/tabStorage";
 import {
@@ -9,9 +15,10 @@ import {
     headersAfterReload,
     reportAfterReload,
     sameMainLine,
-    type TreeStore,
 } from "@/state/store/tree";
-import { getTabTreeKey, type Tab } from "@/state/workspaceTypes";
+import { type DatabaseGameList, getTabTreeKey, type Tab } from "@/state/workspaceTypes";
+import { playersIdentity } from "@/utils/coach/gameIdentity";
+import { computeAnalysisKeyFromRoot, computeReviewDateKey } from "@/utils/coach/reviewDocuments";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { databaseHandleKey } from "@/utils/db";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -57,22 +64,32 @@ export function busyGames(tabs: readonly Tab[]): BusyGameInput[] | null {
     return busy.length > MAX_BUSY_GAMES ? null : busy;
 }
 
-/** The stored game behind a board tab, when the tab shows it without unsaved changes. */
-export function boardStoredGame(
+/**
+ * The stored game behind the board a question was asked from: while the tab still holds that game
+ * (`documentId`) without unsaved changes. Its main line goes along, so the write is refused when
+ * the database holds another game under the number. Tab and tree are read before any wait.
+ */
+export async function boardStoredGame(
     tabs: readonly Tab[],
-    tabId: string,
-    store: TreeStore,
-): BoardStoredGameInput | undefined {
-    const origin = tabs.find((tab) => tab.value === tabId)?.gameOrigin;
-    if (!origin || store.getState().dirty) return undefined;
-    if (origin.kind === "database") {
-        return { kind: "database", database: origin.database, gameId: origin.gameId };
+    board: Pick<PersonalBoardSend, "tab" | "tree" | "documentId">,
+): Promise<BoardStoredGameInput | undefined> {
+    const origin = tabs.find((tab) => tab.value === board.tab)?.gameOrigin;
+    const { dirty, documentId, root } = board.tree.getState();
+    if (!origin || dirty || documentId !== board.documentId) return undefined;
+    if (origin.kind !== "database" && origin.kind !== "file") return undefined;
+    if (origin.kind === "file" && getFileFreshness(board.tab).state !== "verified") {
+        return undefined;
     }
-    if (origin.kind === "file") {
-        if (getFileFreshness(tabId).state !== "verified") return undefined;
-        return { kind: "file", file: origin.file.handle, gameNumber: origin.gameNumber };
+    let mainlineKey: string;
+    try {
+        mainlineKey = await computeAnalysisKeyFromRoot(root);
+    } catch (cause) {
+        warnSafely(`Personal Coach: the key of the board's stored game failed (${String(cause)})`);
+        return undefined;
     }
-    return undefined;
+    return origin.kind === "database"
+        ? { kind: "database", database: origin.database, gameId: origin.gameId, mainlineKey }
+        : { kind: "file", file: origin.file.handle, gameNumber: origin.gameNumber, mainlineKey };
 }
 
 /** What the reload of a plain-database tab needs from the app. */
@@ -80,17 +97,19 @@ export type CoachGameTabsHost = {
     getTabs: () => readonly Tab[];
     setTabs: (update: (tabs: Tab[]) => Tab[]) => void;
     /** Reads the database's game; `null` when it is gone. */
-    readTree?: (event: {
-        database: NonNullable<CoachGameChanged["database"]>;
-        gameId: number;
-    }) => Promise<TreeState | null>;
+    readTree?: (game: { database: DatabaseHandle; gameId: number }) => Promise<TreeState | null>;
+    /** Finds the game a tab shows in its database; `null` when it is not found for certain. */
+    findGame?: (database: DatabaseHandle, shown: ShownGame) => Promise<MovedGame | null>;
 };
+
+type ShownGame = Pick<TreeState, "root" | "headers">;
+type MovedGame = { gameId: number; tree: TreeState };
 
 async function readDatabaseTree({
     database,
     gameId,
 }: {
-    database: NonNullable<CoachGameChanged["database"]>;
+    database: DatabaseHandle;
     gameId: number;
 }): Promise<TreeState | null> {
     const result = await tauri.getDbGame(database, gameId, null);
@@ -107,18 +126,43 @@ function sameTab(host: CoachGameTabsHost, captured: Tab): boolean {
     );
 }
 
-/** A read that failed says nothing about the game, so its tabs stay as they are. */
-type GameRead = TreeState | null | "failed";
+/**
+ * What a tab's game came to: its stored version, with the number it moved to if it has a new one,
+ * or `null` when it is gone. A read that failed says nothing about the game, so the tab stays as
+ * it is.
+ */
+type GameRead = { tree: TreeState; movedTo?: number } | null | "failed";
+
+function setGameOrigin(host: CoachGameTabsHost, tab: Tab, gameOrigin: Tab["gameOrigin"]): void {
+    host.setTabs((tabs) =>
+        tabs.map((candidate) =>
+            candidate.value === tab.value ? { ...candidate, gameOrigin } : candidate,
+        ),
+    );
+}
 
 /** A tab whose stored game is gone keeps its moves as an unsaved copy. */
 function keepAsUnsavedCopy(host: CoachGameTabsHost, tab: Tab): void {
-    host.setTabs((tabs) =>
-        tabs.map((candidate) =>
-            candidate.value === tab.value
-                ? { ...candidate, gameOrigin: { kind: "none" } }
-                : candidate,
-        ),
-    );
+    setGameOrigin(host, tab, { kind: "none" });
+}
+
+function followMovedGame(host: CoachGameTabsHost, tab: Tab, movedTo: number | undefined): void {
+    if (movedTo === undefined || tab.gameOrigin.kind !== "database") return;
+    setGameOrigin(host, tab, { ...tab.gameOrigin, gameId: movedTo });
+}
+
+/** Reads one stored game; a failure is logged and answered as `"failed"`. */
+async function readGame(
+    host: CoachGameTabsHost,
+    database: DatabaseHandle,
+    gameId: number,
+): Promise<TreeState | null | "failed"> {
+    try {
+        return await (host.readTree ?? readDatabaseTree)({ database, gameId });
+    } catch (cause) {
+        warnSafely(`Coach game refresh: the game could not be read (${String(cause)})`);
+        return "failed";
+    }
 }
 
 /**
@@ -131,7 +175,7 @@ function keepAsUnsavedCopy(host: CoachGameTabsHost, tab: Tab): void {
 async function reloadDatabaseTab(
     host: CoachGameTabsHost,
     tab: Tab,
-    tree: Promise<GameRead>,
+    read: (shown: ShownGame) => Promise<GameRead>,
 ): Promise<void> {
     const freshness = getFileFreshness(tab.value).state;
     if (freshness === "conflict" || freshness === "unavailable") return;
@@ -139,20 +183,25 @@ async function reloadDatabaseTab(
     const requireExisting = key !== tab.value;
     const cached = getCachedTreeStore(tab.value);
     let capturedStamp: string | null;
+    let shown: ShownGame;
     if (cached) {
         const state = cached.getState();
         if (state.dirty) return;
         capturedStamp = state.sourceStamp ?? null;
+        shown = state;
     } else {
         const stored = tabStorage.inspectTree(key, requireExisting);
         if (stored.kind !== "available") return;
-        const state = stored.value.state as { dirty?: unknown; sourceStamp?: unknown };
+        const state = stored.value.state as ShownGame & { dirty?: unknown; sourceStamp?: unknown };
         if (state.dirty === true) return;
         capturedStamp = typeof state.sourceStamp === "string" ? state.sourceStamp : null;
+        shown = state;
     }
-    const next = await tree;
-    if (next === "failed" || !sameTab(host, tab)) return;
-    if (next && next.sourceStamp === capturedStamp) return;
+    const game = await read(shown);
+    if (game === "failed" || !sameTab(host, tab)) return;
+    const next = game?.tree ?? null;
+    const movedTo = game?.movedTo;
+    if (next && movedTo === undefined && next.sourceStamp === capturedStamp) return;
     const store = getCachedTreeStore(tab.value);
     if (store) {
         const state = store.getState();
@@ -163,6 +212,7 @@ async function reloadDatabaseTab(
             keepAsUnsavedCopy(host, tab);
         } else {
             state.installStoredGame(next);
+            followMovedGame(host, tab, movedTo);
         }
         return;
     }
@@ -188,6 +238,43 @@ async function reloadDatabaseTab(
         sourceStamp: next.sourceStamp,
         position: pathAcrossTrees(state.root, state.position, next.root),
     });
+    followMovedGame(host, tab, movedTo);
+}
+
+/** The running reloads of each database's tabs, by its handle; an entry leaves with its last one. */
+const databaseReloads = new Map<string, Promise<void>>();
+
+/**
+ * Runs one reload of a database's tabs at a time: of two overlapping ones, the later would take
+ * the version the earlier installs for a save by the player and drop the newer one.
+ */
+async function afterRunningReloads(
+    database: DatabaseHandle,
+    reload: () => Promise<void>,
+): Promise<void> {
+    const key = databaseHandleKey(database);
+    const running = databaseReloads.get(key);
+    const next = running ? running.then(reload, reload) : reload();
+    databaseReloads.set(key, next);
+    try {
+        await next;
+    } finally {
+        if (databaseReloads.get(key) === next) databaseReloads.delete(key);
+    }
+}
+
+type DatabaseTab = Tab & { gameOrigin: Extract<Tab["gameOrigin"], { kind: "database" }> };
+
+/** The open board tabs that hold a game of `database` by its number. */
+function tabsOfDatabase(host: CoachGameTabsHost, database: DatabaseHandle): DatabaseTab[] {
+    const key = databaseHandleKey(database);
+    return host
+        .getTabs()
+        .filter(
+            (tab): tab is DatabaseTab =>
+                tab.gameOrigin.kind === "database" &&
+                databaseHandleKey(tab.gameOrigin.database) === key,
+        );
 }
 
 /**
@@ -200,30 +287,26 @@ export async function refreshCoachGameTabs(
     host: CoachGameTabsHost,
     event: CoachGameChanged,
 ): Promise<void> {
-    const tabs = host.getTabs();
-    if (event.database && event.gameId !== null) {
-        const databaseKey = databaseHandleKey(event.database);
-        const showing = tabs.filter(
-            (tab) =>
-                tab.gameOrigin.kind === "database" &&
-                tab.gameOrigin.gameId === event.gameId &&
-                databaseHandleKey(tab.gameOrigin.database) === databaseKey,
-        );
-        if (showing.length === 0) return;
-        // One read serves every tab showing the game; a failed read leaves them as they were.
-        const tree: Promise<GameRead> = (host.readTree ?? readDatabaseTree)({
-            database: event.database,
-            gameId: event.gameId,
-        }).catch((cause: unknown) => {
-            warnSafely(`Coach game refresh: the game could not be read (${String(cause)})`);
-            return "failed" as const;
+    const { database, gameId } = event;
+    if (database && gameId !== null) {
+        await afterRunningReloads(database, async () => {
+            const showing = tabsOfDatabase(host, database).filter(
+                ({ gameOrigin }) => gameOrigin.gameId === gameId,
+            );
+            if (showing.length === 0) return;
+            // One read serves every tab showing the game.
+            const tree = readGame(host, database, gameId);
+            const read = async (): Promise<GameRead> => {
+                const next = await tree;
+                return next === null || next === "failed" ? next : { tree: next };
+            };
+            await Promise.all(showing.map((tab) => reloadDatabaseTab(host, tab, read)));
         });
-        await Promise.all(showing.map((tab) => reloadDatabaseTab(host, tab, tree)));
         return;
     }
     if (event.file && event.gameNumber !== null) {
         const key = fileWorkspaceKey(event.file);
-        for (const tab of tabs) {
+        for (const tab of host.getTabs()) {
             // A tree shows every game of its file, a chapter the Coach added or took back too.
             const treeOfFile =
                 isTreeTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === key;
@@ -233,4 +316,104 @@ export async function refreshCoachGameTabs(
             }
         }
     }
+}
+
+/** Looks a game up by its players, date and main line, as a game link of the Coach does. */
+async function findShownGame(
+    database: DatabaseHandle,
+    { root, headers }: ShownGame,
+): Promise<MovedGame | null> {
+    const { findReviewedGame, playerNameWithinQueryBounds } =
+        await import("@/components/coach/openReviewedGame");
+    const found = await findReviewedGame(
+        {
+            sourceId: "",
+            contentId: "",
+            rowNumberHint: 0,
+            narrowToPlayer: [headers.white, headers.black].find(playerNameWithinQueryBounds),
+            identity: playersIdentity({
+                white: headers.white,
+                black: headers.black,
+                dateKey: computeReviewDateKey(headers.date),
+                analysisKey: await computeAnalysisKeyFromRoot(root),
+            }),
+        },
+        { resolveDatabase: async () => ({ database }), requestReviewerPass: () => {} },
+    );
+    if (found.status === "failed") throw found.error;
+    if (found.status !== "found") return null;
+    return { gameId: found.game.id, tree: await databaseGameToTree(found.game, database) };
+}
+
+/** The game `tab` shows, in the replaced content of its database. */
+async function gameAfterReplacement(
+    host: CoachGameTabsHost,
+    { gameOrigin: { database, gameId } }: DatabaseTab,
+    shown: ShownGame,
+): Promise<GameRead> {
+    const row = await readGame(host, database, gameId);
+    if (row === "failed") return row;
+    if (row && sameMainLine(shown.root, row.root)) return { tree: row };
+    // The number is another game's now, so a tab whose game is not found must not keep it.
+    try {
+        const moved = await (host.findGame ?? findShownGame)(database, shown);
+        return moved && { tree: moved.tree, movedTo: moved.gameId };
+    } catch (cause) {
+        warnSafely(`Database refresh: an open game could not be looked up (${String(cause)})`);
+        return null;
+    }
+}
+
+/**
+ * The list a board tab steps through once its database was replaced: the game's place in it is no
+ * longer known, and one filtered by a player's or tournament's number may mean another one now.
+ */
+function listAfterReplacement({ query }: DatabaseGameList): DatabaseGameList | undefined {
+    const numbers = [query.player1, query.player2, query.tournamentId];
+    return numbers.some((number) => number != null) ? undefined : { query };
+}
+
+/**
+ * Brings the open board tabs of `database` to its replaced content (a Library sync download, a
+ * restored version), which numbers its games anew. A clean tab stays with its game: under the same
+ * number, or under the one the game is found at. A tab whose game is not found keeps it as an
+ * unsaved copy. A tab with unsaved changes keeps its number; its save is refused by the stamp.
+ */
+export function refreshReplacedDatabaseTabs(
+    host: CoachGameTabsHost,
+    database: DatabaseHandle,
+): Promise<void> {
+    return afterRunningReloads(database, async () => {
+        const key = databaseHandleKey(database);
+        host.setTabs((tabs) =>
+            tabs.map((tab) =>
+                tab.gameOrigin.kind === "database" &&
+                tab.gameOrigin.list &&
+                databaseHandleKey(tab.gameOrigin.database) === key
+                    ? {
+                          ...tab,
+                          gameOrigin: {
+                              ...tab.gameOrigin,
+                              list: listAfterReplacement(tab.gameOrigin.list),
+                          },
+                      }
+                    : tab,
+            ),
+        );
+        // One after the other: each may read through the database's list.
+        for (const tab of tabsOfDatabase(host, database)) {
+            // A linked collection's tab holds its file's game, which the file check follows.
+            if (tab.gameOrigin.linked) continue;
+            // A tab whose tree cannot be stored (a full quota) must not stop the ones after it.
+            try {
+                await reloadDatabaseTab(host, tab, (shown) =>
+                    gameAfterReplacement(host, tab, shown),
+                );
+            } catch (cause) {
+                warnSafely(
+                    `Database refresh: tab ${tab.value} was not refreshed (${String(cause)})`,
+                );
+            }
+        }
+    });
 }

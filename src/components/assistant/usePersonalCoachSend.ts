@@ -91,6 +91,7 @@ export function personalBoardSend(
         tab: board.tab,
         ...(tab ? { origin: gameOriginKey(tab.gameOrigin) } : {}),
         tree: board.tree,
+        documentId: state.documentId,
         root: shown.root,
         headers: state.headers,
         fen: state.currentNode().fen,

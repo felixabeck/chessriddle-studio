@@ -10,7 +10,14 @@ import { tabStorage } from "@/state/store/tabStorage";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import type { Tab } from "@/state/workspaceTypes";
 import { createNode, defaultTree, type TreeState } from "@/utils/treeReducer";
-import { boardStoredGame, busyGames, MAX_BUSY_GAMES, refreshCoachGameTabs } from "./coachGameTabs";
+import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
+import {
+    boardStoredGame,
+    busyGames,
+    MAX_BUSY_GAMES,
+    refreshCoachGameTabs,
+    refreshReplacedDatabaseTabs,
+} from "./coachGameTabs";
 
 vi.mock("@/platform/errors", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/platform/errors")>()),
@@ -184,31 +191,50 @@ describe("busy games", () => {
 });
 
 describe("the board's stored game", () => {
-    test("is named while the tab shows it unchanged", () => {
+    const asked = (tab: Tab, tree: TreeStore) => ({
+        tab: tab.value,
+        tree,
+        documentId: tree.getState().documentId,
+    });
+
+    test("is named with its main line while the tab shows it unchanged", async () => {
         const db = databaseTab(7);
         const dbStore = loaded(db, game(oldStamp));
-        expect(boardStoredGame([db], db.value, dbStore)).toEqual({
+        const board = asked(db, dbStore);
+        const mainlineKey = await computeAnalysisKeyFromRoot(dbStore.getState().root);
+        expect(await boardStoredGame([db], board)).toEqual({
             kind: "database",
             database,
             gameId: 7,
+            mainlineKey,
         });
         dbStore.setState({ dirty: true });
-        expect(boardStoredGame([db], db.value, dbStore)).toBeUndefined();
+        expect(await boardStoredGame([db], board)).toBeUndefined();
     });
 
-    test("a file game only once its file was checked", () => {
+    test("is not named once the same tab and store hold another game", async () => {
+        const db = databaseTab(7);
+        const dbStore = loaded(db, game(oldStamp));
+        const board = asked(db, dbStore);
+        dbStore.getState().setState(game(newStamp));
+        expect(await boardStoredGame([databaseTab(8), db], board)).toBeUndefined();
+        expect(await boardStoredGame([db], asked(db, dbStore))).toMatchObject({ gameId: 7 });
+    });
+
+    test("a file game only once its file was checked", async () => {
         const tab = fileTab(2);
         const store = loaded(tab, game(oldStamp));
-        expect(boardStoredGame([tab], tab.value, store)).toBeUndefined();
+        expect(await boardStoredGame([tab], asked(tab, store))).toBeUndefined();
         setFileFreshness(tab.value, "verified");
-        expect(boardStoredGame([tab], tab.value, store)).toEqual({
+        expect(await boardStoredGame([tab], asked(tab, store))).toEqual({
             kind: "file",
             file: handle,
             gameNumber: 2,
+            mainlineKey: await computeAnalysisKeyFromRoot(store.getState().root),
         });
     });
 
-    test("a game in no store is not named", () => {
+    test("a game in no store is not named", async () => {
         const tab: Tab = {
             value: tabId(),
             name: "New",
@@ -216,7 +242,7 @@ describe("the board's stored game", () => {
             gameOrigin: { kind: "none" },
         };
         const store = loaded(tab, game(null));
-        expect(boardStoredGame([tab], tab.value, store)).toBeUndefined();
+        expect(await boardStoredGame([tab], asked(tab, store))).toBeUndefined();
     });
 });
 
@@ -569,5 +595,211 @@ describe("refreshing tabs after a Coach write or restore", () => {
         );
         expect(getFileFreshness(showing.value).state).toBe("unverified");
         expect(getFileFreshness(elsewhere.value).state).toBe("verified");
+    });
+});
+
+/** A game of 1. d4 with the given stamp. */
+function otherGame(stamp: string): TreeState {
+    const tree = defaultTree();
+    tree.root.children = [
+        createNode({ fen: "d4-fen", move: { from: 11, to: 27 }, san: "d4", halfMoves: 1 }),
+    ];
+    tree.sourceStamp = stamp;
+    return tree;
+}
+
+describe("overlapping reloads of one database", () => {
+    test("two changes of one game end on the newer version", async () => {
+        const tab = databaseTab();
+        const store = loaded(tab, game(oldStamp));
+        const answers = [game(newStamp, "First"), game("c".repeat(64), "Second")];
+        const host = hostOf(tab, async () => answers.shift()!);
+        await Promise.all([
+            refreshCoachGameTabs(host, event()),
+            refreshCoachGameTabs(host, event()),
+        ]);
+        expect(store.getState().sourceStamp).toBe("c".repeat(64));
+        expect(store.getState().root.children[0].children[0].comment).toBe("Second");
+    });
+
+    test("a save by the player during the read still wins, and a failed reload blocks no later one", async () => {
+        const tab = databaseTab();
+        const store = loaded(tab, game(oldStamp));
+        let finish!: (tree: TreeState) => void;
+        const saved = "d".repeat(64);
+        const first = refreshCoachGameTabs(
+            hostOf(tab, () => new Promise((resolve) => (finish = resolve))),
+            event(),
+        );
+        store.getState().save(saved);
+        finish(game(newStamp, "Late"));
+        await first;
+        expect(store.getState().sourceStamp).toBe(saved);
+
+        const throwing = { ...hostOf(tab, async () => null), getTabs: () => [] as Tab[] };
+        throwing.getTabs = () => {
+            throw new Error("no tabs");
+        };
+        const failed = refreshCoachGameTabs(throwing, event());
+        const after = refreshCoachGameTabs(
+            hostOf(tab, async () => game(newStamp, "After")),
+            event(),
+        );
+        await expect(failed).rejects.toThrow("no tabs");
+        await after;
+        expect(store.getState().sourceStamp).toBe(newStamp);
+    });
+});
+
+describe("open boards after a sync download or a restored version", () => {
+    /** The database now holds 1. d4 under number 7. */
+    const replaced = (
+        tab: Tab,
+        findGame: () => Promise<{ gameId: number; tree: TreeState } | null>,
+    ) => ({
+        ...hostOf(tab, async () => otherGame(newStamp)),
+        findGame: vi.fn(findGame),
+    });
+
+    test.each(["loaded", "stored"])("a %s tab follows its game to its new number", async (kind) => {
+        const tab = databaseTab();
+        const store = kind === "loaded" ? loaded(tab, game(oldStamp)) : undefined;
+        if (!store) stored(tab, game(oldStamp));
+        const documentId = store?.getState().documentId;
+        const host = replaced(tab, async () => ({ gameId: 3, tree: game(newStamp, "Synced") }));
+        await refreshReplacedDatabaseTabs(host, database);
+        expect(host.getTabs()[0].gameOrigin).toMatchObject({ kind: "database", gameId: 3 });
+        const state = store ? store.getState() : storedState(tab);
+        expect(state.sourceStamp).toBe(newStamp);
+        expect(state.root.children[0].children[0].comment).toBe("Synced");
+        expect(store?.getState().documentId).toBe(documentId);
+    });
+
+    test.each(["not found", "failed"])(
+        "a tab whose game is %s keeps it as an unsaved copy, never the other game",
+        async (search) => {
+            const tab = databaseTab();
+            const store = loaded(tab, game(oldStamp));
+            const host = replaced(tab, async () => {
+                if (search === "failed") throw new Error("database busy");
+                return null;
+            });
+            await refreshReplacedDatabaseTabs(host, database);
+            expect(host.getTabs()[0].gameOrigin).toEqual({ kind: "none" });
+            expect(store.getState()).toMatchObject({ dirty: true, sourceStamp: null });
+            expect(store.getState().root.children[0].san).toBe("e4");
+        },
+    );
+
+    test("a tab whose number still holds its game stays there with the new stamp", async () => {
+        const tab = databaseTab();
+        const store = loaded(tab, game(oldStamp));
+        const host = {
+            ...hostOf(tab, async () => game(newStamp)),
+            findGame: vi.fn(async () => null),
+        };
+        await refreshReplacedDatabaseTabs(host, database);
+        expect(host.getTabs()[0]).toBe(tab);
+        expect(host.findGame).not.toHaveBeenCalled();
+        expect(store.getState()).toMatchObject({ sourceStamp: newStamp, dirty: false });
+    });
+
+    test("a tab with unsaved changes and one of another database stay as they are", async () => {
+        const dirty = databaseTab();
+        const store = loaded(dirty, game(oldStamp, "", true));
+        const dirtyHost = replaced(dirty, async () => null);
+        await refreshReplacedDatabaseTabs(dirtyHost, database);
+        expect(dirtyHost.getTabs()[0]).toBe(dirty);
+        expect(store.getState().sourceStamp).toBe(oldStamp);
+
+        const clean = databaseTab();
+        loaded(clean, game(oldStamp));
+        const cleanHost = replaced(clean, async () => null);
+        await refreshReplacedDatabaseTabs(cleanHost, { id: { id: "other" }, kind: "database" });
+        expect(cleanHost.getTabs()[0]).toBe(clean);
+    });
+
+    test("a tab whose number cannot be read, and a linked collection's tab, stay as they are", async () => {
+        const unread = databaseTab();
+        const store = loaded(unread, game(oldStamp));
+        const findGame = vi.fn(async () => null);
+        const failing = {
+            ...hostOf(unread, async () => {
+                throw new Error("database busy");
+            }),
+            findGame,
+        };
+        await refreshReplacedDatabaseTabs(failing, database);
+        expect(failing.getTabs()[0]).toBe(unread);
+        expect(findGame).not.toHaveBeenCalled();
+        expect(store.getState()).toMatchObject({ dirty: false, sourceStamp: oldStamp });
+
+        const linked: Tab = {
+            ...databaseTab(),
+            gameOrigin: {
+                kind: "database",
+                database,
+                gameId: 7,
+                linked: { file: handle, gameNumber: 1 } as never,
+            },
+        };
+        loaded(linked, game(oldStamp));
+        const linkedHost = replaced(linked, async () => null);
+        await refreshReplacedDatabaseTabs(linkedHost, database);
+        expect(linkedHost.getTabs()[0]).toBe(linked);
+        expect(linkedHost.findGame).not.toHaveBeenCalled();
+    });
+
+    test("a tab that cannot be stored does not stop the ones after it", async () => {
+        const full = databaseTab();
+        stored(full, game(oldStamp));
+        const next = databaseTab();
+        const store = loaded(next, game(oldStamp));
+        let tabs = [full, next];
+        const seed = vi.spyOn(tabStorage, "seed").mockImplementationOnce(() => {
+            throw new Error("quota");
+        });
+        try {
+            await refreshReplacedDatabaseTabs(
+                {
+                    getTabs: () => tabs,
+                    setTabs: (update) => {
+                        tabs = update(tabs);
+                    },
+                    readTree: async () => game(newStamp),
+                },
+                database,
+            );
+        } finally {
+            seed.mockRestore();
+        }
+        expect(storedState(full).sourceStamp).toBe(oldStamp);
+        expect(store.getState().sourceStamp).toBe(newStamp);
+    });
+
+    test("a tab's list forgets its place, and is dropped when it filters by a player's number", async () => {
+        const listOf = async (query: { player1?: number; playerName?: string }) => {
+            const tab = databaseTab();
+            loaded(tab, game(oldStamp));
+            const host = {
+                ...hostOf(
+                    {
+                        ...tab,
+                        gameOrigin: {
+                            kind: "database",
+                            database,
+                            gameId: 7,
+                            list: { query, position: 2, count: 9 },
+                        },
+                    },
+                    async () => game(newStamp),
+                ),
+            };
+            await refreshReplacedDatabaseTabs(host, database);
+            const origin = host.getTabs()[0].gameOrigin;
+            return origin.kind === "database" ? origin.list : null;
+        };
+        expect(await listOf({ playerName: "Anna" })).toEqual({ query: { playerName: "Anna" } });
+        expect(await listOf({ player1: 4 })).toBeUndefined();
     });
 });

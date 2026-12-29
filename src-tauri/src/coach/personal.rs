@@ -1251,9 +1251,9 @@ async fn board_answer_game(
     turn_id: &str,
 ) -> Result<Option<PersonalAnswerGame>, CoachError> {
     let stored = match &board.stored_game {
-        Some(BoardStoredGameInput::Database { database, game_id }) => {
-            games.read_row(database, *game_id).await?
-        }
+        Some(BoardStoredGameInput::Database {
+            database, game_id, ..
+        }) => games.read_row(database, *game_id).await?,
         Some(BoardStoredGameInput::File { .. }) | None => {
             match read_board_sheet(review_cache, board, rules_version, turn_id).await? {
                 StoredReviewRead::Found(stored) => games.read(&stored.id).await?,
@@ -13857,6 +13857,7 @@ pub(crate) mod tests {
                     Some(BoardStoredGameInput::Database {
                         database: crate::coach::personal_databases::tests::handle("mine"),
                         game_id: 9,
+                        mainline_key: BOARD_KEY.into(),
                     });
                 let answer = completed(
                     run(

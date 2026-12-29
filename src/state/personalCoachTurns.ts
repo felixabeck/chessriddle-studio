@@ -376,13 +376,12 @@ const controller = createAiTurnController<
                 },
             ),
         ]);
-        // Read last, when the turn is about to start: the games open with unsaved changes, and the
-        // stored game behind the board while its tab shows it unchanged (area 2).
+        // Read last, when the turn is about to start: the stored game behind the board while its
+        // tab still shows the asked game unchanged, then the games open with unsaved changes (area 2).
         const { boardStoredGame, busyGames } = await import("./coachGameTabs");
-        const tabs = atoms.get(tabsAtom);
         const storedGame =
             board && request.board
-                ? boardStoredGame(tabs, request.board.tab, request.board.tree)
+                ? await boardStoredGame(atoms.get(tabsAtom), request.board)
                 : undefined;
         return {
             digest,
@@ -391,7 +390,7 @@ const controller = createAiTurnController<
             lookup,
             overview,
             reviewSources,
-            busyGames: busyGames(tabs),
+            busyGames: busyGames(atoms.get(tabsAtom)),
             repertoireFiles,
         };
     },

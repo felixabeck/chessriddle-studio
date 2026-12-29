@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 use super::{
     game_comment_edit::{edit_game, mainline_uci, CommentOperation, EditRefusal, MoveAnnotations},
-    game_note_game::NoteGame,
-    game_note_tools::{ReviewSourceInput, NOT_WHERE_REVIEWED},
+    game_note_game::stored_line_key,
+    game_note_tools::ReviewSourceInput,
     material_file::MaterialFileStore,
     notebook::{
         list_coach_changes_with_files, undo_coach_change_with_file, undo_coach_changes_with_files,
@@ -464,7 +464,7 @@ pub(super) fn is_busy(busy: &[BusyGameInput], location: &GameLocation, stamp: &s
 
 /// What a write needs besides the edit: the turn, the game, the source key of a plain
 /// database's game (a linked game's key is its collection), the change's title, the games open
-/// with unsaved changes and, for a reviewed game, its analysis key.
+/// with unsaved changes and, for a game known by its moves, the main line it must still have.
 pub(crate) struct GameWrite<'a> {
     pub turn_id: &'a str,
     pub game: CoachGameRef,
@@ -472,8 +472,18 @@ pub(crate) struct GameWrite<'a> {
     pub title: String,
     pub edit: &'a GameEdit,
     pub busy: &'a [BusyGameInput],
-    /// A reviewed game's analysis key: the stored game must still be the one reviewed.
-    pub reviewed_key: Option<&'a str>,
+    /// The stored game must still have this main line.
+    pub expected_line: Option<&'a ExpectedLine>,
+}
+
+/// The main line a stored game must have to be written: numbers name another game after a sync
+/// download or a restored version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExpectedLine {
+    /// The analysis key of the start position and main line.
+    pub key: String,
+    /// What the model reads when the stored game has another one.
+    pub refusal: &'static str,
 }
 
 const BUSY: &str = "The game is open in a tab with unsaved changes; ask the player to save or \
@@ -567,14 +577,12 @@ pub(crate) async fn write_stored_game(
         GameLocation::Linked { collection, .. } => collection_source(*collection),
         GameLocation::File { .. } => FILE_SOURCE.to_owned(),
     };
-    if let Some(reviewed) = write.reviewed_key {
-        // The analysis key of the stored main line, as a review computes it.
+    if let Some(expected) = write.expected_line {
         let stored = mainline_uci(&game.moves, &game.start)
             .ok()
-            .and_then(|uci| NoteGame::from_line(game.start_fen().unwrap_or(""), &uci).ok())
-            .map(|note_game| note_game.analysis_key());
-        if stored.as_deref() != Some(reviewed) {
-            return refused(NOT_WHERE_REVIEWED);
+            .and_then(|uci| stored_line_key(game.start_fen().unwrap_or(""), &uci).ok());
+        if stored.as_deref() != Some(expected.key.as_str()) {
+            return refused(expected.refusal);
         }
     }
     if is_busy(write.busy, &game.location, &game.stamp) {

@@ -1,5 +1,8 @@
+import { getDefaultStore } from "jotai";
 import type { DatabaseHandle } from "@/bindings";
 import i18n from "@/i18n";
+import { warnSafely } from "@/platform/errors";
+import { tabsAtom } from "@/state/atoms/tabs";
 import {
     clearGameSelection,
     databaseTabReturnStore,
@@ -9,6 +12,7 @@ import {
     pendingGamesReveal,
     setGameSelection,
 } from "@/state/store/database";
+import type { Tab } from "@/state/workspaceTypes";
 import { refreshWrittenDatabases } from "./databaseMutation";
 import { tabIdsOfDatabase } from "./openDatabaseTab";
 
@@ -75,19 +79,38 @@ export function forgetDeletedGame(database: DatabaseHandle, game: number) {
     }
 }
 
+/** Brings the open boards of `databases` to their replaced content; a failure is only logged. */
+async function refreshReplacedBoards(databases: readonly DatabaseHandle[]): Promise<void> {
+    try {
+        // Loaded on the first replacement, so the database view does not carry it.
+        const { refreshReplacedDatabaseTabs } = await import("@/state/coachGameTabs");
+        const store = getDefaultStore();
+        const host = {
+            getTabs: () => store.get(tabsAtom),
+            setTabs: (update: (tabs: Tab[]) => Tab[]) => store.set(tabsAtom, update),
+        };
+        await Promise.all(databases.map((file) => refreshReplacedDatabaseTabs(host, file)));
+    } catch (cause) {
+        warnSafely(`Database refresh: open boards were not refreshed (${String(cause)})`);
+    }
+}
+
 /**
  * Refreshes what shows `databases` after their whole content was replaced (a Library sync
  * download, a restored version). That numbers their games, players and tournaments anew, so their
- * open tabs first forget the ones they name; `refreshWrittenDatabases` then reloads the lists.
+ * open tabs first forget the ones they name and open boards follow their games to the new numbers;
+ * `refreshWrittenDatabases` reloads the lists.
  */
-export function refreshReplacedDatabases(
+export async function refreshReplacedDatabases(
     args: Omit<Parameters<typeof refreshWrittenDatabases>[0], "refreshFailedTitle">,
 ): Promise<void> {
     for (const database of args.databases)
         for (const id of tabIdsOfDatabase(database))
             databaseTabStore(id)?.getState().forgetDatabaseIds();
-    return refreshWrittenDatabases({
+    const boards = refreshReplacedBoards(args.databases);
+    await refreshWrittenDatabases({
         ...args,
         refreshFailedTitle: i18n.t("Databases.LoadError.Title"),
     });
+    await boards;
 }

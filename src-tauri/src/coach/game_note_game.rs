@@ -174,10 +174,7 @@ impl NoteGame {
 
     /// The analysis key: SHA-256 (lowercase hex) of `root FEN \0 uci \0 uci …`.
     pub(crate) fn analysis_key(&self) -> String {
-        let mut fingerprint = self.root_fen.clone();
-        fingerprint.push('\0');
-        fingerprint.push_str(&self.uci.join("\0"));
-        format!("{:x}", Sha256::digest(fingerprint.as_bytes()))
+        line_key(&self.root_fen, &self.uci)
     }
 
     /// The main line's length in plies.
@@ -224,6 +221,18 @@ impl NoteGame {
             move_label,
         })
     }
+}
+
+fn line_key(root_fen: &str, uci: &[String]) -> String {
+    let fingerprint = format!("{root_fen}\0{}", uci.join("\0"));
+    format!("{:x}", Sha256::digest(fingerprint.as_bytes()))
+}
+
+/// The analysis key of a stored game's main line, `uci` in the Chess960 spelling. Unlike a
+/// [`NoteGame`], a game without moves has one: the renderer computes it for its board too.
+pub(crate) fn stored_line_key(start_fen: &str, uci: &[String]) -> Result<String, NoteGameError> {
+    let (root_fen, _) = root_position(start_fen)?;
+    Ok(line_key(&root_fen, uci))
 }
 
 /// The root FEN text as the renderer's `normalizeFen` spells it (trimmed, an impossible
@@ -464,6 +473,16 @@ mod tests {
         position_fen: String,
         move_san: String,
         move_label: String,
+    }
+
+    /// `reviewDocuments.test.ts` pins the same key for the renderer.
+    #[test]
+    fn a_game_without_moves_has_a_line_key() {
+        assert_eq!(
+            stored_line_key("", &[]).unwrap(),
+            "47f10bf6f726852c09c119b1fa849ab3d69f30d4f4061d3475e822895c094a51"
+        );
+        assert!(stored_line_key("not a position", &[]).is_err());
     }
 
     /// The shared cases (`src/utils/coach/gameNoteKeyCases.json`): the renderer's test computes
