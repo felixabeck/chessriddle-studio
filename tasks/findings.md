@@ -42706,7 +42706,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After a failed save the Coach says the conversation is kept until Studio closes, but opening another one discards it
 
-* **ID:** f-20261229-04 · **Status:** open · **Area:** frontend-state · **Root:** coach-conversation-left · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-04 · **Status:** handled · **Area:** frontend-state · **Root:** coach-conversation-left · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `install` (`src/state/savedConversations.ts:424-435`) and `startNewPersonalConversation` (`src/state/personalCoachTurns.ts:620-627`) replace the conversation in memory without first storing what only memory holds: a running exchange, or a body whose save failed.
@@ -42716,6 +42716,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** Keep the summary and body of a failed save per conversation (small fixed bound), try them again when the conversation is left, before the next save and in the quit drain, and drop them on delete or a newer body. Clear the warning only when nothing is unsaved. An unsaved conversation that was left cannot be opened from the list, so the sentence must not promise more than that; a changed text needs all languages.
 * **Proof:** Red today in `src/state/savedConversations.test.ts`: first save rejects, open B, change B: A must have been tried again. Second case: while A is still unsaved, a successful save of B must not clear the warning. Control: the existing test "a failed save shows its line, is tried again with the same body, and clears".
 * **Prior art:** `d-20261215-11`; the entry at `tasks/findings.md:39306` is about unreadable files, another mechanism.
+* **Handled:** 2026-12-29, commit 9669a0f69, decision d-20261229-03. The saver holds each body that is not stored yet, at most 20, and tries all of them with every save, when a conversation is left and before quitting. The warning clears only when none is left. Opening such a conversation from the list shows the unsaved state. `PersonalCoach.SaveFailed` now speaks of "a conversation" and says that saving is tried again until Studio closes, in all 20 languages.
+* **Proof of the fix:** `src/state/savedConversations.test.ts`, "after a failed save"; the cases for leaving, another conversation's save, quitting, reopening and deleting fail without the fix. The existing test of a repeated failed save is unchanged and green.
+* **Rejected:** A timer for the retries (the cause does not mend by itself, and each retry would log).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"967c068a79f95f54e783df545676bb314797f7f45e1b1ece5a63b99b849f946a","header_sha256":"6bffbd53884b302a07c11ec6347a75294d1e3f27d6cdf06b944c83b305480abc","header_status":"handled","input_sha256":"1888e5cb9bc9ba8f8847d59aff43c36a88b030d5030d3624cd08f570917e47b8","kind":"mutation-receipt","operation":"b191bd2488479379ffe5e006c9eef05fa48676911df19f04006643dceb037d50","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-04"],"target":"f-20261229-04","v":1} -->
 
 ### A Coach question that waits goes out with the page open later, not the page it was asked about
 
