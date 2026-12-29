@@ -42789,6 +42789,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** Explain sent and waiting in `PersonalCoachDebrief.test.tsx` and the continued review talk in `PersonalCoachStartRequest.test.tsx`, red with the old production files; refusals in `usePersonalCoachSend.test.tsx`. Not driven in the running app.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"6b1ad1ccdcbc1220d8afd7bf47f267e47a067d06cc79ff341df2cf1fbff24ddd","header_sha256":"c566e74d6516d1e17067cddd7cd319c0e4483c191eb20928e7b687b41e828429","header_status":"handled","input_sha256":"96ffb4cacea6a5a68ff06af9298ecd6906a67605cb175e4ec013f75ad85b9f5d","kind":"mutation-receipt","operation":"95e5a1686777a048dfaa76b49a45285baefd0462cd232c27def5000515c28188","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-08"],"target":"f-20261229-08","v":1} -->
 
+* **Commit after the rebase:** 341c4f5fd (the note above names 67b26417e, the same change before the rebase).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"9da9061f5d9a5c67fd1c3cd8fdf831298f7e55b0f758a68047828023db01835d","input_sha256":"c86efd8edab3bbef83accfd9cfc580f1ba647dc86535c306950d7c5b2120dfc6","kind":"mutation-receipt","operation":"e96cf6cf0cd861129cf37bd9fb422943fd25cbc21035e0735895fb5bd5915e94","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-08"],"target":"f-20261229-08","v":1} -->
+
 ### The Coach is not told which My games tab is open, nor that Game notes are filtered by a kind of mistake
 
 * **ID:** f-20261229-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
