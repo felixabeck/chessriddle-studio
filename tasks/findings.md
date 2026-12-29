@@ -43244,7 +43244,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### In a source with more than 5,000 games, an edited game counts twice and games of a removed name stay in "My games"
 
-* **ID:** f-20261229-39 · **Status:** open · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-39 · **Status:** handled · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `reconcile_source` (`src-tauri/src/coach/review_cache.rs:1041-1177`) decides from the content id and the listing alone which stored review is shown, due or deleted. It knows neither the player's side nor that an edited game is the same game, and it deletes a review before its successor exists.
@@ -43259,6 +43259,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * One change with the other entries of this Root; the shared rules stand in "Commenting on a reviewed game older than 12 months …".
 * **Proof:** native, red today: two summaries, incomplete listing with an older boundary that holds one: the window returns one row. Controls: a row older than the boundary, one of the boundary's day and an undated one stay visible; `Analyses` keeps its row count. Red today as well: a row hidden by a complete listing and then listed by an incomplete one is visible again.
 * **Prior art:** f-20261211-03 (handled, f1f8bcd0f) is one content in two sources. `tasks/findings.md:35337` accepts rows beyond the cap for the platform label only. d-20261216-07 keeps comments in the content id, so do not repair this by changing the id. The test `changed_game_content_replaces_its_old_summary_in_window_and_counts_at_once` pins the wanted result for complete listings.
+* **Done, 2026-12-29:** settled together with f-20261229-37, -38, -39 and -40 in one change (commit "fix(coach): keep the review of an edited, renamed or switched-off game"); decision recorded in the same push.
+* **What changed:** `ListingCoverage` replaces the flag `listingComplete`: everything, everything newer than the last date reached, or nothing after an unreadable game. A listed game is shown whatever the coverage.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"ed99d34a49dce5474e62151952daa6a36f5433b292c25201f53ed7b7d98d45c7","header_sha256":"b65e5ae19cc3025651cee930ed0ca0e7a807ca9b515fb1b51937f16059750af3","header_status":"handled","input_sha256":"50be1b36da34c08619bddfa8bc3a957bb94fcc52af34cc824149d645c9329225","kind":"mutation-receipt","operation":"cd49637f7f93fa68a82788f6330d8d1ab4868568273c6cb2011a053e54512d08","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-39"],"target":"f-20261229-39","v":1} -->
 
 ### With automatic review off, paused or without an engine, switching a game source off or removing a name changes nothing in Insights
 
