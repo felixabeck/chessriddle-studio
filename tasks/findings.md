@@ -43500,3 +43500,23 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** `TrainingCalendar.test.tsx`, "leaving an unsaved comment", and `unsavedText.test.ts`; 25 single breaks of the guards each turn a test red. `e2e/coach-page.spec.ts` leaves the Training section with a comment over the limit and finds it and its message on the return. Not driven in the real app window.
 * **Commit:** "fix(coach): keep an unsaved task comment when the day or section is left".
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"0988b7b481b599f29197044715e7995ac2b97a7f2a2f3a63c3e1b7c3742f8a3d","header_sha256":"a4ba65296179fc64bf1b025b29140ae74e22ee65623c56434c74f7f122de067d","header_status":"handled","input_sha256":"03da46c8d3da7ba5b1a711d661346eab55a6a5fa9f2112c72c3ac30a63f130b6","kind":"mutation-receipt","operation":"c7690eea441d5b48bec9ed92b15d29efbbf245aab817f52e5b9363a8ee6a4900","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-54"],"target":"f-20261229-54","v":1} -->
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### CI job rust-windows-test red: a Library sync test brings a file back with a write the worker can see half done
+
+* **ID:** f-20261229-55 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 5a7a7acb-3efb-471e-8893-c6cad7cd0a1f
+* **Impact class:** tooling
+* **Found by:** Claude Code drain session 5a7a7acb-3efb-471e-8893-c6cad7cd0a1f, 2026-12-29, `pnpm ci:remote:check` before the push of f-20261229-10
+* **CI run:** 52536162486
+* **Repair owner:** 5a7a7acb-3efb-471e-8893-c6cad7cd0a1f on tuxedo-atlas, 2026-12-29T14:43:10Z
+* **First red:** the same run, on `65d5d9e4f` (job 162541911586), a Coach change that touches no Library sync code.
+* **Where:** `src-tauri/src/library_sync/worker.rs`, test `an_unticked_file_that_was_away_is_not_uploaded_when_it_comes_back`; the same write in `an_unticked_file_trashed_before_its_removal_reached_the_website_stays_unticked` and in the test that ends with "Back on A with the same content".
+* **Defect:** the test writes the returning file with `std::fs::write`, which creates it empty first. A scan in that window lists a file without a game; the sync is then `Synced` with one file and one entry, which is what the test waits for, before the upload it counts.
+* **Failure scenario:** CI log: "panicked at src\library_sync\worker.rs:9974:13: assertion `left == right` failed, left: 0, right: 1". 5417 passed, 1 failed. It refuses every push until a later run is green.
+* **Fix:** the existing `edit_while_syncing`, which renames the finished file in.
+* **Proof:** a 150 ms gap between creating and filling the file gives the same failure; with the helper the test passes. The next `rust-windows-test` is green.
+* **Prior art:** f-20261209-02 (same race with an edited file, which introduced the helper).
