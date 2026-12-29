@@ -42639,7 +42639,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A Coach question that waits can change the next game instead of the one it was asked about
 
-* **ID:** f-20261229-01 · **Status:** open · **Area:** frontend-state · **Root:** coach-board-write-target · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-01 · **Status:** handled · **Area:** frontend-state · **Root:** coach-board-write-target · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `write_stored_game` (`src-tauri/src/coach/game_comments.rs:541-692`) compares the moves only when the write carries `reviewed_key`, and `resolve` (`src-tauri/src/coach/game_comment_tools.rs:781-825`) gives the name `board` none. Every way in which the renderer names a wrong row therefore ends in a write to another game.
@@ -42652,6 +42652,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * The native check of the row belongs to the entry on open boards after a sync download; it does not close this case, because the tab and the row then agree on the wrong game.
 * **Proof:** red today in `src/state/personalCoachBoard.test.ts`: first turn deferred, `addWaitingQuestion` for game 7, step the same tab to game 8, settle: the second input has no `storedGame` (today `gameId` 8 with game 7's moves). Controls: without the step it is 7; a waiting question whose game got a move and was saved still names game 7.
 * **Prior art:** nothing in findings or decisions on this; came with `e737f856a`. Related: the entry on open boards after a sync download, where the tab stays and the row changes; both end in the same native write.
+* **Handled 2026-12-29** (drain session 702fcd22, inline with lenses; decision "open board tabs when a database is numbered anew" in `tasks/decisions.md`). `PersonalBoardSend` keeps the tree store's `documentId` from when the question was asked. `boardStoredGame` names the stored game only while the store still has it, and otherwise sends none, so the native side refuses the write; its text now also says that the tab may show another game.
+* **Proof:** `src/state/personalCoachBoard.test.ts`: a waiting question sends no `storedGame` once the tab stepped to another game (red without the check), and still names game 7 after a move was added and saved.
+* **Rejected:** comparing `gameOriginKey` (refuses the right game after "Save as", misses a reload under the same number) and sending the analysis key from the asking.
+* **Commit:** "fix(coach): keep the Coach's board write and open boards on the right game". **Decision:** d-20261229-02.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"3aba1b30f99eb30f586cf3dff091980f1ee8b3b6473a95b131dccd58c55eb4b5","header_sha256":"cf3b83d32a2e30af5111324e8e627ec168ddc594e342f6fbcdcf768cd60eda86","header_status":"handled","input_sha256":"94470135c8d42631959d765fa68698a538a595d5f92dbb98b7cfc77b0652cb8a","kind":"mutation-receipt","operation":"f02966b4ed69da8fd0e80cb4837df3c57fd1fa750d4b408b94b2a2624bd87958","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-01"],"target":"f-20261229-01","v":1} -->
 
 ### After a sync download or "Restore version", an open board keeps its old game number: the Coach writes into another game, and links bring up the wrong tab
 
