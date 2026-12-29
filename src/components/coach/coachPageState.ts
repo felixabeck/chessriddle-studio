@@ -5,6 +5,8 @@ import type {
     CoachChangeRecord,
     NotebookError,
     PersonalPlanProposal,
+    PlayerProfile,
+    ProfileField,
     TrainingMaterialStatus,
     TrainingPlan,
 } from "@/bindings";
@@ -72,6 +74,31 @@ export type CoachProfileView = (typeof COACH_PROFILE_VIEWS)[number];
  * Session-only active tab in the Coach Profile section.
  */
 export const coachProfileViewAtom = atom<CoachProfileView>("about");
+
+/** What the player typed into a Profile field and the store does not have yet. */
+export type ProfileFieldEdit = {
+    text: string;
+    /** The stored `updatedAt` the text was typed on, `null` for a field without text. */
+    base: number | null;
+    /** The store refused the text over a newer change; the next save replaces that change. */
+    conflict: boolean;
+    /** Why the last save failed. */
+    error: NotebookError | null;
+    /** The player left the section before the text was saved and is back. */
+    restored: boolean;
+    /** The newest save on its way, with what it sent; only its own answer may change the edit. */
+    saving: { readonly text: string } | null;
+};
+export type ProfileFieldEdits = Partial<Record<ProfileField, ProfileFieldEdit>>;
+
+/**
+ * Session-only unsaved text of the Coach Profile section, by field: it survives leaving the section
+ * (f-20261229-17) and is deliberately not persisted.
+ */
+export const coachProfileEditsAtom = atom<ProfileFieldEdits>({});
+
+/** Session-only profile as last read or saved, which the edits above are compared with. */
+export const coachStoredProfileAtom = atom<PlayerProfile | null>(null);
 
 /** Whether `view` shows: what the Coach writes on its own has a tab only while the Coach is on. */
 export function isCoachProfileViewShown(view: CoachProfileView, coachEnabled: boolean): boolean {
@@ -153,6 +180,8 @@ export const coachInsightsSnapshotAtom = atom<CoachInsightsSnapshot>(
 
 type CoachNotebookSnapshot = {
     search: string;
+    /** The kind of mistake Game notes are filtered by, as the player named it. */
+    mistakeKind: string | null;
     items: NotebookContextItem[];
     total: number;
     loading: boolean;
@@ -162,6 +191,7 @@ type CoachNotebookSnapshot = {
 
 const DEFAULT_COACH_NOTEBOOK_SNAPSHOT: CoachNotebookSnapshot = {
     search: "",
+    mistakeKind: null,
     items: [],
     total: 0,
     loading: true,

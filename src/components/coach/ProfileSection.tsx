@@ -11,7 +11,7 @@ import {
   Title,
 } from "@mantine/core";
 import { AlertCircle } from "lucide-react";
-import { useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, PlayerProfile, ProfileField } from "@/bindings";
@@ -28,9 +28,13 @@ import {
   COACH_PROFILE_VIEWS,
   type CoachProfileView,
   coachNotebookShowArchivedAtom,
+  coachProfileEditsAtom,
+  coachStoredProfileAtom,
   isCoachProfileViewShown,
   isNotebookStoreFatalError,
   type NotebookStoreFatalState,
+  type ProfileFieldEdit,
+  type ProfileFieldEdits,
 } from "./coachPageState";
 import { editBaseOf, isEditConflict } from "./editBase";
 import { formatNotebookErrorMessage } from "./notebookErrorText";
@@ -66,15 +70,9 @@ function withField(
   return { fields };
 }
 
-type SaveErrors = Partial<Record<ProfileField, NotebookError>>;
-
-type Stamps = Record<ProfileField, number | null>;
-
-/** Each field's stored `updatedAt`, `null` for a field without text (the store's `nothing`). */
-function stampsOf(profile: PlayerProfile): Stamps {
-  const stamps = Object.fromEntries(PROFILE_FIELDS.map((field) => [field, null])) as Stamps;
-  for (const value of profile.fields) stamps[value.field] = value.updatedAt;
-  return stamps;
+/** The field's stored `updatedAt`, `null` for a field without text (the store's `nothing`). */
+function stampOf(profile: PlayerProfile, field: ProfileField): number | null {
+  return profile.fields.find((value) => value.field === field)?.updatedAt ?? null;
 }
 
 function textsOf(profile: PlayerProfile): Texts {
@@ -83,28 +81,36 @@ function textsOf(profile: PlayerProfile): Texts {
   return texts;
 }
 
+/** Text just typed on the stored text with stamp `base`. */
+function newEdit(text: string, base: number | null): ProfileFieldEdit {
+  return { text, base, conflict: false, error: null, restored: false, saving: null };
+}
+
 /**
- * The drafts after a reload brought `next`: a field the player has changed since `previous` was
- * loaded keeps its draft, since a field saves only on blur and an unsaved draft lives nowhere
- * else; every untouched field shows the stored text. Without drafts (the first load) or a
- * previous profile, the stored text replaces everything.
+ * The edits left after a read brought `next`: a field whose text the player changed since `previous`
+ * was read keeps its edit, since a field saves only on blur and unsaved text lives nowhere else;
+ * a text that is the stored one has nothing left to save. A field with a save on the way waits for
+ * its answer. `afterReturn`: the first read of a visit, so a text left over from the last one is
+ * marked, and no one is typing yet, so the spaces a save would trim do not count.
  */
-function reloadedDrafts(
-  drafts: Texts | null,
+function editsAfterRead(
+  edits: ProfileFieldEdits,
   previous: PlayerProfile | null,
   next: PlayerProfile,
-): { drafts: Texts; kept: Set<ProfileField> } {
+  afterReturn: boolean,
+): ProfileFieldEdits {
+  const before = previous ? textsOf(previous) : null;
   const stored = textsOf(next);
-  const kept = new Set<ProfileField>();
-  if (!drafts || !previous) return { drafts: stored, kept };
-  const loaded = textsOf(previous);
+  const kept: ProfileFieldEdits = {};
   for (const field of PROFILE_FIELDS) {
-    if (drafts[field] !== loaded[field]) {
-      stored[field] = drafts[field];
-      kept.add(field);
-    }
+    const edit = edits[field];
+    if (!edit) continue;
+    const text = afterReturn ? edit.text.trim() : edit.text;
+    const settled = text === stored[field] || text === before?.[field];
+    if (settled && edit.saving === null) continue;
+    kept[field] = { ...edit, restored: edit.restored || (afterReturn && !settled) };
   }
-  return { drafts: stored, kept };
+  return kept;
 }
 
 /** The fields a tab of the section edits. */
@@ -124,13 +130,13 @@ function fieldsOfView(view: CoachProfileView): readonly ProfileField[] {
  * the Coach keeps current with `update_profile` and reads with every question, the Coach's notes,
  * the procedures the player wants followed, and the chess background (step 19, E), which the Coach
  * writes with the player through `save_background` and reads with `read_background` when a
- * question needs it, and the Coach's newest changes. The drafts live here, not in a tab, so a tab
- * change keeps them; a tab whose text was not saved carries a mark. Each field is
- * saved when it loses focus; a field over its limit is not saved and says so; `revision` reloads
- * it after a Coach change, keeping any field the player has changed and not yet saved. A save
- * carries the stamp its draft started from (f-20261211-10), so a Coach write stored while the
- * player typed is refused: the field keeps the draft and offers to save it over that change or to
- * keep the change.
+ * question needs it, and the Coach's newest changes. Unsaved text lives in the window
+ * (`coachProfileEditsAtom`), not in a tab or in this section, so a tab change and leaving the section
+ * keep it; a tab whose text was not saved carries a mark. Each field is saved when it loses focus; a
+ * field over its limit is not saved and says so; `revision` reloads it after a Coach change, keeping
+ * any field the player has changed and not yet saved. A save carries the stamp its text started from
+ * (f-20261211-10), so a Coach write stored while the player typed is refused: the field keeps the
+ * text and offers to save it over that change or to keep the change.
  */
 export function ProfileSection({
   activeView,
@@ -144,32 +150,20 @@ export function ProfileSection({
   const { t } = useTranslation();
   const label = useProfileFieldLabel();
   const coachEnabled = useAtomValue(coachEnabledAtom);
-  const [profile, setProfile] = useState<PlayerProfile | null>(null);
-  const [drafts, setDrafts] = useState<Texts | null>(null);
+  const atoms = useStore();
+  const [profile, setProfile] = useAtom(coachStoredProfileAtom);
+  const [edits, setEdits] = useAtom(coachProfileEditsAtom);
+  // The stored profile outlives the section, so each visit shows it only once it was read again.
+  const [loaded, setLoaded] = useState(false);
+  const loadedRef = useRef(false);
   const [loadError, setLoadError] = useState<NotebookError | null>(null);
-  // The last save of a field that failed, by field: another field's save never clears it. A text the
-  // store refused as invalid shows on its field, any other failure as an alert in the field's card.
-  const [saveErrors, setSaveErrors] = useState<SaveErrors>({});
   const [storeFatal, setStoreFatal] = useState<NotebookStoreFatalState | null>(null);
   const [savedField, setSavedField] = useState<ProfileField | null>(null);
   const loadTokenRef = useRef(0);
-  // One token per field: only the newest save of a field may write its result back.
-  const saveTokensRef = useRef<Partial<Record<ProfileField, number>>>({});
-  const draftsRef = useRef<Texts | null>(null);
-  // The stored stamp each field's draft started from.
-  const basesRef = useRef<Stamps | null>(null);
-  // Fields whose save the store refused over a newer change: each shows its own choice, and its
-  // next save replaces that change on purpose.
-  const [conflicts, setConflicts] = useState<ReadonlySet<ProfileField>>(() => new Set());
-  const conflictsRef = useRef(conflicts);
-  conflictsRef.current = conflicts;
-  const profileRef = useRef<PlayerProfile | null>(null);
   const mountedRef = useRef(true);
   // The numbers on the tabs of the two lists, counted as the lists show them; `null` until read.
   const showArchived = useAtomValue(coachNotebookShowArchivedAtom);
   const [listCounts, setListCounts] = useState<{ notes: number; procedures: number } | null>(null);
-  draftsRef.current = drafts;
-  profileRef.current = profile;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -178,68 +172,52 @@ export function ProfileSection({
     };
   }, []);
 
-  const dropConflict = useCallback((field: ProfileField) => {
-    setConflicts((current) => {
-      if (!current.has(field)) return current;
-      const next = new Set(current);
-      next.delete(field);
-      return next;
-    });
-  }, []);
+  const setEdit = useCallback(
+    (field: ProfileField, edit: ProfileFieldEdit | null) => {
+      setEdits((current) => {
+        const next = { ...current };
+        if (edit) next[field] = edit;
+        else delete next[field];
+        return next;
+      });
+    },
+    [setEdits],
+  );
 
-  const setSaveError = useCallback((field: ProfileField, code: NotebookError | null) => {
-    setSaveErrors((current) => {
-      if ((current[field] ?? null) === code) return current;
-      const next = { ...current };
-      if (code === null) delete next[field];
-      else next[field] = code;
-      return next;
-    });
-  }, []);
-
-  const failWith = useCallback((code: NotebookError, setError: (code: NotebookError) => void) => {
+  const failWith = useCallback((code: NotebookError, setError?: (code: NotebookError) => void) => {
     if (code === "cancelled") return;
     if (isNotebookStoreFatalError(code)) {
       setStoreFatal(code);
     } else {
       setStoreFatal(null);
-      setError(code);
+      setError?.(code);
     }
   }, []);
 
   const load = useCallback(async () => {
     const token = ++loadTokenRef.current;
+    const previous = atoms.get(coachStoredProfileAtom);
     setLoadError(null);
     try {
       const next = await tauri.notebookGetPlayerProfile();
       if (!mountedRef.current || token !== loadTokenRef.current) return;
+      if (atoms.get(coachStoredProfileAtom) !== previous) {
+        // A save was stored while this read was on its way: it may hold the text from before it.
+        void load();
+        return;
+      }
       setStoreFatal(null);
       // A Coach turn, an import or an undo reloads while the player may be typing: keep what
-      // they changed and have not saved yet.
-      const reloaded = reloadedDrafts(draftsRef.current, profileRef.current, next);
-      // A kept draft still starts from the stamp it was typed on; every other field from the new.
-      const stamps = stampsOf(next);
-      const bases = basesRef.current ?? stamps;
-      for (const field of PROFILE_FIELDS) {
-        if (reloaded.kept.has(field)) continue;
-        bases[field] = stamps[field];
-      }
-      basesRef.current = bases;
+      // they changed and have not saved yet. The first read of a visit finds what they left.
+      setEdits((current) => editsAfterRead(current, previous, next, !loadedRef.current));
       setProfile(next);
-      // A field that now shows the stored text has nothing left to decide.
-      setConflicts((current) => {
-        const still = new Set([...current].filter((field) => reloaded.kept.has(field)));
-        return still.size === current.size ? current : still;
-      });
-      setDrafts(reloaded.drafts);
-      for (const field of PROFILE_FIELDS) {
-        if (!reloaded.kept.has(field)) setSaveError(field, null);
-      }
+      loadedRef.current = true;
+      setLoaded(true);
     } catch (error) {
       if (!mountedRef.current || token !== loadTokenRef.current) return;
       failWith(notebookErrorCode(error), setLoadError);
     }
-  }, [failWith, setSaveError]);
+  }, [atoms, failWith, setEdits, setProfile]);
 
   useEffect(() => {
     void load();
@@ -277,73 +255,69 @@ export function ProfileSection({
     };
   }, [coachEnabled, revision, showArchived, storeFatal]);
 
+  // A save may answer after the player left the section: its result still goes to the window's edits.
   const save = useCallback(
     async (field: ProfileField) => {
-      if (!profile || !drafts) return;
-      const text = drafts[field].trim();
-      if (text === textsOf(profile)[field]) {
-        // Nothing to write: the draft already says what is stored, so it starts from that stamp
-        // now and a refused save is settled.
-        if (basesRef.current) basesRef.current[field] = stampsOf(profile)[field];
-        dropConflict(field);
-        setSaveError(field, null);
+      const stored = atoms.get(coachStoredProfileAtom);
+      const edit = atoms.get(coachProfileEditsAtom)[field];
+      if (!stored || !edit) return;
+      const text = edit.text.trim();
+      if (text === textsOf(stored)[field]) {
+        // Nothing to write, and a refused save is settled. A save on the way still decides what
+        // the store holds.
+        if (edit.saving === null) setEdit(field, null);
         return;
       }
-      // Over the limit nothing is sent: the draft stays and the field says why.
+      // Over the limit nothing is sent: the text stays and the field says why.
       if (trimmedLength(text) > profileFieldMaxChars(field)) return;
-      const token = (saveTokensRef.current[field] ?? 0) + 1;
-      saveTokensRef.current[field] = token;
-      setSaveError(field, null);
+      // Leaving the field again without a change: the save on its way holds this text.
+      if (edit.saving?.text === text) return;
+      // Only the newest save of a field may write its result back.
+      const saving = { text };
+      setEdit(field, { ...edit, error: null, saving });
       try {
         const next = await tauri.notebookSetPlayerProfileField(
           field,
           text,
-          editBaseOf(basesRef.current?.[field] ?? null, conflictsRef.current.has(field)),
+          editBaseOf(edit.base, edit.conflict),
         );
-        if (!mountedRef.current || saveTokensRef.current[field] !== token) return;
-        if (basesRef.current) basesRef.current[field] = stampsOf(next)[field];
-        dropConflict(field);
+        const current = atoms.get(coachProfileEditsAtom)[field];
+        if (current?.saving !== saving) return;
         // Only this field: another field's save or a reload may have answered in between.
-        setProfile((current) => (current ? withField(current, next, field) : next));
-        // Typing after the blur wins: the stored text replaces the draft only when the draft is
-        // still what was sent.
-        if (draftsRef.current?.[field].trim() === text) {
-          setDrafts((current) =>
-            current ? { ...current, [field]: textsOf(next)[field] } : current,
-          );
-        }
+        setProfile((shown) => (shown ? withField(shown, next, field) : next));
+        // Typing after the blur wins: it stays, and starts from what was stored just now.
+        setEdit(
+          field,
+          current.text.trim() === text ? null : newEdit(current.text, stampOf(next, field)),
+        );
         setSavedField(field);
       } catch (error) {
-        if (!mountedRef.current || saveTokensRef.current[field] !== token) return;
+        const current = atoms.get(coachProfileEditsAtom)[field];
+        if (current?.saving !== saving) return;
+        const failed = { ...current, saving: null };
         const code = notebookErrorCode(error);
         if (isEditConflict(code)) {
-          // Nothing was written: show the field's change behind the draft, keep the draft, and let
+          // Nothing was written: show the field's change behind the text, keep the text, and let
           // the next save replace that change on purpose.
-          setConflicts((current) => new Set(current).add(field));
-          void load();
+          setEdit(field, { ...failed, conflict: true });
+          if (mountedRef.current) void load();
           return;
         }
-        failWith(code, (failed) => setSaveError(field, failed));
+        // Kept on the field also when the store failed as a whole: this section may be gone.
+        setEdit(field, { ...failed, error: code === "cancelled" ? null : code });
+        failWith(code);
       }
     },
-    [drafts, dropConflict, failWith, load, profile, setSaveError],
+    [atoms, failWith, load, setEdit, setProfile],
   );
 
-  /** Drops the draft a save was refused for and shows the field as stored now. */
+  /** Drops the text a save was refused for and shows the field as stored now. */
   const keepStoredChange = useCallback(
     (field: ProfileField) => {
-      const current = profileRef.current;
-      if (!current || !draftsRef.current) return;
-      const drafts = { ...draftsRef.current, [field]: textsOf(current)[field] };
-      draftsRef.current = drafts;
-      setDrafts(drafts);
-      // Typing again before the reload answers starts from the text shown now.
-      if (basesRef.current) basesRef.current[field] = stampsOf(current)[field];
-      dropConflict(field);
-      // The reload finds the field untouched, so it shows and bases it on what is stored now.
+      setEdit(field, null);
       void load();
     },
-    [dropConflict, load],
+    [load, setEdit],
   );
 
   if (storeFatal) {
@@ -382,7 +356,7 @@ export function ProfileSection({
     );
   }
 
-  if (!profile || !drafts) {
+  if (!loaded || !profile) {
     return (
       <Group justify="center" py="lg" data-testid="coach-profile-loading">
         <Loader size="sm" />
@@ -390,11 +364,14 @@ export function ProfileSection({
     );
   }
 
+  const storedTexts = textsOf(profile);
+  const shownText = (field: ProfileField) => edits[field]?.text ?? storedTexts[field];
+
   /** The first failed save among `fields` that does not show on its own field. */
   const saveErrorAlert = (fields: readonly ProfileField[]) => {
     const code = fields
-      .map((field) => saveErrors[field])
-      .find((error) => error !== undefined && error !== "invalidInput");
+      .map((field) => edits[field]?.error)
+      .find((error) => error && error !== "invalidInput");
     if (!code) return null;
     return (
       <Alert
@@ -410,22 +387,23 @@ export function ProfileSection({
 
   const renderField = (field: ProfileField) => {
     const stored = profile.fields.find((value) => value.field === field);
-    const byCoach = stored?.writer === "coach" && drafts[field] === stored.text;
+    const edit = edits[field];
+    const text = shownText(field);
+    const byCoach = stored?.writer === "coach" && text === stored.text;
     const max = profileFieldMaxChars(field);
-    const length = trimmedLength(drafts[field]);
+    const length = trimmedLength(text);
     const overLimit = length > max;
     const background = field === "background";
-    const conflict = conflicts.has(field);
     return (
       <Stack key={field} gap={2}>
         <Textarea
           label={background ? undefined : label(field)}
           aria-label={background ? label(field) : undefined}
-          value={drafts[field]}
+          value={text}
           error={
             overLimit
               ? t("Coach.Profile.TooLong", { count: length - max })
-              : saveErrors[field] === "invalidInput"
+              : edit?.error === "invalidInput"
                 ? t("Coach.Profile.Invalid")
                 : undefined
           }
@@ -435,13 +413,24 @@ export function ProfileSection({
           onChange={(event) => {
             const value = event.currentTarget.value;
             setSavedField(null);
-            if (saveErrors[field] === "invalidInput") setSaveError(field, null);
-            setDrafts((current) => (current ? { ...current, [field]: value } : current));
+            // Read now, not as rendered: a save may have answered since.
+            const current = atoms.get(coachProfileEditsAtom)[field];
+            const base = stampOf(atoms.get(coachStoredProfileAtom) ?? profile, field);
+            setEdit(
+              field,
+              current
+                ? {
+                    ...current,
+                    text: value,
+                    error: current.error === "invalidInput" ? null : current.error,
+                  }
+                : newEdit(value, base),
+            );
           }}
           onBlur={() => void save(field)}
           data-testid={`coach-profile-field-${field}`}
         />
-        {conflict && (
+        {edit?.conflict && (
           <Alert
             color="warning"
             variant="light"
@@ -495,11 +484,17 @@ export function ProfileSection({
     );
   };
 
-  /** The field holds text the store does not have, after a save that could not be made. */
-  const isUnsaved = (field: ProfileField) =>
-    conflicts.has(field) ||
-    saveErrors[field] !== undefined ||
-    trimmedLength(drafts[field]) > profileFieldMaxChars(field);
+  /** The field holds text the store does not have: a save could not be made, or the player left. */
+  const isUnsaved = (field: ProfileField) => {
+    const edit = edits[field];
+    return (
+      edit !== undefined &&
+      (edit.conflict ||
+        edit.error !== null ||
+        edit.restored ||
+        trimmedLength(edit.text) > profileFieldMaxChars(field))
+    );
+  };
 
   const tabLabels: Record<CoachProfileView, string> = {
     about: t("Coach.Profile.AboutTab"),

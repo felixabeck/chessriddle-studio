@@ -63,7 +63,8 @@ vi.mock("@/state/coachAvailability", async () => {
 const { ProfileSection } = await import("./ProfileSection");
 const { coachEnabledAtom } = await import("@/state/coachAvailability");
 const { getDefaultStore } = await import("jotai");
-const { coachNotebookShowArchivedAtom } = await import("./coachPageState");
+const { coachNotebookShowArchivedAtom, coachProfileEditsAtom, coachStoredProfileAtom } =
+  await import("./coachPageState");
 type CoachProfileView = import("./coachPageState").CoachProfileView;
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -154,6 +155,8 @@ describe("ProfileSection", () => {
     mocks.notebookListEntries.mockResolvedValue({ counts: { coachNotes: 4, procedures: 2 } });
     setCoachEnabled(false);
     getDefaultStore().set(coachNotebookShowArchivedAtom, false);
+    getDefaultStore().set(coachProfileEditsAtom, {});
+    getDefaultStore().set(coachStoredProfileAtom, null);
   });
 
   afterEach(() => {
@@ -367,6 +370,8 @@ describe("ProfileSection", () => {
     });
     expect(field("style").value).toBe("Sharp in open games");
     expect(field("other").value).toBe("Weekends");
+    // The player is still in the field: nothing failed and nothing was left behind.
+    expect(unsavedMark("about")).toBeNull();
 
     // The later blur sends the typed text based on the empty field it was typed on, so the store
     // can refuse it over the Coach's text; the untouched field is based on the reload.
@@ -546,6 +551,144 @@ describe("ProfileSection", () => {
       answer({ fields: [{ field: "style", text: "Sharp", writer: "user", updatedAt: 3 }] });
     });
     expect(field("style").value).toBe("Sharp in open games");
+
+    // The new text starts from what the first save stored.
+    mocks.notebookSetPlayerProfileField.mockResolvedValueOnce({
+      fields: [{ field: "style", text: "Sharp in open games", writer: "user", updatedAt: 4 }],
+    });
+    await leave("style");
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith(
+      "style",
+      "Sharp in open games",
+      { kind: "loaded", updatedAt: 3 },
+    );
+  });
+
+  test("leaving a field twice sends its text once, and only the newest save of a field answers for it", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    const answers: Array<{
+      resolve: (profile: PlayerProfile) => void;
+      reject: (e: unknown) => void;
+    }> = [];
+    mocks.notebookSetPlayerProfileField.mockImplementation(
+      () =>
+        new Promise<PlayerProfile>((resolve, reject) => {
+          answers.push({ resolve, reject });
+        }),
+    );
+    await render();
+    await type(field("style"), "Sharp");
+    await leave("style");
+    await leave("style");
+    expect(answers).toHaveLength(1);
+    await type(field("style"), "Sharper");
+    await leave("style");
+    expect(answers).toHaveLength(2);
+    await act(async () => answers[0].reject(new NotebookCommandError("writeFailed")));
+    expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
+    await act(async () =>
+      answers[1].resolve({
+        fields: [{ field: "style", text: "Sharper", writer: "user", updatedAt: 2 }],
+      }),
+    );
+    expect(field("style").value).toBe("Sharper");
+    expect(getDefaultStore().get(coachProfileEditsAtom)).toEqual({});
+  });
+
+  test.each([
+    { name: "before", order: [0, 1] },
+    { name: "after", order: [1, 0] },
+  ])(
+    "an older save that succeeds $name the newer one changes neither text nor stamp",
+    async ({ order }) => {
+      mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+      const answers: Array<(profile: PlayerProfile) => void> = [];
+      mocks.notebookSetPlayerProfileField.mockImplementation(
+        () => new Promise<PlayerProfile>((resolve) => answers.push(resolve)),
+      );
+      await render();
+      await type(field("style"), "Sharp");
+      await leave("style");
+      await type(field("style"), "Sharper");
+      await leave("style");
+      const older = { field: "style", text: "Sharp", writer: "user", updatedAt: 2 } as const;
+      const newer = { field: "style", text: "Sharper", writer: "user", updatedAt: 3 } as const;
+      const store = getDefaultStore();
+      const edits: unknown[] = [store.get(coachProfileEditsAtom).style];
+      for (const index of order) {
+        await act(async () => answers[index]({ fields: [index === 0 ? older : newer] }));
+        edits.push(store.get(coachProfileEditsAtom).style);
+      }
+      // The older answer leaves the newer edit as it is: still on its way, or settled for good.
+      const olderAt = order.indexOf(0);
+      expect(edits[olderAt + 1]).toBe(edits[olderAt]);
+      expect(field("style").value).toBe("Sharper");
+      expect(store.get(coachProfileEditsAtom)).toEqual({});
+      expect(store.get(coachStoredProfileAtom)).toEqual({ fields: [newer] });
+    },
+  );
+
+  test("typing before the answer of a save is on screen starts from the stamp it stored", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    let answer!: (profile: PlayerProfile) => void;
+    mocks.notebookSetPlayerProfileField.mockReturnValueOnce(
+      new Promise<PlayerProfile>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await render();
+    await type(field("style"), "Sharp");
+    await leave("style");
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    await act(async () => {
+      answer({ fields: [{ field: "style", text: "Sharp", writer: "user", updatedAt: 3 }] });
+      // The save has answered, and `act` holds the render back until it ends.
+      await vi.waitFor(() => expect(getDefaultStore().get(coachProfileEditsAtom)).toEqual({}));
+      setter?.call(field("style"), "Sharp!");
+      field("style").dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(getDefaultStore().get(coachProfileEditsAtom).style).toMatchObject({
+      text: "Sharp!",
+      base: 3,
+    });
+  });
+
+  test("typing the old text back while a save is on its way keeps it as the text to save next", async () => {
+    const solid: PlayerProfile = {
+      fields: [{ field: "style", text: "Solid", writer: "user", updatedAt: 1 }],
+    };
+    mocks.notebookGetPlayerProfile.mockResolvedValue(solid);
+    let answer!: (profile: PlayerProfile) => void;
+    mocks.notebookSetPlayerProfileField.mockReturnValueOnce(
+      new Promise<PlayerProfile>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const show = (revision: number) =>
+      act(async () => {
+        root.render(
+          <MantineProvider>
+            <ControlledProfileSection revision={revision} />
+          </MantineProvider>,
+        );
+      });
+    await show(1);
+    await type(field("style"), "Sharp");
+    await leave("style");
+    await type(field("style"), "Solid");
+    await leave("style");
+    // A reload that still finds the old text decides nothing either.
+    await show(2);
+    await act(async () =>
+      answer({ fields: [{ field: "style", text: "Sharp", writer: "user", updatedAt: 2 }] }),
+    );
+    expect(field("style").value).toBe("Solid");
+    mocks.notebookSetPlayerProfileField.mockResolvedValueOnce(solid);
+    await leave("style");
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith("style", "Solid", {
+      kind: "loaded",
+      updatedAt: 2,
+    });
   });
 
   test("two fields saved at once both stay, and a recovered store shows the profile again", async () => {
@@ -766,5 +909,231 @@ describe("ProfileSection", () => {
     await openTab("about");
     expect(host.querySelector('[data-testid="coach-profile"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
+  });
+
+  describe("leaving the section", () => {
+    const conflict = '[data-testid="coach-profile-conflict-style"]';
+    const style = (text: string, updatedAt: number, writer: "coach" | "user" = "user") =>
+      ({ fields: [{ field: "style", text, writer, updatedAt }] }) satisfies PlayerProfile;
+
+    /** A save that answers when the test says so. */
+    function pendingSave() {
+      let resolve!: (profile: PlayerProfile) => void;
+      let reject!: (error: unknown) => void;
+      mocks.notebookSetPlayerProfileField.mockReturnValueOnce(
+        new Promise<PlayerProfile>((onResolve, onReject) => {
+          resolve = onResolve;
+          reject = onReject;
+        }),
+      );
+      return { resolve, reject };
+    }
+
+    async function leaveSection() {
+      await act(async () => root.render(<MantineProvider>{null}</MantineProvider>));
+      expect(host.querySelector('[data-testid="coach-profile-section"]')).toBeNull();
+    }
+
+    test("text over the limit is back with its mark, and a text at the limit is saved once and leaves nothing", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+      await render();
+      await type(field("other"), "y".repeat(601));
+      await leave("other");
+      await leaveSection();
+      await render();
+      expect(field("other").value).toBe("y".repeat(601));
+      expect(unsavedMark("about")).not.toBeNull();
+      expect(mocks.notebookSetPlayerProfileField).not.toHaveBeenCalled();
+
+      const saved: PlayerProfile = {
+        fields: [{ field: "other", text: "y".repeat(600), writer: "user", updatedAt: 2 }],
+      };
+      mocks.notebookSetPlayerProfileField.mockResolvedValue(saved);
+      mocks.notebookGetPlayerProfile.mockResolvedValue(saved);
+      await type(field("other"), "y".repeat(600));
+      await leave("other");
+      expect(unsavedMark("about")).toBeNull();
+      await leaveSection();
+      await render();
+      expect(field("other").value).toBe("y".repeat(600));
+      expect(unsavedMark("about")).toBeNull();
+      expect(getDefaultStore().get(coachProfileEditsAtom)).toEqual({});
+      expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledTimes(1);
+    });
+
+    test("text that was never sent is back with its mark and saves from the stamp it was typed on", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Solid", 1));
+      await render();
+      await type(field("style"), "Positional");
+      expect(unsavedMark("about")).toBeNull();
+      await leaveSection();
+
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Sharp", 2, "coach"));
+      await render();
+      expect(field("style").value).toBe("Positional");
+      expect(unsavedMark("about")).not.toBeNull();
+
+      mocks.notebookSetPlayerProfileField.mockResolvedValueOnce(style("Positional", 3));
+      await leave("style");
+      expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith("style", "Positional", {
+        kind: "loaded",
+        updatedAt: 1,
+      });
+      expect(unsavedMark("about")).toBeNull();
+    });
+
+    test("a save refused after leaving keeps the text and its choice, and keeping the change drops both", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Solid", 1));
+      const save = pendingSave();
+      await render();
+      await type(field("style"), "Positional");
+      await leave("style");
+      await leaveSection();
+      const reads = mocks.notebookGetPlayerProfile.mock.calls.length;
+      await act(async () => save.reject(new NotebookCommandError("conflict")));
+      expect(mocks.notebookGetPlayerProfile).toHaveBeenCalledTimes(reads);
+
+      mocks.notebookGetPlayerProfile.mockResolvedValue(style("Sharp", 2, "coach"));
+      await render();
+      expect(field("style").value).toBe("Positional");
+      expect(host.querySelector(conflict)).not.toBeNull();
+      expect(unsavedMark("about")).not.toBeNull();
+
+      await act(async () => {
+        host
+          .querySelector<HTMLButtonElement>('[data-testid="coach-profile-conflict-keep-style"]')
+          ?.click();
+      });
+      expect(field("style").value).toBe("Sharp");
+      expect(unsavedMark("about")).toBeNull();
+      await leaveSection();
+      await render();
+      expect(field("style").value).toBe("Sharp");
+      expect(host.querySelector(conflict)).toBeNull();
+    });
+
+    test("a save that failed after leaving shows its error on the return", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValue(style("Solid", 1));
+      const save = pendingSave();
+      await render();
+      await type(field("style"), "Positional");
+      await leave("style");
+      await leaveSection();
+      await act(async () => save.reject(new NotebookCommandError("writeFailed")));
+      await render();
+      expect(field("style").value).toBe("Positional");
+      expect(host.querySelector('[data-testid="coach-profile-save-error"]')).not.toBeNull();
+    });
+
+    test("a save that succeeds after the return replaces what the return read, and the next save starts from it", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValue(style("Solid", 1));
+      const save = pendingSave();
+      await render();
+      await type(field("style"), "Positional ");
+      await leave("style");
+      await leaveSection();
+      // The read of the return still finds the old text.
+      await render();
+      expect(field("style").value).toBe("Positional ");
+      await act(async () => save.resolve(style("Positional", 2)));
+      expect(field("style").value).toBe("Positional");
+      expect(unsavedMark("about")).toBeNull();
+
+      mocks.notebookSetPlayerProfileField.mockResolvedValueOnce(style("Positional play", 3));
+      await type(field("style"), "Positional play");
+      await leave("style");
+      expect(mocks.notebookSetPlayerProfileField).toHaveBeenLastCalledWith(
+        "style",
+        "Positional play",
+        { kind: "loaded", updatedAt: 2 },
+      );
+    });
+
+    test("a save that succeeded while the section was away leaves no unsaved text", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Solid", 1));
+      const save = pendingSave();
+      await render();
+      await type(field("style"), "Positional");
+      await leave("style");
+      await leaveSection();
+      await act(async () => save.resolve(style("Positional", 2)));
+      // The Coach added to it before the player came back.
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Positional, solid", 3, "coach"));
+      await render();
+      expect(field("style").value).toBe("Positional, solid");
+      expect(unsavedMark("about")).toBeNull();
+    });
+
+    test("text left behind that the store holds by now, or held before, is not brought back", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Solid", 1));
+      await render();
+      await type(field("style"), "Sharp ");
+      await leaveSection();
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Sharp", 2, "coach"));
+      await render();
+      expect(field("style").value).toBe("Sharp");
+      expect(unsavedMark("about")).toBeNull();
+
+      await type(field("style"), "Sharper");
+      await type(field("style"), "Sharp");
+      await leaveSection();
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Universal", 3, "coach"));
+      await render();
+      expect(field("style").value).toBe("Universal");
+      expect(unsavedMark("about")).toBeNull();
+      expect(getDefaultStore().get(coachProfileEditsAtom)).toEqual({});
+    });
+
+    test("the mark of text that came back stays over a reload", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValue(style("Solid", 1));
+      await render();
+      await type(field("style"), "Sharp");
+      await leaveSection();
+      await render();
+      await act(async () => {
+        root.render(
+          <MantineProvider>
+            <ControlledProfileSection revision={1} />
+          </MantineProvider>,
+        );
+      });
+      expect(field("style").value).toBe("Sharp");
+      expect(unsavedMark("about")).not.toBeNull();
+    });
+
+    test("a read overtaken by a save is read again instead of showing the text from before it", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValueOnce(style("Solid", 1));
+      const save = pendingSave();
+      await render();
+      await type(field("style"), "Positional");
+      await leave("style");
+      await leaveSection();
+      let answerRead!: (profile: PlayerProfile) => void;
+      mocks.notebookGetPlayerProfile
+        .mockReturnValueOnce(
+          new Promise<PlayerProfile>((resolve) => {
+            answerRead = resolve;
+          }),
+        )
+        .mockResolvedValueOnce(style("Positional", 2));
+      await render();
+      await act(async () => save.resolve(style("Positional", 2)));
+      await act(async () => answerRead(style("Solid", 1)));
+      expect(field("style").value).toBe("Positional");
+      expect(unsavedMark("about")).toBeNull();
+    });
+
+    test("a store that failed for a moment while the section was away leaves its message", async () => {
+      mocks.notebookGetPlayerProfile.mockResolvedValue(style("Solid", 1));
+      const save = pendingSave();
+      await render();
+      await type(field("style"), "Positional");
+      await leave("style");
+      await leaveSection();
+      await act(async () => save.reject(new NotebookCommandError("unavailable")));
+      await render();
+      expect(field("style").value).toBe("Positional");
+      expect(host.querySelector('[data-testid="coach-profile-save-error"]')).not.toBeNull();
+    });
   });
 });

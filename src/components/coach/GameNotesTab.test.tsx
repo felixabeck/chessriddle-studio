@@ -19,6 +19,7 @@ import {
   coachNotebookKindAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
+  coachNotebookSnapshotAtom,
 } from "./coachPageState";
 import { moveNotationTypeAtom } from "@/state/atoms";
 
@@ -1612,7 +1613,7 @@ describe("Game-note list navigation (collapsed notes, kind filter, tally rows)",
     );
     mocks.notebookMistakeTally.mockResolvedValue(makeTally());
 
-    await renderSection("gameNote");
+    const store = await renderSection("gameNote");
     expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
       expect.objectContaining({ categoryId: null }),
     );
@@ -1625,12 +1626,15 @@ describe("Game-note list navigation (collapsed notes, kind filter, tally rows)",
       expect.objectContaining({ categoryId: "cat-1", offset: 0 }),
     );
     expect(summaryRow().getAttribute("aria-pressed")).toBe("true");
+    // The Coach is told the filter by the name the player gave the kind.
+    expect(store.get(coachNotebookSnapshotAtom).mistakeKind).toBe("Own candidate missed");
     expect(host.querySelector('[data-testid="notebook-kind-filter"]')!.textContent).toContain(
       "Coach.Notebook.GameNote.KindFilter",
     );
 
     // Selecting the active kind again lifts the filter.
     await act(async () => summaryRow().click());
+    expect(store.get(coachNotebookSnapshotAtom).mistakeKind).toBeNull();
     expect(mocks.notebookListGameNotes).toHaveBeenLastCalledWith(
       expect.objectContaining({ categoryId: null }),
     );

@@ -90,6 +90,12 @@ import { isOwnGamesSetupMissing } from "./ownGamesSetup";
 
 const RECENT_GAMES_HALF_COUNT = 25; // Count(25) -> up to 50 newest reviewed games (O9)
 
+/** Whether "My games" shows its tab bar: the stylesheet hides it where every card fits beside it. */
+function isGamesTabBarShown(page: HTMLElement | null): boolean {
+  const row = page?.querySelector('[data-coach-pinned="tabs"]');
+  return row ? getComputedStyle(row).display !== "none" : false;
+}
+
 export default function CoachPage({ today: todayProp }: { today?: CalendarDate } = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -341,6 +347,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     return formatCoachPageContext({
       section: activeSection,
       games: {
+        view: isGamesTabBarShown(scrollerRef.current) ? activeGamesView : null,
         filters: jotaiStore.get(coachInsightsFiltersAtom),
         result: currentInsights.result,
         loading: currentInsights.loading,
@@ -351,6 +358,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
         kind: activeNotebookKind,
         showArchived: jotaiStore.get(coachNotebookShowArchivedAtom),
         search: notebookSnapshot.search,
+        mistakeKind: notebookSnapshot.mistakeKind,
         items: notebookSnapshot.items,
         total: notebookSnapshot.total,
         loading: notebookSnapshot.loading,

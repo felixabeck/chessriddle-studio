@@ -32,6 +32,7 @@ import {
   sessionsAtom,
 } from "@/state/atoms";
 import { MAX_OWN_NAMES } from "@/state/ownGamesIdentity";
+import { readPageContext } from "@/state/pageContext";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { resolveGameSourceCatalog } from "@/utils/coach/gameSources";
 import {
@@ -44,6 +45,7 @@ import {
   coachGamesViewAtom,
   coachInsightsFiltersAtom,
   coachNotebookKindAtom,
+  coachNotebookSnapshotAtom,
   coachProfileViewAtom,
   coachSectionAtom,
   coachTrainingViewAtom,
@@ -840,6 +842,30 @@ describe("CoachPage states (O9)", () => {
     await act(async () => store.set(coachSectionAtom, "notebook"));
     await act(async () => store.set(coachSectionAtom, "games"));
     expect(shownGamesPanel()).toBe("games");
+  });
+
+  test("the Coach is told the open tab of My games, and none where the page shows every card", async () => {
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, { excluded: [], names: ["Felix"], sources: [] });
+    await renderCoach(store);
+    expect(readPageContext("coach")).toContain("Section: My games\nFilters:");
+    await act(async () => gamesTab("setup").click());
+    expect(readPageContext("coach")).toContain("Tab: Setup");
+    // The stylesheet hides the tab bar on a wide page.
+    host.querySelector<HTMLElement>('[data-coach-pinned="tabs"]')!.style.display = "none";
+    expect(readPageContext("coach")).toContain("Section: My games\nFilters:");
+  });
+
+  test("the Coach is told the kind of mistake Game notes are filtered by", async () => {
+    const store = createTestStore();
+    mocks.routeSearch.mockReturnValue({ section: "notebook", kind: "gameNote" });
+    await renderCoach(store);
+    expect(readPageContext("coach")).toContain("Tab: Game notes");
+    expect(readPageContext("coach")).not.toContain("Only notes with the mistake");
+    await act(async () =>
+      store.set(coachNotebookSnapshotAtom, (shown) => ({ ...shown, mistakeKind: "Time trouble" })),
+    );
+    expect(readPageContext("coach")).toContain("Only notes with the mistake: Time trouble");
   });
 
   test("the start tab of My games is chosen when My games shows, not while another section does", async () => {

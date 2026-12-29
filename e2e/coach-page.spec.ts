@@ -424,6 +424,8 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
     near(setup.width, 22 * rem);
     expect(main.width).toBeGreaterThan(58 * rem);
     await expect(gamesTabs).toBeHidden();
+    // The page context reads this to tell the Coach that every card shows (`isGamesTabBarShown`).
+    await expect(gamesTabs).toHaveCSS("display", "none");
     for (const card of ["coach-insights-card", "coach-reviewed-games-card"]) {
         const cardBox = await box(card);
         near(cardBox.x, main.x);
@@ -3895,6 +3897,16 @@ test("Coach Profile section shows the player's words, marks the Coach's, and sav
             base: { kind: "loaded", updatedAt: 1_764_000_000_000 },
         },
     ]);
+
+    // A text over the limit is never sent: it is still there, and marked, after another section.
+    const other = page.getByTestId("coach-profile-field-other");
+    await other.fill("x".repeat(601));
+    const sections = page.getByTestId("coach-section-switch");
+    await sections.getByText("Notebook", { exact: true }).click();
+    await expect(card).toBeHidden();
+    await sections.getByText("Profile", { exact: true }).click();
+    await expect(other).toHaveValue("x".repeat(601));
+    await expect(page.getByTestId("coach-profile-tab-unsaved-about")).toBeVisible();
 });
 
 test("Coach Look-ups card lists the Library's databases, each on until switched off (step 18)", async ({

@@ -7,7 +7,7 @@ import {
     insightsWindowLabel,
 } from "@/utils/coach/gamesDigest";
 import type { CoachInsightsResult, InsightsFilters } from "@/utils/coach/insights";
-import type { CoachProfileView, NotebookStoreFatalState } from "./coachPageState";
+import type { CoachGamesView, CoachProfileView, NotebookStoreFatalState } from "./coachPageState";
 
 /** Maximum number of visible notebook entries or game notes included in page context (C3b). */
 export const MAX_NOTEBOOK_CONTEXT_ITEMS = 20;
@@ -21,6 +21,8 @@ export type NotebookContextItem = {
 };
 
 export type MyGamesPageContextInput = {
+    /** The open tab; `null` on a wide page, which shows every card without a tab bar. */
+    view: CoachGamesView | null;
     filters: InsightsFilters;
     result: CoachInsightsResult | null;
     loading: boolean;
@@ -31,6 +33,8 @@ export type NotebookPageContextInput = {
     kind: CoachNotebookKind;
     showArchived: boolean;
     search: string;
+    /** The kind of mistake Game notes are filtered by; `null` without that filter. */
+    mistakeKind: string | null;
     items: readonly NotebookContextItem[];
     total?: number;
     loading: boolean;
@@ -57,6 +61,12 @@ export type CoachPageContextInput = {
     profile: { view: CoachProfileView };
     notebook: NotebookPageContextInput;
     training: TrainingPageContextInput;
+};
+
+/** The open tab when it is not Insights, which the rest of the text describes. */
+const GAMES_TAB_LINES: Record<Exclude<CoachGamesView, "insights">, string> = {
+    games: "Tab: Reviewed games (the newest reviewed games). The Insights tab, not shown now, has:",
+    setup: "Tab: Setup (the player's names and game sources, the databases the Coach looks games up in, the Coach's write access, the background review). The Insights tab, not shown now, has:",
 };
 
 const PROFILE_TAB_LABELS: Record<CoachProfileView, string> = {
@@ -124,7 +134,9 @@ function formatWeekOffsetNote(weekOffset: number): string {
 export function formatMyGamesPageContext(input: MyGamesPageContextInput): string {
     const windowLabel = insightsWindowLabel(input.filters.window);
 
-    const lines = ["Section: My games", `Filters: ${formatInsightsFiltersLine(input.filters)}`];
+    const lines = ["Section: My games"];
+    if (input.view !== null && input.view !== "insights") lines.push(GAMES_TAB_LINES[input.view]);
+    lines.push(`Filters: ${formatInsightsFiltersLine(input.filters)}`);
 
     if (input.error !== null) {
         lines.push("Insights: could not be loaded.");
@@ -145,9 +157,12 @@ export function formatNotebookPageContext(input: NotebookPageContextInput): stri
     const trimmedSearch = input.search.trim();
     const searchLabel = trimmedSearch === "" ? "(none)" : trimmedSearch;
 
+    const filterLabel =
+        input.mistakeKind === null ? "" : ` | Only notes with the mistake: ${input.mistakeKind}`;
+
     const lines = [
         "Section: Notebook",
-        `Tab: ${tabLabel} | Show archived: ${input.showArchived ? "yes" : "no"} | Search: ${searchLabel}`,
+        `Tab: ${tabLabel} | Show archived: ${input.showArchived ? "yes" : "no"} | Search: ${searchLabel}${filterLabel}`,
     ];
 
     if (input.storeFatal !== null) {

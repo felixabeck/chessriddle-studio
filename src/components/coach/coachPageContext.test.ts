@@ -97,6 +97,7 @@ describe("formatMyGamesPageContext (C3b)", () => {
                 now: fixedNow,
             });
             const text = formatMyGamesPageContext({
+                view: "insights",
                 filters: c.filters,
                 result,
                 loading: false,
@@ -119,14 +120,39 @@ describe("formatMyGamesPageContext (C3b)", () => {
         const summaries = Array.from({ length: 6 }, (_, i) => sampleSummary(i, false));
         const filters: InsightsFilters = { window: "last30", timeClasses: [], side: "all" };
         const result = computeCoachInsights({ summaries, filters, cut: false, now: fixedNow });
-        const text = formatMyGamesPageContext({ filters, result, loading: false, error: null });
+        const text = formatMyGamesPageContext({
+            view: "insights",
+            filters,
+            result,
+            loading: false,
+            error: null,
+        });
         expect(text).toContain("Time management: games have no clock times.");
+    });
+
+    test("names the open tab when it is not Insights, and none on a wide page", () => {
+        const input = {
+            filters: { window: "last30", timeClasses: [], side: "all" } satisfies InsightsFilters,
+            result: null,
+            loading: true,
+            error: null,
+        };
+        const insights = formatMyGamesPageContext({ ...input, view: "insights" });
+        expect(insights).toBe(
+            "Section: My games\nFilters: Window: Last 30 games | Time control: All | Color: All\nInsights: loading.",
+        );
+        expect(formatMyGamesPageContext({ ...input, view: null })).toBe(insights);
+        expect(formatMyGamesPageContext({ ...input, view: "setup" })).toContain("Tab: Setup");
+        expect(formatMyGamesPageContext({ ...input, view: "games" })).toContain(
+            "Tab: Reviewed games",
+        );
     });
 
     test("reports loading and failed states explicitly", () => {
         const filters: InsightsFilters = { window: "last30", timeClasses: ["rapid"], side: "all" };
 
         const loadingText = formatMyGamesPageContext({
+            view: "insights",
             filters,
             result: null,
             loading: true,
@@ -136,6 +162,7 @@ describe("formatMyGamesPageContext (C3b)", () => {
         expect(loadingText).toContain("Time control: Rapid");
 
         const failedText = formatMyGamesPageContext({
+            view: "insights",
             filters,
             result: null,
             loading: false,
@@ -157,6 +184,7 @@ describe("formatNotebookPageContext (C3b)", () => {
             kind: "principle",
             showArchived: true,
             search: "endgame",
+            mistakeKind: null,
             items,
             loading: false,
             error: null,
@@ -185,6 +213,7 @@ describe("formatNotebookPageContext (C3b)", () => {
             kind: "gameNote",
             showArchived: false,
             search: "",
+            mistakeKind: null,
             items: longGameNotes,
             total: 20,
             loading: false,
@@ -215,6 +244,7 @@ describe("formatNotebookPageContext (C3b)", () => {
             kind: "note",
             showArchived: false,
             search: "",
+            mistakeKind: null,
             items: nonAsciiEntries,
             total: 25,
             loading: false,
@@ -238,6 +268,7 @@ describe("formatNotebookPageContext (C3b)", () => {
             kind: "note",
             showArchived: false,
             search: "",
+            mistakeKind: null,
             items: hostileFenceEntries,
             total: 20,
             loading: false,
@@ -253,11 +284,30 @@ describe("formatNotebookPageContext (C3b)", () => {
         expect(hostileLines.length).toBeLessThan(20);
     });
 
+    test("names the kind of mistake Game notes are filtered by", () => {
+        const input = {
+            kind: "gameNote" as const,
+            showArchived: false,
+            search: "",
+            items: [],
+            loading: false,
+            error: null,
+            storeFatal: null,
+        };
+        expect(formatNotebookPageContext({ ...input, mistakeKind: "Time trouble" })).toContain(
+            "Search: (none) | Only notes with the mistake: Time trouble\n",
+        );
+        expect(formatNotebookPageContext({ ...input, mistakeKind: null })).toContain(
+            "Search: (none)\n",
+        );
+    });
+
     test("handles empty list, loading, failed, and every fatal store state", () => {
         const base = {
             kind: "gameNote" as const,
             showArchived: false,
             search: "",
+            mistakeKind: null,
             items: [] as NotebookContextItem[],
             loading: false,
             error: null,
@@ -336,6 +386,7 @@ describe("formatTrainingPageContext (C3b)", () => {
     test("formatCoachPageContext dispatches to the active section", () => {
         const common = {
             games: {
+                view: "insights" as const,
                 filters: { window: "last30" as const, timeClasses: [], side: "all" as const },
                 result: null,
                 loading: true,
@@ -345,6 +396,7 @@ describe("formatTrainingPageContext (C3b)", () => {
                 kind: "coachNote" as const,
                 showArchived: false,
                 search: "",
+                mistakeKind: null,
                 items: [{ id: "cn-1", kind: "coachNote" as const, title: "Goal" }],
                 loading: false,
                 error: null,

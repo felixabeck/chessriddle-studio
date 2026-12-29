@@ -774,6 +774,8 @@ export function NotebookSection({
     [editingGameNote],
   );
 
+  const activeCategoryName =
+    activeCategoryFilter === null ? null : (categoriesById.get(activeCategoryFilter) ?? null);
   const setNotebookSnapshot = useSetAtom(coachNotebookSnapshotAtom);
   useEffect(() => {
     // The snapshot tells the Coach what the Notebook shows; the Coach-notes and procedures lists
@@ -797,6 +799,7 @@ export function NotebookSection({
           }));
     setNotebookSnapshot({
       search: trimmedSearch,
+      mistakeKind: activeCategoryName,
       items,
       total: isGameNoteTab ? gameNotesTotal : total,
       loading,
@@ -805,6 +808,7 @@ export function NotebookSection({
     });
   }, [
     onlyKind,
+    activeCategoryName,
     entries,
     gameNotes,
     gameNotesTotal,
@@ -1336,7 +1340,7 @@ export function NotebookSection({
                     <Group gap="xs" wrap="nowrap" data-testid="notebook-kind-filter">
                       <Text size="sm">
                         {t("Coach.Notebook.GameNote.KindFilter", {
-                          kind: categoriesById.get(activeCategoryFilter) ?? "",
+                          kind: activeCategoryName ?? "",
                           count: gameNotesTotal,
                         })}
                       </Text>
