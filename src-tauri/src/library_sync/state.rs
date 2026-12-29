@@ -469,30 +469,36 @@ impl SyncState {
         }
     }
 
-    /// Reads the persisted state from `directory`. An absent, corrupt, oversized, or
+    /// Reads the persisted state from `directory`. An absent, unreadable, corrupt, oversized, or
     /// other-schema file reads as "sync off" and is replaced on the next write.
     pub(crate) fn load(directory: &AuthorizedDir) -> Self {
+        Self::try_load(directory).unwrap_or_else(|error| {
+            log::warn!("library sync state could not be read: {error}");
+            Self::off()
+        })
+    }
+
+    /// As [`Self::load`], but a file that is there and cannot be opened or read is an error. On
+    /// Windows that includes a file that is being replaced at that moment.
+    pub(crate) fn try_load(directory: &AuthorizedDir) -> Result<Self, Error> {
         let mut file = match directory.open_regular_relative(Path::new(STATE_FILE_NAME)) {
             Ok(file) => file,
-            Err(error) if error.is_missing_entry() => return Self::off(),
-            Err(error) => {
-                log::warn!("library sync state could not be opened: {error}");
-                return Self::off();
-            }
+            Err(error) if error.is_missing_entry() => return Ok(Self::off()),
+            Err(error) => return Err(error),
         };
         let mut bytes = Vec::new();
-        if let Err(error) = (&mut file)
+        (&mut file)
             .take(MAX_STATE_BYTES.saturating_add(1))
-            .read_to_end(&mut bytes)
-        {
-            log::warn!("library sync state could not be read: {error}");
-            return Self::off();
-        }
+            .read_to_end(&mut bytes)?;
+        Ok(Self::parse(&bytes))
+    }
+
+    fn parse(bytes: &[u8]) -> Self {
         if bytes.len() as u64 > MAX_STATE_BYTES {
             log::warn!("library sync state exceeded size limit; resetting to off");
             return Self::off();
         }
-        match serde_json::from_slice::<Self>(&bytes) {
+        match serde_json::from_slice::<Self>(bytes) {
             Ok(mut state)
                 if state.version == STATE_VERSION
                     && state.entries.len() <= MAX_STATE_ENTRIES
@@ -584,6 +590,16 @@ mod tests {
             serde_json::to_vec(&future).unwrap(),
         )
         .unwrap();
+        assert_eq!(SyncState::load(&dir), SyncState::off());
+    }
+
+    #[test]
+    fn an_unreadable_file_is_an_error_to_try_load_and_loads_as_off() {
+        let (_temp, dir) = test_dir();
+        assert_eq!(SyncState::try_load(&dir).unwrap(), SyncState::off());
+        // A folder of that name stands for a file that cannot be opened.
+        std::fs::create_dir(dir.path().join(STATE_FILE_NAME)).unwrap();
+        assert!(SyncState::try_load(&dir).is_err());
         assert_eq!(SyncState::load(&dir), SyncState::off());
     }
 

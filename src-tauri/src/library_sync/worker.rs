@@ -4555,6 +4555,68 @@ mod tests {
     // `elapsed < HANG_GUARD`; a guard at or above that backoff would make it vacuous.
     const _: () = assert!(HANG_GUARD.as_secs() < 300);
 
+    /// The state the worker stored last. A plain [`SyncState::load`] reads as "sync off" when it
+    /// lands while the worker replaces the file, because Windows refuses the read then
+    /// (CI run 52552192123), so a refused read is repeated within the hang guard.
+    fn stored_state(directory: &AuthorizedDir) -> SyncState {
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            match SyncState::try_load(directory) {
+                Ok(state) => return state,
+                Err(error) => assert!(
+                    Instant::now() < deadline,
+                    "the stored state stayed unreadable: {error}"
+                ),
+            }
+            // Blocks the test's runtime; a save that has begun ends on the blocking pool.
+            std::thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    /// Makes `path` refuse readers until the returned action runs. On Windows an exclusive handle
+    /// does, which a reader meets as it meets a file being replaced.
+    fn refuse_readers(path: &std::path::Path) -> impl FnOnce() + Send {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = path.to_path_buf();
+            let readable = std::fs::metadata(&path).unwrap().permissions();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+            move || std::fs::set_permissions(&path, readable).unwrap()
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(path)
+                .unwrap();
+            move || drop(held)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_stored_state_is_read_again_while_the_file_refuses_readers() {
+        let server = MockServerState::new("acct-1");
+        let origin = start_mock_server(Arc::clone(&server)).await;
+        let harness = device(&origin, &[]).await;
+        harness.owner.shutdown().await;
+        let mut state = SyncState::off();
+        state.mode = SyncMode::On;
+        state.save(&harness.state_dir).unwrap();
+        let release = refuse_readers(&harness.state_dir.path().join(STATE_FILE_NAME));
+        assert!(SyncState::try_load(&harness.state_dir).is_err());
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                // Long enough for a first, refused read.
+                std::thread::sleep(2 * POLL_INTERVAL);
+                release();
+            });
+            assert_eq!(stored_state(&harness.state_dir), state);
+        });
+    }
+
     /// Whether `path` currently holds `expected`, for a poll predicate. A failed read counts as
     /// "not yet": on Windows a read that lands while the worker replaces the file fails with
     /// ERROR_SHARING_VIOLATION (os error 32), which an `unwrap` turned into a red
@@ -4770,7 +4832,7 @@ mod tests {
         .await;
         // Alpha was adopted (0 PUTs), Skip was deselected at turn-on (0 PUTs).
         assert_eq!(server.put_count.load(Ordering::SeqCst), 0);
-        let persisted = SyncState::load(&harness.state_dir);
+        let persisted = stored_state(&harness.state_dir);
         assert!(persisted.entries.contains_key(existing_id));
         let skip_file = snap.files.iter().find(|f| f.name == "Skip").unwrap();
         assert!(!skip_file.selected);
@@ -5271,7 +5333,7 @@ mod tests {
         };
         assert_eq!(status_of("B_Bad"), bad_status);
         // The header and reason survive a restart with the memoised rejection.
-        let stored = SyncState::load(&harness.state_dir);
+        let stored = stored_state(&harness.state_dir);
         assert!(stored
             .entries
             .values()
@@ -5527,7 +5589,7 @@ mod tests {
         // Simulate restart: shut down worker, reload persisted Removing state into a fresh worker,
         // restore server, and verify removal completes.
         harness.owner.shutdown().await;
-        let persisted = SyncState::load(&harness.state_dir);
+        let persisted = stored_state(&harness.state_dir);
         assert_eq!(persisted.mode, SyncMode::Removing);
         server.fail_all_500.store(false, Ordering::SeqCst);
 
@@ -5550,7 +5612,7 @@ mod tests {
         })
         .await;
         assert!(server.files.lock().unwrap().is_empty());
-        assert_eq!(SyncState::load(&harness.state_dir).mode, SyncMode::Off);
+        assert_eq!(stored_state(&harness.state_dir).mode, SyncMode::Off);
         restarted.shutdown().await;
     }
 
@@ -5582,7 +5644,7 @@ mod tests {
         .await;
         assert_eq!(snap.state, LibrarySyncState::Off);
         assert!(server.delete_count.load(Ordering::SeqCst) >= 1);
-        assert_eq!(SyncState::load(&harness.state_dir).mode, SyncMode::Off);
+        assert_eq!(stored_state(&harness.state_dir).mode, SyncMode::Off);
 
         harness.owner.shutdown().await;
     }
@@ -6109,7 +6171,7 @@ mod tests {
         })
         .await;
         // First list failed -> no entries minted yet.
-        assert!(SyncState::load(&harness.state_dir).entries.is_empty());
+        assert!(stored_state(&harness.state_dir).entries.is_empty());
 
         // Deselect Alpha before first list, then reselect, then deselect again.
         let s1 = harness
@@ -6253,7 +6315,7 @@ mod tests {
         .await;
 
         // The refusal was an answer: no upload is open.
-        let refused = SyncState::load(&harness.state_dir);
+        let refused = stored_state(&harness.state_dir);
         let entry = refused.entries.values().next().unwrap();
         assert!(entry.last_rejection.is_some());
         assert_eq!(entry.sent, None);
@@ -6288,7 +6350,7 @@ mod tests {
             std::fs::Permissions::from_mode(0o700),
         )
         .unwrap();
-        let unsaved = SyncState::load(&harness.state_dir);
+        let unsaved = stored_state(&harness.state_dir);
         let entry = unsaved.entries.values().next().unwrap();
         assert!(entry.last_rejection.is_some() && entry.sent.is_some());
         // The website stored the upload, but neither its answer nor the cleared rejection could be
@@ -6303,7 +6365,7 @@ mod tests {
         })
         .await;
         assert_eq!(server.put_count.load(Ordering::SeqCst), puts_before + 1);
-        let settled = SyncState::load(&harness.state_dir);
+        let settled = stored_state(&harness.state_dir);
         let entry = settled.entries.values().next().unwrap();
         assert_eq!(entry.last_rejection, None);
         assert!(entry.base.is_some());
@@ -6329,7 +6391,7 @@ mod tests {
             server.put_count.load(Ordering::SeqCst),
             puts_before_second + 1
         );
-        assert!(SyncState::load(&harness.state_dir)
+        assert!(stored_state(&harness.state_dir)
             .entries
             .values()
             .next()
@@ -6339,7 +6401,7 @@ mod tests {
 
         // 2. Delete-prune site: restart with missed_scans already at threshold and make state_dir
         // unwritable inside `mock_delete` (after the pre-DELETE state write succeeded).
-        let entry_id = SyncState::load(&harness.state_dir)
+        let entry_id = stored_state(&harness.state_dir)
             .entries
             .keys()
             .next()
@@ -6347,7 +6409,7 @@ mod tests {
             .clone();
         std::fs::remove_file(harness.workspace_dir.join("Alpha.pgn")).unwrap();
         harness.owner.shutdown().await;
-        let mut persisted = SyncState::load(&harness.state_dir);
+        let mut persisted = stored_state(&harness.state_dir);
         persisted.entries.get_mut(&entry_id).unwrap().missed_scans = ABSENCE_DELETE_THRESHOLD;
         persisted.save(&harness.state_dir).unwrap();
 
@@ -6384,7 +6446,7 @@ mod tests {
             std::fs::Permissions::from_mode(0o700),
         )
         .unwrap();
-        assert!(SyncState::load(&harness.state_dir)
+        assert!(stored_state(&harness.state_dir)
             .entries
             .contains_key(&entry_id));
 
@@ -6410,7 +6472,7 @@ mod tests {
             server.delete_count.load(Ordering::SeqCst),
             deletes_before + 1
         );
-        assert!(!SyncState::load(&harness.state_dir)
+        assert!(!stored_state(&harness.state_dir)
             .entries
             .contains_key(&entry_id));
         owner.shutdown().await;
@@ -6908,7 +6970,7 @@ mod tests {
         assert!(!beta.selected);
         assert_eq!(beta.status, LibrarySyncFileStatus::NotSelected);
         // The answer to the held upload was recorded, so nothing is asked or sent again for it.
-        let state = SyncState::load(&harness.state_dir);
+        let state = stored_state(&harness.state_dir);
         let alpha = &state.entries[&puts[0].studio_file_id];
         assert_eq!(alpha.base.as_ref().map(|base| base.server_version), Some(1));
         assert_eq!(alpha.sent, None);
@@ -6958,7 +7020,7 @@ mod tests {
             turn_off_while_held(&harness, release).await;
             assert_eq!(server.put_count.load(Ordering::SeqCst), 1);
 
-            let kept = SyncState::load(&harness.state_dir).kept.unwrap();
+            let kept = stored_state(&harness.state_dir).kept.unwrap();
             let id = server.recorded_puts.lock().unwrap()[0]
                 .studio_file_id
                 .clone();
@@ -7047,7 +7109,7 @@ mod tests {
         })
         .await;
         assert_eq!(server.files.lock().unwrap().len(), 1);
-        let state = SyncState::load(&harness.state_dir);
+        let state = stored_state(&harness.state_dir);
         let entry = state.entries.values().next().unwrap();
         assert!(entry.base.is_some() && !entry.removed_by_deselect);
 
@@ -7056,7 +7118,7 @@ mod tests {
         select(false).await.unwrap();
         entered.await.unwrap();
         turn_off_while_held(&harness, release).await;
-        let kept = SyncState::load(&harness.state_dir).kept.unwrap();
+        let kept = stored_state(&harness.state_dir).kept.unwrap();
         let entry = kept.entries.values().next().unwrap();
         assert!(entry.base.is_none() && entry.removed_by_deselect);
         harness.owner.shutdown().await;
@@ -7768,7 +7830,7 @@ mod tests {
         assert_eq!(busy_row.name, "Busy DB");
         assert_eq!(busy_row.status, LibrarySyncFileStatus::Pending);
         assert!(
-            SyncState::load(&harness.state_dir)
+            stored_state(&harness.state_dir)
                 .entries
                 .values()
                 .all(|e| e.source != SyncSource::Database),
@@ -7819,7 +7881,7 @@ mod tests {
         assert_eq!(synced.state, LibrarySyncState::Synced);
         assert_eq!(server.put_count.load(Ordering::SeqCst), 2);
         assert!(
-            SyncState::load(&harness.state_dir)
+            stored_state(&harness.state_dir)
                 .entries
                 .values()
                 .any(|e| e.source == SyncSource::Database && e.selected),
@@ -7966,7 +8028,7 @@ mod tests {
         })
         .await;
         assert!(
-            SyncState::load(&harness.state_dir).entries.is_empty(),
+            stored_state(&harness.state_dir).entries.is_empty(),
             "entries must still be empty before the first list succeeds"
         );
 
@@ -8169,7 +8231,7 @@ mod tests {
             "overall must not be Synced while an unmatched deferred database is pending"
         );
         assert!(
-            SyncState::load(&harness.state_dir)
+            stored_state(&harness.state_dir)
                 .entries
                 .values()
                 .all(|e| e.source != SyncSource::Database),
@@ -8190,7 +8252,7 @@ mod tests {
         assert_eq!(mega.status, LibrarySyncFileStatus::TooManyGames);
         assert_eq!(synced.state, LibrarySyncState::Synced);
         assert!(
-            SyncState::load(&harness.state_dir)
+            stored_state(&harness.state_dir)
                 .entries
                 .values()
                 .any(|e| e.source == SyncSource::Database && !e.selected),
@@ -8402,7 +8464,7 @@ mod tests {
     }
 
     fn database_entries(harness: &TestHarness) -> Vec<SyncEntry> {
-        SyncState::load(&harness.state_dir)
+        stored_state(&harness.state_dir)
             .entries
             .into_values()
             .filter(|entry| entry.source == SyncSource::Database)
@@ -8580,7 +8642,7 @@ mod tests {
             "overall must not be Synced while an unmatched selected database is deferred"
         );
         assert!(
-            SyncState::load(&harness.state_dir)
+            stored_state(&harness.state_dir)
                 .entries
                 .values()
                 .all(|e| e.source != SyncSource::Database),
@@ -8611,7 +8673,7 @@ mod tests {
             "snapshot must show selected=false immediately after unchecking"
         );
         assert!(
-            SyncState::load(&harness.state_dir)
+            stored_state(&harness.state_dir)
                 .entries
                 .values()
                 .all(|e| e.source != SyncSource::Database),
@@ -8633,7 +8695,7 @@ mod tests {
         .await;
         assert_eq!(synced_while_held.state, LibrarySyncState::Synced);
         assert!(
-            SyncState::load(&harness.state_dir)
+            stored_state(&harness.state_dir)
                 .entries
                 .values()
                 .all(|e| e.source != SyncSource::Database),
@@ -8664,7 +8726,7 @@ mod tests {
                         && !f.selected
                         && f.status == LibrarySyncFileStatus::NotSelected
                 })
-                && SyncState::load(&harness.state_dir)
+                && stored_state(&harness.state_dir)
                     .entries
                     .values()
                     .any(|e| e.source == SyncSource::Database)
@@ -8679,7 +8741,7 @@ mod tests {
         assert_eq!(db_row.status, LibrarySyncFileStatus::NotSelected);
         assert_eq!(minted.state, LibrarySyncState::Synced);
 
-        let persisted_db_entries: Vec<_> = SyncState::load(&harness.state_dir)
+        let persisted_db_entries: Vec<_> = stored_state(&harness.state_dir)
             .entries
             .into_values()
             .filter(|e| e.source == SyncSource::Database)
@@ -9636,12 +9698,12 @@ mod tests {
         })
         .await;
         let id = only_server_id(&server);
-        assert!(SyncState::load(&b.state_dir).entries[&id].sent.is_some());
+        assert!(stored_state(&b.state_dir).entries[&id].sent.is_some());
         edit_while_syncing(&file, BETA_PGN).await;
         sync_now_until(&b, LibrarySyncState::Synced).await;
         assert_eq!(last_if_match(&server).as_deref(), Some("\"1\""));
         assert_eq!(server.contents.lock().unwrap()[&id], BETA_PGN);
-        assert_eq!(SyncState::load(&b.state_dir).entries[&id].sent, None);
+        assert_eq!(stored_state(&b.state_dir).entries[&id].sent, None);
 
         // An upload of a file synced before.
         edit_while_syncing(&file, b"1. c4 c5 *\n").await;
@@ -9771,12 +9833,12 @@ mod tests {
         // Back on A with the same content, it is still deselected and leaves B's row alone, which
         // stays listed as a file to get.
         wait_for_state(&a.owner, &a.workspace, |_| {
-            SyncState::load(&a.state_dir).entries.is_empty()
+            stored_state(&a.state_dir).entries.is_empty()
         })
         .await;
         edit_while_syncing(&a.workspace_dir.join("Alpha.pgn"), ALPHA_PGN).await;
         let back = wait_for_state(&a.owner, &a.workspace, |s| {
-            s.files.len() == 1 && !SyncState::load(&a.state_dir).entries.is_empty()
+            s.files.len() == 1 && !stored_state(&a.state_dir).entries.is_empty()
         })
         .await;
         assert!(!back.files[0].selected);
@@ -9909,7 +9971,7 @@ mod tests {
             s.state == LibrarySyncState::Synced
         })
         .await;
-        assert!(SyncState::load(&b.state_dir).entries[&id].removed_by_deselect);
+        assert!(stored_state(&b.state_dir).entries[&id].removed_by_deselect);
         // Another device uploads the file again: B does not remove it.
         mock_remote_write(
             &server,
@@ -9961,7 +10023,7 @@ mod tests {
             let path = a.workspace_dir.join("Alpha.pgn");
             std::fs::remove_file(&path).unwrap();
             wait_for_state(&a.owner, &a.workspace, |_| {
-                SyncState::load(&a.state_dir).entries.is_empty()
+                stored_state(&a.state_dir).entries.is_empty()
             })
             .await;
             let puts = server.put_count.load(Ordering::SeqCst);
@@ -9969,7 +10031,7 @@ mod tests {
             let back = wait_for_state(&a.owner, &a.workspace, |s| {
                 s.state == LibrarySyncState::Synced
                     && s.files.len() == 1
-                    && !SyncState::load(&a.state_dir).entries.is_empty()
+                    && !stored_state(&a.state_dir).entries.is_empty()
             })
             .await;
             assert_eq!(back.files[0].selected, !unticked);
@@ -10016,7 +10078,7 @@ mod tests {
             }
             let puts = server.put_count.load(Ordering::SeqCst);
             let ids = || -> Vec<String> {
-                let state = SyncState::load(&a.state_dir);
+                let state = stored_state(&a.state_dir);
                 state.entries.into_keys().collect()
             };
             let known = ids();
@@ -10058,7 +10120,7 @@ mod tests {
         a.owner.shutdown().await;
         let path = a.workspace_dir.join("Alpha.pgn");
         std::fs::remove_file(&path).unwrap();
-        let mut state = SyncState::load(&a.state_dir);
+        let mut state = stored_state(&a.state_dir);
         let entry = state.entries.get_mut(&id).unwrap();
         entry.selected = false;
         entry.missed_scans = ABSENCE_DELETE_THRESHOLD;
@@ -10077,7 +10139,7 @@ mod tests {
             multi_device_config(),
         );
         wait_for_state(&a.owner, &a.workspace, |_| {
-            SyncState::load(&a.state_dir).entries.is_empty()
+            stored_state(&a.state_dir).entries.is_empty()
         })
         .await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
@@ -10324,7 +10386,7 @@ mod tests {
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
         assert!(server.files.lock().unwrap().contains_key(&id));
         // The question waits for the user: the state still belongs to the old folder.
-        assert!(SyncState::load(&b.state_dir).entries.contains_key(&id));
+        assert!(stored_state(&b.state_dir).entries.contains_key(&id));
 
         activate_db_root_at(&b, &b.db_dir);
         wait_for_state(&b.owner, &b.workspace, |s| {
@@ -10350,7 +10412,7 @@ mod tests {
         b.owner.sync_now(b.workspace.clone()).await.unwrap();
         wait_for_lists(&b, &server, 2).await;
         answer(&b, LibrarySyncDatabaseFolderAnswer::Keep).await;
-        assert!(!SyncState::load(&b.state_dir).entries.contains_key(&id));
+        assert!(!stored_state(&b.state_dir).entries.contains_key(&id));
         drop(writer);
         b.owner.shutdown().await;
     }
@@ -10400,7 +10462,7 @@ mod tests {
         })
         .await;
         // The answer is stored, so it also survives a restart.
-        let stored = SyncState::load(&b.state_dir);
+        let stored = stored_state(&b.state_dir);
         assert!(stored.pending_removals.contains(&id));
         assert!(!stored.entries.contains_key(&id));
         assert!(server.files.lock().unwrap().contains_key(&id));
@@ -10425,7 +10487,7 @@ mod tests {
         wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
         assert_eq!(server.files.lock().unwrap().len(), 1);
-        assert!(SyncState::load(&b.state_dir).pending_removals.is_empty());
+        assert!(stored_state(&b.state_dir).pending_removals.is_empty());
         assert_eq!(server.content_count.load(Ordering::SeqCst), 0);
         assert!(b.db_dir.join("club.db3").exists());
         b.owner.shutdown().await;
@@ -10494,7 +10556,7 @@ mod tests {
         .await;
         wait_for_lists(&b, &server, LISTS_PAST_THRESHOLD).await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
-        assert!(SyncState::load(&b.state_dir).entries.contains_key(&id));
+        assert!(stored_state(&b.state_dir).entries.contains_key(&id));
         drop(writer);
         wait_for_state(&b.owner, &b.workspace, |s| {
             s.state == LibrarySyncState::DatabaseFolderChanged { count: 1 }
@@ -10512,7 +10574,7 @@ mod tests {
         })
         .await;
         answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
-        assert!(SyncState::load(&b.state_dir).entries.contains_key(&id));
+        assert!(stored_state(&b.state_dir).entries.contains_key(&id));
         drop(writer);
         b.owner.shutdown().await;
     }
@@ -10533,7 +10595,7 @@ mod tests {
         b.owner.sync_now(b.workspace.clone()).await.unwrap();
         wait_for_state(&b.owner, &b.workspace, |s| {
             s.state == LibrarySyncState::Synced
-                && SyncState::load(&b.state_dir).pending_removals.is_empty()
+                && stored_state(&b.state_dir).pending_removals.is_empty()
         })
         .await;
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
@@ -10646,7 +10708,7 @@ mod tests {
             b.owner.turn_off(b.workspace.clone(), mode).await.unwrap();
             server.fail_all_500.store(false, Ordering::SeqCst);
             wait_for_state(&b.owner, &b.workspace, |s| s.state == LibrarySyncState::Off).await;
-            assert_eq!(SyncState::load(&b.state_dir), SyncState::off());
+            assert_eq!(stored_state(&b.state_dir), SyncState::off());
             assert_eq!(
                 server.files.lock().unwrap().contains_key(&id),
                 mode == LibrarySyncTurnOffMode::Keep
@@ -10660,11 +10722,21 @@ mod tests {
         let server = MockServerState::new("acct-1");
         let origin = start_mock_server(Arc::clone(&server)).await;
         let (b, _, id) = device_asked_about_its_databases(&server, &origin).await;
-        // A directory in the state file's place refuses the replacement.
+        // A directory in the state file's place refuses the replacement. The worker may save
+        // between the two steps, which are repeated then.
         let state_file = b.state_dir.path().join(STATE_FILE_NAME);
-        let saved = std::fs::read(&state_file).unwrap();
-        std::fs::remove_file(&state_file).unwrap();
-        std::fs::create_dir(&state_file).unwrap();
+        let deadline = Instant::now() + HANG_GUARD;
+        loop {
+            let removed = std::fs::remove_file(&state_file);
+            let Err(error) = std::fs::create_dir(&state_file) else {
+                break;
+            };
+            assert!(
+                Instant::now() < deadline,
+                "no directory in the state file's place: {error}; removing the file: {removed:?}"
+            );
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
         let refused = b
             .owner
             .answer_database_folder(b.workspace.clone(), LibrarySyncDatabaseFolderAnswer::Remove)
@@ -10677,7 +10749,6 @@ mod tests {
         assert_eq!(turned_off.unwrap_err(), LibrarySyncError::LocalStorage);
         assert!(server.files.lock().unwrap().contains_key(&id));
         std::fs::remove_dir(&state_file).unwrap();
-        std::fs::write(&state_file, saved).unwrap();
         // The question is still open and can be answered at once.
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 0);
         answer(&b, LibrarySyncDatabaseFolderAnswer::Remove).await;
@@ -10797,7 +10868,7 @@ mod tests {
         seed_test_db(&b.db_dir.join("club.db3"), Some("Club"), Some("2"), 2);
         turn_on_synced(&b).await;
         let puts = server.put_count.load(Ordering::SeqCst);
-        let first_root = SyncState::load(&b.state_dir).databases_root;
+        let first_root = stored_state(&b.state_dir).databases_root;
         assert!(first_root.is_some());
 
         // Renamed as a whole, the databases look exactly as before to a scan.
@@ -10806,7 +10877,7 @@ mod tests {
         activate_db_root_at(&b, &other);
         wait_for_state(&b.owner, &b.workspace, |s| {
             s.state == LibrarySyncState::Synced
-                && SyncState::load(&b.state_dir).databases_root != first_root
+                && stored_state(&b.state_dir).databases_root != first_root
         })
         .await;
         assert_eq!(server.put_count.load(Ordering::SeqCst), puts);
@@ -10830,7 +10901,7 @@ mod tests {
         wait_for_state(&b.owner, &b.workspace, |s| {
             s.state == LibrarySyncState::Synced
                 && s.files.is_empty()
-                && !SyncState::load(&b.state_dir).entries.contains_key(&id)
+                && !stored_state(&b.state_dir).entries.contains_key(&id)
         })
         .await;
         b.owner.shutdown().await;
@@ -11744,7 +11815,7 @@ mod tests {
                 server.files.lock().unwrap()[&id].version,
                 1 + u32::from(edited)
             );
-            assert_eq!(SyncState::load(&a.state_dir).kept, None);
+            assert_eq!(stored_state(&a.state_dir).kept, None);
             a.owner.shutdown().await;
         }
     }
@@ -11795,7 +11866,7 @@ mod tests {
         assert_eq!(ticks(other), [("Alpha".to_owned(), true)]);
         a.owner.shutdown().await;
 
-        let state = SyncState::load(&a.state_dir);
+        let state = stored_state(&a.state_dir);
         let restarted = PublishedView::from_state(&state, false);
         assert_eq!(restarted.kept.as_deref(), state.kept.as_ref());
         assert!(state.kept.is_some());
@@ -11886,7 +11957,7 @@ mod tests {
                 "delete" => {
                     std::fs::remove_file(b.workspace_dir.join("Alpha.pgn")).unwrap();
                     past_absence(&b, &server).await;
-                    assert!(SyncState::load(&b.state_dir).entries.is_empty());
+                    assert!(stored_state(&b.state_dir).entries.is_empty());
                 }
                 "untick" => {
                     let unticked = b
@@ -11947,7 +12018,7 @@ mod tests {
             assert_eq!(server.files.lock().unwrap()[THEIR_ID].version, version);
             assert_eq!(server.contents.lock().unwrap()[THEIR_ID], content);
             assert!(file_reads_as(&b.workspace_dir.join("Alpha.pgn"), content));
-            let entry = SyncState::load(&b.state_dir).entries[THEIR_ID].clone();
+            let entry = stored_state(&b.state_dir).entries[THEIR_ID].clone();
             assert!(!entry.name_linked && entry.base.is_some());
             b.owner.shutdown().await;
         }
