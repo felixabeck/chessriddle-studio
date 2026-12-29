@@ -43228,7 +43228,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After a wrong own name is corrected, reviewed games between the two players keep the opponent's side
 
-* **ID:** f-20261229-38 · **Status:** open · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-38 · **Status:** handled · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `reconcile_source` (`src-tauri/src/coach/review_cache.rs:1041-1177`) decides from the content id and the listing alone which stored review is shown, due or deleted. It knows neither the player's side nor that an edited game is the same game, and it deletes a review before its successor exists.
@@ -43238,6 +43238,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** add `user_side` to `SeenGameInput` and `UserSide` to the row `reconcile_source` reads. A `reviewed` row with another side is hidden and due as a rebuild from the stored analysis, whatever its age, until `put_game_summary` writes it. Do not delete the row. Skipped and failed rows need nothing. Regenerate the bindings; update the fake cache and `src-tauri/src/coach/personal_games.rs`. With automatic review off the rebuild must run in the engine-free step of the entry "With automatic review off, paused or without an engine …", otherwise the games stay hidden. One change with the other entries of this Root; the shared rules stand in "Commenting on a reviewed game older than 12 months …".
 * **Proof:** native, red today: summary with side black, reconcile the same id with side white: it is pending with `sheet_only`, and the window does not show it. Renderer, red today: name B, then A: stored side is A's and `analyzeGame` ran once. Control: same side, nothing pending or written.
 * **Prior art:** d-20261129-24 (a changed name restarts the pass) does not cover finished reviews; d-20261128-19 ("must never disagree on the user's side", an agent's decision) supports the repair. Nothing filed.
+* **Done, 2026-12-29:** settled together with f-20261229-37, -38, -39 and -40 in one change (commit "fix(coach): keep the review of an edited, renamed or switched-off game"); decision recorded in the same push.
+* **What changed:** the listing sends the player's side. A review written for the other side is hidden (`UnseenPasses` -1, so that it is never taken for the review of an edited game) and rebuilt from the stored analysis, whatever its age.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"07f452a4bdb6ec948778e430778cf2816bcf251658614241992c1c987270c470","header_sha256":"406a63274bcfe812cf0e7fcfc8073957ea89828a7f9f58171db176ce603b0d84","header_status":"handled","input_sha256":"08373683ccb06d9322a354d345c97a7afa3d066a8b20f6a5bfab115dabd72f0b","kind":"mutation-receipt","operation":"4c3c53c694ee990d4ec4443890a4f11111d4886f5f2b41c2469e0138817fece5","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-38"],"target":"f-20261229-38","v":1} -->
 
 ### In a source with more than 5,000 games, an edited game counts twice and games of a removed name stay in "My games"
 
