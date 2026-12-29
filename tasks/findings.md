@@ -43531,3 +43531,22 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Handled 2026-12-29:** in `f9f8b3d83` (session 5a7a7acb). In the next run, 52552192123, `an_unticked_file_that_was_away_is_not_uploaded_when_it_comes_back` passed on Windows.
 * **The job stayed red in that run** through another test, `a_new_folder_with_a_database_in_use_deletes_and_asks_nothing_yet`: it read the stored sync state while the worker replaced the file, Windows refused the read, and `SyncState::load` answers "sync off" then. Repaired in `263a4d0d2` by session 7453bd2e-f04b-496e-988a-53598e43e74d, which filed it as its own entry through the inbox; that entry stays open until `rust-windows-test` is green.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"09dc0e469e12d48738a7012e6715c8eb1dd421ae4640d3948cac690f1dc8c02f","header_sha256":"23a9ff08ae59fad7a835a569e20cfacbc000c60a4e32feda525cd322ad7e01bb","header_status":"handled","input_sha256":"1479270f84d33f31964386e71d533fa2567c6d443031ce717d1d21ee8268544c","kind":"mutation-receipt","operation":"0b785865ba6a46077a9404dcc52258fa5dcab3665369403b49c873684d505a46","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-55"],"target":"f-20261229-55","v":1} -->
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### CI job rust-windows-test red: the test of a new folder with a database in use finds no stored entry for the synced database
+
+* **ID:** f-20261229-56 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 7453bd2e-f04b-496e-988a-53598e43e74d
+* **Impact class:** tooling
+* **Found by:** Claude Code drain session 7453bd2e-f04b-496e-988a-53598e43e74d, 2026-12-29, `pnpm ci:remote:check` before the push of f-20261229-13
+* **CI run:** 52552192123
+* **Repair owner:** 7453bd2e-f04b-496e-988a-53598e43e74d on tuxedo-atlas, 2026-12-29T15:58:06Z
+* **First red:** this test failed first in this run, on `9f2d3fbe9` (job 162597146151). The job was already red in run 52536162486 through another test (f-20261229-55), whose fix holds: that test passed here.
+* **Where:** `src-tauri/src/library_sync/worker.rs`, test `a_new_folder_with_a_database_in_use_deletes_and_asks_nothing_yet`
+* **Defect:** after the awaited listings the test reads the stored sync state once and does not find the entry of the synced database. The cause is not established yet; to check: a read of the state file while the running worker replaces it.
+* **Failure scenario:** CI log: "panicked at src\library_sync\worker.rs:10497:9: assertion failed: SyncState::load(&b.state_dir).entries.contains_key(&id)". 5423 passed, 1 failed. It refuses every push until a later run is green.
+* **Proof:** the cause reproduced locally, the test green with the fix, and the next `rust-windows-test` green.
+* **Prior art:** f-20261229-55 (another test of the same file, a race with the scan).
