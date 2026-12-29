@@ -291,6 +291,28 @@ function expectSeedRejected(value: ReturnType<typeof defaultTree>) {
     expect(sessionStorage.getItem("invalid")).toBeNull();
 }
 
+test("inspecting a tree reports its state without recording a read status", () => {
+    const corrupt = "not a tree";
+    sessionStorage.setItem("corrupt", corrupt);
+    persistTree("stored", defaultTree());
+
+    expect(storage.inspectTree("missing", false)).toEqual({ kind: "absent" });
+    expect(storage.inspectTree("missing", true).kind).toBe("unavailable");
+    expect(storage.inspectTree("corrupt", false)).toEqual({
+        kind: "unreadable",
+        rawValue: corrupt,
+    });
+    expect(storage.inspectTree("stored", false).kind).toBe("available");
+    for (const id of ["missing", "corrupt", "stored"]) {
+        expect(storage.getStatus(id)).toEqual({ kind: "not-read" });
+    }
+
+    expect(storage.read("stored")).not.toBeNull();
+    sessionStorage.setItem("stored", corrupt);
+    expect(storage.inspectTree("stored", false).kind).toBe("unreadable");
+    expect(storage.getStatus("stored")).toEqual({ kind: "available" });
+});
+
 test("middleware distinguishes an empty legacy owner from a missing durable reference", () => {
     const legacy = crypto.randomUUID();
     const reference = crypto.randomUUID();
