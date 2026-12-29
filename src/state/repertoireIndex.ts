@@ -149,6 +149,14 @@ export function indexedRepertoireColor(
     return color;
 }
 
+/** A chapter's colour: its own, else its file's. */
+export function indexedChapterColor(
+    chapter: IndexedRepertoireChapter,
+    file: Pick<IndexedRepertoireFile, "chapters">,
+): RepertoireColor {
+    return chapter.headers.orientation ?? indexedRepertoireColor(file);
+}
+
 /** Per node of a chapter whether it, or a move above it, is one `starts` names. */
 export function onLineFrom(
     nodes: readonly RepertoireChapterNode[],
@@ -205,6 +213,15 @@ export type RepertoireSnapshot = {
      */
     signature: string | null;
 };
+
+/** Whether the snapshot holds no readable chapter although files may exist. */
+export function repertoireUnreadable(snapshot: RepertoireSnapshot | null): boolean {
+    return (
+        snapshot === null ||
+        snapshot.partialReason === "listing-failed" ||
+        (snapshot.partial && snapshot.files.every((file) => file.chapters.length === 0))
+    );
+}
 
 type Occurrence = { game: number; path: number[] };
 

@@ -908,6 +908,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::saved_conversations::coach_conversation_save,
             coach::saved_conversations::coach_conversation_rename,
             coach::saved_conversations::coach_conversation_delete,
+            coach::repertoire_checks::coach_chessdb_answers,
+            coach::repertoire_checks::coach_chessdb_answer_save,
             coach::coach_import_part,
             coach::coach_import_compare,
             coach::coach_read_game_note,
@@ -1465,6 +1467,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .saved_conversations
                 .configure_for_app(app.handle(), app_data_locked)
                 .map_err(|_| "application data directory could not be acquired")?;
+            app.state::<StudioState>()
+                .repertoire_checks
+                .configure_for_app(app.handle(), app_data_locked)
+                .map_err(|_| "application data directory could not be acquired")?;
             app.state::<StudioState>().pgn_repository.initialize_practice(
                 crate::infra::path_authority::ensure_app_owned_default_dir(
                     &app_data,
@@ -1793,6 +1799,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     state.material_files.shutdown().await;
                                     state.practice_sessions.shutdown().await;
                                     state.saved_conversations.shutdown().await;
+                                    state.repertoire_checks.shutdown().await;
                                     // The speech helper is a child process: reaped here.
                                     state.speech.shutdown().await;
                                     library_sync::shutdown(&state).await;
@@ -2905,7 +2912,17 @@ mod blocking_offload_scans {
             cleanup.contains("state.speech.shutdown().await;"),
             "the speech service is not shut down at exit: {cleanup}"
         );
+        assert!(
+            cleanup.contains("state.repertoire_checks.shutdown().await;"),
+            "the repertoire checks' store is not closed at exit: {cleanup}"
+        );
         assert!(dispatch.contains("app_handle.exit(0)"), "{dispatch}");
+        assert!(
+            source.contains(
+                "                .repertoire_checks\n                .configure_for_app(app.handle(), app_data_locked)"
+            ),
+            "the repertoire checks' store is not configured at startup"
+        );
     }
 
     #[test]

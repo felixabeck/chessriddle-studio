@@ -13,7 +13,7 @@ export const INITIAL_SCORE: Score = {
     wdl: null,
 };
 
-const CP_CEILING = 1000;
+export const CP_CEILING = 1000;
 
 function clamp(value: number, min: number, max: number): number {
     return Math.min(Math.max(value, min), max);

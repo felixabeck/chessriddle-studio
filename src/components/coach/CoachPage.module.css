@@ -126,6 +126,12 @@
   border-color: var(--cf-border);
 }
 
+.checkLine {
+  border: 1px solid var(--cf-border);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--cf-card);
+}
+
 .sectionHeading {
   display: flex;
   align-items: center;

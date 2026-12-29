@@ -96,6 +96,9 @@ import {
   type NativeMenuResource,
 } from "./-appMenu";
 
+// Runs only while a ChessDB check exists or its notice is open, so it stays out of the start.
+const RepertoireCheckHost = lazy(() => import("@/components/coach/RepertoireCheckHost"));
+
 // Its layout library must not weigh on the start, which rarely has a second window.
 const SecondWindowHost = lazy(() => import("@/secondWindow/SecondWindowHost"));
 
@@ -597,6 +600,11 @@ function RootShell() {
         {coachEnabled && <PersonalCoachTurnListener />}
         {coachEnabled && <SavedConversationsHost />}
         <BackgroundReviewHost jotaiStore={jotaiStore} />
+        {coachEnabled && (
+          <Suspense fallback={null}>
+            <RepertoireCheckHost />
+          </Suspense>
+        )}
         <TimedRunWeightsHost />
         <AboutModal opened={aboutOpened} setOpened={setAboutOpened} />
         <ChessBaseGuide />

@@ -68,6 +68,7 @@ import { WriteAccessCard } from "./WriteAccessCard";
 import { fetchValidReviewedWindow } from "@/utils/coach/reviewedWindow";
 import { NotebookSection } from "./NotebookSection";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
+import { RepertoireCheckLine } from "./RepertoireCheckLine";
 import { isReviewProblem, ReviewStatusCard } from "./ReviewStatusCard";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { GameNoteImportDialog } from "./GameNoteImportDialog";
@@ -689,6 +690,8 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                     />
 
                     <WriteAccessCard />
+
+                    <RepertoireCheckLine className={classes.checkLine} />
 
                     <ReviewStatusCard
                       state={reviewState}

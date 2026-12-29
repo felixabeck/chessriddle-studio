@@ -35,7 +35,9 @@ import {
     onOwnMistakeLine,
     onPausedLine,
     repertoireContextWith,
+    indexedChapterColor,
     indexedRepertoireColor,
+    repertoireUnreadable,
     repertoireFilesNamed,
 } from "@/state/repertoireIndex";
 import { currentRepertoireDocument, type RepertoireDocument } from "@/state/repertoireDocument";
@@ -76,7 +78,6 @@ import type { Position } from "@/utils/practicePosition";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { dueFrom } from "@/utils/trainingDay";
 import { getBoardState } from "@/utils/treeReducer";
-import { chapterOrientation } from "@/utils/preparationNotation";
 
 /** Most bytes of the overview; must match `MAX_OVERVIEW_BYTES` in `personal_overview.rs`. */
 export const MAX_OVERVIEW_BYTES = 6 * 1024;
@@ -96,11 +97,6 @@ const MAX_LISTED = 12;
 function lineText(chapter: IndexedRepertoireChapter, nodeIndex: number): string {
     const { moves, startHalfMoves } = movesToNode(chapter.nodes, nodeIndex);
     return formatNumberedLine(moves, startHalfMoves);
-}
-
-/** A chapter's colour: its own, else its file's (O2). */
-function colorOf(chapter: IndexedRepertoireChapter, file: Pick<IndexedRepertoireFile, "chapters">) {
-    return chapterOrientation(chapter.headers.orientation, indexedRepertoireColor(file));
 }
 
 /** The node index where the chapter's main line (first children only) ends within `plies`. */
@@ -154,7 +150,7 @@ function askedPositions(
     for (const chapter of chapters) {
         if (chapter.usable === false) continue;
         const { nodes } = chapter;
-        const color = colorOf(chapter, file);
+        const color = indexedChapterColor(chapter, file);
         const start = chapter.headers.start ?? [];
         const mistakeLine = onOwnMistakeLine(nodes, color);
         const paused = onPausedLine(nodes);
@@ -274,15 +270,6 @@ function cardText(card: Position): string {
     return `${status === "due" ? "due" : `due ${localTodayCalendarDate(dueFrom(card.card))}`}, ${card.card.reps} reviews, ${card.card.lapses} lapses`;
 }
 
-/** Whether the snapshot holds no readable chapter although files may exist. */
-function unreadable(snapshot: RepertoireSnapshot | null): boolean {
-    return (
-        snapshot === null ||
-        snapshot.partialReason === "listing-failed" ||
-        (snapshot.partial && snapshot.files.every((file) => file.chapters.length === 0))
-    );
-}
-
 /**
  * The overview the Coach knows without a look-up (step 18, C): per colour each repertoire file
  * with its chapters' main lines (or its named positions), its number of positions and its
@@ -298,7 +285,7 @@ export async function buildCoachOverview(
     } catch {
         return { kind: "unavailable", reason: "repertoire" };
     }
-    if (unreadable(snapshot)) return { kind: "unavailable", reason: "repertoire" };
+    if (repertoireUnreadable(snapshot)) return { kind: "unavailable", reason: "repertoire" };
     if (!snapshot || snapshot.files.length === 0) return { kind: "none" };
     const sections: OverviewSection[] = [];
     // Each file's deck and document are read once, then counted per colour.
@@ -306,12 +293,14 @@ export async function buildCoachOverview(
     const documents = new Map<string, Promise<RepertoireDocument | null>>();
     for (const color of ["white", "black"] as const) {
         const files = snapshot.files.filter((file) =>
-            file.chapters.some((chapter) => colorOf(chapter, file) === color),
+            file.chapters.some((chapter) => indexedChapterColor(chapter, file) === color),
         );
         if (files.length === 0) continue;
         const entries: OverviewFile[] = [];
         for (const file of files) {
-            const chapters = file.chapters.filter((chapter) => colorOf(chapter, file) === color);
+            const chapters = file.chapters.filter(
+                (chapter) => indexedChapterColor(chapter, file) === color,
+            );
             // Games of one repertoire share their openings: a position counts once (O12).
             const positions = new Set(
                 chapters.flatMap((chapter) => chapter.nodes.map((node) => node.boardState)),
@@ -397,7 +386,7 @@ export async function coachRepertoireFiles(
 ): Promise<RepertoireFileInput[]> {
     if (workspace === null) return [];
     const snapshot = await settledRepertoire(workspace);
-    if (!snapshot || unreadable(snapshot)) {
+    if (!snapshot || repertoireUnreadable(snapshot)) {
         warnSafely("personal Coach: the repertoire files could not be read for the turn");
         return [];
     }
@@ -455,13 +444,14 @@ async function repertoireFileOf(
     const key = fileWorkspaceKey(handle);
     const snapshot = await settledRepertoire(workspace);
     // An unreadable repertoire is not a missing file: the answer is then `unavailable`.
-    if (!snapshot || unreadable(snapshot)) throw new Error("the repertoire could not be read");
+    if (!snapshot || repertoireUnreadable(snapshot))
+        throw new Error("the repertoire could not be read");
     return snapshot.files.find((file) => fileWorkspaceKey(file.file.handle) === key) ?? null;
 }
 
 /** The answer when the repertoire has nothing to read: unreadable, or no files at all. */
 function noRepertoire(snapshot: RepertoireSnapshot | null): PersonalToolOutcome {
-    return unreadable(snapshot) ? error("unavailable") : error("noRepertoire");
+    return repertoireUnreadable(snapshot) ? error("unavailable") : error("noRepertoire");
 }
 
 async function repertoireLookup(
@@ -470,7 +460,7 @@ async function repertoireLookup(
 ): Promise<PersonalToolOutcome> {
     if (!workspace) return error("noRepertoire");
     const snapshot = await settledRepertoire(workspace);
-    if (unreadable(snapshot) || !snapshot || snapshot.files.length === 0) {
+    if (repertoireUnreadable(snapshot) || !snapshot || snapshot.files.length === 0) {
         return noRepertoire(snapshot);
     }
     const color = request.color ?? undefined;
@@ -493,7 +483,7 @@ async function repertoireLookup(
     for (const file of snapshot.files) {
         const chapters = file.chapters.filter(
             (chapter) =>
-                (color === undefined || colorOf(chapter, file) === color) &&
+                (color === undefined || indexedChapterColor(chapter, file) === color) &&
                 chapter.nodes.some((node) => node.boardState === position),
         );
         if (chapters.length === 0) continue;
@@ -527,7 +517,7 @@ function linkOf({ file, chapter }: RepertoirePlace): PersonalRepertoireLink {
             path: [...path],
             halfMoves,
             fen: `${boardState} 0 ${Math.floor(halfMoves / 2) + 1}`,
-            orientation: colorOf(indexed, file),
+            orientation: indexedChapterColor(indexed, file),
         },
     };
 }
@@ -542,7 +532,7 @@ async function repertoireLinks(
 ): Promise<PersonalToolOutcome> {
     if (!workspace) return error("noRepertoire");
     const snapshot = await settledRepertoire(workspace);
-    if (!snapshot || unreadable(snapshot)) return error("unavailable");
+    if (!snapshot || repertoireUnreadable(snapshot)) return error("unavailable");
     const links = codes.flatMap((code) => {
         const place = repertoirePlaceOf(snapshot.files, code);
         return place ? [{ code, link: linkOf(place) }] : [];
@@ -692,7 +682,7 @@ async function practiceResults(
 ): Promise<PersonalToolOutcome> {
     if (!workspace) return error("noRepertoire");
     const snapshot = await settledRepertoire(workspace);
-    if (unreadable(snapshot) || !snapshot || snapshot.files.length === 0) {
+    if (repertoireUnreadable(snapshot) || !snapshot || snapshot.files.length === 0) {
         return noRepertoire(snapshot);
     }
     const files = request.file

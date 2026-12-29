@@ -66,6 +66,7 @@ pub(crate) mod practice_sessions;
 pub(crate) mod prompt;
 pub(crate) mod puzzle_notes;
 pub(crate) mod puzzle_records;
+pub(crate) mod repertoire_checks;
 pub(crate) mod repertoire_files;
 pub(crate) mod repertoire_links;
 pub(crate) mod repertoire_tools;
@@ -118,6 +119,7 @@ pub(crate) use self::personal::{
 };
 pub(crate) use self::picture_position::{PositionReadInput, PositionReading, MAX_POSITION_READS};
 pub(crate) use self::practice_sessions::PracticeSessionStore;
+pub(crate) use self::repertoire_checks::RepertoireCheckStore;
 pub(crate) use self::review_cache::ReviewCache;
 pub(crate) use self::saved_conversations::SavedConversationStore;
 pub(crate) use self::scoresheet::{ScoresheetGame, ScoresheetReadInput, MAX_SCORESHEET_READS};

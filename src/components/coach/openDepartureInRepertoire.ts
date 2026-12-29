@@ -3,6 +3,7 @@ import { type FocusLanding, fileWorkspaceAtom } from "@/state/atoms";
 import {
     type IndexedRepertoireFile,
     type RepertoireSnapshot,
+    indexedChapterColor,
     indexedRepertoireColor,
     repertoireFilesNamed,
 } from "@/state/repertoireIndex";
@@ -18,7 +19,6 @@ import {
     positionBeforeMove,
     type ReviewedGameTarget,
 } from "./openReviewedGame";
-import { chapterOrientation } from "@/utils/preparationNotation";
 
 /** A position of the repertoire: the file, its chapter, and where the chapter has it. */
 export type RepertoirePosition = {
@@ -44,11 +44,7 @@ export function findRepertoirePosition(
     let best: { position: RepertoirePosition; rank: number } | null = null;
     for (const file of snapshot.files) {
         for (const chapter of file.chapters) {
-            if (
-                chapterOrientation(chapter.headers.orientation, indexedRepertoireColor(file)) !==
-                side
-            )
-                continue;
+            if (indexedChapterColor(chapter, file) !== side) continue;
             for (const node of chapter.nodes) {
                 if (node.boardState !== boardState) continue;
                 const rank = (named.has(file) ? 2 : 0) + (node.hasContinuation ? 1 : 0);

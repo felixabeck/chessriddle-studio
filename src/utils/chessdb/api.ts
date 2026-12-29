@@ -76,6 +76,49 @@ class PositionRequests<T> {
     }
 }
 
+/** Asks for the scored moves of the position `fen`; status and scores come back as ChessDB sent them. */
+function requestMoves(fen: string, signal?: AbortSignal) {
+    return remoteHttp.get(requestUrl("queryall", fen), { schema: allResponseSchema, signal });
+}
+
+/** A move ChessDB scored, with its own number from the side to move. */
+export type ChessDbKnownMove = { uci: string; score: number };
+
+export type ChessDbPositionAnswer =
+    | { kind: "known"; moves: ChessDbKnownMove[] }
+    | { kind: "unknown" }
+    /** ChessDB answers this with HTTP 200 when an address asks too often. */
+    | { kind: "rateLimited" }
+    /** Any other status, or an answer without a legal scored move: nothing is known from it. */
+    | { kind: "refused"; status: string };
+
+/**
+ * What ChessDB knows about a position (`getBoardState`), for a check of many positions: one request,
+ * outside the panel's session cache, and never a request to analyse an unknown position. Rejects
+ * with an `HttpError`.
+ */
+export async function queryKnownMoves(
+    boardState: string,
+    signal: AbortSignal,
+): Promise<ChessDbPositionAnswer> {
+    const fen = `${boardState} 0 1`;
+    const response = await requestMoves(fen, signal);
+    if (response.status === "unknown") return { kind: "unknown" };
+    if (response.status === "rate limit exceeded") return { kind: "rateLimited" };
+    const [position] = positionFromFen(fen);
+    const answered = "moves" in response ? response.moves : [];
+    const moves = answered.flatMap((known: ChessDbKnownMove) => {
+        const move = parseUci(known.uci);
+        // Kept natively as a whole number, which is what ChessDB sends.
+        return move && position?.isLegal(move)
+            ? [{ uci: known.uci, score: Math.round(known.score) }]
+            : [];
+    });
+    return moves.length > 0
+        ? { kind: "known", moves }
+        : { kind: "refused", status: response.status };
+}
+
 const moveLists = new PositionRequests<z.infer<typeof allResponseSchema>>();
 const childPvs = new PositionRequests<z.infer<typeof bestResponseSchema>>();
 const queuedPositions = new Set<string>();
@@ -126,7 +169,7 @@ export async function getBestMoves(
     const fen = makeFen(pos.toSetup());
     const response = await moveLists.get(
         fen,
-        () => remoteHttp.get(requestUrl("queryall", fen), { schema: allResponseSchema }),
+        () => requestMoves(fen),
         (value) => "moves" in value && value.moves.length > 0,
     );
     if (response.status === "unknown" || ("moves" in response && response.moves.length === 0)) {
@@ -200,6 +243,9 @@ function chessDbChances(
     return turn === "white" ? { white: win, draw, black: loss } : { white: loss, draw, black: win };
 }
 
+/** Beyond this ChessDB's number tells a mate or a tablebase result, not an evaluation. */
+export const CHESSDB_DECISIVE_SCORE = 150_00;
+
 function chessDBevalToScore(score: number): ScoreValue {
     if (Math.abs(score) > 250_00) {
         return {
@@ -213,7 +259,7 @@ function chessDBevalToScore(score: number): ScoreValue {
             value: (250_00 - Math.abs(score)) * (score > 0 ? 1 : -1),
         };
     }
-    if (Math.abs(score) > 150_00) {
+    if (Math.abs(score) > CHESSDB_DECISIVE_SCORE) {
         return {
             type: "dtz",
             value: (200_00 - Math.abs(score)) * (score > 0 ? 1 : -1),

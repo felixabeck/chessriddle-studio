@@ -40,6 +40,7 @@ import {
 import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNoticeModal";
 import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposalCard";
 import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksProposalCard";
+import { RepertoireCheckLine } from "@/components/coach/RepertoireCheckLine";
 import { repertoireLinkKey } from "@/components/coach/openRepertoireLink";
 import { gameLinkTarget } from "@/components/coach/openReviewedGame";
 import { reviewedGameKey, useOpenReviewedGame } from "@/components/coach/useOpenReviewedGame";
@@ -1093,6 +1094,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   onShowCalendar={handleShowCalendar}
                 />
               </AiTranscriptFrame>
+              <RepertoireCheckLine className={coachClasses.readingOffer} />
               <CoachVoiceOffer className={coachClasses.readingOffer} />
               {reading && <CoachReadingBar reading={reading} />}
               {(start.starting || start.notice) && (

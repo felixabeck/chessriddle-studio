@@ -154,6 +154,7 @@ vi.mock("@/state/coachAvailability", async (importOriginal) => {
 });
 vi.mock("@/components/settings/FolderSwitchModal", () => ({ FolderSwitchDialogHost: () => null }));
 vi.mock("@/components/coach/BackgroundReviewHost", () => ({ BackgroundReviewHost: () => null }));
+vi.mock("@/components/coach/RepertoireCheckHost", () => ({ default: () => null }));
 vi.mock("@/components/panels/practice/TimedRunWeightsHost", () => ({
   default: () => <div data-testid="timed-run-weights" />,
 }));

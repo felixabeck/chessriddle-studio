@@ -22,6 +22,8 @@ pub(crate) struct StudioState {
     pub(crate) practice_sessions: Arc<crate::coach::PracticeSessionStore>,
     /// The Coach's saved conversations (2026-12-15).
     pub(crate) saved_conversations: Arc<crate::coach::SavedConversationStore>,
+    /// What ChessDB answered for the player's repertoire (d-20261229-06).
+    pub(crate) repertoire_checks: Arc<crate::coach::RepertoireCheckStore>,
     /// At most two book helper children at a time over the process.
     pub(crate) book_helpers: Arc<crate::book::BookHelpers>,
     /// The recordings of the voice output.
@@ -45,6 +47,7 @@ impl StudioState {
             material_files: Arc::new(crate::coach::MaterialFileStore::new()),
             practice_sessions: Arc::new(crate::coach::PracticeSessionStore::new()),
             saved_conversations: Arc::new(crate::coach::SavedConversationStore::new()),
+            repertoire_checks: Arc::new(crate::coach::RepertoireCheckStore::new()),
             notebook: Arc::new(crate::coach::NotebookStore::new()),
             book_helpers: Arc::default(),
             voice: Arc::default(),

@@ -444,3 +444,64 @@ test.each([
         chances: undefined,
     });
 });
+
+/** The position a check asks about, as the repertoire index names it. */
+const START_STATE = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+
+function ask(position = START_STATE) {
+    return api.queryKnownMoves(position, new AbortController().signal);
+}
+
+test("a check asks for the moves only: no analysis request, no learn switch, no session cache", async () => {
+    respond(() => ({ status: "ok", moves: [move("e2e4", 3), move("d2d4", -2)] }));
+    const known = {
+        kind: "known",
+        moves: [
+            { uci: "e2e4", score: 3 },
+            { uci: "d2d4", score: -2 },
+        ],
+    };
+    await expect(ask()).resolves.toEqual(known);
+    await expect(ask()).resolves.toEqual(known);
+    respond(() => ({ status: "unknown" }));
+    await expect(ask()).resolves.toEqual({ kind: "unknown" });
+    const urls = transport.mock.calls.map(([input]) => new URL(String(input)));
+    expect(urls.map((url) => url.searchParams.get("action"))).toEqual([
+        "queryall",
+        "queryall",
+        "queryall",
+    ]);
+    expect(urls.every((url) => !url.searchParams.has("learn"))).toBe(true);
+    expect(urls[0].searchParams.get("board")).toBe(`${START_STATE} 0 1`);
+});
+
+test.each([
+    ["the limit, which ChessDB answers with HTTP 200", "rate limit exceeded", "rateLimited"],
+    ["a refused board", "invalid board", "refused"],
+    ["a status ChessDB never sent before", "maintenance", "refused"],
+])("%s is told apart from an unknown position", async (_name, status, kind) => {
+    respond(() => ({ status }));
+    await expect(ask()).resolves.toMatchObject({ kind });
+});
+
+test("ending the check ends its request", async () => {
+    const controller = new AbortController();
+    transport.mockImplementationOnce(
+        (_input, init) =>
+            new Promise((_resolve, reject) =>
+                init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+            ),
+    );
+    const request = api.queryKnownMoves(START_STATE, controller.signal);
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ kind: "abort" });
+});
+
+test("an answer without a legal scored move says nothing about the position", async () => {
+    respond(() => ({ status: "ok", moves: [] }));
+    await expect(ask()).resolves.toEqual({ kind: "refused", status: "ok" });
+    respond(() => ({ status: "ok", moves: [move("e2e5"), move("nonsense")] }));
+    await expect(ask()).resolves.toEqual({ kind: "refused", status: "ok" });
+    respond(() => ({ status: "ok", moves: [move("e2e5", 900), move("e2e4", 1)] }));
+    await expect(ask()).resolves.toEqual({ kind: "known", moves: [{ uci: "e2e4", score: 1 }] });
+});

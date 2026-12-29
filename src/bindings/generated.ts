@@ -885,6 +885,28 @@ async coachConversationDelete(id: string) : Promise<Result<boolean, SavedConvers
 }
 },
 /**
+ * What ChessDB answered earlier for `positions`; one never asked is left out.
+ */
+async coachChessdbAnswers(positions: string[]) : Promise<Result<ChessDbAnswer[], RepertoireCheckError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_chessdb_answers", { positions }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Keeps what ChessDB answered for one position.
+ */
+async coachChessdbAnswerSave(answer: ChessDbAnswer) : Promise<Result<null, RepertoireCheckError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_chessdb_answer_save", { answer }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Reads one part of a notes import with the chosen connection and answers the model's
  * proposals for it (Coach 5a, I3).
  */
@@ -4223,6 +4245,30 @@ chapter: number;
 stamp: string; moves: PauseMove[] }
 export type ChessComGameType = "live" | "daily"
 /**
+ * What ChessDB answered for one position.
+ */
+export type ChessDbAnswer = { 
+/**
+ * The renderer's key of the position (`getBoardState`).
+ */
+position: string; 
+/**
+ * When it was asked, in milliseconds since the epoch.
+ */
+askedAt: number; 
+/**
+ * Empty when ChessDB does not know the position.
+ */
+moves: ChessDbMove[] }
+/**
+ * One move of an answer as ChessDB gave it.
+ */
+export type ChessDbMove = { uci: string; 
+/**
+ * ChessDB's own number, from the side to move.
+ */
+score: number }
+/**
  * This handle has no conversion into a Lichess handle at the provider boundary.
  */
 export type ChessRiddleAccountHandle = string
@@ -7150,6 +7196,22 @@ renumbered: RenumberedGame[] }
  * A tracked game's new number, and its new stamp when the tracked stamp was still current.
  */
 export type RenumberedGame = { old: number; new: number; stamp: string | null }
+/**
+ * Closed, path-free error vocabulary of the repertoire check's commands.
+ */
+export type RepertoireCheckError = 
+/**
+ * No app-data lock, a newer schema, or the store closed until Studio starts again.
+ */
+"unavailable" | 
+/**
+ * An argument failed validation.
+ */
+"invalidInput" | 
+/**
+ * A statement failed (details logged natively only).
+ */
+"storage" | "cancelled"
 export type RepertoireFileInput = { handle: FileWorkspaceHandle; name: string; 
 /**
  * The side the file is played from; absent when its chapters do not agree.

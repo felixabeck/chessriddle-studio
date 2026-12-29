@@ -2,6 +2,7 @@ import type {
     CoachError,
     NotebookError,
     ReviewCacheError,
+    RepertoireCheckError,
     SavedConversationError,
 } from "@/bindings";
 
@@ -145,6 +146,23 @@ export const SavedConversationCommandError = savedConversationBoundary.CommandEr
 export type SavedConversationCommandError = ClosedCommandError<SavedConversationError>;
 /** The code of any failure of a saved-conversation command, a refused call included. */
 export const savedConversationErrorCode = savedConversationBoundary.errorCode;
+
+const repertoireCheckErrors: Record<RepertoireCheckError, true> = {
+    unavailable: true,
+    invalidInput: true,
+    storage: true,
+    cancelled: true,
+};
+
+const repertoireCheckBoundary = createClosedCommandError(
+    "RepertoireCheckCommandError",
+    repertoireCheckErrors,
+    "storage",
+);
+
+/** Only the repertoire check's closed native error vocabulary crosses this boundary. */
+export const RepertoireCheckCommandError = repertoireCheckBoundary.CommandError;
+export type RepertoireCheckCommandError = ClosedCommandError<RepertoireCheckError>;
 
 const notebookErrors: Record<NotebookError, true> = {
     unavailable: true,

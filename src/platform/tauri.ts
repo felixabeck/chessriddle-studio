@@ -25,6 +25,7 @@ import {
     CoachCommandError,
     NotebookCommandError,
     ReviewCacheCommandError,
+    RepertoireCheckCommandError,
     SavedConversationCommandError,
 } from "./coach";
 import { error as logError, getCurrentWindow } from "./native";
@@ -124,6 +125,8 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachConversationSave", SavedConversationCommandError],
     ["coachConversationRename", SavedConversationCommandError],
     ["coachConversationDelete", SavedConversationCommandError],
+    ["coachChessdbAnswers", RepertoireCheckCommandError],
+    ["coachChessdbAnswerSave", RepertoireCheckCommandError],
     ["notebookListEntries", NotebookCommandError],
     ["notebookCreateEntry", NotebookCommandError],
     ["notebookImportCheck", NotebookCommandError],
