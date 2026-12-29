@@ -42942,7 +42942,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Removing a training area in the plan editor takes it off all past sessions, tasks and materials without a notice, and there is no way back
 
-* **ID:** f-20261229-20 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-20 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `src/components/coach/TrainingPlanDialog.tsx:467-480`, `:655-666`, `:386-391`; `src-tauri/src/coach/notebook/training.rs:1619-1633`
@@ -42951,6 +42951,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** show a notice in the dialog for each stored area missing from the draft, compared by id with the plan the dialog was opened with (so after the entry on the open training plan editor). It follows the notice the same dialog already shows for a Coach proposal and costs no extra click. It needs its own sentence in all catalogues, naming sessions, tasks and materials; the present one says "not in this proposal". Also keep the id when a removed area is added again under the same name (ignoring case) before Save, as the Coach's whole-plan write does (`with_kept_area_ids`). Extend the Guide sentence (`src/components/assistant/topics/coach-training.md:19`) by tasks and materials. Ruled out: a confirm step (one more click at every removal) and an Undo for the player's own save (a stored record, too large for a few times a year).
 * **Proof:** dialog test: open a stored plan, remove an area: the notice names it (red today). Remove and add the same name: Save sends the old id (red today). Controls: a row never saved, and a rename, show nothing.
 * **Prior art:** f-20261224-48, d-20261221-20.
+* **Done 2026-12-29, with f-20261229-15:** under the area list the plan editor names every stored area the player removed and says that its sessions, tasks and materials stay without an area (`Coach.Training.PlanDialog.RemovedAreas`, 20 catalogues; Guide sentence in every language). A removed area added again under the same name (case ignored) keeps its id on save (`withStoredAreaIds`, shared with the Coach proposal mapping). A proposal's own banner drops an area the player adds back.
+* **Placement:** under the list, where the player removes the area; the top of the dialog is scrolled out of view there. The Coach proposal's banner keeps its place and text.
+* **Commit:** ee4e3afde
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"2d7ee838ddc4403af479d750732aa4f3e63e45a7d06745f411efa7e29e3270fa","header_sha256":"cce1ccde13c0868090270ffcc60be1fd7b39cd1828cba0c0dc51b67834b08499","header_status":"handled","input_sha256":"81aba4416fc083c2e13210f322edc727ef1651fc98caa90c87dfae1f159a5860","kind":"mutation-receipt","operation":"261dded5f0074e91679e9f10c8c519ff3a119c57437573b850e0e118eed0602d","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-20"],"target":"f-20261229-20","v":1} -->
 
 ### Changing the filter or the grouping of training materials cancels a running file read without a word, and closes an open text editor with its draft
 
