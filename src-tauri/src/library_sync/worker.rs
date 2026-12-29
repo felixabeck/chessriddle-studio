@@ -4567,7 +4567,9 @@ mod tests {
     /// plain `std::fs::write` truncates first, so a scan in that window hashed the empty file and
     /// published a conflict for bytes the file never kept; an answer to that conflict is then
     /// correctly dropped as outdated and the test waited forever (f-20261209-02). The bytes are
-    /// staged outside the synced folder and renamed in, so a scan sees the old or the new file.
+    /// staged outside the synced folder and renamed in, so a scan sees the old or the new file. The
+    /// same holds for a file that comes back: seen half written, it has no game to upload yet, and
+    /// the sync counts as done (CI run 52536162486).
     /// On Windows the rename fails while a scan holds the file open without share-delete, so it
     /// retries within the hang guard.
     async fn edit_while_syncing(path: &std::path::Path, bytes: &[u8]) {
@@ -9772,7 +9774,7 @@ mod tests {
             SyncState::load(&a.state_dir).entries.is_empty()
         })
         .await;
-        std::fs::write(a.workspace_dir.join("Alpha.pgn"), ALPHA_PGN).unwrap();
+        edit_while_syncing(&a.workspace_dir.join("Alpha.pgn"), ALPHA_PGN).await;
         let back = wait_for_state(&a.owner, &a.workspace, |s| {
             s.files.len() == 1 && !SyncState::load(&a.state_dir).entries.is_empty()
         })
@@ -9963,7 +9965,7 @@ mod tests {
             })
             .await;
             let puts = server.put_count.load(Ordering::SeqCst);
-            std::fs::write(&path, ALPHA_PGN).unwrap();
+            edit_while_syncing(&path, ALPHA_PGN).await;
             let back = wait_for_state(&a.owner, &a.workspace, |s| {
                 s.state == LibrarySyncState::Synced
                     && s.files.len() == 1
@@ -10081,7 +10083,7 @@ mod tests {
         assert_eq!(server.delete_count.load(Ordering::SeqCst), 1);
 
         let puts = server.put_count.load(Ordering::SeqCst);
-        std::fs::write(&path, ALPHA_PGN).unwrap();
+        edit_while_syncing(&path, ALPHA_PGN).await;
         let back = wait_for_state(&a.owner, &a.workspace, |s| {
             s.state == LibrarySyncState::Synced && s.files.len() == 1
         })
