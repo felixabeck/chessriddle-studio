@@ -5367,9 +5367,15 @@ test("Personal Coach: the newest saved conversation is open after a start, and a
     expect(turn).toContain("Which move exactly?");
     expect(turn).toContain("After the minority attack on move 19.");
     expect(turn).not.toContain("Two endgame sessions.");
-    // Saved with the answer, and once more when the answer's turn id is known; never another one.
-    await expect.poll(async () => (await calls("coach_conversation_save")).length).toBe(2);
+    // The newest save holds the answer with its turn id. The answer may be saved once before it: the
+    // saver joins changes that follow each other at once. Never another conversation.
+    const { id: turnId } = JSON.parse(turn) as { id: string };
+    expect(turnId).toBeTruthy();
+    await expect
+        .poll(async () => (await calls("coach_conversation_save")).at(-1) ?? "")
+        .toContain(turnId);
     const saves = await calls("coach_conversation_save");
+    expect(saves.length).toBeLessThanOrEqual(2);
     for (const saved of saves) {
         expect(saved).toContain(earlier);
         expect(saved).toContain("Move 23.");
