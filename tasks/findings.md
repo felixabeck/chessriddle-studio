@@ -43354,7 +43354,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A review the player asked the Coach for is dropped without a word when the game gets a comment before it was reviewed
 
-* **ID:** f-20261229-41 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-41 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: probe with the real reviewer and the repository's fake cache; the code was read a second time. Not reproduced in the running app.
 * **Where:** `src/utils/coach/backgroundReviewer.ts:1125-1160` (`requestedGames`); `src/state/reviewRequests.ts` (`ReviewRequest`); `src/state/atoms/reviewRequests.ts`
@@ -43363,6 +43363,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** store row number and date key with the request and move it to the listed game that fits; compare the moves, because no stored analysis proves the fit. A request whose game is really gone still ends. The fields are optional, so stored requests stay readable.
 * **Proof:** red today: request, comment, resume: one review. Control: a deleted game ends its request.
 * **Prior art:** `docs/coach.md` ends a request when the game "is certainly gone", which is not the case here; the comment of `reviewRequestsAtom` keeps requests "because the Coach said that the review will happen". d-20261219-08.
+* **Handled:** 2026-12-29, commit 9eec0c9d2 (drain session, inline tier). A request now stores the game's row, date key and stored-analysis key (the played moves) as an optional `identity`. When the listing no longer holds the requested content id, the reviewer looks for a listed game with the same moves at the same row or, once the requested game is certainly gone, of the same day, and moves the request in its place in the queue with its age kept. A deleted game still ends its request, and so does a request stored before this change once its game was edited. When a game that may be the one cannot be read, the request waits and one line is logged.
+* **Proof:** the new tests go red without the search, without the move comparison, without the coverage guard, without the once-per-pass guard, with the old ids given to `settledGames`, and when a failed read counts as "not the game". Not tried in the running app.
+* **Rejected:** ending or keeping the request by coverage alone (the game would still never be reviewed); matching by row and day without the moves (another game of that day would be reviewed instead).
+* **Decision:** d-20261229-25 (total bundle ceiling).
+* **Left open:** f-20261229-43 needs f-20261229-42 first (its own second trap); f-20261229-42, f-20261229-45 and f-20261229-28 have other file sets (cache schema, sheets, catalogues).
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"9e217dc821bfa6a08de2d1e0ed4cb0723594a0786cb9a33678efc47d3c489eb4","header_sha256":"25f10b7d810b23672c010ad58150ad71616eede9a39eb087669b28f3c88cd6dc","header_status":"handled","input_sha256":"5e29d051a6ff3827f4c8738f146dcae8be82b9582ddc6c2533581e31534ef9d4","kind":"mutation-receipt","operation":"e58855b11cecf5e6768e2a4f5e4b1471bc209676c3ec37f77b96703418e39a6c","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-41"],"target":"f-20261229-41","v":1} -->
 
 ### A broken engine uses up the tries of the newest games, and automatic review never offers them again
 
