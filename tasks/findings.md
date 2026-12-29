@@ -42794,7 +42794,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The Coach is not told which My games tab is open, nor that Game notes are filtered by a kind of mistake
 
-* **ID:** f-20261229-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-09 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `src/components/coach/coachPageContext.ts:23-39`, `:124-198`; `src/components/coach/CoachPage.tsx:336-368`, `:485-486`; `src/components/coach/NotebookSection.tsx:246`, `:777-816`; `src/components/coach/coachPageState.ts` (`CoachNotebookSnapshot`)
@@ -42803,6 +42803,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** Pass the games view and add a line such as "Tab: Setup". On a wide page all cards are visible, so say so (or name the tab only when the tab bar is shown) and keep the Insights text there. Add the chosen kind of mistake by name to the notebook snapshot and to the "Tab: ... | Search: ..." line. Do not add lists of games.
 * **Proof:** Red today in `src/components/coach/coachPageContext.test.ts`: My games with the Setup tab must name it; game notes with a filter must name the filter. Also through the real snapshot in `coachPageContextWiring.test.tsx`. Control: Insights and an unfiltered list keep their text.
 * **Prior art:** `d6a53d70c` (2026-12-16) added the tabs after the context was written; `tasks/decisions.md:18508` (each Training view publishes its own context).
+* **Done 2026-12-29, with f-20261229-17:** the page text for My games names the Reviewed games or Setup tab and says that the Insights figures below it are not shown now. On a wide page, where the stylesheet hides the tab bar and every card shows, and on Insights, the text is as before. Game notes name the chosen kind of mistake after the search.
+* **Proof:** `coachPageContext.test.ts`, `CoachPage.test.tsx` (through the registered provider) and `GameNotesTab.test.tsx` (through the real snapshot); the tab and filter tests are red on the old source. The wide page's hidden tab bar is checked in the browser (`e2e/coach-page.spec.ts`).
+* **Commit:** "fix(coach): keep unsaved Profile text and name the open view to the Coach".
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"1afce9d80e1ea587d374a8c72105e50f646b3340b2bd259afc0440288d1e9b54","header_sha256":"3158cdd4434127f979ba4d59d208091fd11085c40e4ba6f7dc16375faebaa9aa","header_status":"handled","input_sha256":"9d20b9c6b579f4ca495d8969f71d0e3e4d60de52b943bac1b2e431f7a94dee47","kind":"mutation-receipt","operation":"22b575882cdf3b3334eb28afdef2e4b3f205f04b7bfc6122acc6d6663bcec153","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-09"],"target":"f-20261229-09","v":1} -->
 
 ### The Coach writes a game the player started editing after the question was sent
 
