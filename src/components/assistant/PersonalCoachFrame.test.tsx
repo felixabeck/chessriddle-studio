@@ -2694,6 +2694,67 @@ describe("PersonalCoachPanel: a question that waits for the running answer (2026
     await expectStoppedAndSent(mounted, "Correction");
   });
 
+  async function askThenChange(
+    accepted: string[],
+    change: (store: ReturnType<typeof createStore>) => unknown,
+  ) {
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+    const mounted = await mountRunning();
+    const { store, el } = mounted;
+    await act(async () => store.set(personalCoachNoticeAcceptedAtom, accepted));
+    await act(async () => typeDraft(el, "Correction"));
+    await press(el, "Enter");
+    expect(waitingText(el)).toContain("Correction");
+    mocks.coachModels.mockResolvedValue({
+      models: [
+        {
+          id: "gpt-6.3-astra",
+          name: "GPT-6.3 Astra",
+          effortLevels: ["low", "medium"],
+          defaultEffort: "medium",
+        },
+      ],
+    });
+    await act(async () => void (await change(store)));
+    await vi.waitFor(() => expect(mocks.coachModels).toHaveBeenLastCalledWith("conn-2"));
+    await act(async () => {});
+    return mounted;
+  }
+
+  // As the model menu chooses it: the model and its effort come from the connection's defaults.
+  const chooseConn2 = (store: ReturnType<typeof createStore>) =>
+    store.set(coachSelectionAtom, selectCoachConnection("conn-2"));
+  // The stored choice stays, and the panel shows the only connection left.
+  const removeConn1 = (store: ReturnType<typeof createStore>) => {
+    mocks.coachConnections.mockResolvedValue([CONN_2]);
+    return store.set(coachConnectionsAtom);
+  };
+
+  test.each([
+    ["chosen", chooseConn2],
+    ["the only one left", removeConn1],
+  ])("a question that waits goes to the connection that is %s meanwhile", async (_, change) => {
+    const mounted = await askThenChange(["conn-1", "conn-2"], change);
+    await click(mounted.el.querySelector('[data-testid="personal-coach-waiting-send-now"]'));
+    await expectStoppedAndSent(mounted, "Correction");
+    expect(mocks.personalTurn.mock.calls[1][2]).toMatchObject({
+      connection: "conn-2",
+      model: "gpt-6.3-astra",
+      effort: "medium",
+    });
+  });
+
+  test("a question waiting when a connection without an accepted notice is chosen comes back", async () => {
+    const { el, rejectTurn, turn } = await askThenChange(["conn-1"], chooseConn2);
+    await click(el.querySelector('[data-testid="personal-coach-waiting-send-now"]'));
+    await act(async () => {
+      rejectTurn(new CoachCommandError("cancelled"));
+      await turn;
+    });
+    await vi.waitFor(() => expect(el.querySelector("textarea")?.value).toBe("Correction"));
+    expect(mocks.personalTurn).toHaveBeenCalledOnce();
+  });
+
   test("Escape stops the answer, and a question sent while it stops goes out after it", async () => {
     const mounted = await mountRunning();
     const { el } = mounted;

@@ -1,13 +1,18 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useAtomValue, useStore as useAtomStore } from "jotai";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, PersonalTurnWork } from "@/bindings";
 import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
 import { effectiveOwnNamesAtom, fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
-import { personalCoachNoticeAcceptedAtom, personalRunningTurnAtom } from "@/state/personalCoach";
+import {
+    personalCoachNoticeAcceptedAtom,
+    personalRunningTurnAtom,
+    personalWaitingQuestionAtom,
+} from "@/state/personalCoach";
 import {
     addWaitingQuestion,
+    retargetWaitingQuestion,
     type PersonalSendRequest,
     sendPersonalCoachMessage,
     type WaitingQuestionRefusal,
@@ -136,6 +141,15 @@ export function usePersonalCoachSend(
     const model = chosen.model?.id ?? null;
     const { effort } = chosen;
     const language = i18n.language;
+
+    // A question that waits goes to the model this panel shows, also when it was chosen after
+    // asking.
+    const waiting = useAtomValue(personalWaitingQuestionAtom);
+    const { selection: stored } = selection;
+    useEffect(() => {
+        if (!waiting || !ready || !connection || !model) return;
+        retargetWaitingQuestion(atoms, stored, { connection, model, effort });
+    }, [atoms, connection, effort, model, ready, stored, waiting]);
 
     // The request a question goes out with, sent now or after the running answer.
     const requestOf = useCallback(

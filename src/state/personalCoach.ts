@@ -10,6 +10,7 @@ import type {
     PersonalPlanProposal,
     PersonalSegment,
 } from "@/bindings";
+import type { CoachSelection } from "./coach";
 import type { PersonalSendRequest } from "./personalCoachTurns";
 import {
     type AiConversation,
@@ -395,6 +396,8 @@ export const personalAttachmentsAtom = createChatAttachmentsAtom();
 export type PersonalWaitingQuestion = {
     /** The request as it will be sent: the questions one after another, all their pictures. */
     request: PersonalSendRequest;
+    /** The stored model choice `request` was made for; another one is never sent the question. */
+    selection: CoachSelection;
     /** Sent after the running turn was orphaned: it goes out however that turn ends. */
     afterOrphan: boolean;
 };

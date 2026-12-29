@@ -30,7 +30,13 @@ import {
     nextAsked,
     startNextRound,
 } from "./aiTurnController";
-import { MAX_QUESTION_CHARS } from "./coach";
+import {
+    coachConnectionsAtom,
+    type CoachSelection,
+    coachSelectionAtom,
+    effectiveCoachConnection,
+    MAX_QUESTION_CHARS,
+} from "./coach";
 import { coachWritesAtom } from "./atoms/coachWrites";
 import { fileWorkspaceAtom } from "./atoms/directories";
 import { closingTabsAtom, tabsAtom } from "./atoms/tabs";
@@ -78,6 +84,11 @@ export type PersonalSendRequest = {
     gamesPacket?: string;
     /** The stored practice session a `practiceFeedback` turn is about (f-20261212-03). */
     practiceSession?: string;
+    /**
+     * What the open page showed when a question that waited was asked; `null` when it showed
+     * nothing. Absent for a question sent at once, whose page is read as the turn starts.
+     */
+    pageText?: string | null;
     /** When a question that waited was asked (`nextAsked`); the transcript showed it then. */
     asked?: number;
     /** Optional date injection for deterministic tests. */
@@ -343,9 +354,13 @@ const controller = createAiTurnController<
     reservationOf: (request) =>
         request.board ? analysisReservation(request.board.tab) : NATIVE_READ_RESERVATION,
     prepare: async (atoms, request) => {
-        // C3b / C5: capture the open page's context once when the question is sent, before any
-        // async wait, so a later page change cannot alter this turn.
-        const pageText = readPageContext(request.page);
+        // C3b / C5: the open page's context belongs to the moment of asking. A question that waited
+        // brings it; for any other it is read here, once and before any async wait, so a later page
+        // change cannot alter this turn.
+        const pageText =
+            request.pageText === undefined
+                ? readPageContext(request.page)
+                : (request.pageText ?? undefined);
         let board: PersonalBoardInput | null | undefined;
         if (request.board) {
             const boardSend = request.board;
@@ -527,7 +542,9 @@ export type WaitingQuestionRefusal = "tooLong" | "tooManyPictures";
 
 /**
  * Lets `request` wait for the running answer (2026-12-10). A question already waiting takes this
- * one after a blank line, with its pictures; the newest request's model, page and board go out.
+ * one after a blank line, with its pictures; the newest request's page and board go out. The page is
+ * read now, because the player may leave it while the question waits. The model is the one chosen
+ * when the question goes out (`retargetWaitingQuestion`).
  * Refused, and nothing changes, when the joined question would be longer than a question may be
  * or carry more pictures than one may. With no turn running any more it is sent at once.
  */
@@ -547,6 +564,7 @@ export function addWaitingQuestion(
         ...request,
         question,
         pictures,
+        pageText: readPageContext(request.page) ?? null,
         asked: nextAsked(),
     };
     if (pictures.length === 0) delete joined.pictures;
@@ -558,9 +576,38 @@ export function addWaitingQuestion(
     }
     atoms.set(personalWaitingQuestionAtom, {
         request: joined,
+        selection: atoms.get(coachSelectionAtom),
         afterOrphan: waiting ? waiting.afterOrphan : (running?.orphaned ?? false),
     });
     return null;
+}
+
+/** Whether two choices are the same; another window's arrives as a new object. */
+function sameSelection(a: CoachSelection, b: CoachSelection): boolean {
+    return a.connection === b.connection && a.model === b.model && a.effort === b.effort;
+}
+
+/**
+ * Points the waiting question at `target`, the model the panel shows for the stored choice
+ * `selection`, when that is another one than at the moment of asking. The target is compared too: a
+ * sole connection is used without being chosen, so replacing it leaves the choice as it was. The
+ * caller has checked that `target` is there and that its connection accepted the notice.
+ */
+export function retargetWaitingQuestion(
+    atoms: Atoms,
+    selection: CoachSelection,
+    target: Pick<PersonalSendRequest, "connection" | "model" | "effort">,
+): void {
+    const waiting = atoms.get(personalWaitingQuestionAtom);
+    if (!waiting) return;
+    if (sameSelection(waiting.selection, selection) && sameSelection(waiting.request, target)) {
+        return;
+    }
+    atoms.set(personalWaitingQuestionAtom, {
+        ...waiting,
+        request: { ...waiting.request, ...target },
+        selection,
+    });
 }
 
 /** Takes the waiting question out of the line, for the composer to edit or to drop. */
@@ -597,8 +644,18 @@ function settleWaitingQuestion(atoms: Atoms, answeredOrStopped: boolean): void {
     if (controller.activeTurnCount() > 0) return;
     // It would not start: the player turned the Coach off for its connection meanwhile, or the
     // board tab it was asked from began to close. It goes back instead of ending as cancelled.
+    // Nor does it go to a model the player has left: a choice no panel could follow
+    // (`retargetWaitingQuestion`: its models still load, its notice is not accepted, no panel is open)
+    // gives it back as well. So does an unchanged choice that no longer means its connection: that
+    // one was removed or needs a sign-in, or a second one makes the player choose.
     const { request } = waiting;
+    const selection = atoms.get(coachSelectionAtom);
+    const connections = atoms.get(coachConnectionsAtom);
     const cannotStart =
+        !sameSelection(waiting.selection, selection) ||
+        (connections.status === "ready" &&
+            effectiveCoachConnection(selection.connection, connections.connections)?.handle !==
+                request.connection) ||
         !atoms.get(personalCoachNoticeAcceptedAtom).includes(request.connection) ||
         (request.board !== undefined && personalBoardAbandoned(atoms, request.board));
     if ((!answeredOrStopped && !waiting.afterOrphan) || cannotStart) {

@@ -17,6 +17,7 @@ import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 const mocks = vi.hoisted(() => ({
     coachAvailable: vi.fn(),
     coachConnectionHandles: vi.fn(),
+    coachConnections: vi.fn(),
     prepareNativeRead: vi.fn(),
     cancelNativeRead: vi.fn(),
     personalTurn: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("@/platform/tauri", () => ({
     tauri: {
         coachAvailable: mocks.coachAvailable,
         coachConnectionHandles: mocks.coachConnectionHandles,
+        coachConnections: mocks.coachConnections,
         prepareNativeRead: mocks.prepareNativeRead,
         cancelNativeRead: mocks.cancelNativeRead,
         personalTurn: mocks.personalTurn,
@@ -73,7 +75,7 @@ const {
     stopPersonalCoachTurn,
     takeWaitingQuestion,
 } = await import("./personalCoachTurns");
-const { MAX_QUESTION_CHARS } = await import("./coach");
+const { coachConnectionsAtom, coachSelectionAtom, MAX_QUESTION_CHARS } = await import("./coach");
 const {
     coachNotebookRevisionAtom,
     consumePlanProposalReviewRequest,
@@ -1954,6 +1956,134 @@ describe("a question that waits for the running answer (2026-12-10)", () => {
         expect(store.get(personalWaitingQuestionAtom)).toBeNull();
         expect(store.get(personalDraftAtom)).toBe("Second");
         expect(store.get(personalConversationAtom).messages).toHaveLength(2);
+    });
+
+    test.each([
+        ["another page is shown", () => "Section: Training"],
+        ["the page is gone", null],
+    ])("goes out with the page it was asked about when %s by then", async (_, later) => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        let page: string | null = "Section: Notebook";
+        registerPageContextProvider("coach", () => page);
+        addWaitingQuestion(store, { ...base, question: "Which of these first?" });
+        if (later) page = later();
+        else clearPageContextRegistryForTests();
+
+        cmd.resolve({ type: "completed", text: "A", segments: [] });
+        await sent;
+
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        expect(mocks.personalTurn.mock.calls[1][2]).toMatchObject({
+            page: "coach",
+            pageText: "Section: Notebook",
+        });
+    });
+
+    test("a joined question carries the page of the newest one", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        let page = "Section: Notebook";
+        registerPageContextProvider("coach", () => page);
+        addWaitingQuestion(store, { ...base, question: "Second" });
+        page = "Section: Training";
+        addWaitingQuestion(store, { ...base, question: "Third" });
+        page = "Section: Profile";
+
+        cmd.resolve({ type: "completed", text: "A", segments: [] });
+        await sent;
+
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        expect(mocks.personalTurn.mock.calls[1][2].pageText).toBe("Section: Training");
+    });
+
+    test.each([
+        ["is still the only one", { "conn-1": "ready" }, 2],
+        ["is gone", { "conn-2": "ready" }, 1],
+        ["needs a new sign-in", { "conn-1": "signInAgain" }, 1],
+        ["is one of two and none is chosen", { "conn-1": "ready", "conn-2": "ready" }, 1],
+    ])(
+        "with no panel open, a connection that %s decides whether it goes out",
+        async (_, listed, turns) => {
+            const store = createStore();
+            store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+            const { cmd, sent } = await startRunning(store);
+            addWaitingQuestion(store, { ...base, question: "Second" });
+            mocks.coachConnections.mockResolvedValue(
+                Object.entries(listed).map(([handle, status]) => ({ handle, status })),
+            );
+            await store.set(coachConnectionsAtom);
+
+            cmd.resolve({ type: "completed", text: "A", segments: [] });
+            await sent;
+
+            await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(turns));
+            await vi.waitFor(() => expect(activePersonalTurnCount()).toBe(0));
+            expect(store.get(personalDraftAtom)).toBe(turns === 1 ? "Second" : "");
+        },
+    );
+
+    test("a page that showed nothing when it was asked is not read again when it goes out", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        addWaitingQuestion(store, { ...base, question: "Second" });
+        registerPageContextProvider("coach", () => "Section: Training");
+
+        cmd.resolve({ type: "completed", text: "A", segments: [] });
+        await sent;
+
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        expect(mocks.personalTurn.mock.calls[1][2].pageText).toBeUndefined();
+    });
+
+    test.each([
+        ["connection", { connection: "conn-2", model: null, effort: null }],
+        ["model", { connection: "conn-1", model: "gpt-cheap", effort: null }],
+        ["effort", { connection: "conn-1", model: "gpt-test", effort: "low" }],
+    ])(
+        "gives it back instead of sending it to the model left by another %s",
+        async (_, selection) => {
+            const store = createStore();
+            store.set(personalCoachNoticeAcceptedAtom, ["conn-1", "conn-2"]);
+            store.set(coachSelectionAtom, {
+                connection: "conn-1",
+                model: "gpt-test",
+                effort: null,
+            });
+            const { cmd, sent } = await startRunning(store);
+            addWaitingQuestion(store, { ...base, question: "Second" });
+            store.set(coachSelectionAtom, selection);
+
+            cmd.resolve({ type: "completed", text: "A", segments: [] });
+            await sent;
+
+            expect(mocks.personalTurn).toHaveBeenCalledOnce();
+            expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+            expect(store.get(personalDraftAtom)).toBe("Second");
+        },
+    );
+
+    test("the same choice arriving as a new object still sends it", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const chosen = { connection: "conn-1", model: "gpt-test", effort: null };
+        store.set(coachSelectionAtom, chosen);
+        const { cmd, sent } = await startRunning(store);
+        addWaitingQuestion(store, { ...base, question: "Second" });
+        store.set(coachSelectionAtom, { ...chosen });
+
+        cmd.resolve({ type: "completed", text: "A", segments: [] });
+        await sent;
+
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(2));
+        expect(mocks.personalTurn.mock.calls[1][2]).toMatchObject({
+            question: "Second",
+            connection: "conn-1",
+            model: "gpt-test",
+        });
     });
 
     test("gives it back instead of sending when the board tab it was asked from is gone", async () => {
