@@ -43589,3 +43589,19 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** CI log: "panicked at src\library_sync\worker.rs:10497:9: assertion failed: SyncState::load(&b.state_dir).entries.contains_key(&id)". 5423 passed, 1 failed. It refuses every push until a later run is green.
 * **Proof:** the cause reproduced locally, the test green with the fix, and the next `rust-windows-test` green.
 * **Prior art:** f-20261229-55 (another test of the same file, a race with the scan).
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### Two older per-key queues in `src/state` repeat what `inTurn` now does
+
+* **ID:** f-20261229-57 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 386af1dc-5b8b-4ea8-b8c1-4a046c51ec79
+* **Impact class:** tooling
+* **Found by:** agy minimalism lens on the background-tab change, Claude Code session 386af1dc-5b8b-4ea8-b8c1-4a046c51ec79, 2026-12-29
+* **Where:** `afterRunningReloads` in `src/state/coachGameTabs.ts`, `runForAccount` in `src/state/accountDownload.ts`; the shared form is `inTurn` in `src/utils/inTurn.ts`, used by `findOrOpenTab` and `openTreeTab`.
+* **Defect:** three implementations run one task per key after another, each with its own map, chaining and cleanup.
+* **Failure scenario:** a fix to one, such as cleanup after a rejected task or the order of waiting tasks, leaves the other two with the old behaviour, and the next feature that needs a queue copies a fourth.
+* **Benefit:** one place to change and to test. Check first whether callers of `runForAccount` rely on its extra microtask before the task starts or on strict first-come order, which `inTurn` does not promise among several waiters.
+* **Proof:** both callers go through one helper and their existing tests stay green.
