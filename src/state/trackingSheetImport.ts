@@ -15,7 +15,7 @@ import {
     validateGameNoteDraft,
 } from "@/utils/coach/notebook";
 import type {
-    SheetCandidate,
+    SheetChoice,
     SheetGame,
     SheetItemMatch,
     StoredNote,
@@ -33,6 +33,8 @@ export const PER_PART_ERRORS: ReadonlySet<CoachError> = itemErrors("proposalsUnr
 /** One takeaway as the review shows and edits it. */
 export type SheetTakeaway = {
     localId: string;
+    /** Its place among the entry's takeaways. */
+    source: number;
     /** The main-line move it belongs to, or `null` for the whole game. */
     move: GameNoteMainlineMoveOption | null;
     text: string;
@@ -42,7 +44,14 @@ export type SheetTakeaway = {
 export type SheetItem = {
     /** The entry's place in `run.entries`. */
     entry: number;
-    match: SheetItemMatch;
+    match: Exclude<SheetItemMatch, { kind: "choose" }> | { kind: "choose" };
+    /**
+     * The games offered when several fit, kept after a pick so that it can be changed until the
+     * item is saved, and the id of the picked row; `null` when the player had nothing to choose.
+     */
+    choice: (SheetChoice & { pickedRow: number | null }) | null;
+    /** The takeaways (`source`) the player left when they changed the pick; `null` for all. */
+    keptTakeaways: ReadonlySet<number> | null;
     /** The switch "import"; only a matched game can be switched on. */
     include: boolean;
     conclusion: string;
@@ -194,8 +203,9 @@ function draftFor(
     const resolved = resolveProposal(entry, game.snapshot.startFen, game.snapshot.mainlineMoves);
     return {
         conclusion: resolved.conclusion,
-        takeaways: resolved.takeaways.map((takeaway) => ({
+        takeaways: resolved.takeaways.map((takeaway, source) => ({
             localId: newTakeawayId(),
+            source,
             move: takeaway.move,
             text: takeaway.text,
         })),
@@ -210,7 +220,12 @@ function itemFor(run: SheetRun, entry: number, match: SheetItemMatch): SheetItem
             : { conclusion: sheetEntry.conclusion, takeaways: [] };
     return {
         entry,
-        match,
+        match: match.kind === "choose" ? { kind: "choose" } : match,
+        choice:
+            match.kind === "choose"
+                ? { candidates: match.candidates, more: match.more, pickedRow: null }
+                : null,
+        keptTakeaways: null,
         include: match.kind === "matched",
         ...draft,
         saved: false,
@@ -236,22 +251,40 @@ export function sheetMatched(
     return { ...run, items, stage: "review" };
 }
 
-/** The player picked `candidate` for entry `entry`; its game is loading. */
-export function sheetCandidateChosen(run: SheetRun, entry: number): SheetRun {
+/**
+ * The player picked the game in row `row` for entry `entry`; it is loading. An earlier pick is
+ * given up at once, so nothing is saved to it; what the player changed in the text stays.
+ */
+export function sheetCandidateChosen(run: SheetRun, entry: number, row: number): SheetRun {
     return {
         ...run,
-        items: run.items.map((item) =>
-            item.entry === entry && item.match.kind === "choose"
-                ? { ...item, choosing: { status: "loading" } }
-                : item,
-        ),
+        items: run.items.map((item): SheetItem => {
+            if (item.entry !== entry || !item.choice || item.saved) return item;
+            if (item.choosing?.status === "loading") return item;
+            return {
+                ...item,
+                match: { kind: "choose" },
+                choice: { ...item.choice, pickedRow: row },
+                keptTakeaways:
+                    item.match.kind === "matched"
+                        ? new Set(item.takeaways.map((takeaway) => takeaway.source))
+                        : item.keptTakeaways,
+                takeaways: [],
+                include: false,
+                choosing: { status: "loading" },
+            };
+        }),
     };
 }
 
-/** The chosen game loaded (or failed to): the item becomes a matched game or keeps its choice. */
+/**
+ * The game in row `row` loaded (or failed to): the item becomes a matched game or keeps its choice.
+ * An answer for any other row than the picked one changes nothing.
+ */
 export function sheetCandidateLoaded(
     run: SheetRun,
     entry: number,
+    row: number,
     loaded:
         | { game: SheetGame; existing: StoredNote | null }
         | { notesFailed: NotebookError }
@@ -259,13 +292,29 @@ export function sheetCandidateLoaded(
 ): SheetRun {
     return {
         ...run,
-        items: run.items.map((item) => {
-            if (item.entry !== entry || item.match.kind !== "choose") return item;
-            if (!loaded) return { ...item, choosing: { status: "failed" } };
-            if ("notesFailed" in loaded) {
-                return { ...item, choosing: { status: "notesFailed", error: loaded.notesFailed } };
+        items: run.items.map((item): SheetItem => {
+            if (item.entry !== entry || item.choosing?.status !== "loading") return item;
+            if (item.choice?.pickedRow !== row) return item;
+            if (!loaded || "notesFailed" in loaded) {
+                return {
+                    ...item,
+                    // The same game can be picked again.
+                    choice: { ...item.choice, pickedRow: null },
+                    choosing: loaded
+                        ? { status: "notesFailed", error: loaded.notesFailed }
+                        : { status: "failed" },
+                };
             }
-            return itemFor(run, entry, { kind: "matched", ...loaded });
+            const takeaways = draftFor(run.entries[entry].entry, loaded.game).takeaways.filter(
+                (takeaway) => item.keptTakeaways?.has(takeaway.source) ?? true,
+            );
+            return {
+                ...item,
+                match: { kind: "matched", ...loaded },
+                takeaways,
+                include: item.conclusion.trim() !== "" || takeaways.length > 0,
+                choosing: null,
+            };
         }),
     };
 }
@@ -347,10 +396,10 @@ type JoinedItems = {
     cut: boolean;
 };
 
-/** The items switched on and not yet saved, joined per game (the same analysis key). */
-function joinedByGame(run: SheetRun): JoinedItems[] {
+/** Those of `items` switched on and not yet saved, joined per game (the same analysis key). */
+function joinedByGame(items: readonly SheetItem[]): JoinedItems[] {
     const groups = new Map<string, JoinedItems>();
-    for (const item of run.items) {
+    for (const item of items) {
         if (!item.include || item.saved || item.match.kind !== "matched") continue;
         const { game, existing } = item.match;
         const key = game.snapshot.analysisKey;
@@ -377,7 +426,7 @@ function joinedByGame(run: SheetRun): JoinedItems[] {
  * what goes beyond them is left out.
  */
 export function entriesCutOnSave(run: SheetRun): ReadonlySet<number> {
-    const cut = joinedByGame(run).filter(
+    const cut = joinedByGame(run.items).filter(
         (group) => group.cut || (group.existing !== null && underStored(group.existing, group).cut),
     );
     return new Set(cut.flatMap((group) => group.entries));
@@ -394,7 +443,7 @@ export type SheetSaveGroup = { entries: number[]; payload: SaveGameNoteInput };
  */
 export function sheetNotesToSave(run: SheetRun): SheetSaveGroup[] | null {
     const out: SheetSaveGroup[] = [];
-    for (const group of joinedByGame(run)) {
+    for (const group of joinedByGame(run.items)) {
         const { mainlineMoves: _moves, ...snapshot } = group.game.snapshot;
         const takeaways: GameNoteTakeawayDraft[] = group.takeaways.map((takeaway, index) => ({
             localId: `sheet-save-${index}`,
@@ -420,13 +469,12 @@ export function sheetNotesToSave(run: SheetRun): SheetSaveGroup[] | null {
 
 /**
  * The items of a successful save call are stored: switched off and marked saved. The other items
- * of their games now meet the note as this call left it.
+ * of their games, also one matched while the call ran, now meet the note as this call left it.
  */
 export function sheetItemsSaved(run: SheetRun, entries: readonly number[]): SheetRun {
     const saved = new Set(entries);
     const notes = new Map<string, StoredNote>();
-    for (const group of joinedByGame(run)) {
-        if (!group.entries.some((entry) => saved.has(entry))) continue;
+    for (const group of joinedByGame(run.items.filter((item) => saved.has(item.entry)))) {
         const note = group.existing ? underStored(group.existing, group) : group;
         notes.set(group.game.snapshot.analysisKey, {
             conclusion: note.conclusion,
@@ -456,25 +504,23 @@ export function sheetNotesToSaveCount(run: SheetRun): number {
 }
 
 export type SheetSaveOutcome =
-    | { status: "done"; run: SheetRun; total: GameNotesImportResult }
-    /** A call failed; the calls before it are stored and their items marked saved. */
-    | { status: "failed"; run: SheetRun; total: GameNotesImportResult; error: unknown };
+    | { status: "done" }
+    /** A call failed; the calls before it are stored and were reported. */
+    | { status: "failed"; error: unknown };
 
 /**
  * Stores `groups` in calls of at most `perCall` notes, each one transaction: after a successful
- * call its items are marked saved and `onCall` reports the run and the counts so far; the first
- * failing call ends the save with what was stored before it. A retry then sends only the items
- * still switched on.
+ * call `onCall` reports the entries it stored, for `sheetItemsSaved` on the run as it is then, and
+ * the counts so far; the first failing call ends the save with what was stored before it. A retry
+ * then sends only the items still switched on.
  */
 export async function saveSheetGroups(
-    run: SheetRun,
     groups: readonly SheetSaveGroup[],
     total: GameNotesImportResult,
     save: (notes: SaveGameNoteInput[]) => Promise<GameNotesImportResult>,
-    onCall: (run: SheetRun, total: GameNotesImportResult) => void,
+    onCall: (entries: number[], total: GameNotesImportResult) => void,
     perCall = MAX_SHEET_NOTES_PER_SAVE,
 ): Promise<SheetSaveOutcome> {
-    let next = run;
     let sum = total;
     for (let start = 0; start < groups.length; start += perCall) {
         const chunk = groups.slice(start, start + perCall);
@@ -486,18 +532,20 @@ export async function saveSheetGroups(
                 unchanged: sum.unchanged + result.unchanged,
             };
         } catch (error) {
-            return { status: "failed", run: next, total: sum, error };
+            return { status: "failed", error };
         }
-        next = sheetItemsSaved(
-            next,
+        onCall(
             chunk.flatMap((group) => group.entries),
+            sum,
         );
-        onCall(next, sum);
     }
-    return { status: "done", run: next, total: sum };
+    return { status: "done" };
 }
 
-/** The candidates an item offers, or none. */
-export function candidatesOf(item: SheetItem): SheetCandidate[] {
-    return item.match.kind === "choose" ? item.match.candidates : [];
+/** Whether closing the review loses something: notes to save, a game to choose, parts to read. */
+export function sheetReviewUnfinished(run: SheetRun): boolean {
+    return (
+        partsToReadAgain(run).length > 0 ||
+        run.items.some((item) => item.match.kind === "choose" || (item.include && !item.saved))
+    );
 }

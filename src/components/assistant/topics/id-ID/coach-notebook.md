@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Pelatih: buku catatan Anda
 summary: Simpan prinsip catur, pelajaran posisi, catatan belajar, dan catatan partai Anda sendiri beserta rekap kesalahan di Studio, dengan cadangan harian dan ekspor Markdown.
-source: ff29f6d504627967
+source: ede4726c4128c84b
 ---
 
 Buka [[page:coach]] ({{label:SideBar.Coach}}) dan beralih ke [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) untuk menyimpan prinsip catur, pelajaran posisi, catatan belajar, dan catatan partai Anda sendiri di satu tempat. Buku catatan awalnya kosong, tetap di komputer ini, dan berfungsi tanpa koneksi AI.
@@ -56,7 +56,7 @@ Dengan koneksi AI, partai yang Anda anotasi sendiri dapat menjadi catatan partai
 Dengan koneksi AI, catatan terpisah tentang partai Anda, misalnya lembar rekap dengan satu baris per partai, juga dapat menjadi catatan partai:
 - Di tab {{label:Coach.Notebook.Tab.GameNotes}}, klik {{label:Coach.SheetImport.Entry}}, pilih sumber partai Anda, lalu berkas Word, teks, atau Markdown, atau tempelkan teksnya.
 - Tidak ada yang dikirim sebelum Anda mengeklik tombol yang menyebut nama koneksi Anda. Setelah itu lembar dikirim ke penyedia tersebut bagian demi bagian. Model hanya menyalin apa yang Anda tulis tentang setiap partai: tanggal, lawan, warna, dan hasil yang disebutkan, seluruh teks Anda tentang partai itu sebagai kesimpulannya, dan satu pelajaran penting untuk setiap langkah yang disebut teks Anda.
-- Studio menemukan setiap partai di antara partai Anda di komputer ini menurut tanggal, lawan, warna, dan hasil; partai Anda tidak dikirim. Jika beberapa partai cocok, Anda memilih salah satunya; entri tanpa partai Anda tidak disimpan.
+- Studio menemukan setiap partai di antara partai Anda di komputer ini menurut tanggal, lawan, warna, dan hasil; partai Anda tidak dikirim. Jika beberapa partai cocok, Anda memilih salah satunya dan dapat mengubah pilihan itu sampai menyimpan. Untuk entri tanpa tanggal, harus tepat satu dari partai terbaru Anda yang cocok. Entri tanpa partai Anda tidak disimpan.
 - Di {{label:Coach.SheetImport.Review.Title}}, aktifkan atau nonaktifkan setiap catatan dan edit isinya. Jika sebuah partai sudah memiliki catatan partai, teksnya ditambahkan di bawahnya dan pemeriksaan menampilkan hasilnya. Teks yang sudah ada di catatan tidak ditambahkan lagi, dan sisa catatan tetap seperti semula.
 
 Gunakan tab {{label:Coach.Notebook.Tab.GameNotes}} untuk meninjau catatan dan menemukan pola:

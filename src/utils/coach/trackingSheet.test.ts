@@ -121,14 +121,21 @@ describe("names, days and the player's result (O2)", () => {
             side: "black" as const,
         }));
         expect(resolveMatch(entry(), [one])).toEqual({ kind: "matched", candidate: one });
-        expect(resolveMatch(entry(), [])).toEqual({ kind: "none" });
-        const choice = resolveMatch(entry(), many);
-        expect(choice.kind === "choose" && choice.candidates).toHaveLength(MAX_SHEET_CANDIDATES);
+        expect(resolveMatch(entry(), [])).toEqual({ kind: "none", reason: "notFound" });
+        expect(resolveMatch(entry(), many)).toEqual({
+            kind: "choose",
+            candidates: many.slice(0, MAX_SHEET_CANDIDATES),
+            more: true,
+        });
+        expect(resolveMatch(entry(), many.slice(1))).toMatchObject({ kind: "choose", more: false });
         expect(resolveMatch(entry({ day: null }), [one])).toEqual({
             kind: "matched",
             candidate: one,
         });
-        expect(resolveMatch(entry({ day: null }), many.slice(0, 2))).toEqual({ kind: "none" });
+        expect(resolveMatch(entry({ day: null }), many.slice(0, 2))).toEqual({
+            kind: "none",
+            reason: "severalUndated",
+        });
     });
 });
 
@@ -139,7 +146,12 @@ function listing(rows: NormalizedGame[], fail = false) {
             const page = query.options?.page ?? 1;
             const pageSize = query.options?.pageSize ?? 100;
             const start = (page - 1) * pageSize;
-            return { data: rows.slice(start, start + pageSize), count: null };
+            const inRange = rows.filter(
+                ({ date }) =>
+                    (!query.startDate || (date ?? "") >= query.startDate) &&
+                    (!query.endDate || (date ?? "") <= query.endDate),
+            );
+            return { data: inRange.slice(start, start + pageSize), count: null };
         },
     };
 }
@@ -176,7 +188,91 @@ describe("matching over a source (O2)", () => {
         expect(outcome.matches[1].kind === "matched" && outcome.matches[1].candidate.row.id).toBe(
             3,
         );
-        expect(outcome.matches[2]).toEqual({ kind: "none" });
+        expect(outcome.matches[2]).toEqual({ kind: "none", reason: "notFound" });
+    });
+
+    test("a dated entry finds its game behind more newer games than one search looks at", async () => {
+        // They lie between the two days the sheet names, so one search over both would miss the older.
+        const others = Array.from({ length: 2_000 }, (_, index) =>
+            row({
+                id: index + 10,
+                date: "2026.11.10",
+                white: "Other, Player",
+                black: "Third, Player",
+            }),
+        );
+        const rows = [row({ id: 2, date: "2026.11.15" }), ...others, row({ id: 1 })];
+        const outcome = await matchSheetEntries(
+            DATABASE,
+            [
+                entry(),
+                entry({ day: null, opponent: "Boos" }),
+                entry({ day: "2026-11-15" }),
+                entry({ day: "2026-11-10" }),
+            ],
+            ME,
+            listing(rows),
+        );
+        expect(outcome).toMatchObject({
+            status: "done",
+            matches: [
+                { kind: "matched", candidate: { row: { id: 1 } } },
+                { kind: "none", reason: "notAmongSearched", games: 2_000 },
+                { kind: "matched", candidate: { row: { id: 2 } } },
+                { kind: "none", reason: "notAmongSearched", games: 2_000 },
+            ],
+        });
+    });
+
+    test("a game that cannot be read is named for the entries of its day; the others are matched", async () => {
+        const rows = [
+            row({ id: 3, date: "2026.11.15" }),
+            row({ id: 2, date: "2026.11.14", white: "Other, Player" }),
+            row({ id: 4, date: "2026.11.14" }),
+            row({ id: 1 }),
+        ];
+        const readable = listing(rows);
+        const deps = {
+            getGames: async (database: DatabaseHandle, query: GameListQuery) => {
+                const page = await readable.getGames(database, query);
+                if (page.data.some(({ id }) => id > 2)) throw new Error("unreadable row");
+                return page;
+            },
+        };
+        const days = ["2026-11-15", "2026-11-14", "2026-10-29"].map((day) => entry({ day }));
+        const outcome = await matchSheetEntries(DATABASE, days, ME, deps);
+        expect(outcome).toMatchObject({
+            status: "done",
+            matches: [
+                { kind: "none", reason: "unreadable" },
+                { kind: "none", reason: "unreadable" },
+                { kind: "matched", candidate: { row: { id: 1 } } },
+            ],
+        });
+    });
+
+    test("a page that fails while no game is unreadable fails the matching too", async () => {
+        const deps = {
+            getGames: async (_database: DatabaseHandle, query: GameListQuery) => {
+                if (query.options?.pageSize !== 1) throw new Error("busy");
+                return { data: [], count: null };
+            },
+        };
+        const outcome = await matchSheetEntries(DATABASE, [entry()], ME, deps);
+        expect(outcome.status).toBe("failed");
+    });
+
+    test("a source that stops answering fails the matching, so it can be tried again", async () => {
+        const readable = listing([row({ id: 1 })]);
+        const deps = {
+            getGames: async (database: DatabaseHandle, query: GameListQuery) => {
+                if (query.startDate === "2026.10.28") throw new Error("the file is gone");
+                return readable.getGames(database, query);
+            },
+        };
+        const days = ["2026-10-29", "2026-10-28"].map((day) => entry({ day }));
+        const outcome = await matchSheetEntries(DATABASE, days, ME, deps);
+        expect(outcome).toMatchObject({ status: "failed", error: new Error("the file is gone") });
     });
 
     test("a failing listing is a failure, never no game found", async () => {

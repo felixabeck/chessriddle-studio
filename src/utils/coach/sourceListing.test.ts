@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { DatabaseHandle, NormalizedGame } from "@/bindings";
-import { listOwnGames } from "./sourceListing";
+import type { DatabaseHandle, GameListQuery, NormalizedGame } from "@/bindings";
+import { listOwnGames, walkSourceListing } from "./sourceListing";
 
 const DATABASE: DatabaseHandle = { id: { id: "db" }, kind: "database" };
 
@@ -63,4 +63,26 @@ describe("what a listing says about the games it does not hold", () => {
     ] as const)("%s", async (_label, rows, maxGames, coverage) => {
         expect(await coverageOf([...rows], maxGames)).toEqual(coverage);
     });
+});
+
+test("a day limits the pages and the reading game by game after a page that fails", async () => {
+    const queries: GameListQuery[] = [];
+    const outcome = await walkSourceListing(
+        DATABASE,
+        {
+            getGames: async (_database, query) => {
+                queries.push(query);
+                if (query.options?.page === 1) throw new Error("unreadable row");
+                return { data: [], count: null };
+            },
+        },
+        () => "continue",
+        { day: "2026.11.01" },
+    );
+    // The source answered to its end: only the game cannot be read.
+    expect(outcome).toMatchObject({ status: "failed", unreadableRows: 1, reachedEnd: true });
+    expect(queries.map(({ options }) => options?.pageSize)).toEqual([100, 1, 1]);
+    for (const { startDate, endDate } of queries) {
+        expect([startDate, endDate]).toEqual(["2026.11.01", "2026.11.01"]);
+    }
 });

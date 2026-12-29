@@ -7567,6 +7567,84 @@ test("Coach Game notes from a tracking sheet: the review names what was left out
     await assertAccessible();
 });
 
+test("Coach Game notes from a tracking sheet: games of one day are told apart and the pick can change", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    test.skip(
+        !["coach-page", "coach-page-320"].includes(testInfo.project.name),
+        "The choice of a game is proven wide and at 320 px",
+    );
+    await page.addInitScript(() => {
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "own-games-identity",
+            JSON.stringify({
+                names: ["Felix"],
+                sources: [{ kind: "database", fileName: "my-games.db3" }],
+            }),
+        );
+    });
+    const games = [
+        { ...HISTORY_GAMES[0], id: 1, round: "2", time: "18:20:00", eco: "C54", ply_count: 20 },
+        { ...HISTORY_GAMES[0], id: 2, result: "1-0", time: "18:05:00", eco: "B40", ply_count: 61 },
+    ];
+    const entry = (day: string | null) => ({
+        day,
+        dateText: day === null ? "" : "20.11.26",
+        opponent: "Elena",
+        color: "white",
+        result: null,
+        event: "Club",
+        conclusion: "Too fast in the opening.",
+        takeaways: [],
+        shortened: false,
+    });
+    await mockScenario({
+        commands: {
+            ...historyCommands(),
+            get_games: { result: { data: games, count: null } },
+            get_db_game: { databaseGames: games },
+            notebook_game_notes_exist: { result: [false] },
+            coach_read_tracking_sheet_part: {
+                result: { entries: [entry("2026-11-20"), entry(null)], dropped: 0, unusable: 0 },
+            },
+        },
+    });
+    await page.goto("/coach?section=notebook&kind=gameNote");
+    await page.getByTestId("notebook-sheet-import-button").click();
+    await page.getByTestId("sheet-import-paste-text").click();
+    await page.getByTestId("sheet-import-paste-field").fill("20.11.26 | Elena | Too fast.");
+    await page.getByTestId("sheet-import-read").click();
+    const review = page.getByTestId("sheet-import-review");
+    await expect(review.getByTestId("sheet-import-item-none")).toHaveText(
+        "Several of your games fit this entry, and it names no date. Add the date to your sheet and read it again.",
+    );
+    const choice = review.getByTestId("sheet-import-item-choose");
+    const later = "Felix – Elena, 2026.11.20, 0-1, Round 2, 18:20:00, C54, 10 moves, Club Rapid";
+    const earlier = "Felix – Elena, 2026.11.20, 1-0, Round 1, 18:05:00, B40, 31 moves, Club Rapid";
+    await choice.click();
+    await expect(page.getByRole("option")).toHaveText([later, earlier]);
+    await page.screenshot({ path: testInfo.outputPath("sheet-choice-open.png") });
+    await page.getByRole("option", { name: later }).click();
+    await expect(review.getByTestId("sheet-import-item-game")).toBeVisible();
+    await expect(choice).toHaveValue(later);
+    await choice.click();
+    await page.getByRole("option", { name: earlier }).click();
+    await expect(choice).toHaveValue(earlier);
+    await expect(choice).toBeEnabled();
+    await expect(review.getByTestId("sheet-import-item-game")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("sheet-choice-picked.png") });
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+});
+
 test("Coach Game notes from annotated games: the counts before the button that names the provider, a scripted reading and the review", async ({
     page,
     mockScenario,

@@ -26,7 +26,7 @@ import { computeReviewDateKey } from "./reviewDocuments";
  */
 
 /** Candidates the review offers for one entry at most, newest first. */
-export const MAX_SHEET_CANDIDATES = 5;
+export const MAX_SHEET_CANDIDATES = 20;
 
 /** Latin letters that decomposition does not reduce to a base letter, as `transliterate` in
  * `src-tauri/src/db/same_game.rs` writes them. */
@@ -116,24 +116,45 @@ export function candidateFor(
     return { row, side };
 }
 
+/** Why an entry has no game. */
+export type NoSheetMatch =
+    /** The source was searched and holds none. */
+    | { reason: "notFound" }
+    /** None among the `games` searched; the source holds more that could fit. */
+    | { reason: "notAmongSearched"; games: number }
+    /** Several games fit and the entry names no day to tell them apart. */
+    | { reason: "severalUndated" }
+    /** Some of the games that could fit could not be read. */
+    | { reason: "unreadable" };
+
+/** The games offered for one entry; `more` says that further ones fit. */
+export type SheetChoice = { candidates: SheetCandidate[]; more: boolean };
+
 /** What the matching found for one entry. */
 export type SheetMatch =
     | { kind: "matched"; candidate: SheetCandidate }
-    | { kind: "choose"; candidates: SheetCandidate[] }
-    | { kind: "none" };
+    | ({ kind: "choose" } & SheetChoice)
+    | ({ kind: "none" } & NoSheetMatch);
 
 /**
  * An entry's match from its candidates (newest first): one is the game; several are the player's
  * choice when the entry names a day (at most `MAX_SHEET_CANDIDATES`), and no match without one,
- * since an undated entry counts only when one game fits.
+ * since an undated entry counts only when one game fits. `missed` is why an entry without a
+ * candidate has none.
  */
 export function resolveMatch(
     entry: Pick<TrackingSheetEntry, "day">,
     candidates: readonly SheetCandidate[],
+    missed: NoSheetMatch = { reason: "notFound" },
 ): SheetMatch {
     if (candidates.length === 1) return { kind: "matched", candidate: candidates[0] };
-    if (candidates.length === 0 || sheetDayKey(entry.day) === null) return { kind: "none" };
-    return { kind: "choose", candidates: candidates.slice(0, MAX_SHEET_CANDIDATES) };
+    if (candidates.length === 0) return { kind: "none", ...missed };
+    if (sheetDayKey(entry.day) === null) return { kind: "none", reason: "severalUndated" };
+    return {
+        kind: "choose",
+        candidates: candidates.slice(0, MAX_SHEET_CANDIDATES),
+        more: candidates.length > MAX_SHEET_CANDIDATES,
+    };
 }
 
 export type SheetListingOutcome =
@@ -142,8 +163,10 @@ export type SheetListingOutcome =
     | { status: "failed"; error: unknown };
 
 /**
- * Looks for every entry's game over one source's listing (newest first, at most
- * `MAX_LOOKED_AT_GAMES` rows, as the annotated-games import). A failing listing is `failed`, never "no game found".
+ * Looks for every entry's game in one source: the games of each day the entries name, however old,
+ * and for the entries without a day the newest games; each search looks at `MAX_LOOKED_AT_GAMES`
+ * at most. A failing listing is `failed`, never "no game found"; an entry without a game says when
+ * games that could fit were not searched or could not be read.
  */
 export async function matchSheetEntries(
     database: DatabaseHandle,
@@ -152,26 +175,45 @@ export async function matchSheetEntries(
     deps: WalkSourceListingDeps,
     { signal }: { signal?: AbortSignal } = {},
 ): Promise<SheetListingOutcome> {
-    const found: SheetCandidate[][] = entries.map(() => []);
-    const outcome = await walkSourceListing(
-        database,
-        deps,
-        (row) => {
-            entries.forEach((entry, index) => {
-                if (found[index].length >= MAX_SHEET_CANDIDATES) return;
-                const candidate = candidateFor(entry, row, ownNames);
-                if (candidate) found[index].push(candidate);
-            });
-            return "continue";
-        },
-        { maxGames: MAX_LOOKED_AT_GAMES, signal },
-    );
-    if (outcome.status === "cancelled" || signal?.aborted) return { status: "cancelled" };
-    if (outcome.status === "failed") return { status: "failed", error: outcome.error };
-    return {
-        status: "done",
-        matches: entries.map((entry, index) => resolveMatch(entry, found[index])),
-    };
+    const byDay = new Map<string | null, number[]>();
+    entries.forEach((entry, index) => {
+        const day = sheetDayKey(entry.day) === null ? null : (entry.day ?? null);
+        byDay.set(day, [...(byDay.get(day) ?? []), index]);
+    });
+    const matches: SheetMatch[] = [];
+    for (const [day, indexes] of byDay) {
+        const found = new Map<number, SheetCandidate[]>(indexes.map((index) => [index, []]));
+        const outcome = await walkSourceListing(
+            database,
+            deps,
+            (row) => {
+                for (const [index, candidates] of found) {
+                    // One more than is offered, to know that more fit.
+                    if (candidates.length > MAX_SHEET_CANDIDATES) continue;
+                    const candidate = candidateFor(entries[index], row, ownNames);
+                    if (candidate) candidates.push(candidate);
+                }
+                return "continue";
+            },
+            { maxGames: MAX_LOOKED_AT_GAMES, signal, day: day?.replaceAll("-", ".") },
+        );
+        if (outcome.status === "cancelled" || signal?.aborted) return { status: "cancelled" };
+        const onlyGamesFailed =
+            outcome.status === "failed" && outcome.reachedEnd && outcome.unreadableRows > 0;
+        if (outcome.status === "failed" && !onlyGamesFailed) {
+            return { status: "failed", error: outcome.error };
+        }
+        let missed: NoSheetMatch = { reason: "notFound" };
+        if (outcome.unreadableRows > 0) {
+            missed = { reason: "unreadable" };
+        } else if (outcome.status === "ok" && !outcome.listingComplete) {
+            missed = { reason: "notAmongSearched", games: MAX_LOOKED_AT_GAMES };
+        }
+        for (const [index, candidates] of found) {
+            matches[index] = resolveMatch(entries[index], candidates, missed);
+        }
+    }
+    return { status: "done", matches };
 }
 
 /** A matched game, loaded as a game note keeps it. */
@@ -268,8 +310,8 @@ export type StoredNote = Pick<GameNote, "conclusion"> & {
 /** What the matching of a run's entries found for one entry. */
 export type SheetItemMatch =
     | { kind: "matched"; game: SheetGame; existing: StoredNote | null }
-    | { kind: "choose"; candidates: SheetCandidate[] }
-    | { kind: "none" }
+    | ({ kind: "choose" } & SheetChoice)
+    | ({ kind: "none" } & NoSheetMatch)
     | { kind: "unopenable" };
 
 export type SheetItemsOutcome =

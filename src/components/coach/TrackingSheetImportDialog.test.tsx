@@ -144,7 +144,12 @@ function serveRows(rows: NormalizedGame[]) {
   mocks.getGames.mockImplementation(async (_db: unknown, query: GameListQuery) => {
     const page = query.options?.page ?? 1;
     const pageSize = query.options?.pageSize ?? 100;
-    return { data: rows.slice((page - 1) * pageSize, page * pageSize), count: null };
+    const inRange = rows.filter(
+      ({ date }) =>
+        (!query.startDate || (date ?? "") >= query.startDate) &&
+        (!query.endDate || (date ?? "") <= query.endDate),
+    );
+    return { data: inRange.slice((page - 1) * pageSize, page * pageSize), count: null };
   });
   mocks.getDbGame.mockImplementation(async (_db: unknown, id: number) => ({
     kind: "found",
@@ -602,5 +607,181 @@ describe("the review and the save", () => {
     expect(query("sheet-import-save-error")?.textContent).toContain("Coach.GameImport.SaveFailed");
     expect(query("sheet-import-review")).not.toBeNull();
     expect(query("sheet-import-item-saved")).toBeNull();
+  });
+
+  /** Opens the choice and answers its labels. */
+  async function openChoice() {
+    await waitFor("sheet-import-item-choose");
+    await act(async () => (query("sheet-import-item-choose") as HTMLInputElement).click());
+    await settle();
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  }
+  const unclear = () => part([entry({ color: null, result: null, takeaways: [] })]);
+
+  test("games of one day against one opponent have labels that tell them apart", async () => {
+    serveRows([
+      row(3, { result: "1-0", round: "2", time: "18:10:00", eco: "B12", ply_count: 61 }),
+      row(2, { result: "1/2-1/2", round: "1", ply_count: 40 }),
+      row(1, { round: "?", ply_count: 40 }),
+    ]);
+    mocks.readPart.mockResolvedValue(unclear());
+    await readSheet();
+    const labels = (await openChoice()).map((option) => option.textContent);
+    expect(labels).toEqual([
+      'Prassas, Nikolaos – Beck, Felix, 2026.10.29, 1-0, Library.Sync.File.Round:{"round":"2"}, 18:10:00, B12, Board.Repertoire.Lines.MoveCount:{"count":31}, Vereinsmeisterschaft',
+      'Prassas, Nikolaos – Beck, Felix, 2026.10.29, ½-½, Library.Sync.File.Round:{"round":"1"}, Board.Repertoire.Lines.MoveCount:{"count":20}, Vereinsmeisterschaft',
+      'Prassas, Nikolaos – Beck, Felix, 2026.10.29, 0-1, Board.Repertoire.Lines.MoveCount:{"count":20}, Vereinsmeisterschaft',
+    ]);
+    expect(query("sheet-import-item-more")).toBeNull();
+  });
+
+  test("the choice stays after a pick, and the note goes to the game picked last", async () => {
+    serveRows([row(2, { moves: "d4 d5" }), row(1)]);
+    mocks.readPart.mockResolvedValue(unclear());
+    await readSheet();
+    const [first] = await openChoice();
+    await act(async () => first.click());
+    await waitFor("sheet-import-item-game");
+    const [, second] = await openChoice();
+    await act(async () => second.click());
+    await waitFor("sheet-import-item-game");
+    await click("sheet-import-save");
+    const [notes] = mocks.importNotes.mock.calls[0] as [SaveGameNoteInput[]];
+    expect(notes.map((note) => note.rowNumberHint)).toEqual([1]);
+    expect(query("sheet-import-item-choose")).toBeNull();
+  });
+
+  test("a sole match offers no choice", async () => {
+    await readSheet();
+    await waitFor("sheet-import-item-game");
+    expect(query("sheet-import-item-choose")).toBeNull();
+  });
+
+  test("a chosen game that loads during a save is kept, and nothing can be edited meanwhile", async () => {
+    serveRows([row(3, { date: "2026.11.15" }), row(2, { moves: "d4 d5" }), row(1)]);
+    // The second part fails, so "read again" is offered beside the review.
+    mocks.readPart
+      .mockResolvedValueOnce(part([entry({ day: "2026-11-15" }), ...unclear().entries]))
+      .mockRejectedValue(new CoachCommandError("network"));
+    await readSheet(`${"a".repeat(12_000)}\n${"b".repeat(12_000)}`);
+    const [option] = await openChoice();
+    let answerGame = () => {};
+    mocks.getDbGame.mockImplementationOnce(
+      (_db: unknown, id: number) =>
+        new Promise((resolve) => {
+          answerGame = () => resolve({ kind: "found", game: row(id, { moves: "d4 d5" }) });
+        }),
+    );
+    await act(async () => option.click());
+    await settle();
+    let answerSave = () => {};
+    mocks.importNotes.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerSave = () => resolve({ created: 1, merged: 0, unchanged: 0 });
+        }),
+    );
+    await click("sheet-import-save");
+    await act(async () => answerGame());
+    await vi.waitFor(async () => {
+      await settle();
+      expect(queryAll("sheet-import-item-game")).toHaveLength(2);
+    });
+    const conclusions = () => queryAll("sheet-import-item-conclusion") as HTMLTextAreaElement[];
+    expect(conclusions().map((field) => field.readOnly)).toEqual([true, true]);
+    expect((query("sheet-import-item-choose") as HTMLInputElement).disabled).toBe(true);
+    const disabled = (testId: string) =>
+      (queryAll(testId) as HTMLInputElement[]).map((control) => control.disabled);
+    expect(disabled("sheet-import-item-include")).toEqual([true, true]);
+    expect(disabled("sheet-import-read-again")).toEqual([true]);
+    const remove = () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="Coach.SheetImport.RemoveTakeaway"]');
+    expect(remove()?.disabled).toBe(true);
+    await act(async () => answerSave());
+    await settle();
+    expect(queryAll("sheet-import-item-saved")).toHaveLength(1);
+    expect(queryAll("sheet-import-item-game")).toHaveLength(2);
+    expect(conclusions().map((field) => field.readOnly)).toEqual([true, false]);
+    expect((query("sheet-import-item-choose") as HTMLInputElement).disabled).toBe(false);
+  });
+
+  test("closing asks while a choice is open; an entry without a game asks nothing", async () => {
+    const close = async () => {
+      const button = document.querySelector<HTMLElement>(
+        '[data-testid="sheet-import-dialog"] .mantine-Modal-close',
+      )!;
+      await act(async () => button.click());
+      await settle();
+    };
+    serveRows([row(2), row(1)]);
+    mocks.readPart.mockResolvedValue(unclear());
+    await readSheet();
+    await waitFor("sheet-import-item-choose");
+    await close();
+    expect(query("sheet-import-discard-confirm")).not.toBeNull();
+    await click("sheet-import-discard-confirm");
+    expect(store.get(trackingSheetImportOpenAtom)).toBe(false);
+
+    mocks.readPart.mockResolvedValue(part([entry({ opponent: "Niemand" })]));
+    await readSheet();
+    await waitFor("sheet-import-item-none");
+    await close();
+    expect(store.get(trackingSheetImportOpenAtom)).toBe(false);
+  });
+
+  test("later parts of a long table are sent with its first row", async () => {
+    mocks.readPart.mockResolvedValue(part([]));
+    const titles = "Datum | Gegner | Notizen";
+    await readSheet([titles, "a".repeat(12_000), "b".repeat(12_000)].join("\n"));
+    await waitFor("sheet-import-review");
+    expect(
+      mocks.readPart.mock.calls.map(([input]) => (input as { columns?: string }).columns),
+    ).toEqual([undefined, titles]);
+  });
+
+  test("an entry without a game says why, and a choice says when more games fit", async () => {
+    const others = Array.from({ length: 2_000 }, (_, index) =>
+      row(index + 100, { date: "2026.12.01", white: "Other, Player", black: "Third, Player" }),
+    );
+    const sameDay = Array.from({ length: 21 }, (_, index) => row(index + 1));
+    serveRows([...sameDay, ...others]);
+    const undated = entry({ day: null });
+    mocks.readPart.mockResolvedValue(
+      part([
+        entry(),
+        undated,
+        entry({ day: null, opponent: "Boos" }),
+        entry({ day: "2026-10-01" }),
+      ]),
+    );
+    await readSheet();
+    expect(await openChoice()).toHaveLength(20);
+    expect(query("sheet-import-item-more")?.textContent).toBe(
+      'Coach.SheetImport.MoreFit:{"max":20}',
+    );
+    expect(queryAll("sheet-import-item-none").map((item) => item.textContent)).toEqual([
+      "Coach.SheetImport.SeveralUndated",
+      'Coach.SheetImport.NoGameAmongSearched:{"games":2000}',
+      "Coach.SheetImport.NoGame",
+    ]);
+  });
+
+  test("a day whose only game cannot be read is not called a day without a game", async () => {
+    mocks.getGames.mockImplementation(async (_db: unknown, listed: GameListQuery) => {
+      if (listed.options?.page === 1) throw new Error("unreadable row");
+      return { data: [], count: null };
+    });
+    await readSheet();
+    await waitFor("sheet-import-item-none");
+    expect(query("sheet-import-item-none")?.textContent).toBe("Coach.SheetImport.GamesUnreadable");
+  });
+
+  test("the Close button asks too while parts were not read", async () => {
+    mocks.readPart.mockRejectedValue(new CoachCommandError("network"));
+    await readSheet();
+    await waitFor("sheet-import-close");
+    await click("sheet-import-close");
+    expect(query("sheet-import-discard-confirm")).not.toBeNull();
+    expect(store.get(trackingSheetImportOpenAtom)).toBe(true);
   });
 });

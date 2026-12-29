@@ -10,6 +10,7 @@ import {
   Text,
   Textarea,
 } from "@mantine/core";
+import type { TFunction } from "i18next";
 import { useAtom, useStore } from "jotai";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,7 +24,6 @@ import { notebookErrorCode } from "@/platform/coach";
 import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import {
-  candidatesOf,
   partsToReadAgain,
   entriesCutOnSave,
   previewOf,
@@ -31,7 +31,9 @@ import {
   type SheetItem,
   sheetCandidateChosen,
   sheetCandidateLoaded,
+  sheetItemsSaved,
   sheetMatched,
+  sheetReviewUnfinished,
   saveSheetGroups,
   sheetNotesToSave,
   sheetNotesToSaveCount,
@@ -46,13 +48,16 @@ import {
 import { trackingSheetImportOpenAtom } from "@/state/importDialogs";
 import { parsePGN } from "@/utils/chess";
 import type { ImportSource } from "@/state/noteImport";
-import type { ImportPart } from "@/utils/coach/importParts";
+import { type ImportPart, splitSheetIntoParts } from "@/utils/coach/importParts";
 import {
   loadSheetGame,
   matchAndLoad,
+  MAX_SHEET_CANDIDATES,
+  type NoSheetMatch,
   type SheetCandidate,
   storedNotes,
 } from "@/utils/coach/trackingSheet";
+import { displayedRound } from "@/components/databases/databaseColumns";
 import { CoachCallGate } from "./CoachCallGate";
 import { createCoachCallQueue } from "./coachCallQueue";
 import classes from "./CoachPage.module.css";
@@ -168,6 +173,7 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
       language: i18n?.language ?? "en-US",
       part: part.text,
       heading: part.heading ?? undefined,
+      columns: part.columns,
       number: reading + 1,
       total: current.parts.length,
     };
@@ -228,12 +234,14 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
     setRun((value) => value && stopSheetRun(value));
   };
 
+  const saving = save.status === "saving";
+
   /** The player picked a game for an entry the sheet does not name clearly enough. */
   const choose = async (entry: number, candidate: SheetCandidate) => {
     const target = matchTargetRef.current;
-    if (!target) return;
-    setRun((value) => value && sheetCandidateChosen(value, entry));
-    let loaded: Parameters<typeof sheetCandidateLoaded>[2] = null;
+    if (!target || saving) return;
+    setRun((value) => value && sheetCandidateChosen(value, entry, candidate.row.id));
+    let loaded: Parameters<typeof sheetCandidateLoaded>[3] = null;
     try {
       const load = await loadSheetGame(target.database, candidate, gameDeps, {
         sourceId: target.sourceId,
@@ -252,16 +260,18 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
     } catch {
       loaded = null;
     }
-    if (mountedRef.current) setRun((value) => value && sheetCandidateLoaded(value, entry, loaded));
+    if (!mountedRef.current) return;
+    setRun((value) => value && sheetCandidateLoaded(value, entry, candidate.row.id, loaded));
   };
 
   /**
    * Stores the items switched on in calls of at most 200 notes, each in one transaction. After a
-   * successful call its items are switched off and marked saved; a later refusal keeps the review
-   * and says how many notes were stored before it.
+   * successful call its items are switched off and marked saved in the run as it is then (a chosen
+   * game can have loaded meanwhile); a later refusal keeps the review and says how many notes were
+   * stored before it. While it runs, the review cannot be edited.
    */
   const saveAll = async () => {
-    if (!run || save.status === "saving") return;
+    if (!run || saving) return;
     const groups = sheetNotesToSave(run);
     if (!groups || groups.length === 0) {
       setSave({ status: "failed", error: "invalidInput" });
@@ -269,14 +279,13 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
     }
     setSave({ status: "saving" });
     const outcome = await saveSheetGroups(
-      run,
       groups,
       savedSoFar,
       (notes) => tauri.notebookImportGameNotes(notes),
-      (next, total) => {
+      (entries, total) => {
         store.set(coachNotebookRevisionAtom, (revision) => revision + 1);
         if (!mountedRef.current) return;
-        setRun(next);
+        setRun((value) => value && sheetItemsSaved(value, entries));
         setSavedSoFar(total);
       },
     );
@@ -288,9 +297,8 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
     );
   };
 
-  const unsaved = run?.items.some((item) => item.include && !item.saved) ?? false;
   const requestClose = () => {
-    if (!run || (run.stage === "review" && !unsaved)) {
+    if (!run || (run.stage === "review" && !sheetReviewUnfinished(run))) {
       endCall();
       onClose();
       return;
@@ -305,7 +313,7 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
       <AppModal
         opened={shown}
         onClose={requestClose}
-        pending={save.status === "saving"}
+        pending={saving}
         title={reviewing ? t("Coach.SheetImport.Review.Title") : t("Coach.SheetImport.Title")}
         size={reviewing ? "xl" : "lg"}
         fullScreen={reviewing}
@@ -323,7 +331,8 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
             <ReviewHeader
               run={run}
               errors={errors}
-              onReadAgain={() => setRun(readPartsAgain(run))}
+              saving={saving}
+              onReadAgain={() => setRun((value) => value && readPartsAgain(value))}
             />
             <Stack gap="sm">
               {run.items.map((item) => (
@@ -332,7 +341,10 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
                   run={run}
                   item={item}
                   cut={cutEntries?.has(item.entry) ?? false}
-                  onChange={(patch) => setRun(updateSheetItem(run, item.entry, patch))}
+                  saving={saving}
+                  onChange={(patch) =>
+                    setRun((value) => value && updateSheetItem(value, item.entry, patch))
+                  }
                   onChoose={(candidate) => void choose(item.entry, candidate)}
                 />
               ))}
@@ -342,7 +354,7 @@ function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose:
               state={save}
               savedSoFar={savedSoFar}
               onSave={() => void saveAll()}
-              onClose={onClose}
+              onClose={requestClose}
             />
           </div>
         )}
@@ -426,6 +438,7 @@ function SheetSourceStep({
       testIdPrefix="sheet-import"
       readLabel={t("Coach.SheetImport.Read", { provider })}
       canStart={source !== null}
+      split={splitSheetIntoParts}
       onStart={(document, parts, target) => {
         if (!source || !chosenSource) return;
         sourcesState.remember(chosenSource);
@@ -509,10 +522,12 @@ function MatchingStep({ state, onRetry }: { state: MatchState; onRetry: () => vo
 function ReviewHeader({
   run,
   errors,
+  saving,
   onReadAgain,
 }: {
   run: SheetRun;
   errors: Record<CoachError, string>;
+  saving: boolean;
   onReadAgain: () => void;
 }) {
   const { t } = useTranslation();
@@ -548,7 +563,12 @@ function ReviewHeader({
       )}
       {again.length > 0 && (
         <Group>
-          <Button variant="default" onClick={onReadAgain} data-testid="sheet-import-read-again">
+          <Button
+            variant="default"
+            disabled={saving}
+            onClick={onReadAgain}
+            data-testid="sheet-import-read-again"
+          >
             {t("Coach.SheetImport.ReadAgain", { parts: again.length })}
           </Button>
         </Group>
@@ -557,9 +577,36 @@ function ReviewHeader({
   );
 }
 
-function candidateLabel(candidate: SheetCandidate): string {
-  const { row } = candidate;
-  return `${row.white} – ${row.black}, ${row.date ?? "?"}${row.event ? `, ${row.event}` : ""}`;
+/** A game as the choice names it: with what tells two games of one day and opponent apart. */
+function candidateLabel({ row }: SheetCandidate, t: TFunction): string {
+  const round = displayedRound(row.round);
+  const moves = row.ply_count ? Math.ceil(row.ply_count / 2) : 0;
+  return [
+    `${row.white} – ${row.black}`,
+    row.date ?? "?",
+    row.result.replaceAll("1/2", "½"),
+    round && t("Library.Sync.File.Round", { round }),
+    row.time,
+    row.eco,
+    moves > 0 && t("Board.Repertoire.Lines.MoveCount", { count: moves }),
+    row.event,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Why an entry has no game. */
+function noGameText(match: NoSheetMatch, t: TFunction): string {
+  switch (match.reason) {
+    case "notFound":
+      return t("Coach.SheetImport.NoGame");
+    case "notAmongSearched":
+      return t("Coach.SheetImport.NoGameAmongSearched", { games: match.games });
+    case "severalUndated":
+      return t("Coach.SheetImport.SeveralUndated");
+    case "unreadable":
+      return t("Coach.SheetImport.GamesUnreadable");
+  }
 }
 
 /** One entry of the sheet: what it names, the game found for it, and the note it proposes. */
@@ -567,6 +614,7 @@ function ItemCard({
   run,
   item,
   cut,
+  saving,
   onChange,
   onChoose,
 }: {
@@ -574,13 +622,15 @@ function ItemCard({
   item: SheetItem;
   /** Not all of its text fits into the game's note. */
   cut: boolean;
+  /** A save runs: nothing can be edited. */
+  saving: boolean;
   onChange: (patch: Partial<Pick<SheetItem, "include" | "conclusion" | "takeaways">>) => void;
   onChoose: (candidate: SheetCandidate) => void;
 }) {
   const { t } = useTranslation();
   const entry = run.entries[item.entry].entry;
   const preview = previewOf(item);
-  const candidates = candidatesOf(item);
+  const { choice } = item;
   const named = [entry.dateText, entry.opponent, entry.event]
     .filter((part) => part !== "")
     .join(" · ");
@@ -599,7 +649,7 @@ function ItemCard({
             )}
             {item.match.kind === "none" && (
               <Text size="xs" c="danger" data-testid="sheet-import-item-none">
-                {t("Coach.SheetImport.NoGame")}
+                {noGameText(item.match, t)}
               </Text>
             )}
             {item.match.kind === "unopenable" && (
@@ -616,6 +666,7 @@ function ItemCard({
             item.match.kind === "matched" && (
               <Switch
                 checked={item.include}
+                disabled={saving}
                 onChange={(event) => onChange({ include: event.currentTarget.checked })}
                 label={t("Coach.SheetImport.Include")}
                 data-testid="sheet-import-item-include"
@@ -623,20 +674,29 @@ function ItemCard({
             )
           )}
         </Group>
-        {item.match.kind === "choose" && (
+        {choice && !item.saved && (
           <Stack gap={4}>
             <SettingsSelect
               label={t("Coach.SheetImport.ChooseGame")}
               placeholder={t("Coach.SheetImport.ChooseGamePlaceholder")}
-              data={candidates.map((candidate, index) => ({
-                value: String(index),
-                label: candidateLabel(candidate),
+              data={choice.candidates.map((candidate) => ({
+                value: String(candidate.row.id),
+                label: candidateLabel(candidate, t),
               }))}
-              value={null}
-              disabled={item.choosing?.status === "loading"}
-              onChange={(value) => value !== null && onChoose(candidates[Number(value)])}
+              value={choice.pickedRow === null ? null : String(choice.pickedRow)}
+              allowDeselect={false}
+              disabled={saving || item.choosing?.status === "loading"}
+              onChange={(value) => {
+                const candidate = choice.candidates.find(({ row }) => String(row.id) === value);
+                if (candidate) onChoose(candidate);
+              }}
               data-testid="sheet-import-item-choose"
             />
+            {choice.more && (
+              <Text size="xs" c="dimmed" data-testid="sheet-import-item-more">
+                {t("Coach.SheetImport.MoreFit", { max: MAX_SHEET_CANDIDATES })}
+              </Text>
+            )}
             {item.choosing?.status === "failed" && (
               <Text size="xs" c="danger" role="alert" data-testid="sheet-import-item-choose-failed">
                 {t("Coach.SheetImport.ChooseFailed")}
@@ -661,7 +721,7 @@ function ItemCard({
           maxRows={10}
           aria-label={t("Coach.SheetImport.ConclusionLabel")}
           value={item.conclusion}
-          readOnly={item.match.kind !== "matched" || item.saved}
+          readOnly={item.match.kind !== "matched" || item.saved || saving}
           onChange={(event) => onChange({ conclusion: event.currentTarget.value })}
           data-testid="sheet-import-item-conclusion"
         />
@@ -678,6 +738,7 @@ function ItemCard({
                 size="compact-xs"
                 variant="subtle"
                 color="gray"
+                disabled={saving}
                 aria-label={t("Coach.SheetImport.RemoveTakeaway")}
                 onClick={() =>
                   onChange({

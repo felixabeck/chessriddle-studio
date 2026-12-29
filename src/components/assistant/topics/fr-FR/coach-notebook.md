@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: ff29f6d504627967
+source: ede4726c4128c84b
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -56,7 +56,7 @@ Avec une connexion IA, les parties que vous avez commentées vous-même peuvent 
 Avec une connexion IA, un suivi séparé de tes parties, par exemple un tableau avec une ligne par partie, peut aussi devenir des notes de partie :
 - Dans l'onglet {{label:Coach.Notebook.Tab.GameNotes}}, clique sur {{label:Coach.SheetImport.Entry}}, choisis la source de tes parties, puis un fichier Word, texte ou Markdown, ou colle le texte.
 - Rien n'est envoyé avant que tu cliques sur le bouton qui nomme ta connexion. Ensuite le tableau part vers ce fournisseur partie par partie. Le modèle ne fait que reprendre ce que tu as écrit sur chaque partie : la date, l'adversaire, la couleur et le résultat indiqués, tout ton texte sur la partie comme conclusion, et un enseignement pour chaque coup que ton texte nomme.
-- Studio retrouve chaque partie parmi tes parties sur cet ordinateur, par date, adversaire, couleur et résultat ; tes parties ne sont pas envoyées. Si plusieurs parties correspondent, tu en choisis une ; une entrée sans partie à toi n'est pas enregistrée.
+- Studio retrouve chaque partie parmi tes parties sur cet ordinateur, par date, adversaire, couleur et résultat ; tes parties ne sont pas envoyées. Si plusieurs parties correspondent, tu en choisis une et peux changer ce choix jusqu'à l'enregistrement. Pour une entrée sans date, une seule de tes parties les plus récentes doit correspondre. Une entrée sans partie à toi n'est pas enregistrée.
 - Dans {{label:Coach.SheetImport.Review.Title}}, active ou désactive chaque note et modifie-la. Si une partie a déjà une note, le texte est ajouté en dessous et la vérification montre le résultat. Un texte déjà présent dans la note n'est pas ajouté une seconde fois, et le reste de la note reste tel quel.
 
 Utilisez l'onglet {{label:Coach.Notebook.Tab.GameNotes}} pour relire vos notes et repérer des tendances :

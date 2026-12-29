@@ -7987,6 +7987,10 @@ part: string;
  */
 heading?: string | null; 
 /**
+ * The first row of the table the part goes on with, at most [`MAX_SHEET_COLUMNS_CHARS`].
+ */
+columns?: string | null; 
+/**
  * The part's number, from 1.
  */
 number: number; 

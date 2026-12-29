@@ -54,6 +54,7 @@ export function DocumentSourceStep({
   testIdPrefix,
   readLabel,
   canStart = true,
+  split = splitIntoParts,
   children,
   onStart,
 }: {
@@ -61,6 +62,8 @@ export function DocumentSourceStep({
   testIdPrefix: string;
   readLabel: string;
   canStart?: boolean;
+  /** How the document is cut into the parts sent one by one. */
+  split?: (text: string) => ImportPart[];
   children?: ReactNode;
   onStart: (source: ImportSource, parts: ImportPart[], target: ImportTarget) => void;
 }) {
@@ -124,7 +127,7 @@ export function DocumentSourceStep({
     if (mode !== "paste") return source;
     return pasted.trim() !== "" && !pastedTooLong ? { kind: "pasted", text: pasted } : null;
   }, [mode, pasted, pastedTooLong, source]);
-  const parts = useMemo(() => (shown ? splitIntoParts(shown.text) : []), [shown]);
+  const parts = useMemo(() => (shown ? split(shown.text) : []), [shown, split]);
   const selectionHint = aiSelectionHint(modelSelection, errors, t);
 
   return (

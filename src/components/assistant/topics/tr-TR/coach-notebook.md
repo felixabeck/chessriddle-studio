@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: ff29f6d504627967
+source: ede4726c4128c84b
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -56,7 +56,7 @@ Bir yapay zekâ bağlantısıyla, kendi yorumladığınız oyunlar yeniden yazma
 Bir yapay zekâ bağlantısıyla, oyunlarının ayrı bir kaydı, örneğin oyun başına bir satırlık bir takip tablosu da oyun notlarına dönüşebilir:
 - {{label:Coach.Notebook.Tab.GameNotes}} sekmesinde {{label:Coach.SheetImport.Entry}} öğesine tıkla, oyunlarının kaynağını seç, sonra bir Word, metin ya da Markdown dosyası seç veya metni yapıştır.
 - Bağlantının adını taşıyan düğmeye tıklamadan önce hiçbir şey gönderilmez. Ardından tablo bu sağlayıcıya parça parça gider. Model yalnızca her oyun hakkında yazdıklarını aktarır: belirtilen tarih, rakip, renk ve sonuç, oyun hakkındaki tüm metnin sonuç olarak ve metninin andığı her hamle için bir çıkarım.
-- Studio her oyunu bu bilgisayarda oyunların arasında tarih, rakip, renk ve sonuca göre bulur; oyunların gönderilmez. Birkaç oyun uyuyorsa birini seçersin; sana ait bir oyunu olmayan kayıt kaydedilmez.
+- Studio her oyunu bu bilgisayarda oyunların arasında tarih, rakip, renk ve sonuca göre bulur; oyunların gönderilmez. Birkaç oyun uyuyorsa birini seçersin ve kaydedene kadar seçimini değiştirebilirsin. Tarihi olmayan bir kayda en yeni oyunlarından tam olarak biri uymalıdır. Sana ait bir oyunu olmayan kayıt kaydedilmez.
 - {{label:Coach.SheetImport.Review.Title}} içinde her notu aç ya da kapat ve düzenle. Bir oyunun zaten notu varsa metin altına eklenir ve inceleme sonucu gösterir. Notta zaten olan metin yeniden eklenmez, notun geri kalanı olduğu gibi kalır.
 
 Notları gözden geçirmek ve örüntüleri görmek için {{label:Coach.Notebook.Tab.GameNotes}} sekmesini kullanın:

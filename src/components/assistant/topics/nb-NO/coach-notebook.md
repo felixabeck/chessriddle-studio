@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: ff29f6d504627967
+source: ede4726c4128c84b
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -56,7 +56,7 @@ Med en KI-tilkobling kan partier du har kommentert selv, bli partinotater uten a
 Med en KI-tilkobling kan også en egen oversikt over partiene dine, for eksempel en tabell med én rad per parti, bli partinotater:
 - I fanen {{label:Coach.Notebook.Tab.GameNotes}} klikker du {{label:Coach.SheetImport.Entry}}, velger kilden til partiene dine og så en Word-, tekst- eller Markdown-fil, eller limer inn teksten.
 - Ingenting sendes før du klikker knappen som nevner tilkoblingen din. Deretter går oversikten til denne leverandøren del for del. Modellen kopierer bare det du skrev om hvert parti: dato, motstander, farge og resultat, all teksten din om partiet som konklusjon og en lærdom for hvert trekk teksten din nevner.
-- Studio finner hvert parti blant partiene dine på denne datamaskinen etter dato, motstander, farge og resultat; partiene dine sendes ikke. Passer flere partier, velger du ett; en oppføring uten et parti fra deg lagres ikke.
+- Studio finner hvert parti blant partiene dine på denne datamaskinen etter dato, motstander, farge og resultat; partiene dine sendes ikke. Passer flere partier, velger du ett og kan endre valget til du lagrer. For en oppføring uten dato må nøyaktig ett av de nyeste partiene dine passe. En oppføring uten et parti fra deg lagres ikke.
 - I {{label:Coach.SheetImport.Review.Title}} slår du hvert notat av eller på og redigerer det. Har et parti allerede et partinotat, legges teksten til under, og gjennomgangen viser resultatet. Tekst som allerede står i notatet, legges ikke til på nytt, og resten av notatet forblir som det er.
 
 Bruk fanen {{label:Coach.Notebook.Tab.GameNotes}} til å gå gjennom notater og se mønstre:

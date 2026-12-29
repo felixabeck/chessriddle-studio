@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: ff29f6d504627967
+source: ede4726c4128c84b
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
@@ -56,7 +56,7 @@ Com uma ligação de IA, as partidas que comentou pessoalmente podem tornar-se n
 Com uma ligação de IA, um registo à parte das tuas partidas, por exemplo uma tabela com uma linha por partida, também pode tornar-se notas de partida:
 - No separador {{label:Coach.Notebook.Tab.GameNotes}}, clica em {{label:Coach.SheetImport.Entry}}, escolhe a fonte das tuas partidas e depois um ficheiro Word, de texto ou Markdown, ou cola o texto.
 - Nada é enviado antes de clicares no botão que indica a tua ligação. Depois, a folha vai para esse fornecedor parte a parte. O modelo apenas copia o que escreveste sobre cada partida: a data, o adversário, a cor e o resultado indicados, todo o teu texto sobre a partida como conclusão e uma lição para cada lance que o teu texto refere.
-- O Studio encontra cada partida entre as tuas partidas neste computador por data, adversário, cor e resultado; as tuas partidas não são enviadas. Se várias corresponderem, escolhes uma; uma entrada sem partida tua não é guardada.
+- O Studio encontra cada partida entre as tuas partidas neste computador por data, adversário, cor e resultado; as tuas partidas não são enviadas. Se várias corresponderem, escolhes uma e podes mudar a escolha até guardares. Para uma entrada sem data, tem de corresponder exatamente uma das tuas partidas mais recentes. Uma entrada sem partida tua não é guardada.
 - Em {{label:Coach.SheetImport.Review.Title}}, liga ou desliga cada nota e edita-a. Se uma partida já tem uma nota, o texto é acrescentado por baixo e a revisão mostra o resultado. O texto que já está na nota não é acrescentado outra vez, e o resto da nota fica como está.
 
 Use o separador {{label:Coach.Notebook.Tab.GameNotes}} para rever notas e identificar padrões:

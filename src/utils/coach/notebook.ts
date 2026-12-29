@@ -551,7 +551,8 @@ function normalizeSingleLineText(raw: string | null | undefined): string {
     return out.trim();
 }
 
-function cutToChars(value: string, maxChars: number): string {
+/** `value` within `maxChars` characters; a cut one is trimmed. */
+export function cutToChars(value: string, maxChars: number): string {
     if (charCount(value) <= maxChars) return value;
     return Array.from(value).slice(0, maxChars).join("").trim();
 }

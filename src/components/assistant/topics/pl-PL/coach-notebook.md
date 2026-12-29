@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: ff29f6d504627967
+source: ede4726c4128c84b
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -56,7 +56,7 @@ Z połączeniem AI partie, które sam skomentowałeś, mogą stać się notatkam
 Z połączeniem AI również osobne zestawienie twoich partii, na przykład tabela z jednym wierszem na partię, może stać się notatkami do partii:
 - W karcie {{label:Coach.Notebook.Tab.GameNotes}} kliknij {{label:Coach.SheetImport.Entry}}, wybierz źródło swoich partii, a potem plik Word, tekstowy lub Markdown albo wklej tekst.
 - Nic nie jest wysyłane, zanim klikniesz przycisk z nazwą połączenia. Potem zestawienie trafia do tego dostawcy część po części. Model tylko przepisuje to, co napisałeś o każdej partii: datę, przeciwnika, kolor i wynik, cały twój tekst o partii jako wniosek oraz wniosek przy każdym ruchu, który wymienia twój tekst.
-- Studio odnajduje każdą partię wśród twoich partii na tym komputerze po dacie, przeciwniku, kolorze i wyniku; twoje partie nie są wysyłane. Gdy pasuje kilka partii, wybierasz jedną; wpis bez twojej partii nie jest zapisywany.
+- Studio odnajduje każdą partię wśród twoich partii na tym komputerze po dacie, przeciwniku, kolorze i wyniku; twoje partie nie są wysyłane. Gdy pasuje kilka partii, wybierasz jedną i możesz zmienić wybór do chwili zapisania. Do wpisu bez daty musi pasować dokładnie jedna z twoich najnowszych partii. Wpis bez twojej partii nie jest zapisywany.
 - W {{label:Coach.SheetImport.Review.Title}} włączasz lub wyłączasz każdą notatkę i ją edytujesz. Gdy partia ma już notatkę, tekst jest dopisywany pod nią, a przegląd pokazuje wynik. Tekst, który już jest w notatce, nie jest dodawany ponownie, a reszta notatki pozostaje bez zmian.
 
 Korzystaj z karty {{label:Coach.Notebook.Tab.GameNotes}}, aby przeglądać notatki i wyłapywać powtarzające się błędy:

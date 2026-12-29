@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import type { GameNote, TrackingSheetEntry } from "@/bindings";
+import type { GameNote, NormalizedGame, TrackingSheetEntry } from "@/bindings";
 import type { GameNoteBoardSnapshot } from "@/utils/coach/notebook";
-import type { SheetGame } from "@/utils/coach/trackingSheet";
+import type { SheetChoice, SheetGame } from "@/utils/coach/trackingSheet";
 import {
     partsToReadAgain,
     entriesCutOnSave,
@@ -14,6 +14,7 @@ import {
     sheetNotesToSave,
     sheetPartAnswered,
     sheetPartFailed,
+    sheetReviewUnfinished,
     type SheetRun,
     saveSheetGroups,
     sheetNotesToSaveCount,
@@ -74,6 +75,12 @@ function stored(conclusion: string): GameNote {
     } as unknown as GameNote;
 }
 
+/** The rows 7 and 8 are offered. */
+const choice: SheetChoice = {
+    candidates: [7, 8].map((id) => ({ row: { id } as NormalizedGame, side: "black" })),
+    more: false,
+};
+
 /** A run whose four parts were read, each answering the given entries. */
 function readRun(answers: TrackingSheetEntry[][]): SheetRun {
     let run = startSheetRun(parts.slice(0, answers.length));
@@ -129,7 +136,7 @@ describe("reading the parts (O2 run policy)", () => {
         run = sheetPartAnswered(run, 0, { entries: [entry("A")], dropped: 0, unusable: 0 });
         run = sheetPartFailed(run, 1, "network");
         run = stopSheetRun(run);
-        run = sheetMatched(run, [0], [{ kind: "none" }]);
+        run = sheetMatched(run, [0], [{ kind: "none", reason: "notFound" }]);
         expect(run.stage).toBe("review");
         expect(partsToReadAgain(run)).toEqual([1, 2, 3]);
         const again = readPartsAgain(run);
@@ -161,7 +168,10 @@ describe("the review and the save (O3, O4)", () => {
         run = sheetMatched(
             run,
             [0, 1],
-            [{ kind: "matched", game: game("a"), existing: null }, { kind: "none" }],
+            [
+                { kind: "matched", game: game("a"), existing: null },
+                { kind: "none", reason: "notFound" },
+            ],
         );
         const [a, b] = run.items;
         expect(a.include).toBe(true);
@@ -212,12 +222,12 @@ describe("the review and the save (O3, O4)", () => {
             [0, 1],
             [
                 { kind: "matched", game: game("a"), existing: null },
-                { kind: "choose", candidates: [] },
+                { kind: "choose", ...choice },
             ],
         );
-        run = sheetCandidateChosen(run, 1);
+        run = sheetCandidateChosen(run, 1, 7);
         expect(run.items[1].choosing).toEqual({ status: "loading" });
-        run = sheetCandidateLoaded(run, 1, { game: game("a"), existing: null });
+        run = sheetCandidateLoaded(run, 1, 7, { game: game("a"), existing: null });
         expect(run.items[1].match.kind).toBe("matched");
         const groups = sheetNotesToSave(run)!;
         expect(groups).toHaveLength(1);
@@ -313,10 +323,10 @@ describe("the review and the save (O3, O4)", () => {
             [0, 1],
             [
                 { kind: "matched", game: game("a"), existing: null },
-                { kind: "choose", candidates: [] },
+                { kind: "choose", ...choice },
             ],
         );
-        run = sheetCandidateLoaded(sheetCandidateChosen(run, 1), 1, null);
+        run = sheetCandidateLoaded(sheetCandidateChosen(run, 1, 7), 1, 7, null);
         expect(run.items[1].choosing).toEqual({ status: "failed" });
         expect(run.items[1].match.kind).toBe("choose");
         run = sheetItemsSaved(run, [0]);
@@ -336,13 +346,16 @@ describe("the order of the entries and the chunked save (CR1 repairs)", () => {
         run = sheetMatched(
             run,
             [0, 1],
-            [{ kind: "none" }, { kind: "matched", game: game("c"), existing: null }],
+            [
+                { kind: "none", reason: "notFound" },
+                { kind: "matched", game: game("c"), existing: null },
+            ],
         );
         run = updateSheetItem(run, 1, { conclusion: "C edited" });
         run = readPartsAgain(run);
         run = sheetPartAnswered(run, 1, { entries: [entry("B")], dropped: 0, unusable: 0 });
         expect(unmatchedEntries(run)).toEqual([2]);
-        run = sheetMatched(run, unmatchedEntries(run), [{ kind: "none" }]);
+        run = sheetMatched(run, unmatchedEntries(run), [{ kind: "none", reason: "notFound" }]);
         // Each item still belongs to its own entry: C keeps its game and its edit, and the review
         // follows the sheet's order.
         expect(
@@ -370,7 +383,6 @@ describe("the order of the entries and the chunked save (CR1 repairs)", () => {
         const calls: number[] = [];
         const progress: number[] = [];
         const outcome = await saveSheetGroups(
-            run,
             groups,
             { created: 0, merged: 0, unchanged: 0 },
             async (notes) => {
@@ -378,25 +390,102 @@ describe("the order of the entries and the chunked save (CR1 repairs)", () => {
                 if (calls.length === 2) throw new Error("full");
                 return { created: notes.length, merged: 0, unchanged: 0 };
             },
-            (_run, total) => progress.push(total.created),
+            (entries, total) => {
+                run = sheetItemsSaved(run, entries);
+                progress.push(total.created);
+            },
             2,
         );
         expect(calls).toEqual([2, 1]);
         expect(progress).toEqual([2]);
         expect(outcome.status).toBe("failed");
-        expect(outcome.total).toEqual({ created: 2, merged: 0, unchanged: 0 });
-        expect(outcome.run.items.map((item) => item.saved)).toEqual([true, true, false]);
+        expect(run.items.map((item) => item.saved)).toEqual([true, true, false]);
         // A retry sends only the note not stored yet.
-        expect(sheetNotesToSave(outcome.run)!.map((group) => group.entries)).toEqual([[2]]);
+        expect(sheetNotesToSave(run)!.map((group) => group.entries)).toEqual([[2]]);
     });
 
     test("a failing note query for a chosen game is the notebook's failure", () => {
         let run = readRun([[entry("A")]]);
-        run = sheetMatched(run, [0], [{ kind: "choose", candidates: [] }]);
-        run = sheetCandidateLoaded(sheetCandidateChosen(run, 0), 0, {
+        run = sheetMatched(run, [0], [{ kind: "choose", ...choice }]);
+        run = sheetCandidateLoaded(sheetCandidateChosen(run, 0, 7), 0, 7, {
             notesFailed: "storage",
         });
         expect(run.items[0].choosing).toEqual({ status: "notesFailed", error: "storage" });
         expect(run.items[0].match.kind).toBe("choose");
+    });
+
+    test("a pick can be changed until the item is saved, and the player's edits stay", () => {
+        const takeaways = [
+            { moveNumber: 1, side: "white" as const, category: null, text: "e4 note" },
+            { moveNumber: 1, side: "black" as const, category: null, text: "c6 note" },
+        ];
+        let run = sheetMatched(
+            readRun([[entry("A", { takeaways })]]),
+            [0],
+            [{ kind: "choose", ...choice }],
+        );
+        expect(sheetReviewUnfinished(run)).toBe(true);
+        run = sheetCandidateChosen(run, 0, 7);
+        // While one game loads, no other pick is taken.
+        expect(sheetCandidateChosen(run, 0, 8).items[0].choice?.pickedRow).toBe(7);
+        run = sheetCandidateLoaded(run, 0, 7, { game: game("a"), existing: null });
+        expect(run.items[0].choice).toEqual({ ...choice, pickedRow: 7 });
+        run = updateSheetItem(run, 0, {
+            conclusion: "Edited",
+            takeaways: run.items[0].takeaways.slice(1),
+        });
+
+        run = sheetCandidateChosen(run, 0, 8);
+        // The first pick is given up at once: nothing is saved to it.
+        expect(sheetNotesToSave(run)).toEqual([]);
+        // An answer for the game picked before changes nothing.
+        expect(
+            sheetCandidateLoaded(run, 0, 7, { game: game("a"), existing: null }).items[0].match
+                .kind,
+        ).toBe("choose");
+        // A failing load keeps the edits for the next pick, also of the same game.
+        run = sheetCandidateLoaded(run, 0, 8, null);
+        expect(run.items[0].choice?.pickedRow).toBeNull();
+        run = sheetCandidateChosen(run, 0, 8);
+        run = sheetCandidateLoaded(run, 0, 8, { game: game("b"), existing: null });
+        const [group] = sheetNotesToSave(run)!;
+        expect(group.payload.analysisKey).toBe(game("b").snapshot.analysisKey);
+        expect(group.payload.conclusion).toBe("Edited");
+        expect(group.payload.takeaways.map((takeaway) => takeaway.text)).toEqual(["c6 note"]);
+
+        run = sheetItemsSaved(run, [0]);
+        expect(sheetCandidateChosen(run, 0, 7)).toEqual(run);
+        expect(sheetReviewUnfinished(run)).toBe(false);
+    });
+
+    test("a game chosen for an entry and loaded during a save stays, and meets the saved note", () => {
+        let run = sheetMatched(
+            readRun([[entry("A", { conclusion: "C1" }), entry("A", { conclusion: "C2" })]]),
+            [0, 1],
+            [
+                { kind: "matched", game: game("a"), existing: null },
+                { kind: "choose", ...choice },
+            ],
+        );
+        run = sheetCandidateChosen(run, 1, 7);
+        const stored = sheetNotesToSave(run)!.flatMap((group) => group.entries);
+        expect(stored).toEqual([0]);
+        run = sheetCandidateLoaded(run, 1, 7, { game: game("a"), existing: null });
+        run = sheetItemsSaved(run, stored);
+        expect(run.items.map((item) => [item.match.kind, item.saved, item.include])).toEqual([
+            ["matched", true, false],
+            ["matched", false, true],
+        ]);
+        // The stored note holds the first entry only.
+        expect(previewOf(run.items[1])?.conclusion).toBe("C1\n\nC2");
+    });
+
+    test("parts not read keep the review unfinished; an entry without a game does not", () => {
+        const none = { kind: "none", reason: "notFound" } as const;
+        const done = sheetMatched(readRun([[entry("A")]]), [0], [none]);
+        expect(sheetReviewUnfinished(done)).toBe(false);
+        let run = sheetPartFailed(startSheetRun(parts.slice(0, 1)), 0, "network");
+        run = sheetMatched(run, [], []);
+        expect(sheetReviewUnfinished(run)).toBe(true);
     });
 });

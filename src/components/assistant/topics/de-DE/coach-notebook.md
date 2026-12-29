@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: ff29f6d504627967
+source: ede4726c4128c84b
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
@@ -56,7 +56,7 @@ Mit einer KI-Verbindung werden Partien, die du selbst kommentiert hast, zu Parti
 Mit einer KI-Verbindung wird auch eine eigene Übersicht deiner Partien, etwa eine Tabelle mit einer Zeile pro Partie, zu Partienotizen:
 - Klicke im Tab {{label:Coach.Notebook.Tab.GameNotes}} auf {{label:Coach.SheetImport.Entry}}, wähle die Quelle deiner Partien und dann eine Word-, Text- oder Markdown-Datei, oder füge den Text ein.
 - Vor dem Klick auf die Schaltfläche mit dem Namen deiner Verbindung wird nichts gesendet. Danach geht die Übersicht Teil für Teil an diesen Anbieter. Das Modell übernimmt nur, was du zu jeder Partie geschrieben hast: Datum, Gegner, Farbe und Ergebnis, deinen ganzen Text zur Partie als Fazit und eine Erkenntnis für jeden Zug, den dein Text nennt.
-- Studio findet jede Partie auf diesem Computer unter deinen Partien, nach Datum, Gegner, Farbe und Ergebnis; deine Partien werden nicht gesendet. Passen mehrere Partien, wählst du eine aus; ein Eintrag ohne passende Partie wird nicht gespeichert.
+- Studio findet jede Partie auf diesem Computer unter deinen Partien, nach Datum, Gegner, Farbe und Ergebnis; deine Partien werden nicht gesendet. Passen mehrere Partien, wählst du eine aus und kannst die Wahl bis zum Speichern ändern. Für einen Eintrag ohne Datum muss genau eine deiner neuesten Partien passen. Ein Eintrag ohne passende Partie wird nicht gespeichert.
 - In {{label:Coach.SheetImport.Review.Title}} schaltest du jede Notiz ein oder aus und bearbeitest sie. Hat eine Partie schon eine Partienotiz, wird der Text darunter ergänzt, und die Prüfung zeigt das Ergebnis. Text, der schon in der Notiz steht, kommt nicht noch einmal dazu, und der Rest der Notiz bleibt, wie er ist.
 
 Nutze den Tab {{label:Coach.Notebook.Tab.GameNotes}}, um Notizen durchzusehen und Muster zu erkennen:

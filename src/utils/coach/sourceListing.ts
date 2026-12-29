@@ -49,6 +49,8 @@ export interface WalkSourceListingOptions {
     isCancelled?: () => boolean;
     /** Optional player-name listing filter; omitted by the background reviewer. */
     playerName?: string;
+    /** Only games of this day (`YYYY.MM.DD`). */
+    day?: string;
 }
 
 export type WalkSourceListingOutcome =
@@ -60,7 +62,14 @@ export type WalkSourceListingOutcome =
           lastRowError?: unknown;
       }
     | { status: "cancelled" }
-    | { status: "failed"; code: string; error: unknown; unreadableRows: number };
+    | {
+          status: "failed";
+          code: string;
+          error: unknown;
+          unreadableRows: number;
+          /** The source answered up to its last game; with `unreadableRows`, only games failed. */
+          reachedEnd: boolean;
+      };
 
 /**
  * Walks a game source newest-first in pages, falling back to row-by-row reading on a failing page
@@ -76,6 +85,10 @@ export async function walkSourceListing(
     const maxGames = options.maxGames ?? MAX_LISTING_GAMES;
     const signal = options.signal;
     const isCancelled = () => Boolean(signal?.aborted || options.isCancelled?.());
+    const filter: GameListQuery = {
+        ...(options.playerName !== undefined ? { playerName: options.playerName } : {}),
+        ...(options.day !== undefined ? { startDate: options.day, endDate: options.day } : {}),
+    };
 
     let totalListed = 0;
     let unreadableRows = 0;
@@ -96,7 +109,7 @@ export async function walkSourceListing(
                 pageSize,
                 skipCount: true,
             },
-            ...(options.playerName !== undefined ? { playerName: options.playerName } : {}),
+            ...filter,
         };
 
         try {
@@ -146,7 +159,7 @@ export async function walkSourceListing(
                         pageSize: 1,
                         skipCount: true,
                     },
-                    ...(options.playerName !== undefined ? { playerName: options.playerName } : {}),
+                    ...filter,
                 };
                 try {
                     const rowResp = await deps.getGames(database, rowQuery, { signal });
@@ -178,7 +191,13 @@ export async function walkSourceListing(
             }
 
             if (readableInPage === 0) {
-                return { status: "failed", code: lastErrorCode, error: lastError, unreadableRows };
+                return {
+                    status: "failed",
+                    code: lastErrorCode,
+                    error: lastError,
+                    unreadableRows,
+                    reachedEnd: reachedEndInRowByRow,
+                };
             }
             if (reachedEndInRowByRow) {
                 listingComplete = true;
@@ -241,7 +260,7 @@ export async function listOwnGames(
     {
         wants,
         ...options
-    }: Omit<WalkSourceListingOptions, "playerName"> & {
+    }: Omit<WalkSourceListingOptions, "playerName" | "day"> & {
         wants?: (game: NormalizedGame, userSide: Color) => boolean;
     } = {},
 ): Promise<ListingOutcome> {

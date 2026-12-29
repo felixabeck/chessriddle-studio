@@ -55,7 +55,7 @@ With an AI connection, games you annotated yourself can become game notes withou
 With an AI connection, a separate record of your games, such as a tracking sheet with one row per game, can become game notes as well:
 - In the {{label:Coach.Notebook.Tab.GameNotes}} tab, click {{label:Coach.SheetImport.Entry}}, choose the source of your games, then a Word, text or Markdown file, or paste the text.
 - Nothing is sent before you click the button that names your connection. Then the sheet goes to that provider part by part. The model only copies what you wrote about each game: the date, opponent, colour and result it names, all your text about the game as its conclusion, and a takeaway for each move your text names.
-- Studio finds each game among your games on this computer by date, opponent, colour and result; your games are not sent. When several games fit, you choose one; an entry without a game of yours is not saved.
+- Studio finds each game among your games on this computer by date, opponent, colour and result; your games are not sent. When several games fit, you choose one and can change the choice until you save. An entry without a date needs exactly one fitting game among your newest ones. An entry without a game of yours is not saved.
 - In {{label:Coach.SheetImport.Review.Title}}, switch each note on or off and edit it. When a game already has a game note, the text is added below it and the review shows the result. Text that is already in the note is not added again, and the rest of the note stays as it is.
 
 Use the {{label:Coach.Notebook.Tab.GameNotes}} tab to review notes and spot patterns:

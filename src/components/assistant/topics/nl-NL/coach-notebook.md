@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: je notitieboek
 summary: Bewaar je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities met een foutenoverzicht in Studio, met dagelijkse back-ups en export als Markdown.
-source: ff29f6d504627967
+source: ede4726c4128c84b
 ---
 
 Open [[page:coach]] ({{label:SideBar.Coach}}) en ga naar [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) om je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities op één plek te bewaren. Het notitieboek begint leeg, blijft op deze computer en werkt zonder AI-verbinding.
@@ -56,7 +56,7 @@ Met een AI-verbinding kunnen partijen die je zelf hebt geannoteerd partijnotitie
 Met een AI-verbinding kan ook een apart overzicht van je partijen, zoals een bijhoudblad met één rij per partij, partijnotities worden:
 - Klik in de tab {{label:Coach.Notebook.Tab.GameNotes}} op {{label:Coach.SheetImport.Entry}}, kies de bron van je partijen en dan een Word-, tekst- of Markdown-bestand, of plak de tekst.
 - Er wordt niets verstuurd voordat je op de knop met de naam van je verbinding klikt. Dan gaat het blad deel voor deel naar die aanbieder. Het model neemt alleen over wat je over elke partij hebt geschreven: de datum, tegenstander, kleur en uitslag die erin staan, al je tekst over de partij als conclusie, en een leerpunt voor elke zet die je tekst noemt.
-- Studio zoekt elke partij op datum, tegenstander, kleur en uitslag tussen je partijen op deze computer; je partijen worden niet verstuurd. Zijn er meerdere passende partijen, dan kies je er een; een item zonder partij van jou wordt niet opgeslagen.
+- Studio zoekt elke partij op datum, tegenstander, kleur en uitslag tussen je partijen op deze computer; je partijen worden niet verstuurd. Zijn er meerdere passende partijen, dan kies je er een en kun je die keuze wijzigen tot je opslaat. Bij een item zonder datum moet precies één van je nieuwste partijen passen. Een item zonder partij van jou wordt niet opgeslagen.
 - Schakel in {{label:Coach.SheetImport.Review.Title}} elke notitie in of uit en bewerk haar. Heeft een partij al een partijnotitie, dan wordt de tekst eronder toegevoegd en toont de controle het resultaat. Tekst die al in de notitie staat, wordt niet opnieuw toegevoegd, en de rest van de notitie blijft zoals ze is.
 
 Gebruik de tab {{label:Coach.Notebook.Tab.GameNotes}} om notities te bekijken en patronen te ontdekken:
