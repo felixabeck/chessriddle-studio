@@ -43205,7 +43205,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Commenting on a reviewed game older than 12 months removes its review from Insights and the Coach
 
-* **ID:** f-20261229-37 · **Status:** open · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-37 · **Status:** handled · **Area:** db-search · **Root:** coach-review-rows · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `reconcile_source` (`src-tauri/src/coach/review_cache.rs:1041-1177`) decides from the content id and the listing alone which stored review is shown, due or deleted. It knows neither the player's side nor that an edited game is the same game, and it deletes a review before its successor exists.
@@ -43221,6 +43221,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * Replace `sheet_only: bool` by a reason (`review`, `sheet`, `side`, `moved`), because window, order and engine use differ per reason; add the date key to `SeenGameInput`; pass `listingComplete && unreadableRows === 0`. Known limit: a changed date in a linked collection stays uncovered.
 * **Proof:** red today: an old game reviewed and then commented leaves one visible summary and one engine run in all; the same with two sessions stopped during a newer game; the same with a recent game, automatic review off and two other requests. Controls: an old game never reviewed stays unreviewed, also at the number of a deleted reviewed game; `Analyses` keeps its row count. Tests that pin deletion after `UNSEEN_PASSES_FOR_DELETION` listings change, among them `an_identifier_from_before_an_annotation_edit_names_the_game_as_it_is_now` (row counts); its behaviour, an old id finds the edited game, must stay.
 * **Prior art:** d-20261216-07, d-20261219-13, d-20261128-17, d-20261219-08. Nothing filed.
+* **Done, 2026-12-29:** settled together with f-20261229-37, -38, -39 and -40 in one change (commit "fix(coach): keep the review of an edited, renamed or switched-off game"); decision recorded in the same push.
+* **What changed:** a review of the current rules is hidden instead of deleted when its game is not listed any more. `PendingGame` carries a reason; a game at the row or of the day of a hidden review is `moved` and rebuilt from the stored analysis, before any game that needs the engine and also in a pass that only serves requests. Storing it deletes the one hidden review it replaces. The row bound takes unlisted rows first.
+* **Differs from the fix direction:** the successor must also share the row or the day, and replaces one hidden review only, because two games can share their moves. Known limit as filed: a changed date in a linked collection.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"30ae165b1eec1198a1f94a6e8221f4d360cf8cd42dfa4433cb18b4ae4992a933","header_sha256":"9ef161cc74befb70f36fc99b9b0a1ab48886be71210b00416717de0e2aa1ccf7","header_status":"handled","input_sha256":"3f36b5c1cffebaa26e6914a3bce8450a96e311df96f586c254a8016831ef0322","kind":"mutation-receipt","operation":"22acc4c38c9e2696f36b9b7b1f5ca9eb013169fecbc44cb20290b0bd7dee5a9c","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-37"],"target":"f-20261229-37","v":1} -->
 
 ### After a wrong own name is corrected, reviewed games between the two players keep the opponent's side
 
