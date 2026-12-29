@@ -42660,7 +42660,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### After a sync download or "Restore version", an open board keeps its old game number: the Coach writes into another game, and links bring up the wrong tab
 
-* **ID:** f-20261229-02 · **Status:** open · **Area:** frontend-state · **Root:** coach-board-write-target · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-02 · **Status:** handled · **Area:** frontend-state · **Root:** coach-board-write-target · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Root evidence:** `write_stored_game` (`src-tauri/src/coach/game_comments.rs:541-692`) compares the moves only when the write carries `reviewed_key`, and `resolve` (`src-tauri/src/coach/game_comment_tools.rs:781-825`) gives the name `board` none. Every way in which the renderer names a wrong row therefore ends in a write to another game.
@@ -42675,6 +42675,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * Watch: `reloadDatabaseTab` cannot be reused unchanged: it installs another main line on a loaded tab, pinned by "another main line replaces the game as a new document" (`src/state/coachGameTabs.test.ts:387`). The tool tests build `board` without a key (`src-tauri/src/coach/game_comments_tests.rs`, `Setup::tools`) and need one.
 * **Proof:** native: a `board` details write whose row holds other moves is refused and the row is unchanged (red today); control: the same moves are written, also twice in one call. Renderer: after a replacement a clean tab whose row holds another game no longer names number 7 and is not activated for Boris (red today); control: a tab whose row still holds its game stays bound and gets the new stamp.
 * **Prior art:** d-20261223-05 and d-20261206-13 leave open boards on their numbers. Both are agent decisions. The safeguard d-20261206-13 names for a tab with an old number, "tabs then refuse their next save as stale", does not cover the Coach's write; record a superseding decision. f-20261222-62, f-20261222-63 (delete by number), f-20261224-73 (open by number).
+* **Handled 2026-12-29** (drain session 702fcd22, inline with lenses; decision "open board tabs when a database is numbered anew" in `tasks/decisions.md`, which supersedes d-20261206-13 and d-20261223-05 for open board tabs). Native: `BoardStoredGameInput` carries `mainlineKey`, and `write_stored_game` refuses a database or file game with another main line, games without moves included. Renderer: `refreshReplacedDatabases` reads the clean board tabs of the database again. A tab stays on its number, follows its game to the new one, or becomes an unsaved copy.
+* **Proof:** `game_comments_tests.rs`: a `board` write whose row holds other moves is refused and the row unchanged, and the right game is written twice in one call. `databaseTabGames.test.ts`: after a replacement the open board names the new number, and number 7 finds no tab (red without the refresh).
+* **Kept:** tabs with unsaved changes keep their number. Two games with the same moves cannot be told apart.
+* **Commit:** "fix(coach): keep the Coach's board write and open boards on the right game". **Decision:** d-20261229-02.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"6b0eabae1fa08e89fe4ef0ed10e732c5a75e4dfcf9bfe71ce7e0409619b0dfcb","header_sha256":"f71fa9e9eb6870c9d8f8cfe628f52c3a9e1fd7c80b61758d680744d639c8ee66","header_status":"handled","input_sha256":"a60dd9913d703b6542147f9de9aa516ae7ba43cf5a2bdc2731252b48cc364a54","kind":"mutation-receipt","operation":"700d9c230fede24c071d7ecd316a4dededdaf1f9d73b51ada68a711eb9a5127e","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-02"],"target":"f-20261229-02","v":1} -->
 
 ### Leaving a Coach conversation while an answer runs loses the question and the answer so far
 
