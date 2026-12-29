@@ -139,13 +139,7 @@ for (const scenario of [
         expect(
             invocations.filter(({ command: invoked }) => invoked === "import_account_games"),
         ).toHaveLength(1);
-        expect(
-            invocations.filter(({ command: invoked }) =>
-                ["download_lichess_games", "download_chess_com_games", "convert_pgn"].includes(
-                    invoked,
-                ),
-            ),
-        ).toEqual([]);
+        expect(invocations.filter(({ command: invoked }) => invoked === "convert_pgn")).toEqual([]);
         await assertNoHorizontalOverflow();
         await assertNothingClipped(notification, { mode: "reachable" });
         await expect(guidance).toBeInViewport({ ratio: 1 });

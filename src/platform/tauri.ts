@@ -429,10 +429,6 @@ const EXPECTED_SESSION_COMMANDS = new Set<PropertyKey>([
     "abortGame",
     "getGameEngineLogs",
 ]);
-const DOWNLOAD_SINCE_MS_ARGUMENTS = new Map<PropertyKey, number>([
-    ["downloadLichessGames", 4],
-    ["downloadChessComGames", 3],
-]);
 const GAME_STATE_COMMANDS = new Set<PropertyKey>([
     "startGame",
     "getGameState",
@@ -722,7 +718,6 @@ export const tauri: TauriCommands = new Proxy(commands, {
                 if (EXPECTED_SESSION_COMMANDS.has(property)) {
                     args[1] = encodeCounter(args[1] as bigint, "expectedSession");
                 }
-                const sinceMsIndex = DOWNLOAD_SINCE_MS_ARGUMENTS.get(property);
                 if (property === "importAccountGames") {
                     const request = args[0] as import("@/bindings").AccountImportRequest;
                     args[0] = {
@@ -732,9 +727,6 @@ export const tauri: TauriCommands = new Proxy(commands, {
                                 ? null
                                 : encodeCounter(request.sinceMs, "sinceMs"),
                     };
-                }
-                if (sinceMsIndex !== undefined && args[sinceMsIndex] !== null) {
-                    args[sinceMsIndex] = encodeCounter(args[sinceMsIndex] as bigint, "sinceMs");
                 }
                 const result = await command(...args);
                 const ClosedError = CLOSED_ERROR_COMMANDS.get(property);

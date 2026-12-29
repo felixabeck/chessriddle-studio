@@ -2211,7 +2211,6 @@ test("accounts-puzzles-engines: a linked account downloads privately and appends
         calls.filter(({ command }) =>
             [
                 "append_collection_games",
-                "download_chess_com_games",
                 "convert_pgn",
                 "create_workspace_database",
                 "delete_empty_games",
@@ -2301,7 +2300,7 @@ test("accounts-puzzles-engines: warns when a downloaded game file's save is not 
     ]);
     expect(
         invocations.filter(({ command }) =>
-            ["download_chess_com_games", "convert_pgn", "delete_empty_games"].includes(command),
+            ["convert_pgn", "delete_empty_games"].includes(command),
         ),
     ).toEqual([]);
     await capture("account-download-durability-uncertain");

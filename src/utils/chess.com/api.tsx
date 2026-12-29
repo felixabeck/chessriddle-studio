@@ -1,4 +1,4 @@
-import { tauri, withDownloadTicket } from "@/platform/tauri";
+import { tauri } from "@/platform/tauri";
 import { notifications } from "@mantine/notifications";
 import { X } from "lucide-react";
 import { error } from "@/platform/native";
@@ -12,7 +12,6 @@ import {
 } from "chessops/pgn";
 import { makeSan } from "chessops/san";
 import { z } from "zod";
-import type { ArtifactPublication, PathRef } from "@/bindings";
 import i18n from "@/i18n";
 import { decodeTCN } from "./tcn";
 
@@ -103,27 +102,6 @@ export async function getChessComProfile(player: string): Promise<ChessComProfil
     ...(countryCode ? { countryCode } : {}),
     closed: status?.startsWith("closed") ?? false,
   };
-}
-
-export async function downloadChessCom(
-  destination: PathRef,
-  player: string,
-  timestamp: number | null,
-  onTicket: (ticket: string) => void,
-): Promise<ArtifactPublication> {
-  const result = await withDownloadTicket((ticket) => {
-    onTicket(ticket);
-    return tauri.downloadChessComGames(
-      destination,
-      `${player}_chesscom.pgn`,
-      player,
-      timestamp === null ? null : BigInt(timestamp),
-      ticket,
-    );
-  });
-  // Return the whole publication so the caller can report its durability without retrying
-  // the committed download.
-  return result;
 }
 
 const chessComGameSchema = z.object({

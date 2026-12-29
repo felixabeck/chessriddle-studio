@@ -240,9 +240,9 @@ pub(crate) struct CoverageProbe {
     /// staged chunk bound; they stay covered by holds.
     pub max_exportable_last_move_at_ms: Option<i64>,
     pub counted: usize,
-    /// IDs of every listed object when the probe is bounded (`max` set). Used to drop
-    /// games a last-move `until` would otherwise pull in from after the createdAt floor.
-    pub listed_ids: Option<HashSet<String>>,
+    /// IDs of every listed object. Used to drop games a last-move `until` would otherwise pull
+    /// in from after the createdAt floor.
+    pub listed_ids: HashSet<String>,
 }
 
 /// Exclusive export `until`: one past the latest finished exportable last-move time, or one
@@ -258,12 +258,12 @@ pub(crate) fn coverage_until_ms(
     }
 }
 
+/// Reads at most one chunk of the player's listed games.
 pub(crate) async fn read_coverage(
     url: Url,
     token: Option<&str>,
     transport: &dyn crate::infra::net::DownloadTransport,
     cancellation: &tokio_util::sync::CancellationToken,
-    max_games: Option<usize>,
 ) -> Result<CoverageProbe, Error> {
     use futures_util::StreamExt;
     let mut headers = reqwest::header::HeaderMap::new();
@@ -278,7 +278,7 @@ pub(crate) async fn read_coverage(
         last_created_at_ms: None,
         max_exportable_last_move_at_ms: None,
         counted: 0,
-        listed_ids: max_games.map(|_| HashSet::new()),
+        listed_ids: HashSet::new(),
     };
     let mut lines = NdjsonLines::new(
         MAX_COVERAGE_LINE_BYTES,
@@ -299,11 +299,9 @@ pub(crate) async fn read_coverage(
         }
         probe.last_created_at_ms = Some(game.created_at);
         probe.counted = probe.counted.saturating_add(1);
-        if let Some(ids) = probe.listed_ids.as_mut() {
-            ids.insert(game.id.clone());
-        }
+        probe.listed_ids.insert(game.id.clone());
         push_coverage_hold(game, &mut probe.holds)?;
-        Ok(max_games.is_none_or(|max| probe.counted < max))
+        Ok(probe.counted < LICHESS_CHUNK_GAMES)
     };
     loop {
         let item = tokio::select! {
@@ -1209,7 +1207,6 @@ mod tests {
             Some("fixture-token"),
             &ChunkedCoverageTransport,
             &tokio_util::sync::CancellationToken::new(),
-            None,
         )
         .await?
         .holds;
@@ -1345,13 +1342,12 @@ mod tests {
         }
     }
 
-    async fn probe_body(body: Vec<u8>, max_games: usize) -> Result<CoverageProbe, Error> {
+    async fn probe_body(body: Vec<u8>) -> Result<CoverageProbe, Error> {
         read_coverage(
             Url::parse("https://lichess.org/api/games/user/player").unwrap(),
             Some("fixture-token"),
             &ProbeTransport::new(body),
             &tokio_util::sync::CancellationToken::new(),
-            Some(max_games),
         )
         .await
     }
@@ -1359,14 +1355,11 @@ mod tests {
     #[tokio::test]
     async fn probe_counts_terminated_objects_and_stops_at_the_chunk_bound() -> Result<(), Error> {
         let (body, last) = coverage_objects(LICHESS_CHUNK_GAMES, false);
-        let probe = probe_body(body, LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body(body).await?;
         assert_eq!(probe.counted, LICHESS_CHUNK_GAMES);
         assert_eq!(probe.last_created_at_ms, Some(last));
         assert_eq!(probe.max_exportable_last_move_at_ms, Some(last - 1));
-        assert_eq!(
-            probe.listed_ids.as_ref().map(HashSet::len),
-            Some(LICHESS_CHUNK_GAMES)
-        );
+        assert_eq!(probe.listed_ids.len(), LICHESS_CHUNK_GAMES);
         assert_eq!(probe.holds.len(), LICHESS_CHUNK_GAMES - 1);
         assert_eq!(
             coverage_until_ms(
@@ -1385,7 +1378,7 @@ mod tests {
         let extra = coverage_object("zzzzzzzz", true, bound_last + 50_000);
         body.extend_from_slice(extra.as_bytes());
         body.push(b'\n');
-        let probe = probe_body(body, LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body(body).await?;
         assert_eq!(probe.counted, LICHESS_CHUNK_GAMES);
         assert_eq!(probe.last_created_at_ms, Some(bound_last));
         assert_eq!(probe.max_exportable_last_move_at_ms, Some(bound_last - 1));
@@ -1397,7 +1390,7 @@ mod tests {
     async fn probe_final_window_counts_fewer_than_the_bound_and_empty_leftover_is_not_an_object(
     ) -> Result<(), Error> {
         let (body, last) = coverage_objects(3, true);
-        let probe = probe_body(body, LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body(body).await?;
         assert_eq!(probe.counted, 3);
         assert_eq!(probe.last_created_at_ms, Some(last));
         assert_eq!(probe.max_exportable_last_move_at_ms, Some(last));
@@ -1411,11 +1404,11 @@ mod tests {
             last + 1
         );
 
-        let empty = probe_body(Vec::new(), LICHESS_CHUNK_GAMES).await?;
+        let empty = probe_body(Vec::new()).await?;
         assert_eq!(empty.counted, 0);
         assert_eq!(empty.last_created_at_ms, None);
         assert_eq!(empty.max_exportable_last_move_at_ms, None);
-        assert_eq!(empty.listed_ids.as_ref().map(HashSet::len), Some(0));
+        assert!(empty.listed_ids.is_empty());
         assert_eq!(
             coverage_until_ms(
                 empty.max_exportable_last_move_at_ms,
@@ -1439,7 +1432,6 @@ mod tests {
             Some("fixture-token"),
             &transport,
             &tokio_util::sync::CancellationToken::new(),
-            Some(LICHESS_CHUNK_GAMES),
         )
         .await
         .unwrap_err();
@@ -1458,7 +1450,6 @@ mod tests {
             Some("fixture-token"),
             &transport,
             &tokio_util::sync::CancellationToken::new(),
-            Some(LICHESS_CHUNK_GAMES),
         )
         .await
         .unwrap_err();
@@ -1481,7 +1472,6 @@ mod tests {
             Some("fixture-token"),
             &ProbeTransport::chunks(vec![chunk], Some(full_len)),
             &tokio_util::sync::CancellationToken::new(),
-            Some(LICHESS_CHUNK_GAMES),
         )
         .await?;
         assert_eq!(probe.counted, LICHESS_CHUNK_GAMES);
@@ -1498,7 +1488,7 @@ mod tests {
             "{}\n",
             coverage_object_at("OKdhe74m", true, created_at, last_move_at)
         );
-        let probe = probe_body(body.into_bytes(), LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body(body.into_bytes()).await?;
         assert_eq!(probe.last_created_at_ms, Some(created_at));
         assert_eq!(probe.max_exportable_last_move_at_ms, Some(last_move_at));
         assert_eq!(
@@ -1520,7 +1510,7 @@ mod tests {
             coverage_object_at("lastlist", true, 2_000, 2_500),
         ]
         .join("\n");
-        let probe = probe_body(format!("{body}\n").into_bytes(), LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body(format!("{body}\n").into_bytes()).await?;
         assert_eq!(probe.last_created_at_ms, Some(2_000));
         assert_eq!(probe.max_exportable_last_move_at_ms, Some(9_000));
         assert_eq!(
@@ -1538,7 +1528,7 @@ mod tests {
     async fn probe_missing_last_move_falls_back_to_created_at() -> Result<(), Error> {
         let line =
             br#"{"id":"AbCd1234","rated":true,"perf":"blitz","status":"mate","createdAt":100}"#;
-        let probe = probe_body([line.as_slice(), b"\n"].concat(), LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body([line.as_slice(), b"\n"].concat()).await?;
         assert_eq!(probe.last_created_at_ms, Some(100));
         assert_eq!(probe.max_exportable_last_move_at_ms, Some(100));
         assert_eq!(
@@ -1567,10 +1557,10 @@ mod tests {
             coverage_object_at("finish02", true, 2_500, 4_000),
         ]
         .join("\n");
-        let probe = probe_body(format!("{body}\n").into_bytes(), LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body(format!("{body}\n").into_bytes()).await?;
         assert_eq!(probe.last_created_at_ms, Some(2_500));
         assert_eq!(probe.max_exportable_last_move_at_ms, Some(4_000));
-        assert_eq!(probe.listed_ids.as_ref().map(HashSet::len), Some(3));
+        assert_eq!(probe.listed_ids.len(), 3);
         assert_eq!(probe.holds.len(), 3);
         assert!(probe.holds[0].ongoing);
         assert_eq!(
@@ -1587,7 +1577,7 @@ mod tests {
     #[tokio::test]
     async fn probe_until_clamps_last_move_before_created_at() -> Result<(), Error> {
         let body = format!("{}\n", coverage_object_at("clamp001", true, 5_000, 1_000));
-        let probe = probe_body(body.into_bytes(), LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body(body.into_bytes()).await?;
         assert_eq!(probe.last_created_at_ms, Some(5_000));
         assert_eq!(probe.max_exportable_last_move_at_ms, Some(5_000));
         assert_eq!(
@@ -1614,7 +1604,7 @@ mod tests {
                 9_999_999_999,
             )
         );
-        let probe = probe_body(body.into_bytes(), LICHESS_CHUNK_GAMES).await?;
+        let probe = probe_body(body.into_bytes()).await?;
         assert_eq!(probe.last_created_at_ms, Some(2_000));
         assert_eq!(probe.max_exportable_last_move_at_ms, None);
         assert_eq!(

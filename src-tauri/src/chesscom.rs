@@ -5,10 +5,7 @@
 
 use crate::{
     error::Error,
-    infra::{
-        operations::RuntimeDownload,
-        path_authority::{ArtifactPublication, PathRef},
-    },
+    infra::{operations::RuntimeDownload, path_authority::PathRef},
     progress::{
         begin_progress_with_count, complete_preserving_result, report_running_progress,
         update_progress_with_state, CountProgressThrottle, GameCountSink, ProgressLease,
@@ -47,12 +44,6 @@ const MAX_ARCHIVE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PGN_BYTES: usize = 100 * 1024 * 1024;
 const MAX_PUBLIC_JSON_BYTES: usize = 1024 * 1024;
 const STAGING_PROGRESS_SHARE: f32 = 90.0;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ExportScope {
-    Complete,
-    Resumable,
-}
 
 #[derive(Clone, Copy)]
 struct ExportLimits {
@@ -416,37 +407,6 @@ async fn fetch_public_json(state: &AppState, url: reqwest::Url) -> Result<String
         .map_err(|_| Error::InvalidInput("Chess.com returned invalid UTF-8".into()))
 }
 
-#[tauri::command]
-#[specta::specta]
-#[allow(clippy::too_many_arguments)]
-pub async fn download_chess_com_games(
-    destination: PathRef,
-    filename: String,
-    player: String,
-    since_ms: Option<i64>,
-    job_id: String,
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> Result<ArtifactPublication, Error> {
-    crate::fs::download_publication_result(
-        download_chess_com_games_runtime(
-            destination,
-            filename,
-            player,
-            since_ms,
-            job_id,
-            app,
-            window.label(),
-            state.inner().clone(),
-            ExportScope::Complete,
-            true,
-            None,
-        )
-        .await,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn download_chess_com_games_runtime<R: tauri::Runtime>(
     destination: PathRef,
@@ -457,8 +417,6 @@ pub(crate) async fn download_chess_com_games_runtime<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     owner: &str,
     state: AppState,
-    scope: ExportScope,
-    fail_progress_on_receipt_error: bool,
     initial_count: Option<u32>,
 ) -> Result<RuntimeDownload, Error> {
     let admission_key = format!("chesscom_{}", player.to_ascii_lowercase());
@@ -490,8 +448,6 @@ pub(crate) async fn download_chess_com_games_runtime<R: tauri::Runtime>(
             cancellation,
             commit_gate,
             ExportLimits::default(),
-            scope,
-            fail_progress_on_receipt_error,
             initial_count,
         ),
     )
@@ -535,8 +491,6 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
     cancellation: CancellationToken,
     commit_gate: crate::infra::operations::OperationCommitGate,
     limits: ExportLimits,
-    scope: ExportScope,
-    fail_progress_on_receipt_error: bool,
     initial_count: Option<u32>,
 ) -> Result<RuntimeDownload, Error> {
     if cancellation.is_cancelled() {
@@ -552,7 +506,7 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
                 &state,
                 &lower_player,
                 first_month,
-                (scope == ExportScope::Complete).then_some(limits.archives),
+                None,
                 &cancellation,
             )
             .await?;
@@ -578,7 +532,7 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
         let mut stopped = false;
         let total = archives.len();
         for (index, (archive, year, month)) in archives.into_iter().enumerate() {
-            if scope == ExportScope::Resumable && index >= limits.archives {
+            if index >= limits.archives {
                 stopped = true;
                 break;
             }
@@ -637,7 +591,7 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
             .await;
             let (staged, month_bytes, month_games) = match staged_month {
                 Ok(Ok(Some(month))) => month,
-                Ok(Ok(None)) if scope == ExportScope::Resumable && !months.is_empty() => {
+                Ok(Ok(None)) if !months.is_empty() => {
                     stopped = true;
                     break;
                 }
@@ -646,11 +600,7 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
                         "Chess.com PGN export is too large".into(),
                     ))
                 }
-                Ok(Err(error))
-                    if scope == ExportScope::Resumable
-                        && !months.is_empty()
-                        && is_temporary_failure(&error) =>
-                {
+                Ok(Err(error)) if !months.is_empty() && is_temporary_failure(&error) => {
                     log::warn!(
                         "Chess.com export keeps {} finished month(s); {year}-{month:02} failed: {}",
                         months.len(),
@@ -660,7 +610,7 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
                     break;
                 }
                 Ok(Err(error)) => return Err(error),
-                Err(_) if scope == ExportScope::Resumable && !months.is_empty() => {
+                Err(_) if !months.is_empty() => {
                     stopped = true;
                     break;
                 }
@@ -762,15 +712,7 @@ async fn download_chess_com_games_core<R: tauri::Runtime>(
     }
     .await;
 
-    let receipt_failed = result
-        .as_ref()
-        .is_ok_and(|downloaded| downloaded.receipt_error.is_some());
     complete_preserving_result(result, |terminal| {
-        let terminal = if fail_progress_on_receipt_error && receipt_failed {
-            ProgressState::Failed
-        } else {
-            terminal
-        };
         report_terminal_progress(&state, &app, &progress, terminal)
     })
 }
@@ -939,8 +881,6 @@ mod tests {
                         timeout: Duration::from_secs(30),
                         ..ExportLimits::default()
                     },
-                    ExportScope::Complete,
-                    true,
                     None,
                 ),
             )
@@ -1163,8 +1103,6 @@ mod tests {
                 app.handle().clone(),
                 "test",
                 state.clone(),
-                ExportScope::Complete,
-                true,
                 None,
             )
             .await;
@@ -1212,8 +1150,6 @@ mod tests {
                 app.handle().clone(),
                 "test",
                 state.clone(),
-                ExportScope::Complete,
-                true,
                 None,
             )
             .await;
@@ -1222,12 +1158,7 @@ mod tests {
                 .unwrap()
                 .get("progressGeneration")
                 .is_none());
-            let command_error = crate::fs::download_publication_result(result).unwrap_err();
-            assert!(serde_json::to_value(&command_error)
-                .unwrap()
-                .get("progressGeneration")
-                .is_none());
-            assert_eq!(matches!(command_error, Error::Cancellation), cancelled);
+            assert_eq!(matches!(runtime_error, Error::Cancellation), cancelled);
             let item = state.progress_state.get(&job).unwrap().unwrap();
             assert_eq!(
                 item.state,
@@ -1259,7 +1190,6 @@ mod tests {
             app,
             state,
             None,
-            ExportScope::Complete,
             ExportLimits {
                 timeout,
                 ..ExportLimits::default()
@@ -1268,7 +1198,6 @@ mod tests {
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn run_export_with_limits(
         destination: PathRef,
         filename: String,
@@ -1276,7 +1205,6 @@ mod tests {
         app: tauri::AppHandle<tauri::test::MockRuntime>,
         state: AppState,
         first_month: Option<(i32, u32)>,
-        scope: ExportScope,
         limits: ExportLimits,
     ) -> Result<RuntimeDownload, Error> {
         let lease = state.operations.claim_download(
@@ -1304,8 +1232,6 @@ mod tests {
                 cancellation,
                 commit_gate,
                 limits,
-                scope,
-                true,
                 None,
             ),
         )
@@ -1315,54 +1241,116 @@ mod tests {
     const TWO_MONTHS: &[u8] = br#"{"archives":["https://api.chess.com/pub/player/felix/games/2026/09","https://api.chess.com/pub/player/felix/games/2026/10"]}"#;
 
     #[tokio::test]
-    async fn resumable_limits_publish_whole_prefix_and_complete_scope_preserves_destination() {
+    async fn limits_publish_the_whole_month_prefix() {
         for count_limit in [false, true] {
-            for scope in [ExportScope::Complete, ExportScope::Resumable] {
-                let transport = Arc::new(ExportTransport {
-                    responses: Mutex::new(VecDeque::from([
-                        response(TWO_MONTHS),
-                        response(ARCHIVE),
-                        response(br#"{"games":[{"pgn":"1. d4 d5"},{"pgn":"1. c4 c5"}]}"#),
-                    ])),
-                });
-                let (_dir, state, destination, root, app) = export_fixture(transport);
-                std::fs::write(root.join("bounded.pgn"), b"previous").unwrap();
-                let job = state.operations.prepare_download("test").unwrap();
-                let limits = ExportLimits {
-                    pgn_bytes: if count_limit { MAX_PGN_BYTES } else { 20 },
-                    archives: if count_limit { 1 } else { MAX_ARCHIVES },
-                    ..ExportLimits::default()
-                };
-                let result = run_export_with_limits(
-                    destination,
-                    "bounded.pgn".into(),
-                    job,
-                    app.handle().clone(),
-                    state,
-                    None,
-                    scope,
-                    limits,
-                )
-                .await;
-                if scope == ExportScope::Complete {
-                    assert!(matches!(result, Err(Error::ResourceLimit(_))));
-                    assert_eq!(
-                        std::fs::read(root.join("bounded.pgn")).unwrap(),
-                        b"previous"
-                    );
-                } else {
-                    let result = result.unwrap();
-                    assert_eq!(
-                        result.coverage_floor_ms,
-                        Some(next_month_floor((2026, 9)).unwrap())
-                    );
-                    assert_eq!(
-                        std::fs::read(root.join("bounded.pgn")).unwrap(),
-                        b"1. e4 e5\n"
-                    );
-                }
-            }
+            let transport = Arc::new(ExportTransport {
+                responses: Mutex::new(VecDeque::from([
+                    response(TWO_MONTHS),
+                    response(ARCHIVE),
+                    response(br#"{"games":[{"pgn":"1. d4 d5"},{"pgn":"1. c4 c5"}]}"#),
+                ])),
+            });
+            let (_dir, state, destination, root, app) = export_fixture(transport);
+            std::fs::write(root.join("bounded.pgn"), b"previous").unwrap();
+            let job = state.operations.prepare_download("test").unwrap();
+            let limits = ExportLimits {
+                pgn_bytes: if count_limit { MAX_PGN_BYTES } else { 20 },
+                archives: if count_limit { 1 } else { MAX_ARCHIVES },
+                ..ExportLimits::default()
+            };
+            let result = run_export_with_limits(
+                destination,
+                "bounded.pgn".into(),
+                job,
+                app.handle().clone(),
+                state,
+                None,
+                limits,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                result.coverage_floor_ms,
+                Some(next_month_floor((2026, 9)).unwrap())
+            );
+            assert_eq!(
+                std::fs::read(root.join("bounded.pgn")).unwrap(),
+                b"1. e4 e5\n"
+            );
         }
+    }
+
+    #[tokio::test]
+    async fn a_first_month_over_the_size_limit_fails_and_keeps_the_destination() {
+        let (_dir, state, destination, root, app) = export_fixture(export_transport());
+        std::fs::write(root.join("oversized.pgn"), b"previous").unwrap();
+        let job = state.operations.prepare_download("test").unwrap();
+        let error = run_export_with_limits(
+            destination,
+            "oversized.pgn".into(),
+            job,
+            app.handle().clone(),
+            state,
+            None,
+            ExportLimits {
+                pgn_bytes: 4,
+                ..ExportLimits::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(&error, Error::ResourceLimit(message) if message == "Chess.com PGN export is too large"),
+            "{error:?}"
+        );
+        assert_eq!(
+            std::fs::read(root.join("oversized.pgn")).unwrap(),
+            b"previous"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_receipt_keeps_the_published_export_and_its_success() {
+        use crate::db::linked_collections::{tests::Fixture, RECORD_DOWNLOAD_FAILURE};
+
+        const PLAYER: &str = "receipt-failure";
+        const PLAYER_INDEX: &[u8] =
+            br#"{"archives":["https://api.chess.com/pub/player/receipt-failure/games/2026/09"]}"#;
+        let fixture = Fixture::new();
+        let state = AppState {
+            http_transport: Arc::new(ExportTransport {
+                responses: Mutex::new(VecDeque::from([response(PLAYER_INDEX), response(ARCHIVE)])),
+            }),
+            ..fixture.state.clone()
+        };
+        let app = fixture.app();
+        let job = state.operations.prepare_download("test").unwrap();
+        let key = ("chesscom".to_owned(), PLAYER.to_owned());
+        RECORD_DOWNLOAD_FAILURE.arm(key, Error::Conflict("receipt recording failed".into()));
+
+        let downloaded = download_chess_com_games_runtime(
+            fixture.download_destination(),
+            "receipt.pgn".into(),
+            PLAYER.into(),
+            None,
+            job.clone(),
+            app.handle().clone(),
+            "test",
+            state.clone(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            downloaded.receipt_error,
+            Some(Error::Conflict(ref message)) if message == "receipt recording failed"
+        ));
+        assert_eq!(downloaded.games_written, 1);
+        assert_eq!(
+            state.progress_state.get(&job).unwrap().unwrap().state,
+            ProgressState::Succeeded
+        );
     }
 
     /// Serves `finished` months, then answers with what `next_answer` returns.
@@ -1404,16 +1392,15 @@ mod tests {
         };
         let cancelled: Failure = || Err(Error::Cancellation);
         let unreadable: Failure = || Ok(response(b"not JSON"));
-        for (failure, scope, finished, kept) in [
-            (timeout, ExportScope::Resumable, 1, true),
-            (connection, ExportScope::Resumable, 1, true),
-            (rejection::<429>, ExportScope::Resumable, 1, true),
-            (rejection::<503>, ExportScope::Resumable, 1, true),
-            (rejection::<503>, ExportScope::Resumable, 0, false),
-            (rejection::<503>, ExportScope::Complete, 1, false),
-            (rejection::<404>, ExportScope::Resumable, 1, false),
-            (cancelled, ExportScope::Resumable, 1, false),
-            (unreadable, ExportScope::Resumable, 1, false),
+        for (failure, finished, kept) in [
+            (timeout, 1, true),
+            (connection, 1, true),
+            (rejection::<429>, 1, true),
+            (rejection::<503>, 1, true),
+            (rejection::<503>, 0, false),
+            (rejection::<404>, 1, false),
+            (cancelled, 1, false),
+            (unreadable, 1, false),
         ] {
             let transport = Arc::new(FailingMonth {
                 finished,
@@ -1429,7 +1416,6 @@ mod tests {
                 app.handle().clone(),
                 state,
                 None,
-                scope,
                 ExportLimits::default(),
             )
             .await;
@@ -1493,7 +1479,6 @@ mod tests {
                 app.handle().clone(),
                 state.clone(),
                 first_archive_month(since).unwrap(),
-                ExportScope::Resumable,
                 ExportLimits {
                     timeout: Duration::from_millis(500),
                     ..ExportLimits::default()
@@ -1537,7 +1522,6 @@ mod tests {
             app.handle().clone(),
             state,
             None,
-            ExportScope::Resumable,
             ExportLimits {
                 timeout: Duration::from_millis(100),
                 ..ExportLimits::default()
@@ -1565,7 +1549,6 @@ mod tests {
             app.handle().clone(),
             state,
             None,
-            ExportScope::Resumable,
             ExportLimits {
                 archives: 1,
                 ..ExportLimits::default()
@@ -2403,8 +2386,6 @@ mod tests {
             app.handle().clone(),
             "test",
             state.clone(),
-            ExportScope::Resumable,
-            false,
             None,
         )
         .await
@@ -2434,8 +2415,6 @@ mod tests {
             app.handle().clone(),
             "test",
             state.clone(),
-            ExportScope::Resumable,
-            false,
             Some(10),
         )
         .await
@@ -2487,8 +2466,6 @@ mod tests {
             app.handle().clone(),
             "test",
             state.clone(),
-            ExportScope::Resumable,
-            false,
             None,
         )
         .await;
@@ -2520,8 +2497,6 @@ mod tests {
             app.handle().clone(),
             "test",
             state.clone(),
-            ExportScope::Resumable,
-            false,
             None,
         )
         .await;

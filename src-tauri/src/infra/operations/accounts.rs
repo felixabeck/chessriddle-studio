@@ -366,7 +366,6 @@ async fn download_account<R: tauri::Runtime>(
             &owner,
             &app,
             &state,
-            crate::chesscom::ExportScope::Resumable,
             initial_count,
         )
         .await
@@ -380,8 +379,6 @@ async fn download_account<R: tauri::Runtime>(
             app,
             &owner,
             state.clone(),
-            crate::chesscom::ExportScope::Resumable,
-            false,
             initial_count,
         )
         .await
@@ -732,24 +729,11 @@ mod tests {
         for required in [
             "download_lichess_games_runtime(",
             "download_chess_com_games_runtime(",
-            "crate::chesscom::ExportScope::Resumable",
             "since_ms",
             "adopt_account_download(downloaded, &request.provider, &request.account)",
         ] {
             assert!(body.contains(required), "missing {required}: {body}");
         }
-        let lichess_args = crate::infra::blocking::source_scan::call_argument_list(
-            body,
-            "download_lichess_games_runtime(",
-        );
-        assert!(
-            lichess_args.contains("ExportScope::Resumable"),
-            "Lichess account download must pass Resumable: {lichess_args}"
-        );
-        assert!(
-            !lichess_args.contains("ExportScope::Complete"),
-            "Lichess account download must not pass Complete: {lichess_args}"
-        );
     }
 
     #[test]

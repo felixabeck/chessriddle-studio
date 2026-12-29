@@ -1,19 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { INITIAL_FEN } from "chessops/fen";
 import { cancellationError } from "@/platform/tauri";
-import type { ArtifactPublication } from "@/bindings";
-import { assertAccountExportTicketOrder } from "@/utils/tests/accountExportTicketOrder";
 
 const mocks = vi.hoisted(() => ({
-    downloadLichessGames: vi.fn(),
     logError: vi.fn(),
     getPublicLichessJson: vi.fn(),
     getAuthenticatedLichessAccount: vi.fn(),
     getAuthenticatedLichessExplorer: vi.fn(),
     lexPgn: vi.fn(),
-    releaseDownload: vi.fn(),
-    withDownloadTicket: vi.fn(),
-    progress: vi.fn(),
 }));
 
 vi.mock("@/platform/native", () => ({
@@ -26,14 +20,11 @@ vi.mock("@/platform/tauri", async () => {
         ...actual,
         tauri: {
             ...actual.tauri,
-            downloadLichessGames: mocks.downloadLichessGames,
             getPublicLichessJson: mocks.getPublicLichessJson,
             getAuthenticatedLichessAccount: mocks.getAuthenticatedLichessAccount,
             getAuthenticatedLichessExplorer: mocks.getAuthenticatedLichessExplorer,
             lexPgn: mocks.lexPgn,
         },
-        withDownloadTicket: mocks.withDownloadTicket,
-        tauriSubscriptions: { ...actual.tauriSubscriptions, progress: mocks.progress },
     };
 });
 
@@ -41,16 +32,10 @@ import {
     convertToNormalized,
     getLichessGames,
     getMasterGames,
-    downloadLichess,
     getBestMoves,
     getLichessAccount,
     getTablebaseInfo,
 } from "./api";
-
-const publication: ArtifactPublication = {
-    handle: { id: { id: "artifact" }, kind: "fileWorkspace" },
-    durability: "Durable",
-};
 
 describe("getBestMoves", () => {
     test("a position without a cloud evaluation is a quiet outcome, not an error, and is not cached", async () => {
@@ -587,73 +572,5 @@ describe("convertToNormalized", () => {
         const promise = convertToNormalized(dummyGames, { signal: controller.signal });
         await expect(promise).rejects.toThrow("Cancellation");
         expect(mocks.logError).not.toHaveBeenCalled();
-    });
-});
-
-describe("downloadLichess", () => {
-    test("installs the ticket listener before the native entry frame while download is pending", async () => {
-        await assertAccountExportTicketOrder({
-            progressMock: mocks.progress,
-            nativeMock: mocks.downloadLichessGames,
-            download: (onTicket) =>
-                downloadLichess("account", { id: "destination" }, "player", null, onTicket),
-            publication,
-        });
-    });
-
-    beforeEach(() => {
-        mocks.downloadLichessGames.mockReset().mockResolvedValue(publication);
-        mocks.releaseDownload.mockReset().mockResolvedValue(undefined);
-        mocks.withDownloadTicket
-            .mockReset()
-            .mockImplementation(async (run: (ticket: string) => Promise<unknown>) => {
-                try {
-                    return await run("prepared-ticket");
-                } catch (error) {
-                    await mocks.releaseDownload("prepared-ticket");
-                    throw error;
-                }
-            });
-    });
-
-    test("passes the prepared ticket as the native job id", async () => {
-        const handle = { id: "account" };
-        const destination = { id: "destination" };
-
-        await expect(
-            downloadLichess(handle.id, destination, "player", 123, vi.fn()),
-        ).resolves.toEqual(publication);
-        expect(mocks.downloadLichessGames).toHaveBeenCalledWith(
-            handle.id,
-            destination,
-            "player_lichess.pgn",
-            "player",
-            123n,
-            "prepared-ticket",
-        );
-    });
-
-    test("returns an uncertain publication unchanged", async () => {
-        const uncertain: ArtifactPublication = {
-            handle: publication.handle,
-            durability: { DurabilityUncertain: "DownloadTargetReplacement" },
-        };
-        mocks.downloadLichessGames.mockResolvedValue(uncertain);
-
-        await expect(
-            downloadLichess("account", { id: "destination" }, "player", null, vi.fn()),
-        ).resolves.toEqual(uncertain);
-        expect(mocks.downloadLichessGames).toHaveBeenCalledTimes(1);
-        expect(mocks.releaseDownload).not.toHaveBeenCalled();
-    });
-
-    test("releases the prepared ticket when the download command rejects", async () => {
-        const failure = new Error("download failed");
-        mocks.downloadLichessGames.mockRejectedValue(failure);
-
-        await expect(
-            downloadLichess("account", { id: "destination" }, "player", null, vi.fn()),
-        ).rejects.toBe(failure);
-        expect(mocks.releaseDownload).toHaveBeenCalledWith("prepared-ticket");
     });
 });

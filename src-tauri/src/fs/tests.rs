@@ -923,7 +923,6 @@ async fn lichess_games_reject_database_destination() {
         "test",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Complete,
         None,
     )
     .await
@@ -2210,7 +2209,6 @@ pub struct MockTransport {
     pub requests_seen: std::sync::Mutex<Vec<(String, HeaderMap)>>,
 }
 
-#[cfg(unix)]
 pub(crate) fn coverage_response(body: &str) -> DownloadResponse {
     DownloadResponse {
         status: 200,
@@ -2224,7 +2222,7 @@ pub(crate) fn coverage_response(body: &str) -> DownloadResponse {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn lichess_runtime_coverage_follows_export_and_holds_missing_finished_game() {
+async fn lichess_runtime_holds_a_listed_finished_game_missing_from_the_export() {
     use crate::db::linked_collections::tests::{game, Fixture};
     use crate::file_workspace::WorkspaceFileType;
     let fixture = Fixture::new();
@@ -2242,32 +2240,15 @@ async fn lichess_runtime_coverage_follows_export_and_holds_missing_finished_game
     let body = game(None, "e4 e5", "newer blitz")
         .replace("https://www.chess.com", "https://lichess.org/Blitz001")
         .replace("2026.10.01", "2026.10.10");
-    let (state, app, account, transport) =
-        authenticated_lichess_runtime_setup(&fixture, "player", coverage_response(&body));
-    let export_finished = Arc::new(AtomicBool::new(false));
-    let finished = export_finished.clone();
-    let observed_transport = transport.clone();
-    let mut body = Some(bytes::Bytes::from(body));
-    transport.responses.lock().unwrap()[0] = Ok(DownloadResponse {
-        status: 200,
-        headers: HeaderMap::new(),
-        content_length: None,
-        stream: Box::pin(futures_util::stream::poll_fn(move |_| {
-            if let Some(body) = body.take() {
-                return Poll::Ready(Some(Ok(body)));
-            }
-            assert_eq!(
-                observed_transport.requests_seen.lock().unwrap().len(),
-                1,
-                "coverage was requested before export EOF"
-            );
-            finished.store(true, Ordering::SeqCst);
-            Poll::Ready(None)
-        })),
-    });
     // The old last move must never release a game which ended later by timeout.
-    let line = serde_json::json!({"id":"Corresp1", "rated":true, "perf":"correspondence", "status":"outoftime", "createdAt":start, "lastMoveAt":start});
-    transport.responses.lock().unwrap()[1] = Ok(coverage_response(&format!("{line}\n")));
+    let missing = serde_json::json!({"id":"Corresp1", "rated":true, "perf":"correspondence", "status":"outoftime", "createdAt":start, "lastMoveAt":start});
+    let exported = crate::lichess::coverage_object("Blitz001", true, start + 1000);
+    let (state, app, account, transport) = authenticated_lichess_runtime_setup(
+        &fixture,
+        "player",
+        coverage_response(&format!("{missing}\n{exported}\n")),
+        coverage_response(&body),
+    );
     let job = state.operations.prepare_download("fixture-window").unwrap();
     let downloaded = download_lichess_games_runtime(
         Some(account.handle),
@@ -2279,52 +2260,48 @@ async fn lichess_runtime_coverage_follows_export_and_holds_missing_finished_game
         "fixture-window",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Complete,
         None,
     )
     .await
     .unwrap();
-    assert!(export_finished.load(Ordering::SeqCst));
     assert!(downloaded.receipt_error.is_none());
     let holds = downloaded.coverage_holds.as_ref().unwrap();
     assert_eq!(
         holds,
-        &[crate::lichess::CoverageHold {
-            id: "Corresp1".into(),
-            created_at_ms: start,
-            ongoing: false
-        }]
+        &[
+            crate::lichess::CoverageHold {
+                id: "Corresp1".into(),
+                created_at_ms: start,
+                ongoing: false
+            },
+            crate::lichess::CoverageHold {
+                id: "Blitz001".into(),
+                created_at_ms: start + 1000,
+                ongoing: false
+            }
+        ]
     );
     {
         let requests = transport.requests_seen.lock().unwrap();
         assert_eq!(requests.len(), 2);
-        let export = reqwest::Url::parse(&requests[0].0).unwrap();
-        let coverage = reqwest::Url::parse(&requests[1].0).unwrap();
+        let (coverage, _) = lichess_query(&requests[0].0);
+        let (export, export_query) = lichess_query(&requests[1].0);
         assert_eq!(export.path(), coverage.path());
-        let export_query: std::collections::HashMap<_, _> = export.query_pairs().collect();
-        let query: std::collections::HashMap<_, _> = coverage.query_pairs().collect();
+        assert_lichess_probe_query(&requests[0].0, Some(since));
         assert!(!export_query.contains_key("max"));
-        assert!(!export_query.contains_key("until"));
-        assert_eq!(export_query.get("clocks").unwrap(), "true");
+        assert_eq!(export_query["until"], (start + 1001).to_string());
+        assert_eq!(export_query["since"], since.to_string());
+        assert_eq!(export_query["clocks"], "true");
         for key in ["evals", "accuracy", "opening", "literate"] {
             assert!(!export_query.contains_key(key), "{key}");
         }
-        assert_eq!(query.get("since"), export_query.get("since"));
-        assert_eq!(query.get("since").unwrap().as_ref(), since.to_string());
-        assert_eq!(query.get("ongoing").unwrap(), "true");
-        for key in ["perfType", "rated", "finished"] {
-            assert!(!query.contains_key(key));
-        }
-        for key in ["moves", "tags", "clocks", "evals", "opening"] {
-            assert_eq!(query.get(key).unwrap(), "false");
-        }
         assert_eq!(
-            requests[1].1.get(reqwest::header::ACCEPT).unwrap(),
+            requests[0].1.get(reqwest::header::ACCEPT).unwrap(),
             "application/x-ndjson"
         );
         assert_eq!(
-            requests[1].1.get(reqwest::header::AUTHORIZATION),
-            requests[0].1.get(reqwest::header::AUTHORIZATION)
+            requests[0].1.get(reqwest::header::AUTHORIZATION),
+            requests[1].1.get(reqwest::header::AUTHORIZATION)
         );
     }
     fixture
@@ -2347,7 +2324,7 @@ async fn lichess_runtime_coverage_follows_export_and_holds_missing_finished_game
 #[cfg(unix)]
 #[tokio::test]
 async fn lichess_runtime_coverage_failures_fail_download_without_publication() {
-    use crate::db::linked_collections::tests::{game, Fixture};
+    use crate::db::linked_collections::tests::Fixture;
     let valid = serde_json::json!({"id":"Corresp1", "rated":true, "perf":"correspondence", "status":"started", "createdAt":100});
     let mut failures = vec![
         coverage_response("not-json disposable-fixture-token"),
@@ -2372,12 +2349,8 @@ async fn lichess_runtime_coverage_failures_fail_download_without_publication() {
             .content_length
             .is_some_and(|length| length > 64 * 1024);
         let fixture = Fixture::new();
-        let (state, app, account, transport) = authenticated_lichess_runtime_setup(
-            &fixture,
-            "player",
-            coverage_response(&game(None, "e4 e5", "export")),
-        );
-        transport.responses.lock().unwrap()[1] = Ok(failure);
+        let (state, app, account, transport) =
+            authenticated_lichess_runtime_setup(&fixture, "player", failure, export_pgn_response());
         let job = state.operations.prepare_download("fixture-window").unwrap();
         let error = download_lichess_games_runtime(
             Some(account.handle),
@@ -2389,7 +2362,6 @@ async fn lichess_runtime_coverage_failures_fail_download_without_publication() {
             "fixture-window",
             app.handle(),
             &state,
-            crate::chesscom::ExportScope::Complete,
             None,
         )
         .await
@@ -2406,16 +2378,17 @@ async fn lichess_runtime_coverage_failures_fail_download_without_publication() {
         assert!(!serde_json::to_string(&error)
             .unwrap()
             .contains("disposable-fixture-token"));
-        assert_eq!(
-            state.progress_state.get(&job).unwrap().unwrap().state,
-            ProgressState::Failed
-        );
+        assert!(state.progress_state.get(&job).unwrap().is_none());
         assert!(!fixture
             .directory
             .path()
             .join("app/collections/batches/failed.pgn")
             .exists());
-        assert_eq!(transport.requests_seen.lock().unwrap().len(), 2);
+        assert_eq!(
+            transport.requests_seen.lock().unwrap().len(),
+            1,
+            "the export was requested after its coverage probe failed"
+        );
     }
 }
 
@@ -2461,18 +2434,16 @@ pub(crate) fn lichess_runtime_state(
 fn authenticated_lichess_runtime_setup(
     fixture: &crate::db::linked_collections::tests::Fixture,
     player: &str,
-    response: DownloadResponse,
+    coverage: DownloadResponse,
+    export: DownloadResponse,
 ) -> (
     AppState,
     tauri::App<tauri::test::MockRuntime>,
     crate::credentials::LichessAccountMetadata,
     Arc<MockTransport>,
 ) {
-    let (state, app, handle, transport) = lichess_runtime_state(
-        fixture,
-        vec![Ok(response), Ok(coverage_response(""))],
-        Some(player),
-    );
+    let (state, app, handle, transport) =
+        lichess_runtime_state(fixture, vec![Ok(coverage), Ok(export)], Some(player));
     let account = crate::credentials::LichessAccountMetadata {
         handle: handle.unwrap(),
         username: player.into(),
@@ -2499,6 +2470,7 @@ async fn reload_completion_lichess_runtime_retains_publication_after_receipt_fai
     let (state, app, account, _) = authenticated_lichess_runtime_setup(
         &fixture,
         player,
+        coverage_response(&crate::lichess::coverage_object("AbCd1234", true, 100)),
         DownloadResponse {
             status: 200,
             headers: HeaderMap::new(),
@@ -2523,7 +2495,6 @@ async fn reload_completion_lichess_runtime_retains_publication_after_receipt_fai
         "fixture-window",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Complete,
         None,
     )
     .await;
@@ -2574,6 +2545,7 @@ async fn linked_collections_lichess_runtime_downloads_differing_sizes_and_append
         let (state, app, account, transport) = authenticated_lichess_runtime_setup(
             &fixture,
             "player",
+            coverage_response(&crate::lichess::coverage_object("AbCd1234", true, 100)),
             DownloadResponse {
                 status: 200,
                 headers: if has_length {
@@ -2603,7 +2575,6 @@ async fn linked_collections_lichess_runtime_downloads_differing_sizes_and_append
             "fixture-window",
             app.handle(),
             &state,
-            crate::chesscom::ExportScope::Complete,
             None,
         )
         .await
@@ -2711,8 +2682,7 @@ async fn download_resumable_lichess(
     use crate::db::linked_collections::tests::Fixture;
     let fixture = Fixture::new();
     let (state, app, account, transport) =
-        authenticated_lichess_runtime_setup(&fixture, "player", coverage_response(""));
-    *transport.responses.lock().unwrap() = vec![Ok(coverage), Ok(export)];
+        authenticated_lichess_runtime_setup(&fixture, "player", coverage, export);
     let job = state.operations.prepare_download("fixture-window").unwrap();
     let downloaded = download_lichess_games_runtime(
         Some(account.handle),
@@ -2724,7 +2694,6 @@ async fn download_resumable_lichess(
         "fixture-window",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Resumable,
         None,
     )
     .await;
@@ -2817,47 +2786,39 @@ async fn lichess_runtime_anonymous_download_publishes_without_authorization_head
         "{}\n",
         crate::lichess::coverage_object("Blitz001", true, 100)
     );
-    for (scope, filename, responses) in [
-        (
-            crate::chesscom::ExportScope::Resumable,
-            "anonymous-resumable.pgn",
-            vec![Ok(coverage_response(&coverage)), Ok(export_pgn_response())],
-        ),
-        (
-            crate::chesscom::ExportScope::Complete,
-            "anonymous-complete.pgn",
-            vec![Ok(export_pgn_response()), Ok(coverage_response(&coverage))],
-        ),
-    ] {
-        let fixture = Fixture::new();
-        let (state, app, _, transport) = lichess_runtime_state(&fixture, responses, None);
-        let job = state.operations.prepare_download("fixture-window").unwrap();
-        let downloaded = download_lichess_games_runtime(
-            None,
-            fixture.download_destination(),
-            filename.into(),
-            "player".into(),
-            None,
-            job,
-            "fixture-window",
-            app.handle(),
-            &state,
-            scope,
-            None,
-        )
-        .await
-        .unwrap();
-        assert!(downloaded.receipt_error.is_none());
-        assert!(published_lichess_pgn(&fixture, filename).contains("https://lichess.org/Blitz001"));
-        let requests = transport.requests_seen.lock().unwrap();
-        assert_eq!(requests.len(), 2);
-        for request in requests.iter() {
-            assert!(
-                !request.1.contains_key(reqwest::header::AUTHORIZATION),
-                "anonymous Lichess request unexpectedly sent Authorization header: {:?}",
-                request.1
-            );
-        }
+    let fixture = Fixture::new();
+    let (state, app, _, transport) = lichess_runtime_state(
+        &fixture,
+        vec![Ok(coverage_response(&coverage)), Ok(export_pgn_response())],
+        None,
+    );
+    let job = state.operations.prepare_download("fixture-window").unwrap();
+    let downloaded = download_lichess_games_runtime(
+        None,
+        fixture.download_destination(),
+        "anonymous.pgn".into(),
+        "player".into(),
+        None,
+        job,
+        "fixture-window",
+        app.handle(),
+        &state,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(downloaded.receipt_error.is_none());
+    assert!(
+        published_lichess_pgn(&fixture, "anonymous.pgn").contains("https://lichess.org/Blitz001")
+    );
+    let requests = transport.requests_seen.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests.iter() {
+        assert!(
+            !request.1.contains_key(reqwest::header::AUTHORIZATION),
+            "anonymous Lichess request unexpectedly sent Authorization header: {:?}",
+            request.1
+        );
     }
 }
 
@@ -2882,7 +2843,6 @@ async fn lichess_runtime_missing_stored_token_fails_with_oauth_failure_and_zero_
         "fixture-window",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Resumable,
         None,
     )
     .await
@@ -8789,13 +8749,12 @@ async fn file_download_failure_publishes_sanitized_payload() {
         .store_lichess_token("player".into(), "fixture-secret".into())
         .unwrap()
         .account;
-    transport
-        .responses
-        .lock()
-        .unwrap()
-        .push(Err(Error::Io(Box::new(std::io::Error::other(
+    transport.responses.lock().unwrap().extend([
+        Ok(coverage_response("")),
+        Err(Error::Io(Box::new(std::io::Error::other(
             "/native/private/lichess.pgn token=fixture-secret",
-        )))));
+        )))),
+    ]);
     let state = AppState {
         credentials,
         ..state
@@ -8811,7 +8770,6 @@ async fn file_download_failure_publishes_sanitized_payload() {
         "test",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Complete,
         None,
     )
     .await;
@@ -8823,13 +8781,6 @@ async fn file_download_failure_publishes_sanitized_payload() {
     let item = state.progress_state.get(&job).unwrap().unwrap();
     assert_eq!(item.state, ProgressState::Failed);
     assert!(item.failure.is_none());
-    let command_error = download_publication_result(result)
-        .map_err(log_and_sanitize_download_error)
-        .unwrap_err();
-    assert!(serde_json::to_value(command_error)
-        .unwrap()
-        .get("progressGeneration")
-        .is_none());
     let events = events.lock().unwrap();
     let failed = events
         .iter()
@@ -11264,7 +11215,7 @@ async fn download_lichess_games_runtime_reports_live_and_final_counts_and_keeps_
         game(None, "d4 d5", "g2").replace("https://www.chess.com", "https://lichess.org/G0000002");
     let g3 =
         game(None, "c4 c5", "g3").replace("https://www.chess.com", "https://lichess.org/G0000003");
-    // Coverage probe lists only G0000001 and G0000002; G0000003 is dropped by KeepListed.
+    // Coverage probe lists only G0000001 and G0000002; G0000003 is dropped as unlisted.
     let coverage = format!(
         "{}\n{}\n",
         crate::lichess::coverage_object("G0000001", true, 100),
@@ -11332,7 +11283,6 @@ async fn download_lichess_games_runtime_reports_live_and_final_counts_and_keeps_
         "fixture-window",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Resumable,
         None,
     )
     .await
@@ -11365,7 +11315,6 @@ async fn download_lichess_games_runtime_reports_live_and_final_counts_and_keeps_
         "fixture-window",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Resumable,
         Some(10),
     )
     .await
@@ -11427,7 +11376,7 @@ async fn non_game_download_reports_no_count() {
     });
 
     let (job_id, lease) = test_download_lease(&state);
-    let (_, _, games_written) = download_to_destination(
+    let (_, games_written) = download_to_destination(
         "catalogue-job",
         "https://example.com/catalogue.pgn",
         destination,
@@ -11529,7 +11478,6 @@ async fn lichess_account_download_count_emission_non_stale_error_continues_and_s
         "fixture-window",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Resumable,
         None,
     )
     .await;
@@ -11563,7 +11511,6 @@ async fn lichess_account_download_count_emission_non_stale_error_continues_and_s
         "fixture-window",
         app.handle(),
         &state,
-        crate::chesscom::ExportScope::Resumable,
         None,
     )
     .await;

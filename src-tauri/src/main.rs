@@ -53,7 +53,7 @@ use crate::chess::{
     kill_engine, kill_engines, prepare_analysis, prepare_engine_search, release_engine_search,
     report_sacrifice_flags, retire_engine, retire_engine_binary, stop_engine,
 };
-use crate::chesscom::{download_chess_com_games, get_public_chess_com_json};
+use crate::chesscom::get_public_chess_com_json;
 use crate::db::{
     cancel_conversion, clear_games, convert_pgn, copy_games_to_database, create_database_folder,
     create_indexes, delete_database, delete_database_folder, delete_db_game, delete_empty_games,
@@ -127,8 +127,8 @@ use crate::{
         write_db_game_headers,
     },
     fs::{
-        cancel_download, cancel_download_for_progress, download_file, download_lichess_games,
-        file_exists, prepare_download, release_download, verify_signed_bytes,
+        cancel_download, cancel_download_for_progress, download_file, file_exists,
+        prepare_download, release_download, verify_signed_bytes,
     },
     opening::{get_opening_from_fens, get_opening_from_name, search_opening_name},
 };
@@ -1100,7 +1100,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fs::pending_engine_completions,
             fs::retire_engine_completion,
             fs::acknowledge_engine_completion,
-            download_lichess_games,
             cancel_download,
             cancel_download_for_progress,
             prepare_download,
@@ -1146,7 +1145,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             speech::voice_input_start,
             speech::voice_input_stop,
             speech::voice_input_cancel,
-            download_chess_com_games,
             get_public_chess_com_json,
             submit_feedback,
             infra::game_link::take_pending_game_links,
@@ -5067,10 +5065,6 @@ mod blocking_offload_scans {
                 "get_public_chess_com_json",
                 "public HTTP GET to api.chess.com only; touches no local root",
             ),
-            (
-                "download_chess_com_games",
-                "enforces OpClass::Lichess (download-only PGN destination) via require_game_export_destination",
-            ),
             // chessriddle.rs (remote ChessRiddle account & online puzzle training API + keychain)
             (
                 "chessriddle_training_available",
@@ -6273,10 +6267,6 @@ mod blocking_offload_scans {
             (
                 "verify_signed_bytes",
                 "pure cryptographic signature check in memory",
-            ),
-            (
-                "download_lichess_games",
-                "downloads Lichess PGNs into a download-only PGN FileWorkspaceHandle",
             ),
             (
                 "pending_engine_completions",

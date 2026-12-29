@@ -1309,32 +1309,15 @@ fn sanitized_download_io_error(source: &std::io::Error) -> Error {
 
 type DownloadPublication = (
     Option<crate::infra::path_authority::ArtifactPublication>,
-    Option<Vec<crate::lichess::CoverageHold>>,
     u32,
 );
 
 /// Lichess game export options for `download_to_destination_inner`. Presence opts the download
-/// into streaming PGN game counting and carries the run's initial count alongside the
-/// post-download coverage step (probe after a Complete export, or keep only the games a
-/// Resumable chunk's bounded probe listed).
-pub(crate) enum LichessExportCheck {
-    ProbeAfterExport {
-        url: reqwest::Url,
-        initial_count: Option<u32>,
-    },
-    KeepListed {
-        listed_ids: HashSet<String>,
-        initial_count: Option<u32>,
-    },
-}
-
-impl LichessExportCheck {
-    fn initial_count(&self) -> Option<u32> {
-        match self {
-            Self::ProbeAfterExport { initial_count, .. }
-            | Self::KeepListed { initial_count, .. } => *initial_count,
-        }
-    }
+/// into streaming PGN game counting, starting at the run's initial count, and keeps only the
+/// games the chunk's coverage probe listed.
+pub(crate) struct LichessExportCheck {
+    listed_ids: HashSet<String>,
+    initial_count: Option<u32>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1649,7 +1632,7 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
     }
     let initial_count = lichess_export
         .as_ref()
-        .and_then(LichessExportCheck::initial_count);
+        .and_then(|export| export.initial_count);
     let count_games = lichess_export.is_some();
     let progress_lease = crate::progress::begin_progress_with_count(
         &state.progress_state,
@@ -1719,26 +1702,6 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                 game_count,
             )
             .await?;
-            let (coverage_url, keep_listed_ids) = match lichess_export {
-                Some(LichessExportCheck::ProbeAfterExport { url, .. }) => (Some(url), None),
-                Some(LichessExportCheck::KeepListed { listed_ids, .. }) => (None, Some(listed_ids)),
-                None => (None, None),
-            };
-            let coverage_holds = if let Some(url) = coverage_url {
-                Some(
-                    crate::lichess::read_coverage(
-                        url,
-                        bearer_token,
-                        state.http_transport.as_ref(),
-                        &cancellation,
-                        None,
-                    )
-                    .await?
-                    .holds,
-                )
-            } else {
-                None
-            };
             crate::infra::blocking::BLOCKING_GATEWAY
                 .spawn_cancellable(cancellation.clone(), move |worker_cancellation| {
                     if worker_cancellation.is_cancelled() {
@@ -1753,10 +1716,10 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                         accept_plain_download_payload(&mut staged_file)?;
                         DatabasePayload::Plain
                     };
-                    let games_written = if let Some(listed_ids) = keep_listed_ids.as_ref() {
+                    let games_written = if let Some(export) = lichess_export.as_ref() {
                         let (kept, kept_games) = keep_listed_lichess_export_games(
                             staged_file,
-                            listed_ids,
+                            &export.listed_ids,
                             worker_cancellation,
                         )?;
                         staged_file = kept;
@@ -1764,13 +1727,13 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
                     } else {
                         streamed_games
                     };
-                    Ok((staged_file, coverage_holds, games_written, payload))
+                    Ok((staged_file, games_written, payload))
                 })
                 .await
         },
     )
     .await;
-    let (mut staged_file, coverage_holds, games_written, payload) = match result {
+    let (mut staged_file, games_written, payload) = match result {
         Ok(file) => file,
         Err(error) => {
             report_error(&error);
@@ -1938,7 +1901,7 @@ async fn download_to_destination_inner<R: tauri::Runtime>(
         None
     };
     report_download_success(state, app, &progress_lease, &job_id);
-    Ok((artifact, coverage_holds, games_written))
+    Ok((artifact, games_written))
 }
 
 /// Installs a fully validated native-provider PGN staging file as one atomic artifact.
@@ -2126,11 +2089,7 @@ pub(crate) async fn export_lichess_games_to_file(
         .await
 }
 
-fn lichess_coverage_url(
-    export_url: &reqwest::Url,
-    since_ms: Option<i64>,
-    max: Option<usize>,
-) -> reqwest::Url {
+fn lichess_coverage_url(export_url: &reqwest::Url, since_ms: Option<i64>) -> reqwest::Url {
     let mut coverage_url = export_url.clone();
     coverage_url.set_query(None);
     {
@@ -2138,60 +2097,14 @@ fn lichess_coverage_url(
         if let Some(since) = since_ms {
             query.append_pair("since", &since.to_string());
         }
-        if let Some(max) = max {
-            query.append_pair("sort", "dateAsc");
-            query.append_pair("max", &max.to_string());
-        }
+        query.append_pair("sort", "dateAsc");
+        query.append_pair("max", &crate::lichess::LICHESS_CHUNK_GAMES.to_string());
         query.append_pair("ongoing", "true");
         for key in ["moves", "tags", "clocks", "evals", "opening"] {
             query.append_pair(key, "false");
         }
     }
     coverage_url
-}
-
-/// Authenticated Lichess export. The opaque handle is resolved in the native credential store;
-/// neither its bearer token nor a native destination path crosses IPC.
-#[tauri::command]
-#[specta::specta]
-#[allow(clippy::too_many_arguments)]
-pub async fn download_lichess_games(
-    handle: crate::credentials::LichessAccountHandle,
-    destination: crate::infra::path_authority::PathRef,
-    filename: String,
-    player: String,
-    since_ms: Option<i64>,
-    job_id: String,
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> Result<crate::infra::path_authority::ArtifactPublication, Error> {
-    download_publication_result(
-        download_lichess_games_runtime(
-            Some(handle),
-            destination,
-            filename,
-            player,
-            since_ms,
-            job_id,
-            window.label(),
-            &app,
-            state.inner(),
-            crate::chesscom::ExportScope::Complete,
-            None,
-        )
-        .await,
-    )
-    .map_err(log_and_sanitize_download_error)
-}
-
-pub(crate) fn download_publication_result(
-    result: Result<crate::infra::operations::RuntimeDownload, Error>,
-) -> Result<crate::infra::path_authority::ArtifactPublication, Error> {
-    result.and_then(|downloaded| match downloaded.receipt_error {
-        Some(error) => Err(error),
-        None => Ok(downloaded.publication),
-    })
 }
 
 /// A game export writes one PGN file, so its destination may allow `DownloadFile` and nothing
@@ -2226,7 +2139,6 @@ pub(crate) async fn download_lichess_games_runtime<R: tauri::Runtime>(
     owner: &str,
     app: &tauri::AppHandle<R>,
     state: &AppState,
-    scope: crate::chesscom::ExportScope,
     initial_count: Option<u32>,
 ) -> Result<crate::infra::operations::RuntimeDownload, Error> {
     let admission_key = format!(
@@ -2248,63 +2160,29 @@ pub(crate) async fn download_lichess_games_runtime<R: tauri::Runtime>(
         .optional_lichess_token_async(handle)
         .await?;
     let cancellation = lease.token();
-    let (url, lichess_export, probed_holds, coverage_floor_ms) = match scope {
-        crate::chesscom::ExportScope::Complete => {
-            let (url, _) = lichess_games_url(&player, since_ms, None)?;
-            let coverage_url = lichess_coverage_url(&url, since_ms, None);
-            (
-                url,
-                Some(LichessExportCheck::ProbeAfterExport {
-                    url: coverage_url,
-                    initial_count,
-                }),
-                None,
-                None,
-            )
-        }
-        crate::chesscom::ExportScope::Resumable => {
-            let (base, _) = lichess_games_url(&player, since_ms, None)?;
-            let probe_url =
-                lichess_coverage_url(&base, since_ms, Some(crate::lichess::LICHESS_CHUNK_GAMES));
-            let probe = tokio::time::timeout(
-                DOWNLOAD_DEADLINE,
-                crate::lichess::read_coverage(
-                    probe_url,
-                    token.as_deref(),
-                    state.http_transport.as_ref(),
-                    &cancellation,
-                    Some(crate::lichess::LICHESS_CHUNK_GAMES),
-                ),
-            )
-            .await
-            .map_err(|_| Error::NetworkTimeout("Lichess coverage deadline exceeded".into()))??;
-            let until_ms = crate::lichess::coverage_until_ms(
-                probe.max_exportable_last_move_at_ms,
-                probe.last_created_at_ms,
-                since_ms,
-            )?;
-            let (url, _) = lichess_games_url(&player, since_ms, Some(until_ms))?;
-            let coverage_floor_ms = (probe.counted >= crate::lichess::LICHESS_CHUNK_GAMES)
-                .then_some(probe.last_created_at_ms)
-                .flatten();
-            (
-                url,
-                // A bounded probe always records listed ids; an absent set must not become an
-                // empty allowlist that drops every exported game.
-                Some(LichessExportCheck::KeepListed {
-                    listed_ids: probe.listed_ids.ok_or_else(|| {
-                        Error::InvalidInput(
-                            "bounded Lichess coverage probe returned no listed-id set".into(),
-                        )
-                    })?,
-                    initial_count,
-                }),
-                Some(probe.holds),
-                coverage_floor_ms,
-            )
-        }
-    };
-    let (publication, coverage_holds, games_written) = download_to_destination(
+    let (base, _) = lichess_games_url(&player, since_ms, None)?;
+    let probe_url = lichess_coverage_url(&base, since_ms);
+    let probe = tokio::time::timeout(
+        DOWNLOAD_DEADLINE,
+        crate::lichess::read_coverage(
+            probe_url,
+            token.as_deref(),
+            state.http_transport.as_ref(),
+            &cancellation,
+        ),
+    )
+    .await
+    .map_err(|_| Error::NetworkTimeout("Lichess coverage deadline exceeded".into()))??;
+    let until_ms = crate::lichess::coverage_until_ms(
+        probe.max_exportable_last_move_at_ms,
+        probe.last_created_at_ms,
+        since_ms,
+    )?;
+    let (url, _) = lichess_games_url(&player, since_ms, Some(until_ms))?;
+    let coverage_floor_ms = (probe.counted >= crate::lichess::LICHESS_CHUNK_GAMES)
+        .then_some(probe.last_created_at_ms)
+        .flatten();
+    let (publication, games_written) = download_to_destination(
         &job_id,
         url.as_str(),
         destination,
@@ -2317,7 +2195,10 @@ pub(crate) async fn download_lichess_games_runtime<R: tauri::Runtime>(
         lease,
         true,
         None,
-        lichess_export,
+        Some(LichessExportCheck {
+            listed_ids: probe.listed_ids,
+            initial_count,
+        }),
     )
     .await?;
     let publication = publication
@@ -2325,7 +2206,7 @@ pub(crate) async fn download_lichess_games_runtime<R: tauri::Runtime>(
     let mut downloaded = crate::infra::operations::RuntimeDownload {
         publication,
         receipt_error: None,
-        coverage_holds: probed_holds.or(coverage_holds),
+        coverage_holds: Some(probe.holds),
         coverage_floor_ms,
         games_written,
     };

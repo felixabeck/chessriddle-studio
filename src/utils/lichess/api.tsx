@@ -1,16 +1,9 @@
-import { tauri, withDownloadTicket } from "@/platform/tauri";
+import { tauri } from "@/platform/tauri";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { parseUci } from "chessops";
 import { makeFen } from "chessops/fen";
 import { z } from "zod";
-import type {
-  ArtifactPublication,
-  BestMoves,
-  EngineOptions,
-  GoMode,
-  NormalizedGame,
-  PathRef,
-} from "@/bindings";
+import type { BestMoves, EngineOptions, GoMode, NormalizedGame } from "@/bindings";
 import { parsePGN, replayUciMoves } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import {
@@ -376,31 +369,6 @@ export async function getMasterGames(
     getMasterGamesQueryParams(fen, options),
   );
   return parseNativeJson(body, positionDataSchema) as PositionData;
-}
-
-export async function downloadLichess(
-  handle: string,
-  destination: PathRef,
-  player: string,
-  timestamp: number | null,
-  onTicket: (ticket: string) => void,
-): Promise<ArtifactPublication> {
-  // The destination command is supplied by the native download authority.  The opaque handle
-  // selects the credential in the OS keyring; renderer code never forms an Authorization header.
-  const result = await withDownloadTicket((ticket) => {
-    onTicket(ticket);
-    return tauri.downloadLichessGames(
-      handle,
-      destination,
-      `${player}_lichess.pgn`,
-      player,
-      timestamp === null ? null : BigInt(timestamp),
-      ticket,
-    );
-  });
-  // Return the whole publication so the caller can report its durability without retrying
-  // the committed download.
-  return result;
 }
 
 export async function getLichessGame(gameId: string): Promise<string> {

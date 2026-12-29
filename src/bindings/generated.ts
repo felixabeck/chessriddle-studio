@@ -2596,18 +2596,6 @@ async acknowledgeEngineCompletion(id: string) : Promise<Result<null, ErrorPayloa
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * Authenticated Lichess export. The opaque handle is resolved in the native credential store;
- * neither its bearer token nor a native destination path crosses IPC.
- */
-async downloadLichessGames(handle: LichessAccountHandle, destination: PathRef, filename: string, player: string, sinceMs: bigint | null, jobId: string) : Promise<Result<ArtifactPublication, ErrorPayload>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("download_lichess_games", { handle, destination, filename, player, sinceMs, jobId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async cancelDownload(id: string) : Promise<Result<boolean, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cancel_download", { id }) };
@@ -3000,14 +2988,6 @@ async voiceInputStop(sessionId: string) : Promise<boolean> {
  */
 async voiceInputCancel(sessionId: string) : Promise<boolean> {
     return await TAURI_INVOKE("voice_input_cancel", { sessionId });
-},
-async downloadChessComGames(destination: PathRef, filename: string, player: string, sinceMs: bigint | null, jobId: string) : Promise<Result<ArtifactPublication, ErrorPayload>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("download_chess_com_games", { destination, filename, player, sinceMs, jobId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
 },
 async getPublicChessComJson(request: PublicChessComRequest) : Promise<Result<string, ErrorPayload>> {
     try {

@@ -180,8 +180,6 @@ const mocks = vi.hoisted(() => ({
     cancelDownload: vi.fn(),
     cancelDownloadForProgress: vi.fn(),
     importAccountGames: vi.fn(),
-    downloadLichessGames: vi.fn(),
-    downloadChessComGames: vi.fn(),
     prepareNativeRead: vi.fn(),
     cancelNativeRead: vi.fn(),
     prepareDownload: vi.fn(),
@@ -1583,8 +1581,6 @@ vi.mock("@/bindings/generated", () => ({
         cancelDownload: mocks.cancelDownload,
         cancelDownloadForProgress: mocks.cancelDownloadForProgress,
         importAccountGames: mocks.importAccountGames,
-        downloadLichessGames: mocks.downloadLichessGames,
-        downloadChessComGames: mocks.downloadChessComGames,
         prepareNativeRead: mocks.prepareNativeRead,
         cancelNativeRead: mocks.cancelNativeRead,
         prepareDownload: mocks.prepareDownload,
@@ -1710,8 +1706,6 @@ describe("tauri command facade", () => {
         mocks.prepareDownload.mockReset();
         mocks.releaseDownload.mockReset();
         mocks.importAccountGames.mockReset().mockResolvedValue({ status: "ok", data: null });
-        mocks.downloadLichessGames.mockReset().mockResolvedValue({ status: "ok", data: null });
-        mocks.downloadChessComGames.mockReset().mockResolvedValue({ status: "ok", data: null });
         mocks.prepareAnalysis.mockReset();
         mocks.cancelAnalysis.mockReset();
         for (const { name } of DATABASE_WRITE_COMMANDS) {

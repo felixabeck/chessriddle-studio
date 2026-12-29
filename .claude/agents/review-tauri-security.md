@@ -80,7 +80,7 @@ These are real trust transitions in this repository, not a generic security chec
    metadata, session storage, URL/query, log message, panic, or error payload. Check both the
    native command and its renderer caller: the handle-only account shape at
    `LichessAccountMetadata` in `src-tauri/src/credentials.rs` and the handle-only authenticated
-   download at `download_lichess_games` in `src-tauri/src/fs.rs` are the intended boundary. A token
+   download at `download_lichess_games_runtime` in `src-tauri/src/fs.rs` are the intended boundary. A token
    accepted for migration is not a token allowed to come back out.
 2. **Credential storage and lifetime.** For changes to keyring or session persistence, prove that
    secrets use the OS credential store, that the on-disk registry contains only metadata/journal
