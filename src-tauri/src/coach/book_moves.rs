@@ -17,7 +17,9 @@ use specta::Type;
 use super::{
     coach, effort_is_plain,
     error::CoachError,
-    lines::{normalize_move_token, position_fen, resolve_move_token, MAX_MOVE_TOKEN_CHARS},
+    lines::{
+        move_number, normalize_move_token, position_fen, resolve_move_token, MAX_MOVE_TOKEN_CHARS,
+    },
     model_call::{ask_until_parsed, run_model_call, Attempt, CallPrompt, CallTarget, ParseOutcome},
     notebook::MAX_POSITION_FEN_CHARS,
     plain,
@@ -347,15 +349,6 @@ enum Reply {
     Moves(BookMoves),
     NoMoves,
     NoImage,
-}
-
-/// "12." or "12..." for the side to move at the diagram, from the FEN's move number.
-fn move_number(position: &Chess) -> String {
-    let number = position.fullmoves();
-    match position.turn() {
-        Color::White => format!("{number}."),
-        Color::Black => format!("{number}..."),
-    }
 }
 
 fn retry_first_move(token: &str, start: &Chess) -> String {

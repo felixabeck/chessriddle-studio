@@ -2,7 +2,7 @@
 id: ai-connections
 title: Pelatih dan koneksi AI
 summary: Hubungkan penyedia AI atau model lokal untuk mengaktifkan Pelatih di papan analisis dan Asisten.
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 Koneksi AI menggerakkan Pelatih (di papan analisis) dan Asisten. Kelola koneksi Anda di [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -60,6 +60,7 @@ Untuk menggunakan Pelatih pribadi Anda:
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

@@ -24,7 +24,9 @@ gap in `docs/coach.md` → "What the Coach cannot do yet" with the reason.**
 * Deleting files or databases.
 * Changing the moves a stored game was played with (comments, variations, details and repertoire
   lines are open).
-* Sending data out of Studio or spending money.
+* Sending data out of Studio or spending money. One exception (`d-20261229-06`): the Coach may start
+  the ChessDB check of the repertoire when the player asks for it, and nothing is sent before the
+  player accepted the notice in Studio.
 * The Coach's own connections, keys and its write and look-up switches.
 
 ## DO

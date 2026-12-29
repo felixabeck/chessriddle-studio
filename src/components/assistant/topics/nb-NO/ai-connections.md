@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach og KI-tilkoblinger
 summary: Koble til en KI-leverandør eller lokal modell for å aktivere Coach på analysebrettet og Assistant.
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 KI-tilkoblinger driver både Coach (på analysebrettet) og Assistant. Administrer tilkoblingene dine under [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -60,6 +60,7 @@ Slik bruker du din personlige Coach:
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

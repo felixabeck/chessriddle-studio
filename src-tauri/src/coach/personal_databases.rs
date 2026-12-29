@@ -726,7 +726,7 @@ pub(crate) fn resolve_position(line: Option<&str>, fen: Option<&str>) -> Result<
 
 /// A model date (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) in the stored PGN form (`YYYY.MM.DD`), with the
 /// missing parts as the start (`start = true`) or the end of the interval.
-fn pgn_date(text: &str, start: bool) -> Option<String> {
+pub(super) fn pgn_date(text: &str, start: bool) -> Option<String> {
     let parts: Vec<&str> = text.trim().split('-').collect();
     let number = |part: &str, len: usize| {
         (part.len() == len && part.chars().all(|c| c.is_ascii_digit())).then(|| part.to_owned())

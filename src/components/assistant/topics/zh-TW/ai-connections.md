@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 與 AI 連線
 summary: 連線 AI 供應商或本機模型，以啟用分析棋盤上的 Coach 與 Assistant。
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的連線。
@@ -60,6 +60,7 @@ AI 連線同時驅動 Coach（在分析棋盤上）與 Assistant。在 [[setting
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

@@ -59,6 +59,7 @@ To use your personal Coach:
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

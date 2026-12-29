@@ -2,7 +2,7 @@
 id: coach
 title: 코치: 내 대국과 인사이트
 summary: 로컬 엔진으로 내 대국을 백그라운드에서 자동 분석하고, 여러 대국의 추세를 확인하며, 저장된 분석을 다시 계산하지 않고 바로 불러옵니다.
-source: cdfec97a0d78fcb1
+source: 28b33f6cbfabfda6
 ---
 
 헤더에 고정된 링크에서 [[page:coach]] ({{label:SideBar.Coach}})을(를) 열어 내 게임을 검토하고 게임 전반의 패턴을 살펴보세요. 검토는 내 체스 엔진으로 로컬에서 실행되며, 내 게임과 검토 결과는 이 컴퓨터에 남습니다. Coach 페이지에서는 AI 연결로 직접 사용할 때만 AI 제공업체로 전송됩니다: 개인 Coach에게 하는 질문, 그리고 노트에서 레슨의 포지션을 읽어 오는 보드 그림입니다. 노트북으로 가져오는 메모도 읽기를 시작하면 부분별로 전송됩니다. 게임 노트로 읽어 들이는 게임도 내 코멘트와 함께 한 번에 한 게임씩 전송됩니다. 가져온 문서의 그림은 그 포지션을 읽도록 요청할 때 전송됩니다. 질문에 훈련 자료에 첨부한 파일이 필요하면 개인 Coach가 그 파일의 일부를 읽고, 그 부분이 파일 이름과 함께 제공업체로 전송됩니다. 문서의 다이어그램으로 레슨을 요청하면 Coach가 읽는 그림도 함께 전송됩니다. 노트를 가져올 때는 중복을 찾을 수 있도록 노트북에 이미 있는 원칙, 레슨, 메모의 제목과 앞부분도 함께 전송됩니다.
@@ -17,6 +17,8 @@ source: cdfec97a0d78fcb1
 - 자동 분석은 여기 또는 [[settings-category:analysis]]의 [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}})에서 끌 수 있습니다.
 - 기본적으로 Studio는 최근 12개월 이내의 대국을 최신순으로 분석합니다. 더 오래된 대국도 포함하려면 [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}})를 켜세요.
 - [[setting:background-review-strength]]에서 엔진이 각 포지션을 계산하는 시간을 정합니다. {{label:Settings.BackgroundReview.Strength.Quick}} 또는 보고서에서 마지막으로 선택한 한도를 쓰는 {{label:Settings.BackgroundReview.Strength.Own}} 중에서 고릅니다. 이후에 복기하는 게임에 적용되며, 더 강한 복기는 더 오래 걸립니다.
+
+코치는 평가된 포지션의 공개 데이터베이스인 ChessDB로 레퍼토리를 확인할 수 있습니다. 코치에게 요청하고, 어떤 레퍼토리를 확인할지와 얼마만큼의 손실부터 수가 중요한지 말해 주세요. 그러면 Studio가 내가 둘 차례인 모든 포지션을 초당 약 하나씩 백그라운드에서 ChessDB에 묻습니다. 처음에는 무엇을 보내는지 보여 주며, 동의하기 전에는 아무것도 보내지 않습니다. 코치 패널과 이 페이지의 줄에 확인이 얼마나 진행되었는지 표시되고 {{label:Coach.Status.Pause}}와 {{label:Common.Stop}}가 있습니다. 그다음 코치에게 무엇을 찾았는지 물어보세요. 코치는 포지션 링크와 함께 수를 알려 주고, 심각한 경우는 엔진이 보게 할 수 있습니다. 일부러 두는 수를 알려 주면 그 수는 평가가 뚜렷이 나빠질 때만 다시 나옵니다.
 
 {{label:Coach.Insights.Title}}에서는 기간(최근 30국, 최근 100국 또는 최근 12개월), 시간 제한, 색으로 필터링해 다음을 확인할 수 있습니다.
 - 전체 정확도와 국면 단계별(오프닝, 미들게임, 엔드게임) 정확도.

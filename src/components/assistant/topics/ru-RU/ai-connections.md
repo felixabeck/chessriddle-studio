@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach и подключения ИИ
 summary: Подключение провайдера ИИ или локальной модели для работы Coach на доске анализа и Assistant.
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 Подключения ИИ обеспечивают работу как Coach (на доске анализа), так и Assistant. Управляйте подключениями в разделе [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -60,6 +60,7 @@ source: 69261e43895812a1
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

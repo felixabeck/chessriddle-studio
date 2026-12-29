@@ -2,7 +2,8 @@
 //!
 //! Left out on purpose: the text of a material's file (D9) and an entry's picture, which are not in
 //! the notebook's file; reviews the player skipped; and Studio's own records, which are the log of
-//! the Coach's changes, the review schedule of lessons and the list of sessions logged on their own.
+//! the Coach's changes, the review schedule of lessons, the list of sessions logged on their own and
+//! the repertoire moves kept on purpose, which only a ChessDB check reads.
 
 use super::*;
 

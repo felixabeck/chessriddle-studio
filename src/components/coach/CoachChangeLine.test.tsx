@@ -157,6 +157,7 @@ describe("CoachChangeLine", () => {
     { entryKind: "procedure" as const, label: "Coach.Notebook.Kind.Procedure" },
     { entryKind: "mistakeKind" as const, label: "Coach.Notebook.Changes.Kind.MistakeKind" },
     { entryKind: "puzzleNote" as const, label: "Coach.Notebook.Changes.Kind.PuzzleNote" },
+    { entryKind: "keptMove" as const, label: "Coach.Notebook.Changes.Kind.KeptMove" },
     { entryKind: "game" as const, label: "Coach.Notebook.Changes.Kind.Game" },
     { entryKind: "repertoire" as const, label: "Coach.Notebook.Changes.Kind.Repertoire" },
   ])(
@@ -234,6 +235,7 @@ describe("CoachChangeLine", () => {
     { entryKind: "game" as const },
     { entryKind: "repertoire" as const },
     { entryKind: "puzzleNote" as const },
+    { entryKind: "keptMove" as const },
   ])("a $entryKind change offers Undo but no Open button (area 2)", async ({ entryKind }) => {
     const change = makeChange({ id: "chg-game", entryKind });
     await act(async () => {

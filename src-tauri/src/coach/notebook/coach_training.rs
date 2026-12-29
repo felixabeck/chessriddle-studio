@@ -39,26 +39,26 @@ use super::{
         CalendarEventInput, NewTask, TrainingTask, MAX_TASK_COMMENT_BYTES,
     },
     ensure_as_left, fetch_all_mistake_categories, fetch_material_by_id, fetch_session_note_by_id,
-    fetch_training_plan, insert_session_note_tx, link_stored_areas, maybe_run_daily_backup,
-    names_an_activity_twice, parse_calendar_date, puzzle_notes, record_coach_change,
-    update_material_tx, update_session_note_tx, validate_id, validate_material_fields,
-    validate_optional_short, validate_review_answers, validate_review_ratings,
-    validate_session_note_fields, validate_training_plan_input, write_training_plan_tx,
-    CoachChangeAction, CoachChangeKind, MaterialFields, NewCoachChange, NotebookEntryWriter,
-    NotebookError, NotebookStore, PuzzleNote, SaveTrainingAreaInput, SaveTrainingPlanInput,
-    StoreOpError, StoredCoachChangeRow, TrainingActivity, TrainingMaterial, TrainingMaterialStatus,
-    TrainingPlan, TrainingReviewAnswer, TrainingReviewPeriodKind, TrainingReviewQuestion,
-    TrainingReviewRatingLine, TrainingSessionNote, UndoStop, AREA_LINK_TABLES,
-    MATERIAL_LINK_TABLES, MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES, MAX_PLAN_NOTE_BYTES,
-    MAX_SESSION_TEXT_BYTES,
+    fetch_training_plan, insert_session_note_tx, kept_moves, link_stored_areas,
+    maybe_run_daily_backup, names_an_activity_twice, parse_calendar_date, puzzle_notes,
+    record_coach_change, update_material_tx, update_session_note_tx, validate_id,
+    validate_material_fields, validate_optional_short, validate_review_answers,
+    validate_review_ratings, validate_session_note_fields, validate_training_plan_input,
+    write_training_plan_tx, CoachChangeAction, CoachChangeKind, KeptRepertoireMove, MaterialFields,
+    NewCoachChange, NotebookEntryWriter, NotebookError, NotebookStore, PuzzleNote,
+    SaveTrainingAreaInput, SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow,
+    TrainingActivity, TrainingMaterial, TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer,
+    TrainingReviewPeriodKind, TrainingReviewQuestion, TrainingReviewRatingLine,
+    TrainingSessionNote, UndoStop, AREA_LINK_TABLES, MATERIAL_LINK_TABLES,
+    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES, MAX_PLAN_NOTE_BYTES, MAX_SESSION_TEXT_BYTES,
 };
 use crate::coach::{
     practice_sessions::{valid_note, AttemptRow, PracticeAttemptNote, PracticeAttemptResult},
     puzzle_records::puzzle_label,
 };
 
-/// Most training changes (plan, tasks, dates, sessions, reviews, material edits, puzzle notes) the Coach makes
-/// in one turn: a week of tasks with comments, dates and a review fit.
+/// Most training changes (plan, tasks, dates, sessions, reviews, material edits, puzzle notes,
+/// repertoire moves kept on purpose) the Coach makes in one turn: a week of tasks with comments, dates and a review fit.
 pub(crate) const MAX_COACH_TRAINING_CHANGES_PER_TURN: usize = 60;
 
 /// Most materials the Coach sorts (source, series, status) in one turn, apart from the cap above: a
@@ -72,7 +72,7 @@ const SORTED_KEY: &str = "_sorted";
 /// The `EntryKind`s of training changes, as an SQL list (material edits are counted beside them
 /// by their action).
 pub(super) const TRAINING_KINDS_SQL: &str =
-    "('plan', 'task', 'event', 'sessionNote', 'review', 'puzzleNote')";
+    "('plan', 'task', 'event', 'sessionNote', 'review', 'puzzleNote', 'keptMove')";
 
 /// Most characters of a change record's title taken from an item's text.
 const MAX_CHANGE_TITLE_CHARS: usize = 80;
@@ -90,6 +90,7 @@ pub(crate) enum OwnedTable {
     Reviews,
     Materials,
     PuzzleNotes,
+    KeptMoves,
 }
 
 impl OwnedTable {
@@ -102,6 +103,7 @@ impl OwnedTable {
             Self::Reviews => "TrainingReviews",
             Self::Materials => "TrainingMaterials",
             Self::PuzzleNotes => "PuzzleNotes",
+            Self::KeptMoves => "KeptRepertoireMoves",
         }
     }
 
@@ -114,6 +116,7 @@ impl OwnedTable {
             Self::Reviews => CoachChangeKind::Review,
             Self::Materials => CoachChangeKind::Material,
             Self::PuzzleNotes => CoachChangeKind::PuzzleNote,
+            Self::KeptMoves => CoachChangeKind::KeptMove,
         }
     }
 
@@ -127,6 +130,7 @@ impl OwnedTable {
             CoachChangeKind::Review => Some(Self::Reviews),
             CoachChangeKind::Material => Some(Self::Materials),
             CoachChangeKind::PuzzleNote => Some(Self::PuzzleNotes),
+            CoachChangeKind::KeptMove => Some(Self::KeptMoves),
             _ => None,
         }
     }
@@ -685,6 +689,28 @@ impl ChangeLog<'_> {
             false,
         )?;
         Ok(change_id)
+    }
+
+    /// Records and marks what the caller has just done to an item: `snapshot` is the item before
+    /// it, `None` for a new one. A change goes through [`Self::record_changed`].
+    fn record_write(
+        &self,
+        conn: &Connection,
+        action: CoachChangeAction,
+        table: OwnedTable,
+        id: &str,
+        title: &str,
+        snapshot: Option<&Map<String, Value>>,
+    ) -> Result<Result<String, CoachTrainingRefusal>, StoreOpError<NotebookError>> {
+        if let (CoachChangeAction::Changed, Some(snapshot)) = (action, snapshot) {
+            return self.record_changed(conn, table, id, title, snapshot);
+        }
+        let previous = snapshot.map(to_json);
+        let change_id = self.record(conn, action, table, id, title, previous.as_deref())?;
+        let added = action == CoachChangeAction::Written;
+        // Nothing is left to mark after a removal.
+        set_coach_mark(conn, table, id, &change_id, added)?;
+        Ok(Ok(change_id))
     }
 
     /// Records and marks the change the caller has just written to an existing item. A write that
@@ -1423,18 +1449,71 @@ impl NotebookStore {
                         }
                     }
                 };
-                if let (CoachChangeAction::Changed, Some(snapshot)) = (action, &snapshot) {
-                    if row_is_as(tx, TABLE, &id, snapshot)? {
-                        return Ok(Err(CoachTrainingRefusal::Unchanged));
-                    }
-                }
-                let previous = snapshot.as_ref().map(to_json);
-                let change_id = log.record(tx, action, TABLE, &id, &title, previous.as_deref())?;
-                let added = action == CoachChangeAction::Written;
-                // Nothing is left to mark after a removal.
-                set_coach_mark(tx, TABLE, &id, &change_id, added)?;
+                let change_id =
+                    match log.record_write(tx, action, TABLE, &id, &title, snapshot.as_ref())? {
+                        Ok(change_id) => change_id,
+                        Err(refusal) => return Ok(Err(refusal)),
+                    };
                 let item = puzzle_notes::note_by_id(tx, &id)?;
                 Ok(Ok(CoachTrainingDone { item, change_id }))
+            },
+        )
+        .await
+    }
+
+    // --- Repertoire moves kept on purpose ------------------------------------------------------
+
+    /// Keeps a repertoire move on purpose or, without `kept`, no longer. `title` names the move in
+    /// the change log. A move kept as it already is records nothing.
+    pub(crate) async fn coach_keep_repertoire_move(
+        self: &Arc<Self>,
+        turn_id: String,
+        title: String,
+        (position, after): (String, String),
+        kept: Option<(String, u32, u32)>,
+    ) -> Result<CoachTrainingOutcome<()>, NotebookError> {
+        const TABLE: OwnedTable = OwnedTable::KeptMoves;
+        self.coach_training_write(
+            "coach_keep_repertoire_move",
+            turn_id,
+            move |tx, log, _cancel| {
+                let id = kept_moves::kept_move_id(&position, &after);
+                let snapshot = snapshot_item(tx, TABLE, &id)?;
+                let action = match (&kept, &snapshot) {
+                    (None, None) => return Ok(Err(CoachTrainingRefusal::NotFound)),
+                    (None, Some(_)) => {
+                        kept_moves::delete_kept_move(tx, &id)?;
+                        CoachChangeAction::Deleted
+                    }
+                    (Some((san, loss_cp, again_if_worse_by_cp)), snapshot) => {
+                        let row = KeptRepertoireMove {
+                            position,
+                            after,
+                            san: san.clone(),
+                            loss_cp: *loss_cp,
+                            again_if_worse_by_cp: *again_if_worse_by_cp,
+                        };
+                        let is_new = snapshot.is_none();
+                        let stored = kept_moves::store_kept_move(tx, &id, &row, is_new, log.now);
+                        if let Err(refusal) = refusal_of(stored)? {
+                            return Ok(Err(refusal));
+                        }
+                        if is_new {
+                            CoachChangeAction::Written
+                        } else {
+                            CoachChangeAction::Changed
+                        }
+                    }
+                };
+                let change_id =
+                    match log.record_write(tx, action, TABLE, &id, &title, snapshot.as_ref())? {
+                        Ok(change_id) => change_id,
+                        Err(refusal) => return Ok(Err(refusal)),
+                    };
+                Ok(Ok(CoachTrainingDone {
+                    item: (),
+                    change_id,
+                }))
             },
         )
         .await
@@ -2589,7 +2668,8 @@ fn relink_task_notes(
 /// SQL: whether a training change can still be undone (beside "no later live change"), and the
 /// day it falls on. `c` is the `CoachChanges` row.
 pub(super) const TRAINING_CAN_UNDO_SQL: &str = "\
-    (c.EntryKind IN ('plan', 'task', 'event', 'sessionNote', 'review', 'puzzleNote') \
+    (c.EntryKind IN ('plan', 'task', 'event', 'sessionNote', 'review', 'puzzleNote', \
+        'keptMove') \
      OR (c.EntryKind = 'material' AND c.Action IN ('changed', 'deleted'))) \
     AND CASE c.Action \
         WHEN 'deleted' THEN NOT EXISTS ( \
@@ -2600,7 +2680,9 @@ pub(super) const TRAINING_CAN_UNDO_SQL: &str = "\
             UNION ALL SELECT 1 FROM TrainingMaterials \
                 WHERE c.EntryKind = 'material' AND Id = c.EntryId \
             UNION ALL SELECT 1 FROM PuzzleNotes \
-                WHERE c.EntryKind = 'puzzleNote' AND Id = c.EntryId) \
+                WHERE c.EntryKind = 'puzzleNote' AND Id = c.EntryId \
+            UNION ALL SELECT 1 FROM KeptRepertoireMoves \
+                WHERE c.EntryKind = 'keptMove' AND Id = c.EntryId) \
         ELSE COALESCE(( \
             SELECT CoachChangeId FROM TrainingTasks WHERE c.EntryKind = 'task' AND Id = c.EntryId \
             UNION ALL SELECT CoachChangeId FROM CalendarEvents \
@@ -2613,6 +2695,8 @@ pub(super) const TRAINING_CAN_UNDO_SQL: &str = "\
                 WHERE c.EntryKind = 'material' AND Id = c.EntryId \
             UNION ALL SELECT CoachChangeId FROM PuzzleNotes \
                 WHERE c.EntryKind = 'puzzleNote' AND Id = c.EntryId \
+            UNION ALL SELECT CoachChangeId FROM KeptRepertoireMoves \
+                WHERE c.EntryKind = 'keptMove' AND Id = c.EntryId \
             UNION ALL SELECT CoachChangeId FROM TrainingPlan \
                 WHERE c.EntryKind = 'plan' AND Id = 1), '') = c.Id \
     END";

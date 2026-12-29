@@ -115,7 +115,7 @@ function commands() {
 /** Accepts the Coach notice for the mocked connection, selects its model and seeds one engine. */
 async function prepareCoach(page: Page) {
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v28", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v29", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -1446,3 +1446,119 @@ for (const { name, width, height, fontScale } of [
         await expect(refusal).toBeInViewport({ ratio: 1 });
     });
 }
+
+test("a ChessDB check asks nothing before its notice is accepted, then runs, pauses and finishes", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await prepareCoach(page);
+    await page.addInitScript(
+        (workspace) => localStorage.setItem("file-workspace", JSON.stringify(workspace)),
+        filesWorkspaceFixture.workspace,
+    );
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [dockAnswer], hold: true },
+            personal_tool_answer: { result: null },
+            notebook_list_coach_changes: { result: [] },
+            coach_chessdb_answers: { result: [] },
+            coach_chessdb_answer_save: { result: null },
+            ...repertoireCommands(),
+        },
+    });
+    const asked: URL[] = [];
+    // The first position is answered; after it ChessDB is at its limit until the check resumes.
+    let limited = true;
+    await page.route("https://www.chessdb.cn/**", async (route) => {
+        asked.push(new URL(route.request().url()));
+        if (limited && asked.length > 1) {
+            await route.fulfill({ json: { status: "rate limit exceeded" } });
+            return;
+        }
+        const black = asked.at(-1)!.searchParams.get("board")!.includes("3P4/8/PPP1PPPP");
+        await route.fulfill({
+            json: {
+                status: "ok",
+                moves: [
+                    {
+                        uci: black ? "g8f6" : "g7g6",
+                        san: black ? "Nf6" : "g6",
+                        score: 5,
+                        rank: 2,
+                        note: "!",
+                    },
+                ],
+            },
+        });
+    });
+
+    await page.goto("/");
+    const body = await openBoardCoach(page, [["e2", "e4"]]);
+    await askCoach(body, "Check my repertoire with ChessDB");
+    const turn = await turnOfQuestion(page, 1);
+    const answerOf = (call: string) =>
+        page.evaluate(
+            (id) =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .find(
+                        ({ command, args }) =>
+                            command === "personal_tool_answer" && args.call === id,
+                    )?.args.outcome,
+            call,
+        );
+    let calls = 0;
+    const check = async (request: object) => {
+        const call = `call-${(calls += 1)}`;
+        await emitTauriEvent({
+            event: "personal-tool-request",
+            payload: { turn, call, request: { kind: "checkRepertoire", request } },
+        });
+        await expect.poll(() => answerOf(call), { timeout: 10_000 }).toMatchObject({ kind: "ok" });
+        return ((await answerOf(call)) as { text: string }).text;
+    };
+    const start = {
+        action: "start",
+        part: { file: null, chapters: null, color: null },
+        reuseDays: 30,
+    };
+    const line = body.page().getByTestId("repertoire-check-line");
+    const notice = page.getByRole("dialog", { name: "Check your repertoire with ChessDB" });
+
+    expect(await check(start)).toContain("nothing is sent before they accept it");
+    await expect(notice).toBeVisible();
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(notice).toHaveScreenshot("coach-board-chessdb-notice.png");
+    await notice.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(notice).toBeHidden();
+    expect(await check({ action: "status" })).toBe("There is no check.");
+    await expect(line).toHaveCount(0);
+    expect(asked).toHaveLength(0);
+
+    await check(start);
+    await notice.getByRole("button", { name: "Accept and start", exact: true }).click();
+    await expect(line).toContainText("1 of 2 positions");
+    await expect(line).toContainText("ChessDB takes no more questions");
+    await line.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(line).toContainText("Paused.");
+    await assertNoHorizontalOverflow();
+    await page.mouse.move(10, 10);
+    await expect(line).toHaveScreenshot("coach-board-chessdb-paused.png");
+    const before = asked.length;
+    await page.waitForTimeout(1_500);
+    expect(asked).toHaveLength(before);
+    limited = false;
+    await line.getByRole("button", { name: "Resume", exact: true }).click();
+    await expect(line).toContainText("Finished.", { timeout: 15_000 });
+    // Two positions with Black to move, and only their moves were asked for.
+    expect(new Set(asked.map((url) => url.searchParams.get("board"))).size).toBe(2);
+    expect(asked.every((url) => url.searchParams.get("action") === "queryall")).toBe(true);
+    await line.getByRole("button", { name: "Hide", exact: true }).click();
+    await expect(line).toHaveCount(0);
+    await releaseHeld(page, "personal_turn");
+});

@@ -56,6 +56,7 @@ use super::{
     picture_lessons::{self, PictureLessonTools},
     practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
     prompt, puzzle_records,
+    repertoire_check_tools::{self, RepertoireCheckTools},
     repertoire_files::{self, RepertoireFile, RepertoireFileInput},
     repertoire_links,
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
@@ -1534,6 +1535,8 @@ struct PersonalExecutor<'a, 'b> {
     /// `open_in_studio`, `studio_settings` and `own_games`, in every personal turn
     /// (`d-20261220-20`).
     studio: StudioTools<'a>,
+    /// The ChessDB check's tools, in every personal turn (`d-20261229-06`).
+    repertoire_check: RepertoireCheckTools<'a>,
     /// `practice_sessions`, `training_overview` and `account_puzzle`, in every personal turn
     /// (f-20261212-03).
     practice: PracticeSessionTools,
@@ -1594,6 +1597,9 @@ impl PersonalExecutor<'_, '_> {
             return result;
         }
         if let Some(result) = self.studio.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.repertoire_check.execute(call, on_activity).await {
             return result;
         }
         if let Some(result) = self.practice.execute(call, on_activity).await {
@@ -2046,6 +2052,9 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     tool_list.extend(picture_lessons::tool_specs());
     tool_list.extend(personal_databases::tool_specs());
     tool_list.extend(personal_bridge::tool_specs());
+    tool_list.extend(repertoire_check_tools::tool_specs(
+        request.writes_game_comments,
+    ));
     tool_list.extend(studio_tools::tool_specs());
     tool_list.extend(practice_sessions::tool_specs());
     tool_list.extend(training_options::tool_specs());
@@ -2164,6 +2173,15 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             store: context.game_store.clone(),
             bridge: context.tool_bridge.clone(),
             cancellation: cancellation.clone(),
+        },
+        repertoire_check: RepertoireCheckTools {
+            list: &lookup,
+            files: &request.repertoire_files,
+            bridge: context.tool_bridge.clone(),
+            cancellation: cancellation.clone(),
+            notebook: Arc::clone(notebook),
+            turn_id: turn_id.to_owned(),
+            writes_repertoires: request.writes_game_comments,
         },
         practice: PracticeSessionTools::new(
             context.practice_sessions.clone(),

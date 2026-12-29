@@ -123,6 +123,8 @@ pub(crate) enum CoachChangeKind {
     Repertoire,
     /// A note on a ChessRiddle puzzle (schema 21); `entry_id` is the note's id.
     PuzzleNote,
+    /// A repertoire move the player keeps on purpose (schema 25); `entry_id` is its key.
+    KeptMove,
 }
 
 /// The kinds of [`CoachChangeKind::is_in_game_store`], as a condition on `CoachChanges`.
@@ -149,6 +151,7 @@ impl CoachChangeKind {
             Self::Game => "game",
             Self::Repertoire => "repertoire",
             Self::PuzzleNote => "puzzleNote",
+            Self::KeptMove => "keptMove",
         }
     }
 
@@ -178,6 +181,7 @@ impl CoachChangeKind {
             "game" => Ok(Self::Game),
             "repertoire" => Ok(Self::Repertoire),
             "puzzleNote" => Ok(Self::PuzzleNote),
+            "keptMove" => Ok(Self::KeptMove),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 5,
                 rusqlite::types::Type::Text,
@@ -2320,7 +2324,8 @@ pub(super) fn undo_one_coach_change(
         | CoachChangeKind::Event
         | CoachChangeKind::SessionNote
         | CoachChangeKind::Review
-        | CoachChangeKind::PuzzleNote => {
+        | CoachChangeKind::PuzzleNote
+        | CoachChangeKind::KeptMove => {
             coach_training::undo_training_change(conn, &record, change_id)?;
             None
         }

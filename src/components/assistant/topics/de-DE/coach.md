@@ -2,7 +2,7 @@
 id: coach
 title: Coach: Eigene Partien und Auswertungen
 summary: Eigene Partien automatisch im Hintergrund mit der lokalen Engine analysieren lassen, übergreifende Erkenntnisse ansehen und gespeicherte Auswertungen ohne erneute Analyse öffnen.
-source: cdfec97a0d78fcb1
+source: 28b33f6cbfabfda6
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) über den angehefteten Link in der Kopfzeile, um deine eigenen Partien auszuwerten und Muster über viele Partien hinweg zu erkennen. Die Auswertung läuft lokal mit deiner eigenen Schach-Engine, und deine Partien und Auswertungen bleiben auf diesem Computer. Von der Coach-Seite geht nur dann etwas an einen KI-Anbieter, wenn du es mit einer KI-Verbindung nutzt: Fragen an deinen persönlichen Coach und ein Brettbild, aus dem du die Stellung einer Lektion im Notizbuch liest. Notizen, die du ins Notizbuch importierst, werden ebenfalls gesendet, Teil für Teil, sobald du das Lesen startest. Ebenso werden die Partien gesendet, die du in Partienotizen einliest, jede mit deinen Kommentaren, eine Partie nach der anderen. Ein Bild aus einem importierten Dokument wird gesendet, wenn du seine Stellung lesen lässt. Wenn eine Frage eine Datei braucht, die du einem Trainingsmaterial angehängt hast, liest der persönliche Coach Teile davon, und diese Teile gehen mit dem Dateinamen an den Anbieter. Wenn du Lektionen aus seinen Diagrammen möchtest, gehen auch die Bilder dorthin, die der Coach liest. Beim Importieren von Notizen gehen die Titel und Anfänge der Grundsätze, Lektionen und Notizen, die schon in deinem Notizbuch stehen, mit, damit Doppelte gefunden werden.
@@ -17,6 +17,8 @@ Unter {{label:Coach.Status.Title}} ist die Hintergrundanalyse standardmäßig ak
 - Über [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}) kannst du die automatische Analyse hier oder unter [[settings-category:analysis]] ausschalten.
 - Standardmäßig prüft Studio Partien der letzten 12 Monate, von den neuesten zuerst. Aktiviere [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}), um auch ältere Partien einzubeziehen.
 - [[setting:background-review-strength]] legt fest, wie lange die Engine an jeder Stellung rechnet: {{label:Settings.BackgroundReview.Strength.Quick}} oder {{label:Settings.BackgroundReview.Strength.Own}}, also mit der Grenze, die du zuletzt für einen Bericht gewählt hast. Das gilt für Partien, die ab dann analysiert werden; eine stärkere Analyse dauert länger.
+
+Der Coach kann dein Repertoire mit ChessDB prüfen, einer öffentlichen Datenbank mit bewerteten Stellungen. Bitte ihn darum und sag, welches Repertoire er prüfen soll und ab welchem Verlust ein Zug für dich zählt. Studio fragt ChessDB dann im Hintergrund nach jeder Stellung, in der du am Zug bist, etwa eine pro Sekunde. Beim ersten Mal zeigt es dir, was gesendet wird, und vor deiner Zustimmung wird nichts gesendet. Eine Zeile im Coach-Bereich und auf dieser Seite zeigt, wie weit die Prüfung ist, mit {{label:Coach.Status.Pause}} und {{label:Common.Stop}}. Frag den Coach danach, was er gefunden hat: Er nennt die Züge mit Links zu den Stellungen und kann die ernsten Fälle von deiner Engine ansehen lassen. Sag ihm, welche Züge du absichtlich spielst: Sie kommen nur wieder, wenn ihre Bewertung deutlich schlechter wird.
 
 Unter {{label:Coach.Insights.Title}} kannst du nach Zeitraum (letzte 30 Partien, letzte 100 Partien oder letzte 12 Monate), Bedenkzeitklasse und Farbe filtern:
 - Gesamtgenauigkeit und Genauigkeit nach Partiephase (Eröffnung, Mittelspiel, Endspiel).

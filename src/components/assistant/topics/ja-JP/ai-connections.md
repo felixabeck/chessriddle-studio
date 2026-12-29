@@ -2,7 +2,7 @@
 id: ai-connections
 title: コーチと AI 接続
 summary: AI の提供元またはローカルモデルを接続して、分析盤のコーチとアシスタントを使えるようにします。
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 コーチ（分析盤）とアシスタントは、どちらも AI 接続を使って動きます。接続は [[settings-category:coach]]（{{label:Settings.AI}}）で管理します。
@@ -60,6 +60,7 @@ source: 69261e43895812a1
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

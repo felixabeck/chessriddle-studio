@@ -855,11 +855,12 @@ impl CommentWriteTools<'_> {
                 }
                 _ => refused("the file could not be created."),
             },
-            // Creating is never answered with links or chapters: the window was asked, what it did
-            // is not known.
+            // Creating is never answered with links, chapters or losses: the window was asked, what
+            // it did is not known.
             Ok(
                 PersonalToolOutcome::RepertoireLinks { .. }
-                | PersonalToolOutcome::TrainingPauses { .. },
+                | PersonalToolOutcome::TrainingPauses { .. }
+                | PersonalToolOutcome::RepertoireMoveLosses { .. },
             ) => unconfirmed(),
             // The window was never asked.
             Err(BridgeFailure::Unavailable) => {
@@ -929,7 +930,11 @@ impl CommentWriteTools<'_> {
             | Err(BridgeFailure::TooSlow) => {
                 return refused("the repertoire took too long to read; try again.")
             }
-            Ok(PersonalToolOutcome::Error { .. } | PersonalToolOutcome::RepertoireLinks { .. })
+            Ok(
+                PersonalToolOutcome::Error { .. }
+                | PersonalToolOutcome::RepertoireLinks { .. }
+                | PersonalToolOutcome::RepertoireMoveLosses { .. },
+            )
             | Err(BridgeFailure::Unavailable | BridgeFailure::Lost) => {
                 return refused("the repertoire file could not be read.")
             }

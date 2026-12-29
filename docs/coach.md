@@ -93,6 +93,7 @@ Everything goes to the provider of the chosen connection and to nobody else. The
 | `Notebook`, `Background` | Entries and game notes; the chess background |
 | `Games` | A game's sheet (moves, comments, review, head) and its game note |
 | `Repertoire` | Lines with comments, arrows and squares; practice results |
+| `RepertoireCheck` | Of a ChessDB check: ChessDB's evaluations of the player's moves and of its best moves, and the moves kept on purpose |
 | `PracticeSessions` | Stored practice sessions of every trainer, with the player's notes on puzzles |
 | `AccountPuzzles` | Attempts of the connected ChessRiddle account made outside this Studio, rated Duels and finished Arenas |
 | `TrainingOptions` | Whether a ChessRiddle account is connected; no name, plan or rating |
@@ -116,6 +117,8 @@ Five other things have a notice of their own, each stored per connection:
 | Lesson picture (`Coach.Notebook.Picture.Notice`) | One picture, the reading instructions, the side to move the dialog shows |
 | Chat picture (`Coach.ChatPictures.Notice`) | The same, for "Read the position" on a picture of the chat |
 | Book (`Book.Notice`) | A diagram, or a book page to read its moves |
+
+The ChessDB check has a notice of its own as well (`RepertoireCheck.Notice`), accepted once for this computer: Studio sends ChessDB every position of the chosen part of the repertoire in which the player is to move.
 
 Never sent: engine binaries, keys, account data of other connections, and paths on this computer; only where two repertoire files share a name, the path inside the Library tells them apart. The values of Studio's settings go out only when the Coach reads or changes one.
 
@@ -185,7 +188,7 @@ Each tool validates its arguments; except for the board's two tools and `trainin
 | --- | --- | --- |
 | Notebook | `search_notebook`, `read_notebook`, `read_background` | `write_note`, `change_note`, `archive_note`, `restore_note`, `set_focus`, `write_mistake_kinds`, `delete_items`, `update_profile`, `save_background`, `write_lessons` |
 | Game notes and games | `find_games`, `read_game`, `unreviewed_games` | `write_game_notes` (switch *Game notes*); `write_game_comments`, `write_game_details`, `create_game` (switch *Games and repertoires*); `request_reviews` |
-| Repertoire | `read_repertoire`, `repertoire_lookup`, `practice_results` | `write_repertoire`, `create_repertoire`, `train_one_move` (switch *Games and repertoires*) |
+| Repertoire | `read_repertoire`, `repertoire_lookup`, `practice_results`, `repertoire_check_results`, `confirm_repertoire_moves` | `check_repertoire`; `write_repertoire`, `create_repertoire`, `train_one_move`, `keep_repertoire_moves` (switch *Games and repertoires*) |
 | Databases and books | `find_player`, `player_games`, `read_db_game`, `position_stats`, `opponent_preparation`, `opening_books` | |
 | Training | `training_log`, `read_training_plan`, `reviews`, `training_options`, `training_overview`, `practice_sessions`, `account_puzzle` | `write_plan`, `write_calendar`, `write_review`, `write_puzzle_notes` (switch *Training*); with the switch off `propose_plan` and `propose_tasks` instead |
 | Materials | `materials`, `material_contents`, `read_material`, `search_materials`, `read_picture_positions` | `create_material`; `edit_material`, `sort_materials` (switch *Training*) |
@@ -197,6 +200,10 @@ Each tool validates its arguments; except for the board's two tools and `trainin
 - **Databases** are named by an alias, never a path. Every database of the Library is a look-up database unless the player switched it off (`coach-lookup-off`, by file name, collection id or opponent link, so a conversion or refresh keeps the choice). A stored value that cannot be read switches every look-up off until the player resets it. These switches are apart from the own-games switches. A look-up has its own deadline (`tooSlow`), and a database without a search index answers `notIndexed`: the Coach never builds one. A list names its totals first, so a score is read from the counts and not from the listed games.
 - **Opening books** have no look-up switch: taking a book off the explorer's list takes it from the Coach.
 - **Arrows and marked squares** are passed on as drawn and never interpreted (Felix, 2026-12-20): a color means what the player decides, and the Coach goes by what the player told it. The review, the statistics and the gap list of the preparation do not read them. When a text is too long, the later arrows go before moves and comments. An answer for a position without a line says that this does not prove missing preparation.
+- **The ChessDB check** (`d-20261229-06`) compares the repertoire's own moves with ChessDB. `check_repertoire` starts, pauses, resumes and stops the one check there is; a start needs the player's wish in the conversation. The window runs it (`RepertoireCheckHost`, `repertoireChecker.ts`): one position per second, transpositions once, only positions with the player to move, and nothing before the player accepted the notice (`ChessDbNotice`), which no tool can answer. It never asks ChessDB to analyse a position. The answers stay in `repertoire_checks.db3` (the newest `MAX_POSITIONS`), so a check goes on after a restart and a later one reuses what is young enough. `repertoire_check_results` compares when it is asked, with the repertoire as it is then.
+  - No threshold is built in: without `min_loss` the results only count how many moves lose how much, and the Coach keeps what the player chose in one of its notes. Positions and moves ChessDB does not know have lists of their own and are never called mistakes.
+  - `confirm_repertoire_moves` has the player's report engine look at up to `MAX_CONFIRMED_MOVES` moves within the call. While a report of the player runs it is refused.
+  - `keep_repertoire_moves` remembers a move the player plays on purpose (`KeptRepertoireMoves` in the notebook, undone like every change). `worse` leaves it out until it loses more than it did then plus the amount agreed.
 - **`open_in_studio`** uses the tab that already shows the thing or a new one, never another tab's content.
 - **`studio_settings`** covers the closed list of `studioSettingsRegistry.ts`, and `own_games` the "Your games" card. Neither is in the change log: the player changes them back by hand.
 
@@ -242,13 +249,14 @@ All live in the private `coach` folder of the application data (`sqlite_store.rs
 
 | File | Holds | When it is damaged | When it is newer than the app |
 | --- | --- | --- | --- |
-| `notebook.db3` | Entries, game notes, training, calendar, profile, change log, notes on puzzles | Left untouched; the player restores a backup or starts empty, and the damaged file is kept beside it | Left untouched |
+| `notebook.db3` | Entries, game notes, training, calendar, profile, change log, notes on puzzles, repertoire moves kept on purpose | Left untouched; the player restores a backup or starts empty, and the damaged file is kept beside it | Left untouched |
 | `reviews.db3` | Computed reviews and game sheets: a pure cache | Recreated | Recreated |
 | `material-files.db3` | Text and pictures of attached files | Recreated empty | Left untouched |
 | `practice-sessions.db3` | Practice sessions and their attempts | Recreated empty | Left untouched |
 | `conversations.db3` | Saved conversations | Recreated empty | Left untouched |
+| `repertoire_checks.db3` | ChessDB's answers for the repertoire check | Recreated empty | Left untouched |
 
-- The notebook is copied before the first write of a day (the newest few are kept in `coach/backups/`) and before every schema step. The steps are one table, `SCHEMA_STEPS` in `notebook/schema.rs`; a new version is one line there. The review cache has steps of its own. The other three get a missing column on opening and no new version, because another version would recreate an older file empty.
+- The notebook is copied before the first write of a day (the newest few are kept in `coach/backups/`) and before every schema step. The steps are one table, `SCHEMA_STEPS` in `notebook/schema.rs`; a new version is one line there. The review cache has steps of its own. The others get a missing column on opening and no new version, because another version would recreate an older file empty.
 - The Markdown export holds the notebook with profile, game notes, training, calendar and notes on puzzles; the comment at the top of `notebook/export.rs` names what it leaves out. The backups and the export do not hold the text of attached files.
 - An editor sends the version it loaded (`EditBase`). When the Coach or another window wrote the item meanwhile, the save is refused, the draft stays, and the next save replaces on purpose.
 
@@ -407,7 +415,7 @@ By-hand features without a Coach tool, each with its reason. A new feature adds 
 - Signing in to Lichess or ChessRiddle, cancelling a waiting sign-in, and removing accounts: the player approves a sign-in in the browser.
 - Importing, downloading or converting databases, PGN files, ChessBase or SCID files, puzzle databases and book PDFs: these read the player's files or the network on a chosen path; the player starts them.
 - Engines: adding, removing and configuring engines, and changing an engine's program: they run programs on this computer and may download.
-- The online position services (the Lichess explorer, Lichess Cloud, the tablebase and ChessDB): they send the position out of Studio, which is on the closed list.
+- The online position services (the Lichess explorer, Lichess Cloud, the tablebase and, apart from the repertoire check, ChessDB): they send the position out of Studio, which is on the closed list.
 - Adding a ChessBase opening book to the opening explorer: the player picks the file. Taking one off the list is the player's too, because the list is what the Coach may read (`opening_books`).
 - The Library's folders, moving and renaming files, and the trash: a file's place is the player's; deleting is on the closed list.
 - Library sync with ChessRiddle (turning it on or off, choosing the files, "Sync now", "Get from ChessRiddle", choosing a version after a conflict, uploading a file again or moving it to the trash after another computer removed it, and the question what becomes of the website copies after another database folder was chosen): it sends files out of Studio and deletes copies, both on the closed list.

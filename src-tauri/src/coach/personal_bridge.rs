@@ -166,6 +166,28 @@ pub(crate) enum PersonalToolCall {
         file: FileWorkspaceHandle,
         request: TrainOneMoveRequest,
     },
+    /// Starts, pauses, resumes or stops the ChessDB check, or tells how far it is
+    /// (`d-20261229-06`). The window shows the notice without which nothing is sent.
+    #[serde(rename_all = "camelCase")]
+    CheckRepertoire {
+        request: super::repertoire_check_tools::RepertoireCheckAction,
+    },
+    /// What ChessDB's stored answers say about the repertoire.
+    #[serde(rename_all = "camelCase")]
+    RepertoireCheckResults {
+        query: super::repertoire_check_tools::RepertoireCheckQuery,
+    },
+    /// What repertoire moves lose by ChessDB's stored answers. Asked by `keep_repertoire_moves`
+    /// itself; answered with [`PersonalToolOutcome::RepertoireMoveLosses`].
+    #[serde(rename_all = "camelCase")]
+    RepertoireMoveLosses {
+        moves: Vec<super::repertoire_check_tools::RepertoireMove>,
+    },
+    /// Has the player's engine look at a few repertoire moves within the call.
+    #[serde(rename_all = "camelCase")]
+    ConfirmRepertoireMoves {
+        moves: Vec<super::repertoire_check_tools::RepertoireMove>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
@@ -265,6 +287,10 @@ pub(crate) enum PersonalToolErrorCode {
     InvalidValue,
     /// The setting could not be stored.
     NotStored,
+    /// The store of ChessDB's answers cannot be read: nothing is known about any move.
+    CheckAnswersUnavailable,
+    /// The notebook cannot tell which repertoire moves are kept on purpose.
+    KeptMovesUnavailable,
 }
 
 /// The renderer's answer to one call.
@@ -283,6 +309,10 @@ pub(crate) enum PersonalToolOutcome {
     TrainingPauses {
         text: String,
         chapters: Vec<ChapterPauses>,
+    },
+    /// The answer to [`PersonalToolCall::RepertoireMoveLosses`], one entry per move, in order.
+    RepertoireMoveLosses {
+        moves: Vec<super::repertoire_check_tools::RepertoireMoveLoss>,
     },
     Error {
         code: PersonalToolErrorCode,
@@ -303,6 +333,7 @@ impl PersonalToolOutcome {
                 text.len() <= MAX_TOOL_ANSWER_BYTES
                     && json_len(chapters) <= MAX_PAUSE_CHAPTERS_BYTES
             }
+            Self::RepertoireMoveLosses { moves } => json_len(moves) <= MAX_TOOL_ANSWER_BYTES,
             Self::Error { .. } => true,
         }
     }
@@ -811,6 +842,16 @@ pub(crate) fn error_code_result(code: PersonalToolErrorCode) -> String {
             "notStored",
             "The setting could not be stored; nothing was changed.",
         ),
+        PersonalToolErrorCode::KeptMovesUnavailable => coded_error_result(
+            "keptMovesUnavailable",
+            "Studio's notebook cannot be read right now, so it is not known which moves the player \
+             keeps on purpose and no worse move can be named. Try again later.",
+        ),
+        PersonalToolErrorCode::CheckAnswersUnavailable => coded_error_result(
+            "checkAnswersUnavailable",
+            "Studio's store of ChessDB answers cannot be read right now, so nothing can be said \
+             about the moves and no check was started. Starting Studio again may help.",
+        ),
     }
 }
 
@@ -1046,10 +1087,11 @@ pub(super) async fn ask_window(
     match bridge.ask(request, cancellation).await {
         Ok(PersonalToolOutcome::Ok { text }) => Ok(bound_tool_result(tag, &text)),
         Ok(PersonalToolOutcome::Error { code }) => Ok(error_code_result(code)),
-        // No tool asked this way is answered with links or chapters.
+        // No tool asked this way is answered with links, chapters or losses.
         Ok(
             PersonalToolOutcome::RepertoireLinks { .. }
-            | PersonalToolOutcome::TrainingPauses { .. },
+            | PersonalToolOutcome::TrainingPauses { .. }
+            | PersonalToolOutcome::RepertoireMoveLosses { .. },
         ) => Ok(error_code_result(PersonalToolErrorCode::Unavailable)),
         Err(BridgeFailure::Unavailable) => {
             Ok(error_code_result(PersonalToolErrorCode::Unavailable))
@@ -1063,8 +1105,13 @@ pub(super) async fn ask_window(
 
 pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
     match request {
-        PersonalToolCall::RepertoireLookup { .. } | PersonalToolCall::RepertoireLinks { .. } => {
-            PersonalActivity::reading_repertoire()
+        PersonalToolCall::RepertoireLookup { .. }
+        | PersonalToolCall::RepertoireLinks { .. }
+        | PersonalToolCall::CheckRepertoire { .. }
+        | PersonalToolCall::RepertoireCheckResults { .. }
+        | PersonalToolCall::RepertoireMoveLosses { .. } => PersonalActivity::reading_repertoire(),
+        PersonalToolCall::ConfirmRepertoireMoves { .. } => {
+            PersonalActivity::with_text(PersonalActivitySource::Engine, None)
         }
         PersonalToolCall::OpponentPreparation { player, .. } => {
             PersonalActivity::preparing_opponent(Some(player))

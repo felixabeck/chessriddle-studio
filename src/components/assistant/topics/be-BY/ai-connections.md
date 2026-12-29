@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach і падключэнні ШІ
 summary: Падключыце правайдэра ШІ або лакальную мадэль, каб выкарыстоўваць Coach на дошцы аналізу і Assistant.
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 Падключэнні ШІ забяспечваюць працу як Coach (на дошцы аналізу), так і Assistant. Кіруйце сваімі падключэннямі ў [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -60,6 +60,7 @@ source: 69261e43895812a1
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

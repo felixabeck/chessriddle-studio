@@ -83,6 +83,8 @@ function formatChangeKind(
       return t("Coach.Notebook.Changes.Kind.Repertoire");
     case "puzzleNote":
       return t("Coach.Notebook.Changes.Kind.PuzzleNote");
+    case "keptMove":
+      return t("Coach.Notebook.Changes.Kind.KeptMove");
     case "principle":
     case "note":
     case "coachNote":
@@ -91,10 +93,16 @@ function formatChangeKind(
   }
 }
 
-/** Whether "Open" has something to show: no game and no puzzle (the answer links them), and of a
- * deleted item only its day or list. */
+/** Whether "Open" has something to show: no game, puzzle or kept move (the answer links them), and
+ * of a deleted item only its day or list. */
 function canOpenChange(change: CoachChangeRecord): boolean {
-  if (isInGameStore(change.entryKind) || change.entryKind === "puzzleNote") return false;
+  if (
+    isInGameStore(change.entryKind) ||
+    change.entryKind === "puzzleNote" ||
+    change.entryKind === "keptMove"
+  ) {
+    return false;
+  }
   if (change.action !== "deleted" || change.undone) return true;
   // The day of a deleted task, date or session and the list of kinds are still there.
   return (

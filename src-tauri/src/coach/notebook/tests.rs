@@ -12043,6 +12043,39 @@ async fn migrates_a_v20_notebook_and_keeps_its_change_log() {
     assert_eq!(read_user_version(&backup), 20);
 }
 
+/// Schema 25 adds the moves kept on purpose; the change log takes any action and kind from now on.
+#[tokio::test]
+async fn migrates_a_v24_notebook_and_keeps_its_change_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let coach_dir = dir.path().join("coach");
+    fs::create_dir_all(&coach_dir).unwrap();
+    let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+    let insert = "INSERT INTO CoachChanges (Id, ChangedAt, TurnId, Action, EntryId, EntryKind, \
+         EntryTitle, PreviousRow)";
+    let old = Connection::open(&db_path).unwrap();
+    old.execute_batch(&format!(
+        "{} {insert} VALUES ('c-1', 3, 't-1', 'deleted', 'task-1', 'task', 'Old', '[]');",
+        notebook_schema_sql(24)
+    ))
+    .unwrap();
+    let new_kind =
+        format!("{insert} VALUES ('c-2', 4, 't-2', 'new', 'x', 'newKind', 'New', NULL);");
+    assert!(old.execute_batch(&new_kind).is_err());
+    drop(old);
+    let store = make_store(&dir, true, MAX_ENTRIES);
+    let changes = store.list_coach_changes(Some("t-1".into())).await.unwrap();
+    assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+    assert_eq!(changes.len(), 1);
+    assert!(store.kept_repertoire_moves().await.unwrap().is_empty());
+    store.shutdown().await;
+    let migrated = Connection::open(&db_path).unwrap();
+    let kept: String = migrated
+        .query_row("SELECT PreviousRow FROM CoachChanges", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, "[]");
+    migrated.execute_batch(&new_kind).unwrap();
+}
+
 /// Rapid notes neither count in a classical statistic nor push classical ones out of its
 /// window; a note saved again without a time control keeps the class it has.
 #[tokio::test]

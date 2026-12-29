@@ -2,7 +2,7 @@
 id: coach
 title: Trener: dine partier og innsikt
 summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
-source: cdfec97a0d78fcb1
+source: 28b33f6cbfabfda6
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken i toppfeltet for å gå gjennom dine egne partier og følge mønstre på tvers av dem. Gjennomgangen kjører lokalt med din egen sjakkmotor, og partiene og gjennomgangene dine blir på denne datamaskinen. Fra Coach-siden går noe til en KI-leverandør bare når du bruker det med en KI-tilkobling: spørsmål til din personlige Coach, og et brettbilde du leser stillingen til en leksjon fra i notatboken. Notater du importerer til notatboken, sendes også, del for del, når du starter lesingen. Partier du leser inn som partinotater, sendes også, hver med kommentarene dine, ett parti om gangen. Et bilde fra et importert dokument sendes når du ber om å få lest stillingen i det. Når et spørsmål trenger en fil du har lagt ved et treningsmateriell, leser den personlige Coachen deler av den, og de delene går til leverandøren med filnavnet. Når du ber om leksjoner fra diagrammene, går også bildene Coachen leser dit. Når du importerer notater, sendes titlene og begynnelsene på prinsippene, leksjonene og notatene som allerede står i notatboken din, med, slik at dobbelter kan finnes.
@@ -17,6 +17,8 @@ Under {{label:Coach.Status.Title}} er bakgrunnsanalyse på som standard og går 
 - Slå av automatisk analyse med [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), her eller under [[settings-category:analysis]].
 - Som standard analyserer Studio partier fra de siste 12 månedene, nyeste først. Slå på [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) for også å ta med eldre partier.
 - [[setting:background-review-strength]] bestemmer hvor lenge motoren regner på hver stilling: {{label:Settings.BackgroundReview.Strength.Quick}} eller {{label:Settings.BackgroundReview.Strength.Own}}, som bruker grensen du sist valgte for en rapport. Det gjelder partier som analyseres etter det; en sterkere analyse tar lengre tid.
+
+Treneren kan kontrollere repertoaret ditt med ChessDB, en offentlig database med vurderte stillinger. Be om det, og si hvilket repertoar den skal kontrollere og fra hvilket tap et trekk betyr noe for deg. Studio spør da ChessDB i bakgrunnen om hver stilling der du er i trekket, omtrent én i sekundet. Første gang viser det deg hva som sendes, og ingenting sendes før du godtar. En linje i trenerpanelet og på denne siden viser hvor langt kontrollen er kommet, med {{label:Coach.Status.Pause}} og {{label:Common.Stop}}. Spør deretter treneren hva den fant: Den nevner trekkene med lenker til stillingene og kan la motoren din se på de alvorlige tilfellene. Fortell den hvilke trekk du spiller med vilje: De kommer bare tilbake når vurderingen blir klart dårligere.
 
 Under {{label:Coach.Insights.Title}} kan du filtrere etter vindu (siste 30 partier, siste 100 partier eller siste 12 måneder), betenkningstid og farge for å se:
 - Samlet nøyaktighet og nøyaktighet per partifase (åpning, midtspill, sluttspill).

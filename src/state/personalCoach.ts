@@ -51,7 +51,8 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * trainer among the practice sessions and Studio's settings,
  * `-v27` of the own games, whose notice names the own names, the connected accounts' names and
  * the sources that count as the player's games,
- * and `-v28` of the opening books, whose notice names the ChessBase books in the explorer's list.
+ * `-v28` of the opening books, whose notice names the ChessBase books in the explorer's list,
+ * and `-v29` of the ChessDB check, whose notice names ChessDB's evaluations of the repertoire.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -105,6 +106,8 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v27",
     // Opening books: the Coach looks positions up in the ChessBase books of the explorer's list.
     "personal-coach-notice-accepted-v28",
+    // The ChessDB check: the Coach reads ChessDB's evaluations of the repertoire's moves.
+    "personal-coach-notice-accepted-v29",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

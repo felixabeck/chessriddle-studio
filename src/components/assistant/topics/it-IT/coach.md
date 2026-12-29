@@ -2,7 +2,7 @@
 id: coach
 title: Coach: le tue partite e statistiche
 summary: Analizza automaticamente le tue partite in background con il tuo motore locale, consulta le statistiche aggregate e apri le analisi salvate senza ricalcolarle.
-source: cdfec97a0d78fcb1
+source: 28b33f6cbfabfda6
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) dal link fissato nell’intestazione per analizzare le tue partite e seguire gli schemi che si ripetono. L’analisi gira in locale con il tuo motore scacchistico, e le tue partite e analisi restano su questo computer. Dalla pagina del Coach qualcosa va a un fornitore di IA solo quando lo usi con una connessione IA: le domande al tuo Coach personale e un’immagine della scacchiera da cui leggi la posizione di una lezione nel quaderno. Anche gli appunti che importi nel taccuino vengono inviati, parte per parte, quando avvii la lettura. Vengono inviate anche le partite che leggi come note di partita, ciascuna con i tuoi commenti, una partita alla volta. Un’immagine di un documento importato viene inviata quando chiedi di leggerne la posizione. Quando una domanda ha bisogno di un file che hai allegato a un materiale di allenamento, il Coach personale ne legge alcune parti, e queste parti vanno al fornitore con il nome del file. Quando chiedi lezioni dai suoi diagrammi, vanno lì anche le immagini che il Coach legge. Quando importi note, insieme a esse vengono inviati i titoli e gli inizi dei principi, delle lezioni e delle note già presenti nel tuo quaderno, per trovare i doppioni.
@@ -17,6 +17,8 @@ In {{label:Coach.Status.Title}}, l'analisi in background è attiva per impostazi
 - Disattiva la revisione automatica con [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), qui oppure in [[settings-category:analysis]].
 - Per impostazione predefinita Studio esamina le partite degli ultimi 12 mesi, partendo dalle più recenti. Attiva [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) per includere anche le partite più vecchie.
 - [[setting:background-review-strength]] stabilisce quanto a lungo il motore analizza ogni posizione: {{label:Settings.BackgroundReview.Strength.Quick}} o {{label:Settings.BackgroundReview.Strength.Own}}, cioè con il limite scelto per ultimo per un report. Vale per le partite analizzate da quel momento; una revisione più forte richiede più tempo.
+
+Il Coach può controllare il tuo repertorio con ChessDB, un database pubblico di posizioni valutate. Chiediglielo e digli quale repertorio controllare e da quale perdita in poi una mossa conta per te. Studio interroga allora ChessDB in secondo piano su ogni posizione in cui tocca a te muovere, circa una al secondo. La prima volta ti mostra che cosa viene inviato, e non viene inviato nulla prima che tu accetti. Una riga nel pannello del Coach e in questa pagina mostra a che punto è il controllo, con {{label:Coach.Status.Pause}} e {{label:Common.Stop}}. Poi chiedi al Coach che cosa ha trovato: nomina le mosse con i link alle posizioni e può far guardare al tuo motore i casi seri. Digli quali mosse giochi di proposito: tornano solo quando la loro valutazione peggiora nettamente.
 
 In {{label:Coach.Insights.Title}}, filtra per finestra (ultime 30 partite, ultime 100 partite o ultimi 12 mesi), cadenza di tempo e colore per vedere:
 - Precisione complessiva e precisione per fase di gioco (apertura, mediogioco, finale).

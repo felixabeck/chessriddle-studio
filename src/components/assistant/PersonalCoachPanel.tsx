@@ -782,7 +782,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       if (openTrainingChange(atoms, navigate, change)) return;
       // The kinds of mistake belong to the game notes' tab.
       const kind = change.entryKind === "mistakeKind" ? "gameNote" : change.entryKind;
-      // A change in a game or a puzzle's note has no page of its own (no Open on its line); the
+      // A change in a game, a puzzle's note or a kept move has no page of its own (no Open on its line); the
       // training kinds were opened above.
       if (
         isInGameStore(kind) ||
@@ -792,7 +792,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         kind === "task" ||
         kind === "event" ||
         kind === "sessionNote" ||
-        kind === "puzzleNote"
+        kind === "puzzleNote" ||
+        kind === "keptMove"
       ) {
         return;
       }

@@ -105,6 +105,7 @@ const mocks = vi.hoisted(() => ({
     notebookSetEntryArchived: vi.fn(),
     notebookSetPrincipleFocus: vi.fn(),
     notebookDeleteEntry: vi.fn(),
+    notebookKeptRepertoireMoves: vi.fn(),
     notebookLessonTrainingItems: vi.fn(),
     notebookRecordLessonReview: vi.fn(),
     notebookExportMarkdown: vi.fn(),
@@ -770,6 +771,7 @@ test.each([
     "notebookSetEntryArchived",
     "notebookSetPrincipleFocus",
     "notebookDeleteEntry",
+    "notebookKeptRepertoireMoves",
     "notebookLessonTrainingItems",
     "notebookRecordLessonReview",
     "notebookExportMarkdown",
@@ -904,6 +906,8 @@ test.each([
                 return tauri.notebookSetPrincipleFocus("entry-1", true);
             case "notebookDeleteEntry":
                 return tauri.notebookDeleteEntry("entry-1");
+            case "notebookKeptRepertoireMoves":
+                return tauri.notebookKeptRepertoireMoves();
             case "notebookLessonTrainingItems":
                 return tauri.notebookLessonTrainingItems();
             case "notebookRecordLessonReview":
@@ -1506,6 +1510,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookSetEntryArchived: mocks.notebookSetEntryArchived,
         notebookSetPrincipleFocus: mocks.notebookSetPrincipleFocus,
         notebookDeleteEntry: mocks.notebookDeleteEntry,
+        notebookKeptRepertoireMoves: mocks.notebookKeptRepertoireMoves,
         notebookLessonTrainingItems: mocks.notebookLessonTrainingItems,
         notebookRecordLessonReview: mocks.notebookRecordLessonReview,
         notebookExportMarkdown: mocks.notebookExportMarkdown,

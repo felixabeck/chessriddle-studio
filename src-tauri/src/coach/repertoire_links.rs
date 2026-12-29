@@ -109,12 +109,14 @@ pub(crate) async fn link_repertoire(
             Ok(PersonalToolOutcome::Error { code }) => log::warn!(
                 "personal_coach: repertoire links not resolved (turn_id={turn_id}): {code:?}"
             ),
-            Ok(PersonalToolOutcome::Ok { .. } | PersonalToolOutcome::TrainingPauses { .. }) => {
-                log::warn!(
+            Ok(
+                PersonalToolOutcome::Ok { .. }
+                | PersonalToolOutcome::TrainingPauses { .. }
+                | PersonalToolOutcome::RepertoireMoveLosses { .. },
+            ) => log::warn!(
                 "personal_coach: repertoire links not resolved (turn_id={turn_id}): the window \
                  answered another call"
-            )
-            }
+            ),
             Err(failure) => log::warn!(
                 "personal_coach: repertoire links not resolved (turn_id={turn_id}): {failure:?}"
             ),

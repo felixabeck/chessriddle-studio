@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach et connexions IA
 summary: Connectez un fournisseur d’IA ou un modèle local pour activer le Coach sur l’échiquier d’analyse ainsi que l’Assistant.
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 Les connexions IA alimentent à la fois le Coach (sur l’échiquier d’analyse) et l’Assistant. Gérez vos connexions dans [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -60,6 +60,7 @@ Pour utiliser votre Coach personnel :
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

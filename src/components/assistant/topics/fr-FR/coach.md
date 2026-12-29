@@ -2,7 +2,7 @@
 id: coach
 title: Coach : vos parties et tendances
 summary: Analysez automatiquement vos propres parties en arrière-plan avec votre moteur local, suivez vos tendances transversales et affichez les bilans enregistrés sans relancer d'analyse.
-source: cdfec97a0d78fcb1
+source: 28b33f6cbfabfda6
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) depuis le lien épinglé dans l’en-tête pour analyser vos propres parties et suivre des tendances sur l’ensemble. L’analyse s’exécute localement avec votre propre moteur d’échecs, et vos parties et analyses restent sur cet ordinateur. Depuis la page Coach, quelque chose part vers un fournisseur d’IA uniquement quand vous l’utilisez avec une connexion d’IA : les questions à votre Coach personnel, et une image d’échiquier dont vous lisez la position d’une leçon dans le carnet. Les notes que vous importez dans le carnet sont aussi envoyées, partie par partie, dès que vous lancez la lecture. Les parties que vous lisez en notes de partie sont envoyées aussi, chacune avec vos commentaires, une partie à la fois. Une image d’un document importé est envoyée lorsque vous demandez la lecture de sa position. Lorsqu’une question a besoin d’un fichier que vous avez joint à un support d’entraînement, le Coach personnel en lit des parties, et ces parties vont au fournisseur avec le nom du fichier. Lorsque vous demandez des leçons à partir de ses diagrammes, les images que lit le Coach y vont aussi. Lors d'un import de notes, les titres et les débuts des principes, leçons et notes déjà présents dans votre carnet sont envoyés avec elles, pour repérer les doublons.
@@ -17,6 +17,8 @@ Sous {{label:Coach.Status.Title}}, l'analyse en arrière-plan est activée par d
 - Désactivez l'analyse automatique avec [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), ici ou dans [[settings-category:analysis]].
 - Par défaut, Studio analyse les parties des 12 derniers mois, de la plus récente à la plus ancienne. Activez [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) pour inclure également les parties plus anciennes.
 - [[setting:background-review-strength]] fixe la durée de calcul du moteur pour chaque position : {{label:Settings.BackgroundReview.Strength.Quick}} ou {{label:Settings.BackgroundReview.Strength.Own}}, avec la limite choisie en dernier pour un rapport. Le réglage vaut pour les parties analysées ensuite ; une analyse plus forte prend plus de temps.
+
+Le Coach peut vérifier votre répertoire avec ChessDB, une base publique de positions évaluées. Demandez-le-lui en précisant quel répertoire vérifier et à partir de quelle perte un coup compte pour vous. Studio interroge alors ChessDB en arrière-plan sur chaque position où c'est à vous de jouer, environ une par seconde. La première fois, il vous montre ce qui est envoyé, et rien n'est envoyé avant votre accord. Une ligne dans le panneau du Coach et sur cette page montre où en est la vérification, avec {{label:Coach.Status.Pause}} et {{label:Common.Stop}}. Demandez ensuite au Coach ce qu'il a trouvé : il nomme les coups avec des liens vers les positions et peut faire examiner les cas sérieux par votre moteur. Dites-lui quels coups vous jouez volontairement : ils ne reviennent que si leur évaluation se dégrade nettement.
 
 Sous {{label:Coach.Insights.Title}}, filtrez par fenêtre (30 dernières parties, 100 dernières parties ou 12 derniers mois), cadence et couleur pour consulter :
 - La précision globale et la précision par phase de jeu (ouverture, milieu de jeu, finale).

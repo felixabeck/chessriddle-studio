@@ -55,12 +55,19 @@ import {
 import { type OverviewFile, type OverviewSection, overviewText } from "@/utils/coach/overviewText";
 import {
     chapterLabel,
+    lineText,
     movesToNode,
     titleText,
     repertoireMark,
     type RepertoirePlace,
     repertoirePlaceOf,
 } from "@/utils/coach/repertoireLinks";
+import { confirmRepertoireMoves } from "@/utils/coach/confirmRepertoireMoves";
+import {
+    checkRepertoire,
+    repertoireCheckResults,
+    repertoireMoveLosses,
+} from "@/utils/coach/repertoireCheckTools";
 import { answerReviewTool } from "@/utils/coach/reviewRequestTools";
 import { isCancelledError } from "@/utils/coach/sourceListing";
 import { getDatabases } from "@/utils/db";
@@ -93,11 +100,6 @@ const LOOKUP_PRACTICE_BYTES = 4 * 1024;
 const MAX_REVIEWS_PER_DECK = 500;
 /** Lines, gaps and wrong positions an answer names at most. */
 const MAX_LISTED = 12;
-
-function lineText(chapter: IndexedRepertoireChapter, nodeIndex: number): string {
-    const { moves, startHalfMoves } = movesToNode(chapter.nodes, nodeIndex);
-    return formatNumberedLine(moves, startHalfMoves);
-}
 
 /** The node index where the chapter's main line (first children only) ends within `plies`. */
 function mainLineEnd(chapter: IndexedRepertoireChapter, plies: number): number {
@@ -806,6 +808,19 @@ export async function answerPersonalTool(
                     return studioSettings(atoms, request.request, controller.signal);
                 case "ownGames":
                     return await ownGames(atoms, request.request, controller.signal);
+                case "checkRepertoire":
+                    return await checkRepertoire(atoms, workspace, request, controller.signal);
+                case "repertoireCheckResults":
+                    return await repertoireCheckResults(
+                        atoms,
+                        workspace,
+                        request.query,
+                        controller.signal,
+                    );
+                case "repertoireMoveLosses":
+                    return await repertoireMoveLosses(request);
+                case "confirmRepertoireMoves":
+                    return await confirmRepertoireMoves(atoms, request, controller.signal);
             }
         } catch (cause) {
             // A handler stopped by the deadline or the turn: no failure to report.

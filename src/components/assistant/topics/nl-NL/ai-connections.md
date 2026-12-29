@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach en AI-verbindingen
 summary: Verbind een AI-aanbieder of lokaal model om de Coach op het analysebord en de Assistent te gebruiken.
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 AI-verbindingen vormen de basis voor de Coach (op het analysebord) en de Assistent. Beheer je verbindingen in [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -60,6 +60,7 @@ Zo gebruik je je persoonlijke Coach:
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

@@ -3174,6 +3174,17 @@ async notebookDeleteEntry(id: string) : Promise<Result<null, NotebookError>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The repertoire moves the player keeps on purpose, for the results of a ChessDB check.
+ */
+async notebookKeptRepertoireMoves() : Promise<Result<KeptRepertoireMove[], NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_kept_repertoire_moves") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookLessonTrainingItems() : Promise<Result<LessonTrainingItems, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_lesson_training_items") };
@@ -4388,7 +4399,11 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
 /**
  * A note on a ChessRiddle puzzle (schema 21); `entry_id` is the note's id.
  */
-"puzzleNote"
+"puzzleNote" | 
+/**
+ * A repertoire move the player keeps on purpose (schema 25); `entry_id` is its key.
+ */
+"keptMove"
 /**
  * One record from the Coach's change log (C2, C7).
  */
@@ -5422,6 +5437,19 @@ export type InvalidDocumentKind = "analysis" | "gameSummary"
  * A position (its FEN) and the own move (SAN) it keeps in training.
  */
 export type KeptMove = { fen: string; move: string }
+export type KeptRepertoireMove = { position: string; 
+/**
+ * The position after the move, which tells it apart in its position.
+ */
+after: string; san: string; 
+/**
+ * What the move lost against ChessDB's best one when it was kept, in centipawns.
+ */
+lossCp: number; 
+/**
+ * It is listed again once it loses more than `loss_cp` and this together.
+ */
+againIfWorseByCp: number }
 /**
  * A proposal that says what an entry already in the notebook says, by meaning (step 8, R1.5):
  * the proposal's number, the notebook entry's full title, and why the model paired them. The
@@ -6363,7 +6391,25 @@ export type PersonalToolCall =
  * Which own move each position of a repertoire file keeps in training (`train_one_move`).
  * The window decides on the file as it is and writes nothing.
  */
-{ kind: "trainOneMove"; file: FileWorkspaceHandle; request: TrainOneMoveRequest }
+{ kind: "trainOneMove"; file: FileWorkspaceHandle; request: TrainOneMoveRequest } | 
+/**
+ * Starts, pauses, resumes or stops the ChessDB check, or tells how far it is
+ * (`d-20261229-06`). The window shows the notice without which nothing is sent.
+ */
+{ kind: "checkRepertoire"; request: RepertoireCheckAction } | 
+/**
+ * What ChessDB's stored answers say about the repertoire.
+ */
+{ kind: "repertoireCheckResults"; query: RepertoireCheckQuery } | 
+/**
+ * What repertoire moves lose by ChessDB's stored answers. Asked by `keep_repertoire_moves`
+ * itself; answered with [`PersonalToolOutcome::RepertoireMoveLosses`].
+ */
+{ kind: "repertoireMoveLosses"; moves: RepertoireMove[] } | 
+/**
+ * Has the player's engine look at a few repertoire moves within the call.
+ */
+{ kind: "confirmRepertoireMoves"; moves: RepertoireMove[] }
 /**
  * Emitted to the same window when native code stops waiting for a call.
  */
@@ -6411,7 +6457,15 @@ export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | 
 /**
  * The setting could not be stored.
  */
-"notStored"
+"notStored" | 
+/**
+ * The store of ChessDB's answers cannot be read: nothing is known about any move.
+ */
+"checkAnswersUnavailable" | 
+/**
+ * The notebook cannot tell which repertoire moves are kept on purpose.
+ */
+"keptMovesUnavailable"
 /**
  * The renderer's answer to one call.
  */
@@ -6424,7 +6478,11 @@ export type PersonalToolOutcome = { kind: "ok"; text: string } |
  * The answer to [`TrainOneMoveRequest::Apply`]: what was decided, for the model, and the
  * marks per chapter in the order to write them. Nothing is written yet.
  */
-{ kind: "trainingPauses"; text: string; chapters: ChapterPauses[] } | { kind: "error"; code: PersonalToolErrorCode }
+{ kind: "trainingPauses"; text: string; chapters: ChapterPauses[] } | 
+/**
+ * The answer to [`PersonalToolCall::RepertoireMoveLosses`], one entry per move, in order.
+ */
+{ kind: "repertoireMoveLosses"; moves: RepertoireMoveLoss[] } | { kind: "error"; code: PersonalToolErrorCode }
 /**
  * Emitted to the window that started the turn.
  */
@@ -7196,6 +7254,7 @@ renumbered: RenumberedGame[] }
  * A tracked game's new number, and its new stamp when the tracked stamp was still current.
  */
 export type RenumberedGame = { old: number; new: number; stamp: string | null }
+export type RepertoireCheckAction = { action: "start"; part: RepertoireCheckPart; reuseDays: number } | { action: "status" } | { action: "pause" } | { action: "resume" } | { action: "stop" }
 /**
  * Closed, path-free error vocabulary of the repertoire check's commands.
  */
@@ -7212,11 +7271,62 @@ export type RepertoireCheckError =
  * A statement failed (details logged natively only).
  */
 "storage" | "cancelled"
+/**
+ * How often the positions occur in one of the player's databases.
+ */
+export type RepertoireCheckGames = { database: DatabaseHandle; 
+/**
+ * Only games from this date on, as databases store it (`YYYY.MM.DD`).
+ */
+startDate: string | null; minGames: number }
+export type RepertoireCheckList = 
+/**
+ * Moves ChessDB scores lower than its best one.
+ */
+"worse" | 
+/**
+ * Positions ChessDB does not know.
+ */
+"unknownPosition" | 
+/**
+ * Moves without an evaluation in a position it knows.
+ */
+"unknownMove" | 
+/**
+ * Moves the player keeps on purpose.
+ */
+"kept"
+/**
+ * What part of the repertoire a call is about; without a file every repertoire file.
+ */
+export type RepertoireCheckPart = { file: FileWorkspaceHandle | null; 
+/**
+ * Chapter numbers from 1; every chapter when absent.
+ */
+chapters: number[] | null; color: PersonalColor | null }
+export type RepertoireCheckQuery = { part: RepertoireCheckPart; list: RepertoireCheckList; 
+/**
+ * The smallest loss listed. Absent for `worse`: the window answers the sizes of the losses.
+ */
+minLossCp: number | null; games: RepertoireCheckGames | null; sort: RepertoireCheckSort; limit: number; offset: number }
+export type RepertoireCheckSort = "loss" | "games"
 export type RepertoireFileInput = { handle: FileWorkspaceHandle; name: string; 
 /**
  * The side the file is played from; absent when its chapters do not agree.
  */
 color?: PersonalColor | null; chapters: number }
+/**
+ * A legal move in its position, in the library's own spelling.
+ */
+export type RepertoireMove = { fen: string; san: string }
+/**
+ * What a repertoire move loses by ChessDB's stored answer, with the keys its window names it by.
+ */
+export type RepertoireMoveLoss = { position: string; after: string; san: string; 
+/**
+ * `None` when ChessDB was not asked about the position or does not know the move.
+ */
+lossCp: number | null }
 /**
  * One mainline position of a report: entry `i` of [`GameAnalysis::positions`] is the position
  * after `i` mainline moves. `best` is White-relative; a terminal position is never searched and

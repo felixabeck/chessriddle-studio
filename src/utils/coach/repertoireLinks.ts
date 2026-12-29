@@ -3,6 +3,7 @@ import type {
     IndexedRepertoireFile,
     RepertoireChapterNode,
 } from "@/state/repertoireIndex";
+import { formatNumberedLine } from "@/utils/format";
 import { type LineTitle, lineTitleOf } from "@/utils/lineTitle";
 
 /**
@@ -41,6 +42,12 @@ export function movesToNode(
     }
     reversed.reverse();
     return { moves: reversed, startHalfMoves };
+}
+
+/** The numbered moves from the chapter's start to the node. */
+export function lineText(chapter: IndexedRepertoireChapter, nodeIndex: number): string {
+    const { moves, startHalfMoves } = movesToNode(chapter.nodes, nodeIndex);
+    return formatNumberedLine(moves, startHalfMoves);
 }
 
 /** Four base-36 characters of an FNV-1a hash: short enough to copy, enough to tell a change. */

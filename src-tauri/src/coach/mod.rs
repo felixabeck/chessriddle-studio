@@ -66,6 +66,7 @@ pub(crate) mod practice_sessions;
 pub(crate) mod prompt;
 pub(crate) mod puzzle_notes;
 pub(crate) mod puzzle_records;
+pub(crate) mod repertoire_check_tools;
 pub(crate) mod repertoire_checks;
 pub(crate) mod repertoire_files;
 pub(crate) mod repertoire_links;

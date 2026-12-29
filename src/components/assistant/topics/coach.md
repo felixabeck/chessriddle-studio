@@ -17,6 +17,8 @@ Under {{label:Coach.Status.Title}}, background review is on by default and runs 
 - By default, Studio reviews games from the last 12 months, newest first. Turn on [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) to include older games too.
 - [[setting:background-review-strength]] sets how long the engine searches each position: {{label:Settings.BackgroundReview.Strength.Quick}} or {{label:Settings.BackgroundReview.Strength.Own}}, which uses the limit you last chose for a report. It applies to games reviewed from then on; a stronger review takes longer.
 
+The Coach can check your repertoire against ChessDB, a public database of evaluated positions. Ask it to, and say which repertoire it should check and from which loss on a move matters to you. Studio then asks ChessDB about every position in which it is your move, about one per second, in the background. The first time it shows you what is sent, and nothing is sent before you accept. A line in the Coach panel and on this page shows how far the check is, with {{label:Coach.Status.Pause}} and {{label:Common.Stop}}. Then ask the Coach what it found: it names the moves with links to the positions and can have your engine look at the serious ones. Tell it which moves you play on purpose: they come back only when their evaluation gets clearly worse.
+
 Under {{label:Coach.Insights.Title}}, filter by window (last 30 games, last 100 games, or last 12 months), time control, and color to see:
 - Overall accuracy and accuracy by game phase (opening, middlegame, endgame).
 - Mistakes per game by kind and by phase.

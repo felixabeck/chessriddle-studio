@@ -2,7 +2,7 @@
 id: coach
 title: Entrenador: tus partidas y conclusiones
 summary: Analiza automáticamente tus partidas en segundo plano con tu motor local, consulta métricas entre partidas y abre análisis guardados sin volver a analizar.
-source: cdfec97a0d78fcb1
+source: 28b33f6cbfabfda6
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) desde el enlace fijado en la cabecera para revisar tus propias partidas y seguir patrones entre ellas. La revisión se hace localmente con tu propio motor de ajedrez, y tus partidas y revisiones se quedan en este ordenador. Desde la página del Coach, algo va a un proveedor de IA solo cuando lo usas con una conexión de IA: las preguntas a tu Coach personal y una imagen de tablero de la que lees la posición de una lección en el cuaderno. Las notas que importas al cuaderno también se envían, parte por parte, cuando empiezas la lectura. También se envían las partidas que lees como notas de partida, cada una con tus comentarios, una partida cada vez. Una imagen de un documento importado se envía cuando pides leer su posición. Cuando una pregunta necesita un archivo que adjuntaste a un material de entrenamiento, el Coach personal lee partes de él, y esas partes van al proveedor con el nombre del archivo. Cuando pides lecciones de sus diagramas, también van allí las imágenes que lee el Coach. Al importar notas, se envían con ellas los títulos y comienzos de los principios, lecciones y notas que ya están en tu cuaderno, para encontrar duplicados.
@@ -17,6 +17,8 @@ En {{label:Coach.Status.Title}}, el análisis en segundo plano está activado de
 - Desactiva la revisión automática con [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}), aquí o en [[settings-category:analysis]].
 - De forma predeterminada, Studio revisa partidas de los últimos 12 meses, empezando por las más recientes. Activa [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) para incluir también partidas anteriores.
 - [[setting:background-review-strength]] define cuánto tiempo calcula el motor cada posición: {{label:Settings.BackgroundReview.Strength.Quick}} o {{label:Settings.BackgroundReview.Strength.Own}}, que usa el límite que elegiste por última vez para un informe. Se aplica a las partidas revisadas a partir de entonces; una revisión más fuerte tarda más.
+
+El Coach puede revisar tu repertorio con ChessDB, una base de datos pública de posiciones evaluadas. Pídeselo y dile qué repertorio debe revisar y a partir de qué pérdida te importa una jugada. Studio pregunta entonces a ChessDB en segundo plano por cada posición en la que te toca jugar, más o menos una por segundo. La primera vez te muestra qué se envía, y no se envía nada antes de que aceptes. Una línea en el panel del Coach y en esta página muestra cómo va la revisión, con {{label:Coach.Status.Pause}} y {{label:Common.Stop}}. Después pregunta al Coach qué ha encontrado: nombra las jugadas con enlaces a las posiciones y puede hacer que tu motor mire los casos serios. Dile qué jugadas haces a propósito: solo vuelven cuando su evaluación empeora claramente.
 
 En {{label:Coach.Insights.Title}}, filtra por ventana (últimas 30 partidas, últimas 100 partidas o últimos 12 meses), control de tiempo y color para ver:
 - Precisión general y precisión por fase de la partida (apertura, medio juego y final).

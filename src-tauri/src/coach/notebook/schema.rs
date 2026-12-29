@@ -67,6 +67,7 @@ pub(super) const SCHEMA_STEPS: &[SchemaStep] = &[
     step(22, V22_ADDITIONS_SQL, &[]),
     step(23, V23_ADDITIONS_SQL, &[]),
     step(24, V24_ADDITIONS_SQL, &["CombinedSessions", "AnalysisTime"]),
+    step(25, V25_ADDITIONS_SQL, &["KeptRepertoireMoves"]),
 ];
 
 pub(super) const SCHEMA_VERSION: i32 = SCHEMA_STEPS[SCHEMA_STEPS.len() - 1].version;
@@ -825,9 +826,6 @@ pub(super) const V19_ADDITIONS_SQL: &str = "\
 /// Schema 21: the notes on puzzles ([`super::puzzle_notes`]), and `CoachChanges` rebuilt to admit
 /// the Coach's changes of them. `Id` is `<session>:<attempt>:<at>`. No foreign key to
 /// `MistakeCategories`: a note keeps the kind's name it was written with.
-///
-/// The next version that rebuilds `CoachChanges` leaves out the CHECKs of `Action` and `EntryKind`:
-/// reading a change already tests both words, and each new word cost a rebuild of the table.
 pub(super) const V21_ADDITIONS_SQL: &str = "\
     CREATE TABLE PuzzleNotes ( \
         Id TEXT PRIMARY KEY NOT NULL, \

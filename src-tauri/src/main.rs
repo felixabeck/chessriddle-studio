@@ -1167,6 +1167,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_set_entry_archived,
             coach::notebook::notebook_set_principle_focus,
             coach::notebook::notebook_delete_entry,
+            coach::notebook::notebook_kept_repertoire_moves,
             coach::notebook::notebook_lesson_training_items,
             coach::notebook::notebook_record_lesson_review,
             coach::notebook::notebook_export_markdown,
@@ -5373,6 +5374,14 @@ mod blocking_offload_scans {
                 "reads the note on a practice attempt from the app-owned Coach root; touches no user file",
             ),
             (
+                "coach_chessdb_answers",
+                "reads ChessDB's stored answers from the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_chessdb_answer_save",
+                "stores one answer of ChessDB in the app-owned Coach root; touches no user file",
+            ),
+            (
                 "coach_conversations_list",
                 "lists saved Coach conversations in the app-owned Coach root; touches no user file",
             ),
@@ -5467,6 +5476,10 @@ mod blocking_offload_scans {
             (
                 "notebook_delete_entry",
                 "deletes a notebook entry in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_kept_repertoire_moves",
+                "lists the repertoire moves kept on purpose in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_lesson_training_items",

@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach та підключення ШІ
 summary: Підключіть провайдера ШІ або локальну модель, щоб використовувати Coach на дошці аналізу та Assistant.
-source: 69261e43895812a1
+source: ededaacdf27eaa41
 ---
 
 Підключення ШІ забезпечують роботу як Coach (на дошці аналізу), так і Assistant. Керуйте своїми підключеннями в розділі [[settings-category:coach]] ({{label:Settings.AI}}).
@@ -60,6 +60,7 @@ source: 69261e43895812a1
 - {{label:PersonalCoach.Notice.LookUp.Background}}
 - {{label:PersonalCoach.Notice.LookUp.Games}}
 - {{label:PersonalCoach.Notice.LookUp.Repertoire}}
+- {{label:PersonalCoach.Notice.LookUp.RepertoireCheck}}
 - {{label:PersonalCoach.Notice.LookUp.PracticeSessions}}
 - {{label:PersonalCoach.Notice.LookUp.AccountPuzzles}}
 - {{label:PersonalCoach.Notice.LookUp.TrainingOptions}}

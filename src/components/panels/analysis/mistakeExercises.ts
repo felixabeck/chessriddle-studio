@@ -2,8 +2,6 @@ import type { Color, Move } from "chessops";
 import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
-import { safeFailureContext, warnSafely } from "@/platform/errors";
-import { tauri } from "@/platform/tauri";
 import type {
     MistakeAttempt,
     MistakeExercise,
@@ -16,6 +14,7 @@ import { uciNormalize } from "@/utils/chess";
 import { lastMoveSquares, positionFromFen } from "@/utils/chessops";
 import { type LocalEngine, withWinDrawLoss } from "@/utils/engines";
 import type { KeyMomentItem } from "@/utils/gameReview";
+import { analyzeMove, isAnalyzed } from "./moveAnalysis";
 import { judgeReport } from "@/utils/score";
 import { getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 
@@ -113,46 +112,19 @@ export async function checkAttempt({
     if (!after) return "unknown";
     after.play(move);
 
-    const operationId = await tauri.prepareAnalysis(tab, { signal });
-    const cancel = () => {
-        tauri.cancelAnalysis(operationId).catch((error: unknown) => {
-            warnSafely(
-                `Practice mistakes: cancelling check ${operationId} failed (${safeFailureContext(error).message})`,
-            );
-        });
-    };
-    if (signal.aborted) {
-        cancel();
-        return "unknown";
-    }
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-        const { positions } = await tauri.analyzeGame(
-            operationId,
-            tab,
-            engine.handle,
-            engine.id,
-            goMode,
-            {
-                annotateNovelties: false,
-                fen: exercise.fen,
-                referenceDb: null,
-                moves: [attempt.uci],
-            },
-            withWinDrawLoss(normalizeEngineOptions(engine.settings ?? [])),
-        );
-        const [before, reached] = positions;
-        const judged =
-            before?.best.length > 0 &&
-            reached !== undefined &&
-            (reached.best.length > 0 || reached.terminal !== null);
-        if (!judged) return "unknown";
-        const marks = judgeReport(positions, [
-            { fen: exercise.fen, move: null, halfMoves: exercise.halfMoves - 1 },
-            { fen: makeFen(after.toSetup()), move, halfMoves: exercise.halfMoves },
-        ]);
-        return isMistakeAnnotation(marks[1]) ? "mistake" : "good";
-    } finally {
-        signal.removeEventListener("abort", cancel);
-    }
+    const positions = await analyzeMove({
+        tab,
+        engine,
+        goMode,
+        fen: exercise.fen,
+        uci: attempt.uci,
+        uciOptions: withWinDrawLoss(normalizeEngineOptions(engine.settings ?? [])),
+        signal,
+    });
+    if (positions === null || !isAnalyzed(positions)) return "unknown";
+    const marks = judgeReport(positions, [
+        { fen: exercise.fen, move: null, halfMoves: exercise.halfMoves - 1 },
+        { fen: makeFen(after.toSetup()), move, halfMoves: exercise.halfMoves },
+    ]);
+    return isMistakeAnnotation(marks[1]) ? "mistake" : "good";
 }

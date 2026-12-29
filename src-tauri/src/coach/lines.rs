@@ -14,6 +14,15 @@ pub(crate) const MAX_LINE_PLIES: usize = 40;
 /// The longest token still considered a move ("exd8=Q+" has 7 characters).
 pub(crate) const MAX_MOVE_TOKEN_CHARS: usize = 12;
 
+/// "12." or "12..." for the side to move in `position`, from its move number.
+pub(crate) fn move_number(position: &Chess) -> String {
+    let number = position.fullmoves();
+    match position.turn() {
+        Color::White => format!("{number}."),
+        Color::Black => format!("{number}..."),
+    }
+}
+
 /// The position a turn is about: the game start FEN and the UCI moves that lead to the node the
 /// board showed when the user sent the message.
 #[derive(Clone)]

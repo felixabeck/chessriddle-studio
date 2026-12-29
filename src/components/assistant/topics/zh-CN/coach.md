@@ -2,7 +2,7 @@
 id: coach
 title: 教练：你的对局与洞察
 summary: 使用本地引擎在后台自动复盘自己的对局，查看跨对局统计洞察，并在不重新分析的情况下直接打开已保存的复盘。
-source: cdfec97a0d78fcb1
+source: 28b33f6cbfabfda6
 ---
 
 通过页眉中固定的链接打开 [[page:coach]] ({{label:SideBar.Coach}})，复盘你自己的对局并跟踪其中的规律。复盘在本地用你自己的国际象棋引擎运行，你的对局和复盘结果都留在这台电脑上。在 Coach 页面上，只有你通过 AI 连接使用时才会有内容发给 AI 服务商：向你的个人 Coach 提出的问题，以及你在笔记本中用来读出课程局面的棋盘图片。导入笔记本的笔记也会在你开始读取后分部分发送。你读入为对局笔记的对局也会发送，每局附带你的评注，一次一局。当你要求读取导入文档中某张图片的局面时，该图片会被发送。当问题需要你附加到训练资料的文件时，个人 Coach 会读取其中的部分内容，这些部分会连同文件名一起发送给提供商。 当你要求用其中的棋图创建课程时，Coach 读取的图片也会发送到那里。导入笔记时，笔记本中已有的原则、课程和笔记的标题与开头也会一并发送，以便找出重复。
@@ -17,6 +17,8 @@ source: cdfec97a0d78fcb1
 - 可在这里或 [[settings-category:analysis]] 中通过 [[setting:background-review-enabled]] ({{label:Settings.BackgroundReview.Enabled}}) 关闭自动复盘。
 - 默认情况下，Studio 会从最新对局开始复盘最近 12 个月内的对局。开启 [[setting:background-review-include-older]] ({{label:Settings.BackgroundReview.IncludeOlder}}) 可一并包含更早的对局。
 - [[setting:background-review-strength]] 设定引擎计算每个局面的时长：“{{label:Settings.BackgroundReview.Strength.Quick}}”或“{{label:Settings.BackgroundReview.Strength.Own}}”，后者使用你上次为报告选择的限制。它适用于此后复盘的对局；更强的复盘需要更长时间。
+
+教练可以用 ChessDB 检查你的开局库，这是一个公开的局面评估数据库。向它提出要求，并说明要检查哪个开局库，以及损失达到多少的着法对你才重要。随后 Studio 会在后台就轮到你走棋的每个局面查询 ChessDB，大约每秒一个。第一次会向你显示发送的内容，在你同意之前不会发送任何数据。教练面板和本页面上的一行会显示检查进度，并提供 {{label:Coach.Status.Pause}} 和 {{label:Common.Stop}}。之后问问教练发现了什么：它会列出着法并附上局面链接，还可以让你的引擎查看严重的情况。告诉它哪些着法是你有意走的：只有当评估明显变差时，它们才会再次出现。
 
 在 {{label:Coach.Insights.Title}} 下，可按统计窗口（最近 30 局、最近 100 局或最近 12 个月）、时限类型和执棋颜色筛选，查看：
 - 总体准确率以及各阶段准确率（开局、中局、残局）。
