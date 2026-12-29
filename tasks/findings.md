@@ -41860,7 +41860,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The daily mutation check of the workspace storage is stopped after two hours in three of five runs
 
-* **ID:** f-20261228-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261228-03 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** ea9a9004-e2db-4655-a30f-b08739815039
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-28, reading run 52182514330 before the f-20261227-07 push.
@@ -41874,7 +41874,13 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * **Change:** the mutated file's own test files run first (`scripts/vitest-mutation-config.mjs`), `treeReducer.test.ts` asserts the mark names and tree defaults, the job limit is 330 minutes and the limit of the initial run is 60.
   * **Proof so far:** a local Stryker run over three ranges of `treeReducer.ts` killed all 32 mutants with 31892 tests, against 59139 for those lines in the hosted run (36 mutants there).
   * **Re-check:** the first `Mutation` run that contains the commit (daily, 02:17 UTC, often hours late). `gh run view <id> --json jobs`: `frontend-mutation (workspace-storage)` and `(tree-path)` end `success`, or `failure` with named survivors, well under 330 minutes. Then close this entry. If one still needs more than about 200 minutes, list its slowest static mutants from `mutation.json` (`static`, `testsCompleted`, `killedBy`) and test them in the module's own test file.
-<!-- ledger-meta {"command":"set-header","effect_lines":5,"effect_sha256":"29b05051878bf8f4266d700b3f97efcb93e9b7ae1c4b96327b03f5f6eb7c0b07","header_sha256":"0c918d1b90a3b6906cbb200ac94a3313b52a3b8062383d61ad33648c84a4af43","header_status":"open","input_sha256":"3f823cf65318e066ac7a12e9dc8ec23c3df72faf1f7c77a05b45b9bfd394f088","kind":"mutation-receipt","operation":"e7f6a409d91bd6c1236d001b8806f847f4cb6938113c23740739c2cfc9b2bc50","options":{"headers":{"Blocked":"mutation-run-with-own-tests-first-completed"},"section":null},"request_id_sha256":null,"results":["f-20261228-03"],"target":"f-20261228-03","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":5,"effect_sha256":"29b05051878bf8f4266d700b3f97efcb93e9b7ae1c4b96327b03f5f6eb7c0b07","header_sha256":"6f53c4388ea6c1b2ef1e132467d70305ba8c34d4e04e413b10a6e612258fff70","header_status":"handled","input_sha256":"3f823cf65318e066ac7a12e9dc8ec23c3df72faf1f7c77a05b45b9bfd394f088","kind":"mutation-receipt","operation":"e7f6a409d91bd6c1236d001b8806f847f4cb6938113c23740739c2cfc9b2bc50","options":{"headers":{"Blocked":"mutation-run-with-own-tests-first-completed"},"section":null},"request_id_sha256":null,"results":["f-20261228-03"],"target":"f-20261228-03","v":1} -->
+
+* **Resolved (2026-12-29, interactive session 3047ce72-53f2-4fe6-98a6-d6722471e38d):** the re-check passed. `Mutation` run 52270693149 (2026-12-28, contains 1ef2930c3) is green: `frontend-mutation (tree-path)` took 26 minutes, `(workspace-storage)` 144 minutes under the limit of 330, and no mutant survived.
+  * **Added test:** the slowest mutant of `workspace-storage` (`if (recordStatus)` to `if (true)` in `readTreeValue`, `tabStorage.ts`) needed 13522 tests in that run, because only `quitGate.test.ts` noticed it. `tabStorage.test.ts` now asserts that `inspectTree` never changes the recorded read status.
+  * **Proof:** a local Stryker run over that line with the module's own test files: the new test kills the mutant after 18 tests. The next daily run should be about 20 minutes shorter; that is a projection, not measured.
+  * **Rejected:** splitting the package and `ignoreStatic` (d-20261228-04).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"293a11c8380cc912f309ec689e017aed96a51ad23e35de7fc4be3b4fe4d69655","header_sha256":"6f53c4388ea6c1b2ef1e132467d70305ba8c34d4e04e413b10a6e612258fff70","header_status":"handled","input_sha256":"25556fcd1f4004350c082fc7e663611d71f1f1d02ba02ae80f67fc254c256880","kind":"mutation-receipt","operation":"2c1af7acce45e4cf41d9de2e049d5f7ff316c4cdd8de40b5a86295161191f823","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-03"],"target":"f-20261228-03","v":1} -->
 
 ---
 
