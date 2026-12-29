@@ -43389,3 +43389,19 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** delete `:212-233` and point to `docs/coach.md`. In the reviewer paragraph drop "`500 ms` per move". Keep the paragraph on lessons and the chess tree (`:235` on).
 * **Proof:** text search only; no permanent check. No source scan, coverage list or push-skill glob names the passage. Named readers: `CLAUDE.md:26`, `.claude/agents/review-chess-semantics.md:63`, `.claude/agents/review-engine-protocol.md:63`; they name the file, not the passage.
 * **Prior art:** f-20261223-34 ("cut, do not update"); this is what it left.
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### The e2e test "the newest saved conversation is open after a start" expects two saves where the saver now joins them into one
+* **ID:** f-20261229-53 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 188683cf-3999-4d7c-a590-d4feb1cb09a5
+* **Impact class:** tooling
+* **CI run:** 52455152136
+* **Found by:** Claude Code (Opus 5.6), drain session for f-20261229-47, 2026-12-29, in a local container run (coach-page, coach-page-dark, coach-page-320); the cited `Test` run of `7d75fe49f` holds the same commit and was still running.
+* **Where:** `e2e/coach-page.spec.ts` ("Personal Coach: the newest saved conversation is open after a start, and an earlier one is resumed from the list")
+* **Defect:** `764b86e08` made the saver of Coach conversations join changes that follow each other at once into one pass. The answer and its turn id are now stored with one save that holds both. The test waits for exactly two saves and fails after 8 s (Expected: 2, Received: 1). The product is right, the test is stale.
+* **Failure scenario:** every `Test` run from `764b86e08` on is red in an e2e shard, which refuses further pushes.
+* **Fix direction:** wait until the newest save holds the new answer's turn id instead of counting saves.
+* **Proof:** the test in all coach-page projects in the e2e container.
