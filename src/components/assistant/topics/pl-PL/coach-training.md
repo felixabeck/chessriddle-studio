@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: twój trening
 summary: Prowadź własny plan treningowy, materiały do nauki, notatki z sesji w minutach oraz cotygodniowe i comiesięczne podsumowania w Studio — lokalnie i według własnych zasad.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-training]] ({{label:Coach.Section.Training}}), aby trzymać w jednym miejscu plan treningowy, materiały, notatki z sesji i podsumowania. Wszystko działa tu bez połączenia AI, nic nie jest obowiązkowe i nic nie opuszcza tego komputera, chyba że planujesz z Trenerem.
@@ -17,7 +17,7 @@ Bez połączenia AI wiersz pod opcjami prowadzi do {{label:Coach.Training.Setup.
 
 Sekcja ma cztery widoki oraz przycisk {{label:Coach.Training.Action.LogSession}} w nagłówku:
 - {{label:Coach.Training.Tab.Week}}: pokazuje bieżący tydzień (zaczynający się od dnia ustawionego w planie, domyślnie poniedziałku), strzałki do przechodzenia do wcześniejszych i późniejszych tygodni, paski zapisanych minut obok opcjonalnego celu tygodniowego każdego obszaru, minuty bez obszaru, sumę i liczbę sesji oraz notatki z sesji w tym tygodniu, od najnowszych. Nie ma tu rankingów, wyników ani serii.
-- {{label:Coach.Training.Tab.Plan}}: pokazuje twój cel, dowolną notatkę (miejsce na własne zasady, np. dni odpoczynku — Studio nie prowadzi grafiku dni tygodnia), pierwszy dzień tygodnia, obszary z opcjonalnymi celami tygodniowymi oraz pytania do podsumowań tygodniowych i miesięcznych. Kliknij {{label:Coach.Notebook.Action.Edit}}, aby cokolwiek zmienić; zmiana nazwy obszaru zachowuje jego sesje, a usunięcie pozostawia je bez obszaru.
+- {{label:Coach.Training.Tab.Plan}}: pokazuje twój cel, dowolną notatkę (miejsce na własne zasady, np. dni odpoczynku — Studio nie prowadzi grafiku dni tygodnia), pierwszy dzień tygodnia, obszary z opcjonalnymi celami tygodniowymi oraz pytania do podsumowań tygodniowych i miesięcznych. Kliknij {{label:Coach.Notebook.Action.Edit}}, aby cokolwiek zmienić; zmiana nazwy obszaru zachowuje jego sesje, a usunięcie pozostawia jego sesje, zadania i materiały bez obszaru.
 - {{label:Coach.Training.Tab.Materials}}: zawiera listę książek, kursów, zbiorów zadań lub innych materiałów z opcjonalnym rodzajem, obszarem, miejscem i notatką. Adresy internetowe otwierają się w przeglądarce po kliknięciu; opisy półek czy inne miejsca pozostają zwykłym tekstem. Nadaj materiałowi {{label:Coach.Training.MaterialDialog.SourceLabel}} (np. platformę z kursami) i {{label:Coach.Training.MaterialDialog.SeriesLabel}}, a lista zwinie materiały jednej serii do jednego wiersza. {{label:Coach.Training.MaterialDialog.StatusLabel}} mówi, czym materiał jest dla Ciebie teraz: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}} lub {{label:Coach.Training.MaterialStatus.Completed}}; przyciski nad listą pokazują jeden status naraz. Studio nigdy samo nie zmienia statusu. Gdy masz wiele materiałów, poproś Coacha o ich uporządkowanie: zaproponuje grupy, uporządkuje je po Twojej zgodzie, a wszystko możesz cofnąć jednym kliknięciem.
 - {{label:Coach.Training.Tab.Reviews}}: pokazuje proponowane podsumowania oraz zapisane podsumowania tygodniowe i miesięczne, od najnowszych.
 

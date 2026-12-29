@@ -1688,6 +1688,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Legg til områder med valgfrie ukesmål.",
     "Coach.Training.PlanDialog.NoteHint": "Hviledager, regler eller egne notater.",
     "Coach.Training.PlanDialog.NoteLabel": "Notater",
+    "Coach.Training.PlanDialog.RemovedAreas": "Fjernet: {{areas}}. Når du lagrer, blir øktene, oppgavene og materialene deres stående uten område.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Ukespørsmål {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Spørsmål til ukesoversikt",
     "Coach.Training.Review.AddRating": "Legg til rating",

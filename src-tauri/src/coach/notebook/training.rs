@@ -528,19 +528,30 @@ impl NotebookStore {
     }
 
     /// `base` is the plan as the player's dialog loaded it, [`EditBase::Nothing`] when there was
-    /// none ([`ensure_edit_base`]).
+    /// none ([`ensure_edit_base`]). With [`EditBase::Replace`] an area the replaced change removed
+    /// comes back as a new one ([`link_stored_areas`]); otherwise an unknown area id is refused.
     pub(crate) async fn save_training_plan(
         self: &Arc<Self>,
         input: SaveTrainingPlanInput,
         base: EditBase,
     ) -> Result<TrainingPlan, NotebookError> {
-        let validated = validate_training_plan_input(input)?;
+        let mut validated = validate_training_plan_input(input)?;
         let now = self.now_ms();
         let today = self.local_now().date();
 
         self.run_db("save_training_plan", move |open, _max_entries, cancel| {
             let stored = fetch_training_plan(&open.connection, cancel)?;
-            ensure_edit_base(base, stored.map(|plan| plan.updated_at))?;
+            ensure_edit_base(base, stored.as_ref().map(|plan| plan.updated_at))?;
+            if base == EditBase::Replace {
+                let stored_areas = stored.as_ref().map_or(&[][..], |plan| &plan.areas);
+                link_stored_areas(
+                    validated
+                        .areas
+                        .iter_mut()
+                        .map(|area| (&mut area.id, area.name.as_str())),
+                    stored_areas,
+                );
+            }
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
             write_training_plan_tx(&tx, &validated, now, cancel)?;
@@ -1585,6 +1596,40 @@ pub(super) struct ValidatedTrainingPlan {
     pub(super) areas: Vec<ValidatedTrainingArea>,
     pub(super) weekly_questions: Vec<String>,
     pub(super) monthly_questions: Vec<String>,
+}
+
+/// Links the areas (id and name) of a plan written over a stored one to the stored areas, so the
+/// tasks, sessions and materials of an area stay with it. An id the stored plan does not have is
+/// dropped, then an area without an id takes that of the unclaimed stored area of its name (case
+/// ignored).
+pub(super) fn link_stored_areas<'a>(
+    areas: impl Iterator<Item = (&'a mut Option<String>, &'a str)>,
+    stored: &[TrainingArea],
+) {
+    let mut unclaimed: Vec<&TrainingArea> = stored.iter().collect();
+    let mut without_id = Vec::new();
+    for (id, name) in areas {
+        match unclaimed
+            .iter()
+            .position(|one| Some(&one.id) == id.as_ref())
+        {
+            Some(index) => {
+                unclaimed.swap_remove(index);
+            }
+            None => {
+                *id = None;
+                without_id.push((id, name.trim().to_lowercase()));
+            }
+        }
+    }
+    for (id, lower) in without_id {
+        if let Some(index) = unclaimed
+            .iter()
+            .position(|one| one.name.trim().to_lowercase() == lower)
+        {
+            *id = Some(unclaimed.swap_remove(index).id.clone());
+        }
+    }
 }
 
 /// Writes the whole plan inside the caller's transaction (the player's save and the Coach's

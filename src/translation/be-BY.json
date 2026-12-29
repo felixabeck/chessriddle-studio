@@ -1818,6 +1818,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Дадайце кірункі з неабавязковымі тыднёвымі мэтамі.",
     "Coach.Training.PlanDialog.NoteHint": "Выхадныя, правілы або ўласныя нататкі.",
     "Coach.Training.PlanDialog.NoteLabel": "Нататкі",
+    "Coach.Training.PlanDialog.RemovedAreas": "Выдаленыя кірункі: {{areas}}. Пасля захавання іх заняткі, заданні і матэрыялы застануцца без кірунку.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Тыднёвае пытанне {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Пытанні для агляду тыдня",
     "Coach.Training.Review.AddRating": "Дадаць рэйтынг",

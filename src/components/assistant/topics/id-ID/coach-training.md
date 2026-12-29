@@ -2,7 +2,7 @@
 id: coach-training
 title: Pelatih: latihan Anda
 summary: Simpan rencana latihan, materi belajar, catatan sesi dalam menit, dan tinjauan mingguan atau bulanan Anda di Studio, semuanya lokal dan menurut aturan Anda sendiri.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Buka [[page:coach]] ({{label:SideBar.Coach}}) dan beralih ke [[page:coach-training]] ({{label:Coach.Section.Training}}) untuk menyimpan rencana latihan, materi, catatan sesi, dan tinjauan di satu tempat. Semuanya berfungsi tanpa koneksi AI, tidak ada yang wajib, dan tidak ada yang meninggalkan komputer ini kecuali Anda menyusun rencana bersama Pelatih.
@@ -17,7 +17,7 @@ Tanpa koneksi AI, sebuah baris di bawah pilihan itu mengarah ke {{label:Coach.Tr
 
 Bagian ini memiliki empat tampilan, ditambah {{label:Coach.Training.Action.LogSession}} di bagian atas:
 - {{label:Coach.Training.Tab.Week}}: menampilkan minggu berjalan (mulai dari hari yang ditetapkan dalam rencana Anda, bawaannya Senin), panah untuk berpindah ke minggu sebelumnya atau berikutnya, batang untuk menit yang dicatat di samping target mingguan opsional setiap bidang, menit yang dicatat tanpa bidang, jumlah total dan jumlah sesi, serta catatan sesi minggu itu dengan yang terbaru lebih dahulu. Di sini tidak ditampilkan peringkat, hasil, atau rentetan.
-- {{label:Coach.Training.Tab.Plan}}: menampilkan tujuan Anda, catatan bebas (tempat Anda menulis aturan sendiri seperti hari istirahat; Studio tidak memiliki jadwal per hari), hari awal minggu, bidang latihan Anda dengan target mingguan opsional, serta pertanyaan tinjauan mingguan dan bulanan Anda. Klik {{label:Coach.Notebook.Action.Edit}} untuk mengubah apa saja; mengganti nama bidang mempertahankan sesi yang sudah dicatat, dan menghapusnya membuat sesi itu tanpa bidang.
+- {{label:Coach.Training.Tab.Plan}}: menampilkan tujuan Anda, catatan bebas (tempat Anda menulis aturan sendiri seperti hari istirahat; Studio tidak memiliki jadwal per hari), hari awal minggu, bidang latihan Anda dengan target mingguan opsional, serta pertanyaan tinjauan mingguan dan bulanan Anda. Klik {{label:Coach.Notebook.Action.Edit}} untuk mengubah apa saja; mengganti nama bidang mempertahankan sesi yang sudah dicatat, dan menghapusnya membuat sesi, tugas, dan materinya tanpa bidang.
 - {{label:Coach.Training.Tab.Materials}}: mencantumkan buku, kursus, kumpulan teka-teki, atau sumber lain dengan jenis, bidang, lokasi, dan catatan opsional. Alamat web terbuka di browser ketika diklik; catatan rak buku atau lokasi lain tetap berupa teks biasa. Beri sebuah materi {{label:Coach.Training.MaterialDialog.SourceLabel}} (misalnya platform kursus) dan {{label:Coach.Training.MaterialDialog.SeriesLabel}}, dan daftar melipat materi dari satu seri menjadi satu baris. {{label:Coach.Training.MaterialDialog.StatusLabel}} menyatakan arti materi itu bagi Anda sekarang: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}}, atau {{label:Coach.Training.MaterialStatus.Completed}}; tombol di atas daftar menampilkan satu status pada satu waktu. Studio tidak pernah mengubah status dengan sendirinya. Jika materi Anda banyak, minta Pelatih mengelompokkannya: ia mengusulkan kelompoknya, mengelompokkan setelah Anda setuju, dan Anda dapat membatalkan semuanya sekaligus.
 - {{label:Coach.Training.Tab.Reviews}}: menampilkan tinjauan yang ditawarkan serta tinjauan mingguan dan bulanan Anda yang tersimpan, yang terbaru lebih dahulu.
 

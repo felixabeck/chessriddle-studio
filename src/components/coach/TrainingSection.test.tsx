@@ -315,7 +315,11 @@ describe("TrainingSection", () => {
       plan: null,
       setupDismissed: false,
     } satisfies TrainingPlanState);
-    mocks.notebookDismissTrainingSetup.mockResolvedValue(null);
+    // The store remembers the answer: the section reads it again after "Not now".
+    mocks.notebookDismissTrainingSetup.mockImplementation(async () => {
+      mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: true });
+      return null;
+    });
     mocks.notebookSaveTrainingPlan.mockResolvedValue(makePlan());
     mocks.notebookListMaterials.mockResolvedValue(makeMaterialsResult());
     mocks.notebookCreateMaterial.mockResolvedValue(makeMaterial());
@@ -496,7 +500,6 @@ describe("TrainingSection", () => {
     expect(container.querySelector('[data-testid="training-setup-dismiss-error"]')).not.toBeNull();
 
     // Succeeding "Not now" moves to the views with quiet "Start a plan".
-    mocks.notebookDismissTrainingSetup.mockResolvedValueOnce(null);
     await act(async () => {
       notNow.click();
     });
@@ -977,6 +980,156 @@ describe("TrainingSection", () => {
       { id: "area-2", name: "Tactics", weeklyTargetMinutes: 60, activities: ["endgames"] },
       { id: "area-1", name: "Endgames", weeklyTargetMinutes: 90, activities: ["practice"] },
       { id: null, name: "Strategy", weeklyTargetMinutes: null, activities: [] },
+    ]);
+  });
+
+  describe("the plan editor while the plan is read again (f-20261229-15)", () => {
+    const byTestId = <T extends HTMLElement>(testId: string) =>
+      document.querySelector(`[data-testid="${testId}"]`) as T;
+    const click = (testId: string) => act(async () => byTestId(testId).click());
+    const type = (testId: string, value: string) =>
+      act(async () => setInputValue(byTestId<HTMLInputElement>(testId), value));
+    /** What the end of a Coach answer does. */
+    const raiseRevision = (store: ReturnType<typeof createStore>) =>
+      act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
+
+    test("Edit keeps the draft and the version it was opened with", async () => {
+      let updatedAt = 2000;
+      // A new object per read, as the real command answers: one shared object hides the defect.
+      mocks.notebookGetTrainingPlan.mockImplementation(async () => ({
+        plan: makePlan({ updatedAt }),
+        setupDismissed: false,
+      }));
+      const store = await renderTraining("plan");
+      await click("training-plan-edit-button");
+      await type("training-plan-goal-input", "My typed goal");
+
+      await raiseRevision(store);
+      expect(byTestId<HTMLTextAreaElement>("training-plan-goal-input").value).toBe("My typed goal");
+
+      // The Coach changed the plan: the save names the version the player saw, so it is refused.
+      updatedAt = 9999;
+      const reads = mocks.notebookGetTrainingPlan.mock.calls.length;
+      await raiseRevision(store);
+      expect(mocks.notebookGetTrainingPlan.mock.calls.length).toBeGreaterThan(reads);
+      await click("training-plan-save-button");
+      expect(mocks.notebookSaveTrainingPlan).toHaveBeenCalledWith(
+        expect.objectContaining({ goal: "My typed goal" }),
+        { kind: "loaded", updatedAt: 2000 },
+      );
+    });
+
+    test("an own plan stays a new plan when the Coach creates one meanwhile", async () => {
+      const store = await renderTraining("plan");
+      await click("training-setup-own");
+      await type("training-plan-goal-input", "My typed goal");
+
+      mocks.notebookGetTrainingPlan.mockImplementation(async () => ({
+        plan: makePlan(),
+        setupDismissed: false,
+      }));
+      await raiseRevision(store);
+      expect(byTestId<HTMLTextAreaElement>("training-plan-goal-input").value).toBe("My typed goal");
+      await click("training-plan-save-button");
+      expect(mocks.notebookSaveTrainingPlan).toHaveBeenCalledWith(
+        expect.objectContaining({ goal: "My typed goal", areas: [] }),
+        { kind: "nothing" },
+      );
+    });
+
+    test("the setup card keeps the typed hours, and an answered setup stays answered", async () => {
+      const store = await renderTraining("plan");
+      await click("training-setup-template");
+      await type("training-setup-hours-input", "12");
+      const read = deferred<TrainingPlanState>();
+      mocks.notebookGetTrainingPlan.mockReturnValueOnce(read.promise);
+      await raiseRevision(store);
+      expect(byTestId<HTMLInputElement>("training-setup-hours-input").value).toBe("12");
+
+      // "Not now" while that read runs: its older answer does not bring the card back.
+      mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: true });
+      await click("training-setup-back");
+      await click("training-setup-not-now");
+      await act(async () => read.resolve({ plan: null, setupDismissed: false }));
+      expect(byTestId("training-setup-card")).toBeNull();
+    });
+
+    test("the reopened setup card keeps the typed hours too", async () => {
+      mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: true });
+      const store = await renderTraining("plan");
+      await click("training-plan-start-button");
+      await click("training-setup-template");
+      await type("training-setup-hours-input", "12");
+      await raiseRevision(store);
+      expect(byTestId<HTMLInputElement>("training-setup-hours-input").value).toBe("12");
+    });
+
+    test("a recovered store shows no setup card before its plan was read", async () => {
+      const store = await renderTraining("plan");
+      expect(byTestId("training-setup-card")).not.toBeNull();
+      mocks.notebookGetTrainingPlan.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+      await raiseRevision(store);
+      const read = deferred<TrainingPlanState>();
+      mocks.notebookGetTrainingPlan.mockReturnValue(read.promise);
+      await click("notebook-recover-empty");
+      expect(byTestId("notebook-store-damaged")).toBeNull();
+      expect(byTestId("training-setup-card")).toBeNull();
+      await act(async () => read.resolve({ plan: null, setupDismissed: false }));
+      expect(byTestId("training-setup-card")).not.toBeNull();
+    });
+
+    test("a read that began before the save does not put the older plan back", async () => {
+      mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+      mocks.notebookSaveTrainingPlan.mockResolvedValue(makePlan({ goal: "Saved goal" }));
+      const store = await renderTraining("plan");
+      await click("training-plan-edit-button");
+      const read = deferred<TrainingPlanState>();
+      mocks.notebookGetTrainingPlan.mockReturnValueOnce(read.promise);
+      await raiseRevision(store);
+      await click("training-plan-save-button");
+      await act(async () => read.resolve({ plan: makePlan(), setupDismissed: false }));
+      expect(byTestId("training-plan-card").textContent).toContain("Saved goal");
+    });
+  });
+
+  test("removing a stored area says what happens to its training, and adding it again keeps it (f-20261229-20)", async () => {
+    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
+    await renderTraining("plan");
+    const click = (el: Element | null) => act(async () => (el as HTMLElement).click());
+    const notice = () => document.querySelector('[data-testid="training-plan-removed-areas"]');
+    const names = () =>
+      document.querySelectorAll<HTMLInputElement>('[data-testid="training-plan-area-name"]');
+    const removeRow = (index: number) =>
+      click(
+        document.querySelectorAll('button[aria-label="Coach.Training.Action.RemoveArea"]')[index],
+      );
+    const addArea = () => click(document.querySelector('[data-testid="training-plan-add-area"]'));
+
+    await click(container.querySelector('[data-testid="training-plan-edit-button"]'));
+    expect(notice()).toBeNull();
+
+    // Neither a rename nor a row that was never saved is a removal.
+    await act(async () => setInputValue(names()[0], "Calculation"));
+    await addArea();
+    await removeRow(2);
+    expect(notice()).toBeNull();
+
+    await removeRow(1);
+    expect(notice()?.textContent).toBe(
+      'Coach.Training.PlanDialog.RemovedAreas:{"areas":"Endgames"}',
+    );
+
+    await addArea();
+    await act(async () => setInputValue(names()[1], "endgames"));
+    expect(notice()).toBeNull();
+    await click(document.querySelector('[data-testid="training-plan-save-button"]'));
+    expect(
+      mocks.notebookSaveTrainingPlan.mock.calls[0][0].areas.map(
+        (area: { id: string | null; name: string }) => [area.id, area.name],
+      ),
+    ).toEqual([
+      ["area-1", "Calculation"],
+      ["area-2", "endgames"],
     ]);
   });
 
@@ -3185,6 +3338,15 @@ describe("TrainingSection", () => {
     const leftOut = document.querySelector('[data-testid="training-plan-left-out-areas"]');
     expect(leftOut).not.toBeNull();
     expect(leftOut!.textContent).toContain("Openings");
+    expect(document.querySelector('[data-testid="training-plan-removed-areas"]')).toBeNull();
+
+    // Added again, the left-out area is not removed any more.
+    const nameInputs = () =>
+      document.querySelectorAll<HTMLInputElement>('[data-testid="training-plan-area-name"]');
+    const endgames = nameInputs()[1];
+    await act(async () => setInputValue(endgames, "Openings"));
+    expect(document.querySelector('[data-testid="training-plan-left-out-areas"]')).toBeNull();
+    await act(async () => setInputValue(endgames, "Endgames"));
 
     // Save -> preserves matched area id ("area-tactics") and existing firstWeekday (7).
     await act(async () => {

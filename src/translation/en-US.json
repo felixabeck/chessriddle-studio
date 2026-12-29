@@ -1688,6 +1688,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Add areas for what you train, with optional weekly targets.",
     "Coach.Training.PlanDialog.NoteHint": "Rest days, rules or notes in your own words.",
     "Coach.Training.PlanDialog.NoteLabel": "Notes",
+    "Coach.Training.PlanDialog.RemovedAreas": "Removed: {{areas}}. When you save, their sessions, tasks and materials stay without an area.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Weekly question {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Weekly review questions",
     "Coach.Training.Review.AddRating": "Add rating",

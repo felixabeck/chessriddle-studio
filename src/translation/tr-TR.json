@@ -1688,6 +1688,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "İsteğe bağlı haftalık hedeflerle alanlar ekleyin.",
     "Coach.Training.PlanDialog.NoteHint": "Dinlenme günleri, kurallar veya kendi notlarınız.",
     "Coach.Training.PlanDialog.NoteLabel": "Notlar",
+    "Coach.Training.PlanDialog.RemovedAreas": "Kaldırılan alanlar: {{areas}}. Kaydettiğinizde oturumları, görevleri ve materyalleri alansız kalır.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Haftalık soru {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Haftalık değerlendirme soruları",
     "Coach.Training.Review.AddRating": "Puan ekle",

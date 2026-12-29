@@ -1623,6 +1623,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "新增訓練領域與選填的每週目標。",
     "Coach.Training.PlanDialog.NoteHint": "休息日、個人規則或補充筆記。",
     "Coach.Training.PlanDialog.NoteLabel": "筆記",
+    "Coach.Training.PlanDialog.RemovedAreas": "已移除的領域：{{areas}}。儲存後，其訓練紀錄、任務和教材會保留，但不再屬於任何領域。",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "每週問題 {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "每週回顧問題",
     "Coach.Training.Review.AddRating": "新增等級分",

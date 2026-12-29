@@ -1688,6 +1688,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Füge Bereiche hinzu, optional mit Wochenziel in Minuten.",
     "Coach.Training.PlanDialog.NoteHint": "Ruhetage, Regeln oder Hinweise in eigenen Worten.",
     "Coach.Training.PlanDialog.NoteLabel": "Notizen",
+    "Coach.Training.PlanDialog.RemovedAreas": "Entfernt: {{areas}}. Nach dem Speichern bleiben ihre Einheiten, Aufgaben und Materialien ohne Bereich.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Wochenfrage {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Fragen für den Wochenrückblick",
     "Coach.Training.Review.AddRating": "Wertung hinzufügen",

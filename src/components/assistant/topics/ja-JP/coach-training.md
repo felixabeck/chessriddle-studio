@@ -2,7 +2,7 @@
 id: coach-training
 title: コーチ: 自分のトレーニング
 summary: 自分のトレーニング計画、教材、分単位のセッション記録、週間・月間の振り返りを Studio に保存します。すべてローカルで、自分のルールで使えます。
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 [[page:coach]]（{{label:SideBar.Coach}}）を開いて [[page:coach-training]]（{{label:Coach.Section.Training}}）に切り替えると、トレーニング計画、教材、セッションの記録、振り返りを 1 か所にまとめられます。すべて AI 接続なしで使え、必須の項目はありません。コーチと一緒に計画を立てない限り、このコンピューターの外には何も送られません。
@@ -17,7 +17,7 @@ AI 接続がないときは、選択肢の下の行から「{{label:Coach.Traini
 
 このセクションには 4 つの画面があり、見出しには「{{label:Coach.Training.Action.LogSession}}」があります。
 - {{label:Coach.Training.Tab.Week}}: 今週（計画で決めた曜日から始まり、既定は月曜日）、前後の週に移動する矢印、分野ごとの任意の週間目標と並べた記録時間（分）のバー、分野なしで記録した時間、合計とセッション数、その週のセッション記録（新しい順）が表示されます。レーティング、結果、連続記録は表示されません。
-- {{label:Coach.Training.Tab.Plan}}: 目標、自由なメモ（休む日などの自分のルールを書く場所です。Studio には曜日ごとの予定表はありません）、週の開始日、任意の週間目標付きのトレーニング分野、週間と月間の振り返りの質問が表示されます。「{{label:Coach.Notebook.Action.Edit}}」をクリックすると何でも変えられます。分野の名前を変えても記録済みのセッションは残り、分野を削除するとそのセッションは分野なしになります。
+- {{label:Coach.Training.Tab.Plan}}: 目標、自由なメモ（休む日などの自分のルールを書く場所です。Studio には曜日ごとの予定表はありません）、週の開始日、任意の週間目標付きのトレーニング分野、週間と月間の振り返りの質問が表示されます。「{{label:Coach.Notebook.Action.Edit}}」をクリックすると何でも変えられます。分野の名前を変えても記録済みのセッションは残り、分野を削除するとそのセッション、課題、教材は分野なしになります。
 - {{label:Coach.Training.Tab.Materials}}: 本、コース、パズル集などの教材を、任意の種類、分野、場所、メモと一緒に並べます。ウェブアドレスはクリックするとブラウザーで開き、本棚の位置などの場所は普通の文字のままです。教材に「{{label:Coach.Training.MaterialDialog.SourceLabel}}」（コースのサイトなど）と「{{label:Coach.Training.MaterialDialog.SeriesLabel}}」を付けると、同じシリーズの教材が 1 行にまとまります。「{{label:Coach.Training.MaterialDialog.StatusLabel}}」は、その教材の今の位置付けを示します: {{label:Coach.Training.MaterialStatus.Active}}、{{label:Coach.Training.MaterialStatus.Library}}、{{label:Coach.Training.MaterialStatus.Completed}}。一覧の上のボタンで、状態を 1 つずつ表示できます。Studio が自分で状態を変えることはありません。教材が多いときは、コーチに整理を頼めます。コーチはグループを提案し、同意の後に整理します。すべてを一度に元に戻せます。
 - {{label:Coach.Training.Tab.Reviews}}: 案内中の振り返りと、保存した週間・月間の振り返りが新しい順に表示されます。
 

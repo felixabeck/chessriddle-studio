@@ -2,7 +2,7 @@
 id: coach-training
 title: Koç: antrenmanınız
 summary: Kendi antrenman planınızı, çalışma kaynaklarınızı, dakika cinsinden oturum notlarınızı ve haftalık ya da aylık değerlendirmelerinizi Studio içinde, tamamen yerel ve kendi kurallarınızla tutun.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Antrenman planınızı, kaynaklarınızı, oturum notlarınızı ve değerlendirmelerinizi tek bir yerde tutmak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-training]] ({{label:Coach.Section.Training}}) bölümüne geçin. Buradaki her şey yapay zeka bağlantısı olmadan çalışır, hiçbir şey zorunlu değildir ve antrenörle plan yapmadığınız sürece hiçbir veri bu bilgisayardan dışarı çıkmaz.
@@ -17,7 +17,7 @@ Bir yapay zeka bağlantısı yoksa seçeneklerin altındaki bir satır {{label:C
 
 Bölümde dört görünüm ve üst kısımda {{label:Coach.Training.Action.LogSession}} düğmesi yer alır:
 - {{label:Coach.Training.Tab.Week}}: geçerli haftayı (planınızda seçili başlangıç gününden itibaren, varsayılan olarak Pazartesi), önceki veya sonraki haftalara geçmek için okları, her alanın isteğe bağlı haftalık hedefinin yanında kaydedilen dakikaların çubuklarını, alansız dakikaları, toplamı ve oturum sayısını, ayrıca haftanın oturum notlarını en yeniden eskiye gösterir. Burada puan, sonuç veya seri gösterilmez.
-- {{label:Coach.Training.Tab.Plan}}: hedefinizi, serbest notu (dinlenme günleri gibi kendi kurallarınızı yazdığınız alan — Studio'da günlere göre takvim yoktur), haftanın ilk gününü, isteğe bağlı haftalık hedefleri olan antrenman alanlarınızı ve haftalık/aylık değerlendirme sorularınızı gösterir. Herhangi bir şeyi değiştirmek için {{label:Coach.Notebook.Action.Edit}} üzerine tıklayın; bir alanı yeniden adlandırmak oturumlarını korur, kaldırmak ise o oturumları alansız bırakır.
+- {{label:Coach.Training.Tab.Plan}}: hedefinizi, serbest notu (dinlenme günleri gibi kendi kurallarınızı yazdığınız alan — Studio'da günlere göre takvim yoktur), haftanın ilk gününü, isteğe bağlı haftalık hedefleri olan antrenman alanlarınızı ve haftalık/aylık değerlendirme sorularınızı gösterir. Herhangi bir şeyi değiştirmek için {{label:Coach.Notebook.Action.Edit}} üzerine tıklayın; bir alanı yeniden adlandırmak oturumlarını korur, kaldırmak ise oturumlarını, görevlerini ve materyallerini alansız bırakır.
 - {{label:Coach.Training.Tab.Materials}}: kitapları, kursları, bulmaca setlerini veya diğer kaynakları isteğe bağlı tür, alan, konum ve notla listeler. Web adresleri tıklandığında tarayıcıda açılır; raf notu gibi konumlar düz metin kalır. Bir kaynağa {{label:Coach.Training.MaterialDialog.SourceLabel}} (örneğin bir kurs platformu) ve {{label:Coach.Training.MaterialDialog.SeriesLabel}} verin; liste aynı serinin kaynaklarını tek satırda toplar. {{label:Coach.Training.MaterialDialog.StatusLabel}}, kaynağın şu anda sizin için ne olduğunu söyler: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}} veya {{label:Coach.Training.MaterialStatus.Completed}}; listenin üstündeki düğmeler her seferinde bir durumu gösterir. Studio bir durumu asla kendiliğinden değiştirmez. Çok kaynağınız varsa Coach'tan bunları sıralamasını isteyin: grupları önerir, onayınızdan sonra sıralar ve hepsini tek seferde geri alabilirsiniz.
 - {{label:Coach.Training.Tab.Reviews}}: sunulan değerlendirmeleri ve kayıtlı haftalık ile aylık değerlendirmelerinizi en yeniden eskiye gösterir.
 

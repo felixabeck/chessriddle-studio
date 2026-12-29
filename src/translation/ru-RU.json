@@ -1818,6 +1818,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Добавьте направления и, при желании, цели в минутах.",
     "Coach.Training.PlanDialog.NoteHint": "Выходные, правила или заметки своими словами.",
     "Coach.Training.PlanDialog.NoteLabel": "Заметки",
+    "Coach.Training.PlanDialog.RemovedAreas": "Удалённые направления: {{areas}}. После сохранения их занятия, задачи и материалы останутся без направления.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Недельный вопрос {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Вопросы для обзора недели",
     "Coach.Training.Review.AddRating": "Добавить рейтинг",

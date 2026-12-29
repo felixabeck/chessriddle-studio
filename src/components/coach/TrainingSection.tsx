@@ -69,6 +69,9 @@ export function TrainingSection({
   const [plan, setPlan] = useState<TrainingPlan | null>(null);
   const [setupDismissed, setSetupDismissed] = useState(false);
   const [planLoading, setPlanLoading] = useState(true);
+  // Whether a read has answered. The setup card waits for the first answer only: a repeated read
+  // must not unmount it, or the hours the player types are lost (f-20261229-15).
+  const [planAnswered, setPlanAnswered] = useState(false);
   const [planError, setPlanError] = useState<NotebookError | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
@@ -90,9 +93,17 @@ export function TrainingSection({
   const [planDialog, setPlanDialog] = useState<{
     opened: boolean;
     suggestion: PlanEditorSuggestion | null;
-    /** Loaded existing plan from a Coach proposal request, used for dialog title before section load finishes. */
-    initialPlanOverride?: TrainingPlan | null;
-  }>({ opened: false, suggestion: null });
+    /**
+     * The stored plan as it was when the dialog opened. Never the section's live `plan`: that is a
+     * new object after every read, and the dialog would fill its form again over the player's draft
+     * and take the newer version as its base, so a save would meet no conflict (f-20261229-15).
+     */
+    initialPlan: TrainingPlan | null;
+  }>({ opened: false, suggestion: null, initialPlan: null });
+  const openPlanDialog = (suggestion: PlanEditorSuggestion | null) =>
+    setPlanDialog({ opened: true, suggestion, initialPlan: plan });
+  // Keeps the title and the banner while the dialog fades out.
+  const closePlanDialog = () => setPlanDialog((prev) => ({ ...prev, opened: false }));
 
   const planDialogDirtyRef = useRef(false);
   const handlePlanDialogDirtyChange = useCallback((dirty: boolean) => {
@@ -107,7 +118,7 @@ export function TrainingSection({
     setPlanDialog({
       opened: true,
       suggestion: mapped,
-      initialPlanOverride: request.loadedPlan,
+      initialPlan: request.loadedPlan,
     });
   }, []);
 
@@ -147,6 +158,7 @@ export function TrainingSection({
       if (!mountedRef.current || planTokenRef.current !== token) return;
       setPlan(state.plan ?? null);
       setSetupDismissed(state.setupDismissed);
+      setPlanAnswered(true);
       setPlanError(null);
     } catch (error) {
       if (!mountedRef.current || planTokenRef.current !== token) return;
@@ -207,6 +219,8 @@ export function TrainingSection({
       if (!mountedRef.current) return;
       setSetupDismissed(true);
       setReopenedSetup(false);
+      // A read that began before the answer was stored would bring the card back.
+      void loadPlan();
     } catch (error) {
       if (!mountedRef.current) return;
       const code = notebookErrorCode(error);
@@ -223,7 +237,7 @@ export function TrainingSection({
     }
   };
 
-  const showInitialSetup = !planLoading && !planError && plan === null && !setupDismissed;
+  const showInitialSetup = planAnswered && !planError && plan === null && !setupDismissed;
   const setTrainingSnapshot = useSetAtom(coachTrainingSnapshotAtom);
 
   useEffect(() => {
@@ -255,6 +269,7 @@ export function TrainingSection({
         onStoreFatalChange={setStoreFatal}
         onRecovered={() => {
           setStoreFatal(null);
+          setPlanAnswered(false);
           setReloadNonce((n) => n + 1);
           onOfferInputsChanged?.();
         }}
@@ -263,7 +278,7 @@ export function TrainingSection({
   }
 
   const showReopenedSetup =
-    activeView === "plan" && !planLoading && !planError && plan === null && reopenedSetup;
+    activeView === "plan" && planAnswered && !planError && plan === null && reopenedSetup;
 
   // While there is no plan and the setup was never answered, the setup card stands where the plan
   // would stand: above the week view and in place of the plan view; the other views work as they
@@ -272,8 +287,8 @@ export function TrainingSection({
     <TrainingPlanSetupCard
       dismissing={dismissingSetup}
       dismissError={dismissError}
-      onOwnPlan={() => setPlanDialog({ opened: true, suggestion: null })}
-      onSuggestionReady={(suggestion) => setPlanDialog({ opened: true, suggestion })}
+      onOwnPlan={() => openPlanDialog(null)}
+      onSuggestionReady={openPlanDialog}
       onNotNow={() => void handleDismissSetup()}
     />
   );
@@ -346,8 +361,8 @@ export function TrainingSection({
             <TrainingPlanSetupCard
               dismissing={dismissingSetup}
               dismissError={dismissError}
-              onOwnPlan={() => setPlanDialog({ opened: true, suggestion: null })}
-              onSuggestionReady={(suggestion) => setPlanDialog({ opened: true, suggestion })}
+              onOwnPlan={() => openPlanDialog(null)}
+              onSuggestionReady={openPlanDialog}
               onCancel={() => setReopenedSetup(false)}
             />
           ) : (
@@ -360,7 +375,7 @@ export function TrainingSection({
                 setDismissError(null);
                 setReopenedSetup(true);
               }}
-              onEditPlan={() => setPlanDialog({ opened: true, suggestion: null })}
+              onEditPlan={() => openPlanDialog(null)}
             />
           )}
         </Tabs.Panel>
@@ -393,17 +408,20 @@ export function TrainingSection({
 
       <TrainingPlanDialog
         opened={planDialog.opened}
-        initialPlan={
-          planDialog.initialPlanOverride !== undefined ? planDialog.initialPlanOverride : plan
-        }
+        initialPlan={planDialog.initialPlan}
         suggestion={planDialog.suggestion}
         onDirtyChange={handlePlanDialogDirtyChange}
-        onClose={() => setPlanDialog({ opened: false, suggestion: null })}
+        onClose={closePlanDialog}
         onSaved={(saved) => {
           const wasInitial = showInitialSetup;
+          // A read that began before the save would put the older plan back.
+          planTokenRef.current += 1;
+          setPlanLoading(false);
+          setPlanAnswered(true);
+          setPlanError(null);
           setPlan(saved);
           setReopenedSetup(false);
-          setPlanDialog({ opened: false, suggestion: null });
+          closePlanDialog();
           if (wasInitial && activeView !== "plan") {
             onViewChange("plan");
           }

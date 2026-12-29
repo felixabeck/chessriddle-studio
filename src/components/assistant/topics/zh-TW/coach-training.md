@@ -2,7 +2,7 @@
 id: coach-training
 title: 教練：你的訓練
 summary: 在 Studio 中依自己的規則管理本機訓練計畫、學習教材、以分鐘記錄的訓練筆記以及每週或每月回顧，所有內容皆留在本機電腦。
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一個地方管理你的訓練計畫、教材、訓練筆記與回顧。這裡的所有功能都無需 AI 連線，沒有任何強制項目，除非你與教練一起制定計畫，否則不會有任何資料離開這台電腦。
@@ -17,7 +17,7 @@ source: 1bf25e78f28a964e
 
 此區有四個檢視分頁，頂部並設有 {{label:Coach.Training.Action.LogSession}} 按鈕：
 - {{label:Coach.Training.Tab.Week}}：顯示本週（依計畫設定的每週起始日計算，預設為週一）、切換至前後週次的箭頭、各領域已記錄分鐘數與選填每週目標的長條圖、未指定領域的分鐘數、總計與訓練次數，以及由新到舊排列的本週訓練筆記。這裡不會顯示等級分、勝負結果或連續天數。
-- {{label:Coach.Training.Tab.Plan}}：顯示你的目標、自由備註（用來寫休息日等個人規則——Studio 沒有依星期幾排定的行事曆）、每週起始日、附帶選填每週目標的訓練領域，以及每週與每月回顧問題。點擊 {{label:Coach.Notebook.Action.Edit}} 可修改任何內容；重新命名領域會保留已記錄的訓練，移除領域則會保留這些訓練紀錄並清除其領域歸屬。
+- {{label:Coach.Training.Tab.Plan}}：顯示你的目標、自由備註（用來寫休息日等個人規則——Studio 沒有依星期幾排定的行事曆）、每週起始日、附帶選填每週目標的訓練領域，以及每週與每月回顧問題。點擊 {{label:Coach.Notebook.Action.Edit}} 可修改任何內容；重新命名領域會保留已記錄的訓練，移除領域則會保留其訓練紀錄、任務和教材，並清除它們的領域歸屬。
 - {{label:Coach.Training.Tab.Materials}}：列出書籍、課程、題庫或其他教材，可選填類型、領域、位置與備註。網址點擊後會在瀏覽器中開啟；書架位置等其他地點則以純文字顯示。為教材填寫{{label:Coach.Training.MaterialDialog.SourceLabel}}（例如課程平台）和{{label:Coach.Training.MaterialDialog.SeriesLabel}}後，清單會把同一系列的教材摺疊成一行。{{label:Coach.Training.MaterialDialog.StatusLabel}}表示它目前對您來說是什麼：{{label:Coach.Training.MaterialStatus.Active}}、{{label:Coach.Training.MaterialStatus.Library}}或{{label:Coach.Training.MaterialStatus.Completed}}；清單上方的按鈕每次顯示一種狀態。Studio 從不自行變更狀態。教材很多時，可以請教練整理：它先提出分組，經您同意後再整理，您可以一次全部復原。
 - {{label:Coach.Training.Tab.Reviews}}：顯示目前提供的回顧以及由新到舊排列的已儲存每週與每月回顧。
 

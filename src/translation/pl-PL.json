@@ -1818,6 +1818,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Dodaj obszary treningu z opcjonalnym celem tygodniowym.",
     "Coach.Training.PlanDialog.NoteHint": "Dni wolne, zasady lub własne uwagi.",
     "Coach.Training.PlanDialog.NoteLabel": "Notatki",
+    "Coach.Training.PlanDialog.RemovedAreas": "Usunięte obszary: {{areas}}. Po zapisaniu ich sesje, zadania i materiały pozostaną bez obszaru.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Pytanie tygodniowe {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Pytania do podsumowania tygodnia",
     "Coach.Training.Review.AddRating": "Dodaj ranking",

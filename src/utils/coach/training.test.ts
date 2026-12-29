@@ -24,6 +24,7 @@ import {
     validateTrainingMaterialDraft,
     validateTrainingPlanDraft,
     validateTrainingSessionNoteDraft,
+    withStoredAreaIds,
 } from "./training";
 
 const fakeT = ((key: string) => key) as unknown as TFunction;
@@ -285,6 +286,33 @@ describe("validateTrainingSessionNoteDraft", () => {
                 text: "",
             }).errors.minutes,
         ).toBe("minutesOutOfRange");
+    });
+});
+
+describe("withStoredAreaIds", () => {
+    test("gives each stored id to one area only, first to the area that has it", () => {
+        const stored = {
+            areas: [
+                { id: "a", name: "Tactics" },
+                { id: "b", name: "Endgames" },
+            ],
+        } as TrainingPlan;
+        const ids = (areas: { id: string | null; name: string }[]) =>
+            withStoredAreaIds(areas, stored).map((area) => area.id);
+        // A new area under the old name of a renamed one stays new.
+        expect(
+            ids([
+                { id: null, name: "Tactics" },
+                { id: "a", name: "Calculation" },
+            ]),
+        ).toEqual([null, "a"]);
+        expect(
+            ids([
+                { id: null, name: " endgames " },
+                { id: null, name: "Endgames" },
+            ]),
+        ).toEqual(["b", null]);
+        expect(withStoredAreaIds([{ id: null, name: "Tactics" }], null)[0].id).toBeNull();
     });
 });
 

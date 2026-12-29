@@ -1688,6 +1688,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Voeg gebieden toe voor wat je traint, eventueel met een weekdoel.",
     "Coach.Training.PlanDialog.NoteHint": "Rustdagen, regels of notities in je eigen woorden.",
     "Coach.Training.PlanDialog.NoteLabel": "Notities",
+    "Coach.Training.PlanDialog.RemovedAreas": "Verwijderd: {{areas}}. Na het opslaan blijven de sessies, taken en materialen ervan zonder gebied.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Wekelijkse vraag {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Vragen voor de wekelijkse terugblik",
     "Coach.Training.Review.AddRating": "Rating toevoegen",

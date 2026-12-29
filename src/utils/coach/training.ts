@@ -75,11 +75,42 @@ export function isCoachProposalSuggestion(
 }
 
 /**
+ * Gives every area without an id the id of the stored area of the same name (case ignored) that no
+ * other area of the list has, so the sessions, tasks and materials of that area stay linked. The
+ * Coach's own plan write does the same (`with_kept_area_ids`).
+ */
+export function withStoredAreaIds<T extends { id: string | null; name: string }>(
+    areas: readonly T[],
+    storedPlan: TrainingPlan | null,
+): T[] {
+    const taken = new Set(areas.map((area) => area.id));
+    return areas.map((area) => {
+        if (area.id !== null) return area;
+        const lower = area.name.trim().toLowerCase();
+        const stored = storedPlan?.areas.find(
+            (one) => !taken.has(one.id) && one.name.trim().toLowerCase() === lower,
+        );
+        if (!stored) return area;
+        taken.add(stored.id);
+        return { ...area, id: stored.id };
+    });
+}
+
+/** The areas of the stored plan that saving `areas` would remove. */
+export function storedAreasMissingFrom(
+    areas: readonly { id: string | null; name: string }[],
+    storedPlan: TrainingPlan | null,
+): TrainingPlan["areas"] {
+    const kept = new Set(withStoredAreaIds(areas, storedPlan).map((area) => area.id));
+    return (storedPlan?.areas ?? []).filter((area) => !kept.has(area.id));
+}
+
+/**
  * Maps a personal Coach `PersonalPlanProposal` onto a `CoachPlanProposalSuggestion` against the
  * loaded existing plan (C6):
  * - Keeps the existing plan's `firstWeekday`, or defaults to Monday (`1`) without a plan.
  * - Any proposed area whose name equals an existing area's (case-insensitive) keeps that area's
- *   identifier so its logged session notes stay attached.
+ *   identifier (`withStoredAreaIds`).
  * - Collects the names of existing areas left out by the proposal so the editor can warn before
  *   the user saves.
  */
@@ -87,30 +118,15 @@ export function mapProposalToEditorSuggestion(
     proposal: PersonalPlanProposal,
     existingPlan: TrainingPlan | null,
 ): CoachPlanProposalSuggestion {
-    const existingByLower = new Map<string, { id: string; name: string }>();
-    for (const area of existingPlan?.areas ?? []) {
-        const key = area.name.trim().toLowerCase();
-        if (!existingByLower.has(key)) {
-            existingByLower.set(key, { id: area.id, name: area.name });
-        }
-    }
-
-    const matchedIds = new Set<string>();
-    const areas: SuggestedPlanArea[] = proposal.areas.map((proposed) => {
-        const key = proposed.name.trim().toLowerCase();
-        const existing = existingByLower.get(key);
-        let id: string | null = null;
-        if (existing && !matchedIds.has(existing.id)) {
-            id = existing.id;
-            matchedIds.add(existing.id);
-        }
-        return {
-            id,
+    const areas: SuggestedPlanArea[] = withStoredAreaIds(
+        proposal.areas.map((proposed) => ({
+            id: null,
             name: proposed.name,
             weeklyTargetMinutes: proposed.weeklyTargetMinutes ?? null,
             activities: proposed.activities,
-        };
-    });
+        })),
+        existingPlan,
+    );
     // A proposal that says nothing about what Studio logs where keeps what the plan says.
     if (areas.every((area) => area.activities.length === 0)) {
         for (const area of areas) {
@@ -119,9 +135,7 @@ export function mapProposalToEditorSuggestion(
         }
     }
 
-    const leftOutAreaNames = (existingPlan?.areas ?? [])
-        .filter((area) => !matchedIds.has(area.id))
-        .map((area) => area.name);
+    const leftOutAreaNames = storedAreasMissingFrom(areas, existingPlan).map((area) => area.name);
 
     return {
         kind: "coachProposal",

@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: dein Training
 summary: Führe deinen eigenen Trainingsplan, Lernmaterialien, Einheitsnotizen in Minuten sowie Wochen- und Monatsrückblicke in Studio – lokal und nach deinen Regeln.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-training]] ({{label:Coach.Section.Training}}), um Trainingsplan, Materialien, Einheitsnotizen und Rückblicke an einem Ort zu führen. Alles hier funktioniert ohne KI-Verbindung, nichts ist Pflicht und nichts verlässt diesen Computer, außer du planst mit dem Coach.
@@ -17,7 +17,7 @@ Ohne KI-Verbindung führt eine Zeile unter den Antworten zu {{label:Coach.Traini
 
 Der Bereich bietet vier Ansichten sowie {{label:Coach.Training.Action.LogSession}} oben im Kopf:
 - {{label:Coach.Training.Tab.Week}}: Zeigt die laufende Woche (ab dem im Plan festgelegten Wochenbeginn, standardmäßig Montag), Pfeile für frühere und spätere Wochen, Balken für eingetragene Minuten neben jedem optionalen Wochenziel, Minuten ohne Bereich, Summe und Anzahl der Einheiten sowie die Einheitsnotizen der Woche, neueste zuerst. Wertungen, Ergebnisse oder Serien werden nicht gezeigt.
-- {{label:Coach.Training.Tab.Plan}}: Zeigt dein Ziel, eine freie Notiz (für deine eigenen Regeln wie Ruhetage – Studio führt keinen Wochenplan nach Wochentagen), den Wochenbeginn, deine Trainingsbereiche mit optionalen Wochenzielen sowie deine Wochen- und Monatsfragen. Mit {{label:Coach.Notebook.Action.Edit}} änderst du alles; das Umbenennen eines Bereichs behält seine Einheiten, das Entfernen löst nur die Zuordnung.
+- {{label:Coach.Training.Tab.Plan}}: Zeigt dein Ziel, eine freie Notiz (für deine eigenen Regeln wie Ruhetage – Studio führt keinen Wochenplan nach Wochentagen), den Wochenbeginn, deine Trainingsbereiche mit optionalen Wochenzielen sowie deine Wochen- und Monatsfragen. Mit {{label:Coach.Notebook.Action.Edit}} änderst du alles; das Umbenennen eines Bereichs behält seine Einheiten, entfernst du einen, bleiben seine Einheiten, Aufgaben und Materialien ohne Bereich.
 - {{label:Coach.Training.Tab.Materials}}: Listet Bücher, Kurse, Aufgabensammlungen oder andere Hilfsmittel mit optionaler Art, Bereich, Ort und Notiz. Webadressen öffnen sich per Klick im Browser, Regalhinweise oder andere Orte bleiben einfacher Text. Gib einem Material eine {{label:Coach.Training.MaterialDialog.SourceLabel}} (etwa eine Kursplattform) und eine {{label:Coach.Training.MaterialDialog.SeriesLabel}}, dann klappt die Liste alle Materialien einer Reihe in eine Zeile zusammen. {{label:Coach.Training.MaterialDialog.StatusLabel}} sagt, was es gerade für dich ist: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}} oder {{label:Coach.Training.MaterialStatus.Completed}}. Die Schalter über der Liste zeigen jeweils einen Status. Studio ändert einen Status nie von selbst. Bei vielen Materialien bitte deinen Coach, sie zu sortieren: Er schlägt die Gruppen vor, sortiert nach deiner Zustimmung, und du kannst alles auf einmal rückgängig machen.
 - {{label:Coach.Training.Tab.Reviews}}: Zeigt angebotene Rückblicke und deine gespeicherten Wochen- und Monatsrückblicke, neueste zuerst.
 

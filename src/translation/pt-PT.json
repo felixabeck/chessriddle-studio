@@ -1753,6 +1753,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Adicione áreas com metas semanais opcionais.",
     "Coach.Training.PlanDialog.NoteHint": "Dias de descanso, regras ou notas pessoais.",
     "Coach.Training.PlanDialog.NoteLabel": "Notas",
+    "Coach.Training.PlanDialog.RemovedAreas": "Áreas removidas: {{areas}}. Ao guardar, as suas sessões, tarefas e materiais ficam sem área.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Pergunta semanal {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Perguntas de revisão semanal",
     "Coach.Training.Review.AddRating": "Adicionar rating",

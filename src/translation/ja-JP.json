@@ -1623,6 +1623,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "トレーニングする分野を追加してください。週ごとの目標時間も設定できます。",
     "Coach.Training.PlanDialog.NoteHint": "休養日、ルール、メモなどを自由に書いてください。",
     "Coach.Training.PlanDialog.NoteLabel": "メモ",
+    "Coach.Training.PlanDialog.RemovedAreas": "削除した分野：{{areas}}。保存すると、そのセッション、課題、教材は分野なしで残ります。",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "週次の質問 {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "週次の振り返りの質問",
     "Coach.Training.Review.AddRating": "レーティングを追加",

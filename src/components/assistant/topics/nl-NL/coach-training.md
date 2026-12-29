@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: je training
 summary: Houd je eigen trainingsplan, studiemateriaal, sessienotities in minuten en wekelijkse of maandelijkse terugblikken bij in Studio, helemaal lokaal en volgens je eigen regels.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Open [[page:coach]] ({{label:SideBar.Coach}}) en ga naar [[page:coach-training]] ({{label:Coach.Section.Training}}) om je trainingsplan, materiaal, sessienotities en terugblikken op één plek te bewaren. Alles werkt hier zonder AI-verbinding, niets is verplicht, en er verlaat niets deze computer, tenzij je samen met de Coach plant.
@@ -17,7 +17,7 @@ Zonder AI-verbinding leidt een regel onder de keuzes naar {{label:Coach.Training
 
 Het onderdeel heeft vier weergaven, plus {{label:Coach.Training.Action.LogSession}} bovenaan:
 - {{label:Coach.Training.Tab.Week}}: toont de huidige week (die begint op de weekdag uit je plan, standaard maandag), pijlen om naar eerdere of latere weken te gaan, balken voor de vastgelegde minuten naast het eventuele weekdoel van elk gebied, minuten zonder gebied, het totaal en het aantal sessies, en de sessienotities van de week met de nieuwste eerst. Hier staat geen rating, resultaat of reeks.
-- {{label:Coach.Training.Tab.Plan}}: toont je doel, een vrije notitie (waarin je eigen regels zoals rustdagen schrijft; Studio heeft geen rooster per weekdag), de eerste dag van de week, je trainingsgebieden met eventuele weekdoelen, en je vragen voor de wekelijkse en maandelijkse terugblik. Klik op {{label:Coach.Notebook.Action.Edit}} om iets te wijzigen; als je een gebied hernoemt, houdt het zijn vastgelegde sessies, en als je er een verwijdert, blijven die sessies zonder gebied bestaan.
+- {{label:Coach.Training.Tab.Plan}}: toont je doel, een vrije notitie (waarin je eigen regels zoals rustdagen schrijft; Studio heeft geen rooster per weekdag), de eerste dag van de week, je trainingsgebieden met eventuele weekdoelen, en je vragen voor de wekelijkse en maandelijkse terugblik. Klik op {{label:Coach.Notebook.Action.Edit}} om iets te wijzigen; als je een gebied hernoemt, houdt het zijn vastgelegde sessies, en als je er een verwijdert, blijven de sessies, taken en materialen ervan zonder gebied bestaan.
 - {{label:Coach.Training.Tab.Materials}}: toont boeken, cursussen, puzzelsets of andere bronnen, met eventueel een soort, gebied, locatie en notitie. Webadressen openen in je browser als je erop klikt; een boekenplank of andere locatie blijft gewone tekst. Geef materiaal een {{label:Coach.Training.MaterialDialog.SourceLabel}} (zoals een cursusplatform) en een {{label:Coach.Training.MaterialDialog.SeriesLabel}}, en de lijst voegt het materiaal van één serie samen tot één rij. {{label:Coach.Training.MaterialDialog.StatusLabel}} zegt wat het nu voor je is: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}} of {{label:Coach.Training.MaterialStatus.Completed}}; de knoppen boven de lijst tonen één status tegelijk. Studio wijzigt een status nooit zelf. Heb je veel materiaal, vraag je Coach dan het te sorteren: hij stelt de groepen voor, sorteert nadat je akkoord bent, en je kunt alles in één keer ongedaan maken.
 - {{label:Coach.Training.Tab.Reviews}}: toont een aangeboden terugblik en je opgeslagen wekelijkse en maandelijkse terugblikken, de nieuwste eerst.
 

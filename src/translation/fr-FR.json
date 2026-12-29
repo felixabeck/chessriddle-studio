@@ -1753,6 +1753,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Ajoutez des domaines avec des objectifs hebdomadaires facultatifs.",
     "Coach.Training.PlanDialog.NoteHint": "Jours de repos, règles ou remarques personnelles.",
     "Coach.Training.PlanDialog.NoteLabel": "Notes",
+    "Coach.Training.PlanDialog.RemovedAreas": "Supprimés : {{areas}}. Après l’enregistrement, leurs séances, tâches et supports restent sans domaine.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Question hebdomadaire {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Questions du bilan hebdomadaire",
     "Coach.Training.Review.AddRating": "Ajouter un classement",

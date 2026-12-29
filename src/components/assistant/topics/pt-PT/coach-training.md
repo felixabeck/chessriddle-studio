@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: o seu treino
 summary: Mantenha o seu próprio plano de treino, materiais de estudo, notas de sessão em minutos e revisões semanais ou mensais no Studio — tudo local e segundo as suas regras.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-training]] ({{label:Coach.Section.Training}}) para manter o plano de treino, materiais, notas de sessão e revisões num só lugar. Tudo aqui funciona sem ligação de IA, nada é obrigatório e nada sai deste computador, a menos que planeie com o Coach.
@@ -17,7 +17,7 @@ Sem uma ligação de IA, uma linha sob as opções leva a {{label:Coach.Training
 
 A secção tem quatro vistas, além de {{label:Coach.Training.Action.LogSession}} no cabeçalho:
 - {{label:Coach.Training.Tab.Week}}: mostra a semana atual (a partir do dia definido no plano, segunda-feira por predefinição), setas para recuar ou avançar semanas, barras dos minutos registados junto ao objetivo semanal opcional de cada área, minutos sem área, total e número de sessões, e as notas da semana da mais recente para a mais antiga. Aqui não são mostrados ratings, resultados nem séries.
-- {{label:Coach.Training.Tab.Plan}}: mostra o seu objetivo, uma nota livre (onde escreve as suas próprias regras, como dias de descanso — o Studio não tem calendário por dias da semana), o primeiro dia da semana, áreas de treino com objetivos semanais opcionais e perguntas de revisão semanais e mensais. Clique em {{label:Coach.Notebook.Action.Edit}} para alterar qualquer dado; renomear uma área mantém as sessões associadas e removê-la deixa essas sessões sem área.
+- {{label:Coach.Training.Tab.Plan}}: mostra o seu objetivo, uma nota livre (onde escreve as suas próprias regras, como dias de descanso — o Studio não tem calendário por dias da semana), o primeiro dia da semana, áreas de treino com objetivos semanais opcionais e perguntas de revisão semanais e mensais. Clique em {{label:Coach.Notebook.Action.Edit}} para alterar qualquer dado; renomear uma área mantém as sessões associadas e removê-la deixa as suas sessões, tarefas e materiais sem área.
 - {{label:Coach.Training.Tab.Materials}}: lista livros, cursos, coleções de exercícios ou outros recursos com tipo, área, localização e nota opcionais. Os endereços web abrem no navegador ao clicar; referências de estante ou outras localizações ficam em texto simples. Dê a um recurso uma {{label:Coach.Training.MaterialDialog.SourceLabel}} (por exemplo, uma plataforma de cursos) e uma {{label:Coach.Training.MaterialDialog.SeriesLabel}}, e a lista junta os recursos de uma série numa só linha. {{label:Coach.Training.MaterialDialog.StatusLabel}} indica o que é para si neste momento: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}} ou {{label:Coach.Training.MaterialStatus.Completed}}; os botões acima da lista mostram um estado de cada vez. O Studio nunca altera um estado sozinho. Se tiver muitos recursos, peça ao Coach que os organize: ele propõe os grupos, organiza-os depois de concordar, e pode anular tudo de uma vez.
 - {{label:Coach.Training.Tab.Reviews}}: mostra revisões sugeridas e as suas revisões semanais e mensais guardadas, da mais recente para a mais antiga.
 

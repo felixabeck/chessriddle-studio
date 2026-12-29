@@ -1623,6 +1623,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Tambahkan bidang yang Anda latih, dengan target mingguan opsional.",
     "Coach.Training.PlanDialog.NoteHint": "Hari istirahat, aturan, atau catatan dengan kata-kata Anda sendiri.",
     "Coach.Training.PlanDialog.NoteLabel": "Catatan",
+    "Coach.Training.PlanDialog.RemovedAreas": "Bidang yang dihapus: {{areas}}. Setelah disimpan, sesi, tugas, dan materinya tetap ada tanpa bidang.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Pertanyaan mingguan {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Pertanyaan tinjauan mingguan",
     "Coach.Training.Review.AddRating": "Tambah peringkat",

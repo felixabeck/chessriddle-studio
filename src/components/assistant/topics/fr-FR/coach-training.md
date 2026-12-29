@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach : votre entraînement
 summary: Tenez votre propre plan d'entraînement, vos supports, vos notes de séance en minutes et vos bilans hebdomadaires ou mensuels dans Studio, en local et selon vos règles.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-training]] ({{label:Coach.Section.Training}}) pour rassembler au même endroit votre plan d'entraînement, vos supports, vos notes de séance et vos bilans. Tout fonctionne ici sans connexion IA, rien n'est obligatoire et rien ne quitte cet ordinateur, sauf si vous planifiez avec le Coach.
@@ -17,7 +17,7 @@ Sans connexion IA, une ligne sous les choix mène à {{label:Coach.Training.Setu
 
 La section comporte quatre vues, plus {{label:Coach.Training.Action.LogSession}} dans l'en-tête :
 - {{label:Coach.Training.Tab.Week}} : affiche la semaine en cours (à partir du premier jour défini dans votre plan, lundi par défaut), des flèches pour naviguer entre les semaines, des barres pour les minutes enregistrées face à l'objectif hebdomadaire facultatif de chaque domaine, les minutes sans domaine, le total et le nombre de séances, ainsi que les notes de la semaine des plus récentes aux plus anciennes. Aucun classement, résultat ni série n'apparaît ici.
-- {{label:Coach.Training.Tab.Plan}} : affiche votre objectif, une note libre (où écrire vos règles personnelles comme les jours de repos — Studio n'a pas de planning par jour), le premier jour de la semaine, vos domaines avec objectifs hebdomadaires facultatifs et vos questions hebdomadaires et mensuelles. Cliquez sur {{label:Coach.Notebook.Action.Edit}} pour tout modifier ; renommer un domaine conserve ses séances, et le supprimer laisse ces séances sans domaine.
+- {{label:Coach.Training.Tab.Plan}} : affiche votre objectif, une note libre (où écrire vos règles personnelles comme les jours de repos — Studio n'a pas de planning par jour), le premier jour de la semaine, vos domaines avec objectifs hebdomadaires facultatifs et vos questions hebdomadaires et mensuelles. Cliquez sur {{label:Coach.Notebook.Action.Edit}} pour tout modifier ; renommer un domaine conserve ses séances, et le supprimer laisse ses séances, tâches et supports sans domaine.
 - {{label:Coach.Training.Tab.Materials}} : liste livres, cours, recueils de problèmes ou autres supports avec type, domaine, emplacement et note facultatifs. Les adresses web s'ouvrent dans votre navigateur au clic ; les emplacements physiques ou autres restent en texte brut. Donnez à un support une {{label:Coach.Training.MaterialDialog.SourceLabel}} (par exemple une plateforme de cours) et une {{label:Coach.Training.MaterialDialog.SeriesLabel}} : la liste replie les supports d'une même série sur une seule ligne. {{label:Coach.Training.MaterialDialog.StatusLabel}} indique ce qu'il est pour vous en ce moment : {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}} ou {{label:Coach.Training.MaterialStatus.Completed}} ; les boutons au-dessus de la liste affichent un statut à la fois. Studio ne change jamais un statut de lui-même. Si vous avez beaucoup de supports, demandez à votre Coach de les classer : il propose les groupes, les classe après votre accord, et vous pouvez tout annuler d'un coup.
 - {{label:Coach.Training.Tab.Reviews}} : affiche tout bilan proposé ainsi que vos bilans hebdomadaires et mensuels enregistrés, du plus récent au plus ancien.
 

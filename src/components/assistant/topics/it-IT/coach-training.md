@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: il tuo allenamento
 summary: Tieni il tuo piano di allenamento, i materiali di studio, le note di sessione in minuti e i resoconti settimanali o mensili in Studio, tutto in locale e secondo le tue regole.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-training]] ({{label:Coach.Section.Training}}) per tenere in un solo posto piano di allenamento, materiali, note di sessione e resoconti. Tutto funziona senza connessione AI, nulla è obbligatorio e nulla lascia questo computer, a meno che tu non pianifichi con il Coach.
@@ -17,7 +17,7 @@ Senza una connessione IA, una riga sotto le scelte porta a {{label:Coach.Trainin
 
 La sezione offre quattro viste, più {{label:Coach.Training.Action.LogSession}} nell'intestazione:
 - {{label:Coach.Training.Tab.Week}}: mostra la settimana corrente (a partire dal giorno impostato nel piano, lunedì per impostazione predefinita), frecce per spostarsi tra settimane precedenti o successive, barre per i minuti registrati accanto all'obiettivo settimanale facoltativo di ciascuna area, i minuti senza area, il totale e il numero di sessioni, e le note della settimana dalla più recente alla più vecchia. Qui non vengono mostrati punteggi Elo, risultati o serie.
-- {{label:Coach.Training.Tab.Plan}}: mostra il tuo obiettivo, una nota libera (dove scrivere le tue regole, come i giorni di riposo: Studio non usa un calendario per giorni della settimana), il primo giorno della settimana, le aree di allenamento con obiettivi settimanali facoltativi e le domande di resoconto settimanali e mensili. Fai clic su {{label:Coach.Notebook.Action.Edit}} per modificare qualsiasi elemento; rinominare un'area mantiene le sue sessioni, mentre rimuoverla lascia quelle sessioni senza area.
+- {{label:Coach.Training.Tab.Plan}}: mostra il tuo obiettivo, una nota libera (dove scrivere le tue regole, come i giorni di riposo: Studio non usa un calendario per giorni della settimana), il primo giorno della settimana, le aree di allenamento con obiettivi settimanali facoltativi e le domande di resoconto settimanali e mensili. Fai clic su {{label:Coach.Notebook.Action.Edit}} per modificare qualsiasi elemento; rinominare un'area mantiene le sue sessioni, mentre rimuoverla lascia le sue sessioni, attività e materiali senza area.
 - {{label:Coach.Training.Tab.Materials}}: elenca libri, corsi, raccolte di esercizi o altre risorse con tipo, area, posizione e nota facoltativi. Gli indirizzi web si aprono nel browser al clic; indicazioni di scaffale o altre posizioni restano testo semplice. Assegna a una risorsa una {{label:Coach.Training.MaterialDialog.SourceLabel}} (ad esempio una piattaforma di corsi) e una {{label:Coach.Training.MaterialDialog.SeriesLabel}}: l'elenco raccoglie le risorse di una serie in una sola riga. {{label:Coach.Training.MaterialDialog.StatusLabel}} indica che cos'è per te adesso: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}} o {{label:Coach.Training.MaterialStatus.Completed}}; i pulsanti sopra l'elenco mostrano uno stato alla volta. Studio non cambia mai uno stato da solo. Se hai molte risorse, chiedi al Coach di ordinarle: propone i gruppi, le ordina dopo il tuo consenso e puoi annullare tutto in una volta.
 - {{label:Coach.Training.Tab.Reviews}}: mostra eventuali resoconti proposti e i tuoi resoconti settimanali e mensili salvati, dal più recente al più vecchio.
 

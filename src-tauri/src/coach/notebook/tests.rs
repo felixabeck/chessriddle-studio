@@ -4435,7 +4435,14 @@ async fn training_areas_rename_swap_duplicate_and_remove_clears_notes_and_materi
         Err(NotebookError::InvalidInput)
     );
 
-    // Unknown area id is refused.
+    // Unknown area id is refused (a save that replaces a change drops it instead).
+    let stored_at = store
+        .get_training_plan()
+        .await
+        .unwrap()
+        .plan
+        .unwrap()
+        .updated_at;
     assert_eq!(
         store
             .save_training_plan(
@@ -4452,7 +4459,9 @@ async fn training_areas_rename_swap_duplicate_and_remove_clears_notes_and_materi
                     weekly_questions: vec![],
                     monthly_questions: vec![],
                 },
-                EditBase::Replace
+                EditBase::Loaded {
+                    updated_at: stored_at
+                }
             )
             .await,
         Err(NotebookError::InvalidInput)
@@ -9261,6 +9270,75 @@ async fn a_player_save_over_an_entry_the_coach_changed_meanwhile_is_refused() {
     let stored = store.list_entries_for_test(NotebookEntryKind::Note).await;
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].body, "Coach body.");
+}
+
+/// f-20261229-15: the plan editor keeps its draft while the Coach writes the plan. The player's
+/// "save again" must also succeed when that write removed an area the draft still names by its id.
+#[tokio::test]
+async fn replacing_a_changed_plan_brings_back_an_area_the_change_removed() {
+    let (store, _dir) = test_store().await;
+    let area = |id: Option<&String>, name: &str| SaveTrainingAreaInput {
+        id: id.cloned(),
+        name: name.into(),
+        weekly_target_minutes: None,
+        activities: Vec::new(),
+    };
+    let plan_input = |areas: Vec<SaveTrainingAreaInput>| SaveTrainingPlanInput {
+        goal: String::new(),
+        note: String::new(),
+        first_weekday: 1,
+        areas,
+        weekly_questions: Vec::new(),
+        monthly_questions: Vec::new(),
+    };
+    let first = store
+        .save_training_plan(
+            plan_input(vec![area(None, "Tactics"), area(None, "Endgames")]),
+            EditBase::Nothing,
+        )
+        .await
+        .unwrap();
+    let (tactics, endgames) = (&first.areas[0].id, &first.areas[1].id);
+    // Stands in for the Coach's write: Endgames is gone.
+    store
+        .save_training_plan(
+            plan_input(vec![area(Some(tactics), "Tactics")]),
+            EditBase::Replace,
+        )
+        .await
+        .unwrap();
+
+    let replaced = store
+        .save_training_plan(
+            plan_input(vec![
+                area(Some(tactics), "Tactics"),
+                area(Some(endgames), "Endgames"),
+            ]),
+            EditBase::Replace,
+        )
+        .await
+        .unwrap();
+    assert_eq!(replaced.areas.len(), 2);
+    assert_eq!(&replaced.areas[0].id, tactics, "a stored area keeps its id");
+    assert_eq!(replaced.areas[1].name, "Endgames");
+    assert_ne!(&replaced.areas[1].id, endgames);
+
+    // The draft still names the first id; the stored area of that name keeps its links. A stored
+    // id belongs to the area that names it, also when a new one takes its former name.
+    let again = store
+        .save_training_plan(
+            plan_input(vec![
+                area(Some(tactics), "Calculation"),
+                area(None, "Tactics"),
+                area(Some(endgames), "endgames"),
+            ]),
+            EditBase::Replace,
+        )
+        .await
+        .unwrap();
+    assert_eq!(&again.areas[0].id, tactics);
+    assert_ne!(&again.areas[1].id, tactics);
+    assert_eq!(again.areas[2].id, replaced.areas[1].id);
 }
 
 /// f-20261211-05: every other player editor of a training item refuses a save based on an

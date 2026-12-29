@@ -1753,6 +1753,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Aggiungi aree con obiettivi settimanali facoltativi.",
     "Coach.Training.PlanDialog.NoteHint": "Giorni di riposo, regole o note personali.",
     "Coach.Training.PlanDialog.NoteLabel": "Note",
+    "Coach.Training.PlanDialog.RemovedAreas": "Aree rimosse: {{areas}}. Dopo il salvataggio, le loro sessioni, attività e materiali restano senza area.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Domanda settimanale {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Domande di revisione settimanale",
     "Coach.Training.Review.AddRating": "Aggiungi punteggio",

@@ -27,6 +27,7 @@ import {
   type PlanEditorSuggestion,
   type PlanQuestionDraftRow,
   type PlanQuestionFieldError,
+  storedAreasMissingFrom,
   TRAINING_MAX_AREA_NAME_CHARS,
   TRAINING_MAX_AREAS,
   TRAINING_MAX_REVIEW_QUESTION_CHARS,
@@ -34,6 +35,7 @@ import {
   TRAINING_MAX_WEEKLY_TARGET_MINUTES,
   type TrainingPlanDraftErrors,
   validateTrainingPlanDraft,
+  withStoredAreaIds,
 } from "@/utils/coach/training";
 import { activityLabel, TRAINING_ACTIVITIES } from "@/utils/coach/trainingActivity";
 import { DialogSaveAlert } from "./DialogSaveAlert";
@@ -368,7 +370,7 @@ export function TrainingPlanDialog({
           goal,
           note,
           firstWeekday,
-          areas: areas.map((row) => ({
+          areas: withStoredAreaIds(areas, initialPlan).map((row) => ({
             id: row.id,
             name: row.name.trim(),
             weeklyTargetMinutes: prepared.parsedTargetsByKey[row.key] ?? null,
@@ -394,6 +396,16 @@ export function TrainingPlanDialog({
       }
     }
   };
+
+  // What saving would remove. The Coach proposal's banner names the areas the proposal left out; the
+  // notice under the list names the ones the player removed.
+  const missingAreas = storedAreasMissingFrom(areas, initialPlan);
+  const leftOutNames = isCoachProposalSuggestion(suggestion) ? suggestion.leftOutAreaNames : [];
+  const leftOutAreas = missingAreas.filter((area) => leftOutNames.includes(area.name));
+  // An unchanged form removed nothing: before the first fill its list is still empty.
+  const removedAreas = changed
+    ? missingAreas.filter((area) => !leftOutNames.includes(area.name))
+    : [];
 
   const goalError =
     fieldErrors.goal === "goalTooLarge"
@@ -439,7 +451,7 @@ export function TrainingPlanDialog({
             </Alert>
           )}
 
-          {isCoachProposalSuggestion(suggestion) && suggestion.leftOutAreaNames.length > 0 && (
+          {leftOutAreas.length > 0 && (
             <Alert
               color="warning"
               variant="light"
@@ -448,7 +460,7 @@ export function TrainingPlanDialog({
             >
               <Text size="sm">
                 {t("PersonalCoach.Proposal.LeftOutAreas", {
-                  areas: suggestion.leftOutAreaNames.join(", "),
+                  areas: leftOutAreas.map((area) => area.name).join(", "),
                 })}
               </Text>
             </Alert>
@@ -678,6 +690,21 @@ export function TrainingPlanDialog({
                   );
                 })}
               </Stack>
+            )}
+
+            {removedAreas.length > 0 && (
+              <Alert
+                color="warning"
+                variant="light"
+                icon={<TriangleAlert size="1rem" />}
+                data-testid="training-plan-removed-areas"
+              >
+                <Text size="sm">
+                  {t("Coach.Training.PlanDialog.RemovedAreas", {
+                    areas: removedAreas.map((area) => area.name).join(", "),
+                  })}
+                </Text>
+              </Alert>
             )}
           </Stack>
 

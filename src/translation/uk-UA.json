@@ -1818,6 +1818,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "Додайте напрями з необов’язковими тижневими цілями.",
     "Coach.Training.PlanDialog.NoteHint": "Вихідні, правила або власні примітки.",
     "Coach.Training.PlanDialog.NoteLabel": "Нотатки",
+    "Coach.Training.PlanDialog.RemovedAreas": "Видалені напрямки: {{areas}}. Після збереження їхні заняття, завдання й матеріали залишаться без напрямку.",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "Тижневе питання {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "Питання для підсумку тижня",
     "Coach.Training.Review.AddRating": "Додати рейтинг",

@@ -1688,6 +1688,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "आप जिसका प्रशिक्षण करते हैं, उसके लिए क्षेत्र जोड़ें; साप्ताहिक लक्ष्य वैकल्पिक हैं।",
     "Coach.Training.PlanDialog.NoteHint": "आराम के दिन, नियम या नोट, आपके अपने शब्दों में।",
     "Coach.Training.PlanDialog.NoteLabel": "नोट",
+    "Coach.Training.PlanDialog.RemovedAreas": "हटाए गए क्षेत्र: {{areas}}। सहेजने पर उनके सत्र, कार्य और सामग्री बिना क्षेत्र के रह जाते हैं।",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "साप्ताहिक प्रश्न {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "साप्ताहिक पुनरावलोकन के प्रश्न",
     "Coach.Training.Review.AddRating": "रेटिंग जोड़ें",

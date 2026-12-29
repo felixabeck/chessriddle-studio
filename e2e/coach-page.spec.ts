@@ -5678,6 +5678,17 @@ test("Personal Coach scripted turn shows plan proposal card and opens Training p
     await assertAccessible();
 
     await expect(dialog).toHaveScreenshot("coach-training-proposal-editor.png");
+
+    // An area the player removes gets its own notice under the list (f-20261229-20).
+    await dialog.getByRole("button", { name: "Remove area", exact: true }).first().click();
+    const removed = dialog.getByTestId("training-plan-removed-areas");
+    await expect(removed).toHaveText(
+        "Removed: Tactics. When you save, their sessions, tasks and materials stay without an area.",
+    );
+    await expect(leftOut).toContainText("Openings");
+    await removed.scrollIntoViewIfNeeded();
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
 });
 
 function focusTogglePrinciple(inFocus: boolean) {

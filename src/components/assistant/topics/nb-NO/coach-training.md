@@ -2,7 +2,7 @@
 id: coach-training
 title: Coach: treningen din
 summary: Hold din egen treningsplan, læremidler, øktnotater i minutter og ukentlige eller månedlige gjennomganger i Studio – lokalt og på dine egne premisser.
-source: 1bf25e78f28a964e
+source: 186adc610541e882
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-training]] ({{label:Coach.Section.Training}}) for å samle treningsplan, læremidler, øktnotater og gjennomganger på ett sted. Alt her fungerer uten KI-tilkobling, ingenting er påkrevd, og ingenting forlater denne datamaskinen med mindre du planlegger med treneren.
@@ -17,7 +17,7 @@ Uten KI-tilkobling fører en linje under valgene til {{label:Coach.Training.Setu
 
 Seksjonen har fire visninger, i tillegg til {{label:Coach.Training.Action.LogSession}} øverst:
 - {{label:Coach.Training.Tab.Week}}: viser inneværende uke (fra ukedagen satt i planen din, mandag som standard), piler for tidligere eller senere uker, stolper for registrerte minutter ved siden av hvert områdes valgfrie ukesmål, minutter uten område, sum og antall økter samt ukens øktnotater, nyeste først. Ingen rating, resultater eller rekker vises her.
-- {{label:Coach.Training.Tab.Plan}}: viser målet ditt, et fritt notat (der du skriver egne regler som hviledager – Studio har ingen ukeplan etter ukedag), første ukedag, treningsområder med valgfrie ukesmål samt uke- og månedsspørsmål. Klikk {{label:Coach.Notebook.Action.Edit}} for å endre hva som helst; å gi et område nytt navn beholder øktene, mens å fjerne det lar øktene stå uten område.
+- {{label:Coach.Training.Tab.Plan}}: viser målet ditt, et fritt notat (der du skriver egne regler som hviledager – Studio har ingen ukeplan etter ukedag), første ukedag, treningsområder med valgfrie ukesmål samt uke- og månedsspørsmål. Klikk {{label:Coach.Notebook.Action.Edit}} for å endre hva som helst; å gi et område nytt navn beholder øktene, mens å fjerne det lar øktene, oppgavene og materialene stå uten område.
 - {{label:Coach.Training.Tab.Materials}}: lister bøker, kurs, oppgavesett eller andre ressurser med valgfri type, område, plassering og notat. Nettadresser åpnes i nettleseren når du klikker på dem; hylleplasser og andre steder vises som ren tekst. Gi en ressurs en {{label:Coach.Training.MaterialDialog.SourceLabel}} (for eksempel en kursplattform) og en {{label:Coach.Training.MaterialDialog.SeriesLabel}}, så samler listen ressursene i en serie på én rad. {{label:Coach.Training.MaterialDialog.StatusLabel}} sier hva den er for deg nå: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}} eller {{label:Coach.Training.MaterialStatus.Completed}}. Knappene over listen viser én status om gangen. Studio endrer aldri en status av seg selv. Har du mange ressurser, kan du be Coach sortere dem: den foreslår gruppene, sorterer når du er enig, og du kan angre alt på én gang.
 - {{label:Coach.Training.Tab.Reviews}}: viser tilbudte gjennomganger og lagrede uke- og månedsgjennomganger, nyeste først.
 

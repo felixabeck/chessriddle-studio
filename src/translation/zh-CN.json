@@ -1623,6 +1623,7 @@
     "Coach.Training.PlanDialog.NoAreasHint": "添加训练领域及可选的每周目标。",
     "Coach.Training.PlanDialog.NoteHint": "休息日、个人规则或补充说明。",
     "Coach.Training.PlanDialog.NoteLabel": "备注",
+    "Coach.Training.PlanDialog.RemovedAreas": "已移除的领域：{{areas}}。保存后，其训练记录、任务和资料会保留，但不再属于任何领域。",
     "Coach.Training.PlanDialog.WeeklyQuestionInputLabel": "每周问题 {{index}}",
     "Coach.Training.PlanDialog.WeeklyQuestionsHeading": "每周复盘问题",
     "Coach.Training.Review.AddRating": "添加等级分",

@@ -39,17 +39,18 @@ use super::{
         CalendarEventInput, NewTask, TrainingTask, MAX_TASK_COMMENT_BYTES,
     },
     ensure_as_left, fetch_all_mistake_categories, fetch_material_by_id, fetch_session_note_by_id,
-    fetch_training_plan, insert_session_note_tx, maybe_run_daily_backup, names_an_activity_twice,
-    parse_calendar_date, puzzle_notes, record_coach_change, update_material_tx,
-    update_session_note_tx, validate_id, validate_material_fields, validate_optional_short,
-    validate_review_answers, validate_review_ratings, validate_session_note_fields,
-    validate_training_plan_input, write_training_plan_tx, CoachChangeAction, CoachChangeKind,
-    MaterialFields, NewCoachChange, NotebookEntryWriter, NotebookError, NotebookStore, PuzzleNote,
-    SaveTrainingAreaInput, SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow,
-    TrainingActivity, TrainingMaterial, TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer,
-    TrainingReviewPeriodKind, TrainingReviewQuestion, TrainingReviewRatingLine,
-    TrainingSessionNote, UndoStop, AREA_LINK_TABLES, MATERIAL_LINK_TABLES,
-    MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES, MAX_PLAN_NOTE_BYTES, MAX_SESSION_TEXT_BYTES,
+    fetch_training_plan, insert_session_note_tx, link_stored_areas, maybe_run_daily_backup,
+    names_an_activity_twice, parse_calendar_date, puzzle_notes, record_coach_change,
+    update_material_tx, update_session_note_tx, validate_id, validate_material_fields,
+    validate_optional_short, validate_review_answers, validate_review_ratings,
+    validate_session_note_fields, validate_training_plan_input, write_training_plan_tx,
+    CoachChangeAction, CoachChangeKind, MaterialFields, NewCoachChange, NotebookEntryWriter,
+    NotebookError, NotebookStore, PuzzleNote, SaveTrainingAreaInput, SaveTrainingPlanInput,
+    StoreOpError, StoredCoachChangeRow, TrainingActivity, TrainingMaterial, TrainingMaterialStatus,
+    TrainingPlan, TrainingReviewAnswer, TrainingReviewPeriodKind, TrainingReviewQuestion,
+    TrainingReviewRatingLine, TrainingSessionNote, UndoStop, AREA_LINK_TABLES,
+    MATERIAL_LINK_TABLES, MAX_MATERIAL_GROUP_CHARS, MAX_MATERIAL_NOTE_BYTES, MAX_PLAN_NOTE_BYTES,
+    MAX_SESSION_TEXT_BYTES,
 };
 use crate::coach::{
     practice_sessions::{valid_note, AttemptRow, PracticeAttemptNote, PracticeAttemptResult},
@@ -2188,22 +2189,21 @@ fn with_kept_area_ids(
     mut input: SaveTrainingPlanInput,
     plan: &TrainingPlan,
 ) -> SaveTrainingPlanInput {
-    let mut taken = HashSet::new();
-    let names_no_activity = input.areas.iter().all(|area| area.activities.is_empty());
-    for area in &mut input.areas {
-        if area.id.is_some() {
-            continue;
-        }
-        let lower = area.name.trim().to_lowercase();
-        if let Some(existing) = plan
+    link_stored_areas(
+        input
             .areas
-            .iter()
-            .find(|a| a.name.trim().to_lowercase() == lower && !taken.contains(&a.id))
-        {
-            taken.insert(existing.id.clone());
-            area.id = Some(existing.id.clone());
-            if names_no_activity {
-                area.activities = existing.activities.clone();
+            .iter_mut()
+            .map(|area| (&mut area.id, area.name.as_str())),
+        &plan.areas,
+    );
+    if input.areas.iter().all(|area| area.activities.is_empty()) {
+        for area in &mut input.areas {
+            if let Some(stored) = plan
+                .areas
+                .iter()
+                .find(|one| Some(&one.id) == area.id.as_ref())
+            {
+                area.activities = stored.activities.clone();
             }
         }
     }
