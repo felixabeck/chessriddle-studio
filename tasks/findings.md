@@ -43220,7 +43220,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Reading aloud garbles large numbers, dates and times of day, and pauses in the middle of "21. Dezember"
 
-* **ID:** f-20261229-34 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-34 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/utils/coach/answerSpeech.ts:170-176` (clock), `:177-181` (mate), `:193-208` (number), `:217-219` (sentences), `:255-275` (`partEnds`), `:441-449` (link label into the prose line)
@@ -43236,6 +43236,13 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * Right today and to be kept: `12.Nf3`, `1...c5`, `32.Qh7#`, `+0.35`, `3.5/7`, `54.3%`, `1-0`, `1/2-1/2`, `15+10`, `1:02:05`, `1850`, `3rd`, `2026-12-21`.
 * **Proof:** table test in `src/utils/coach/answerSpeech.test.ts` with the examples above (red today), plus the marked place of a sentence with "21. Dezember" and of a German link. Controls: the list of what is right today, and "It was bad. Why?" stays two chunks.
 * **Prior art:** none in the ledger. Existing tests pin evaluation rounding, `2:28`, `1:02:05` and bare `#3`.
+* **Done (2026-12-29, 20d5787fa):** in `answerSpeech.ts` the whole run of digits, dots and commas is judged at once (`numberValue`, with the language's thousands mark), times of day are told by a word per language (`TIME_WORDS`), and `goesOn` keeps a sentence together after ordinals, days and months, single letters and a list of abbreviations per language. Links and moves stand in the line as one character, so no prose rule touches their labels; a label's moves still become words.
+* **Marked sentence:** `partEnds` no longer reads beginnings of the line again. Every spoken character carries its offset in the line as written, so a rule may look past a space.
+* **Differs from the fix direction:** only German goes on after a number with a full stop before a capital letter; elsewhere only before a small one ("You won 12. Your opponents …" stays two sentences). A single decimal mark is rounded whatever the number of decimals, as before.
+* **Rejected:** a list of the characters a number may stand behind (missed arrows, "~" and hyphen ranges), and one shared start for signs and digits (lost the "plus" of "e4:+0.35"): a sign and its digits start under different conditions.
+* **Known and left:** "Priority #1" is still a mate score (optional here). German "Im Zug 12. Danach …" is one piece, and an unsigned "1.5." at the end of a German sentence stays as written, because it can be a date.
+* **Proof:** the table, sentence and marking tests in `answerSpeech.test.ts`. Not listened to in the running app.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"ed5821dccf1699ec6887c77b9977888b1699cc6277564ad7e50df3f6bae0acac","header_sha256":"fccfc1f1f2d82f04d3c7167b0a85af9e85d6cc641d05dcd0ee8fa0b708032716","header_status":"handled","input_sha256":"36b9983c6dd594a9fdd674d390b266ca3f1c2f655bd2b76699cb0d5338af20a3","kind":"mutation-receipt","operation":"5e7228a15105cc3cd1aa2c1103468a928e1eca84ec1a2652f26f3e5662a9bd69","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-34"],"target":"f-20261229-34","v":1} -->
 
 ### An answer read by itself never says that the Coach made changes
 
