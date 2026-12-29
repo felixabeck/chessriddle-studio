@@ -43403,7 +43403,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### An own report that is not saved into the player's stored game leaves the old review in Insights and for the Coach
 
-* **ID:** f-20261229-44 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-44 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/utils/coach/storeUserReport.ts:18-42`; `src-tauri/src/coach/review_cache.rs:1309-1349`, `:2240-2246`
@@ -43412,6 +43412,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** when a user report is stored, mark the sheets of that game as due (`SheetVersion` 0; `VISIBLE_SHEETS_SQL` does not test the version, so the old sheet stays readable) and request a pass. Pass the whole-line key (`computeAnalysisKeyFromRoot`) as well: sheets are stored under it, the analysis under the played moves. The reviewer's own `putAnalysis` must not mark. With automatic review off the refresh waits; accept that.
 * **Proof:** red today: review, store a user report with the game text unchanged, run a pass: accuracy and engine line are the report's, one engine run in all. Control: the next pass writes nothing.
 * **Prior art:** d-20261219-04, d-20261130-64, PRODUCT-DECISIONS 2026-12-19.
+* **Handled:** 2026-12-30, Claude Code (Opus 5.6), commit b7bc9ebe2, together with f-20261229-45. `review_cache_put_analysis` takes the board's whole-line key with a report of the player and marks the sheets of that game due (`mark_reviews_due`, `SheetVersion` 0), found by the whole line and by the played moves, also a review whose sheet could not be built. The reviewer passes none. The report counts as running until it is stored; its end starts the pass, so no separate request is needed and no pass can write the review from the replaced analysis.
+* **Proof:** `an_analysis_the_player_ran_makes_the_reviews_of_its_game_due` (`review_cache.rs`); `backgroundReviewer.test.ts`: accuracy and engine line are the report's, no second engine run, the next pass writes nothing; `ReportModal.test.tsx`: the reviewer waits until the report is stored. Not reproduced in the running app.
+* **Known limit:** two copies of a game that each have different moves after its end are not matched; that needs another stored key for a case nobody has hit.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"f4f6e98f25772494472f219c1ca4e611125b38ff949ada23c328638d73328c68","header_sha256":"d78407d1b775af74791e9050aeeac52319c84cee469a2f599a307653e1cce443","header_status":"handled","input_sha256":"ccb16dcc8b71bb429546614f1d803e766ea4627a383bf04ac35df04acff7b714","kind":"mutation-receipt","operation":"8df33deeae47bc68d71a369b19685353bb89ae913d185487d7881bf8f66ae955","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-44"],"target":"f-20261229-44","v":1} -->
 
 ### Insights compares a game with the repertoire only once, so it goes on naming departures the repertoire now holds
 
