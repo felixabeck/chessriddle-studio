@@ -26,6 +26,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { WindowResizeHandles } from "@/components/WindowResizeHandles";
 import NavigationRow from "@/components/tabs/NavigationRow";
 import { TabCommandsProvider, useTabCommands } from "@/components/tabs/TabCommands";
+import { isCoachPath } from "@/components/tabs/boardTabDom";
 import { useAccountStartSync } from "@/hooks/useAccountStartSync";
 import { useIncomingGameLinks } from "@/components/tabs/useIncomingGameLinks";
 import { useOsPgnDrop } from "@/components/library/osPgnDrop";
@@ -40,6 +41,7 @@ import { currentBoardTabsHiddenAtom, currentTabAtom, nativeBarAtom, tabsAtom } f
 import TimedRunWeightsHost from "@/components/panels/practice/TimedRunWeightsHost";
 import { BackgroundReviewHost } from "@/components/coach/BackgroundReviewHost";
 import { focusModeAtom } from "@/state/focusMode";
+import { anyImportOpenAtom } from "@/state/importDialogs";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
 import {
   assistantAvailableAtom,
@@ -99,6 +101,12 @@ import {
 // Runs only while a ChessDB check exists or its notice is open, so it stays out of the start.
 const RepertoireCheckHost = lazy(() => import("@/components/coach/RepertoireCheckHost"));
 
+// Mounted only while an import is open. Only the Coach page opens one, so the dialogs come from
+// that page's chunk; a chunk of their own would split the page's shared code.
+const ImportDialogsHost = lazy(async () => ({
+  default: (await import("./coach.lazy")).ImportDialogsHost,
+}));
+
 // Its layout library must not weigh on the start, which rarely has a second window.
 const SecondWindowHost = lazy(() => import("@/secondWindow/SecondWindowHost"));
 
@@ -152,6 +160,7 @@ export function RootLayout() {
 function RootShell() {
   const isNative = useAtomValue(nativeBarAtom);
   const coachEnabled = useAtomValue(coachEnabledAtom);
+  const importOpen = useAtomValue(anyImportOpenAtom);
   const assistantAvailable = useAtomValue(assistantAvailableAtom);
   const refreshAssistantAvailability = useSetAtom(refreshAssistantAvailabilityAtom);
   const navigate = useNavigate();
@@ -603,6 +612,11 @@ function RootShell() {
         {coachEnabled && (
           <Suspense fallback={null}>
             <RepertoireCheckHost />
+          </Suspense>
+        )}
+        {coachEnabled && importOpen && (
+          <Suspense fallback={null}>
+            <ImportDialogsHost shown={isCoachPath(pathname)} />
           </Suspense>
         )}
         <TimedRunWeightsHost />

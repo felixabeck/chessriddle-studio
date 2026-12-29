@@ -340,6 +340,7 @@ A finished Arena is a section of its own, outside every other total, because a c
 Three imports read documents or games with the model: "Import notes…" (`note_import.rs`, `src/state/noteImport.ts`), "Notes from my annotated games…" (`game_note_import.rs`, `gameHistory.ts`) and "Notes from my tracking sheet…" (`tracking_sheet_import.rs`, `trackingSheet.ts`). They share these rules:
 
 - Nothing is sent before the button that names the provider. A run lives in window memory only.
+- The dialogs are mounted above the pages (`ImportDialogsHost`). Leaving the Coach page hides a run, which goes on reading; coming back shows it as it is. A dialog without a run closes.
 - A model's reply is data: it is checked, cut at the notebook's bounds with a mark, and an unusable one is asked again a few times.
 - A failure never loses what was read. In the two games imports an item can fail alone while the run goes on; `batchFailure` in `batchRuns.ts` decides when the run stops; the notes import waits at a failed part for "Try again" or "Go on without it".
 - The player reviews everything before anything is saved. A save that does not fit stores nothing; a tracking sheet with many games is saved in several such steps.

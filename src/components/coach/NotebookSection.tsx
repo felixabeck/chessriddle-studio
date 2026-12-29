@@ -48,9 +48,11 @@ import { tauri } from "@/platform/tauri";
 import { COACH_NOTEBOOK_KINDS, type CoachNotebookKind } from "@/routes/coach";
 import { noteTimeClassesAtom, tabsAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coachAvailability";
-import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
-import { trackingSheetImportOpenAtom } from "@/state/trackingSheetImport";
-import { noteImportOpenAtom } from "@/state/noteImport";
+import {
+  gameNoteImportOpenAtom,
+  noteImportOpenAtom,
+  trackingSheetImportOpenAtom,
+} from "@/state/importDialogs";
 import buttonClasses from "@/styles/Button.module.css";
 import {
   buildGameNoteSnapshotFromNote,

@@ -14,9 +14,6 @@ import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { type CoachNotebookKind, coachRouteSearch, type CoachSection, Route } from "@/routes/coach";
 import { coachEnabledAtom } from "@/state/coachAvailability";
-import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
-import { noteImportOpenAtom } from "@/state/noteImport";
-import { trackingSheetImportOpenAtom } from "@/state/trackingSheetImport";
 import { usePageContextProvider } from "@/state/pageContext";
 import {
   backgroundReviewPausedAtom,
@@ -71,9 +68,6 @@ import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCar
 import { RepertoireCheckLine } from "./RepertoireCheckLine";
 import { isReviewProblem, ReviewStatusCard } from "./ReviewStatusCard";
 import { formatTrainingErrorMessage } from "./trainingErrors";
-import { GameNoteImportDialog } from "./GameNoteImportDialog";
-import { TrackingSheetImportDialog } from "./TrackingSheetImportDialog";
-import { NoteImportDialog } from "./NoteImportDialog";
 import { TrainingReviewDialog, type TrainingReviewDialogTarget } from "./TrainingReviewDialog";
 import {
   IDLE_SKIPPING_OFFERS,
@@ -121,21 +115,6 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const activeProfileView = isCoachProfileViewShown(wantedProfileView, coachEnabled)
     ? wantedProfileView
     : "about";
-
-  const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
-  const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
-  const setSheetImportOpen = useSetAtom(trackingSheetImportOpenAtom);
-
-  // The import dialogs live on this page: when it goes away they close, so a later visit never
-  // opens one (and starts reading a source) without a click.
-  useEffect(
-    () => () => {
-      setNoteImportOpen(false);
-      setGameNoteImportOpen(false);
-      setSheetImportOpen(false);
-    },
-    [setNoteImportOpen, setGameNoteImportOpen, setSheetImportOpen],
-  );
 
   useEffect(() => {
     if (coachNotesLink) {
@@ -748,10 +727,6 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
             </>
           )}
         </Stack>
-
-        {coachEnabled && <NoteImportDialog />}
-        {coachEnabled && <GameNoteImportDialog />}
-        {coachEnabled && <TrackingSheetImportDialog />}
 
         <TrainingReviewDialog
           target={reviewDialogTarget}

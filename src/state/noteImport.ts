@@ -1,4 +1,3 @@
-import { atom } from "jotai";
 import type {
     BoardOrientation,
     CoachError,
@@ -28,13 +27,6 @@ import {
     withEdit,
     withoutEdit,
 } from "@/utils/coach/reviewEdits";
-
-/**
- * Whether this window's notes import dialog is open (Coach step 5a). In memory only: the import
- * lives as long as the dialog, and a reload or a restart loses it. The Notebook's menu opens it;
- * the Coach page mounts the dialog, so switching the Coach's section keeps an import open.
- */
-export const noteImportOpenAtom = atom(false);
 
 /** An import holds at most this many proposals; the parts from the one that would pass it are not read. */
 export const MAX_IMPORT_PROPOSALS = 600;

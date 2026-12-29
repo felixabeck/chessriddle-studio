@@ -39,7 +39,6 @@ import {
   keepImporting,
   MAX_PARTS_AT_ONCE,
   nextReadAllTarget,
-  noteImportOpenAtom,
   pictureReadAnswered,
   pictureReadFailed,
   type ReadAll,
@@ -54,6 +53,7 @@ import {
   startReadAll,
   takeImportEdits,
 } from "@/state/noteImport";
+import { noteImportOpenAtom } from "@/state/importDialogs";
 import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
 import { PersonalCoachNoticeButton } from "./PersonalCoachNoticeModal";
 import type { ImportPart } from "@/utils/coach/importParts";
@@ -67,6 +67,7 @@ import { formatNotebookErrorMessage, formatNotebookFailureDetail } from "./noteb
 import type { ReviewPictureReads } from "./NoteImportPictures";
 import { ImportPlan, NoteImportReview, proposalAnchor } from "./NoteImportReview";
 import { trackPositionRead, usePositionReadUnsettled } from "./positionReads";
+import { useCloseImportOnLeave } from "./useCloseImportOnLeave";
 
 /**
  * The import's model calls: up to three part calls at a time, or the comparison alone (step 11a,
@@ -80,13 +81,15 @@ const queueImportCall = createCoachCallQueue(MAX_PARTS_AT_ONCE);
  * that names the provider (I1). Nothing is sent before that button. Then the parts are read, up
  * to three at a time and committed in the document's order (I3, step 11a), checked against the notebook and compared (I4), and the dialog becomes the review with
  * its save (I5). The import's state, the document's pictures included, lives only in this
- * component: closing the dialog ends the running calls or picture read and drops the import. Only
- * the waits for those calls to settle outlive it (`queueImportCall`, `positionReads`).
+ * component: closing the dialog ends the running calls or picture read and drops the import, while
+ * leaving the Coach page only hides it (`ImportDialogsHost`). Only the waits for those calls to
+ * settle outlive it (`queueImportCall`, `positionReads`).
  */
-export function NoteImportDialog() {
+export function NoteImportDialog({ shown }: { shown: boolean }) {
   const [opened, setOpened] = useAtom(noteImportOpenAtom);
+  const close = useCallback(() => setOpened(false), [setOpened]);
   if (!opened) return null;
-  return <NoteImportModal onClose={() => setOpened(false)} />;
+  return <NoteImportModal shown={shown} onClose={close} />;
 }
 
 /**
@@ -95,7 +98,7 @@ export function NoteImportDialog() {
  */
 type ImportEnd = { run: ImportRun; saved: number | null; offersPlan: boolean };
 
-function NoteImportModal({ onClose }: { onClose: () => void }) {
+function NoteImportModal({ shown, onClose }: { shown: boolean; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useImportErrorMessages();
   const [run, setRun] = useState<ImportRun | null>(null);
@@ -107,6 +110,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   /** What the end view does once the player agreed to lose the plan it still offers. */
   const [leaveEnd, setLeaveEnd] = useState<"close" | "continue" | null>(null);
   const store = useStore();
+  useCloseImportOnLeave(shown, run !== null || end !== null, onClose);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -496,7 +500,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
   return (
     <>
       <AppModal
-        opened
+        opened={shown}
         onClose={requestDiscard}
         pending={saving}
         title={reviewing ? t("Coach.Import.Review.Title") : t("Coach.Import.Title")}
@@ -540,7 +544,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
         )}
       </AppModal>
       <DiscardQuestion
-        opened={confirmDiscard}
+        opened={shown && confirmDiscard}
         title={t("Coach.Import.Discard.Title")}
         body={t("Coach.Import.Discard.Body")}
         keepLabel={t("Coach.Import.Discard.Keep")}
@@ -558,7 +562,7 @@ function NoteImportModal({ onClose }: { onClose: () => void }) {
         }}
       />
       <DiscardQuestion
-        opened={leaveEnd !== null}
+        opened={shown && leaveEnd !== null}
         title={t("Coach.Import.DiscardPlan.Title")}
         body={t("Coach.Import.DiscardPlan.Body")}
         keepLabel={t("Coach.GameImport.Discard.Keep")}

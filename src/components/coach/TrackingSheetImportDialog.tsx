@@ -40,10 +40,10 @@ import {
   type SheetRun,
   startSheetRun,
   stopSheetRun,
-  trackingSheetImportOpenAtom,
   unmatchedEntries,
   updateSheetItem,
 } from "@/state/trackingSheetImport";
+import { trackingSheetImportOpenAtom } from "@/state/importDialogs";
 import { parsePGN } from "@/utils/chess";
 import type { ImportSource } from "@/state/noteImport";
 import type { ImportPart } from "@/utils/coach/importParts";
@@ -65,6 +65,7 @@ import {
   useGameImportSources,
 } from "./GameImportSources";
 import { formatNotebookFailureDetail } from "./notebookErrorText";
+import { useCloseImportOnLeave } from "./useCloseImportOnLeave";
 
 /** The run's model calls, one part after another. */
 const queueSheetCall = createCoachCallQueue();
@@ -91,12 +92,14 @@ const gameDeps = {
  * locally to one of the player's own games, and the dialog becomes the review whose save stores a
  * game note per game, or adds to the note the game already has. Nothing is sent before the button
  * that names the provider. The run lives only in this component: closing the dialog ends the
- * running call and drops the run.
+ * running call and drops the run, while leaving the Coach page only hides it
+ * (`ImportDialogsHost`).
  */
-export function TrackingSheetImportDialog() {
+export function TrackingSheetImportDialog({ shown }: { shown: boolean }) {
   const [opened, setOpened] = useAtom(trackingSheetImportOpenAtom);
+  const close = useCallback(() => setOpened(false), [setOpened]);
   if (!opened) return null;
-  return <TrackingSheetImportModal onClose={() => setOpened(false)} />;
+  return <TrackingSheetImportModal shown={shown} onClose={close} />;
 }
 
 type MatchState =
@@ -109,7 +112,7 @@ type SaveState =
   | { status: "failed"; error: NotebookError }
   | { status: "done" };
 
-function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
+function TrackingSheetImportModal({ shown, onClose }: { shown: boolean; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useImportErrorMessages();
   const store = useStore();
@@ -126,6 +129,7 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
   const readTargetRef = useRef<ImportTarget | null>(null);
   const matchTargetRef = useRef<MatchTarget | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  useCloseImportOnLeave(shown, run !== null, onClose);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -299,7 +303,7 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
   return (
     <>
       <AppModal
-        opened
+        opened={shown}
         onClose={requestClose}
         pending={save.status === "saving"}
         title={reviewing ? t("Coach.SheetImport.Review.Title") : t("Coach.SheetImport.Title")}
@@ -344,7 +348,7 @@ function TrackingSheetImportModal({ onClose }: { onClose: () => void }) {
         )}
       </AppModal>
       <DiscardQuestion
-        opened={confirmDiscard}
+        opened={shown && confirmDiscard}
         title={t("Coach.SheetImport.Discard.Title")}
         body={t("Coach.SheetImport.Discard.Body")}
         keepLabel={t("Coach.GameImport.Discard.Keep")}

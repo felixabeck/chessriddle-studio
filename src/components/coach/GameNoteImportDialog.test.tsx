@@ -107,7 +107,8 @@ vi.mock("@/platform/tauri", () => ({
 }));
 
 const { GameNoteImportDialog } = await import("./GameNoteImportDialog");
-const { gameImportLastSourceAtom, gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
+const { gameImportLastSourceAtom } = await import("@/state/gameNoteImport");
+const { gameNoteImportOpenAtom } = await import("@/state/importDialogs");
 const { PERSONAL_COACH_NOTICE_ACCEPTED_KEY, personalCoachNoticeAcceptedAtom } =
   await import("@/state/personalCoach");
 const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
@@ -207,19 +208,30 @@ const proposal = (text: string): PersonalGameNoteProposal => ({
   shortened: false,
 });
 
-async function show() {
-  store.set(gameNoteImportOpenAtom, true);
+/** Renders the dialog as the root layout does: `shown` is whether the Coach page is shown. */
+async function render(shown: boolean) {
   await act(async () =>
     root.render(
       <Provider store={store}>
         <MantineProvider env="test">
-          <GameNoteImportDialog />
+          <GameNoteImportDialog shown={shown} />
         </MantineProvider>
       </Provider>,
     ),
   );
   await settle();
 }
+
+async function show() {
+  store.set(gameNoteImportOpenAtom, true);
+  await render(true);
+}
+
+/** Another page is shown, as a game link or the Coach does it. */
+const leaveCoachPage = () => render(false);
+const returnToCoachPage = () => render(true);
+/** Whether any dialog is on screen: a closed Mantine modal leaves its empty root behind. */
+const dialogShown = () => document.querySelector('[role="dialog"]') !== null;
 
 async function settle() {
   for (let index = 0; index < 20; index++) await act(async () => {});
@@ -439,6 +451,28 @@ describe("choosing the games (H1)", () => {
   });
 });
 
+describe("leaving the Coach page before a run", () => {
+  test("the dialog closes, its listing ends, and coming back reads no source", async () => {
+    let signal: AbortSignal | undefined;
+    mocks.getDbGame.mockImplementation(
+      (_db: unknown, _id: number, _linked: null, options: { signal?: AbortSignal }) => {
+        signal = options.signal;
+        return untilCancelled(options.signal);
+      },
+    );
+    await show();
+    await waitFor("game-import-scanning");
+    for (let index = 0; index < 100 && !signal; index++) await settle();
+    await leaveCoachPage();
+    expect(signal?.aborted).toBe(true);
+    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
+    called.length = 0;
+    await returnToCoachPage();
+    expect(dialogShown()).toBe(false);
+    expect(called).toEqual([]);
+  });
+});
+
 describe("choosing the games (H1), failures and switching", () => {
   test("a refused note query shows the dialog's sentence without the form's field text", async () => {
     mocks.notesExist.mockRejectedValue(new NotebookCommandError("invalidInput"));
@@ -632,6 +666,40 @@ describe("reading the games (H2)", () => {
     expect(mocks.readGame).toHaveBeenCalledTimes(1);
   });
 
+  test("leaving the Coach page hides the run, which reads on; coming back shows its review (f-20261229-24)", async () => {
+    const pending: Array<{ signal: AbortSignal; answer: (text: string) => void }> = [];
+    mocks.readGame.mockImplementation(
+      (_input: unknown, options: { signal: AbortSignal }) =>
+        new Promise((resolve) => {
+          pending.push({ signal: options.signal, answer: (text) => resolve(proposal(text)) });
+        }),
+    );
+    await show();
+    await waitFor("game-import-read");
+    await click("game-import-read");
+    await leaveCoachPage();
+    expect(dialogShown()).toBe(false);
+    expect(pending[0].signal.aborted).toBe(false);
+    await act(async () => pending[0].answer("first"));
+    await settle();
+    expect(pending).toHaveLength(2);
+    await act(async () => pending[1].answer("second"));
+    await settle();
+    await returnToCoachPage();
+    expect(queryAll("game-import-conclusion").map((conclusion) => conclusion.textContent)).toEqual([
+      "Conclusion: first",
+      "Conclusion: second",
+    ]);
+    expect(pending).toHaveLength(2);
+    await click("game-import-edit");
+    await type("game-import-editor-conclusion", "Half typed");
+    await leaveCoachPage();
+    await returnToCoachPage();
+    expect((query("game-import-editor-conclusion") as HTMLTextAreaElement).value).toBe(
+      "Half typed",
+    );
+  });
+
   test("while Discard? is open no game is sent; Go back asks the interrupted game again and reads on", async () => {
     const pending: Array<{ signal: AbortSignal; answer: (text: string) => void }> = [];
     // The native command settles late, whatever its reservation says.
@@ -762,6 +830,16 @@ describe("the review (H3)", () => {
     expect(include().checked).toBe(false);
     expect(include().disabled).toBe(true);
     expect(query("game-import-proposal-empty")).not.toBeNull();
+  });
+
+  test("leaving the Coach page hides the question about discarding too", async () => {
+    await review();
+    await closeDialog();
+    expect(query("game-import-discard-confirm")).not.toBeNull();
+    await leaveCoachPage();
+    expect(dialogShown()).toBe(false);
+    await returnToCoachPage();
+    expect(query("game-import-discard-confirm")).not.toBeNull();
   });
 
   test("closing with proposals in the review asks once", async () => {

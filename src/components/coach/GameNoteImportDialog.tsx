@@ -24,11 +24,11 @@ import {
   gameNotesToSave,
   gameNoteAnswered,
   gameNoteFailed,
-  gameNoteImportOpenAtom,
   startGameNoteRun,
   stopGameNoteRun,
   takeGameNoteEdits,
 } from "@/state/gameNoteImport";
+import { gameNoteImportOpenAtom } from "@/state/importDialogs";
 import {
   EMPTY_HISTORY_COUNTS,
   type HistoryCounts,
@@ -51,6 +51,7 @@ import { GameNoteImportReview, gameProposalAnchor } from "./GameNoteImportReview
 import { showRefusedField } from "./importReviewCards";
 import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import { formatNotebookFailureDetail } from "./notebookErrorText";
+import { useCloseImportOnLeave } from "./useCloseImportOnLeave";
 
 /** The run's model calls, one after another (see `createCoachCallQueue`). */
 const queueGameCall = createCoachCallQueue();
@@ -63,15 +64,17 @@ type ReadTarget = { connection: CoachConnectionHandle; model: string; effort: st
  * needs a connection, the player's kinds of mistake, the choice of a source and its listing with
  * the counts (H1), and the one button that names the provider. Nothing is sent before that
  * button. Then the games are read one by one (H2) and the dialog becomes the review (H3). The
- * run lives only in this component: closing the dialog ends the running call and drops the run.
+ * run lives only in this component: closing the dialog ends the running call and drops the run,
+ * while leaving the Coach page only hides it (`ImportDialogsHost`).
  */
-export function GameNoteImportDialog() {
+export function GameNoteImportDialog({ shown }: { shown: boolean }) {
   const [opened, setOpened] = useAtom(gameNoteImportOpenAtom);
+  const close = useCallback(() => setOpened(false), [setOpened]);
   if (!opened) return null;
-  return <GameNoteImportModal onClose={() => setOpened(false)} />;
+  return <GameNoteImportModal shown={shown} onClose={close} />;
 }
 
-function GameNoteImportModal({ onClose }: { onClose: () => void }) {
+function GameNoteImportModal({ shown, onClose }: { shown: boolean; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const errors = useGameImportErrorMessages();
   const [run, setRun] = useState<GameNoteRun | null>(null);
@@ -80,6 +83,7 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
   const [saveError, setSaveError] = useState<NotebookError | null>(null);
   const [saved, setSaved] = useState<GameNotesSaveResult | null>(null);
   const store = useStore();
+  useCloseImportOnLeave(shown, run !== null, onClose);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -213,7 +217,7 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
   return (
     <>
       <AppModal
-        opened
+        opened={shown}
         onClose={requestClose}
         pending={saving}
         title={reviewing ? t("Coach.GameImport.Review.Title") : t("Coach.GameImport.Title")}
@@ -246,7 +250,7 @@ function GameNoteImportModal({ onClose }: { onClose: () => void }) {
         )}
       </AppModal>
       <DiscardQuestion
-        opened={confirmDiscard}
+        opened={shown && confirmDiscard}
         title={t("Coach.GameImport.Discard.Title")}
         body={t("Coach.GameImport.Discard.Body")}
         keepLabel={t("Coach.GameImport.Discard.Keep")}

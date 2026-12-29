@@ -1,4 +1,3 @@
-import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { z } from "zod";
 import type {
@@ -23,13 +22,6 @@ import {
     type GameNoteTakeawayDraft,
     validateGameNoteDraft,
 } from "@/utils/coach/notebook";
-
-/**
- * Whether this window's import of game notes from annotated games is open (Coach step 5b). In
- * memory only: the run lives as long as the dialog, and a reload or a restart loses it. The Game
- * notes tab opens it; the Coach page mounts the dialog.
- */
-export const gameNoteImportOpenAtom = atom(false);
 
 /**
  * Storage key of the source of games the player last read from (step 8, R2.4): annotated games,

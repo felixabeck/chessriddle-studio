@@ -2303,7 +2303,7 @@ describe("Import notes in the Notebook's menu (Coach 5a, I1)", () => {
 
   test("opens the import dialog while the Coach is available", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
-    const { noteImportOpenAtom } = await import("@/state/noteImport");
+    const { noteImportOpenAtom } = await import("@/state/importDialogs");
     const store = createTestStore();
     await renderNotebook(store);
     await act(async () => {});
@@ -2327,7 +2327,7 @@ describe("Notes from my annotated games on the Game notes tab (Coach 5b, H1)", (
 
   test("opens the dialog while the Coach is available, and only on the Game notes tab", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
-    const { gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
+    const { gameNoteImportOpenAtom } = await import("@/state/importDialogs");
     const store = createTestStore();
     await renderNotebook(store);
     await act(async () => {});
@@ -2345,7 +2345,7 @@ describe("Notes from my annotated games on the Game notes tab (Coach 5b, H1)", (
 
   test("Notes from my tracking sheet opens its dialog on the Game notes tab while the Coach is available", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
-    const { trackingSheetImportOpenAtom } = await import("@/state/trackingSheetImport");
+    const { trackingSheetImportOpenAtom } = await import("@/state/importDialogs");
     const store = createTestStore();
     await renderNotebook(store);
     await act(async () => {});

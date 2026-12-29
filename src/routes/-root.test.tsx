@@ -155,6 +155,11 @@ vi.mock("@/state/coachAvailability", async (importOriginal) => {
 vi.mock("@/components/settings/FolderSwitchModal", () => ({ FolderSwitchDialogHost: () => null }));
 vi.mock("@/components/coach/BackgroundReviewHost", () => ({ BackgroundReviewHost: () => null }));
 vi.mock("@/components/coach/RepertoireCheckHost", () => ({ default: () => null }));
+vi.mock("./coach.lazy", () => ({
+  ImportDialogsHost: ({ shown }: { shown: boolean }) => (
+    <div data-testid="import-dialogs" data-shown={String(shown)} />
+  ),
+}));
 vi.mock("@/components/panels/practice/TimedRunWeightsHost", () => ({
   default: () => <div data-testid="timed-run-weights" />,
 }));
@@ -262,6 +267,7 @@ import { getCurrentWindow } from "@/platform/native";
 import { currentBoardTabsHiddenAtom, currentTabAtom, nativeBarAtom } from "@/state/atoms";
 import type { Tab } from "@/utils/tabs";
 import { coachEnabledAtom } from "@/state/coachAvailability";
+import { noteImportOpenAtom } from "@/state/importDialogs";
 import { keyMapAtom } from "@/state/keybinds";
 import { photoGameDialogAtom } from "@/state/photoGame";
 
@@ -396,6 +402,39 @@ test("where the native menu fires Game from photo itself, the renderer shortcut 
     store.set(coachEnabledAtom as never, false as never);
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+test("an open Coach import stays mounted on every page and is shown on the Coach page only", async () => {
+  const store = getDefaultStore();
+  mocks.pathname = "/coach/";
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const shown = () =>
+    host.querySelector('[data-testid="import-dialogs"]')?.getAttribute("data-shown") ?? null;
+  await act(async () => root.render(<RootLayout />));
+  try {
+    // Without the Coach an open flag mounts nothing; with it, nothing is mounted until one is open.
+    await act(async () => store.set(noteImportOpenAtom, true));
+    await act(async () => {});
+    expect(shown()).toBeNull();
+    await act(async () => store.set(noteImportOpenAtom, false));
+    await act(async () => store.set(coachEnabledAtom as never, true as never));
+    expect(shown()).toBeNull();
+    await act(async () => store.set(noteImportOpenAtom, true));
+    await vi.waitFor(() => expect(shown()).toBe("true"));
+    const mounted = host.querySelector('[data-testid="import-dialogs"]');
+    mocks.pathname = "/";
+    // Any render of the layout reads the mocked path again.
+    await act(async () => store.set(nativeBarAtom, true));
+    expect(shown()).toBe("false");
+    expect(host.querySelector('[data-testid="import-dialogs"]')).toBe(mounted);
+  } finally {
+    store.set(nativeBarAtom, false);
+    store.set(noteImportOpenAtom, false);
+    store.set(coachEnabledAtom as never, false as never);
+    await act(async () => root.unmount());
   }
 });
 

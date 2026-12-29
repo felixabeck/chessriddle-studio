@@ -97,7 +97,7 @@ vi.mock("@/platform/tauri", () => ({
 }));
 
 const { TrackingSheetImportDialog } = await import("./TrackingSheetImportDialog");
-const { trackingSheetImportOpenAtom } = await import("@/state/trackingSheetImport");
+const { trackingSheetImportOpenAtom } = await import("@/state/importDialogs");
 const { gameImportLastSourceAtom } = await import("@/state/gameNoteImport");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
@@ -180,19 +180,30 @@ function untilCancelled(signal: AbortSignal | undefined): Promise<never> {
   });
 }
 
-async function show() {
-  store.set(trackingSheetImportOpenAtom, true);
+/** Renders the dialog as the root layout does: `shown` is whether the Coach page is shown. */
+async function render(shown: boolean) {
   await act(async () =>
     root.render(
       <Provider store={store}>
         <MantineProvider env="test">
-          <TrackingSheetImportDialog />
+          <TrackingSheetImportDialog shown={shown} />
         </MantineProvider>
       </Provider>,
     ),
   );
   await settle();
 }
+
+async function show() {
+  store.set(trackingSheetImportOpenAtom, true);
+  await render(true);
+}
+
+/** Another page is shown, as a game link or the Coach does it. */
+const leaveCoachPage = () => render(false);
+const returnToCoachPage = () => render(true);
+/** Whether any dialog is on screen: a closed Mantine modal leaves its empty root behind. */
+const dialogShown = () => document.querySelector('[role="dialog"]') !== null;
 
 async function settle() {
   for (let index = 0; index < 20; index++) await act(async () => {});
@@ -350,6 +361,54 @@ describe("closing while the sheet is read", () => {
     // The queue outlives the dialog: a call left running would hold back the next test's.
     await act(async () => pending[2].answer());
     await settle();
+  });
+});
+
+describe("leaving the Coach page (f-20261229-24)", () => {
+  test("the reading goes on out of sight, and the review keeps its edits", async () => {
+    let answer = () => {};
+    let signal: AbortSignal | undefined;
+    mocks.readPart.mockImplementation(
+      (_input: unknown, options: { signal?: AbortSignal }) =>
+        new Promise((resolve) => {
+          signal = options.signal;
+          answer = () => resolve(part([entry()]));
+        }),
+    );
+    await readSheet();
+    await waitFor("sheet-import-reading");
+    await leaveCoachPage();
+    expect(dialogShown()).toBe(false);
+    expect(signal?.aborted).toBe(false);
+    await act(async () => answer());
+    await settle();
+    await returnToCoachPage();
+    await waitFor("sheet-import-review");
+    await type("sheet-import-item-conclusion", "Half typed");
+    await leaveCoachPage();
+    await returnToCoachPage();
+    expect((query("sheet-import-item-conclusion") as HTMLTextAreaElement).value).toBe("Half typed");
+    expect(mocks.readPart).toHaveBeenCalledTimes(1);
+  });
+
+  test("the question about discarding is hidden with the review", async () => {
+    await readSheet();
+    await waitFor("sheet-import-review");
+    const close = document.querySelector<HTMLElement>(
+      '[data-testid="sheet-import-dialog"] .mantine-Modal-close',
+    )!;
+    await act(async () => close.click());
+    expect(query("sheet-import-discard-confirm")).not.toBeNull();
+    await leaveCoachPage();
+    expect(dialogShown()).toBe(false);
+    await returnToCoachPage();
+    expect(query("sheet-import-discard-confirm")).not.toBeNull();
+  });
+
+  test("a dialog without a run closes", async () => {
+    await show();
+    await leaveCoachPage();
+    expect(store.get(trackingSheetImportOpenAtom)).toBe(false);
   });
 });
 

@@ -2416,20 +2416,14 @@ describe("CoachPage states (O9)", () => {
   });
 });
 
-describe("the import dialogs close with the page", () => {
-  test("leaving the Coach page closes every import dialog, so a later visit opens none", async () => {
-    const { noteImportOpenAtom } = await import("@/state/noteImport");
-    const { gameNoteImportOpenAtom } = await import("@/state/gameNoteImport");
-    const { trackingSheetImportOpenAtom } = await import("@/state/trackingSheetImport");
+describe("the import dialogs outlive the page", () => {
+  test("leaving the Coach page closes no import dialog: the root layout's host decides (f-20261229-24)", async () => {
+    const { noteImportOpenAtom } = await import("@/state/importDialogs");
     const store = createTestStore();
     await renderCoach(store);
     store.set(noteImportOpenAtom, true);
-    store.set(gameNoteImportOpenAtom, true);
-    store.set(trackingSheetImportOpenAtom, true);
     await act(async () => root.unmount());
     root = createRoot(host);
-    expect(store.get(noteImportOpenAtom)).toBe(false);
-    expect(store.get(gameNoteImportOpenAtom)).toBe(false);
-    expect(store.get(trackingSheetImportOpenAtom)).toBe(false);
+    expect(store.get(noteImportOpenAtom)).toBe(true);
   });
 });

@@ -111,7 +111,7 @@ vi.mock("@/platform/tauri", () => ({
 }));
 
 const { NoteImportDialog } = await import("./NoteImportDialog");
-const { noteImportOpenAtom } = await import("@/state/noteImport");
+const { noteImportOpenAtom } = await import("@/state/importDialogs");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { coachConnectionHandlesAtom } = await import("@/state/coachAvailability");
 const { MAX_IMPORT_TEXT_BYTES, splitIntoParts } = await import("@/utils/coach/importParts");
@@ -137,19 +137,30 @@ let host: HTMLDivElement;
 let root: Root;
 let store: ReturnType<typeof createStore>;
 
-async function show() {
-  store.set(noteImportOpenAtom, true);
+/** Renders the dialog as the root layout does: `shown` is whether the Coach page is shown. */
+async function render(shown: boolean) {
   await act(async () =>
     root.render(
       <Provider store={store}>
         <MantineProvider env="test">
-          <NoteImportDialog />
+          <NoteImportDialog shown={shown} />
         </MantineProvider>
       </Provider>,
     ),
   );
   await act(async () => {});
 }
+
+async function show() {
+  store.set(noteImportOpenAtom, true);
+  await render(true);
+}
+
+/** Another page is shown, as a game link or the Coach does it. */
+const leaveCoachPage = () => render(false);
+const returnToCoachPage = () => render(true);
+/** Whether any dialog is on screen: a closed Mantine modal leaves its empty root behind. */
+const dialogShown = () => document.querySelector('[role="dialog"]') !== null;
 
 const query = (testId: string) => document.querySelector(`[data-testid="${testId}"]`);
 
@@ -547,6 +558,42 @@ describe("reading the parts (I3) and the review (I5)", () => {
     expect(calls[3].signal.aborted).toBe(true);
     await click("note-import-discard-confirm");
     expect(store.get(noteImportOpenAtom)).toBe(false);
+  });
+
+  test("leaving the Coach page hides the reading, which goes on and sends no part twice (f-20261229-24)", async () => {
+    await startReading();
+    await leaveCoachPage();
+    expect(dialogShown()).toBe(false);
+    await answer(0, reply([note("First")]));
+    expect(calls.map((call) => call.signal.aborted)).toEqual([false, false]);
+    await returnToCoachPage();
+    expect(query("note-import-found")?.textContent).toBe('Coach.Import.Found:{"count":1}');
+    await leaveCoachPage();
+    await answer(1, reply([note("Second")]));
+    await returnToCoachPage();
+    expect(document.querySelectorAll('[data-testid="note-import-proposal"]')).toHaveLength(2);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("a dialog without a run closes when the Coach page is left and reads no source", async () => {
+    await show();
+    await leaveCoachPage();
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+    await returnToCoachPage();
+    expect(dialogShown()).toBe(false);
+    expect(mocks.coachPickDocument).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
+  test("the question about discarding is hidden with its run, and Discard after the return ends it", async () => {
+    await startReading();
+    await click("note-import-cancel");
+    await leaveCoachPage();
+    expect(dialogShown()).toBe(false);
+    await returnToCoachPage();
+    await click("note-import-discard-confirm");
+    expect(store.get(noteImportOpenAtom)).toBe(false);
+    expect(calls).toHaveLength(2);
   });
 
   test("closing the dialog during a call ends it, and its late answer changes nothing", async () => {
@@ -1504,7 +1551,7 @@ describe("reading, confirming and saving the positions of the pictures (plan 5c,
     await act(async () => close.click());
     expect(reads[0].signal.aborted).toBe(true);
     await click("note-import-discard-confirm");
-    expect(query("note-import-dialog")).toBeNull();
+    expect(dialogShown()).toBe(false);
     await review();
     for (const button of all("note-import-picture-read")) expect(button.disabled).toBe(true);
     expect((query("note-import-read-all") as HTMLButtonElement).disabled).toBe(true);
@@ -1970,6 +2017,24 @@ describe("saving beside an open editor or an unopened plan (f-20261229-23)", () 
     expect(store.get(noteImportOpenAtom)).toBe(false);
   });
 
+  test("leaving the Coach page and coming back keeps the review with its edits (f-20261229-24)", async () => {
+    await review();
+    await click("note-import-edit");
+    await type("note-import-editor-title", "Taken");
+    await click("note-import-editor-done");
+    await click("note-import-edit");
+    await type("note-import-editor-body", "Half typed");
+    await leaveCoachPage();
+    expect(dialogShown()).toBe(false);
+    expect(store.get(noteImportOpenAtom)).toBe(true);
+    await returnToCoachPage();
+    expect((query("note-import-editor-body") as HTMLTextAreaElement).value).toBe("Half typed");
+    await click("note-import-save");
+    expect(savedEntries().slice(0, 1)).toEqual([
+      { kind: "note", title: "Taken", body: "Half typed", group: null },
+    ]);
+  });
+
   test("Done and then save sends the edit; Cancel and then save sends the text from before", async () => {
     await review();
     await click("note-import-edit");
@@ -2021,6 +2086,20 @@ describe("saving beside an open editor or an unopened plan (f-20261229-23)", () 
     await click("note-import-save");
     expect(query("note-import-save-error")).not.toBeNull();
     expect(query("note-import-proposal")?.textContent).toContain("Corrected");
+  });
+
+  test("leaving the Coach page keeps the end view with its unopened plan and hides its question", async () => {
+    await review(plan("Reach 1800"));
+    await click("note-import-save");
+    await click("note-import-end-close");
+    expect(query("note-import-discard-plan-confirm")).not.toBeNull();
+    await leaveCoachPage();
+    expect(dialogShown()).toBe(false);
+    expect(store.get(noteImportOpenAtom)).toBe(true);
+    await returnToCoachPage();
+    expect(query("note-import-plan")?.textContent).toContain("Reach 1800");
+    await click("note-import-discard-plan-confirm");
+    expect(store.get(noteImportOpenAtom)).toBe(false);
   });
 
   test("a save with an unopened plan keeps the plan reachable, and closing asks", async () => {

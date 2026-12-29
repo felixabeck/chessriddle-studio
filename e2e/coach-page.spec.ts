@@ -6726,6 +6726,19 @@ test("Coach Notebook imports notes: the dialog sends nothing before the button, 
     await expect(review.getByTestId("note-import-not-imported")).toContainText(
         "Sixty numbered lines that repeat the same idea",
     );
+    // Another page, as a game link or the Coach opens it, is not covered by the review, and coming
+    // back shows the review with its open editor (f-20261229-24).
+    await review.getByTestId("note-import-edit").first().click();
+    await review.getByTestId("note-import-editor-title").fill("Half typed");
+    await page.evaluate(() => window.history.pushState({}, "", "/"));
+    await expect(page.getByTestId("coach-page")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.evaluate(() => window.history.back());
+    await expect(review.getByTestId("note-import-editor-title")).toHaveValue("Half typed");
+    await review
+        .getByTestId("note-import-editor")
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
     // Step 8, R1.2: the two causes of a proposal left out, each with its own line.
     await expect(review.getByTestId("note-import-unusable")).toHaveText(
         "1 proposal could not be used: it had no title, or a title or topic that is too long.",

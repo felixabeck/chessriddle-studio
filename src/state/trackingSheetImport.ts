@@ -1,4 +1,3 @@
-import { atom } from "jotai";
 import type {
     CoachError,
     GameNotesImportResult,
@@ -21,13 +20,6 @@ import type {
     SheetItemMatch,
     StoredNote,
 } from "@/utils/coach/trackingSheet";
-
-/**
- * Whether this window's import of game notes from a tracking sheet is open. In memory only: the
- * run lives as long as the dialog, and a reload or a restart loses it. The Game notes tab opens
- * it; the Coach page mounts the dialog and closes it when the page goes away.
- */
-export const trackingSheetImportOpenAtom = atom(false);
 
 /** Notes one save call stores at most (`MAX_GAME_NOTES_PER_SAVE` natively). */
 const MAX_SHEET_NOTES_PER_SAVE = 200;
