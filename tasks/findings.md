@@ -42814,7 +42814,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The Coach writes a game the player started editing after the question was sent
 
-* **ID:** f-20261229-10 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-10 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/state/personalCoachTurns.ts:379-394`; `src/state/coachGameTabs.ts:35-58`, `:144`; `src-tauri/src/coach/game_comments.rs:441-465`, `:580`; `src-tauri/src/coach/personal.rs:2215`; `src-tauri/src/coach/personal_bridge.rs`; `docs/coach.md:220`
@@ -42824,6 +42824,13 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * Smaller alternative: only the immediate conflict bar plus a corrected document. It tells the player, but leaves the same bad choice.
 * **Proof:** native: a window whose list names the game only after the turn began: the write is refused and the row unchanged (red today). Controls: a clean game is written; one busy from the start is refused. Renderer: the event on an edited tab shows the conflict.
 * **Prior art:** d-20261210-01; e737f856a (introduced the list).
+* **Done 2026-12-29:** the window is asked for the games open with unsaved changes right before each write (`busyGames` on the tool bridge, `busy_games` in `src-tauri/src/coach/game_comments.rs`): comments, details, new chapters and games of a linked collection, once per game. An edit made while the Coach answers now refuses the write with the present text. No answer, or more than 64 busy games, writes nothing and ends the call, so a hanging window holds up one game and not every one. A new game in a plain database asks nothing, because it touches no open tab.
+* **Different from the fix direction:** the list left the turn input. It no longer decides whether the tools are offered: with too many busy games the write itself is refused with the reason, so there is one check instead of two.
+* **The short gap that remains:** a plain-database tab whose editing began in the moment of the write shows the conflict bar at once (`showConflictOfEditedTab` in `src/state/coachGameTabs.ts`). File and tree tabs already checked their file again on the event.
+* **Proof:** `game_comments_tests.rs`: a game the window names is refused and unchanged, one it does not name is written, the window is asked again before each game of a call, a silent window ends the call. `personalToolHandlers.test.ts`: the list is read when asked. `coachGameTabs.test.ts`: the event on an edited tab shows the conflict and keeps the edits. Not driven in the real window: `verify:app` has no route for a provider's tool call.
+* **Rejected:** a separate trait for the question beside the bridge (review, minimalism lens): the bridge already is that seam.
+* **Commit:** "fix(coach): ask for unsaved games right before each Coach write".
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"eaa7fdb7f17fdde771a5ad12aeba715185087ea487f181b93604e7db05caaf09","header_sha256":"87f01fe7c3105184a703a0092ddd7a77d6146fa8d65ae40606af2cfbc09269d8","header_status":"handled","input_sha256":"f6c54924c9eeb600e14b4f8fdd27dad864ba27431ad35541eb764bdaa4dd3b8e","kind":"mutation-receipt","operation":"142e6078f67b4c6b126ce94d23d70bd0ad27e821c35f4fedeed4fad2b8ecb158","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-10"],"target":"f-20261229-10","v":1} -->
 
 ### After "Undo all" of several Coach changes to one database game, the open board can stay on a version in between
 
