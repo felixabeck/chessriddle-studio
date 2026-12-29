@@ -7,10 +7,16 @@ import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { confirmedRepliesAtom } from "@/state/atoms";
 import { withConfirmed, withoutConfirmed } from "@/state/repertoireConfirmations";
+import type { RepertoireDocument } from "@/state/repertoireDocument";
+import { titleText } from "@/utils/coach/repertoireLinks";
 import { formatNumberedMove, MOVE_NUMBER_NO_BREAK, numberMoves } from "@/utils/format";
+import { lineTitleOf } from "@/utils/lineTitle";
 import {
+  decideMainMoves,
   decideOneReply,
   firstMovePositions,
+  type MainLineMoves,
+  mainLineMoves,
   type OneReplyRequest,
   type PauseChange,
   pauseChangesFor,
@@ -31,6 +37,9 @@ import classes from "./RepertoireLists.module.css";
 const OVERSCAN_ENTRIES = 6;
 /** First guess of an entry's height before it is measured, in pixels. */
 const ESTIMATED_ENTRY_HEIGHT = 64;
+/** Chapters named beside a move on their main line; the hover hint names all. */
+const NAMED_CHAPTERS = 2;
+const NO_MAIN_LINES: MainLineMoves = new Map();
 
 const positionOf = (entry: SeveralRepliesEntry) => getBoardState(entry.node.fen);
 
@@ -51,6 +60,7 @@ export function SeveralRepliesList({
   orientation,
   startPath,
   inactive,
+  document,
   chapterOnly,
   pauseUnavailable,
   goToMove,
@@ -63,6 +73,8 @@ export function SeveralRepliesList({
   startPath: readonly number[];
   /** The nodes no active chapter trains (`nodesOfPausedChapters`). */
   inactive?: ReadonlySet<TreeNode>;
+  /** In a tree tab the file's document: the preview cuts no chapter's main line unasked. */
+  document?: Extract<RepertoireDocument, { status: "ready" }> | null;
   /** The tab shows one of several chapters: the list does not cover the others. */
   chapterOnly: boolean;
   /** The repertoire's file could not be read as a tree, so nothing can be paused in it. */
@@ -97,22 +109,43 @@ export function SeveralRepliesList({
     (): OneReplyRequest => ({ color: orientation, start: startPath, inactive }),
     [orientation, startPath, inactive],
   );
+  const mainLines = useMemo(() => (document ? mainLineMoves(document) : NO_MAIN_LINES), [document]);
+  const firstMoves = useMemo(() => firstMovePositions(root, orientation), [root, orientation]);
+  // The conflicts whatever the player ticks or unticks there, so that these entries keep their note.
+  const conflicts = useMemo(() => {
+    if (!preview) return null;
+    const { ticks, choices } = preview;
+    const positions = new Set(
+      open
+        .map(positionOf)
+        .filter((position) => !firstMoves.has(position) || ticks.get(position) === true),
+    );
+    return decideMainMoves(root, {
+      ...request,
+      mainLines,
+      choices: new Map([...choices].filter(([position]) => ticks.get(position) !== false)),
+      decides: (position) => positions.has(position),
+    }).conflicts;
+  }, [preview, open, request, root, mainLines, firstMoves]);
   const plan = useMemo(() => {
     if (!preview) return null;
-    const firstMoves = firstMovePositions(root, orientation);
-    const ticked = new Set(
+    const wanted = new Set(
       open
         .map(positionOf)
         .filter((position) => preview.ticks.get(position) ?? !firstMoves.has(position)),
     );
-    const decisions = decideOneReply(root, {
+    const { decisions, conflicts: left } = decideMainMoves(root, {
       ...request,
+      mainLines,
       choices: preview.choices,
-      decides: (position) => ticked.has(position),
+      decides: (position) => wanted.has(position),
+      accepts: (position) => preview.ticks.get(position) === true,
     });
+    const ticked = new Set([...wanted].filter((position) => !left.has(position)));
     const kept = new Map(decisions.map((decision) => [decision.boardState, decision.kept.san]));
     return {
       kept,
+      left,
       ticked,
       changes: pauseChangesFor(root, orientation, decisions, inactive).changes,
       // A ticked position without a decision is reached only by moves that leave training.
@@ -120,7 +153,7 @@ export function SeveralRepliesList({
         (entry) => !ticked.has(positionOf(entry)) || kept.has(positionOf(entry)),
       ),
     };
-  }, [preview, open, request, root, orientation, inactive]);
+  }, [preview, open, request, root, orientation, inactive, mainLines, firstMoves]);
   const pausedCount = plan?.changes.filter((change) => change.paused).length ?? 0;
   const shown = plan ? plan.entries : showSettled ? entries : open;
 
@@ -151,6 +184,42 @@ export function SeveralRepliesList({
           choices: new Map(now.choices).set(position, san),
         },
     );
+
+  /** The moves on chapters' main lines, where `entry` is a conflict or its kept move pauses one. */
+  const mainLinesOf = (entry: SeveralRepliesEntry) => {
+    const position = positionOf(entry);
+    const played = mainLines.get(position);
+    const trained = entry.replies.filter((reply) => reply.trained);
+    const kept = plan?.kept.get(position);
+    const cuts = kept !== undefined && trained.some(({ san }) => san !== kept && played?.has(san));
+    // A choice further up can leave a position to the player that was no conflict before.
+    if (!cuts && !conflicts?.has(position) && !plan?.left.has(position)) return [];
+    return trained.flatMap(({ san }) => {
+      const chapters = played?.get(san);
+      if (!chapters) return [];
+      const names = chapters.map((index) => {
+        const headers = document?.games.find((game) => game.index === index)?.tree?.headers ?? {};
+        return titleText(
+          lineTitleOf(headers),
+          index,
+          t("Databases.Preparation.ChapterFallback", { number: index + 1 }),
+        );
+      });
+      const text = (shown: readonly string[], more: string) =>
+        t("Board.Repertoire.Replies.MainLineOf", {
+          move: replyText(entry, san),
+          chapters: shown.join(", ") + more,
+        });
+      const hidden = names.length - NAMED_CHAPTERS;
+      return [
+        {
+          san,
+          text: text(names.slice(0, NAMED_CHAPTERS), hidden > 0 ? ` (+${hidden})` : ""),
+          full: text(names, ""),
+        },
+      ];
+    });
+  };
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -324,6 +393,19 @@ export function SeveralRepliesList({
                       </Group>
                     )}
                   </Group>
+                  {plan &&
+                    mainLinesOf(entry).map(({ san, text: shownText, full }) => (
+                      <Text
+                        key={san}
+                        fz="xs"
+                        c="dimmed"
+                        truncate
+                        data-tooltip={full}
+                        data-replies-main-line={san}
+                      >
+                        {shownText}
+                      </Text>
+                    ))}
                 </div>
               );
             })}

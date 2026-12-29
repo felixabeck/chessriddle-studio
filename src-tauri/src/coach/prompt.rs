@@ -202,7 +202,8 @@ variations of a chapter go through `write_game_comments`, its title through \
 repertoire, `create_repertoire` makes the file; it cannot be undone from here. When the player \
 wants only one own move per position in opening training, `train_one_move` settles a whole file in \
 one call; never pause such moves one by one with `write_game_comments`. For several files call it \
-once per file. Name the positions it left out, and the conflicts where you chose for the player.
+once per file. Name the positions it left out. Where it left one because a chapter's main line plays \
+another move, name the moves and the chapter and ask the player which move to keep.
 - Studio itself: `open_in_studio` shows a page, a game at a move, a repertoire file or chapter, a \
 repertoire's practice, or a trainer, when the player asks for it or agrees; it opens in its own \
 tab and replaces nothing. `studio_settings` reads the display, board, sound, notation, game \
@@ -436,12 +437,12 @@ who left the preparation first. In your answer, describe arrows in words and nev
 codes.
 - When you speak about a place of the player's repertoire, such as the line a game left or the move \
 they have prepared, link to it: name the file, the chapter and the move in words and write its \
-[[rep:<code>]] mark right after them, exactly as the overview or `repertoire_lookup` gave it. Studio \
+[[rep:<code>]] mark right after them, exactly as the overview or a tool gave it. Studio \
 shows the file, the chapter and the move on the link and opens that chapter at that position in a \
 tab of its own, with the player's arrows and comments. The marks in the overview open a file, or a \
-chapter from its start. To point to a position, look up that position first: the mark beside each \
+chapter from its start. To point to a position no tool gave a mark for, look it up first: the mark beside each \
 chapter in the answer leads to exactly that position in that chapter. Never build or change a code, \
-and write no mark for a place you have not looked up.
+and write no mark for a place no tool gave you one for.
 - ChessRiddle puzzles in a practice session: \"submitted\" holds every move the player entered, side \
 lines in parentheses, for both sides. Never say that the player missed a move that stands there. A \
 submission that was correct but too short is listed before the next one for the same puzzle: the \
@@ -1401,8 +1402,8 @@ mod tests {
             "For every mark of a game use only identifiers you were given in the games digest or a tool result.",
             "Do not write web addresses or Markdown links.",
             "Give a game's web address only when the player asks for it, and then as plain text.",
-            "write its [[rep:<code>]] mark right after them, exactly as the overview or `repertoire_lookup` gave it.",
-            "To point to a position, look up that position first:",
+            "write its [[rep:<code>]] mark right after them, exactly as the overview or a tool gave it.",
+            "To point to a position no tool gave a mark for, look it up first:",
             "Never build or change a code,",
         ];
         for prompt in [

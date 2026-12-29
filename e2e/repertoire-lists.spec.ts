@@ -53,18 +53,35 @@ const tokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
-function commands() {
-    const chapters = [{ pgn, stamp: "e".repeat(64), revision: REVISION, present: true }];
-    return filesWorkspaceCommands([[repertoireFile]], {
-        count_pgn_games: { result: 1 },
-        read_games: { pgnGames: chapters },
-        read_game: { pgnGames: chapters },
+/** The game calls of a file with `chapters`, each its PGN and tokens. */
+function commands(chapters: Record<string, Token[]> = { [pgn]: tokens }) {
+    const games = Object.keys(chapters).map((text, index) => ({
+        pgn: text,
+        stamp: String(index + 1).repeat(64),
+        revision: REVISION,
+        present: true,
+    }));
+    return filesWorkspaceCommands([[{ ...repertoireFile, gameCount: games.length }]], {
+        count_pgn_games: { result: games.length },
+        read_games: { pgnGames: games },
+        read_game: { pgnGames: games },
         file_revision: { result: REVISION },
-        lex_pgn: { pgnTokens: { [pgn]: tokens } },
+        lex_pgn: { pgnTokens: chapters },
     });
 }
 
-async function openRepertoire(page: Page) {
+/** A chapter of its own for 2. Bc4, a side line of the first chapter. */
+const ownChapter = {
+    '[Event "?"]\n[White "Bishop\'s Opening"]\n[Result "*"]\n\n1. e4 e5 2. Bc4 Nf6 *': [
+        { type: "Header", value: { tag: "Event", value: "?" } },
+        { type: "Header", value: { tag: "White", value: "Bishop's Opening" } },
+        { type: "Header", value: { tag: "Result", value: "*" } },
+        ...["e4", "e5", "Bc4", "Nf6"].map(san),
+        { type: "Outcome", value: "*" },
+    ] satisfies Token[],
+};
+
+async function openRepertoire(page: Page, open: "chapter" | "tree" = "chapter") {
     await seedBoardLayouts(page);
     await page.addInitScript(() => {
         localStorage.setItem("mantine-color-scheme", "light");
@@ -74,7 +91,12 @@ async function openRepertoire(page: Page) {
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.locator('[data-line-index="0"] [role="button"]').dblclick();
+    if (open === "chapter") {
+        await page.locator('[data-line-index="0"] [role="button"]').dblclick();
+    } else {
+        // A named position of the file opens the tree there.
+        await page.locator('[data-named-position="Italian"]').getByRole("button").click();
+    }
     await expect(page).toHaveURL("/");
 }
 
@@ -240,4 +262,58 @@ test("repertoire-lists: Train only the main moves previews, pauses and undoes in
     );
     await page.mouse.move(0, 0);
     await expect(list).toHaveScreenshot("repertoire-several-replies-settled.png");
+});
+
+test("repertoire-lists: a chapter's own main line starts unticked in the preview and is named", async ({
+    page,
+    mockScenario,
+}) => {
+    // The tree opens in Read, where a pause is saved at once: the write is held and read below.
+    const chapters = { [pgn]: tokens, ...ownChapter };
+    const write = {
+        hold: true,
+        result: { revision: `${REVISION}-paused`, stamps: ["3".repeat(64)] },
+    };
+    await mockScenario({
+        commands: {
+            ...commands(chapters),
+            // The save reads the text it is about to write back first.
+            lex_pgn: { pgnTokens: chapters, lexUnknown: true },
+            apply_pgn_batch: write,
+        },
+    });
+    // Only the repertoire's tree holds both chapters.
+    await openRepertoire(page, "tree");
+    await panel(page).locator("[data-open-several-replies]").click();
+    const list = panel(page).locator("[data-several-replies]");
+    await list.locator("[data-replies-train-main]").click();
+    const conflict = list.locator('[data-replies-entry="0.0"]');
+    const tick = conflict.locator("input[data-replies-tick]");
+    await expect(tick).not.toBeChecked();
+    await expect(conflict.locator("[data-replies-main-line]")).toHaveText([
+        /Nf3: main line of Repertoire/,
+        /Bc4: main line of Bishop's Opening/,
+    ]);
+    await expect(list.locator("[data-replies-main-line]")).toHaveCount(2);
+    await expect(list.locator("[data-replies-apply]")).toBeDisabled();
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(conflict).toHaveScreenshot("repertoire-several-replies-conflict.png");
+
+    await conflict.locator('[data-replies-reply="Bc4"]').click();
+    await expect(tick).toBeChecked();
+    await list.locator("[data-replies-apply]").click();
+    await expect(conflict).toHaveCount(0);
+    // One chapter changes, and only the move that leaves training is marked.
+    const writes = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "apply_pgn_batch"),
+        );
+    await expect.poll(async () => (await writes()).length).toBe(1);
+    const { batch } = (await writes())[0].args as { batch: { replace: { pgn: string }[] } };
+    expect(batch.replace).toHaveLength(1);
+    expect(batch.replace[0].pgn).toMatch(/Nf3 \{\s*\[%crpause\]\s*\}/);
+    expect(batch.replace[0].pgn.match(/crpause/g)).toHaveLength(1);
 });

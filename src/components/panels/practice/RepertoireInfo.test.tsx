@@ -2728,7 +2728,11 @@ describe("training one move per position from the panel", () => {
       "r",
       [
         chapter(0, [["e4", "e5", "Nf3"]]),
-        chapter(1, [["e4", "e5", "Nc3"]]),
+        // 2. Nc3 is a side line of its chapter.
+        chapter(1, [
+          ["e4", "c5"],
+          ["e4", "e5", "Nc3"],
+        ]),
         chapter(2, [["e4", "e5", "Bc4"], ["d4"]], true),
       ],
       null,
@@ -2736,6 +2740,8 @@ describe("training one move per position from the panel", () => {
   const open = async (
     kind: "repertoireTree" | "file" | "none",
     shown: import("@/state/repertoireDocument").RepertoireDocument,
+    // A tab's tree is stored: a test that must not see another one's edits names its own.
+    tab = `one-move-${kind}-${shown.status}`,
   ) => {
     documentOverride.current = shown;
     const initial = structuredClone(fileDocument().tree!);
@@ -2746,7 +2752,7 @@ describe("training one move per position from the panel", () => {
       kind === "file" ? { kind, file, gameNumber: 0 } : kind === "none" ? { kind } : { kind, file };
     await renderRepertoireInfo(
       initial,
-      `one-move-${kind}-${shown.status}`,
+      tab,
       (value) => {
         tree = value;
       },
@@ -2788,6 +2794,19 @@ describe("training one move per position from the panel", () => {
     ]);
     await act(async () => host.querySelector<HTMLElement>("[data-repertoire-list-back]")!.click());
     expect(host.querySelector("[data-open-several-replies]")?.textContent).toMatch(/0$/);
+  });
+
+  test("a tree tab leaves a chapter's own main line unticked and names the chapters", async () => {
+    const own = buildDocument(
+      "r",
+      [chapter(0, [["e4", "e5", "Nf3"]]), chapter(1, [["e4", "e5", "Nc3"]])],
+      null,
+    );
+    await open("repertoireTree", own, "one-move-own-chapter");
+    await act(async () => trainMain()!.click());
+    const entry = host.querySelector('[data-replies-entry="0.0"]')!;
+    expect(entry.querySelector<HTMLInputElement>("[data-replies-tick]")?.checked).toBe(false);
+    expect(entry.querySelectorAll("[data-replies-main-line]")).toHaveLength(2);
   });
 
   test("a tree tab whose file cannot be read as a tree pauses nothing and says so", async () => {

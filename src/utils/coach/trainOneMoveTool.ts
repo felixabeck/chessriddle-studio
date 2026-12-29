@@ -7,21 +7,40 @@ import type {
     TrainOneMoveRequest,
 } from "@/bindings";
 import type { Atoms } from "@/state/aiTurnController";
-import { confirmedRepliesAtom } from "@/state/atoms";
+import { confirmedRepliesAtom, fileWorkspaceAtom } from "@/state/atoms";
 import { warnSafely } from "@/platform/errors";
 import { currentRepertoireDocument, type RepertoireDocument } from "@/state/repertoireDocument";
-import { bytes, error, fittingText, ok } from "@/utils/coach/personalToolAnswer";
+import {
+    type IndexedRepertoireFile,
+    onOwnMistakeLine,
+    onPausedLine,
+} from "@/state/repertoireIndex";
+import { settledRepertoire } from "@/state/settledRepertoire";
+import {
+    bytes,
+    clean,
+    error,
+    fittingText,
+    MAX_TOOL_ANSWER_BYTES,
+    ok,
+} from "@/utils/coach/personalToolAnswer";
+import { repertoireMark, titleText } from "@/utils/coach/repertoireLinks";
 import { parseSanOrUci, positionFromFen } from "@/utils/chessops";
 import { formatNumberedLine } from "@/utils/format";
+import { lineTitleOf } from "@/utils/lineTitle";
 import {
+    decideMainMoves,
     decideOneReply,
     firstMovePositions,
+    type MainLineMoves,
+    mainLineMoves,
     nodesOfPausedChapters,
     type OneReplyDecision,
     type OneReplyRequest,
     type PauseChange,
     pauseChangesFor,
 } from "@/utils/oneReplyTraining";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { lineAlong } from "@/utils/repertoireCounts";
 import { isOpenEntry, severalReplies, type SeveralRepliesEntry } from "@/utils/repertoireLines";
 import {
@@ -35,12 +54,16 @@ import {
 const MAX_PAUSE_CHAPTERS_BYTES = 1024 * 1024;
 /** Chapters one answer may write; must match `MAX_COACH_GAME_CHANGES_PER_TURN` in `coach_changes.rs`. */
 export const MAX_WRITTEN_CHAPTERS = 60;
-/** Positions one `list` names. */
+/** Positions one `list` names at most; fewer when their lines are long. */
 export const LISTED_POSITIONS = 40;
 /** Decided positions `apply` names; the rest is counted. */
 const NAMED_DECISIONS = 20;
 /** Chapters named beside a move. */
 const NAMED_CHAPTERS = 5;
+/** Most characters of a chapter's title in an answer. */
+const MAX_SHOWN_TITLE_CHARS = 80;
+/** Room a list keeps for its head: the count and the offset it goes on from. */
+const LIST_HEAD_BYTES = 256;
 
 type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
 type TreeDocument = ReadyDocument & { tree: NonNullable<ReadyDocument["tree"]> };
@@ -84,9 +107,16 @@ type Repertoire = {
     /** The ones with several moves in training that the player did not confirm. */
     open: ReadonlySet<string>;
     firstMoves: ReadonlySet<string>;
+    mainLines: MainLineMoves;
+    /** The file in the repertoire's index, for the links to its places; absent when it is not read. */
+    indexed: IndexedRepertoireFile | undefined;
 };
 
-function readRepertoire(document: TreeDocument, confirmed: readonly string[]): Repertoire {
+function readRepertoire(
+    document: TreeDocument,
+    confirmed: readonly string[],
+    indexed: IndexedRepertoireFile | undefined,
+): Repertoire {
     const { root } = document.tree;
     const inactive = nodesOfPausedChapters(root, document);
     const keys = new Set(confirmed);
@@ -106,7 +136,56 @@ function readRepertoire(document: TreeDocument, confirmed: readonly string[]): R
         entries,
         open,
         firstMoves: firstMovePositions(root, document.color),
+        mainLines: mainLineMoves(document),
+        indexed,
     };
+}
+
+/**
+ * The mark of the place where chapter `index` (from 0) trains the move `san` at `position`; empty
+ * when the repertoire's index does not hold it.
+ */
+function positionMark(
+    { document, indexed }: Repertoire,
+    index: number | undefined,
+    position: string,
+    san: string,
+): string {
+    const chapter = indexed?.chapters.find((held) => held.chapter === index);
+    if (!indexed || !chapter) return "";
+    const { nodes } = chapter;
+    const paused = onPausedLine(nodes);
+    const mistake = onOwnMistakeLine(nodes, document.color);
+    const move = nodes.find(
+        (node, at) =>
+            node.san === san &&
+            !paused[at] &&
+            !mistake[at] &&
+            nodes[node.parent]?.boardState === position,
+    );
+    return move ? repertoireMark(indexed.workspaceKey, chapter, move.parent) : "";
+}
+
+/** The moves a decision would pause although a chapter's main line plays them, each with its chapters. */
+function cutMainLines(repertoire: Repertoire, { boardState, paused }: OneReplyDecision): string {
+    const { document, mainLines } = repertoire;
+    const played = mainLines.get(boardState);
+    const cut = paused.flatMap((san) => {
+        const chapters = played?.get(san);
+        if (!chapters) return [];
+        const named = chapters.slice(0, NAMED_CHAPTERS).map((index) => {
+            const headers = document.games.find((game) => game.index === index)!.tree!.headers;
+            const title = clean(titleText(lineTitleOf(headers), index)).slice(
+                0,
+                MAX_SHOWN_TITLE_CHARS,
+            );
+            const mark = positionMark(repertoire, index, boardState, san);
+            return `chapter ${index + 1} "${title}"${mark && ` ${mark}`}`;
+        });
+        const more = chapters.length > named.length ? ", …" : "";
+        return [`${san} is the main line of ${named.join(", ")}${more}`];
+    });
+    return cut.join("; ");
 }
 
 /** The active chapters that hold the move `san` at a position, by any move order, ascending. */
@@ -125,7 +204,7 @@ function chaptersTraining({ document, root }: Repertoire, position: string, san:
 }
 
 function listPositions(repertoire: Repertoire, offset: number): PersonalToolOutcome {
-    const { root, request, entries, open, firstMoves } = repertoire;
+    const { root, request, entries, open, firstMoves, mainLines } = repertoire;
     if (open.size === 0) {
         return ok(
             "No position has several own moves in training that the player has not confirmed.",
@@ -134,32 +213,52 @@ function listPositions(repertoire: Repertoire, offset: number): PersonalToolOutc
     if (offset >= open.size) return ok(`offset must be from 0 to ${open.size - 1} for this file.`);
     // Apart, as apply leaves first moves out: settled together, they would hide the positions below
     // the first moves that leave training.
-    const decided = [true, false].flatMap((first) =>
-        decideOneReply(root, {
-            ...request,
-            decides: (position) => open.has(position) && firstMoves.has(position) === first,
-        }),
+    const first = decideOneReply(root, {
+        ...request,
+        decides: (position) => open.has(position) && firstMoves.has(position),
+    });
+    const { decisions, conflicts } = decideMainMoves(root, {
+        ...request,
+        mainLines,
+        decides: (position) => open.has(position) && !firstMoves.has(position),
+    });
+    const main = new Map(
+        [...first, ...decisions, ...conflicts.values()].map(({ boardState, kept }) => [
+            boardState,
+            kept.san,
+        ]),
     );
-    const main = new Map(decided.map(({ boardState, kept }) => [boardState, kept.san]));
     const page = [...open].slice(offset, offset + LISTED_POSITIONS);
     const lines = page.map((position) => {
         const entry = entries.get(position)!;
-        const moves = entry.replies
+        const places = entry.replies
             .filter((reply) => reply.trained)
-            .map((reply) => {
-                const holders = chaptersTraining(repertoire, position, reply.san);
-                const chapters = holders.slice(0, NAMED_CHAPTERS).map((index) => index + 1);
-                const more = holders.length > chapters.length ? ", …" : "";
-                return `${reply.san} (${main.get(position) === reply.san ? "main, " : ""}chapter ${chapters.join(", ")}${more})`;
-            });
+            .map(({ san }) => ({ san, holders: chaptersTraining(repertoire, position, san) }));
+        const moves = places.map(({ san, holders }) => {
+            const chapters = holders.slice(0, NAMED_CHAPTERS).map((index) => index + 1);
+            const more = holders.length > chapters.length ? ", …" : "";
+            return `${san} (${main.get(position) === san ? "main, " : ""}chapter ${chapters.join(", ")}${more})`;
+        });
+        const conflict = conflicts.get(position);
         const note = firstMoves.has(position)
             ? "; the player's first move, left as it is unless keep names it"
-            : main.has(position)
-              ? ""
-              : "; reached only after a move that would be paused";
-        return `- ${lineTo(root, entry.path)}: ${moves.join(", ")}${note}; FEN ${entry.node.fen}`;
+            : conflict
+              ? `; ${cutMainLines(repertoire, conflict)}: left as it is unless keep names it`
+              : main.has(position)
+                ? ""
+                : "; reached only after a move that would be paused";
+        const [{ san, holders }] = places;
+        const mark = holders.reduce(
+            (found, index) => found || positionMark(repertoire, index, position, san),
+            "",
+        );
+        return `- ${lineTo(root, entry.path)}${mark && ` ${mark}`}: ${moves.join(", ")}${note}; FEN ${entry.node.fen}`;
     });
-    const end = offset + page.length;
+    // Whole lines only, so that the offset it goes on from skips none.
+    let room = MAX_TOOL_ANSWER_BYTES - LIST_HEAD_BYTES;
+    const cutAt = lines.findIndex((line) => (room -= bytes(line) + 1) < 0);
+    if (cutAt >= 0) lines.length = Math.max(cutAt, 1);
+    const end = offset + lines.length;
     return ok(
         [
             `Positions with several own moves in training, ${offset + 1} to ${end} of ${open.size}:`,
@@ -187,7 +286,7 @@ function applyChoices(
     repertoire: Repertoire,
     { keep, leave }: Extract<TrainOneMoveRequest, { action: "apply" }>,
 ): PersonalToolOutcome {
-    const { document, root, request, entries, open, firstMoves } = repertoire;
+    const { document, root, request, entries, open, firstMoves, mainLines } = repertoire;
     const left = new Set<string>();
     for (const fen of leave) {
         const named = namedPosition(repertoire, fen);
@@ -212,8 +311,9 @@ function applyChoices(
         }
         choices.set(position, san);
     }
-    const decisions = decideOneReply(root, {
+    const { decisions, conflicts } = decideMainMoves(root, {
         ...request,
+        mainLines,
         choices,
         decides: (position) =>
             choices.has(position) ||
@@ -243,7 +343,16 @@ function applyChoices(
             `${san} ${lineTo(root, entries.get(unreachable)!.path)} would not be trained: it stands only in a paused chapter or after a move that is paused. Keep another move there, or have the player resume that line first.`,
         );
     }
-    if (chapters.length === 0) return ok("Nothing to write: every position is settled already.");
+    const leftOut = leftOutText(
+        repertoire,
+        conflicts,
+        (position) => firstMoves.has(position) && !left.has(position) && !choices.has(position),
+    );
+    if (chapters.length === 0) {
+        const others =
+            leftOut.length > 0 ? "no other position is open" : "every position is settled";
+        return ok([`Nothing to write: ${others}.`, ...leftOut].join("\n"));
+    }
     if (chapters.length > MAX_WRITTEN_CHAPTERS) {
         return nothingWritten(
             `this changes ${chapters.length} chapters, and one answer may write ${MAX_WRITTEN_CHAPTERS}. The player can do it in one step: open the repertoire, "Positions with several moves of yours", "Train only the main moves".`,
@@ -257,17 +366,43 @@ function applyChoices(
     chapters.sort((a, b) => Number(resumes(b)) - Number(resumes(a)));
     return {
         kind: "trainingPauses",
-        text: decidedText(repertoire, decisions, left, choices),
+        text: decidedText(root, decisions, chapters.length, conflicts.size, leftOut),
         chapters,
     };
 }
 
+/** The open positions the call leaves as they are, for a chapter's main line or as first moves. */
+function leftOutText(
+    repertoire: Repertoire,
+    conflicts: ReadonlyMap<string, OneReplyDecision>,
+    isLeftFirst: (position: string) => boolean,
+): string[] {
+    const { root, open, entries } = repertoire;
+    const named = [...conflicts.values()]
+        .slice(0, NAMED_DECISIONS)
+        .map(
+            (decision) =>
+                `${lineTo(root, decision.path)}: left as it is, ${cutMainLines(repertoire, decision)}, and the main move is ${decision.kept.san}`,
+        );
+    const more = conflicts.size - named.length;
+    if (more > 0) named.push(`${more} more positions left as they are for a chapter's main line`);
+    const first = [...open].filter(isLeftFirst).slice(0, NAMED_DECISIONS);
+    for (const position of first) {
+        named.push(
+            `${lineTo(root, entries.get(position)!.path)}: the first moves were left as they are`,
+        );
+    }
+    return named;
+}
+
 function decidedText(
-    { root, open, entries, firstMoves }: Repertoire,
+    root: TreeNode,
     decisions: readonly OneReplyDecision[],
-    left: ReadonlySet<string>,
-    choices: ReadonlyMap<string, string>,
+    chapters: number,
+    conflicts: number,
+    leftOut: readonly string[],
 ): string {
+    const moves = decisions.reduce((sum, { paused }) => sum + paused.length, 0);
     const named = decisions
         .slice(0, NAMED_DECISIONS)
         .map(
@@ -276,15 +411,25 @@ function decidedText(
         );
     if (decisions.length > named.length)
         named.push(`${decisions.length - named.length} more positions`);
-    const first = [...open].filter(
-        (position) => firstMoves.has(position) && !left.has(position) && !choices.has(position),
+    // What the player still has to decide goes first: a long text is cut at its end.
+    return fittingText(
+        [
+            `In all: positions settled ${decisions.length}, moves paused ${moves}, chapters to change ${chapters}, positions left for a chapter's main line ${conflicts}.`,
+            ...leftOut,
+            ...named,
+        ].join("\n"),
     );
-    for (const position of first.slice(0, NAMED_DECISIONS)) {
-        named.push(
-            `${lineTo(root, entries.get(position)!.path)}: the first moves were left as they are`,
-        );
-    }
-    return fittingText(named.join("\n"));
+}
+
+/** The file in the repertoire's index, or `undefined` when that cannot be read now. */
+async function indexedFile(
+    atoms: Pick<Atoms, "get">,
+    file: FileWorkspaceHandle,
+): Promise<IndexedRepertoireFile | undefined> {
+    const workspace = atoms.get(fileWorkspaceAtom);
+    const snapshot = workspace && (await settledRepertoire(workspace));
+    const key = fileWorkspaceKey(file);
+    return snapshot?.files.find((indexed) => indexed.workspaceKey === key);
 }
 
 /**
@@ -311,7 +456,13 @@ export async function trainOneMove(
                 : "the file is too large to be read as one tree.",
         );
     }
-    const repertoire = readRepertoire({ ...document, tree }, atoms.get(confirmedRepliesAtom));
+    const indexed = await indexedFile(atoms, file);
+    if (signal.aborted) return error("tooSlow");
+    const repertoire = readRepertoire(
+        { ...document, tree },
+        atoms.get(confirmedRepliesAtom),
+        indexed,
+    );
     return request.action === "list"
         ? listPositions(repertoire, request.offset)
         : applyChoices(repertoire, request);

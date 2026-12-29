@@ -224,12 +224,13 @@ pub(super) fn write_specs() -> Vec<ToolSpec> {
                           one stays and the others are paused with everything after them, in every \
                           chapter at once. Paused lines stay in the repertoire and leave opponent \
                           preparation too. list names the positions with several own moves in \
-                          training, with their FEN, their moves and the main move, and writes \
-                          nothing. apply settles all of them: keep names other moves than the main \
-                          ones, leave names positions to leave as they are. Positions the player \
-                          confirmed with all their moves are left out, and so are the player's \
-                          first moves of the game, which often stand for whole repertoires, unless \
-                          keep names one. The result has a change id per chapter for undo_changes.",
+                          training, with their FEN, their moves and the main move, each \
+                          position with its [[rep:<code>]] mark, and writes nothing. apply settles all of them: keep names other moves than the main \
+                          ones, leave names positions to leave as they are. Unless keep names one \
+                          of their moves, these stay as they are too: positions the player confirmed \
+                          with all their moves, the player's first moves of the game, which often \
+                          stand for whole repertoires, and positions where the main move would pause \
+                          the main line of a chapter; list and apply name that chapter. The result has a change id per chapter for undo_changes.",
             parameters: json!({
                 "type": "object",
                 "properties": {

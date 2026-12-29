@@ -3,18 +3,22 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle, PersonalToolOutcome, TrainOneMoveRequest } from "@/bindings";
 import type { RepertoireDocument } from "@/state/repertoireDocument";
 import { treeFromLines } from "@/tests/treeFixtures";
-import { defaultTree, getNodeAtPath } from "@/utils/treeReducer";
+import { defaultTree, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 
-const mocks = vi.hoisted(() => ({ document: vi.fn() }));
+const mocks = vi.hoisted(() => ({ document: vi.fn(), repertoire: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({ tauri: {} }));
 vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     currentRepertoireDocument: mocks.document,
 }));
+vi.mock("@/state/settledRepertoire", () => ({ settledRepertoire: mocks.repertoire }));
 
 const { buildDocument } = await import("@/state/repertoireDocument");
-const { confirmedRepliesAtom } = await import("@/state/atoms");
+const { confirmedRepliesAtom, fileWorkspaceAtom } = await import("@/state/atoms");
+const { fileWorkspaceKey } = await import("@/utils/pathCapabilities");
+const { getBoardState } = await import("@/utils/treeReducer");
 const { severalReplies } = await import("@/utils/repertoireLines");
+const { lineText, repertoirePlaceOf } = await import("./repertoireLinks");
 const { answerPersonalTool } = await import("./personalToolHandlers");
 const { MAX_TOOL_ANSWER_BYTES } = await import("./personalToolAnswer");
 const { LISTED_POSITIONS, MAX_WRITTEN_CHAPTERS } = await import("./trainOneMoveTool");
@@ -42,6 +46,7 @@ function documentOf(chapters: Chapter[], color: "white" | "black" = "white") {
 let store: ReturnType<typeof createStore>;
 beforeEach(() => {
     localStorage.clear();
+    mocks.repertoire.mockResolvedValue(null);
     store = createStore();
 });
 async function ask(document: RepertoireDocument, request: TrainOneMoveRequest) {
@@ -68,7 +73,13 @@ const chaptersOf = (outcome: PersonalToolOutcome) => {
 
 const TWO: Chapter[] = [
     { lines: [["e4", "e5", "Nf3", "Nc6"], ["d4"]] },
-    { lines: [["e4", "e5", "Nc3", "Nf6"]] },
+    // Its main line is another one: 2. Nc3 is a side line here.
+    {
+        lines: [
+            ["e4", "c5"],
+            ["e4", "e5", "Nc3", "Nf6"],
+        ],
+    },
 ];
 
 test("list names the positions, their moves with chapters and the main one, and what is left out", async () => {
@@ -148,11 +159,15 @@ test("apply names the marks per chapter, from 1, with its stamp, and leaves firs
         {
             chapter: 2,
             stamp: "s1",
-            moves: [{ moveNumber: 2, side: "white", move: "Nc3", line: [], paused: true }],
+            moves: [
+                { moveNumber: 1, side: "black", move: "c5", line: ["e5", "Nc3"], paused: true },
+            ],
         },
     ]);
     expect(outcome).toMatchObject({
-        text: expect.stringMatching(/Nf3 kept, Nc3 paused[^]*first moves were left/),
+        text: expect.stringMatching(
+            /^In all: positions settled 1, moves paused 1, chapters to change 1, positions left for a chapter's main line 0\.\n.*first moves were left.*\n.*Nf3 kept, Nc3 paused$/,
+        ),
     });
 });
 
@@ -359,7 +374,10 @@ test("a file without one tree or that cannot be read writes nothing", async () =
 
 test("more chapters than one answer may write are refused before anything is written", async () => {
     const chapters = Array.from({ length: MAX_WRITTEN_CHAPTERS + 1 }, () => ({
-        lines: [["e4", "e5", "Nc3"]],
+        lines: [
+            ["e4", "c5"],
+            ["e4", "e5", "Nc3"],
+        ],
     }));
     const main = { lines: [["e4", "e5", "Nf3"]] };
     expect(textOf(await apply(documentOf([main, ...chapters])))).toMatch(
@@ -368,4 +386,142 @@ test("more chapters than one answer may write are refused before anything is wri
     expect(chaptersOf(await apply(documentOf([main, ...chapters.slice(1)])))).toHaveLength(
         MAX_WRITTEN_CHAPTERS,
     );
+});
+
+/** The Caro-Kann with 2. Nc3 in two chapters, and a chapter of its own for 2. Nf3. */
+const CARO = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+const OWN_CHAPTER: Chapter[] = [
+    {
+        lines: [
+            ["e4", "c6", "Nc3", "d5", "d4"],
+            ["e4", "c6", "Nc3", "d5", "d3"],
+            ["e4", "c6", "Nc3", "d5", "e5"],
+        ],
+    },
+    { lines: [["e4", "c6", "Nc3", "d6"]] },
+    { lines: [["e4", "c6", "Nf3", "d5"]] },
+];
+function caroKann() {
+    const document = documentOf(OWN_CHAPTER);
+    document.games[2].tree!.headers.white = "Special\npreparation";
+    return document;
+}
+
+test("a move that is a chapter's main line is not paused unasked, and the answers name the chapter", async () => {
+    const document = caroKann();
+    const text = textOf(await ask(document, { action: "list", offset: 0 }));
+    expect(text).toContain(
+        'Nc3 (main, chapter 1, 2), Nf3 (chapter 3); Nf3 is the main line of chapter 3 "Special preparation": left as it is unless keep names it',
+    );
+
+    const outcome = await apply(document);
+    // The alternative in chapter 1 is settled all the same.
+    expect(chaptersOf(outcome).map(({ chapter, moves }) => [chapter, moves[0].line])).toEqual([
+        [1, ["d3"]],
+    ]);
+    expect(chaptersOf(outcome)[0].moves).toHaveLength(2);
+    expect(outcome).toMatchObject({
+        text: expect.stringMatching(
+            /settled 1, moves paused 2, chapters to change 1, positions left for a chapter's main line 1\.\n.*left as it is, Nf3 is the main line of chapter 3 "Special preparation", and the main move is Nc3\n/,
+        ),
+    });
+
+    // Named by the call, either move is kept.
+    expect(await apply(document, [{ fen: CARO, move: "Nf3" }])).toMatchObject({
+        text: expect.stringContaining("settled 1, moves paused 1, chapters to change 2, "),
+    });
+    const chaptersFor = async (move: string) =>
+        chaptersOf(await apply(document, [{ fen: CARO, move }], [])).map(({ chapter }) => chapter);
+    expect(await chaptersFor("Nc3")).toEqual([1, 3]);
+    expect(await chaptersFor("Nf3")).toEqual([1, 2]);
+});
+
+test("with only such positions open apply writes nothing and says which", async () => {
+    const document = documentOf(OWN_CHAPTER.slice(1));
+    const text = textOf(await apply(document));
+    expect(text).toContain("Nothing to write");
+    expect(text).toContain('Nf3 is the main line of chapter 2 "Chapter 2"');
+});
+
+test("each listed position links to its place, a cut main line to its own chapter", async () => {
+    // In chapter 3 a paused line and a mistake reach the position first, by other move orders.
+    const own = {
+        lines: [
+            ["Nf3", "Nf6", "Ng1", "Ng8", "e4", "c6", "Nf3"],
+            ["Nc3", "Nf6", "Nb1", "Ng8", "e4", "c6", "Nf3"],
+            ["e4", "c6", "Nf3", "d5"],
+        ],
+        marks: [[0]],
+    };
+    const document = documentOf([...OWN_CHAPTER.slice(0, 2), own]);
+    getNodeAtPath(document.games[2].tree!.root, [1]).nags = [4];
+    const indexed = (chapter: number) => {
+        const { tree } = document.games[chapter];
+        const nodes: object[] = [];
+        const add = (node: TreeNode, parent: number, path: number[]) => {
+            const { san, halfMoves, trainingPaused: paused } = node;
+            const mistake = node.nags.includes(4);
+            const boardState = getBoardState(node.fen);
+            const at =
+                nodes.push({ boardState, parent, san, halfMoves, path, paused, mistake }) - 1;
+            node.children.forEach((child, index) => add(child, at, [...path, index]));
+        };
+        add(tree!.root, -1, []);
+        return { chapter, headers: tree!.headers, nodes };
+    };
+    const files = [
+        { workspaceKey: "another", chapters: [] },
+        { workspaceKey: fileWorkspaceKey(file), chapters: [0, 1, 2].map(indexed) },
+    ];
+    mocks.repertoire.mockResolvedValue({ files });
+    store.set(fileWorkspaceAtom, file);
+    const list = { action: "list", offset: 0 } as const;
+    const text = textOf(await ask(document, list));
+    const placeOf = (before: RegExp, text: string) => {
+        const code = new RegExp(`${before.source} \\[\\[rep:([^\\]]+)\\]\\]`).exec(text)?.[1];
+        const place = repertoirePlaceOf(files as never, code ?? "")?.chapter;
+        return (
+            place && [
+                place.indexed.chapter,
+                lineText(place.indexed, place.nodeIndex).replaceAll("\u00a0", " "),
+            ]
+        );
+    };
+    expect(placeOf(/after 1\. ?e4 c6/, text)).toEqual([0, "1. e4 c6"]);
+    expect(placeOf(/chapter 3 "Chapter 3"/, text)).toEqual([2, "1. e4 c6"]);
+    // Without the first chapter in the index the link goes to the next one that trains the move.
+    files[1].chapters.shift();
+    const later = textOf(await ask(document, list));
+    expect(placeOf(/after 1\. ?e4 c6/, later)).toEqual([1, "1. e4 c6"]);
+    // A chapter the index does not hold yet has no link, and the list still answers.
+    files[1].chapters.pop();
+    expect(textOf(await ask(document, list))).toContain('chapter 3 "Chapter 3": left');
+});
+
+test("a page of long lines ends early, and the next offset skips none", async () => {
+    const shuffle = ["Nf3", "Nf6", "Ng1", "Ng8"];
+    const long = Array.from({ length: 400 }, (_, ply) => shuffle[ply % 4]);
+    const replies = ["e5", "e6", "d5", "d6", "c5", "c6", "a5", "a6", "b5", "b6", "f5", "f6"];
+    const document = documentOf([
+        {
+            lines: replies.flatMap((reply) => [
+                [...long, "e4", reply, "a3"],
+                [...long, "e4", reply, "h3"],
+            ]),
+        },
+    ]);
+    const seen: string[] = [];
+    for (let offset: number | undefined = 0, pages = 0; offset !== undefined; pages++) {
+        expect(pages).toBeLessThan(replies.length);
+        const text = textOf(await ask(document, { action: "list", offset }));
+        expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(MAX_TOOL_ANSWER_BYTES);
+        expect(text).not.toContain("(cut to fit)");
+        seen.push(...(text.match(/FEN .*/g) ?? []));
+        const more = /list with offset (\d+)/.exec(text);
+        expect(pages > 0 || more !== null).toBe(true);
+        offset = more ? Number(more[1]) : undefined;
+    }
+    // The start position comes back on the way and has two moves too: 1. Nf3 and the late e4.
+    expect(seen).toHaveLength(replies.length + 1);
+    expect(new Set(seen).size).toBe(replies.length + 1);
 });

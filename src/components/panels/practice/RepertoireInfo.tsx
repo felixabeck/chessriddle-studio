@@ -703,6 +703,7 @@ function RepertoireView() {
               orientation,
               startPath,
               inactive,
+              document: mergedDocument,
               chapterOnly,
               pauseUnavailable,
               goToMove,

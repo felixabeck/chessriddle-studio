@@ -3,8 +3,11 @@ import { firstPracticeCards } from "@/components/files/opening";
 import { buildDocument } from "@/state/repertoireDocument";
 import { treeFromLines } from "@/tests/treeFixtures";
 import {
+    decideMainMoves,
     decideOneReply,
     firstMovePositions,
+    mainLineMoves,
+    type MainMovesRequest,
     nodesOfPausedChapters,
     type OneReplyRequest,
     pauseChangesFor,
@@ -274,16 +277,16 @@ describe("one own move per position", () => {
     });
 });
 
-describe("chapters with paused training", () => {
-    const chapter = (index: number, lines: string[][], paused = false) => {
-        const tree = { ...defaultTree(), root: treeFromLines(lines) };
-        tree.headers.orientation = "white";
-        if (paused) tree.headers.other = { Training: "paused" };
-        return { index, stamp: `s${index}`, parsed: { tree, losses: [] } };
-    };
-    const documentOf = (...chapters: ReturnType<typeof chapter>[]) =>
-        buildDocument("r", chapters, null);
+const chapter = (index: number, lines: string[][], paused = false) => {
+    const tree = { ...defaultTree(), root: treeFromLines(lines) };
+    tree.headers.orientation = "white";
+    if (paused) tree.headers.other = { Training: "paused" };
+    return { index, stamp: `s${index}`, parsed: { tree, losses: [] } };
+};
+const documentOf = (...chapters: ReturnType<typeof chapter>[]) =>
+    buildDocument("r", chapters, null);
 
+describe("chapters with paused training", () => {
     test("a paused chapter's move never takes the place of an active one", () => {
         const document = documentOf(
             chapter(0, [["e4", "c5", "Nc3", "Nc6"]], true),
@@ -384,5 +387,125 @@ describe("chapters with paused training", () => {
     test("without a paused chapter every node counts", () => {
         const document = documentOf(chapter(0, [["e4", "c5"]]));
         expect(nodesOfPausedChapters(document.tree!.root, document).size).toBe(0);
+    });
+});
+
+describe("chapters with main lines of their own", () => {
+    /** What is paused and what is left at a conflict, as moves. */
+    const decide = (
+        document: ReturnType<typeof documentOf>,
+        request: Partial<MainMovesRequest> = {},
+    ) => {
+        const { root } = document.tree!;
+        const { decisions, conflicts } = decideMainMoves(root, {
+            color: "white",
+            inactive: nodesOfPausedChapters(root, document),
+            mainLines: mainLineMoves(document),
+            ...request,
+        });
+        return {
+            paused: decisions.flatMap(({ paused }) => paused),
+            left: [...conflicts.values()].map(({ kept, paused }) => [kept.san, ...paused]),
+        };
+    };
+
+    test("the main line follows the first move in training, and names every chapter that plays it", () => {
+        const second = chapter(1, [
+            ["e4", "c6", "Nf3"],
+            ["e4", "c6", "Nc3"],
+        ]);
+        getNodeAtPath(second.parsed.tree.root, [0, 0, 0]).trainingPaused = true;
+        const document = documentOf(
+            chapter(0, [["e4", "c6", "Nc3", "d5"]]),
+            second,
+            chapter(2, [["e4", "c6", "d4"]], true),
+        );
+        const played = mainLineMoves(document).get(stateAt(document.tree!.root, [0, 0]));
+        expect([...played!]).toEqual([["Nc3", [0, 1]]]);
+    });
+
+    test("a chapter that repeats a position is named once, and a marked mistake ends no main line", () => {
+        const first = chapter(0, [
+            ["Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "d5"],
+            ["Nf3", "Nf6", "Nc3"],
+        ]);
+        const { root } = first.parsed.tree;
+        const moves = mainLineMoves(documentOf(first));
+        expect([...moves.get(stateAt(root, []))!]).toEqual([["Nf3", [0]]]);
+        getNodeAtPath(root, [0, 0, 0]).nags = [4];
+        const marked = mainLineMoves(documentOf(first));
+        expect([...marked.get(stateAt(root, [0, 0]))!]).toEqual([["Nc3", [0]]]);
+    });
+
+    test("a side variation is paused, a chapter's main line is left to the player", () => {
+        const side = [
+            ["e4", "c6", "Nc3"],
+            ["e4", "c6", "Nf3"],
+        ];
+        expect(decide(documentOf(chapter(0, side)))).toEqual({ paused: ["Nf3"], left: [] });
+        const own = documentOf(chapter(0, side), chapter(1, [["e4", "c6", "Nf3", "d5"]]));
+        expect(decide(own)).toEqual({ paused: [], left: [["Nc3", "Nf3"]] });
+        // A paused chapter is not in training: nothing of it can be cut.
+        const paused = documentOf(chapter(0, side), chapter(1, [["e4", "c6", "Nf3", "d5"]], true));
+        expect(decide(paused)).toEqual({ paused: ["Nf3"], left: [] });
+    });
+
+    test("a chosen move and an accepted position are decided all the same", () => {
+        const document = documentOf(
+            chapter(0, [["e4", "c6", "Nc3"]]),
+            chapter(1, [["e4", "c6", "Nf3"]]),
+        );
+        const position = stateAt(document.tree!.root, [0, 0]);
+        expect(decide(document, { choices: new Map([[position, "Nf3"]]) })).toEqual({
+            paused: ["Nc3"],
+            left: [],
+        });
+        expect(decide(document, { accepts: (at) => at === position })).toEqual({
+            paused: ["Nf3"],
+            left: [],
+        });
+        expect(decide(document, { decides: () => false })).toEqual({ paused: [], left: [] });
+    });
+
+    test("what stays in training at a conflict keeps the positions after it in the step", () => {
+        const document = documentOf(
+            chapter(0, [["e4", "c6", "Nc3"]]),
+            chapter(1, [
+                ["e4", "c6", "Nf3", "d5", "d3"],
+                ["e4", "c6", "Nf3", "d5", "e5"],
+            ]),
+            chapter(2, [["e4", "c6", "Nf3", "d6", "d4"]]),
+            chapter(3, [["e4", "c6", "Nf3", "d6", "h3"]]),
+        );
+        expect(decide(document)).toEqual({
+            paused: ["e5"],
+            left: [
+                ["Nc3", "Nf3"],
+                ["d4", "h3"],
+            ],
+        });
+    });
+
+    test("a main line reaches the position by another move order", () => {
+        const document = documentOf(
+            chapter(0, [["d4", "d5", "c4", "e6", "Nc3"]]),
+            chapter(1, [["c4", "e6", "d4", "d5", "Nf3"]]),
+        );
+        const { root } = document.tree!;
+        const first = firstMovePositions(root, "white");
+        const decides = (position: string) => !first.has(position);
+        expect(decide(document, { decides })).toEqual({ paused: [], left: [["Nc3", "Nf3"]] });
+    });
+
+    test("a chapter outside the tree has no main line here", () => {
+        const black = chapter(2, [["e4", "c6", "Nf3"]]);
+        black.parsed.tree.headers.orientation = "black";
+        const lines = [
+            ["e4", "c6", "Nc3"],
+            ["e4", "c6", "Nf3"],
+        ];
+        const document = documentOf(chapter(0, lines), chapter(1, [["e4", "c6", "Nc3"]]), black);
+        expect(document.games[2].inTree).toBe(false);
+        expect(decide(document)).toEqual({ paused: ["Nf3"], left: [] });
     });
 });

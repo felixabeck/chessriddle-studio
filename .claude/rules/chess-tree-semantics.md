@@ -113,7 +113,8 @@ field, whether a move is paused.
 Leaving one own move per position in training goes through `decideOneReply` and `pauseChangesFor`
 (`src/utils/oneReplyTraining.ts`, `d-20261229-08`), for the panel and the Coach alike. A merged tree
 does not show a chapter's `[Training "paused"]`: pass `nodesOfPausedChapters` as `inactive`, or a
-paused chapter's move is kept and the active one paused.
+paused chapter's move is kept and the active one paused. Settling many positions at once goes through
+`decideMainMoves`, which leaves a position alone where a chapter's main line would be paused.
 
 ## DO
 

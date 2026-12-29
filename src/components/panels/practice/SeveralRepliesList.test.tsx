@@ -4,6 +4,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildFromTree, firstPracticeCards } from "@/components/files/opening";
+import { buildDocument } from "@/state/repertoireDocument";
 import { confirmedRepliesAtom, moveNotationTypeAtom } from "@/state/atoms";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -347,4 +348,134 @@ test("without a way to pause the list only shows, and says when the file is the 
   expect(host.querySelector("[data-replies-train-main], [data-replies-train-only]")).toBeNull();
   expect(host.textContent).toContain("Board.Repertoire.Replies.PauseUnavailable");
   expect(host.textContent).toContain("Board.Repertoire.Replies.ChapterOnly");
+});
+
+/** A White repertoire's document, each chapter its name and lines. */
+function documentOf(chapters: { white: string; lines: string[][] }[]) {
+  return buildDocument(
+    "r",
+    chapters.map(({ white, lines }, index) => {
+      const tree = { ...defaultTree(), root: treeFromLines(lines) };
+      tree.headers = { ...tree.headers, white, orientation: "white" };
+      return { index, stamp: `s${index}`, parsed: { tree, losses: [] } };
+    }),
+    null,
+  );
+}
+
+test("a chapter's own main line starts unticked and named; a tick or a chosen move settles it", async () => {
+  const repertoireDocument = documentOf([
+    { white: "Classical", lines: [["e4", "c6", "Nc3", "d5"]] },
+    { white: "Advance", lines: [["e4", "c6", "Nc3", "d6"]] },
+    { white: "", lines: [["e4", "c6", "Nc3", "g6"]] },
+    { white: "Special", lines: [["e4", "c6", "Nf3"]] },
+  ]);
+  const store = storeOf(repertoireDocument.tree!.root);
+  const { draw } = await renderList(store, undefined, { document: repertoireDocument });
+  const named = () =>
+    [...host.querySelectorAll<HTMLElement>("[data-replies-main-line]")].map(
+      ({ textContent, dataset }) =>
+        // The move number and its move are kept on one line by a no-break space.
+        [textContent, dataset.tooltip].map((shown) => shown?.replaceAll("\u00a0", " ")),
+    );
+  expect(named()).toEqual([]);
+  await click(host.querySelector("[data-replies-train-main]"));
+  expect(tickOf("0.0").checked).toBe(false);
+  const text = (move: string, names: string) =>
+    `Board.Repertoire.Replies.MainLineOf ${JSON.stringify({ move, chapters: names })}`;
+  const fallback = 'Databases.Preparation.ChapterFallback {"number":3}';
+  expect(named()).toEqual([
+    [text("2. Nc3", "Classical, Advance (+1)"), text("2. Nc3", `Classical, Advance, ${fallback}`)],
+    [text("2. Nf3", "Special"), text("2. Nf3", "Special")],
+  ]);
+  const apply = () => host.querySelector<HTMLButtonElement>("[data-replies-apply]")!;
+  expect(apply().disabled).toBe(true);
+
+  // A tick keeps the main move, a click on the other move keeps that one.
+  await click(tickOf("0.0"));
+  expect(tickOf("0.0").checked).toBe(true);
+  expect(reply("0.0", "Nc3").getAttribute("aria-pressed")).toBe("true");
+  await click(reply("0.0", "Nf3"));
+  expect(reply("0.0", "Nf3").getAttribute("aria-pressed")).toBe("true");
+  expect(named()).toHaveLength(2);
+  // Unticked again the entry keeps its note, and a new tick the chosen move.
+  await click(tickOf("0.0"));
+  expect(tickOf("0.0").checked).toBe(false);
+  expect(named()).toHaveLength(2);
+  await click(tickOf("0.0"));
+  await click(apply());
+  await draw();
+  expect(pausedLines(store)).toEqual(["e4 c6 Nc3"]);
+});
+
+test("the named chapters follow the move that is kept, not the order of the moves", async () => {
+  // The first chapter reaches 1. e4 c6 two moves later, but comes first in the tree: 2. Nf3 of the
+  // second chapter stands nearest the start and is the main move.
+  const late = ["Nf3", "Nf6", "Ng1", "Ng8", "e4", "c6", "Nc3"];
+  const side = [
+    ["d4", "d5"],
+    ["e4", "c6", "Nf3"],
+  ];
+  const named = () =>
+    [...host.querySelectorAll<HTMLElement>("[data-replies-main-line]")].map(
+      ({ dataset }) => dataset.repliesMainLine,
+    );
+  const preview = async (chapters: { white: string; lines: string[][] }[]) => {
+    const document = documentOf(chapters);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await renderList(storeOf(document.tree!.root), undefined, { document });
+    await click(host.querySelector("[data-replies-train-main]"));
+  };
+  await preview([
+    { white: "Late", lines: [late] },
+    { white: "Side", lines: side },
+  ]);
+  expect(tickOf("0.0.0.0.0.0").checked).toBe(false);
+  expect(named()).toEqual(["Nc3"]);
+  // Unticking a conflict again keeps its note.
+  await click(tickOf("0.0.0.0.0.0"));
+  await click(tickOf("0.0.0.0.0.0"));
+  expect(named()).toEqual(["Nc3"]);
+
+  // The other way round the main move is the main line, and nothing is cut.
+  await preview([
+    { white: "Late", lines: [[...late.slice(0, 6), "d4"], late] },
+    { white: "Near", lines: [["e4", "c6", "d4"]] },
+  ]);
+  expect(tickOf("0.0.0.0.0.0").checked).toBe(true);
+  expect(named()).toEqual([]);
+  await click(reply("0.0.0.0.0.0", "Nc3"));
+  expect(named()).toEqual(["d4"]);
+});
+
+test("a conflict that only a choice further up brings about is named too", async () => {
+  // After 1. e4 e5 the way over 2. Nf3 plays only 4. d3, the way over 2. Nc3 plays 4. a3 first.
+  const document = documentOf([
+    {
+      white: "One",
+      lines: [
+        ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "d3"],
+        ["e4", "e5", "Nc3", "Nc6", "Nf3", "Nf6", "a3"],
+        ["e4", "e5", "Nc3", "Nc6", "Nf3", "Nf6", "d3"],
+      ],
+    },
+  ]);
+  await renderList(storeOf(document.tree!.root), undefined, { document });
+  await click(host.querySelector("[data-replies-train-main]"));
+  const named = () =>
+    [...host.querySelectorAll<HTMLElement>("[data-replies-main-line]")].map(
+      ({ dataset }) => dataset.repliesMainLine,
+    );
+  expect(named()).toEqual([]);
+  const later = "0.0.0.0.0.0";
+  // Over the main move 2. Nf3 only 4. d3 stays in training there.
+  expect(entry(later)).toBeNull();
+  await click(reply("0.0", "Nc3"));
+  expect(tickOf(later).checked).toBe(false);
+  expect(named()).toEqual(["Nf3", "d3"]);
+  await click(tickOf(later));
+  await click(tickOf(later));
+  expect(tickOf(later).checked).toBe(false);
+  expect(named()).toEqual(["Nf3", "d3"]);
 });

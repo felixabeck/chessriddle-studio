@@ -1,7 +1,7 @@
 /**
- * Training one own move per position (d-20261229-08): where a repertoire holds several own moves, one
+ * Training one own move per position (d-20261229-08, d-20261229-12): where a repertoire holds several own moves, one
  * stays in training and the others are paused. `decideOneReply` says which move each position keeps,
- * `pauseChangesFor` turns the decisions into pause marks of one tree. The Repertoire panel applies
+ * `decideMainMoves` does so without cutting a chapter's main line unasked, `pauseChangesFor` turns the decisions into pause marks of one tree. The Repertoire panel applies
  * them to the tab's tree, the Coach to each chapter.
  */
 import type { RepertoireDocument } from "@/state/repertoireDocument";
@@ -46,6 +46,12 @@ export type OneReplyRequest = {
 
 const NO_NODES: ReadonlySet<TreeNode> = new Set();
 type Place = { node: TreeNode; path: number[] };
+
+/**
+ * The own moves on the chapters' main lines: per position (`getBoardState`) and move (SAN) the file
+ * indices of the chapters whose main line plays it, ascending.
+ */
+export type MainLineMoves = ReadonlyMap<string, ReadonlyMap<string, readonly number[]>>;
 
 /** Whether training reaches `child`, with the pause of the position's chosen move taken off. */
 function isTrained(
@@ -113,6 +119,68 @@ export function nodesOfPausedChapters(
         }
     }
     return inactive;
+}
+
+/**
+ * The own moves on the main line of each chapter with active training. A main line follows the first
+ * move in training at every position, the one practice asks there.
+ */
+export function mainLineMoves(
+    document: Extract<RepertoireDocument, { status: "ready" }>,
+): MainLineMoves {
+    const { color, games } = document;
+    const moves = new Map<string, Map<string, number[]>>();
+    for (const game of games) {
+        if (!game.inTree || game.trainingPaused || !game.tree) continue;
+        const next = (node: TreeNode) =>
+            node.children.find((child) => isTrained(node, child, color, NO_NODES, undefined));
+        let node = game.tree.root;
+        for (let child = next(node); child; node = child, child = next(node)) {
+            if (!isUserToMove(node.halfMoves, color)) continue;
+            const position = getBoardState(node.fen);
+            const played = moves.get(position) ?? new Map<string, number[]>();
+            moves.set(position, played);
+            const chapters = played.get(child.san!) ?? [];
+            played.set(child.san!, chapters);
+            // A main line that repeats a position plays there once more.
+            if (chapters.at(-1) !== game.index) chapters.push(game.index);
+        }
+    }
+    return moves;
+}
+
+export type MainMovesRequest = OneReplyRequest & {
+    mainLines: MainLineMoves;
+    /** Whether a position (`getBoardState`) keeps its main move whatever main line that pauses. */
+    accepts?: (boardState: string) => boolean;
+};
+
+/**
+ * `decideOneReply` that leaves a position as it is where its main move would pause a move on a
+ * chapter's main line, unless the position's move is chosen or `accepts` names the position: which of the two chapters stays in training is the player's decision. `conflicts` holds
+ * what would be decided at each position left for that reason.
+ */
+export function decideMainMoves(
+    root: TreeNode,
+    { mainLines, accepts, ...request }: MainMovesRequest,
+): { decisions: OneReplyDecision[]; conflicts: ReadonlyMap<string, OneReplyDecision> } {
+    const conflicts = new Map<string, OneReplyDecision>();
+    for (;;) {
+        const decisions = decideOneReply(root, {
+            ...request,
+            decides: (position) =>
+                !conflicts.has(position) && request.decides?.(position) !== false,
+        });
+        const cut = decisions.filter(
+            ({ boardState, kept, paused }) =>
+                !kept.chosen &&
+                !accepts?.(boardState) &&
+                paused.some((san) => mainLines.get(boardState)?.has(san)),
+        );
+        if (cut.length === 0) return { decisions, conflicts };
+        // What stays in training here may bring positions further down back: decide again.
+        for (const decision of cut) conflicts.set(decision.boardState, decision);
+    }
 }
 
 /**

@@ -69,9 +69,13 @@ export function chapterLabel(chapter: IndexedRepertoireChapter): string {
     return titleText(lineTitleOf(chapter.headers), chapter.chapter);
 }
 
-/** `title` of the chapter at `index` (from 0) on one line, else the chapter's number. */
-export function titleText({ name, idea }: LineTitle, index: number): string {
-    return [name, idea].filter(Boolean).join(" – ") || `Chapter ${index + 1}`;
+/** `title` of the chapter at `index` (from 0) on one line, else `fallback`: the chapter's number. */
+export function titleText(
+    { name, idea }: LineTitle,
+    index: number,
+    fallback = `Chapter ${index + 1}`,
+): string {
+    return [name, idea].filter(Boolean).join(" – ") || fallback;
 }
 
 function placeCheck(chapter: IndexedRepertoireChapter, nodeIndex: number): string {
