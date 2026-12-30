@@ -316,7 +316,7 @@ export function TrainingThisWeekView({
             <Stack gap="sm">
               <div className={classes.sectionHeading}>
                 <Title order={2} size="h4">
-                  {t("Coach.Training.Tab.Week")}
+                  {t("Coach.Training.Period.Week")}
                 </Title>
                 <Text
                   size="xs"

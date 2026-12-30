@@ -2160,6 +2160,22 @@ describe("TrainingSection", () => {
     });
     expect(container.querySelector('[data-testid="training-week-error"]')).toBeNull();
     expect(container.querySelector('[data-testid="training-week-empty-notes"]')).not.toBeNull();
+
+    // From next week back to the previous one: the card with that week's figures does not call it
+    // "This week".
+    for (let step = 0; step < 2; step += 1) {
+      await act(async () => {
+        (
+          container.querySelector('[data-testid="training-week-prev"]') as HTMLButtonElement
+        ).click();
+      });
+    }
+    expect(container.querySelector('[data-testid="training-week-range"]')?.textContent).toBe(
+      formatCalendarDateRange("2026-11-16", "2026-11-22", undefined),
+    );
+    const summaryCard = container.querySelector('[data-testid="training-week-summary"]');
+    expect(summaryCard?.closest("[inert]")).toBeNull();
+    expect(summaryCard?.querySelector("h2")?.textContent).toBe("Coach.Training.Period.Week");
   });
 
   test("session dialog defaults date to today, validates fields, handles failed load with retry and no save, ignores late load answers, and shows native errors at top", async () => {
