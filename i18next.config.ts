@@ -39,9 +39,4 @@ export default defineConfig({
         preservePatterns: ["TimeControl.*", "Annotate.*", "GoMode.*", "Errors.*"],
         sort: true,
     },
-    types: {
-        input: ["src/translation/en-US.json"],
-        output: "src/i18next.d.ts",
-        resourcesFile: "src/types/resources.d.ts",
-    },
 });
