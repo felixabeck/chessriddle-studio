@@ -140,6 +140,7 @@ fn unusable_line(error: NoteGameError) -> &'static str {
 }
 
 /// Where a turn reads the games its answer names.
+#[derive(Clone)]
 pub(crate) struct AnswerGameSource<'a> {
     pub lookup: &'a LookupList,
     pub review_sources: &'a [ReviewSourceInput],
@@ -177,7 +178,6 @@ impl<'a> AnswerGames<'a> {
     }
 
     /// Already read games, by the key a mark names them with.
-    #[cfg(test)]
     pub(crate) fn of(games: impl IntoIterator<Item = (String, AnswerGame)>) -> Self {
         Self {
             source: None,

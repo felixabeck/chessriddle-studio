@@ -784,6 +784,75 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         });
     });
 
+    test.each([
+        { type: "cancelled" },
+        { type: "failed", error: "network" },
+        { type: "completed" },
+    ] as const)(
+        "resolved marks stay through a new round and an early end, and a finished answer replaces them: $type",
+        async (end) => {
+            const store = createStore();
+            store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+            const command = deferred<PersonalTurnUpdate>();
+            let turn = "";
+            mocks.personalTurn.mockImplementationOnce((id: string) => {
+                turn = id;
+                return command.promise;
+            });
+            const sent = sendPersonalCoachMessage(store, {
+                question: "Which move?",
+                connection: "conn-1",
+                model: "gpt-test",
+                effort: null,
+                language: "en-US",
+                page: "coach",
+            });
+            await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+            const move = (san: string): PersonalSegment => ({
+                type: "gameMove",
+                halfMoves: 1,
+                san,
+                startFen: null,
+                fen: `after ${san}`,
+            });
+            const marks = (...sans: string[]): PersonalTurnUpdate => ({
+                type: "marks",
+                marks: sans.map((san) => ({ written: `move:1.${san}`, segment: move(san) })),
+            });
+            const apply = (update: PersonalTurnUpdate) =>
+                applyPersonalTurnEvent(store, { turn, update });
+            apply(marks("e4"));
+            apply({ type: "text", delta: "First [[move:1.e4]]" });
+            apply({ type: "reset" });
+            apply({ type: "text", delta: "Then [[move:1.d4]] [[move:1.c4]]" });
+            apply(marks("d4"));
+            expect([...(store.get(personalRunningTurnAtom)?.marks?.keys() ?? [])]).toEqual([
+                "move:1.e4",
+                "move:1.d4",
+            ]);
+
+            const text = "Then [[move:1.d4]] [[move:1.c4]]";
+            const decided: PersonalSegment[] = [{ type: "text", text: "Then 1.d4 1.c4" }];
+            command.resolve(
+                end.type === "completed" ? { ...end, text, segments: decided } : { ...end, text },
+            );
+            await sent;
+            expect(store.get(personalConversationAtom).messages[1]).toMatchObject({
+                state: end.type,
+                text,
+                // The finished answer decides, whatever was shown while it was written.
+                segments:
+                    end.type === "completed"
+                        ? decided
+                        : [
+                              { type: "text", text: "Then " },
+                              move("d4"),
+                              { type: "text", text: " 1.c4" },
+                          ],
+            });
+        },
+    );
+
     test("Carried item 1: revoking acceptance during reservation cancels ticket and ends turn as cancelled", async () => {
         const store = createStore();
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);

@@ -1,7 +1,7 @@
 import { Text } from "@mantine/core";
 import { ArrowUpRight } from "lucide-react";
 import type { TFunction } from "i18next";
-import { type ReactNode, useCallback, useRef } from "react";
+import { memo, type ReactNode, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
@@ -130,6 +130,87 @@ function CoachGameMoveButton({
   );
 }
 
+/** How `game` is opened at a position of it; `undefined` where nothing opens games. */
+function useGameOpener(games: CoachAnswerGames | undefined) {
+  const { t, i18n } = useTranslation();
+  return (game: PersonalAnswerGame, fen: string) =>
+    games && {
+      label: personalGameLinkLabel(t, game.game, i18n.language),
+      open: () => games.open(game, fen),
+    };
+}
+
+/**
+ * A checked line of an answer. Memoized like `AnswerMove`: an answer that is being written renders
+ * many times a second, and each of them looks its position up in the board's whole game.
+ */
+const AnswerLine = memo(function AnswerLine({
+  line,
+  fen,
+  orientation,
+  standalone,
+  spokenIndex,
+  insertTarget,
+  games,
+}: {
+  line: CoachAnswerLine;
+  fen: string;
+  orientation: "white" | "black";
+  standalone: boolean;
+  spokenIndex: number | undefined;
+  insertTarget?: (line: CoachAnswerLine) => (() => void) | undefined;
+  games?: CoachAnswerGames;
+}) {
+  const { t } = useTranslation();
+  const openerOf = useGameOpener(games);
+  const game = line.game ?? games?.asked ?? null;
+  const elsewhere = game !== null && !games?.shows(game);
+  const open = elsewhere && openerOf(game, line.atFen ?? line.startFen ?? fen);
+  return (
+    <CoachLine
+      fen={line.startFen ?? fen}
+      san={line.san}
+      orientation={elsewhere ? game.orientation : orientation}
+      standalone={standalone}
+      spokenIndex={spokenIndex}
+      onInsert={elsewhere ? undefined : insertTarget?.(line)}
+      openGame={
+        open
+          ? { label: t("PersonalCoach.Line.OpenGame", { game: open.label }), open: open.open }
+          : undefined
+      }
+    />
+  );
+});
+
+/** A checked move of an answer, going to the board's game or opening its own. */
+const AnswerMove = memo(function AnswerMove({
+  move,
+  spoken,
+  orientation,
+  moveTarget,
+  games,
+}: {
+  move: CoachGameMove;
+  spoken: boolean;
+  orientation: "white" | "black";
+  moveTarget?: (move: CoachGameMove) => (() => void) | undefined;
+  games?: CoachAnswerGames;
+}) {
+  const openerOf = useGameOpener(games);
+  const game = move.game ?? games?.asked ?? null;
+  const onGoTo = game === null || games?.shows(game) ? moveTarget?.(move) : undefined;
+  return (
+    <CoachGameMoveButton
+      move={move}
+      spoken={spoken}
+      orientation={onGoTo || !game ? orientation : game.orientation}
+      onGoTo={onGoTo}
+      openGame={game ? openerOf(game, move.fen) : undefined}
+    />
+  );
+});
+
 const NOTHING_SPOKEN: readonly SpokenRange[] = [];
 
 /**
@@ -175,15 +256,8 @@ export function CoachSegments({
   /** The places of the sentence being read aloud. */
   spokenRanges?: readonly SpokenRange[];
 }) {
-  const { t, i18n } = useTranslation();
   const [spokenSegment, spokenMove] = spokenMarker?.split(":").map(Number) ?? [];
   const spokenAt = (index: number) => spokenRanges.find((range) => range.segment === index);
-  /** How `game` is opened at `fen`. */
-  const opening = (game: PersonalAnswerGame, fen: string) =>
-    games && {
-      label: personalGameLinkLabel(t, game.game, i18n.language),
-      open: () => games.open(game, fen),
-    };
   return (
     <div className={classes.answer}>
       {segments.map((segment, index) => {
@@ -197,30 +271,19 @@ export function CoachSegments({
                 spoken={spokenAt(index)?.text}
               />
             );
-          case "line": {
-            const game = segment.game ?? games?.asked ?? null;
-            const elsewhere = game !== null && !games?.shows(game);
-            const open = elsewhere && opening(game, segment.atFen ?? segment.startFen ?? fen);
+          case "line":
             return (
-              <CoachLine
+              <AnswerLine
                 key={index}
-                fen={segment.startFen ?? fen}
-                san={segment.san}
-                orientation={elsewhere ? game.orientation : orientation}
+                line={segment}
+                fen={fen}
+                orientation={orientation}
                 standalone={standalone}
                 spokenIndex={spokenSegment === index ? spokenMove : undefined}
-                onInsert={elsewhere ? undefined : insertTarget?.(segment)}
-                openGame={
-                  open
-                    ? {
-                        label: t("PersonalCoach.Line.OpenGame", { game: open.label }),
-                        open: open.open,
-                      }
-                    : undefined
-                }
+                insertTarget={insertTarget}
+                games={games}
               />
             );
-          }
           case "game":
           case "puzzle":
           case "repertoire":
@@ -233,20 +296,17 @@ export function CoachSegments({
                 {renderLink(segment, index)}
               </span>
             );
-          case "gameMove": {
-            const game = segment.game ?? games?.asked ?? null;
-            const onGoTo = game === null || games?.shows(game) ? moveTarget?.(segment) : undefined;
+          case "gameMove":
             return (
-              <CoachGameMoveButton
+              <AnswerMove
                 key={index}
                 move={segment}
                 spoken={Boolean(spokenAt(index))}
-                orientation={onGoTo || !game ? orientation : game.orientation}
-                onGoTo={onGoTo}
-                openGame={game ? opening(game, segment.fen) : undefined}
+                orientation={orientation}
+                moveTarget={moveTarget}
+                games={games}
               />
             );
-          }
         }
       })}
     </div>

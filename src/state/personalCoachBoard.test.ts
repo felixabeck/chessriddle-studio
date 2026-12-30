@@ -596,6 +596,47 @@ describe("the board part of a personal turn (step 4, K1)", () => {
         expect(boundedMainLine([...atBound, "g1f3"])).toEqual([]);
     });
 
+    test("a stopped board answer keeps its resolved moves with the board and game they are from", async () => {
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        const command = deferred<PersonalTurnUpdate>();
+        mocks.personalTurn.mockReturnValueOnce(command.promise);
+        const board = { ...boardSend(tab, tree), origin: "database:db-1:9" };
+        const sent = sendPersonalCoachMessage(atoms, request(board));
+        await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalled());
+        const turn = mocks.personalTurn.mock.calls[0][0] as string;
+        const segment = {
+            type: "gameMove" as const,
+            halfMoves: 1,
+            san: "e4",
+            startFen: null,
+            fen: "after e4",
+        };
+        const game = {
+            game: {
+                sourceId: "src",
+                contentId: "c",
+                rowNumberHint: 9,
+                players: "Me – Elena",
+                dateKey: null,
+                analysisKey: null,
+            },
+            orientation: "white" as const,
+        };
+        applyPersonalTurnEvent(atoms, {
+            turn,
+            update: { type: "marks", marks: [{ written: "move:1.e4", segment }] },
+        });
+        applyPersonalTurnEvent(atoms, { turn, update: { type: "boardGame", game } });
+        command.resolve({ type: "cancelled", text: "[[move:1.e4]]" });
+        await sent;
+        expect(atoms.get(personalConversationAtom).messages[1]).toMatchObject({
+            state: "cancelled",
+            segments: [segment],
+            board: { fen: board.fen, path: board.path, tab, origin: "database:db-1:9", game },
+        });
+    });
+
     test("an engine or database activity carries its line into the running turn", async () => {
         const atoms = acceptedStore();
         const { tab, tree } = openTab();

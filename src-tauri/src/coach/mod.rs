@@ -37,6 +37,7 @@ pub(crate) mod game_note_tools;
 pub(crate) mod grok;
 pub(crate) mod http;
 pub(crate) mod lines;
+pub(crate) mod live_marks;
 pub(crate) mod lookup_record;
 pub(crate) mod material_file;
 pub(crate) mod material_parts;

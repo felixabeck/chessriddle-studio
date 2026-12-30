@@ -11,6 +11,7 @@ import type {
     PersonalTurnWork,
     ReviewSourceInput,
 } from "@/bindings";
+import { stoppedSegments } from "@/components/assistant/personalCoachMarks";
 import { coachNotebookRevisionAtom } from "@/components/coach/coachPageState";
 import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { normalizeError, warnSafely } from "@/platform/errors";
@@ -48,6 +49,7 @@ import {
     type PersonalAnswerChangesState,
     type PersonalCoachSetupCheckState,
     type PersonalAnswerMessage,
+    type PersonalBoardAnswerFields,
     personalCoachNoticeAcceptedAtom,
     type PersonalConversation,
     personalConversationAtom,
@@ -112,9 +114,29 @@ function isTerminalUpdate(update: PersonalTurnUpdate): update is TerminalUpdate 
     return update.type === "completed" || update.type === "cancelled" || update.type === "failed";
 }
 
+/** The board a question was asked at, as its answer keeps it. */
+function askedBoard(board: NonNullable<PersonalSendRequest["board"]>): PersonalBoardAnswerFields {
+    return {
+        fen: board.fen,
+        path: board.path,
+        tab: board.tab,
+        ...(board.origin ? { origin: board.origin } : {}),
+    };
+}
+
+/** What an answer that ended early keeps of its resolved marks, with the board they are from. */
+function stoppedParts(
+    text: string,
+    turn: PersonalRunningTurn | null,
+): Pick<PersonalAnswerMessage, "segments" | "board"> {
+    const segments = stoppedSegments(text, turn?.marks);
+    return segments ? { segments, ...(turn?.board ? { board: turn.board } : {}) } : {};
+}
+
 function answerOf(
     update: TerminalUpdate,
     request: PersonalSendRequest,
+    turn: PersonalRunningTurn | null,
 ): Omit<PersonalAnswerMessage, "id"> {
     const base = {
         role: "assistant" as const,
@@ -127,10 +149,7 @@ function answerOf(
                       ...(update.board.failedLines > 0
                           ? { failedLines: update.board.failedLines }
                           : {}),
-                      fen: request.board.fen,
-                      path: request.board.path,
-                      tab: request.board.tab,
-                      ...(request.board.origin ? { origin: request.board.origin } : {}),
+                      ...askedBoard(request.board),
                       ...(update.board.game ? { game: update.board.game } : {}),
                   }
                 : undefined;
@@ -144,9 +163,15 @@ function answerOf(
         };
     }
     if (update.type === "cancelled") {
-        return { ...base, state: "cancelled" };
+        return { ...base, state: "cancelled", ...stoppedParts(update.text, turn) };
     }
-    return { ...base, state: "failed", error: update.error, model: request.model };
+    return {
+        ...base,
+        state: "failed",
+        error: update.error,
+        model: request.model,
+        ...stoppedParts(update.text, turn),
+    };
 }
 
 type PersonalTurnPrepared = {
@@ -344,7 +369,7 @@ const controller = createAiTurnController<
     boundConversation: boundPersonalConversation,
     createRunningTurn: ({ question, board }) => ({
         question,
-        ...(board ? { board: { fen: board.fen, path: board.path } } : {}),
+        ...(board ? { board: askedBoard(board) } : {}),
         text: "",
         activity: null,
         stopping: false,
@@ -469,6 +494,16 @@ const controller = createAiTurnController<
         switch (update.type) {
             case "text":
                 return { ...turn, text: turn.text + update.delta, activity: null };
+            case "marks":
+                return {
+                    ...turn,
+                    marks: new Map([
+                        ...(turn.marks ?? []),
+                        ...update.marks.map(({ written, segment }) => [written, segment] as const),
+                    ]),
+                };
+            case "boardGame":
+                return turn.board ? { ...turn, board: { ...turn.board, game: update.game } } : turn;
             case "reset":
                 return startNextRound(turn);
             case "activity":
@@ -493,6 +528,7 @@ const controller = createAiTurnController<
         text: turn.text,
         state: "cancelled",
         turnId,
+        ...stoppedParts(turn.text, turn),
     }),
     cancelledUpdate: (text) => ({ type: "cancelled", text }),
     busyUpdate: () => ({ type: "failed", error: "busy", text: "" }),

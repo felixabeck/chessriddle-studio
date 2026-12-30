@@ -22,6 +22,13 @@ pub(crate) enum Bracket<T> {
     Replaced(String),
 }
 
+/// The first closed bracket of `text`: what stands before it, inside it and after it.
+fn first_closed(text: &str) -> Option<(&str, &str, &str)> {
+    let (before, opened) = text.split_once(OPEN)?;
+    let (written, after) = opened.split_once(CLOSE)?;
+    Some((before, written, after))
+}
+
 /// Splits `text` into caller-defined segments by scanning `[[...]]` brackets.
 ///
 /// `resolve` receives the text inside each closed bracket and says what becomes of it
@@ -35,14 +42,9 @@ pub(crate) fn split_segments<T>(
     let mut segments = Vec::new();
     let mut prose = String::new();
     let mut rest = text;
-    while let Some(open) = rest.find(OPEN) {
-        let after_open = &rest[open + OPEN.len()..];
-        let Some(close) = after_open.find(CLOSE) else {
-            break;
-        };
-        prose.push_str(&rest[..open]);
-        let written = &after_open[..close];
-        rest = &after_open[close + CLOSE.len()..];
+    while let Some((before, written, after)) = first_closed(rest) {
+        prose.push_str(before);
+        rest = after;
         match resolve(written) {
             Bracket::Segment(segment) => {
                 if !prose.is_empty() {
@@ -67,9 +69,66 @@ pub(crate) fn split_segments<T>(
     segments
 }
 
+/// Finds the closed brackets of a text that arrives in parts, as [`split_segments`] finds them in
+/// the whole text.
+#[derive(Default)]
+pub(crate) struct BracketReader {
+    /// The text from the first bracket that is not closed yet, or a `[` that may begin one.
+    open: String,
+}
+
+impl BracketReader {
+    /// The insides of the brackets `delta` closes, in order.
+    pub(crate) fn push(&mut self, delta: &str) -> Vec<String> {
+        self.open.push_str(delta);
+        let mut closed = Vec::new();
+        let mut rest = self.open.as_str();
+        while let Some((_, written, after)) = first_closed(rest) {
+            closed.push(written.to_owned());
+            rest = after;
+        }
+        let open = rest
+            .find(OPEN)
+            .or_else(|| rest.ends_with('[').then(|| rest.len() - 1))
+            .unwrap_or(rest.len());
+        self.open = rest[open..].to_owned();
+        closed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reader_finds_the_brackets_of_the_whole_text_however_it_is_parted() {
+        for text in [
+            "Play [[Nf3 d5]] or [[at:2... c5]][[game:x]], not [a] or [[[e4]]].",
+            "ä [[é4]] ]] [[]] [ [[open\nstill [[e4]] end [[never",
+            "[[a]",
+            "",
+        ] {
+            let mut whole = Vec::new();
+            split_segments(
+                text,
+                |_| (),
+                |written| {
+                    whole.push(written.to_owned());
+                    Bracket::Dropped
+                },
+            );
+            assert_eq!(BracketReader::default().push(text), whole, "{text}");
+            let chars: Vec<char> = text.chars().collect();
+            for size in 1..=5 {
+                let mut reader = BracketReader::default();
+                let found: Vec<_> = chars
+                    .chunks(size)
+                    .flat_map(|part| reader.push(&part.iter().collect::<String>()))
+                    .collect();
+                assert_eq!(found, whole, "{text} in parts of {size}");
+            }
+        }
+    }
 
     #[derive(Debug, PartialEq, Eq)]
     enum Part {

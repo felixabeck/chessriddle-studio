@@ -247,7 +247,8 @@ export type PersonalAnswerMessage = {
     planProposal?: PersonalPlanProposal | null;
     /**
      * What a completed answer shows, in order: prose, checked lines and links to the player's
-     * games (step 9, D8). Absent on a cancelled or failed answer, which shows its `text`.
+     * games (step 9, D8). A cancelled or failed answer has them when a mark of it was resolved
+     * while it was written, and shows its `text` otherwise.
      */
     segments?: PersonalSegment[];
     /**
@@ -303,8 +304,10 @@ export type PersonalRunningTurn = AiRunningTurnIdentity & {
     pictures?: string[];
     /** The text streamed in the running round. */
     text: string;
-    /** The position its lines start from, for a question asked at a board. */
-    board?: { fen: string; path: number[] };
+    /** The board its lines start from, for a question asked at one. */
+    board?: PersonalBoardAnswerFields;
+    /** The marks of all its rounds that are resolved so far, by the text inside them. */
+    marks?: ReadonlyMap<string, PersonalSegment>;
     /** Current tool activity of the running personal turn, or `null`. */
     activity: PersonalRunningActivity | null;
     /** A stop was requested; the command has not settled yet. */

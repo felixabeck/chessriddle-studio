@@ -505,7 +505,7 @@ function Running({
       testId="personal-coach-running"
       renderText={(text) => (
         <AnswerSegments
-          segments={streamedSegments(text, turn.board?.fen)}
+          segments={streamedSegments(text, turn.marks)}
           board={turn.board}
           store={boardStore}
           links={links}

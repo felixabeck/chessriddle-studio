@@ -165,7 +165,7 @@ A follow-up does not pay again for what was already sent (`conversation.rs`, `lo
 
 ### Marks and links in an answer
 
-The model writes marks in double brackets (`brackets.rs`); native code resolves them after the loop, and `CoachSegments` shows them. The answer's stored text keeps the marks, so history and transcript stay equal. What cannot be resolved is shown as its words or dropped, never as raw notation.
+The model writes marks in double brackets (`brackets.rs`); native code resolves them, and `CoachSegments` shows them. Each is resolved twice by the same code: as soon as the model has closed it (`live_marks.rs`), and again in the finished answer, which decides. The answer's stored text keeps the marks, so history and transcript stay equal. What cannot be resolved is shown as its words or dropped, never as raw notation.
 
 | Mark | Becomes |
 | --- | --- |
@@ -177,7 +177,8 @@ The model writes marks in double brackets (`brackets.rs`); native code resolves 
 | `[[puzzle:<session>:<attempt>]]` | A recorded puzzle, opened with the submitted tree and the solution |
 | `[[rep:<file>…]]` | A repertoire file, chapter or position |
 
-- The renderer never works a position out of prose; while an answer streams, a mark is shown as its words.
+- The renderer never works a position out of prose. While an answer streams, a mark is shown as its words, and a link as nothing, until native code tells what it becomes.
+- **While an answer is written.** A line or move of the board's game reads nothing and is told before the text that closes it. Any other mark is looked up beside the running model and never holds the text up. The update names a mark by the text inside it, which means the same everywhere in one turn, so it may come before its text or in a later round. A repair round can still change a line at the end. A stopped or failed answer keeps every mark that was resolved while it was written. The stored game of the board is told too (`boardGame`), so a move or line of the game acts on the board only while the board still shows that game.
 - **Repertoire codes** hold short hashes of the file, the chapter's title and start and the moves to the node. They need no stored state, survive a restart, and name nothing after an edit that moved their place. The link is looked up in the repertoire as it is at the click; what is gone or fits several places is said and opens nothing.
 - **Which game a link means.** A content identifier covers the whole move text, so an edited comment replaces it. `FormerGameIds` in the review cache and the origins of the game notes keep older identifiers working when source, main line, players and date agree; an identifier that fits games with different texts names none. A link opens a game only when it is certain which one it is (`findReviewedGame`, `gameIdentity.ts`), never by its row alone: the row may hold another game after a renumber.
 - A line of another game can be inserted only in the tab its click opened, while that tab still holds that game.

@@ -33,6 +33,7 @@ use super::{
     game_comments::{CoachGameStore, NativeCoachGames},
     game_note_tools::{self, BoardNoteGameInput, NoteWriteTools, ReviewSourceInput},
     lines::{GameLine, TurnPosition},
+    live_marks::{self, AnswerLinks, LiveMarks, OnMarks, ResolvedMark},
     lookup_record::{KeptRecord, LookupRecord},
     material_file::MaterialFileStore,
     model_loop::{self, LoopOutcome, ModelRounds, ProgressSink, ToolExecutor, WithoutWords},
@@ -48,17 +49,15 @@ use super::{
         PersonalLookupInput,
     },
     personal_game_links::{self, PersonalSegment},
-    personal_game_moves,
     personal_games::{self, GameTools},
     personal_materials::{self, MaterialTools},
     personal_overview::{self, PersonalOverviewInput},
     personal_tools::{self, PersonalTools},
     picture_lessons::{self, PictureLessonTools},
     practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
-    prompt, puzzle_records,
+    prompt,
     repertoire_check_tools::{self, RepertoireCheckTools},
     repertoire_files::{self, RepertoireFile, RepertoireFileInput},
-    repertoire_links,
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
     scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
@@ -634,6 +633,16 @@ pub(crate) enum PersonalTurnUpdate {
     },
     /// The text streamed so far is superseded by what follows.
     Reset,
+    /// Marks of the text streamed so far, or about to be, with what each becomes. A mark may come
+    /// before its text, or while a later round is written.
+    Marks {
+        marks: Vec<ResolvedMark>,
+    },
+    /// The stored game of the board the question was asked at, once the running answer names a
+    /// line or move of it.
+    BoardGame {
+        game: Box<PersonalAnswerGame>,
+    },
     /// The Coach is looking up or noting something in the notebook, or asks the engine or the
     /// reference database at the board.
     #[serde(rename_all = "camelCase")]
@@ -756,6 +765,16 @@ pub(crate) struct PersonalBoardRequest {
     pub note_game: Option<BoardNoteGameInput>,
     /// The stored game behind the board (area 2).
     pub stored_game: Option<BoardStoredGameInput>,
+}
+
+impl PersonalBoardRequest {
+    /// The board as an answer is read against it.
+    pub(super) fn answer_board(&self) -> AnswerBoard<'_> {
+        AnswerBoard {
+            turn: &self.position,
+            game: &self.mainline,
+        }
+    }
 }
 
 /// What the command claims for a board part (K1): the tab (its board slot and analysis
@@ -1232,7 +1251,7 @@ async fn read_board_sheet(
 /// The stored game behind the board, as an answer's moves of it open it again: the database row
 /// its tab holds, else the reviewed game [`read_board_sheet`] finds (a tab of a linked file's game
 /// names a file, not a row). `None` when its main line is not the board's.
-async fn board_answer_game(
+pub(super) async fn board_answer_game(
     games: &mut AnswerGames<'_>,
     review_cache: &Arc<ReviewCache>,
     board: &PersonalBoardRequest,
@@ -1544,7 +1563,6 @@ struct PersonalExecutor<'a, 'b> {
     usage: &'a TurnUsage,
     /// The turn's record, which the turn's context keeps beyond the deadline.
     record: &'a Mutex<LookupRecord>,
-    resolved_games: personal_game_links::ResolvedTurnGames,
 }
 
 impl PersonalExecutor<'_, '_> {
@@ -1666,6 +1684,9 @@ pub(crate) struct TurnContext {
     chessriddle: Option<Arc<OnceLock<AccountOwner>>>,
     /// Where the pictures of lessons are stored; `None` saves no lesson from a picture.
     lesson_photos: Option<PhotoDirOpener>,
+    /// Told each mark of the answer that is resolved while the answer is written, and the board's
+    /// stored game ([`LiveMarks`]); `None` tells nobody.
+    on_marks: Option<OnMarks>,
 }
 
 impl TurnContext {
@@ -1703,6 +1724,12 @@ impl TurnContext {
     /// The turn asks `account` whether a ChessRiddle account is connected and reads its puzzles.
     pub(crate) fn with_chessriddle(mut self, account: Arc<OnceLock<AccountOwner>>) -> Self {
         self.chessriddle = Some(account);
+        self
+    }
+
+    /// The turn tells `on_marks` what it resolves of its answer while that is written.
+    pub(crate) fn with_marks(mut self, on_marks: OnMarks) -> Self {
+        self.on_marks = Some(on_marks);
         self
     }
 
@@ -2236,16 +2263,9 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         board,
         usage: &context.usage,
         record: &context.record,
-        resolved_games,
     };
 
-    let looped = model_loop::run(&rounds, messages, &mut executor, sink).await;
-    let (text, messages) = match looped {
-        LoopOutcome::Answered { text, messages } => (text, messages),
-        LoopOutcome::Failed { error, text } => return TurnOutcome::Failed { error, text },
-    };
-    let (plan_proposal, tasks_proposal) = executor.notes.into_proposals();
-    let mut answer_games = AnswerGames::new(AnswerGameSource {
+    let games = AnswerGameSource {
         lookup: &lookup,
         review_sources: &request.review_sources,
         review_cache,
@@ -2253,39 +2273,70 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         access: context.lookup_access.clone(),
         cancellation,
         turn_id,
-    });
-    let answer = match turn::finish(
-        &rounds,
-        request.board.as_ref().map(|board| AnswerBoard {
-            turn: &board.position,
-            game: &board.mainline,
-        }),
-        &mut answer_games,
-        messages,
-        text,
+    };
+    let mut answer_games = AnswerGames::new(games.clone());
+    let answer_board = request
+        .board
+        .as_ref()
+        .map(PersonalBoardRequest::answer_board);
+    let answer_links = |cancellation| AnswerLinks {
+        review_cache,
+        rules_version: request.rules_version,
+        resolved_games: &resolved_games,
+        practice_sessions: context.practice_sessions.as_ref(),
+        notebook,
+        bridge: context.tool_bridge.as_ref(),
+        turn_id,
+        cancellation,
+    };
+    // What the linker still reads when the answer is checked is stopped with this.
+    let live_reads = cancellation.child_token();
+    let (mut live, linker) = live_marks::live_marks(
         sink,
-        PersonalActivity::checking_answer(),
-    )
-    .await
-    {
+        request.board.as_ref(),
+        AnswerGames::new(AnswerGameSource {
+            cancellation: &live_reads,
+            ..games
+        }),
+        answer_links(&live_reads),
+        context.on_marks.clone().unwrap_or_else(|| Arc::new(|_| {})),
+    );
+    let answering = async {
+        match model_loop::run(&rounds, messages, &mut executor, &mut live).await {
+            LoopOutcome::Answered { text, messages } => {
+                turn::finish(
+                    &rounds,
+                    answer_board,
+                    &mut answer_games,
+                    messages,
+                    text,
+                    &mut live,
+                    PersonalActivity::checking_answer(),
+                )
+                .await
+            }
+            LoopOutcome::Failed { error, text } => TurnOutcome::Failed { error, text },
+        }
+    };
+    // The linker runs while the player reads the running answer, a repair round included.
+    let answered = tokio::select! {
+        biased;
+        answered = answering => answered,
+        never = linker.run() => match never {},
+    };
+    live_reads.cancel();
+    let answer = match answered {
         TurnOutcome::Completed(answer) => answer,
         TurnOutcome::Failed { error, text } => return TurnOutcome::Failed { error, text },
     };
+    let (plan_proposal, tasks_proposal) = executor.notes.into_proposals();
     let text = answer_text(&answer.segments);
     let mut board = request
         .board
         .as_ref()
         .map(|_| PersonalBoardAnswer::of(&answer));
     // A game's moves become buttons where its main line confirms them; the text keeps the marks.
-    let shown = personal_game_moves::link_moves(
-        answer
-            .segments
-            .into_iter()
-            .map(|segment| PersonalSegment::of(segment, &answer_games))
-            .collect(),
-        request.board.as_ref().map(|board| &board.mainline),
-        &answer_games,
-    );
+    let shown = live_marks::checked_segments(answer, answer_board, &answer_games);
     if let (Some(answered), Some(asked)) = (&mut board, &request.board) {
         if shown.iter().any(|segment| {
             matches!(
@@ -2309,50 +2360,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         }
     }
     // Step 9: the game marks become links before the answer is completed; the text keeps them.
-    let turn_games = personal_game_links::snapshot_resolved_games(&executor.resolved_games);
-    let segments = match personal_game_links::link_games(
-        shown,
-        review_cache,
-        request.rules_version,
-        turn_id,
-        cancellation,
-        &turn_games,
-    )
-    .await
-    {
-        Ok(segments) => segments,
-        Err(personal_game_links::LinkingCancelled) => {
-            return TurnOutcome::Failed {
-                error: CoachError::Cancelled,
-                text,
-            }
-        }
-    };
-    let segments = match puzzle_records::link_puzzles(
-        segments,
-        context.practice_sessions.as_ref(),
-        notebook,
-        turn_id,
-        cancellation,
-    )
-    .await
-    {
-        Ok(segments) => segments,
-        Err(personal_game_links::LinkingCancelled) => {
-            return TurnOutcome::Failed {
-                error: CoachError::Cancelled,
-                text,
-            }
-        }
-    };
-    let segments = match repertoire_links::link_repertoire(
-        segments,
-        context.tool_bridge.as_ref(),
-        turn_id,
-        cancellation,
-    )
-    .await
-    {
+    let segments = match answer_links(cancellation).link(shown).await {
         Ok(segments) => segments,
         Err(personal_game_links::LinkingCancelled) => {
             return TurnOutcome::Failed {
@@ -2588,7 +2596,19 @@ fn native_context<R: tauri::Runtime>(
     transcript: Option<Transcript>,
     tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
 ) -> TurnContext {
-    let mut context = TurnContext::new(transcript).with_lesson_photos(photo_dir_opener(app));
+    let (marks_app, marks_turn) = (app.clone(), turn_id.to_owned());
+    let mut context = TurnContext::new(transcript)
+        .with_lesson_photos(photo_dir_opener(app))
+        .with_marks(Arc::new(move |marks| {
+            let emitter = AppEmitter {
+                app: &marks_app,
+                turn: &marks_turn,
+            };
+            emitter.emit(match marks {
+                LiveMarks::Resolved(marks) => PersonalTurnUpdate::Marks { marks },
+                LiveMarks::BoardGame(game) => PersonalTurnUpdate::BoardGame { game },
+            });
+        }));
     if let Some(access) = native_lookup_access(app, turn_id) {
         context = context.with_lookup_access(access);
     }
@@ -7994,6 +8014,46 @@ pub(crate) mod tests {
         let app = tauri::test::mock_app();
         let context = native_context(app.handle(), "t", None, None);
         assert!(context.lesson_photos.is_some());
+    }
+
+    /// Without it the window learns no mark before the answer is finished.
+    #[test]
+    fn a_turn_in_the_app_tells_its_window_the_marks_of_a_running_answer() {
+        use tauri::Listener;
+        let app = personal_app();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        app.listen_any(PersonalTurnEvent::NAME, move |event| {
+            sender.send(event.payload().to_owned()).unwrap();
+        });
+        let context = native_context(app.handle(), "t", None, None);
+        let told = context.on_marks.as_ref().unwrap();
+        told(LiveMarks::Resolved(vec![ResolvedMark {
+            written: "Nf3".into(),
+            segment: PersonalSegment::Line {
+                san: vec!["Nf3".into()],
+                uci: vec!["g1f3".into()],
+                start_fen: None,
+                game: None,
+                at_fen: None,
+            },
+        }]));
+        let payload: serde_json::Value =
+            serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap();
+        assert_eq!(payload["turn"], "t");
+        assert_eq!(payload["update"]["type"], "marks");
+        assert_eq!(payload["update"]["marks"][0]["written"], "Nf3");
+        assert_eq!(payload["update"]["marks"][0]["segment"]["type"], "line");
+        let game = crate::coach::answer_games::tests::answer_game(
+            "c",
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            &["e2e4"],
+        )
+        .game;
+        told(LiveMarks::BoardGame(Box::new(game)));
+        let payload: serde_json::Value =
+            serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap();
+        assert_eq!(payload["update"]["type"], "boardGame");
+        assert_eq!(payload["update"]["game"]["game"]["contentId"], "c");
     }
 
     /// Without it `training_options` answers every question in the app with "not known".
@@ -13787,6 +13847,91 @@ pub(crate) mod tests {
             assert_eq!(answer.segments, prose("See 1.d4."));
         }
 
+        /// Streams `text`, then answers with it once `told` holds `after` updates.
+        struct WaitsForMarks {
+            text: String,
+            after: usize,
+            told: Arc<Mutex<Vec<LiveMarks>>>,
+        }
+
+        #[async_trait]
+        impl ModelBackend for WaitsForMarks {
+            async fn round(
+                &self,
+                _request: RoundRequest<'_>,
+                on_text: &mut TextSink<'_>,
+                _cancellation: &CancellationToken,
+            ) -> Result<Round, RoundFailure> {
+                on_text(&self.text);
+                while self.told.lock().unwrap().len() < self.after {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                Ok(Round {
+                    text: self.text.clone(),
+                    ..Round::default()
+                })
+            }
+        }
+
+        #[tokio::test]
+        async fn a_running_answer_links_its_marks_while_the_model_still_writes() {
+            let (cache, _dir, id) = cache_with(PLAYED).await;
+            let fake = fake_with(PLAYED, None);
+            let told: Arc<Mutex<Vec<LiveMarks>>> = Arc::default();
+            let marks = [
+                format!("game:{id}"),
+                format!("move:{id}:2...e6"),
+                format!("at:{id}:2... dxc4 e4"),
+            ];
+            let backend = WaitsForMarks {
+                text: format!(
+                    "Your game [[{}]]: [[game:ffffffffffff]] [[{}]], better [[{}]].",
+                    marks[0], marks[1], marks[2]
+                ),
+                after: marks.len(),
+                told: Arc::clone(&told),
+            };
+            let mut request = base_request("And my last game?");
+            request.review_sources = vec![mine()];
+            let recorder = Arc::clone(&told);
+            let context = with_access(&fake)
+                .with_marks(Arc::new(move |marks| recorder.lock().unwrap().push(marks)));
+            // The model ends its answer only when every mark is linked: without the linker beside
+            // it this never returns.
+            let answer = completed(
+                tokio::time::timeout(
+                    Duration::from_secs(20),
+                    run(
+                        &cache,
+                        &backend,
+                        &request,
+                        None,
+                        &context,
+                        &CancellationToken::new(),
+                    ),
+                )
+                .await
+                .expect("the marks are linked while the model writes"),
+            );
+            let told: Vec<_> = std::mem::take(&mut *told.lock().unwrap())
+                .into_iter()
+                .flat_map(|told| match told {
+                    LiveMarks::Resolved(marks) => marks,
+                    LiveMarks::BoardGame(game) => panic!("no board: {game:?}"),
+                })
+                .collect();
+            assert_eq!(
+                told.iter().map(|mark| &mark.written).collect::<Vec<_>>(),
+                marks.iter().collect::<Vec<_>>()
+            );
+            for mark in told.iter() {
+                assert!(
+                    answer.segments.contains(&mark.segment),
+                    "the finished answer has the same: {mark:?}"
+                );
+            }
+        }
+
         #[tokio::test]
         async fn a_line_of_a_game_that_cannot_be_read_is_words_and_asks_for_no_repair() {
             let (cache, _dir, id) = cache_with(PLAYED).await;
@@ -13866,7 +14011,16 @@ pub(crate) mod tests {
                 ("e4 c5", "Your [[move:1.e4]].", false),
             ] {
                 let fake = fake_with(row, None);
-                let backend = ScriptedBackend::new(vec![final_round(written)]);
+                let told: Arc<Mutex<Vec<LiveMarks>>> = Arc::default();
+                // The window learns the game while the answer is written.
+                let backend = WaitsForMarks {
+                    text: written.to_owned(),
+                    after: 1 + usize::from(found),
+                    told: Arc::clone(&told),
+                };
+                let recorder = Arc::clone(&told);
+                let context = with_access(&fake)
+                    .with_marks(Arc::new(move |marks| recorder.lock().unwrap().push(marks)));
                 let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
                 let mut request = board_request("My first move?", None);
                 request.review_sources = vec![mine()];
@@ -13885,7 +14039,7 @@ pub(crate) mod tests {
                             analyst: &mut analyst,
                             statistics: None,
                         }),
-                        &with_access(&fake),
+                        &context,
                         &CancellationToken::new(),
                     )
                     .await,
@@ -13893,6 +14047,14 @@ pub(crate) mod tests {
                 assert!(moves(&answer).iter().all(|(_, _, game)| game.is_none()));
                 let game = answer.board.unwrap().game;
                 assert_eq!(game.is_some(), found, "{row} {written}");
+                let told = told.lock().unwrap();
+                assert!(matches!(told[0], LiveMarks::Resolved(_)));
+                assert_eq!(
+                    told[1..],
+                    game.iter()
+                        .map(|game| LiveMarks::BoardGame(game.clone()))
+                        .collect::<Vec<_>>()
+                );
                 assert!(game.is_none_or(|game| game.game.source_id == "src"));
             }
         }

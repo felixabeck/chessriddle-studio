@@ -6630,6 +6630,16 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  */
 { type: "reset" } | 
 /**
+ * Marks of the text streamed so far, or about to be, with what each becomes. A mark may come
+ * before its text, or while a later round is written.
+ */
+{ type: "marks"; marks: ResolvedMark[] } | 
+/**
+ * The stored game of the board the question was asked at, once the running answer names a
+ * line or move of it.
+ */
+{ type: "boardGame"; game: PersonalAnswerGame } | 
+/**
  * The Coach is looking up or noting something in the notebook, or asks the engine or the
  * reference database at the board.
  */
@@ -7386,6 +7396,14 @@ export type ReportPosition = { best: BestMoves[]; terminal: ReportTerminal | nul
  * library. Stalemate and insufficient material are both draws.
  */
 export type ReportTerminal = "checkmate" | "draw"
+/**
+ * A mark of the running answer and what it becomes.
+ */
+export type ResolvedMark = { 
+/**
+ * The text between the brackets, exactly as the model wrote it.
+ */
+written: string; segment: PersonalSegment }
 /**
  * What one code names.
  */

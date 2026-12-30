@@ -137,6 +137,35 @@ test("New conversation while an answer runs saves the question and the text so f
     expect(atoms.get(personalConversationAtom).messages).toEqual([]);
 });
 
+test("a left conversation keeps the marks that were resolved while its answer was written", async () => {
+    const { id, turn, exchange, end } = await startAnswering();
+    const move = {
+        type: "gameMove" as const,
+        halfMoves: 1,
+        san: "e4",
+        startFen: null,
+        fen: "after e4",
+    };
+    applyPersonalTurnEvent(atoms, {
+        turn,
+        update: { type: "marks", marks: [{ written: "move:1.e4", segment: move }] },
+    });
+    applyPersonalTurnEvent(atoms, { turn, update: { type: "text", delta: " [[move:1.e4]]" } });
+    startNewPersonalConversation(atoms);
+    await end();
+    await drainSavedConversations(atoms);
+    expect(savedMessages(id)).toEqual([
+        [
+            exchange[0],
+            {
+                ...exchange[1],
+                text: "Half an ans [[move:1.e4]]",
+                segments: [{ type: "text", text: "Half an ans " }, move],
+            },
+        ],
+    ]);
+});
+
 test("a left conversation opened again before its turn ended shows that turn's last changes", async () => {
     const { id, turn, exchange, end } = await startAnswering();
     await resumeSavedConversation(atoms, OTHER);

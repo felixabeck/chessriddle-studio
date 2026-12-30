@@ -229,8 +229,11 @@ export type AiTurnControllerConfig<
     endOnTerminalEvent: boolean;
     isTerminalUpdate: (update: TUpdate) => update is TTerminal;
     applyRunningEvent: (turn: TRunning, update: Exclude<TUpdate, TTerminal>) => TRunning;
-    /** The controller saves the answer under the id the running turn was shown with. */
-    answerOf: (update: TTerminal, request: TRequest) => Omit<TAnswer, "id">;
+    /**
+     * The controller saves the answer under the id the running turn was shown with. `turn` is that
+     * running turn as it was last shown.
+     */
+    answerOf: (update: TTerminal, request: TRequest, turn: TRunning | null) => Omit<TAnswer, "id">;
     /**
      * The answer a running turn leaves in its conversation when that is left: the text so far, as
      * stopped. Absent when a left conversation is discarded (the Assistant's).
@@ -330,8 +333,12 @@ export function createAiTurnController<
         const request = activeRequest;
         activeTurn = null;
         activeRequest = null;
+        const turn = atoms.get(config.runningTurnAtom);
         publish(atoms, () => null);
-        const answer = { ...config.answerOf(update, request), id: active.answerId } as TAnswer;
+        const answer = {
+            ...config.answerOf(update, request, turn),
+            id: active.answerId,
+        } as TAnswer;
         const appended = appendExchange(atoms, active, answer);
         outcomes.set(active, { answer, appended });
         if (commandSettled) {

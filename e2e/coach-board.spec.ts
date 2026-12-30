@@ -1139,6 +1139,22 @@ const linedParagraph = (topic: string, index: number) =>
 const linedText = (topic: string, paragraphs: number) =>
     Array.from({ length: paragraphs }, (_, index) => linedParagraph(topic, index + 1)).join("\n\n");
 
+/** What the native side makes of the line in every `linedParagraph`. */
+const linedMarks: PersonalTurnUpdate = {
+    type: "marks",
+    marks: [
+        {
+            written: "e5 Nf3 Nc6 Bb5 a6",
+            segment: {
+                type: "line",
+                san: ["e5", "Nf3", "Nc6", "Bb5", "a6"],
+                uci: [],
+                startFen: null,
+            },
+        },
+    ],
+};
+
 /** The finished board answer whose text `linedText` streamed. */
 function linedAnswer(topic: string, paragraphs: number): PersonalTurnUpdate {
     const text = linedText(topic, paragraphs);
@@ -1236,6 +1252,7 @@ test("a reader who scrolled up keeps the paragraph in place: at the finish, acro
     turn = await turnOfQuestion(page, 1);
 
     // While it is written a closed line is a line, and an unclosed one is not shown yet.
+    await stream(linedMarks);
     const firstText = linedText("First", 14);
     await stream({ type: "text", delta: `${firstText.slice(0, firstText.lastIndexOf(" a6]]"))}` });
     const running = body.getByTestId("personal-coach-running");
@@ -1263,6 +1280,7 @@ test("a reader who scrolled up keeps the paragraph in place: at the finish, acro
     // A text written before a look-up stays when the next round begins.
     await askCoach(body, "And for White?");
     turn = await turnOfQuestion(page, 2);
+    await stream(linedMarks);
     await stream({ type: "text", delta: linedText("Second", 12) });
     await expect(running).toContainText("Second 12:");
     await readFrom(transcript, "Second 5:");
@@ -1272,6 +1290,112 @@ test("a reader who scrolled up keeps the paragraph in place: at the finish, acro
     await stream({ type: "text", delta: linedText("Third", 12) });
     await expect(running).toContainText("Third 12:");
     await expectInPlace("Second 5:", offset);
+});
+
+test("moves, lines and links of an answer work while it is still written, and stay when it is stopped", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await prepareCoach(page);
+    const written =
+        "**[[move:1.e4]]** was fine. Against it try [[at:1... c5 Nf3]], as in your file [[rep:k3f9]].\n\nNext";
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [{ type: "cancelled", text: written }], hold: true },
+            notebook_list_coach_changes: { result: [] },
+        },
+    });
+    await page.goto("/");
+    const body = await openBoardCoach(page, [
+        ["e2", "e4"],
+        ["e7", "e5"],
+    ]);
+    await askCoach(body, "What else could Black play?");
+    const turn = await turnOfQuestion(page, 1);
+    const stream = (update: PersonalTurnUpdate) =>
+        emitTauriEvent({ event: "personal-turn-event", payload: { turn, update } });
+    const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+    await stream({
+        type: "marks",
+        marks: [
+            {
+                written: "move:1.e4",
+                segment: {
+                    type: "gameMove",
+                    halfMoves: 1,
+                    san: "e4",
+                    startFen: start,
+                    fen: afterE4,
+                },
+            },
+            {
+                written: "at:1... c5 Nf3",
+                segment: {
+                    type: "line",
+                    san: ["c5", "Nf3"],
+                    uci: [],
+                    startFen: afterE4,
+                    atFen: afterE4,
+                },
+            },
+        ],
+    });
+    await stream({ type: "text", delta: written });
+
+    const running = body.getByTestId("personal-coach-running");
+    const move = running.getByTestId("coach-game-move");
+    const line = running.getByTestId("coach-line");
+    await expect(move).toHaveText("1.e4");
+    await expect(running).not.toContainText("**");
+    await expect(line).toContainText("c5");
+    const insert = line.getByRole("button", { name: "Insert as variation" });
+    await expect(insert).toBeEnabled();
+
+    // A link that needed a look-up comes while the text goes on.
+    const link = running.getByRole("button", { name: /Sicilian/ });
+    await expect(link).toHaveCount(0);
+    await stream({
+        type: "marks",
+        marks: [
+            {
+                written: "rep:k3f9",
+                segment: {
+                    type: "repertoire",
+                    link: { fileKey: "file-1", fileName: "Sicilian", chapter: null },
+                },
+            },
+        ],
+    });
+    await expect(link).toBeVisible();
+
+    // A click puts the board on the move while the answer is still being written.
+    const pawns = page.locator("cg-board").first().locator("piece.pawn.black");
+    const rows = () =>
+        pawns.evaluateAll((all) => new Set(all.map((pawn) => pawn.getBoundingClientRect().y)).size);
+    await expect.poll(rows).toBe(2);
+    await move.click();
+    await expect.poll(rows, "the black pawn is back on e7").toBe(1);
+    await expect(insert).toBeEnabled();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(body).toHaveScreenshot("coach-board-live-marks.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Stopped here, the answer keeps what it had.
+    await releaseHeld(page, "personal_turn");
+    const answer = body.getByTestId("personal-coach-answer");
+    await expect(answer.getByTestId("coach-game-move")).toHaveText("1.e4");
+    await expect(answer.getByTestId("coach-line")).toHaveCount(1);
+    await expect(answer.getByRole("button", { name: /Sicilian/ })).toBeVisible();
 });
 
 test("a long answer offers the way back to its question (f-20261215-20)", async ({
