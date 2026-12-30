@@ -18,6 +18,10 @@ use std::time::Duration;
 
 /// How often a running job looks at the audio queue and its controls.
 const TICK: Duration = Duration::from_millis(30);
+/// Looks in a row at an unpaused queue with speech in it that did not move, after which the output
+/// counts as gone: three seconds. Counted in looks, because a clock may run on while the computer
+/// sleeps.
+const STALLED_TICKS: u32 = 100;
 /// The longest pause a chunk may ask for after itself.
 pub(crate) const MAX_PAUSE_MS: u32 = 5_000;
 /// Chunks of one job: a long answer, read sentence by sentence.
@@ -93,6 +97,8 @@ pub(crate) trait AudioOutput: Send {
     fn append(&mut self, sample_rate: u32, samples: Vec<f32>);
     /// Sources not yet finished, the playing one included.
     fn queued(&self) -> usize;
+    /// How far the playing source is. It moves on for as long as a device plays the queue unpaused.
+    fn position(&self) -> Duration;
     fn pause(&mut self);
     fn resume(&mut self);
     fn clear(&mut self);
@@ -254,6 +260,9 @@ pub(crate) async fn run_job<O: AudioOutput>(
     let mut pending: Option<Pending> = None;
     let mut skips_seen = controls.skips.load(Ordering::SeqCst);
     let mut paused = false;
+    // What the queue looked like last, and for how many looks it has not moved.
+    let mut progress = (0, Duration::ZERO);
+    let mut stalled = 0;
     let cancel = |pending: &mut Option<Pending>| {
         if let Some(pending) = pending.take() {
             pending.cancelled.store(true, Ordering::SeqCst);
@@ -307,6 +316,24 @@ pub(crate) async fn run_job<O: AudioOutput>(
             } else {
                 output.resume();
             }
+        }
+        // The system does not say reliably that an output ended, so the queue has to show it.
+        let seen = (output.queued(), output.position());
+        if paused || seen.0 == 0 || seen != progress {
+            progress = seen;
+            stalled = 0;
+        } else {
+            stalled += 1;
+        }
+        if stalled >= STALLED_TICKS {
+            cancel(&mut pending);
+            output.clear();
+            return (
+                PlaybackEndReason::Failed,
+                Some(crate::error::Error::Conflict(
+                    "the audio output stopped playing".into(),
+                )),
+            );
         }
         if let Some(&playing) = queued.front() {
             if announced != Some(playing) {
@@ -406,6 +433,10 @@ mod tests {
         paused: bool,
         cleared: usize,
         volume: Option<f32>,
+        /// The device is gone: the position stands still.
+        lost: bool,
+        /// The position: one millisecond on per look, while the device plays a source.
+        moved: u64,
     }
 
     impl FakeOutput {
@@ -427,6 +458,13 @@ mod tests {
         }
         fn queued(&self) -> usize {
             self.0.lock().unwrap().queue.len()
+        }
+        fn position(&self) -> Duration {
+            let mut state = self.0.lock().unwrap();
+            if !state.lost && !state.paused && !state.queue.is_empty() {
+                state.moved += 1;
+            }
+            Duration::from_millis(state.moved)
         }
         fn pause(&mut self) {
             self.0.lock().unwrap().paused = true;
@@ -734,6 +772,52 @@ mod tests {
         let (reason, error) = job.await.unwrap();
         assert_eq!(reason, PlaybackEndReason::Failed);
         assert!(error.is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_output_that_stops_playing_ends_the_job_as_failed() {
+        let output = FakeOutput::default();
+        let (job, _events) = spawn_job(
+            chunks(&[0, 0]),
+            output.clone(),
+            Arc::default(),
+            Arc::default(),
+        );
+        // The same chunk plays for longer than the limit, which is no stall while it moves on.
+        until(|| output.state(|s| s.queue.len() == 2)).await;
+        tokio::time::sleep(TICK * STALLED_TICKS * 3).await;
+        assert!(!job.is_finished());
+        output.0.lock().unwrap().lost = true;
+        let (reason, error) = tokio::time::timeout(TICK * STALLED_TICKS * 2, job)
+            .await
+            .expect("the job ends by itself")
+            .unwrap();
+        assert_eq!(reason, PlaybackEndReason::Failed);
+        assert!(error.is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pause_and_a_wait_for_speech_are_no_stall() {
+        let output = FakeOutput::default();
+        let controls = Arc::new(JobControls::default());
+        let (paused, _events) = spawn_job(
+            chunks(&[0, 0]),
+            output.clone(),
+            Arc::default(),
+            controls.clone(),
+        );
+        until(|| output.state(|s| s.queue.len() == 2)).await;
+        controls.apply(PlaybackControl::Pause);
+        let slow = Arc::new(FakeSynth {
+            slow: true,
+            ..Default::default()
+        });
+        let (waiting, _events) =
+            spawn_job(chunks(&[0]), FakeOutput::default(), slow, Arc::default());
+        tokio::time::sleep(TICK * STALLED_TICKS * 3).await;
+        assert!(!paused.is_finished() && !waiting.is_finished());
+        paused.abort();
+        waiting.abort();
     }
 
     #[test]
