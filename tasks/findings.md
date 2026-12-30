@@ -43660,7 +43660,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Two older per-key queues in `src/state` repeat what `inTurn` now does
 
-* **ID:** f-20261229-57 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-57 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 386af1dc-5b8b-4ea8-b8c1-4a046c51ec79
 * **Impact class:** tooling
 * **Found by:** agy minimalism lens on the background-tab change, Claude Code session 386af1dc-5b8b-4ea8-b8c1-4a046c51ec79, 2026-12-29
@@ -43669,3 +43669,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** a fix to one, such as cleanup after a rejected task or the order of waiting tasks, leaves the other two with the old behaviour, and the next feature that needs a queue copies a fourth.
 * **Benefit:** one place to change and to test. Check first whether callers of `runForAccount` rely on its extra microtask before the task starts or on strict first-come order, which `inTurn` does not promise among several waiters.
 * **Proof:** both callers go through one helper and their existing tests stay green.
+* **Closed 2026-12-30:** `runForAccount` and both database tab reloads (`refreshCoachGameTabs`, `refreshReplacedDatabaseTabs`) run through `inTurn` (commit 60f6805fc); `afterRunningReloads` is gone.
+* **The check the entry asked for:** no caller relies on the extra microtask of `runForAccount`, but its test starts a second download inside the synchronous start of the first, which must wait. `inTurn` therefore takes the turn before the task starts, and now promises the order of the calls among several waiters.
+* **Proof:** new `src/utils/inTurn.test.ts` and an overlap test in `coachGameTabs.test.ts`. The old `inTurn`, a missing wait, a cleanup on success only and an unshared reload queue were each seen to turn a test red. Related tests: 152 files green.
+* **Left alone:** `ensureFileDeck` shares one running step instead of queueing, and `savedConversations.ts` and `-appMenu.ts` keep one unkeyed chain each, so none is another per-key queue.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"47e2d70f3e4baa2fce91514f3f7dadd7f1b22dabead70523787077939ad79f73","header_sha256":"071221390f1d964c13e297d969f5685dfd921f2f481f4ed95a2127182f847cf5","header_status":"handled","input_sha256":"ecababed35d033446d32b59f6c556e5f17689c3ab79391fe0949e16e0b553951","kind":"mutation-receipt","operation":"6c3ae9bcfea1169fe11da4ae4202135a05fb6c6e282309d8f72a126ecc0ede78","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-57"],"target":"f-20261229-57","v":1} -->
