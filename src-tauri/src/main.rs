@@ -2200,7 +2200,10 @@ mod tests {
 
 #[cfg(test)]
 mod blocking_offload_scans {
-    use crate::infra::blocking::source_scan::{body_at_indent, file_workspace_source, fs_source};
+    use crate::infra::blocking::source_scan::{
+        body_at_indent, enclosing_function, file_workspace_source, for_each_production_region,
+        fs_source,
+    };
 
     /// The `db` command modules followed by `db/mod.rs`, scanned as one source: the
     /// command surface is split across these files, and each definition exists once.
@@ -2316,21 +2319,6 @@ mod blocking_offload_scans {
              {signature}"
         );
         signature
-    }
-
-    /// Offset of the next `_blocking(` or `_blocking<` in `source[from..]`.
-    /// Generic helpers would otherwise vanish from `s8` the moment their
-    /// signature stopped containing the literal `_blocking(`.
-    fn next_blocking_offset(source: &str, from: usize) -> Option<usize> {
-        let rest = &source[from..];
-        let paren = rest.find("_blocking(");
-        let generic = rest.find("_blocking<");
-        match (paren, generic) {
-            (None, None) => None,
-            (Some(paren), None) => Some(paren),
-            (None, Some(generic)) => Some(generic),
-            (Some(paren), Some(generic)) => Some(paren.min(generic)),
-        }
     }
 
     /// Follow either the direct gateway dispatch used by transient reads or the accepted helper
@@ -4196,151 +4184,29 @@ mod blocking_offload_scans {
         );
     }
 
+    /// Gateway work that waits for a second permit deadlocks once every permit is held. Synchronous
+    /// code drives a future to its end only through `block_on`, so production code may use it only in
+    /// the start-up functions, which run on the main thread and hold no permit.
     #[test]
-    fn s8_blocking_functions_do_not_nest_the_gateway() {
-        for (file, source) in [
-            ("main.rs", include_str!("main.rs")),
-            (
-                "workspace_commands.rs",
-                include_str!("workspace_commands.rs"),
-            ),
-            ("puzzle.rs", include_str!("puzzle.rs")),
-            ("file_workspace.rs", file_workspace_source()),
-            ("fs.rs", fs_source()),
-            ("db", DB_SOURCES),
-            ("db/search.rs", include_str!("db/search.rs")),
-            ("chess.rs", include_str!("chess.rs")),
-            (
-                "infra/operations/opponents.rs",
-                include_str!("infra/operations/opponents.rs"),
-            ),
-            ("library_sync/scan.rs", include_str!("library_sync/scan.rs")),
-            ("pgn_drop.rs", include_str!("pgn_drop.rs")),
-        ] {
-            let mut search_from = 0;
-            while let Some(rel) = next_blocking_offset(source, search_from) {
-                let abs = search_from + rel;
-                let line_start = source[..abs].rfind('\n').map(|i| i + 1).unwrap_or(0);
-                let line_end = source[abs..]
-                    .find('\n')
-                    .map(|i| abs + i)
-                    .unwrap_or(source.len());
-                let line = &source[line_start..line_end];
-                let trimmed = line.trim_start();
-                let is_sync_fn = trimmed.starts_with("fn ")
-                    || trimmed.starts_with("pub fn ")
-                    || trimmed.starts_with("pub(crate) fn ")
-                    || trimmed.starts_with("pub(super) fn ");
-                if is_sync_fn {
-                    let name_start = trimmed.find("fn ").expect("sync fn prefix") + 3;
-                    let name = trimmed[name_start..]
-                        .split('(')
-                        .next()
-                        .expect("function name")
-                        .trim();
-                    let body = body_at_indent(source, &format!("fn {name}("));
-                    for token in ["BLOCKING_GATEWAY", "block_on", "Handle::current", ".await"] {
-                        assert!(
-                            !body.contains(token),
-                            "{file}::{name} must not nest a gateway acquisition (contains {token:?}): {body}"
-                        );
-                    }
-                }
-                search_from = abs + "_blocking".len();
+    fn s8_only_start_up_blocks_on_a_future() {
+        let mut found = Vec::new();
+        for_each_production_region(|file, _, normalised| {
+            for (at, _) in normalised.match_indices("block_on") {
+                let function = enclosing_function(normalised, at)
+                    .map_or_else(|| "no function".to_owned(), |(_, name)| name);
+                found.push(format!("{file}::{function}"));
             }
-        }
-
-        // Workers that carry a blocking body without the `_blocking` suffix are invisible to the
-        // walk above, so they are named here. `active_or_default_puzzle_workspace` is the
-        // documented exception (`e770bcdb`, `d-20260903-06`): it already was the blocking body,
-        // so no pass-through wrapper was added — and without this it would be the one offloaded
-        // worker never checked for the nested acquisition that deadlocks the gateway.
-        //
-        // The five database helpers are the deadlock chain: `_blocking` bodies call them
-        // while holding a gateway permit, so wrapping any of them in `BLOCKING_GATEWAY.spawn`
-        // would take a second permit and stall. A glob cannot find them because they carry
-        // no `_blocking` suffix — commit `a22bbdf4` made them synchronous for that reason.
-        let file_workspace = file_workspace_source();
-        let db = DB_SOURCES;
-        let search = include_str!("db/search.rs");
-        let pgn = include_str!("pgn.rs");
-        // Limit hook lookup to free functions, before the same-named repository methods.
-        let pgn_scan_hooks = pgn
-            .split_once("impl PgnRepository {")
-            .expect("repository implementation")
-            .0;
-        for (file, source, name) in [
-            (
-                "puzzle.rs",
-                include_str!("puzzle.rs"),
-                "active_or_default_puzzle_workspace",
-            ),
-            ("file_workspace.rs", file_workspace, "collect_tree_entries"),
-            (
-                "file_workspace.rs",
-                file_workspace,
-                "create_workspace_directory_inner",
-            ),
-            ("file_workspace.rs", file_workspace, "trash_entry"),
-            ("file_workspace.rs", file_workspace, "restore_trash_item"),
-            (
-                "file_workspace.rs",
-                file_workspace,
-                "count_installed_workspace_pgn",
-            ),
-            ("pgn.rs", pgn, "scan_current_blocking"),
-            ("pgn.rs", pgn, "scan_retaining_blocking"),
-            ("pgn.rs", pgn, "count_pgn_games_core_blocking"),
-            ("pgn.rs", pgn, "cached_scan"),
-            ("pgn.rs", pgn, "snapshot_key"),
-            ("pgn.rs", pgn, "scan_file"),
-            ("pgn.rs", pgn, "fresh_snapshot"),
-            ("pgn.rs", pgn, "revision_matches"),
-            ("pgn.rs", pgn, "next_revision_attempt"),
-            ("pgn.rs", pgn, "scan_and_read_ranges_blocking"),
-            ("pgn.rs", pgn, "read_ranges"),
-            ("pgn.rs", pgn, "read_range_bytes"),
-            ("pgn.rs", pgn_scan_hooks, "set_read_chunk_hook"),
-            ("pgn.rs", pgn_scan_hooks, "current_read_chunk_hook"),
-            ("pgn.rs", pgn_scan_hooks, "set_scan_attempt_action"),
-            ("pgn.rs", pgn_scan_hooks, "observe_scan_attempt_action"),
-            ("pgn.rs", pgn, "scan_attempt_action"),
-            ("pgn.rs", pgn, "observe_read_attempt_action"),
-            ("pgn.rs", pgn, "scan_games_cancelled"),
-            ("pgn.rs", pgn, "is_tag_header"),
-            ("pgn.rs", pgn, "update_brace_comment"),
-            ("pgn.rs", pgn, "malformed"),
-            ("pgn.rs", pgn, "read_bounded_line"),
-            ("pgn.rs", pgn_scan_hooks, "set_scan_line_hook"),
-            ("pgn.rs", pgn_scan_hooks, "current_scan_line_hook"),
-            ("pgn.rs", pgn, "observe_count_hook"),
-            ("pgn.rs", pgn, "checked_count"),
-            ("pgn.rs", pgn, "count_before_scan"),
-            ("pgn.rs", pgn, "cached_count"),
-            ("pgn.rs", pgn, "retain_count"),
-            ("db/search.rs", search, "load_search_index"),
-            ("db", db, "generate_search_index"),
-            ("db", db, "generate_search_index_locked"),
-            ("db/search.rs", search, "is_position_in_db"),
-            ("db", db, "get_db_or_create"),
-            ("db", db, "write_into_database"),
-        ] {
-            let signature = fn_signature(source, name);
-            if file == "pgn.rs" {
-                assert_eq!(
-                    source.matches(&signature).count(),
-                    1,
-                    "{file}::{name} must resolve unambiguously"
-                );
-            }
-            let body = body_at_indent(source, &signature);
-            for token in ["BLOCKING_GATEWAY", "block_on", "Handle::current", ".await"] {
-                assert!(
-                    !body.contains(token),
-                    "{file}::{name} must not nest a gateway acquisition (contains {token:?}): {body}"
-                );
-            }
-        }
+        });
+        assert_eq!(
+            found,
+            [
+                "chessriddle.rs::initialize",
+                "coach/mod.rs::initialize",
+                "library_sync/worker.rs::initialize",
+            ],
+            "block_on inside gateway work can wait for a permit that never comes free; await the \
+             future on the async side instead"
+        );
     }
 
     #[test]
@@ -6337,21 +6203,11 @@ mod blocking_offload_scans {
     fn native_picker_conversions_use_the_shared_redacting_helper() {
         // rustfmt puts map_err near into_path(), so cap the scan before following code if the "})" split misses.
         const CONVERSION_WINDOW_LINES: usize = 6;
-        let needle = [".into", "_path()"].concat();
         let mut sites = 0;
-        for (name, source) in [
-            ("main.rs", include_str!("main.rs")),
-            (
-                "workspace_commands.rs",
-                include_str!("workspace_commands.rs"),
-            ),
-            ("native_databases.rs", include_str!("native_databases.rs")),
-            ("puzzle.rs", include_str!("puzzle.rs")),
-            ("file_workspace.rs", file_workspace_source()),
-        ] {
-            for (offset, _) in source.match_indices(&needle) {
+        for_each_production_region(|name, production, _| {
+            for (offset, _) in production.match_indices(".into_path()") {
                 sites += 1;
-                let conversion = source[offset..].split("})").next().unwrap();
+                let conversion = production[offset..].split("})").next().unwrap();
                 let conversion = conversion
                     .lines()
                     .take(CONVERSION_WINDOW_LINES)
@@ -6367,9 +6223,9 @@ mod blocking_offload_scans {
                 );
                 assert!(!conversion.contains("{error}"), "{name}:{offset}");
             }
-        }
+        });
         assert_eq!(
-            sites, 13,
+            sites, 14,
             "Route any new picker through Error::native_selection and update the site count"
         );
         assert!(
