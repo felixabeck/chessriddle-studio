@@ -1755,13 +1755,16 @@ test("a mixed puzzle asks for its type first and hides hint, solution and move c
   expect(document.body.textContent).toContain("Training.ClassifyFirst");
   const classified = deferred<unknown>();
   mocks.chessriddleTrainingClassify.mockReturnValueOnce(classified.promise);
-  // The answers are the action dock's buttons while the type is unknown.
-  expect(document.querySelector("[data-training-actions]")?.textContent).not.toContain(
-    "Training.SubmitSolution",
-  );
+  // The answers stand under the question. The dock keeps its Submit button, which has to wait.
+  const dockButtons = [
+    ...document.querySelectorAll<HTMLButtonElement>("[data-training-actions] button"),
+  ];
+  expect(dockButtons.map(({ textContent, disabled }) => ({ textContent, disabled }))).toEqual([
+    { textContent: "Training.SubmitSolution", disabled: true },
+  ]);
   const choice = (type: string) =>
     document.querySelector<HTMLButtonElement>(
-      `[data-training-actions] [data-training-classify-choice="${type}"]`,
+      `[data-training-classify] [data-training-classify-choice="${type}"]`,
     )!;
   await act(async () => choice("tactic").click());
   expect(mocks.chessriddleTrainingClassify).toHaveBeenCalledExactlyOnceWith({
@@ -1784,6 +1787,7 @@ test("a mixed puzzle asks for its type first and hides hint, solution and move c
   expect(result?.textContent).toContain("Training.Classify.WrongPositional");
   expect(result?.textContent).toContain("Training.Classify.SolveAnyway");
   expect(document.querySelector('[aria-label="Training.Hint"]')).not.toBeNull();
+  expect(document.querySelector('[aria-label="Training.ShowSolution"]')).not.toBeNull();
   expect(document.querySelector("[data-training-classify-choice]")).toBeNull();
   expect(document.querySelector("[data-training-actions]")?.textContent).toContain(
     "Training.SubmitSolution",

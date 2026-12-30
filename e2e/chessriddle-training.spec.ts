@@ -2914,6 +2914,64 @@ test("Positional takes one move and is submitted as a positional puzzle", async 
     ]);
 });
 
+for (const [name, width, height, scale] of [
+    ["a short window", 1440, 500, 100],
+    ["a narrow window at 200% text", 320, 900, 200],
+] as const)
+    test(`the type answers stay whole and in reach in ${name}`, async ({ page, mockScenario }) => {
+        await page.setViewportSize({ width, height });
+        await page.addInitScript((size) => localStorage.setItem("font-size", String(size)), scale);
+        await mockScenario({
+            commands: {
+                ...connectedCommands,
+                chessriddle_training_next: {
+                    outcomes: [{ result: puzzle }, { result: maskedPuzzle }],
+                },
+            },
+        });
+        await openTraining(page);
+        await chooseTrainingMode(page, en.translation["Training.Mixed"]);
+        const tree = page.locator("[data-training-tree]");
+        const answers = tree.locator("[data-training-classify-choice]");
+        await expect(answers).toHaveCount(2);
+        await assertControlLabelsFit(tree);
+        const submit = page
+            .locator("[data-training-actions]")
+            .getByRole("button", { name: en.translation["Training.SubmitSolution"] });
+        await expect(submit).toBeDisabled();
+        // Beside the board the dock sticks to the column's end; below it the whole page scrolls.
+        if (width > 320) await expect(submit).toBeInViewport({ ratio: 1 });
+        const question = tree.getByText(en.translation["Training.Classify.Prompt"]);
+        for (const type of ["tactic", "positional"]) {
+            const answer = tree.locator(`[data-training-classify-choice="${type}"]`);
+            await answer.evaluate((node) => node.scrollIntoView({ block: "center" }));
+            const cut = await answer.evaluate((node) => {
+                const rect = node.getBoundingClientRect();
+                const card = node.closest("[data-training-tree]")!;
+                const cardContent = node.closest("[data-training-classify]")!.parentElement!;
+                const dockTop = document
+                    .querySelector("[data-training-actions]")!
+                    .getBoundingClientRect().top;
+                return {
+                    // The card grows to its content, so only the column scrolls.
+                    byCard: card.scrollHeight - card.clientHeight,
+                    byContent: cardContent.scrollHeight - cardContent.clientHeight,
+                    // The sticky dock never covers an answer that is scrolled to.
+                    byDock: rect.bottom - dockTop,
+                };
+            });
+            for (const [edge, pixels] of Object.entries(cut))
+                expect(pixels, `${type} cut ${edge}: ${JSON.stringify(cut)}`).toBeLessThanOrEqual(
+                    1,
+                );
+            await expect(answer).toBeInViewport({ ratio: 1 });
+        }
+        const [text, first] = [await question.boundingBox(), await answers.first().boundingBox()];
+        expect(first!.y).toBeGreaterThanOrEqual(text!.y + text!.height);
+        // Aligned with the question's text where the column is wide enough.
+        if (width > 320) expect(Math.abs(first!.x - text!.x)).toBeLessThanOrEqual(1);
+    });
+
 test("Mixed asks for the puzzle type before the first move", async ({ page, mockScenario }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mockScenario({
@@ -2943,7 +3001,7 @@ test("Mixed asks for the puzzle type before the first move", async ({ page, mock
     await captureTraining(page, page, "en-US-desktop-mixed-classify.png");
     await playOrientedBoardMove(page, page.locator("#left cg-board"), "e7", "e5");
     await expect(panel.getByText(en.translation["Training.ClassifyFirst"])).toBeVisible();
-    await page.locator('[data-training-actions] [data-training-classify-choice="tactic"]').click();
+    await tree.locator('[data-training-classify-choice="tactic"]').click();
     await expect(tree.locator('[data-training-classification="wrong"]')).toContainText(
         en.translation["Training.Classify.WrongPositional"],
     );

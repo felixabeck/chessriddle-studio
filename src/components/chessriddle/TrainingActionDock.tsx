@@ -1,16 +1,13 @@
 import { Button, Divider, Paper } from "@mantine/core";
 import { ArrowRight, Eye, Lightbulb, Send, SkipForward } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { TrainingPuzzleType } from "@/bindings";
-import { Emoji } from "@/components/common/Emoji";
 import IconAction from "@/components/common/IconAction";
-import { TYPE_GLYPHS } from "./trainingLabels";
 import classes from "./TrainingActionDock.module.css";
 
 /**
  * The website's action dock: hint and solution as round helpers on the left, the primary action
- * on the right — Submit while solving, Next after the verdict. Before a mixed puzzle's type is
- * guessed, the two type answers take Submit's place and the helpers wait.
+ * on the right — Submit while solving, Next after the verdict. Until a mixed puzzle's type is
+ * guessed in the Variation Tree card, the helpers wait.
  */
 export default function TrainingActionDock({
   solving,
@@ -30,7 +27,7 @@ export default function TrainingActionDock({
   onSubmit,
   onNext,
   onRetry,
-  classify,
+  awaitsType = false,
 }: {
   solving: boolean;
   /** An evaluation puzzle has no move a hint could point at. */
@@ -51,8 +48,8 @@ export default function TrainingActionDock({
   onSubmit: () => void;
   onNext: () => void;
   onRetry: () => void;
-  /** A mixed puzzle before its type is guessed: the two answers take Submit's place. */
-  classify?: { pending: boolean; onGuess: (type: TrainingPuzzleType) => void };
+  /** A mixed puzzle before its type is guessed. */
+  awaitsType?: boolean;
 }) {
   const { t } = useTranslation();
   if (!solving && !next && !retry && !onSkip) return null;
@@ -61,7 +58,7 @@ export default function TrainingActionDock({
       {solving && (
         <>
           {/* Hint and Show solution wait for a mixed puzzle's type, as on the website. */}
-          {!classify && (
+          {!awaitsType && (
             <>
               {offersHint && (
                 <IconAction
@@ -88,36 +85,16 @@ export default function TrainingActionDock({
               <Divider orientation="vertical" className={classes.divider} />
             </>
           )}
-          {classify ? (
-            (["tactic", "positional"] as const).map((type) => (
-              <Button
-                key={type}
-                className={classes.primary}
-                variant="default"
-                size="md"
-                radius="xl"
-                leftSection={<Emoji glyph={TYPE_GLYPHS[type]} />}
-                disabled={classify.pending}
-                onClick={() => classify.onGuess(type)}
-                data-training-classify-choice={type}
-              >
-                {type === "tactic"
-                  ? t("Training.Classify.Tactical")
-                  : t("Training.Classify.Positional")}
-              </Button>
-            ))
-          ) : (
-            <Button
-              className={classes.primary}
-              size="md"
-              radius="xl"
-              leftSection={<Send size={16} />}
-              disabled={!canSubmit}
-              onClick={onSubmit}
-            >
-              {submitLabel}
-            </Button>
-          )}
+          <Button
+            className={classes.primary}
+            size="md"
+            radius="xl"
+            leftSection={<Send size={16} />}
+            disabled={!canSubmit}
+            onClick={onSubmit}
+          >
+            {submitLabel}
+          </Button>
         </>
       )}
       {retry && (

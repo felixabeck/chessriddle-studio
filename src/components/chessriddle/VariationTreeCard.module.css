@@ -5,6 +5,8 @@
 .card {
   /* Room beside the moves for their scrollbar (Mantine's default size), kept in the Start row too. */
   --tree-scrollbar-gutter: 0.75rem;
+  /* The round icon of a prompt or a guess's result: the answers below a prompt start past it. */
+  --prompt-icon-size: 2.25rem;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -109,13 +111,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: var(--prompt-icon-size);
+  height: var(--prompt-icon-size);
   border-radius: 50%;
   background: var(--cf-surface-inset);
 }
 
-/* A mixed puzzle's type question and answer: one row, readable in the card's fixed height. */
+/* An icon beside a title and a line of text: a prompt, or the result of the type guess. */
 .typeRow {
   display: flex;
   flex-shrink: 0;
@@ -128,13 +130,34 @@
   flex-shrink: 0;
 }
 
+/* The two answers stand under the question's text, past its icon and gap. */
+.typeAnswers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mantine-spacing-xs);
+  padding-inline-start: calc(var(--prompt-icon-size) + var(--mantine-spacing-sm));
+  padding-bottom: var(--mantine-spacing-xs);
+}
+
+/* A narrow column, or a larger text size, needs the whole width for the labels, as in the
+   action dock. */
+@container (max-width: 22rem) {
+  .typeAnswers {
+    padding-inline-start: 0;
+  }
+
+  .typeAnswers :global(.mantine-Button-section) {
+    display: none;
+  }
+}
+
 /* The type answer of a mixed puzzle, tinted like the verdict banner. */
 .classifyIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: var(--prompt-icon-size);
+  height: var(--prompt-icon-size);
   border-radius: 50%;
   color: var(--mantine-color-success-light-color);
   background: var(--mantine-color-success-light);

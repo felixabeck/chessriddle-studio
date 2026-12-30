@@ -494,14 +494,7 @@ export default function ChessRiddleTraining({
                 onSubmit={submit}
                 onNext={next}
                 onRetry={skip ? anotherPuzzle : () => void sessions.retry(id)}
-                classify={
-                  puzzle && !puzzle.kind
-                    ? {
-                        pending: state.classifyPending,
-                        onGuess: (type) => void sessions.classify(id, type),
-                      }
-                    : undefined
-                }
+                awaitsType={puzzle !== null && !puzzle.kind}
               />
               {coachUsable && (
                 // One row: the column has no height to spare for another line under the verdict.

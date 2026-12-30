@@ -1,4 +1,4 @@
-import { Paper, Stack, Text } from "@mantine/core";
+import { Button, Paper, Stack, Text } from "@mantine/core";
 import { ArrowDownRight, ArrowUpRight, CircleCheckBig, CircleX, Undo2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -151,9 +151,28 @@ export default function VariationTreeCard({
                 {t("Training.Evaluation.Prompt")}
               </PromptRow>
             ) : empty && !puzzle.kind ? (
-              <PromptRow title={t("Training.Classify.Question")} data-training-classify>
-                {t("Training.Classify.Prompt")}
-              </PromptRow>
+              <div data-training-classify>
+                <PromptRow title={t("Training.Classify.Question")}>
+                  {t("Training.Classify.Prompt")}
+                </PromptRow>
+                <div className={classes.typeAnswers}>
+                  {(["tactic", "positional"] as const).map((type) => (
+                    <Button
+                      key={type}
+                      variant="default"
+                      radius="xl"
+                      leftSection={<Emoji glyph={TYPE_GLYPHS[type]} />}
+                      disabled={state.classifyPending}
+                      onClick={() => void sessions.classify(id, type)}
+                      data-training-classify-choice={type}
+                    >
+                      {type === "tactic"
+                        ? t("Training.Classify.Tactical")
+                        : t("Training.Classify.Positional")}
+                    </Button>
+                  ))}
+                </div>
+              </div>
             ) : empty && state.classification ? (
               <ClassificationResult {...state.classification} />
             ) : empty && visualizationType(puzzle.kind) ? (
@@ -290,9 +309,8 @@ function EvaluationResult({ verdict }: { verdict: EvaluationVerdict }) {
 
 /**
  * What to do before the first move, as one compact row: it stays readable where the training column
- * is short. Asks a mixed puzzle's type, whose answers are the action dock's buttons, introduces
- * a visualization puzzle, whose panel takes the space below, and names the task of a puzzle that
- * takes one move.
+ * is short. Asks a mixed puzzle's type, whose answers stand below it, introduces a visualization
+ * puzzle, whose panel takes the space below, and names the task of a puzzle that takes one move.
  */
 function PromptRow({
   title,
@@ -301,7 +319,6 @@ function PromptRow({
 }: {
   title: string;
   children: ReactNode;
-  "data-training-classify"?: boolean;
   "data-training-empty"?: boolean;
 }) {
   return (
