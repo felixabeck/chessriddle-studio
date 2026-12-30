@@ -43830,7 +43830,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Four build commands in file headers run no test since the crate split, and the manifest document describes the database credit wrongly
 
-* **ID:** f-20261230-10 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-10 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/db/catalog_conversion.rs:9`, `src-tauri/src/puzzle/catalog_conversion.rs:8`, `src-tauri/src/endgame/builder.rs:7` and `:9`; `docs/signed-download-manifests.md:72` against `src/utils/db.ts:195-250`
@@ -43839,6 +43839,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** Replace `--bins` by `--lib` in the four lines. In the document, name `edition`, `cleaned` and `permission` and the `combined` kind in one sentence each, or replace the key list by a pointer to `databaseCreditSchema` and `combinedDatabaseSchema` in `src/utils/db.ts`.
 * **Proof:** `cargo test --lib -- --list` names `db::catalog_conversion::catalog_conversion`, `puzzle::catalog_conversion::puzzle_catalog_conversion`, `endgame::builder::endgame_build_table_set` and `endgame::builder::endgame_build_pools`. Every key of `src/catalogs/databases.json` occurs in the document or the document points to the schema.
 * **Prior art:** `docs/catalog-databases.md` and the refresh script already use `--lib`; nothing in the ledger about these lines.
+* **Handled:** 2026-12-30, commit `b3c519364` (hash before a possible rebase, same commit as f-20261230-08). The four headers say `--lib`; the library test binary's `--list` names all four entry points. `docs/signed-download-manifests.md` names `edition`, `cleaned`, `permission` and the `combined` kind, and points to `databaseCreditSchema` and `combinedDatabaseSchema`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"32535d52e1024406d35bb2776bd89a9a883b38128e95277c69c3ca5c66a32600","header_sha256":"19406f4f724bc50fc9da724e4497060979668b1b77195a7de3ff57843cb94127","header_status":"handled","input_sha256":"e9123d667f482a1adaf3c6051feedc307f910f01a17d30b42a47ccce5fa1d4e0","kind":"mutation-receipt","operation":"0acdfea0f750217b471200f373de2dff06766fc68bee548edaab40bde92db7c4","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-10"],"target":"f-20261230-10","v":1} -->
 
 ### A session that pushes by itself can install its older commit over a newer installed build, and the installer reports success
 
