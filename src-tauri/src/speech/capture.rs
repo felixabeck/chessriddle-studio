@@ -30,7 +30,7 @@ const WINDOW_MIN_BLOCKS: usize = 200;
 const WINDOW_MAX_BLOCKS: usize = 280;
 /// How often the recording looks for new samples and at its controls.
 pub(crate) const TICK: Duration = Duration::from_millis(20);
-/// A microphone that delivers no samples for this long counts as missing.
+/// A microphone that delivers no samples for this long is gone: the recording ends.
 pub(crate) const NO_SAMPLES_LIMIT: Duration = Duration::from_secs(3);
 
 /// What a voice input session reports; the renderer drops events of other session ids.
@@ -156,7 +156,14 @@ impl Recorder {
 
     /// Some block was louder than silence.
     pub(crate) fn heard(&self) -> bool {
-        self.blocks.iter().any(|&rms| rms >= HEARD_RMS)
+        self.heard_in(&(0..self.samples.len()))
+    }
+
+    /// Some block of these samples was louder than silence.
+    fn heard_in(&self, window: &Range<usize>) -> bool {
+        self.blocks[window.start / BLOCK_SAMPLES..window.end / BLOCK_SAMPLES]
+            .iter()
+            .any(|&rms| rms >= HEARD_RMS)
     }
 
     /// The windows Whisper hears one at a time: each ends at the quietest block between 20 and
@@ -311,8 +318,9 @@ pub(crate) enum Recorded {
 }
 
 /// Records until the session is stopped, cancelled or replaced, the bound is reached, or the
-/// microphone delivers nothing for `no_samples_limit`. Runs on a thread of its own: the system's
-/// audio stream stays on the thread that opened it.
+/// microphone delivers nothing for `no_samples_limit`. That last case keeps the audio when speech
+/// was heard and counts as a missing microphone otherwise. Runs on a thread of its own: the
+/// system's audio stream stays on the thread that opened it.
 pub(crate) fn record(
     microphone: &dyn Microphone,
     controls: &SessionControls,
@@ -345,6 +353,10 @@ pub(crate) fn record(
         recording.read(&mut buffer);
         if buffer.is_empty() {
             if last_samples.elapsed() >= no_samples_limit {
+                if recorder.heard() {
+                    log::warn!("the microphone stopped delivering; what it heard is kept");
+                    return Recorded::Audio(recorder);
+                }
                 return failed(VoiceInputError::NoMicrophone);
             }
         } else {
@@ -381,6 +393,10 @@ pub(crate) async fn recognize(
     emit(VoiceInputKind::Recognizing);
     let mut texts = Vec::new();
     for window in recorder.windows() {
+        // Whisper writes placeholders such as "[no audio]" for silence.
+        if !recorder.heard_in(&window) {
+            continue;
+        }
         if let Some(outcome) = controls.ended() {
             return outcome;
         }
@@ -680,6 +696,25 @@ mod tests {
     }
 
     #[test]
+    fn a_microphone_that_goes_away_keeps_a_recording_with_speech() {
+        let speech = FakeMicrophone::delivering(vec![tone(8_000, 1, 0.3); 3]);
+        let (recorded, _) = record_with(&speech, &SessionControls::default(), FAST * 5);
+        let Recorded::Audio(recorder) = recorded else {
+            panic!("speech recorded before the microphone went away is kept");
+        };
+        assert!(recorder.samples().len() > 23_000, "all three reads");
+
+        let silence = FakeMicrophone::delivering(vec![vec![0.0; 8_000]; 3]);
+        let (recorded, _) = record_with(&silence, &SessionControls::default(), FAST * 5);
+        assert_eq!(
+            outcome(recorded),
+            Some(VoiceInputOutcome::Failed {
+                error: VoiceInputError::NoMicrophone
+            })
+        );
+    }
+
+    #[test]
     fn the_recording_stops_by_itself_at_its_bound() {
         // A full two minutes arrives at once; nobody presses stop.
         let microphone = FakeMicrophone::delivering(vec![tone(16_000 * 121, 1, 0.3)]);
@@ -782,6 +817,31 @@ mod tests {
             outcome,
             VoiceInputOutcome::Text {
                 text: "first part second part".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_silent_window_is_not_sent_to_the_recognizer() {
+        // The pause is cut at its start, so the last window holds only silence.
+        let mut recorder = Recorder::new(16_000, 1);
+        let mut audio = tone(29 * SECOND, 1, 0.3);
+        audio[22 * SECOND..].fill(0.0);
+        recorder.push(&audio);
+        assert_eq!(recorder.windows().len(), 2);
+
+        let recognizer =
+            FakeRecognizer::answering(vec![Ok("the question".into()), Ok("[no audio]".into())]);
+        let (outcome, _) = run(
+            Recorded::Audio(recorder),
+            &recognizer,
+            &SessionControls::default(),
+        );
+        assert_eq!(recognizer.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            outcome,
+            VoiceInputOutcome::Text {
+                text: "the question".into()
             }
         );
     }
