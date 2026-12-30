@@ -44141,3 +44141,20 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Precondition:** Felix orders the store submission and signs in to the Mozilla account; a session cannot do either.
 * **Proof:** the API address above returns the new text, and the listing shows version 1.0.1.
 * **Prior art:** f-20261230-17, f-20261230-16, d-20261122-16.
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### Five screenshots still show the interface before the one-Coach change
+* **ID:** f-20261230-30 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Impact class:** tooling
+* **Found by:** drain-27 (Claude Code), read from the `Test` run of 851c955f3, 2026-12-30
+* **Where:** `e2e/import-photo.spec.ts` :32 and :120, `e2e/game-from-photo.spec.ts` :15, `e2e/book-pdf.spec.ts` :359, `e2e/workspace-tabs.spec.ts` :2260 with their snapshots.
+* **Defect:** job `e2e (2/5)` failed: these five snapshots were not recorded again when `9c843a562` removed the Assistant.
+* **First red:** run 52779650490 on `851c955f3`, a commit of the same push.
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/52779650490
+* **Proof:** the job log names five `toHaveScreenshot` failures, each about 1 percent of the pixels.
+* **CI run:** 52779650490
+* **Repair owner:** 03b31d64-2b7e-4c31-9e0f-3a70366c628b on tuxedo-atlas, 2026-12-30T15:39:24Z
