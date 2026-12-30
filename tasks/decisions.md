@@ -24340,3 +24340,14 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** Restore `limits.total` in `bundle-budgets.json` and `total` in the metric list of `assertBundleBudget`.
 * **Decided by:** Claude Code (Opus 5.6), drain session for f-20261230-11 with f-20261230-18, 2026-12-30 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":11,"effect_sha256":"655830b31cade29e0cf17ca0828f215b05a672163a08ba338af74480093d0bea","input_sha256":"d21fc9edf0a5ac47a344a3d27282f68e1b735686643d16f5a2962391d367152d","kind":"mutation-receipt","operation":"b207f780f467318647aa7332ae2b3e24ca02904c2980c71e2062cac1ed3a7d55","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261230-08 — Who reads a red `Catalog engines` run?
+
+* **Question:** `Catalog engines` downloads, verifies, installs and starts the real signed engines on Linux, Windows and macOS, weekly and after native changes. Nothing read its result. Does a red run refuse a push?
+* **Governs:** f-20261230-04, scripts/check-remote-ci.mjs, .github/workflows/catalog-engines.yml, .claude/skills/push/SKILL.md §4
+* **Chosen:** `pnpm ci:remote:check` prints its red jobs as `Not blocking: Catalog engines/…`, like the macOS run (d-20261225-11) and the weekly backend mutation check (d-20261227-16). The session that reads a red files it; a failed download at an engine's publisher only when two runs in a row fail. For every workflow it reads, the check drops runs of the event `pull_request`, because `gh run list --branch master` also lists pull requests from the `master` of a fork.
+* **Rejected:** A blocking result (a publisher's outage would stop every push). Adding `Speech helper` and `Maia engine` to the report: some of their jobs start only by hand and end as `skipped` after a push, which would read as red. `--event push` in the query: it ignores runs started by hand and the weekly runs.
+* **Reason:** The same repair already works for the two sibling workflows. The listing was checked on 2026-12-30 with `franciscoBSalgueiro/en-croissant`, where the query for `master` returns `pull_request` runs.
+* **Reversal path:** Remove `Catalog engines` from `REPORTED_WORKFLOWS`; remove the event filter in `runsForBranch`.
+* **Decided by:** Claude Code (Opus 5.6), drain session for f-20261230-11 with f-20261230-04, 2026-12-30 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"4c6c420ba5657ea419380a3d8d860bfa909616c56a52bf726867214a5acd80ca","input_sha256":"be2faf1b90b27027ceac4c930608d5af0ae8576337f023b627f117c60f0a7a32","kind":"mutation-receipt","operation":"a381b87c05fefd9a7d8d3c259277f2e7af666fc46780bd3f19cf43bf70060074","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-08"],"target":"decisions-ledger","v":1} -->
