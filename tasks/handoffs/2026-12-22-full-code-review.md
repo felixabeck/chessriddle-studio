@@ -1,6 +1,6 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, Training and practice, Library sync and accounts, and Coach UI are finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, Training and practice, Library sync and accounts, Coach UI, and Scripts are finished. Continue with the next open area.
 
 ## One area per session
 
@@ -33,8 +33,8 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Training and practice | Done at cc962da09: f-20261225-02 to f-20261225-41; included opponent preparation |
 | Library sync and accounts | Done at ee767b8ab: f-20261228-05 to f-20261228-39; included the LibrarySync files left out of the pilot and the FIDE rating actions |
 | App state and tabs | Open; includes the shared backend helpers in `src-tauri/src/infra/` that the pilot left out (operations, blocking, net, locks, game links) |
-| Remaining UI | Open |
-| Scripts | Next, because the open findings touch it least (counted 2026-12-29: 1 entry, against 4 for App state and tabs and 9 for Remaining UI); mind rule 4d, tooling hygiene is not a finding |
+| Remaining UI | Next, because the open findings touch it least (counted 2026-12-30: 3 entries, against 7 for App state and tabs) |
+| Scripts | Done at f867987a6: f-20261230-01 to f-20261230-26; included the configuration files the gates read, the build-only parts of `src-tauri/`, the application's side of the speech and engine helpers, and the receiving side of game links |
 | Pass across all areas | Last: duplicated logic, wrong-way dependencies and inconsistent patterns between areas |
 
 The database area did not open the CSS modules, most test files, or the parts of `src-tauri/src/infra/` that its files call (`inode_ownership.rs`, the registry side of `path_authority/`); the latter belong to the app state area. The Coach's use of databases (`src-tauri/src/coach/personal_databases.rs`, `src/utils/coach/`) was read only where a candidate led there.
@@ -50,6 +50,8 @@ The training area read the production code of practice, puzzles and lessons, Che
 The Library sync and accounts area read the production code of Library sync, the ChessRiddle, Lichess and Chess.com accounts, sign-in, tokens and account downloads completely, with files the start list did not name (`src-tauri/src/infra/operations/accounts.rs`, `src-tauri/src/db/linked_collections/accounts.rs`, `src/utils/chess.com/`, `src/platform/chessriddle.ts`, `src/hooks/useSignInLink.ts`, `src/state/ownGamesIdentity.ts` and others). It did not open most CSS modules, most inline and component tests, most of the e2e specs, the translated Guide topics beyond single lines, `src-tauri/src/infra/second_window.rs`, and the keyring's macOS and Windows backends. Read only where a path led there: `src-tauri/src/fs.rs` (downloads), `src-tauri/src/infra/net.rs`, `src-tauri/src/infra/path_authority/` (folder switch, database listing), the rest of `src-tauri/src/db/linked_collections/`, `src-tauri/src/main.rs`, `src/components/home/PersonalCardPanels/`, `src/components/home/Databases.tsx`. The website's side was read from its local `develop` code; whether production runs it was not checked. Nothing was run in the real app, and no outside service was asked. Two questions stay open for a later check and are not filed: whether Lichess refuses a Masters game at the address for ordinary games (one public request with a rare Masters id decides), and what Library sync does with an online-only OneDrive or iCloud file (one probe on Windows and one on macOS).
 
 The Coach UI area read the production code of the Coach page, chat, notebook, training pages, imports, background reviewer, voice and connections completely, 258 files, with files the start list did not name (`src/state/savedConversations.ts`, `src/state/aiTurnController.ts`, `src/state/assistant.ts`, `src/state/assistantTurns.ts`, `src/state/gameNoteImport.ts`, `src/state/trackingSheetImport.ts`, `src/state/personalToolOwner.ts`, `src/components/boards/SavePositionToNotebookModal.tsx`, `src/components/chessriddle/TrainingNote.tsx` and others). It did not open the CSS modules, most test files, the e2e specs, and most translated Guide topics (two English and German ones were compared with the code statement by statement, the other 17 languages by label count). Read only where a path led there: `src-tauri/src/coach/`, `src-tauri/src/speech/`, `src/state/store/tree.ts`, `src/components/tabs/fileGateShared.tsx`, `src/components/tabs/useIncomingGameLinks.ts`, `src/routes/-appMenu.ts`, `src/routes/__root.tsx`, `src/state/scoresheetPhotos.ts` not at all. `docs/coach.md` was not checked statement by statement, and the search for tests that cannot fail was only a text search. Nothing was run in the real app, with a real provider, voice or microphone; the native side was read, not run.
+
+The Scripts area read the production code of `scripts/`, the workflows and actions, the browser extension, both helper programs, `src-tauri/src/speech/`, the installer and `scripts/verify-app.mjs` (all but about 50 lines), with the root configuration files, `src-tauri/build.rs`, `src-tauri/windows/`, `src-tauri/linux/` and `src-tauri/src/infra/game_link.rs`. It did not open most of the scripts' test files, most e2e specs and most of `e2e/fixtures.ts`, about 2,500 lines of the source scans in `src-tauri/src/main.rs` (most of the migration-gate allowlist), and the vendored crates. The helpers' native install code, `src-tauri/src/infra/appimage_handler.rs` and `src/components/tabs/` were read only where a path led there. `scripts/findings.py` was out of scope and nobody looked for defects in it. Nothing was installed, released or run as a full gate, no `verify:app` flow was run, and no network was used, so these stay unchecked: the present results of the workflows, how GitHub lists runs of forks, the size of the release caches, how today's Chess.com pages look, and everything that depends on Windows (the findings on voices and tablebases rest on reading).
 
 ## Method that worked
 
@@ -152,6 +154,18 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - The checkers' entries can go into the ledger by a small script that takes their fields and applies named corrections. Look for leftover candidate ids, check that every cited path and line exists, then read the risky entries in full.
 - Writing the entries to the spool takes about one second each, one after the other.
 - Use: about 8.5 million subagent tokens, 5.2 for finding and 3.4 for checking.
+
+## Lessons from the Scripts area
+
+- Thirteen reviewers (twelve parts and one pass across the area), 54 candidates (3 of them from the checkers), 26 findings: 13 merged, 15 dropped (no known case, a repair that costs more than it saves, or an unproven guess about another service). Two entries wait for an answer from Felix.
+- The most important results were outside the scripts' own output: a check that damages the desktop it runs on, and a program that gets a path form only Windows has. Ask what a script does to the computer it runs on, and in which form a path reaches another program.
+- Compare all names a long check script waits for (attributes, texts, version numbers) with the product by a small script. It found the complete list of outdated checks in one pass; reading had found three of the four.
+- A check that no regular run executes goes out of date unnoticed. Look at those first.
+- For gates, ask for the recorded cases: what did it catch, how often was its limit raised, how long does it hold up a push. Git and the kept gate logs answer that. A size alone was never a finding.
+- A second check of a checker's own defect paid off again: the proposed repair of the same-game rule would have separated about 9,000 real copies to save about 100 games.
+- Small candidates in one script or document belong in one entry. Seven of the 26 entries were built that way.
+- Entries were built by a script that takes the fields from the verdicts; it also searched for leftover candidate ids and checked that every cited path and line exists.
+- Use: about 6.4 million subagent tokens, 3.6 for finding and 2.9 for checking.
 
 ## Report to Felix after each area
 
