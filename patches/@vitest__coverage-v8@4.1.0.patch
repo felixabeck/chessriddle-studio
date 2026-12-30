@@ -1,0 +1,21 @@
+diff --git a/dist/provider.js b/dist/provider.js
+index c38215eed5ed0d403ae64095fd17aa54ce7db72c..47107a8c7b24fb0dc6769ec80dc89900e9052404 100644
+--- a/dist/provider.js
++++ b/dist/provider.js
+@@ -31,12 +31,15 @@ class V8CoverageProvider extends BaseCoverageProvider {
+ 		let merged = { result: [] };
+ 		await this.readCoverageFiles({
+ 			onFileRead(coverage) {
++				// ChessRiddle Studio: a worker that ends while a module still loads reports 0 for it, which
++				// must not replace the offset an earlier worker reported (fixed in vitest 5).
++				const startOffsets = new Map(merged.result.map((r) => [r.url, r.startOffset]));
+ 				merged = mergeProcessCovs([merged, coverage]);
+ 				// mergeProcessCovs sometimes loses startOffset, e.g. in vue
+ 				merged.result.forEach((result) => {
+ 					if (!result.startOffset) {
+ 						const original = coverage.result.find((r) => r.url === result.url);
+-						result.startOffset = original?.startOffset || 0;
++						result.startOffset = startOffsets.get(result.url) || original?.startOffset || 0;
+ 					}
+ 				});
+ 			},
