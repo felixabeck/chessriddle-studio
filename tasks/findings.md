@@ -43929,7 +43929,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The extension's README and privacy policy do not say that a click can add games to the user's downloaded games
 
-* **ID:** f-20261230-17 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-17 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `browser-extension/PRIVACY.md` (third paragraph); `browser-extension/README.md` (introduction; "Before each store release"); `docs/coach.md:435`; behaviour in `src/components/tabs/ownGameLinks.ts:150-160`, `:180-219`, `:234-250`
@@ -43941,6 +43941,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** PRIVACY.md: Studio retrieves the game from the chess service; if the game was played on an account connected in Studio whose games were downloaded before, Studio opens the stored copy and first adds the game when it is missing, for Chess.com by downloading the account's new games; they are stored on the user's computer. README: the same in one sentence, and "No report or engine is started" instead of "Nothing else is started". Add to the README's store checklist: open the analysis address of a running Chess.com daily game; no button may appear. Drop the extension's settings from `docs/coach.md:435`. The privacy text is kept true by the agents, without a question to Felix.
 * **Proof:** read the texts against the Guide topic `src/components/assistant/topics/browser-extension.md` and `ownGameLinks.ts`. Read both store pages and their privacy links afterwards.
 * **Prior art:** d-20261219-06; no ledger entry on PRIVACY.md or the README.
+
+**Handled (2026-12-30, drain session 3199276c-375d-46e0-82fd-29037f5473d0):** commit c0170bd1f.
+
+* README, PRIVACY.md and `docs/coach.md` corrected as the fix direction says, read against `ownGameLinks.ts` and the Guide topic. The store checklist has the running-daily-game check.
+* **Store pages read on 2026-12-30:** the Chrome Web Store links its privacy policy to `PRIVACY.md` on master, so it is right once this is pushed. Mozilla Add-ons keeps its own copy of the old text, which a push does not change; filed as its own finding that waits for the store account.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"fa9189bae693c36ebb53e55c12c73a6dfd5dc110c13ba48e44d70580f7889c88","header_sha256":"383cc063d7931834329ad4e13752e1b63094bc8302470139b453e13716d07df1","header_status":"handled","input_sha256":"883d0953af445200d7b2812789b15dcdcdb2f3d4f6fa7b995b50991e9113c2fd","kind":"mutation-receipt","operation":"205674a7b9efffc45e165db51215a3e3261f15084a5f6d9da3c98880cbf6b034","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-17"],"target":"f-20261230-17","v":1} -->
 
 ### The `total` bundle ceiling has been raised 253 times, never stopped a real regression, and measures mostly translations and Guide texts
 
