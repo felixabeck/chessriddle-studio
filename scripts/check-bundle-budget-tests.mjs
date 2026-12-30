@@ -3,7 +3,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import { gzipSync } from "node:zlib";
-import { assertBundleBudget, buildBundleReport } from "./check-bundle-budget.mjs";
+import {
+  assertBundleBudget,
+  buildBundleReport,
+  formatBundleReport,
+} from "./check-bundle-budget.mjs";
 import { testTempRoots } from "./test-temp-root.mjs";
 
 const temporaryRoot = testTempRoots(after);
@@ -67,14 +71,23 @@ test("measures the entry closure, incremental lazy route, and unique total asset
   assert.equal(report.total, gzipBytes(Object.keys(payloads)));
 });
 
-test("rejects bundle regressions with the affected metric", () => {
-  const report = { entry: 10, largestLazy: 20, total: 30 };
-  const budget = {
-    version: 1,
-    unit: "gzipBytes",
-    limits: { entry: 10, largestLazy: 19, total: 30 },
+test("limits the entry and the largest lazy import, and prints the total without a limit", () => {
+  const budget = { version: 1, unit: "gzipBytes", limits: { entry: 1024, largestLazy: 2048 } };
+  const atTheLimits = {
+    entry: 1024,
+    largestLazy: 2048,
+    largestLazyId: "src/routes/index.lazy.tsx",
+    total: 1024 ** 3,
   };
-  assert.throws(() => assertBundleBudget(report, budget), /largestLazy bundle budget exceeded/);
+
+  assert.doesNotThrow(() => assertBundleBudget(atTheLimits, budget));
+  for (const metric of ["entry", "largestLazy"]) {
+    assert.throws(
+      () => assertBundleBudget({ ...atTheLimits, [metric]: atTheLimits[metric] + 1 }, budget),
+      new RegExp(`${metric} bundle budget exceeded`, "u"),
+    );
+  }
+  assert.match(formatBundleReport(atTheLimits, budget), /^total: 1048576\.0 KiB \(no limit\)$/mu);
 });
 
 test("rejects manifest asset traversal before reading outside the build directory", async () => {

@@ -17,4 +17,4 @@ A language ships complete: the whole catalogue and every Guide topic in one chan
 3. Translate every topic into `src/components/assistant/topics/<locale>/`. `source:` is the first 16 hex digits of the English file's SHA-256, and labels and link targets stay the same.
 4. Add the piece letters players write on their scoresheets to `src/utils/moveNotation.ts`.
 5. If the website has a recorded voice for the language, add its words to `src/utils/moveSpeech.ts`, spelled as in the published manifest, and the voice to `VOICES` in `src-tauri/src/voice.rs`.
-6. Take chess terms from the website's catalogue for the language, look at the main pages in a wide and a narrow window, and raise the total bundle ceiling with a decision (`docs/bundle-budgets.md`).
+6. Take chess terms from the website's catalogue for the language, and look at the main pages in a wide and a narrow window.

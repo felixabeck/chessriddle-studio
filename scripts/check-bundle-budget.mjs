@@ -92,11 +92,12 @@ export async function buildBundleReport({ manifest, outputDirectory }) {
   };
 }
 
+/** `total` has no limit: it is mostly translations and Guide texts, which must ship complete. */
 export function assertBundleBudget(report, budget) {
   if (budget.version !== 1 || budget.unit !== "gzipBytes" || !budget.limits) {
     throw new Error("Unsupported bundle budget format");
   }
-  for (const metric of ["entry", "largestLazy", "total"]) {
+  for (const metric of ["entry", "largestLazy"]) {
     const limit = budget.limits[metric];
     if (!Number.isInteger(limit) || limit <= 0) {
       throw new Error(`Missing positive ${metric} budget limit`);
@@ -116,7 +117,7 @@ export function formatBundleReport(report, budget) {
     "Bundle transfer budget (gzip):",
     line("entry"),
     line("largestLazy", ` (${report.largestLazyId})`),
-    line("total"),
+    `total: ${formatBytes(report.total)} (no limit)`,
   ].join("\n");
 }
 
