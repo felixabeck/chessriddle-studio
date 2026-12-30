@@ -44034,7 +44034,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Frontend coverage turns red on unchanged code: one file's counts are shifted and some branch counts are negative
 
-* **ID:** f-20261230-27 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-27 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 815dedaf-9370-4d37-8a00-268a662b7c9b
 * **Impact class:** tooling
 * **CI run:** 52682434175
@@ -44046,3 +44046,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** keep the offset known before the merge, as `@vitest/coverage-v8` 5.1.2 does (`merged.startOffset ||= previous?.startOffset || script.startOffset || 0`), through a `patches/` entry until the move to vitest 5.
 * **Proof:** two test files of one module, one that ends while the module still loads: shifted counts without the patch, correct counts with it.
 * **Prior art:** f-20261005-05 and d-20261023-13 met a negative count from V8's own ranges in one function; that repair was local and is another mechanism.
+* **Handled 2026-12-30 (Claude Code, Opus 5.6, drain session):** `patches/@vitest__coverage-v8@4.1.0.patch` keeps the `startOffset` an earlier worker reported when the merge loses it, as version 5 of the package does. Proof with a fixture of two test files, one of which ends while the shared module still loads: 10 calls were counted as 2 at shifted lines without the patch, and as 10 at the right lines with it. No count is clamped and no floor, baseline or parser rule changed.
+* **Removal:** delete the patch with the move to vitest 5.
+* **Rejected:** a permanent regression test for the patch, because the patch is temporary and pnpm refuses an install when it no longer applies.
+* **Review:** correctness, root-cause, code-quality and minimalism approved; the tests lens asked for that permanent test and was declined under rule 6d for the reason above.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"6bb8c60dfed63473a1999e7330a005604c337d62191ebf6167a7bd183f45ba57","header_sha256":"ba4cc32d5473476a6dbc73a795d7a066d1156a74e2047643dd916d60d97acadf","header_status":"handled","input_sha256":"6583bfcf64ed055235ddf4c4b341680513ab397ef314fa087e88304c0a085cfb","kind":"mutation-receipt","operation":"15aeef8ea2e822431e0a7c9c520cb609328c3def525f133950529d38918fe425","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-27"],"target":"f-20261230-27","v":1} -->
