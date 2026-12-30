@@ -44001,7 +44001,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Three installed packages and one package script have no use
 
-* **ID:** f-20261230-20 · **Status:** open · **Area:** deps · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-20 · **Status:** handled · **Area:** deps · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `package.json:70` (`i18n:types`), `:123` (`proxy-memoize`), `:150` (`@types/lodash`), `:161` (`oxlint-tsgolint`); `i18next.config.ts` (`types` block)
@@ -44010,6 +44010,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** `pnpm remove proxy-memoize @types/lodash oxlint-tsgolint`; delete the script `i18n:types` and the `types` block. Keep `@tauri-apps/plugin-window-state`, `@tiptap/extension-link` and `@tiptap/pm` (f-20261111-67).
 * **Proof:** `pnpm lint:ci`, `pnpm build-vite` and the unit tests stay green; the lockfile no longer names the three packages or `proxy-compare`.
 * **Prior art:** f-20261111-67 removed `fuse.js` for the same reason on 2026-11-11, before `proxy-memoize` became unused.
+
+Handled (drain, 2026-12-30). Commit 4e82b1835 removes `proxy-memoize`, `@types/lodash`, `oxlint-tsgolint`, the script `i18n:types` and the `types` block of `i18next.config.ts`. `pnpm remove` alone kept `oxlint-tsgolint` resolved as oxlint's optional peer, so those lockfile entries were pruned as well; `pnpm install --lockfile-only` leaves the result byte-identical and `--frozen-lockfile` accepts it. The lockfile still names `oxlint-tsgolint` twice, only in oxlint's own peer metadata, which cannot be removed. The packages kept by f-20261111-67 stay. Proof: `pnpm lint:ci`, `pnpm checks:pre-review` (with `build-vite` and the bundle check) and the whole Vitest suite (921 files, 21666 tests) are green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"da367655ec0e882e4c8151fc9fba096ce749dc3372cca5a1dbcaa778a50102d1","header_sha256":"940a324c15c2f6431a8ffdc81881bbda9f897c1c949ff23d316930c327f024c5","header_status":"handled","input_sha256":"ffdda1410b9ce2da6eca18a11c060b1b2963de0dfb53a865d645e907bc3297b4","kind":"mutation-receipt","operation":"ba722c139a7a78a6fbab4cfd5dfba99bbe0250c42a7ccadabd9ef1d94d8bbc82","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-20"],"target":"f-20261230-20","v":1} -->
 
 ### The contract gate starts its script tests one file after another, which costs a push without Rust changes about 50 seconds
 
