@@ -32,7 +32,7 @@ function listRunsArgs(
     "--limit",
     String(limit),
     "--json",
-    "databaseId,headSha,status,conclusion,createdAt,displayTitle",
+    "databaseId,headSha,status,conclusion,createdAt,displayTitle,event",
     "--repo",
     repository,
   ];
@@ -66,6 +66,8 @@ function runRemoteCiCli({
   mutationRuns = [],
   macosRuns = [],
   macosError,
+  catalogRuns = [],
+  catalogError,
   jobsByRun,
   ghFailure = false,
   cliArgs = [],
@@ -107,8 +109,16 @@ function runRemoteCiCli({
           ? { status: 1, stdout: "", stderr: macosError }
           : { status: 0, stdout: `${JSON.stringify(macosRuns)}\n`, stderr: "" },
       ],
+      [
+        JSON.stringify(
+          listRunsArgs("master", { workflow: "Catalog engines", limit: DAILY_RUN_LIMIT }),
+        ),
+        catalogError
+          ? { status: 1, stdout: "", stderr: catalogError }
+          : { status: 0, stdout: `${JSON.stringify(catalogRuns)}\n`, stderr: "" },
+      ],
     ]);
-    for (const remoteRun of [...runs, ...mutationRuns, ...macosRuns]) {
+    for (const remoteRun of [...runs, ...mutationRuns, ...macosRuns, ...catalogRuns]) {
       if (!(remoteRun.databaseId in jobsByRun)) continue;
       const args = viewRunArgs(remoteRun.databaseId);
       ghResponses.set(JSON.stringify(args), {
@@ -142,6 +152,7 @@ function run(
     conclusion = "success",
     headSha = sha(databaseId),
     displayTitle = `commit-${databaseId}`,
+    event = "push",
   } = {},
 ) {
   return {
@@ -151,6 +162,7 @@ function run(
     conclusion,
     createdAt,
     displayTitle,
+    event,
   };
 }
 
@@ -169,6 +181,7 @@ function cannedRunner({
   runs = [],
   mutationRuns = [],
   macosRuns = [],
+  catalogRuns = [],
   jobsByRun = {},
   revListByRange = {},
   overrides = {},
@@ -197,7 +210,12 @@ function cannedRunner({
     if (command === "gh" && args[0] === "run" && args[1] === "list") {
       const workflowIndex = args.indexOf("--workflow");
       const workflow = workflowIndex >= 0 ? args[workflowIndex + 1] : "Test";
-      const payload = { Test: runs, Mutation: mutationRuns, macOS: macosRuns }[workflow];
+      const payload = {
+        Test: runs,
+        Mutation: mutationRuns,
+        macOS: macosRuns,
+        "Catalog engines": catalogRuns,
+      }[workflow];
       return { status: 0, stdout: JSON.stringify(payload), stderr: "" };
     }
     if (command === "gh" && args[0] === "run" && args[1] === "view") {
@@ -220,6 +238,7 @@ const earliest = "2026-10-01T09:00:00Z";
 const NOTHING_REPORTED = [
   ["Mutation", "Mutation/backend", "no backend sweep result in the newest 10 runs"],
   ["macOS", "macOS", "no result in the newest 10 runs"],
+  ["Catalog engines", "Catalog engines", "no result in the newest 10 runs"],
 ].map(([workflow, subject, message]) => ({
   workflow,
   subject,
@@ -437,6 +456,7 @@ test("filters the gh query to the upstream branch and every workflow", () => {
     listRunsArgs("release/ci-remote", { workflow: "Test", limit: REMOTE_RUN_LIMIT }),
     listRunsArgs("release/ci-remote", { workflow: "Mutation", limit: DAILY_RUN_LIMIT }),
     listRunsArgs("release/ci-remote", { workflow: "macOS", limit: DAILY_RUN_LIMIT }),
+    listRunsArgs("release/ci-remote", { workflow: "Catalog engines", limit: DAILY_RUN_LIMIT }),
   ]);
 });
 
@@ -477,6 +497,11 @@ for (const remoteUrl of [
         viewRunArgs(213, "another-owner/another.repo"),
         listRunsArgs("release/ci-remote", {
           workflow: "macOS",
+          limit: DAILY_RUN_LIMIT,
+          repository: "another-owner/another.repo",
+        }),
+        listRunsArgs("release/ci-remote", {
+          workflow: "Catalog engines",
           limit: DAILY_RUN_LIMIT,
           repository: "another-owner/another.repo",
         }),
@@ -567,6 +592,7 @@ test("disables colour forcing for every gh call while preserving the parent envi
         ["run", "list", "--workflow", "Mutation"],
         ["run", "view", "212", "--json"],
         ["run", "list", "--workflow", "macOS"],
+        ["run", "list", "--workflow", "Catalog engines"],
       ],
     );
     for (const { options } of ghCalls) {
@@ -832,7 +858,7 @@ test("green push views no more runs than needed (lazy call count)", () => {
   const ghCalls = calls.filter(({ command }) => command === "gh");
   const listCalls = ghCalls.filter(({ args }) => args[1] === "list");
   const viewCalls = ghCalls.filter(({ args }) => args[1] === "view");
-  assert.equal(listCalls.length, 3);
+  assert.equal(listCalls.length, 4);
   assert.deepEqual(
     viewCalls.map(({ args }) => args[2]),
     // 254 holds the newest weekly backend result; nothing older is asked for.
@@ -2020,4 +2046,78 @@ test("macOS: a failed query is one line at the margin and never refuses the push
   );
   assert.doesNotMatch(cli.stdout, /^ {2}/mu);
   assert.equal(cli.stderr, "");
+});
+
+test("Catalog engines: a red job is reported behind a newer unfinished run and never refuses the push", () => {
+  const windowsJob = "Catalog engines (windows-latest)";
+  const input = {
+    runs: [run(1051, recent)],
+    catalogRuns: [
+      run(1053, recent, { status: "in_progress", conclusion: "" }),
+      run(1052, older, { conclusion: "failure", event: "schedule" }),
+    ],
+    jobsByRun: {
+      1051: [job("frontend")],
+      1052: [job("Catalog engines (ubuntu-latest)"), job(windowsJob, { conclusion: "failure" })],
+      1053: [job(windowsJob, { status: "in_progress", conclusion: "" })],
+    },
+  };
+  const result = checkRemoteCi({ runner: cannedRunner(input).runner });
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(
+    reportOf(result, "Catalog engines").redJobs.map(({ name, runId }) => [name, runId]),
+    [[windowsJob, 1052]],
+  );
+
+  const cli = runRemoteCiCli(input);
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(
+    cli.stdout,
+    /^Not blocking: Catalog engines\/Catalog engines \(windows-latest\): failure \(run 1052/mu,
+  );
+  assert.equal(cli.stderr, "");
+});
+
+test("Catalog engines: a failed query never refuses the push", () => {
+  const cli = runRemoteCiCli({
+    runs: [run(1061, recent)],
+    catalogError: "HTTP 502: Bad Gateway\n",
+    jobsByRun: { 1061: [job("frontend")] },
+  });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /^Not blocking: Catalog engines: not checked: .*HTTP 502/mu);
+});
+
+for (const [state, pullRequestJobs] of [
+  ["without jobs", []],
+  ["red", [job("frontend", { conclusion: "failure" })]],
+  ["green", [job("frontend")]],
+]) {
+  for (const masterConclusion of ["success", "failure"]) {
+    test(`a newer pull request run ${state} leaves a ${masterConclusion} on master as the result`, () => {
+      const { runner } = cannedRunner({
+        runs: [
+          run(1072, recent, { event: "pull_request", conclusion: "action_required" }),
+          run(1071, older, { conclusion: masterConclusion }),
+        ],
+        jobsByRun: {
+          1071: [job("frontend", { conclusion: masterConclusion })],
+          1072: pullRequestJobs,
+        },
+      });
+      const result = checkRemoteCi({ runner });
+      assert.equal(result.exitCode, masterConclusion === "success" ? 0 : 1, result.error);
+      assert.deepEqual(
+        result.redJobs.map(({ runId }) => runId),
+        masterConclusion === "success" ? [] : [1071],
+      );
+    });
+  }
+}
+
+test("refuses when only pull request runs are listed for the branch", () => {
+  const { runner } = cannedRunner({ runs: [run(1081, recent, { event: "pull_request" })] });
+  const result = checkRemoteCi({ runner });
+  assert.equal(result.exitCode, 2);
+  assert.match(result.error, /returned no Test runs for upstream branch master/u);
 });

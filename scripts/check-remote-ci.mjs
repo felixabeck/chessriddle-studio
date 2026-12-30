@@ -2,12 +2,12 @@ import { spawnSync } from "node:child_process";
 import { isEntrypoint } from "./entrypoint.mjs";
 
 // Bounded windows for the branch's newest runs per workflow: Test carries streak history for
-// red attribution; the daily workflows (Mutation, macOS) match policy §8's 10-run window for
-// non-push workflows.
+// red attribution; the other workflows (Mutation, macOS, Catalog engines) match policy §8's 10-run
+// window for non-push workflows.
 export const REMOTE_RUN_LIMIT = 30;
 export const DAILY_RUN_LIMIT = 10;
 
-const RUN_FIELDS = "databaseId,headSha,status,conclusion,createdAt,displayTitle";
+const RUN_FIELDS = "databaseId,headSha,status,conclusion,createdAt,displayTitle,event";
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/iu;
 const OWNER_RANGE_PATTERN = /^([0-9a-f]{40})\.\.([0-9a-f]{40})$/iu;
 const COMMAND_TIMEOUT_MS = 30_000;
@@ -226,11 +226,14 @@ function runsForBranch(
   );
   const payload = parseJson(output, "gh run list");
   if (!Array.isArray(payload)) throw new Error("gh run list returned a non-array payload");
-  if (payload.length === 0) {
+  // `--branch` compares only the name of the head branch, so a pull request from the `master` of a
+  // fork is listed too. Its result says nothing about this branch.
+  const branchRuns = payload.filter((run) => run?.event !== "pull_request");
+  if (branchRuns.length === 0) {
     if (allowEmpty) return [];
     throw new Error(`gh run list returned no ${workflow} runs for upstream branch ${branch}`);
   }
-  return payload.map(validateRun).sort((left, right) => {
+  return branchRuns.map(validateRun).sort((left, right) => {
     const byCreatedAt = right.createdTime - left.createdTime;
     return byCreatedAt || left.originalIndex - right.originalIndex;
   });
@@ -416,6 +419,10 @@ const BACKEND_SWEEP = {
   resultless: ["skipped"],
 };
 
+// Every job of these workflows runs each time. A workflow with jobs that start only by hand must not
+// be added: such a job ends as `skipped`, which would read as red.
+const REPORTED_WORKFLOWS = ["macOS", "Catalog engines"];
+
 function dailyRuns(runner, cwd, branch, repository, workflow) {
   const runs = runsForBranch(runner, cwd, branch, repository, workflow, DAILY_RUN_LIMIT, {
     allowEmpty: true,
@@ -453,8 +460,8 @@ function inspectMutationSweep({ runs, getJobs }, { suite, listJob, matrixJob, re
   return { redJobs, message };
 }
 
-function inspectMacosRun(runner, cwd, branch, repository) {
-  const { runs, getJobs } = dailyRuns(runner, cwd, branch, repository, "macOS");
+function inspectReportedWorkflow(runner, cwd, branch, repository, workflow) {
+  const { runs, getJobs } = dailyRuns(runner, cwd, branch, repository, workflow);
   const { results, missing } = newestJobResults(runs, getJobs, {
     tracksJob: () => true,
     // A cancelled job counts, as for the backend sweep.
@@ -470,8 +477,8 @@ function inspectMacosRun(runner, cwd, branch, repository) {
   return { redJobs: results.filter((job) => job.conclusion !== "success"), message };
 }
 
-// The daily macOS run (d-20261225-11) and the weekly backend sweep never refuse a push, so
-// neither does a failure to read them.
+// The daily macOS run (d-20261225-11), the catalog engines and the weekly backend sweep never refuse
+// a push, so neither does a failure to read them.
 function reportWithoutRefusing(inspect) {
   try {
     return inspect();
@@ -572,11 +579,13 @@ function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}
         subject: "Mutation/backend",
         ...reportWithoutRefusing(() => inspectMutationSweep(mutationRuns, BACKEND_SWEEP)),
       },
-      {
-        workflow: "macOS",
-        subject: "macOS",
-        ...reportWithoutRefusing(() => inspectMacosRun(runner, cwd, branch, repository)),
-      },
+      ...REPORTED_WORKFLOWS.map((workflow) => ({
+        workflow,
+        subject: workflow,
+        ...reportWithoutRefusing(() =>
+          inspectReportedWorkflow(runner, cwd, branch, repository, workflow),
+        ),
+      })),
     ],
   };
 }
