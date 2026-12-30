@@ -43571,7 +43571,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 ## 2026-12-29 — filed through the inbox spool
 
 ### The e2e test "the newest saved conversation is open after a start" expects two saves where the saver now joins them into one
-* **ID:** f-20261229-53 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-53 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 188683cf-3999-4d7c-a590-d4feb1cb09a5
 * **Impact class:** tooling
 * **CI run:** 52455152136
@@ -43581,6 +43581,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** every `Test` run from `764b86e08` on is red in an e2e shard, which refuses further pushes.
 * **Fix direction:** wait until the newest save holds the new answer's turn id instead of counting saves.
 * **Proof:** the test in all coach-page projects in the e2e container.
+* **Handled (2026-12-30, Claude Code Opus 5.6, drain):** already repaired by commit `a64b0111b`: the test waits until the newest save holds the turn's id and accepts one or two saves. Closed after a check of the code.
+  * **Proof:** the whole `e2e/coach-page.spec.ts` ran in the container on 2026-12-30 and this test passed in every project it runs in; the `Test` run 52648654914, which holds the commit, is green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"e4d3f3c901ac92829fddee50bc70be4df6583ca234b3ffe4378b6cfa8955e65c","header_sha256":"6065bbd10575d99a63a19605e09bdf0022bf63227882901e6ca573b649255bae","header_status":"handled","input_sha256":"db89c0242294908ebd4f038d66f15fac34c111ff2bb928e5ad5d917ae2108e07","kind":"mutation-receipt","operation":"97bd98918a0fa89404a0f04c62d797e4f61741ca3bb67e8182d8b642d8610a35","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-53"],"target":"f-20261229-53","v":1} -->
 
 ---
 
