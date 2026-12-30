@@ -38,7 +38,7 @@ use crate::{
             ReadRefusal, RestoreOutcome, RestoreTarget,
         },
         coach_repertoire::FileChapters,
-        encoding::{encode_comment, encode_move},
+        encoding::{encode_comment, encode_move, VARIATION_END_MARKER, VARIATION_START_MARKER},
         linked_collections::CollectionEnd,
     },
     error::Error,
@@ -563,6 +563,48 @@ async fn a_write_is_recorded_and_undo_restores_the_game_exactly() {
         .await
         .unwrap();
     assert!(changes[0].undone && !changes[0].can_undo);
+}
+
+/// A rewritten label before a variation comes back with one undo, the comments of its moves too.
+#[tokio::test]
+async fn undo_restores_the_comment_before_a_variation() {
+    let (notebook, files, _dir) = stores();
+    // 1. e4 e5 ({spez. Vorb} 1... c5 {[%crpause] sharp})
+    let mut original = e4_e5();
+    let c5 = encoded(&["e4", "c5"])[1..].to_vec();
+    original.push(VARIATION_START_MARKER);
+    encode_comment("spez. Vorb", &mut original);
+    original.extend(c5);
+    encode_comment("[%crpause] sharp", &mut original);
+    original.push(VARIATION_END_MARKER);
+    let games = MemoryGames::new(original.clone());
+    let label = [CommentOperation::SetCommentBefore {
+        at: MoveRef {
+            move_number: 1,
+            side: Color::Black,
+            san: "e5".into(),
+            line: vec!["c5".into()],
+        },
+        text: Some("Specific preparation:".into()),
+    }];
+    let outcome = write(&games, &notebook, &label, &[]).await;
+    assert!(
+        matches!(outcome, GameWriteOutcome::Written { .. }),
+        "{outcome:?}"
+    );
+    assert_ne!(games.moves(), original);
+    let undone = undo_everywhere(
+        &notebook,
+        &files,
+        Some(&*games),
+        &sources(),
+        CoachUndoSelection::Turn(TURN.into()),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(undone.undone(), 1);
+    assert_eq!(games.moves(), original);
 }
 
 #[tokio::test]
@@ -2121,6 +2163,35 @@ mod tool {
                      "variations": [] }]),
             "{inside}"
         );
+        // The comment before the variation is written and read back apart from the one after its
+        // first move, which stays.
+        let label = call(
+            &s.tools(true, true),
+            json!({ "games": [{ "game": "board", "comments": [
+                { "move_number": 1, "side": "black", "move": "e5", "line": ["c5"],
+                  "comment_before": "Specific preparation:" }
+            ] }] }),
+        )
+        .await;
+        assert_eq!(
+            label["games"][0]["now"],
+            json!([{ "at": "1... e5", "line": ["c5"], "line_continues": "Nf3",
+                     "comment_before": "Specific preparation:", "player_comment": "",
+                     "coach_comment": "Sharper.", "symbols": [], "variations": [] }]),
+            "{label}"
+        );
+        let unlabelled = call(
+            &s.tools(true, true),
+            json!({ "games": [{ "game": "board", "comments": [
+                { "move_number": 1, "side": "black", "move": "e5", "line": ["c5"],
+                  "comment_before": "" }
+            ] }] }),
+        )
+        .await;
+        assert_eq!(
+            unlabelled["games"][0]["now"][0]["comment_before"], "",
+            "{unlabelled}"
+        );
         let before = s.games.moves();
         let bare = call(
             &s.tools(true, true),
@@ -2196,6 +2267,77 @@ mod tool {
         )
         .await;
         assert_eq!(refused["games"][0]["outcome"], "refused", "{refused}");
+        // A comment before a new variation holds the player's words: only a dictated line has one.
+        let own = call(
+            &s.tools(true, true),
+            variation(
+                "add",
+                json!([]),
+                json!({ "moves": ["e6"], "comment_before": "Solid:" }),
+            ),
+        )
+        .await;
+        assert_eq!(own["games"][0]["outcome"], "refused", "{own}");
+        assert!(own.to_string().contains("by_player true"), "{own}");
+        // Nor does an action that would drop it: only a new variation takes one.
+        for (action, moves) in [("continue", json!(["d4"])), ("delete", json!([]))] {
+            let dropped = call(
+                &s.tools(true, true),
+                variation(
+                    action,
+                    json!(["c5", "Nf3"]),
+                    json!({ "moves": moves, "comment_before": "Solid:", "by_player": true }),
+                ),
+            )
+            .await;
+            assert_eq!(dropped["games"][0]["outcome"], "refused", "{dropped}");
+            assert!(
+                dropped.to_string().contains("needs action add"),
+                "{dropped}"
+            );
+        }
+        // A move that starts no variation has no comment before it, and the answer says where to
+        // write instead.
+        let not_first = call(
+            &s.tools(true, true),
+            json!({ "games": [{ "game": "board", "comments": [
+                { "move_number": 1, "side": "black", "move": "e5", "line": ["c5", "Nf3"],
+                  "comment_before": "Solid:" }
+            ] }] }),
+        )
+        .await;
+        assert_eq!(not_first["games"][0]["outcome"], "refused", "{not_first}");
+        assert!(
+            not_first.to_string().contains("does not start a variation"),
+            "{not_first}"
+        );
+        let dictated = call(
+            &s.tools(true, true),
+            variation(
+                "add",
+                json!([]),
+                json!({ "moves": ["e6"], "comment_before": "Solid:", "by_player": true }),
+            ),
+        )
+        .await;
+        assert_eq!(dictated["games"][0]["outcome"], "written", "{dictated}");
+        let relabelled = call(
+            &s.tools(true, true),
+            json!({ "games": [{ "game": "board", "comments": [
+                { "move_number": 1, "side": "black", "move": "e5", "line": ["e6"],
+                  "comment_before": "Solid:" }
+            ] }] }),
+        )
+        .await;
+        assert_eq!(
+            relabelled["games"][0]["outcome"], "unchanged",
+            "{relabelled}"
+        );
+        call(
+            &s.tools(true, true),
+            variation("delete", json!(["e6"]), json!({})),
+        )
+        .await;
         let deleted = call(
             &s.tools(true, true),
             variation("delete", json!(["c5"]), json!({})),
@@ -2946,6 +3088,44 @@ mod tool {
             assert!(!String::from_utf8(s.games.moves())
                 .unwrap()
                 .contains("crpause"));
+        }
+
+        /// The label before a variation is read in its place and translated there; the rest of the
+        /// chapter's text stays.
+        #[tokio::test]
+        async fn a_label_before_a_variation_is_translated_in_its_place() {
+            let s = setup(e4_e5()).await;
+            let files = files();
+            let chapter = format!("{}:1", files[0].alias);
+            let tools = s.tools(true, true).with_repertoire(&files);
+            let file = "[White \"Open games\"]\n\n1. e4 e5 ({spez. Vorb} 1... c5 {[%crpause] \
+                        [%cal Gc7c5] [%eval 0.30] sharp} 2. Nf3) 2. Nf3 *\n";
+            *s.games.file_text.lock().unwrap() = Some(file.into());
+            let read = call_text(
+                &tools,
+                READ_REPERTOIRE,
+                json!({ "file": files[0].alias, "chapter": 1 }),
+            )
+            .await;
+            assert!(read.contains("({spez. Vorb} 1... c5"), "{read}");
+            let answer = call(
+                &tools,
+                json!({ "games": [{ "game": chapter, "comments": [
+                    { "move_number": 1, "side": "black", "move": "e5", "line": ["c5"],
+                      "comment_before": "Specific preparation:" }
+                ] }] }),
+            )
+            .await;
+            assert_eq!(answer["games"][0]["outcome"], "written", "{answer}");
+            assert_eq!(
+                String::from_utf8(s.games.moves())
+                    .unwrap()
+                    .split_whitespace()
+                    .collect::<Vec<_>>(),
+                file.replace("spez. Vorb", "Specific preparation:")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+            );
         }
 
         /// f-20261224-67: a call takes as many lines as it offers, and a refusal names the line.

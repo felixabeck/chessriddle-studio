@@ -6,7 +6,7 @@
 //! game `<alias>:<id>`, a repertoire chapter `<file alias>:<chapter>`, or a reviewed game's
 //! identifier, whose stored game must still be the one reviewed. The operations rewrite, add or delete the player's or the Coach's comment, a symbol or
 //! a variation at any move (a main-line move, or a move inside a variation named by its line), or
-//! the player's comment before the first move, and never change the moves played
+//! the player's comment before the game's or a variation's first move, and never change the moves played
 //! ([`super::game_comment_edit`]); the write, its change record and its undo are
 //! [`super::game_comments`]. Offered only while the player lets the Coach write into games and
 //! repertoires; reading the repertoire files ([`super::repertoire_tools`]) is offered always.
@@ -132,6 +132,16 @@ fn write_spec() -> ToolSpec {
                         comment, repeat its text and add the new words. Clock times, arrows and \
                         other embedded commands stay."
     });
+    comment["comment_before"] = json!({
+        "type": "string",
+        "description": "Only for a variation's first move: the player's whole new comment before \
+                        that move (at most 2 KiB), such as a label that introduces the \
+                        variation; empty deletes it. The chapter or game shows it right after the \
+                        variation's opening parenthesis. It is apart from player_comment, the \
+                        comment after the move: rewrite or translate each where it stands. Only \
+                        words the player dictates or asks to have rewritten; your own go into \
+                        coach_comment."
+    });
     comment["coach_comment"] = json!({
         "type": "string",
         "description": "Your own comment after this move (at most 2 KiB), replacing your earlier \
@@ -172,6 +182,11 @@ fn write_spec() -> ToolSpec {
     });
     variation["comments"] =
         line_comments_schema("moves", "Comments after moves of the added moves.");
+    variation["comment_before"] = json!({
+        "type": "string",
+        "description": "For add with by_player true: the player's comment before the \
+                        variation's first move."
+    });
     variation["by_player"] = json!({
         "type": "boolean",
         "description": "true for a line the player dictates: no Coach mark, and its comments are \
@@ -187,7 +202,8 @@ fn write_spec() -> ToolSpec {
                       by its main-line move (move number, side, the move itself) and, for a move \
                       inside a variation, the line leading to it. Every move holds two comments: \
                       the player's (player_comment) and yours (coach_comment), which Studio shows \
-                      apart. You may rewrite, add to or delete either, and any symbol or \
+                      apart. A variation's first move can also have a player's comment before it \
+                      (comment_before). You may rewrite, add to or delete any of them, and any symbol or \
                       variation, the player's included. game_comment is the player's comment \
                       before the first move. Read the game first so you know what is there. The \
                       result has a change id per game for undo_changes and reads back each \
@@ -270,6 +286,8 @@ struct CommentArg {
     #[serde(default)]
     line: Vec<String>,
     #[serde(default)]
+    comment_before: Option<String>,
+    #[serde(default)]
     player_comment: Option<String>,
     #[serde(default)]
     coach_comment: Option<String>,
@@ -304,6 +322,8 @@ struct VariationArg {
     #[serde(default)]
     line: Vec<String>,
     action: VariationAction,
+    #[serde(default)]
+    comment_before: Option<String>,
     #[serde(default)]
     moves: Vec<String>,
     #[serde(default)]
@@ -357,6 +377,11 @@ fn color_of(side: &str) -> Option<Color> {
     }
 }
 
+/// A comment argument's text; an empty one deletes the comment.
+fn some_text(text: &str) -> Option<String> {
+    (!text.trim().is_empty()).then(|| text.to_owned())
+}
+
 fn operations_of(game: &GameArg) -> Result<Vec<CommentOperation>, String> {
     let at = |number: u32, side: &str, played: &str, line: &[String]| {
         color_of(side)
@@ -368,10 +393,10 @@ fn operations_of(game: &GameArg) -> Result<Vec<CommentOperation>, String> {
             })
             .ok_or_else(|| "side is 'white' or 'black'.".to_owned())
     };
-    let mut operations = Vec::with_capacity(game.comments.len() * 3 + game.variations.len() + 1);
+    let mut operations = Vec::with_capacity(game.comments.len() * 5 + game.variations.len() + 1);
     if let Some(text) = &game.game_comment {
         operations.push(CommentOperation::SetGameComment {
-            text: (!text.trim().is_empty()).then(|| text.clone()),
+            text: some_text(text),
         });
     }
     for comment in &game.comments {
@@ -381,16 +406,23 @@ fn operations_of(game: &GameArg) -> Result<Vec<CommentOperation>, String> {
             &comment.played,
             &comment.line,
         )?;
-        if comment.player_comment.is_none()
+        if comment.comment_before.is_none()
+            && comment.player_comment.is_none()
             && comment.coach_comment.is_none()
             && comment.symbols.is_none()
             && comment.training.is_none()
         {
             return Err(
-                "Each comment item gives player_comment, coach_comment, symbols, training or \
-                 several."
+                "Each comment item gives comment_before, player_comment, coach_comment, symbols, \
+                 training or several."
                     .to_owned(),
             );
+        }
+        if let Some(text) = &comment.comment_before {
+            operations.push(CommentOperation::SetCommentBefore {
+                at: at.clone(),
+                text: some_text(text),
+            });
         }
         for (text, author) in [
             (&comment.player_comment, Author::Player),
@@ -444,10 +476,22 @@ fn operations_of(game: &GameArg) -> Result<Vec<CommentOperation>, String> {
         if !needs_moves && (!variation.moves.is_empty() || !comments.is_empty()) {
             return Err("delete takes no moves or comments.".to_owned());
         }
+        let comment_before = variation.comment_before.as_deref().and_then(some_text);
+        if comment_before.is_some()
+            && !(variation.by_player && matches!(variation.action, VariationAction::Add))
+        {
+            return Err(
+                "comment_before of a variation holds the player's words and needs action add with \
+                 by_player true. For a variation that is there already, give comment_before in \
+                 comments, naming its first move; your own words go after a move."
+                    .to_owned(),
+            );
+        }
         operations.push(match variation.action {
             VariationAction::Add => CommentOperation::AddVariation {
                 at,
                 author,
+                comment_before,
                 moves: variation.moves.clone(),
                 comments,
             },
@@ -478,6 +522,9 @@ fn touched_json(touched: &[MoveAnnotations]) -> Value {
                     "symbols": place.symbols,
                     "variations": place.variations,
                 });
+                if let Some(before) = &place.comment_before {
+                    value["comment_before"] = json!(before);
+                }
                 if place.training_paused {
                     value["training"] = json!("paused");
                 }
@@ -621,10 +668,10 @@ impl<'a> CommentWriteTools<'a> {
         let args: WriteArgs = match tool_arguments(
             arguments,
             "expected { games: [{ game, game_comment?, comments?: \
-                 [{ move_number, side, move, line?, player_comment?, coach_comment?, symbols?, \
-                 training? }], \
+                 [{ move_number, side, move, line?, comment_before?, player_comment?, \
+                 coach_comment?, symbols?, training? }], \
                  variations?: [{ move_number, side, move, line?, action: add|continue|delete, \
-                 moves?, comments?, by_player? }] }] }.",
+                 moves?, comment_before?, comments?, by_player? }] }] }.",
         ) {
             Ok(args) => args,
             Err(refusal) => return Ok(refusal),

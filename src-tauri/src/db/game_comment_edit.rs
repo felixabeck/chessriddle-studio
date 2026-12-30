@@ -365,6 +365,8 @@ pub enum CommentOperation {
     RemoveComment { at: MoveRef, author: Author },
     /// Replaces the player's comment before the game's first move; `None` deletes its text.
     SetGameComment { text: Option<String> },
+    /// Replaces the player's comment before a variation's first move; `None` deletes its text.
+    SetCommentBefore { at: MoveRef, text: Option<String> },
     /// Replaces the move's symbols (NAGs); an empty list deletes them.
     SetSymbols { at: MoveRef, symbols: Vec<String> },
     /// Pauses the training from a repertoire move on, or takes that move's own pause off.
@@ -374,9 +376,11 @@ pub enum CommentOperation {
     SetTrainingPauses { moves: Vec<(MoveRef, bool)> },
     /// Adds a variation as an alternative to a move. `comments` go after variation moves, by
     /// index into `moves`, as the author's comments; a Coach line carries the line mark.
+    /// `comment_before` is the player's comment before its first move.
     AddVariation {
         at: MoveRef,
         author: Author,
+        comment_before: Option<String>,
         moves: Vec<String>,
         comments: Vec<(usize, String)>,
     },
@@ -482,6 +486,10 @@ pub enum EditRefusal {
         label: String,
         first: String,
     },
+    /// Only a variation's first move has a comment before it.
+    NoCommentBefore {
+        label: String,
+    },
     /// Move `index` of a line from the start is not legal there.
     IllegalLineMove {
         index: usize,
@@ -560,6 +568,11 @@ impl EditRefusal {
                 "{label} is inside a variation; delete the variation by naming its first move, \
                  {first}."
             ),
+            Self::NoCommentBefore { label } => format!(
+                "{label} does not start a variation, so it has no comment before it. Use \
+                 player_comment for the comment after a move and game_comment for the one before \
+                 the game's first move."
+            ),
             Self::IllegalLineMove { index, san } => format!(
                 "Move {} of the line ({san}) is not legal there; nothing was added.",
                 index + 1
@@ -581,6 +594,9 @@ pub struct MoveAnnotations {
     /// The moves from the position before that main-line move to the place, empty for the
     /// main-line move itself.
     pub line: Vec<String>,
+    /// The player's comment before the move, for a variation's first move only (empty without
+    /// one).
+    pub comment_before: Option<String>,
     /// The player's comment text.
     pub comment: String,
     pub coach_comment: Option<String>,
@@ -689,7 +705,7 @@ fn region(nodes: &[RawGameNode], index: usize) -> std::ops::Range<usize> {
     index + 1..end
 }
 
-/// The token range before the game's first move.
+/// The token range before the first move of the game or of a variation.
 fn start_region(nodes: &[RawGameNode]) -> std::ops::Range<usize> {
     0..first_move(nodes).unwrap_or(nodes.len())
 }
@@ -1035,22 +1051,14 @@ fn apply(
 ) -> Result<Result<Place, EditRefusal>, Error> {
     let at = match operation {
         CommentOperation::SetGameComment { text } => {
-            let range = start_region(nodes);
-            let label = START_LABEL.to_owned();
-            return Ok(match text {
-                Some(text) => match comment_from(text) {
-                    Some(text) => {
-                        set_player_comment(nodes, range, Some(&text));
-                        Ok(Place::Start)
-                    }
-                    None => Err(EditRefusal::InvalidText { label }),
-                },
-                None if set_player_comment(nodes, range, None) => Ok(Place::Start),
-                None => Err(EditRefusal::NoComment { label }),
-            });
+            return Ok(
+                set_comment_before(nodes, text.as_deref(), START_LABEL.to_owned())
+                    .map(|()| Place::Start),
+            );
         }
         CommentOperation::SetComment { at, .. }
         | CommentOperation::RemoveComment { at, .. }
+        | CommentOperation::SetCommentBefore { at, .. }
         | CommentOperation::SetSymbols { at, .. }
         | CommentOperation::SetTrainingPause { at, .. }
         | CommentOperation::AddVariation { at, .. }
@@ -1088,12 +1096,20 @@ fn apply(
     match operation {
         CommentOperation::AddVariation {
             author,
+            comment_before,
             moves,
             comments,
             ..
         } => {
-            return Ok(add_variation(nodes, &target, *author, moves, comments)
-                .map(|()| Place::At(target.fork_ref.clone())));
+            return Ok(add_variation(
+                nodes,
+                &target,
+                *author,
+                comment_before.as_deref(),
+                moves,
+                comments,
+            )
+            .map(|()| Place::At(target.fork_ref.clone())));
         }
         CommentOperation::RemoveVariation { .. } if !target.path.is_empty() => {
             if !target.is_line_start() {
@@ -1157,6 +1173,13 @@ fn apply(
                 Ok(here)
             } else {
                 Err(EditRefusal::NoComment { label })
+            }
+        }
+        CommentOperation::SetCommentBefore { text, .. } => {
+            if target.is_line_start() {
+                set_comment_before(list, text.as_deref(), label).map(|()| here)
+            } else {
+                Err(EditRefusal::NoCommentBefore { label })
             }
         }
         CommentOperation::SetSymbols { symbols, .. } => {
@@ -1250,6 +1273,27 @@ fn set_player_comment(
         insert_comment(nodes, range, text.to_owned());
     }
     had_text
+}
+
+/// Gives the player's comment before the first move of `list`, the game's moves or a variation's,
+/// to `text` (`None` deletes it).
+fn set_comment_before(
+    list: &mut Vec<RawGameNode>,
+    text: Option<&str>,
+    label: String,
+) -> Result<(), EditRefusal> {
+    let range = start_region(list);
+    match text {
+        Some(text) => match comment_from(text) {
+            Some(text) => {
+                set_player_comment(list, range, Some(&text));
+                Ok(())
+            }
+            None => Err(EditRefusal::InvalidText { label }),
+        },
+        None if set_player_comment(list, range, None) => Ok(()),
+        None => Err(EditRefusal::NoComment { label }),
+    }
 }
 
 /// A new comment goes after the move's symbols and comments, before its variations.
@@ -1454,11 +1498,12 @@ fn add_variation(
     nodes: &mut Vec<RawGameNode>,
     target: &Located,
     author: Author,
+    comment_before: Option<&str>,
     moves: &[String],
     comments: &[(usize, String)],
 ) -> Result<(), EditRefusal> {
     let label = target.label();
-    let (children, first) = build_line(
+    let (mut children, first) = build_line(
         &target.before,
         moves,
         comments,
@@ -1466,6 +1511,9 @@ fn add_variation(
         author == Author::Coach,
         &label,
     )?;
+    if comment_before.is_some() {
+        set_comment_before(&mut children, comment_before, label.clone())?;
+    }
     let Some(list) = list_at(nodes, &target.fork_path) else {
         return Err(EditRefusal::NotEditable);
     };
@@ -1597,6 +1645,20 @@ fn add_line(
     Ok(Ok(Place::Unread))
 }
 
+/// The player's comment texts among `nodes`, one per line.
+fn player_text(nodes: &[RawGameNode]) -> String {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            RawGameNode::Comment(payload) => comment_text(payload),
+            _ => None,
+        })
+        .map(|comment| split_comment(comment).text)
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The annotations in `range` of `list` (a move's region), as the Coach reads them back, with the
 /// fork's other lines given as `variations`.
 fn annotations_in(
@@ -1604,22 +1666,18 @@ fn annotations_in(
     range: std::ops::Range<usize>,
     label: String,
     line: Vec<String>,
+    comment_before: Option<String>,
     variations: Vec<String>,
     continues: String,
 ) -> MoveAnnotations {
-    let mut texts = Vec::new();
     let mut coach_comment = None;
     let mut symbols = Vec::new();
     for node in &list[range.clone()] {
         match node {
             RawGameNode::Comment(payload) => {
-                if let Some(split) = comment_text(payload).map(split_comment) {
-                    if !split.text.is_empty() {
-                        texts.push(split.text);
-                    }
-                    if coach_comment.is_none() {
-                        coach_comment = split.coach;
-                    }
+                if coach_comment.is_none() {
+                    coach_comment =
+                        comment_text(payload).and_then(|text| split_comment(text).coach);
                 }
             }
             RawGameNode::Nag(payload) => symbols.push(symbol_of(payload)),
@@ -1627,10 +1685,11 @@ fn annotations_in(
         }
     }
     MoveAnnotations {
-        training_paused: is_training_paused(&list[range]),
+        training_paused: is_training_paused(&list[range.clone()]),
         label,
         line,
-        comment: texts.join("\n"),
+        comment_before,
+        comment: player_text(&list[range]),
         coach_comment,
         symbols,
         variations,
@@ -1671,6 +1730,7 @@ fn annotations_of(
                     start_region(nodes),
                     START_LABEL.to_owned(),
                     Vec::new(),
+                    None,
                     Vec::new(),
                     String::new(),
                 ));
@@ -1705,6 +1765,9 @@ fn annotations_of(
                     region(list, found.index),
                     found.main_label.clone(),
                     found.line.clone(),
+                    found
+                        .is_line_start()
+                        .then(|| player_text(&list[start_region(list)])),
                     variations,
                     continues,
                 ));
@@ -1797,8 +1860,16 @@ mod tests {
         CommentOperation::AddVariation {
             at,
             author,
+            comment_before: None,
             moves: moves.iter().map(|san| (*san).to_owned()).collect(),
             comments: Vec::new(),
+        }
+    }
+
+    fn before(at: MoveRef, text: Option<&str>) -> CommentOperation {
+        CommentOperation::SetCommentBefore {
+            at,
+            text: text.map(str::to_owned),
         }
     }
 
@@ -1864,6 +1935,7 @@ mod tests {
             vec![MoveAnnotations {
                 label: "1. e4".into(),
                 line: vec![],
+                comment_before: None,
                 comment: "mine. And\nmore!".into(),
                 coach_comment: Some("Old[1].".into()),
                 symbols: vec!["!".into()],
@@ -2008,6 +2080,160 @@ mod tests {
         )
         .unwrap();
         assert_eq!(render(START, &removed.moves), "{[%evp 0,1]} 1. e4 e5");
+    }
+
+    #[test]
+    fn the_comment_before_a_variation_is_edited_apart_from_the_one_after_its_first_move() {
+        let start = Chess::default();
+        let bytes = stream(
+            &start,
+            &[
+                "e4",
+                "e5",
+                "(",
+                "{spez. Vorb}",
+                "c5",
+                "$5",
+                "{[%crpause] [%cal Gc7c5] [%eval 0.30] sharp [%crcoach Good.]}",
+                "Nf3",
+                "(",
+                "{quiet}",
+                "Nc3",
+                ")",
+                ")",
+                "Nf3",
+            ],
+        );
+        let c5 = || at_line(1, Color::Black, "e5", &["c5"]);
+        let edited = edit(
+            &start,
+            &bytes,
+            &[before(c5(), Some("Specific preparation:"))],
+        )
+        .unwrap();
+        // Only the label differs: the game reads as it did with the old label put back.
+        let written = render(START, &edited.moves);
+        assert!(written.contains("({Specific preparation:} 1... c5"));
+        assert_eq!(
+            written.replace("Specific preparation:", "spez. Vorb"),
+            render(START, &bytes)
+        );
+        let place = &edited.touched[0];
+        assert_eq!(edited.touched.len(), 1);
+        assert_eq!(
+            place.comment_before.as_deref(),
+            Some("Specific preparation:")
+        );
+        assert_eq!(place.comment, "sharp");
+        assert_eq!(place.coach_comment.as_deref(), Some("Good."));
+        assert!(place.training_paused);
+        // The comment after the move leaves the one before it alone.
+        let after = edit(&start, &bytes, &[player(c5(), "scharf")]).unwrap();
+        assert_eq!(
+            render(START, &after.moves).replace("scharf", "sharp"),
+            render(
+                START,
+                &edit(&start, &bytes, &[player(c5(), "sharp")])
+                    .unwrap()
+                    .moves
+            )
+        );
+        assert_eq!(
+            after.touched[0].comment_before.as_deref(),
+            Some("spez. Vorb")
+        );
+        // A variation inside the variation has its own.
+        let nested = edit(
+            &start,
+            &bytes,
+            &[before(
+                at_line(1, Color::Black, "e5", &["c5", "Nc3"]),
+                Some("Closed:"),
+            )],
+        )
+        .unwrap();
+        assert_eq!(
+            render(START, &nested.moves).replace("Closed:", "quiet"),
+            render(START, &bytes)
+        );
+        // Deleting takes the comment away; there is none to delete twice.
+        let deleted = edit(&start, &bytes, &[before(c5(), None)]).unwrap();
+        assert_eq!(
+            render(START, &deleted.moves),
+            render(START, &bytes).replace("{spez. Vorb} ", "")
+        );
+        assert_eq!(deleted.touched[0].comment_before.as_deref(), Some(""));
+        assert_eq!(
+            edit(&start, &deleted.moves, &[before(c5(), None)]),
+            Err(EditRefusal::NoComment {
+                label: "1... e5, line c5".into()
+            })
+        );
+        // Written again on the bare variation, it is back in its place.
+        let again = edit(&start, &deleted.moves, &[before(c5(), Some("spez. Vorb"))]).unwrap();
+        assert_eq!(again.moves, bytes);
+    }
+
+    #[test]
+    fn a_rewritten_comment_before_a_variation_keeps_its_markup_and_only_its_first_move_has_one() {
+        let start = Chess::default();
+        let bytes = stream(
+            &start,
+            &["e4", "(", "{[%evp 0,1] [#] old}", "d4", "d5", ")", "e5"],
+        );
+        let edited = edit(
+            &start,
+            &bytes,
+            &[before(at_line(1, Color::White, "e4", &["d4"]), Some("new"))],
+        )
+        .unwrap();
+        assert_eq!(
+            render(START, &edited.moves),
+            "1. e4 ({[%evp 0,1] [#] new} 1. d4 d5) 1... e5"
+        );
+        for not_first in [
+            at(1, Color::White, "e4"),
+            at(1, Color::Black, "e5"),
+            at_line(1, Color::White, "e4", &["d4", "d5"]),
+        ] {
+            assert!(matches!(
+                edit(&start, &bytes, &[before(not_first, Some("x"))]),
+                Err(EditRefusal::NoCommentBefore { .. })
+            ));
+        }
+        assert!(matches!(
+            edit(
+                &start,
+                &bytes,
+                &[before(
+                    at_line(1, Color::White, "e4", &["d4"]),
+                    Some("a } b")
+                )]
+            ),
+            Err(EditRefusal::InvalidText { .. })
+        ));
+    }
+
+    #[test]
+    fn a_variation_is_added_with_a_comment_before_it() {
+        let start = Chess::default();
+        let bytes = stream(&start, &["e4", "e5"]);
+        let with = |text: &str| CommentOperation::AddVariation {
+            at: at(1, Color::White, "e4"),
+            author: Author::Player,
+            comment_before: Some(text.into()),
+            moves: vec!["d4".into(), "d5".into()],
+            comments: vec![(0, "solid".into())],
+        };
+        let added = edit(&start, &bytes, &[with("Quieter:")]).unwrap();
+        assert_eq!(
+            render(START, &added.moves),
+            "1. e4 ({Quieter:} 1. d4 {solid} d5) 1... e5"
+        );
+        assert!(matches!(
+            edit(&start, &bytes, &[with("a [%clk 0:01:00]")]),
+            Err(EditRefusal::InvalidText { .. })
+        ));
     }
 
     #[test]
@@ -2185,6 +2411,7 @@ mod tests {
         let coach_line = CommentOperation::AddVariation {
             at: e5(&[]),
             author: Author::Coach,
+            comment_before: None,
             moves: vec!["e6".into(), "d4".into()],
             comments: vec![(0, "The French.".into()), (1, "Centre.".into())],
         };
@@ -2210,6 +2437,7 @@ mod tests {
             &[CommentOperation::AddVariation {
                 at: e5(&[]),
                 author: Author::Player,
+                comment_before: None,
                 moves: vec!["d6".into()],
                 comments: vec![(0, "My idea.".into())],
             }],
@@ -2613,6 +2841,7 @@ mod tests {
             |moves: Vec<String>, comments: Vec<(usize, String)>| CommentOperation::AddVariation {
                 at: e4(),
                 author: Author::Player,
+                comment_before: None,
                 moves,
                 comments,
             };
