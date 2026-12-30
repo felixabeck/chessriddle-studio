@@ -44123,3 +44123,21 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** throwaway branch `probe-f-20261230-28`, run 52751602103, five hosted runners. New step 60 of 60 mounts, old step 60 of 60. Two injected refusals recover, permanent refusal throws after five attempts. Run 52754590110 ran the changed job with only the two tests that use the volumes: mount, tests, measurement check and dismount all passed, with the statuses recorded in 2026-10. The full Windows suite with the new step runs on `master` with this push.
 * **Review:** correctness and error-handling approved. Root-cause asked for the refusal itself to be removed: skipped, because it happens inside the hosted runner's Hyper-V and nothing in this repository causes it.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"ecce0d3452a423f7d5cc5bc1db2a4343d1adda4cbc6434b80ddaa5a5f3abc159","header_sha256":"09bf7a13fab7b77900c6a60d423e3da6f3ec1cbc32eaeafc974087190e116c0c","header_status":"handled","input_sha256":"e13769f405e896bad0192d0f726e9a1c6ee168c1941a339dfcd091f642e5c448","kind":"mutation-receipt","operation":"c0ee1a51e604d0bd3bf5fb64f585d30e91d7cc993fd68c5de2cdfa68e7c5e3be","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-28"],"target":"f-20261230-28","v":1} -->
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### Mozilla Add-ons still shows the old privacy policy of the browser extension
+
+* **ID:** f-20261230-29 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** human-store-submission
+* **Filed from:** 3199276c-375d-46e0-82fd-29037f5473d0
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-30, while closing f-20261230-17.
+* **Where:** the Firefox listing `analyze-in-chessriddle-studio` on addons.mozilla.org, field "privacy policy"; source text `browser-extension/PRIVACY.md`
+* **Defect:** Mozilla stores its own copy of the policy. Read on 2026-12-30 through `https://addons.mozilla.org/api/v5/addons/addon/analyze-in-chessriddle-studio/eula_policy/`: it still says Studio retrieves the game "exactly as its own game import does". `PRIVACY.md` has said since c0170bd1f that Studio may add the game to the downloaded games and, for Chess.com, download the account's new games. The Chrome listing links to `PRIVACY.md` on master and needs nothing.
+* **Failure scenario:** a Firefox user reads the policy in the store and is not told that the click can store games on the computer and ask Chess.com for the account's new games.
+* **Fix direction:** with the next store submission (version 1.0.1, which also carries f-20261230-16), paste the text of `PRIVACY.md` into the listing's privacy policy field. Walk through "Before each store release" in `browser-extension/README.md` first.
+* **Precondition:** Felix orders the store submission and signs in to the Mozilla account; a session cannot do either.
+* **Proof:** the API address above returns the new text, and the listing shows version 1.0.1.
+* **Prior art:** f-20261230-17, f-20261230-16, d-20261122-16.
