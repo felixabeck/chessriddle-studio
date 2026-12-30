@@ -44212,7 +44212,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 ## 2026-12-30 — filed through the inbox spool
 
 ### In a narrow window a Studio link of the Coach opens behind the Coach
-* **ID:** f-20261230-32 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-32 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, while building the one-Coach change (d-20261230-06)
@@ -44220,3 +44220,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Defect:** below 56em the Coach's dock covers the content area. A `[[studio:…]]` link to a setting or page navigates there, but the dock stays open on top, so the click seems to do nothing.
 * **Failure scenario:** narrow window, ask where the font size is, click the link: the setting is opened and highlighted behind the Coach and shows only after "Close Coach". The removed Assistant did the same.
 * **Direction:** close the covering dock when a link leads to a page or setting (not for the feedback form, which opens above it). The conversation stays, so nothing is lost.
+* **Handled 2026-12-30:** commit "fix(coach): close the Coach over a narrow window when a click in it opens a page". The dock passes its body `onPageOpened` only while it covers the content area, and closes on it. All page-opening clicks of the body use it: studio links, Open on a change, Review this plan, Show in calendar and Open settings, which had the same defect. `keepsCoachOpen` in `src/components/assistant/targets.ts` names the two targets that leave it open: the feedback form and the Coach itself. Game, puzzle and repertoire links needed nothing, because they open an analysis board, where the dock is not shown.
+* **Rejected:** closing on a change of route, because a link to another setting changes no route while Settings is shown, and the Guide's link to the Coach opens the dock and navigates in one click.
+* **Proof:** the narrow project of `e2e/coach-help.spec.ts` no longer closes the dock by hand; unit tests in `CoachDock.test.tsx`, `PersonalCoachStudioLink.test.tsx`, `PersonalCoachFrame.test.tsx` and `targets.test.ts` fail without the fix.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"5b71e7f44ec8a3a2b2b2bb0acb6aa9e362c51829346cee140fc0dcd63b44be85","header_sha256":"b8edeae78abea9c89a88832885cb6c483ff9202f4a8380c0927eb74cd16ab0a9","header_status":"handled","input_sha256":"d72c10beba792b3d76afa144247a4ee0ff0d7a45ce792c770917881d01338e31","kind":"mutation-receipt","operation":"2003f84242b2f44aa8b7424fcc0e18de7ab833049b31e4876f7171f6f45b298e","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-32"],"target":"f-20261230-32","v":1} -->
