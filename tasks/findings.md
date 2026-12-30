@@ -43447,7 +43447,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Insights says "You left your repertoire first in 0 games" when no game was compared with a repertoire
 
-* **ID:** f-20261229-46 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-46 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read. Not reproduced in the running app.
 * **Where:** `src/components/coach/InsightsCard.tsx:411-415`; `src/utils/coach/insights.ts:323-352`
@@ -43456,6 +43456,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** count the compared games (`left` and `followed`) in `insights.ts` and print the line only when there is at least one. No new text is needed. `src/utils/coach/gamesDigest.ts:106` prints its line only above 0 and stays.
 * **Proof:** red today: five games with `none` print no such line. Control: five games with `followed` print 0.
 * **Prior art:** f-20261223-17, f-20261224-30 (what counts as leaving the repertoire)
+* **Handled:** 2026-12-30, Claude Code (Opus 5.6), commit b97415a9e (drain b6e2c8fd, inline). `repertoireComparedCount` in `insights.ts` counts the games with `left` or `followed`; `InsightsCard.tsx` shows the repertoire section only when it is above 0. The heading goes with the line, because nothing would stand under it. `gamesDigest.ts` is unchanged.
+* **Proof:** `InsightsCard.test.tsx`: no compared game shows no repertoire text (red without the card change), one compared game shows 0. `insights.test.ts`: `none` and `unknown` do not count, `followed` and `left` do. `e2e/coach-page.spec.ts` green in the container, no snapshot moved. The hidden section itself has no e2e case.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"7e8c596b9d5eb88a77ac25a4f7b5cfc23616dff4135ea12e4384dc6934db0276","header_sha256":"0e803c635d8ffb7b53d17496bc836996a67ddf9443fb383c9b1046546219d8e8","header_status":"handled","input_sha256":"6a929589581d092a908c95187c4074754712e947c839a3bf9af01c6e9c370120","kind":"mutation-receipt","operation":"326bbeb088d4207fe06dc0e69d411bd7f58f2768bf55d3d131596d833ef13982","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-46"],"target":"f-20261229-46","v":1} -->
 
 ### In a game note with two or more takeaways, the "changed meanwhile" message and the "Discard?" question are out of view, and repeating the action overwrites or discards text
 
