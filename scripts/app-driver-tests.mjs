@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { PassThrough } from "node:stream";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { crc32, inflateSync } from "node:zlib";
 import {
   ASSERTION_SESSION_OPEN_PHRASE,
@@ -19,10 +20,9 @@ import {
   COACH_REVIEW_PLAYER_NAME,
   COACH_TRAINING_SESSIONS,
   COACH_TRAINING_SUGGESTED_AREAS,
-  EXCLUSIVE_FLOW_FLAGS,
+  FLOWS,
   STARTUP_RECONCILIATION_LATENCY_PHRASE,
   assertCoachNotebookLessonDefaults,
-  assertExclusiveFlowModes,
   assertPrivateSecretServiceIsolation,
   assertStoredReviewWithoutNewAnalysis,
   countPgnMoves,
@@ -55,6 +55,7 @@ import {
   evaluateCoachTrainingSuggestionEditor,
   evaluateCoachTrainingThisWeekView,
   evaluateWorkspaceRestoreSnapshot,
+  flowList,
   generatePrivateDbusConfig,
   hasSecretServiceSearchItemsMatch,
   mainlineMovesFromTree,
@@ -63,6 +64,7 @@ import {
   openedDatabaseTabRecord,
   parseBusctlReadAliasOutput,
   requirePrivateSecretServicePrerequisites,
+  selectedFlow,
   shownMoveText,
   treeNodeAtPath,
   verifyConversionCancellationContract,
@@ -260,39 +262,32 @@ test("openedDatabaseTabRecord matches the shown tab id, not the database id in t
   assert.equal(isOpenedDatabaseTabPath(`/databases/${database.id.id}`), false);
 });
 
-test("verify-app single-flow modes including --coach-notebook, --coach-review, --scoresheet-paste, --external-link and --library-drag are mutually exclusive", () => {
-  assert.equal(assertExclusiveFlowModes(["node", "scripts/verify-app.mjs"]), null);
-  for (const flag of EXCLUSIVE_FLOW_FLAGS) {
-    assert.equal(assertExclusiveFlowModes(["node", "scripts/verify-app.mjs", flag]), flag);
-  }
-  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--coach-notebook"));
-  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--coach-review"));
-  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--scoresheet-paste"));
-  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--external-link"));
-  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--library-drag"));
-  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--repertoire-scale"));
-  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--endgame-table-set"));
-  for (const targetFlag of [
-    "--coach-notebook",
-    "--coach-review",
-    "--scoresheet-paste",
-    "--external-link",
-    "--library-drag",
-    "--repertoire-scale",
-  ]) {
-    const escaped = targetFlag.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    const pattern = new RegExp(`${escaped}.*mutually exclusive`, "u");
-    for (const other of EXCLUSIVE_FLOW_FLAGS.filter((flag) => flag !== targetFlag)) {
-      assert.throws(
-        () => assertExclusiveFlowModes(["node", "scripts/verify-app.mjs", targetFlag, other]),
-        pattern,
-      );
-      assert.throws(
-        () => assertExclusiveFlowModes(["node", "scripts/verify-app.mjs", other, targetFlag]),
-        pattern,
-      );
+test("every verify-app flow is selected by its own flag, excludes every other one and is listed", () => {
+  const argv = (...flags) => ["node", "scripts/verify-app.mjs", ...flags];
+  assert.equal(selectedFlow(argv()), null);
+  const flags = FLOWS.map(({ flag }) => flag);
+  assert.equal(new Set(flags).size, flags.length);
+  assert.ok(flags.includes("--book-reader"));
+  const listed = flowList().split("\n");
+  for (const flow of FLOWS) {
+    assert.equal(selectedFlow(argv(flow.flag)), flow);
+    assert.equal(typeof flow.run, "function");
+    assert.ok(flow.summary.length > 0);
+    assert.ok(listed.includes(flow.flag));
+    for (const other of flags.filter((flag) => flag !== flow.flag)) {
+      assert.throws(() => selectedFlow(argv(flow.flag, other)), /mutually exclusive/u);
     }
   }
+});
+
+test("--list prints the flows without checking prerequisites or starting anything", () => {
+  const output = childProcess.execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL("./verify-app.mjs", import.meta.url)), "--list"],
+    // No command is found on this PATH, so a prerequisite check or a start would fail.
+    { encoding: "utf8", env: { ...process.env, PATH: "/nonexistent" } },
+  );
+  assert.equal(output, `${flowList()}\n`);
 });
 
 test("countPgnMoves counts SAN moves and skips headers, numbers, comments, variations' brackets and results", () => {
@@ -412,7 +407,6 @@ test("the --repertoire-lists tree has above 9,800 moves and two White replies at
   walk(root, 0);
   assert.equal(widths.get(12), 2);
   for (const [ply, width] of widths) if (ply !== 12) assert.equal(width, 1, `ply ${ply}`);
-  assert.ok(EXCLUSIVE_FLOW_FLAGS.includes("--repertoire-lists"));
 });
 
 test("createScoresheetTestPng produces a valid 64x64 RGBA PNG with valid chunk CRCs and inflated scanlines", () => {
@@ -651,6 +645,78 @@ test("busctl JSON parsers handle valid payloads, root-only paths, malformed JSON
   );
 });
 
+/** Imports a fresh app-driver whose every started process is `child`. */
+async function driverWithChild(t, child, query) {
+  let driver;
+  t.after(async () => {
+    try {
+      await driver?.shutdown();
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+  const spawn = t.mock.method(childProcess, "spawn", () => child);
+  syncBuiltinESMExports();
+  driver = await import(`./app-driver.mjs?${query}`);
+  return { driver, spawn };
+}
+
+test("startCompositor starts KWin with a home of its own and no session bus, and removes the home", async (t) => {
+  const child = {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    exitCode: null,
+    signalCode: null,
+  };
+  // All four must be set for their removal to show; a normal session sets none of them.
+  const homes = ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"];
+  const inherited = { ...process.env };
+  t.after(() => {
+    for (const name of homes) {
+      if (name in inherited) process.env[name] = inherited[name];
+      else delete process.env[name];
+    }
+  });
+  for (const name of homes) process.env[name] = `/fixture/${name}`;
+  const { driver, spawn } = await driverWithChild(t, child, "compositor=environment");
+  child.stderr.write('Accepting client connections on sockets: QList("wayland-7")\n');
+  const { socket } = await driver.startCompositor();
+  assert.equal(socket, "wayland-7");
+
+  const [command, args, { env }] = spawn.mock.calls[0].arguments;
+  assert.equal(command, "kwin_wayland");
+  assert.ok(args.includes("--no-lockscreen"));
+  assert.ok(env.HOME.startsWith(join(tmpdir(), "chessfable-verify-kwin-")));
+  assert.equal(fs.existsSync(env.HOME), true);
+  // Everything else of the session stays, such as PATH and XDG_RUNTIME_DIR.
+  const expected = { ...process.env, HOME: env.HOME, DBUS_SESSION_BUS_ADDRESS: "disabled:" };
+  for (const name of homes) delete expected[name];
+  assert.deepEqual(env, expected);
+
+  await driver.shutdown();
+  assert.equal(fs.existsSync(env.HOME), false);
+});
+
+test("startCompositor reports a KWin that exits early with its own output", async (t) => {
+  let reads = 0;
+  const child = {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    // Alive at the first look, gone at the second.
+    get exitCode() {
+      return ++reads > 1 ? 1 : null;
+    },
+    signalCode: null,
+  };
+  const { driver } = await driverWithChild(t, child, "compositor=exits");
+  child.stderr.write("no session bus\n");
+  await assert.rejects(
+    driver.startCompositor(),
+    /kwin_wayland exited before its socket was ready \(exit code 1, signal none\): no session bus/u,
+  );
+});
+
 for (const cpuRendering of [undefined, "0"]) {
   test(`startDriver spawns with CPU rendering ${cpuRendering === undefined ? "enabled by default" : "explicitly disabled"}`, async (t) => {
     const variable = "WEBKIT_SKIA_ENABLE_CPU_RENDERING";
@@ -702,6 +768,8 @@ for (const cpuRendering of [undefined, "0"]) {
     assert.equal(options.env.GST_PLUGIN_FEATURE_RANK, "fakeaudiosink:MAX");
     assert.equal(options.env.LANG, "en_US.UTF-8");
     assert.equal(options.env.LC_ALL, "en_US.UTF-8");
+    // The compositor's missing session bus is its own: the app keeps the desktop's.
+    assert.equal(options.env.DBUS_SESSION_BUS_ADDRESS, process.env.DBUS_SESSION_BUS_ADDRESS);
     assert.notEqual(profile, process.env.HOME);
     assert.ok(profile.startsWith(join(tmpdir(), "chessfable-verify-")));
     assert.equal(fs.existsSync(profile), true);

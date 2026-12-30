@@ -1,6 +1,6 @@
 // Drives the REAL Tauri window, off-screen, with the real Rust backend.
 //
-//   kwin_wayland --virtual        an off-screen compositor, so nothing reaches the desktop
+//   kwin_wayland --virtual        an off-screen compositor, cut off from the desktop's own KWin
 //     └─ tauri-driver             proxies WebDriver to WebKitWebDriver
 //        └─ WebKitWebDriver       launches and controls the app
 //           └─ chessriddle-studio the real binary, real IPC, real WebKitGTK
@@ -21,7 +21,7 @@
 //   sudo apt install wl-clipboard          (provides wl-copy for --scoresheet-paste)
 //   sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-tools  (provides fakeaudiosink)
 //
-// Additional prerequisites for `--scoresheet-paste` only (private Secret Service):
+// Additional prerequisites for the flows that need a private keyring (`--list` names them):
 //   sudo apt install dbus-daemon
 //   sudo apt install gnome-keyring
 //   busctl                                 (provided by systemd)
@@ -184,18 +184,48 @@ export function requirePrerequisites(application = APP_BINARY) {
   throwIfMissingPrerequisites(missing);
 }
 
-/** An off-screen Wayland compositor. The window never appears on, or takes focus from, the desktop. */
+/** `env` with a throwaway home. The XDG overrides go, because they would lead back to the real one. */
+function withHome(env, home) {
+  const result = { ...env, HOME: home };
+  for (const name of ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"]) {
+    delete result[name];
+  }
+  return result;
+}
+
+/**
+ * KWin writes its display settings into its home, and registers its shortcuts on the session bus
+ * with the KWin the user works in, which loses them when this one ends (f-20261230-01). So it gets
+ * neither. The address has to be `disabled:`: without one, libdbus finds the real bus in
+ * `XDG_RUNTIME_DIR`.
+ */
+function compositorEnvironment(home) {
+  return { ...withHome(process.env, home), DBUS_SESSION_BUS_ADDRESS: "disabled:" };
+}
+
+/**
+ * An off-screen Wayland compositor. The window never appears on, or takes focus from, the desktop,
+ * and the desktop's own KWin keeps its shortcuts and settings (`compositorEnvironment`). Its fresh
+ * home has KWin's default of locking after five idle minutes, which stops the app's window and marks
+ * the user's login session as locked, so it runs without a lock screen.
+ */
 export async function startCompositor({ width = 1400, height = 900 } = {}) {
   const output = outputBuffer();
-  const kwin = launch("kwin_wayland", [
-    "--virtual",
-    "--width",
-    String(width),
-    "--height",
-    String(height),
-  ]);
+  const home = await mkdtemp(join(tmpdir(), "chessfable-verify-kwin-"));
+  registerTemporaryProfile(home);
+  const kwin = launch(
+    "kwin_wayland",
+    ["--virtual", "--no-lockscreen", "--width", String(width), "--height", String(height)],
+    { env: compositorEnvironment(home) },
+  );
   collect(kwin, output);
   const socket = await waitFor("the nested compositor socket", () => {
+    if (kwin.exitCode !== null || kwin.signalCode !== null) {
+      throw new Error(
+        `kwin_wayland exited before its socket was ready ` +
+          `(exit code ${kwin.exitCode ?? "none"}, signal ${kwin.signalCode ?? "none"}): ${output.text()}`,
+      );
+    }
     const match = output
       .text()
       .match(/Accepting client connections on sockets: QList\("([^"]+)"\)/);
@@ -217,7 +247,7 @@ export async function startCompositor({ width = 1400, height = 900 } = {}) {
 export async function startDriver({ waylandDisplay, env: envOverride } = {}) {
   const output = outputBuffer();
   driverOutput = output;
-  const env = {
+  const baseEnv = {
     ...process.env,
     WAYLAND_DISPLAY: waylandDisplay,
     LANG: "en_US.UTF-8",
@@ -239,10 +269,7 @@ export async function startDriver({ waylandDisplay, env: envOverride } = {}) {
   }
 
   profileDirectory = await mkdtemp(join(tmpdir(), "chessfable-verify-"));
-  env.HOME = profileDirectory;
-  for (const name of ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"]) {
-    delete env[name];
-  }
+  const env = withHome(baseEnv, profileDirectory);
   if (envOverride !== undefined) {
     if (typeof envOverride !== "function") {
       throw new TypeError("startDriver env override must be a function");

@@ -68,119 +68,33 @@ now does (proof 2 below).
    restore across titlebar close (with no quit dialog), SIGTERM, and SIGKILL
    (>= 2 s after the last edit) — same tabs, tab order, active tab, move list,
    and current move — plus "Close without saving" leaf removal and a running puzzle's time stored
-   by the close. `pnpm verify:app --scoresheet-paste`
-   starts a private D-Bus session bus (`dbus-daemon`) with its own headless `gnome-keyring-daemon`
-   Secret Service inside the throwaway profile (never touching the user's real session bus or
-   keyring), places a 64×64 PNG on the private compositor's clipboard (`wl-copy`), proves the native
-   clipboard route (`scoresheet_paste_photo` returning a `data:image/jpeg;base64,...` image rendered
-   in WebKitGTK under the real CSP), creates a real Coach API connection via
-   `coach_save_api_connection`, verifies the private Secret Service item, restarts the app and
-   checks that the connection is still listed (`coach_connection_handles` is non-empty), and
-   proves the "Photo" pane route (`SP-P1`–`SP-P3`, clicking "Paste from clipboard" and
-   rendering the thumbnail). It exits `0` only when all checks pass and `1` on any failure or
-   missing prerequisite. `pnpm verify:app --board-paste` puts text on the private compositor's
-   clipboard (`wl-copy`) and drives the board paste: Ctrl+V on a focused analysis board opens a
-   two-game PGN's first game in the same tab with the several-games notice (`BP1`), text that is
-   no chess shows its message and leaves the board (`BP2`), and the ⋯ menu pastes a FEN (`BP3`).
-   It needs no keyring.
-   `pnpm verify:app --endgame-training` opens New Tab → Endgames, starts a pawn endgame as attacker
-   against the built-in tables, finds a move the real judge calls thrown (`endgame_judge_move`), plays
-   it on the board and sees the stop and its reason (`EG2`), takes it back, then plays on with
-   "Show a correct move" arrows until the exercise is solved and the session counts it as not
-   solved (`EG3`). It needs no network.
-   `pnpm verify:app --play-tab-switch` starts a two-human game on New Tab → Play, plays 1. e4,
-   switches to a new tab and back, and asserts that the game is still running and takes 1... e5
-   and 2. Nf3 (`PT1`–`PT3`): a tab switch must not end a running game. It needs no engine or network.
-   `pnpm verify:app --endgame-table-set` picks Rook and pawn against rook in a fresh profile, sees the
-   download card instead of New position (`ET1`), installs the rook table set from the hosted data
-   release through the signed catalog and checks `endgame-tables/krpkr.tables` in the app data
-   directory, then sees a rook exercise start without a restart (`ET2`) and one move judged by the
-   downloaded tables (`ET3`). It needs the network (34 MB).
-   `pnpm verify:app --coach-voice` saves a conversation with a German answer (prose, a line of two
-   moves), opens it in the Coach's dock, presses the speaker and sees exactly the speech program
-   and the German voice offered (`CV2`), installs both from the hosted data release through the
-   signed speech catalog, checks the executable helper and the `.sha256` of each tree, sees the
-   answer read with the line's move marked (`CV3`) and the reading end by itself (`CV4`). It then
-   asks by voice: the microphone offers the recognizer first (`CV5`), a question played into a
-   PipeWire null sink of the run is written into the field and not sent (`CV6`), and a page reload
-   closes the microphone (`CV7`). The app never hears the room. Last it closes the app with no
-   process left, the helper included. It needs the network (about 360 MB), PipeWire's `pactl` and
-   `pw-play`,
-   and `gnome-keyring-daemon` for the private Secret Service that holds its placeholder Coach
-   connection, and plays the reading at the move sounds' volume, set to 2 %.
-   `pnpm verify:app --endgame-tab-switch` installs the catalog Stockfish, opens Endgames (on the rook
-   family when this machine has `krpkr.tables` installed, copied read-only into the throwaway
-   profile), then four times plays a move, leaves the tab while it is judged (a blank New Tab, a
-   new game against Stockfish, the still running game with dragged moves at Slow and Instant replies),
-   returns and plays the next move (`ES2A`–`ES2D`). It then checks the notation's top bar and table
-   view (`ES3`), and that a dragged move stays on its square frame by frame while the move and
-   Studio's reply each play one sound (`ES4`). It needs the network for Stockfish.
+   by the close.
+
+   **Single flows:** `pnpm verify:app --list` prints every single flow with the area it covers and
+   what it needs (network, PipeWire, a private keyring), without starting anything. Read it
+   before verifying a change and run each flow that covers the changed area; a flag runs that
+   flow instead of the default run, and two flags are refused. Every run exits `0` only when all
+   checks pass and `1` on a failed check or a missing prerequisite. `--screenshot-dir <directory>`
+   names where a flow with pictures writes them; without it the run prints a new directory.
+   After renaming a data attribute, a test id or a visible text, search `scripts/verify-app.mjs`
+   for it and run the flow that uses it: no other check notices.
 
    **What it cannot reach, permanently:** native GTK chrome. The menu bar, the
    window decorations and every file dialog are drawn by GTK, not by the page,
    and WebDriver only sees the page. `issue_engine_binary`
    (`src-tauri/src/main.rs`) always opens a native picker and takes no path
-   argument, so that picker route cannot be driven. A catalog install through the
-   fallback button can be driven with `pnpm verify:app --fallback-engine-install`,
-   which performs a real download and registers the engine. `pnpm verify:app --game-report`
-   does that install, plays a short game on an Analysis Board, runs a real game report
-   with it and practices its blunder, where the engine judges a good and a bad try (`GR6p`); Import Game cannot be driven on a fresh profile because it needs a library folder
-   from the native picker. `pnpm verify:app --library-drag`
-   proves a real WebKitGTK pointer drag of a game onto a database and of a file onto a folder,
-   then makes a database folder, drags the database into it, opens it, and moves it back
-   through the Move dialog. `pnpm verify:app --database-selection` selects games on a real
-   database page with a click, Shift-click and Ctrl-click, copies them into a second database
-   through the selection bar, and renumbers the database in the White sort; Export as PGN needs
-   the native save dialog and is left to e2e.
-   `pnpm verify:app --repertoire-scale` opens a generated White single-tree repertoire
-   (`[RepertoireLayout "tree"]`) of about 6,500 moves with nine named positions and a reference
-   database: the Library card must list the named positions, the board must open the tree in Read
-   (a board move the tree does not hold is played beside it, with the trial notice and no write),
-   show them folded once switched to Edit, and
-   on its Repertoire panel, which must list them; returning to the panel from another panel,
-   another board tab and the Library must show the coverage without a loading line (`RS2c`); it
-   then steps through the tree reading the panel's move table, deletes the main line's last move
-   five times with the Repertoire panel open and five times with the Info tab open, saves
-   through Done (back to Read) and reloads, and prints the card, open, coverage-request, return, per-edit, save and reload
-   timings (`RS1`–`RS5`); after the reload it imports a line with a new position through "Import
-   PGN" and asserts that the coverage figures stay on screen with the updating marker ("Updating
-   coverage for your new moves..."), that the loading line never shows and that the marker clears
-   (`RS6`). Each edit must stay within
-   the edit bounds of `scripts/verify-app.mjs` (longest frame gap and notation frame, move-count
-   frame; f-20261201-06), and `RS3c` asserts that the tree storage flush compressed in its worker.
-   Open, save and reload have no time limit. Run it against a release build of the change.
-   `pnpm verify:app --repertoire-combine` combines a fixture folder of three repertoire files
-   (overlapping chapters, a conflicting own reply, a chapter of the other color, one from another
-   start position, CRLF and a byte-order mark, one reviewed practice card) through the Library's
-   "Combine into one repertoire…" dialog and checks the new file (one game, the RepertoireLayout
-   tag, names, both differing own replies with no review or keep mark), the byte-identical
-   originals, the carried deck, the plain closing report, the new file's Library card, a Repertoire
-   panel without reply counts, Add lines adding an own reply unmarked, and the Library preview's
-   Export to PGN button with a byte-identical copy of the CRLF/BOM file through `export_pgn_file`
-   into a Library file, since the button's native Save dialog cannot be driven (`RC1`–`RC9`).
-   Last it selects a fixture folder of two repertoire files and checks the folder pane's summary,
-   each file's due practice (a seeded card due in the past), its Combine with the explanatory line,
-   and that Train starts a timed run in the due file (`RC11`).
-   `pnpm verify:app --training-pause` seeds a folder of two Black repertoires with one due card
-   each and checks that the folder pane counts both (`TP1`), that Pause training in Sicilian's ⋯
-   menu writes `[Training "paused"]` into each of its chapters and labels its row and chapters
-   (`TP2`), that the pane then counts only Caro and marks Sicilian paused (`TP3`), that Pause
-   training in a chapter's right-click menu writes the tag into that chapter only while the shared
-   first move stays due (`TP4`), that Train openings counts and starts only the unpaused card
-   (`TP5`), that Train still opens the paused repertoire with the Practice panel's note and its
-   card due (`TP6`), that tags and labels survive a restart (`TP7`), and that Resume training
-   removes the tags (`TP8`). Opponent preparation and the Coach are left to unit tests.
-   `pnpm verify:app --book-reader` opens a generated PDF from the New Tab page's recent books and
-   checks whole pages turned by the wheel, Ctrl+wheel zoom (an event made in the page: the driver's
-   scrolls carry no pressed key), the contents, a search, the same page
-   after a restart, and the position dialog's hint on hover over its disabled action (`BB1`–`BB7`).
+   argument, so that picker route cannot be driven; a catalog install through the fallback
+   button can (`--fallback-engine-install`). Import Game cannot be driven on a fresh profile
+   because it needs a library folder from the native picker, and Export as PGN needs the native
+   save dialog and is left to e2e. Zoom by Ctrl+wheel is an event made in the page, because the
+   driver's scrolls carry no pressed key.
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed
    `libwebkit2gtk-4.1-0`), `cargo install tauri-driver --locked`,
    GStreamer's `fakeaudiosink` (`sudo apt install gstreamer1.0-plugins-bad
    gstreamer1.0-tools`), which keeps the off-screen window's move sounds off
-   the desktop's audio output, and for `--scoresheet-paste` only: `dbus-daemon`
+   the desktop's audio output, and for the flows that need a private keyring: `dbus-daemon`
    (`sudo apt install dbus-daemon`), `gnome-keyring` (`sudo apt install gnome-keyring`),
    and `busctl` (from `systemd`). It needs
    `agent-gate pnpm build` first, because it drives the release binary (the

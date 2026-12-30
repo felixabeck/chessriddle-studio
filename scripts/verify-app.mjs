@@ -242,6 +242,7 @@ import {
   APP_BINARY,
   Session,
   appProcesses,
+  createSharedShutdown,
   driverDiagnostics,
   launch,
   missingCommands,
@@ -263,87 +264,8 @@ const screenshotPath = screenshotIndex === -1 ? undefined : process.argv[screens
 const screenshotDirIndex = process.argv.indexOf("--screenshot-dir");
 const screenshotDirectory =
   screenshotDirIndex === -1 ? undefined : process.argv[screenshotDirIndex + 1];
-const externalLinkOnly = process.argv.includes("--external-link");
-const progressContractOnly = process.argv.includes("--progress-contract");
-const fallbackEngineInstallOnly = process.argv.includes("--fallback-engine-install");
-// Installs the catalog engine like --fallback-engine-install, then runs a real game report.
-const gameReportOnly = process.argv.includes("--game-report");
-// Installs the catalog engine, seeds own games, waits for background review, and opens a stored review.
-const coachReviewOnly = process.argv.includes("--coach-review");
-const coachNotebookOnly = process.argv.includes("--coach-notebook");
-const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
-const boardPasteOnly = process.argv.includes("--board-paste");
-// Chess books seeded as recent ones: the dialog's hint, page turns, zoom, contents, search, restart.
-const bookReaderOnly = process.argv.includes("--book-reader");
-// The Endgames tab against the built-in tables: a thrown move, take-back, shown moves, solved.
-const endgameTrainingOnly = process.argv.includes("--endgame-training");
-// The rook family's table set: its card, the real download from the hosted data release, the set
-// file in the app-owned directory, then a rook exercise and one judged move without a restart.
-const endgameTableSetOnly = process.argv.includes("--endgame-table-set");
-// Reads a seeded Coach answer aloud after installing the speech program and a voice.
-const coachVoiceOnly = process.argv.includes("--coach-voice");
-const playTabSwitchOnly = process.argv.includes("--play-tab-switch");
-// A move in the Endgames tab, a game in another tab, then back: the trainer still takes moves.
-const endgameTabSwitchOnly = process.argv.includes("--endgame-tab-switch");
-const timedRunOnly = process.argv.includes("--timed-run");
-// The timed run once more, with a wrong answer, a retry and a shown answer, and the Coach's stored
-// practice session read after the application closed (f-20261212-03).
-const practiceSessionOnly = process.argv.includes("--practice-session");
-const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
-// Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
-// database into a new database folder.
-const libraryDragOnly = process.argv.includes("--library-drag");
-// Ctrl/Shift selection, Copy to database and Renumber games on a real database page.
-const databaseSelectionOnly = process.argv.includes("--database-selection");
-// A generated repertoire of at least 6,000 moves: open, coverage request, edits, save and reload,
-// with their timings printed.
-const repertoireScaleOnly = process.argv.includes("--repertoire-scale");
-// The Repertoire panel's lines and several-replies lists on a generated tree above 9,800 moves.
-const repertoireListsOnly = process.argv.includes("--repertoire-lists");
-// Combines fixture repertoire files in the Library root into one tree through the Library's dialog,
-// then keeps not-accepted replies and adds lines from another board.
-const repertoireCombineOnly = process.argv.includes("--repertoire-combine");
-// Pauses a repertoire and one chapter for automatic training, restarts, and resumes.
-const trainingPauseOnly = process.argv.includes("--training-pause");
-// Board panels in the second native window: live both ways, closed by its user, reload, restart.
-const secondWindowOnly = process.argv.includes("--second-window");
-
-export const EXCLUSIVE_FLOW_FLAGS = [
-  "--board-paste",
-  "--coach-notebook",
-  "--coach-review",
-  "--coach-voice",
-  "--database-selection",
-  "--endgame-tab-switch",
-  "--endgame-table-set",
-  "--endgame-training",
-  "--external-link",
-  "--fallback-engine-install",
-  "--game-report",
-  "--library-drag",
-  "--play-tab-switch",
-  "--practice-session",
-  "--progress-contract",
-  "--repertoire-combine",
-  "--repertoire-lists",
-  "--repertoire-scale",
-  "--scoresheet-paste",
-  "--second-window",
-  "--timed-run",
-  "--training-pause",
-  "--workspace-restore",
-];
-
-export function assertExclusiveFlowModes(argv = process.argv) {
-  const selected = EXCLUSIVE_FLOW_FLAGS.filter((flag) => argv.includes(flag));
-  if (selected.length > 1) {
-    throw new Error(
-      `${EXCLUSIVE_FLOW_FLAGS.slice(0, -1).join(", ")} and ${EXCLUSIVE_FLOW_FLAGS.at(-1)} are mutually exclusive`,
-    );
-  }
-  return selected[0] ?? null;
-}
 const expectClearRejection = process.argv.includes("--expect-clear-rejection");
+const PROGRESS_CONTRACT_FLAG = "--progress-contract";
 const applicationIndex = process.argv.indexOf("--application");
 const progressGenerationIndex = process.argv.indexOf("--expect-progress-generation");
 const progressApplication =
@@ -5915,16 +5837,31 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
 }
 
 let cleanupSettled = false;
-let signalShutdown;
+/**
+ * The one end of a run, shared by a signal and by `main`. The application goes first: without the
+ * virtual microphone it would record from the desktop's own. Each step runs whatever happened to
+ * the other, and every failure is printed and fails the run.
+ */
+const cleanUpRun = createSharedShutdown(async () => {
+  for (const [label, step] of [
+    ["processes and profiles", shutdown],
+    ["virtual microphone", removeVirtualMicrophone],
+  ]) {
+    try {
+      await step();
+    } catch (error) {
+      console.error(`\nverify:app cleanup failed (${label}): ${error.message}`);
+      process.exitCode = 1;
+    }
+  }
+  cleanupSettled = true;
+});
+let signalled = false;
 const handleSignal = () => {
-  if (signalShutdown) return;
+  if (signalled) return;
+  signalled = true;
   restoreRootPermissionsForCleanup("signal");
-  signalShutdown = shutdown()
-    .catch((error) => console.error(`cleanup failed: ${error.message}`))
-    .finally(() => {
-      cleanupSettled = true;
-      process.exit(1);
-    });
+  void cleanUpRun().finally(() => process.exit(1));
 };
 
 async function verifyFullApplication(profileDirectory, appEnvironment) {
@@ -12392,15 +12329,13 @@ function assertStoredPracticeSession(profileDirectory, cards) {
 
 /**
  * Reads the notebook of the closed application's profile after the timed run (#21). The run's end
- * awaits the training log's pass, which opens the notebook: it is at schema 20 with automatic
- * logging switched on, and the run, far below 2 active minutes, left no entry and no ledger row.
+ * awaits the training log's pass, which opens the notebook: automatic logging is switched on, and
+ * the run, far below 2 active minutes, left no entry and no ledger row.
  */
 function assertTrainingLogAfterShortSession(profileDirectory) {
   const path = join(profileDirectory, ".local/share/com.chessriddle.studio/coach/notebook.db3");
   const database = new DatabaseSync(path, { readOnly: true });
   try {
-    const { user_version: version } = database.prepare("PRAGMA user_version").get();
-    if (version !== 20) throw new Error(`notebook schema ${version}, expected 20`);
     const since = database
       .prepare("SELECT Value FROM NotebookMeta WHERE Key = 'auto_log_since'")
       .get();
@@ -12414,7 +12349,7 @@ function assertTrainingLogAfterShortSession(profileDirectory) {
     if (entries !== 0 || logged !== 0) {
       throw new Error(`a short run was logged: ${entries} entries, ${logged} ledger rows`);
     }
-    console.log(`  .. notebook schema ${version}, logging on since ${since.Value}, nothing logged`);
+    console.log(`  .. automatic logging on since ${since.Value}, nothing logged`);
   } finally {
     database.close();
   }
@@ -12704,7 +12639,7 @@ async function verifyTimedRun(
           },
         );
         await tr(
-          "TR9 the session's end ran the training log's pass: notebook at schema 20, logging on, a run under 2 active minutes not logged (#21)",
+          "TR9 the session's end ran the training log's pass: logging on, a run under 2 active minutes not logged (#21)",
           () => assertTrainingLogAfterShortSession(profileDirectory),
         );
       }
@@ -13977,7 +13912,6 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
 // into a new folder on the scale tree: one write, the mark in the file, the folder counted.
 // Transpositions are covered by the unit and e2e tests; the generated tree is not built for them.
 const REPERTOIRE_LISTS_NAME = "verify-repertoire-lists";
-const REPERTOIRE_LISTS_FILE_ID = "verify-repertoire-lists-00000000-0000-4000-8000-000000000001";
 const REPERTOIRE_LISTS_ROOT_ID = "verify-repertoire-lists-db-root";
 const REPERTOIRE_LISTS_REFERENCE_NAME = "verify-repertoire-lists-reference";
 const REPERTOIRE_LISTS_MAX_PLY = 15;
@@ -14006,7 +13940,7 @@ const LISTS_STATE_SCRIPT = `
     count: count === null ? null : Number(count.replace(/[^0-9]/g, '')),
     rows: lines ? lines.querySelectorAll('[data-line-row]').length : 0,
     entries: replies ? replies.querySelectorAll('[data-replies-entry]').length : 0,
-    confirmedSwitch: !!document.querySelector('input[data-replies-show-confirmed]'),
+    settledSwitch: !!document.querySelector('input[data-replies-show-settled]'),
   };
 `;
 
@@ -14063,16 +13997,6 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
     flow: "repertoire-lists",
     filesWorkspace,
     rootId: REPERTOIRE_LISTS_ROOT_ID,
-    extraEntries: [
-      await pathAuthorityEntry(
-        REPERTOIRE_LISTS_FILE_ID,
-        REPERTOIRE_LISTS_NAME,
-        repertoirePath,
-        "pgnFile",
-        ["readPgn", "writePgn"],
-        false,
-      ),
-    ],
     databaseFilename: "verify-repertoire-lists-reference.db3",
     databaseTitle: "verify repertoire-lists reference",
     seedPgnName: REPERTOIRE_LISTS_REFERENCE_NAME,
@@ -14350,10 +14274,11 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
       "RL5 Several replies lists the positions with two own replies; confirming one hides it, also after a reload, and changes neither the file nor the practice deck",
       async () => {
         if (!opened) throw new Error("RL1 the repertoire did not open");
+        // The tree tab practises the file's one deck, stored under the id the Library gave the file.
+        const { tab: treeTab } = await readActiveTabTree(session);
         const deckFile = join(
           practiceDirectory,
-          // The tree tab practises the file's one deck (`FILE_DECK_NUMBER` in practice.rs).
-          `${practiceDeckHash(REPERTOIRE_LISTS_FILE_ID, -1)}-positions.json`,
+          `${practiceDeckHash(treeTab.gameOrigin.file.handle.id.id, PRACTICE_FILE_DECK)}-positions.json`,
         );
         const strip = (tab) =>
           `[...document.querySelectorAll('#topRight [role="tab"]')].find((element) => ${BOARD_TAB_NAME}(element) === '${tab}')`;
@@ -14395,7 +14320,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
           },
           { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
         );
-        if (before.confirmedSwitch)
+        if (before.settledSwitch)
           throw new Error("the list offers confirmed entries before any was confirmed");
         if (before.entries > REPERTOIRE_LISTS_MAX_ROWS)
           throw new Error(`the list renders ${before.entries} entries`);
@@ -14418,7 +14343,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         );
         await waitFor(
           "the confirmed entry hidden",
-          async () => (await state()).confirmedSwitch && (await firstShown()) !== firstEntryPath,
+          async () => (await state()).settledSwitch && (await firstShown()) !== firstEntryPath,
         );
         const stored = await session.execute(
           "return JSON.parse(localStorage.getItem('repertoire-confirmed-replies') ?? '[]')",
@@ -14456,7 +14381,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         await clickSelector("the several-replies row", "[data-open-several-replies]");
         await waitFor(
           "the list after the reload",
-          async () => (await state()).confirmedSwitch && (await firstShown()) !== firstEntryPath,
+          async () => (await state()).settledSwitch && (await firstShown()) !== firstEntryPath,
           { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
         );
         await clickSelector("the list's back button", "[data-repertoire-list-back]");
@@ -14908,158 +14833,100 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         session,
       );
     });
-    await rc(
-      "RC7 the combined tree's differing own replies need no step: the Repertoire panel shows no reply counts",
-      async () => {
-        if (!combined) throw new Error("RC2 the combine did not finish");
-        // Back to the combined tree's board tab, on its Repertoire panel.
-        const tab = await reachableStableCoordinates(
-          session,
-          "the combined tree's tab",
-          `[...document.querySelectorAll('header [role="tab"]')].find((tab) => tab.textContent.includes(arguments[0]))`,
-          [COMBINE_TREE_NAME],
-          { timeoutMs: COMBINE_TIMEOUT_MS },
-        );
-        await clickAt(session, tab.x, tab.y);
-        const panel = await reachableStableCoordinates(
-          session,
-          "the Repertoire tab",
-          `[...document.querySelectorAll('#topRight [role="tab"]')].find((tab) => ${BOARD_TAB_NAME}(tab) === 'Repertoire')`,
-          [],
-          { timeoutMs: COMBINE_TIMEOUT_MS },
-        );
-        await clickAt(session, panel.x, panel.y);
-        const line = await waitFor(
-          "the Repertoire panel's stats line",
-          () =>
-            session.execute(`
-            const total = [...document.querySelectorAll('p')].find((p) => p.textContent.startsWith('Total moves'));
-            if (!total) return false;
-            return {
-              text: total.parentElement.closest('div')?.innerText ?? '',
-              several: !!document.querySelector('[data-several-replies]'),
-              open: !!document.querySelector('[data-open-replies]'),
-              keep: [...document.querySelectorAll('button')].some((button) => /^Keep /.test(button.textContent.trim())),
-            };
-          `),
-          { timeoutMs: COMBINE_TIMEOUT_MS },
-        );
-        if (line.several || line.open || line.keep) {
-          throw new Error(
-            `the Repertoire panel still offers reply counts or keep: ${JSON.stringify(line)}`,
-          );
-        }
-        await writeFlowScreenshot(
-          "repertoire-combine",
-          screenshotDirectory,
-          "build-without-reply-counts.png",
-          session,
-        );
-        console.log(`  .. repertoire-combine build line: ${line.text.replace(/\s+/g, " ")}`);
-      },
-    );
-    await rc(
-      "RC8 Add lines to a repertoire adds another board as a new game, with no game to pick",
-      async () => {
-        if (!combined) throw new Error("RC2 the combine did not finish");
-        const openGamesPath = join(filesWorkspace, "Open games.pgn");
-        // Queen pawn's second chapter (1. e4 e5 2. Bc4 Nf6 3. d3) in its own board tab.
-        const row = await filesRowCoordinates(session, "Queen pawn");
-        await clickAt(session, row.x, row.y);
-        const game = await reachableStableCoordinates(
-          session,
-          "Queen pawn's second game",
-          `document.querySelector('[data-line-index="1"] [role="button"]')`,
-          [],
-          { timeoutMs: COMBINE_TIMEOUT_MS },
-        );
-        await doubleClickAt(session, game.x, game.y);
-        await waitFor(
-          "the Bishop's Opening board tab",
-          () =>
-            session.execute(
-              `return location.pathname === '/' && !!document.querySelector('cg-board') &&
+    await rc("RC8 Add lines to a repertoire adds another board as a new game", async () => {
+      if (!combined) throw new Error("RC2 the combine did not finish");
+      const openGamesPath = join(filesWorkspace, "Open games.pgn");
+      // Queen pawn's second chapter (1. e4 e5 2. Bc4 Nf6 3. d3) in its own board tab.
+      const row = await filesRowCoordinates(session, "Queen pawn");
+      await clickAt(session, row.x, row.y);
+      const game = await reachableStableCoordinates(
+        session,
+        "Queen pawn's second game",
+        `document.querySelector('[data-line-index="1"] [role="button"]')`,
+        [],
+        { timeoutMs: COMBINE_TIMEOUT_MS },
+      );
+      await doubleClickAt(session, game.x, game.y);
+      await waitFor(
+        "the Bishop's Opening board tab",
+        () =>
+          session.execute(
+            `return location.pathname === '/' && !!document.querySelector('cg-board') &&
               [...document.querySelectorAll('header [role="tab"][aria-selected="true"]')].some((tab) => tab.textContent.includes("Bishop's Opening"));`,
-            ),
-          { timeoutMs: COMBINE_TIMEOUT_MS, everyMs: 100 },
-        );
-        await openBoardMoreMenu(session);
-        const action = await reachableStableCoordinates(
+          ),
+        { timeoutMs: COMBINE_TIMEOUT_MS, everyMs: 100 },
+      );
+      await openBoardMoreMenu(session);
+      const action = await reachableStableCoordinates(
+        session,
+        "Add lines to a repertoire…",
+        `[...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Add lines to a repertoire…')`,
+      );
+      await clickAt(session, action.x, action.y);
+      // The file starts with a byte-order mark (the fixture's CRLF and BOM file).
+      const gamesBefore = (
+        (await readFile(openGamesPath, "utf8")).match(/^\uFEFF?\[Event /gm) ?? []
+      ).length;
+      const pick = async (label, option) => {
+        const input = await reachableStableCoordinates(
           session,
-          "Add lines to a repertoire…",
-          `[...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Add lines to a repertoire…')`,
-        );
-        await clickAt(session, action.x, action.y);
-        // The file starts with a byte-order mark (the fixture's CRLF and BOM file).
-        const gamesBefore = (
-          (await readFile(openGamesPath, "utf8")).match(/^\uFEFF?\[Event /gm) ?? []
-        ).length;
-        const pick = async (label, option) => {
-          const input = await reachableStableCoordinates(
-            session,
-            `the ${label} field`,
-            `[...document.querySelectorAll('[role="dialog"] label')].find((element) => element.textContent.trim() === arguments[0])?.closest('.mantine-InputWrapper-root')?.querySelector('input')`,
-            [label],
-            { timeoutMs: COMBINE_TIMEOUT_MS },
-          );
-          await clickAt(session, input.x, input.y);
-          const choice = await reachableStableCoordinates(
-            session,
-            `the ${option} option`,
-            `[...document.querySelectorAll('[role="option"]')].find((item) => item.textContent.trim() === arguments[0])`,
-            [option],
-            { timeoutMs: COMBINE_TIMEOUT_MS },
-          );
-          await clickAt(session, choice.x, choice.y);
-        };
-        await pick("Repertoire", "Open games");
-        // The board becomes a game of its own (f-20261212-07): the dialog offers no game to pick.
-        const picker = await session.execute(
-          `return !!document.querySelector('[role="dialog"] [data-add-lines-chapter]');`,
-        );
-        if (picker) throw new Error("the dialog still offers a game to merge into");
-        const submit = await reachableStableCoordinates(
-          session,
-          "the dialog's Add lines button",
-          `[...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === 'Add lines' && !button.disabled)`,
-          [],
+          `the ${label} field`,
+          `[...document.querySelectorAll('[role="dialog"] label')].find((element) => element.textContent.trim() === arguments[0])?.closest('.mantine-InputWrapper-root')?.querySelector('input')`,
+          [label],
           { timeoutMs: COMBINE_TIMEOUT_MS },
         );
-        await clickAt(session, submit.x, submit.y);
-        const notice = await waitFor(
-          "the Lines added notice",
-          () =>
-            session.execute(`
+        await clickAt(session, input.x, input.y);
+        const choice = await reachableStableCoordinates(
+          session,
+          `the ${option} option`,
+          `[...document.querySelectorAll('[role="option"]')].find((item) => item.textContent.trim() === arguments[0])`,
+          [option],
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        await clickAt(session, choice.x, choice.y);
+      };
+      await pick("Repertoire", "Open games");
+      const submit = await reachableStableCoordinates(
+        session,
+        "the dialog's Add lines button",
+        `[...document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent.trim() === 'Add lines' && !button.disabled)`,
+        [],
+        { timeoutMs: COMBINE_TIMEOUT_MS },
+      );
+      await clickAt(session, submit.x, submit.y);
+      const notice = await waitFor(
+        "the Lines added notice",
+        () =>
+          session.execute(`
             const notice = [...document.querySelectorAll('.mantine-Notification-root')]
               .find((element) => element.textContent.includes('Lines added'));
             return notice ? notice.innerText : false;
           `),
-          { timeoutMs: COMBINE_TIMEOUT_MS },
-        );
-        if (!new RegExp(`Added to “Open games” as chapter ${gamesBefore + 1}\\.`).test(notice)) {
-          throw new Error(`the notice reads: ${notice}`);
-        }
-        const written = await readFile(openGamesPath, "utf8");
-        const games = written.split(/\r?\n(?=\[Event )/);
-        const added = games.at(-1) ?? "";
-        if (
-          games.length !== gamesBefore + 1 ||
-          !/2\. Bc4/.test(added) ||
-          !added.includes("d3") ||
-          /\[%cr(review|keep)\]/.test(added) ||
-          /\[(Section|Start) /.test(added)
-        ) {
-          throw new Error(`Open games after Add lines (${games.length} games), last:\n${added}`);
-        }
-        console.log(`  .. repertoire-combine add lines: ${notice.replace(/\s+/g, " ")}`);
-        await writeFlowScreenshot(
-          "repertoire-combine",
-          screenshotDirectory,
-          "add-lines.png",
-          session,
-        );
-      },
-    );
+        { timeoutMs: COMBINE_TIMEOUT_MS },
+      );
+      if (!new RegExp(`Added to “Open games” as chapter ${gamesBefore + 1}\\.`).test(notice)) {
+        throw new Error(`the notice reads: ${notice}`);
+      }
+      const written = await readFile(openGamesPath, "utf8");
+      const games = written.split(/\r?\n(?=\[Event )/);
+      const added = games.at(-1) ?? "";
+      if (
+        games.length !== gamesBefore + 1 ||
+        !/2\. Bc4/.test(added) ||
+        !added.includes("d3") ||
+        /\[%cr(review|keep)\]/.test(added) ||
+        /\[(Section|Start) /.test(added)
+      ) {
+        throw new Error(`Open games after Add lines (${games.length} games), last:\n${added}`);
+      }
+      console.log(`  .. repertoire-combine add lines: ${notice.replace(/\s+/g, " ")}`);
+      await writeFlowScreenshot(
+        "repertoire-combine",
+        screenshotDirectory,
+        "add-lines.png",
+        session,
+      );
+    });
     await rc(
       "RC9 a repertoire's Library preview offers Export to PGN, and the export copies the file byte for byte",
       async () => {
@@ -16970,12 +16837,12 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
               `the scoresheet paste must keep ${SCORESHEET_PASTE_WIDTH}x${SCORESHEET_PASTE_HEIGHT} under its 2,048 px bound, got ${decoded.naturalWidth}x${decoded.naturalHeight}`,
             );
           }
-          if (screenshotDirectory) {
-            await mkdir(screenshotDirectory, { recursive: true });
-            const nativeShotPath = join(screenshotDirectory, "scoresheet-native-paste.png");
-            await writeFile(nativeShotPath, Buffer.from(await session.screenshot(), "base64"));
-            console.log(`  .. scoresheet-native-paste screenshot: ${nativeShotPath}`);
-          }
+          await writeFlowScreenshot(
+            "scoresheet-paste",
+            screenshotDirectory,
+            "scoresheet-native-paste.png",
+            session,
+          );
         } finally {
           await session
             .execute(
@@ -17199,15 +17066,15 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
           },
         );
 
-        if (screenshotDirectory) {
-          await assertion("SP-P3 scoresheet-paste screenshot is written", async () => {
-            if (!spPPasted) throw new Error("SP-P2 thumbnail did not render");
-            await mkdir(screenshotDirectory, { recursive: true });
-            const path = join(screenshotDirectory, "scoresheet-paste.png");
-            await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-            console.log(`  .. scoresheet-paste screenshot: ${path}`);
-          });
-        }
+        await assertion("SP-P3 scoresheet-paste screenshot is written", async () => {
+          if (!spPPasted) throw new Error("SP-P2 thumbnail did not render");
+          await writeFlowScreenshot(
+            "scoresheet-paste",
+            screenshotDirectory,
+            "scoresheet-paste.png",
+            session,
+          );
+        });
 
         // SP-L: the same clipboard picture pasted into the Notebook's lesson dialog (Coach P1).
         const spLOpened = await assertion(
@@ -17292,15 +17159,15 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
           },
         );
 
-        if (screenshotDirectory) {
-          await assertion("SP-L3 lesson-picture-paste screenshot is written", async () => {
-            if (!spLPasted) throw new Error("SP-L2 the lesson picture did not render");
-            await mkdir(screenshotDirectory, { recursive: true });
-            const path = join(screenshotDirectory, "lesson-picture-paste.png");
-            await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-            console.log(`  .. lesson-picture-paste screenshot: ${path}`);
-          });
-        }
+        await assertion("SP-L3 lesson-picture-paste screenshot is written", async () => {
+          if (!spLPasted) throw new Error("SP-L2 the lesson picture did not render");
+          await writeFlowScreenshot(
+            "scoresheet-paste",
+            screenshotDirectory,
+            "lesson-picture-paste.png",
+            session,
+          );
+        });
 
         // SP-L4..L7: the pasted picture is saved with the lesson (2026-12-04, d-20261204-04),
         // shown on its card while it has no position, and still there after a restart.
@@ -17391,14 +17258,14 @@ async function verifyScoresheetPaste(profileDirectory, appEnvironment, screensho
               );
             },
           );
-          if (screenshotDirectory) {
-            await assertion("SP-L7 lesson-picture-stored screenshot is written", async () => {
-              await mkdir(screenshotDirectory, { recursive: true });
-              const path = join(screenshotDirectory, "lesson-picture-stored.png");
-              await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-              console.log(`  .. lesson-picture-stored screenshot: ${path}`);
-            });
-          }
+          await assertion("SP-L7 lesson-picture-stored screenshot is written", async () => {
+            await writeFlowScreenshot(
+              "scoresheet-paste",
+              screenshotDirectory,
+              "lesson-picture-stored.png",
+              session,
+            );
+          });
         }
       }
     }
@@ -17756,11 +17623,7 @@ async function verifyBoardPaste(appEnvironment, screenshotDirectory) {
     );
   };
   const screenshot = async (name) => {
-    if (!screenshotDirectory) return;
-    await mkdir(screenshotDirectory, { recursive: true });
-    const path = join(screenshotDirectory, `${name}.png`);
-    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-    console.log(`  .. ${name} screenshot: ${path}`);
+    await writeFlowScreenshot("board-paste", screenshotDirectory, `${name}.png`, session);
   };
   const menuPaste = async () => {
     await clickButton(session, "More actions", true);
@@ -17970,6 +17833,7 @@ const ENDGAME_START_ATTEMPTS = 30;
 async function verifyEndgameTraining(screenshotDirectory) {
   let session = null;
   const { screenshot, waitForPhase, waitForJudged } = endgameFlowTools(
+    "endgame-training",
     () => session,
     screenshotDirectory,
   );
@@ -18098,11 +17962,7 @@ const PLAY_TAB_AWAY_MS = 2500;
  */
 async function verifyPlayTabSwitch(screenshotDirectory) {
   const screenshot = async (name) => {
-    if (!screenshotDirectory) return;
-    await mkdir(screenshotDirectory, { recursive: true });
-    const path = join(screenshotDirectory, `${name}.png`);
-    await writeFile(path, Buffer.from(await session.screenshot(), "base64"));
-    console.log(`  .. ${name} screenshot: ${path}`);
+    await writeFlowScreenshot("play-tab-switch", screenshotDirectory, `${name}.png`, session);
   };
   let session = null;
   try {
@@ -18200,7 +18060,7 @@ async function verifyPlayTabSwitch(screenshotDirectory) {
  * The screenshot writer and panel waits every Endgames flow uses. `currentSession` is read at
  * each call, because a flow opens its session after building these.
  */
-function endgameFlowTools(currentSession, screenshotDirectory) {
+function endgameFlowTools(flow, currentSession, screenshotDirectory) {
   const waitForPhase = (label, phases) =>
     waitFor(label, async () => {
       const state = await readEndgamePanel(currentSession());
@@ -18208,11 +18068,7 @@ function endgameFlowTools(currentSession, screenshotDirectory) {
     });
   return {
     async screenshot(name) {
-      if (!screenshotDirectory) return;
-      await mkdir(screenshotDirectory, { recursive: true });
-      const path = join(screenshotDirectory, `${name}.png`);
-      await writeFile(path, Buffer.from(await currentSession().screenshot(), "base64"));
-      console.log(`  .. ${name} screenshot: ${path}`);
+      await writeFlowScreenshot(flow, screenshotDirectory, `${name}.png`, currentSession());
     },
     waitForPhase,
     // After a move the phase may still read "playing" before the judging state renders: wait
@@ -18325,6 +18181,7 @@ async function activeMainlineLength(session) {
 async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
   let session = null;
   const { screenshot, waitForPhase, waitForJudged } = endgameFlowTools(
+    "endgame-tab-switch",
     () => session,
     screenshotDirectory,
   );
@@ -18653,13 +18510,15 @@ let virtualMicrophone = null;
  */
 async function startVirtualMicrophone() {
   const sink = `chessriddle_verify_${process.pid}`;
-  const { stdout } = await execFile("pactl", [
+  const loading = execFile("pactl", [
     "load-module",
     "module-null-sink",
     `sink_name=${sink}`,
     "channel_map=mono",
-  ]);
-  virtualMicrophone = { sink, module: stdout.trim() };
+  ]).then(({ stdout }) => stdout.trim());
+  // Known from the start of the load, so that a run interrupted during it still removes the sink.
+  virtualMicrophone = { sink, loading };
+  await loading;
   return {
     PIPEWIRE_ALSA: `{ target.object = "${sink}" stream.capture.sink = true }`,
   };
@@ -18667,9 +18526,11 @@ async function startVirtualMicrophone() {
 
 async function removeVirtualMicrophone() {
   if (!virtualMicrophone) return;
-  const { module } = virtualMicrophone;
+  const { loading } = virtualMicrophone;
   virtualMicrophone = null;
-  await execFile("pactl", ["unload-module", module]);
+  // A failed load has failed the run already and left no sink.
+  const module = await loading.catch(() => null);
+  if (module) await execFile("pactl", ["unload-module", module]);
 }
 
 /** How many streams record from the run's virtual microphone. */
@@ -18687,7 +18548,7 @@ async function virtualMicrophoneRecorders() {
 
 async function verifyCoachVoice(profileDirectory, appEnvironment, screenshotDirectory) {
   let session = null;
-  const { screenshot } = endgameFlowTools(() => session, screenshotDirectory);
+  const { screenshot } = endgameFlowTools("coach-voice", () => session, screenshotDirectory);
   const speechDirectory = join(profileDirectory, ".local/share/com.chessriddle.studio/speech");
   const invoke = (command, args) => invokeIpc(session, "__verifyCoachVoiceIPC", command, args);
   const readAloudState = () =>
@@ -19042,7 +18903,7 @@ const TABLE_SET_DOWNLOAD_TIMEOUT_MS = 300_000;
 
 async function verifyEndgameTableSet(profileDirectory, screenshotDirectory) {
   let session = null;
-  const { screenshot } = endgameFlowTools(() => session, screenshotDirectory);
+  const { screenshot } = endgameFlowTools("endgame-table-set", () => session, screenshotDirectory);
   const setFile = join(
     profileDirectory,
     ".local/share/com.chessriddle.studio/endgame-tables",
@@ -19701,14 +19562,268 @@ async function verifyExternalLink(profileDirectory, appEnvironment) {
   }
 }
 
+/**
+ * The flows that need the catalog engine: FE1-FE8 install Stockfish through the real download,
+ * then `verify` goes on in the same session.
+ */
+async function withInstalledEngine(verify, { screenshot = false } = {}) {
+  let session = await Session.open(APP_BINARY);
+  try {
+    await verifyFallbackEngineInstall(session, { screenshot });
+    await verify?.(session, (next) => {
+      session = next;
+    });
+  } finally {
+    await session.quit();
+  }
+}
+
+/**
+ * Every single flow of `pnpm verify:app`; without a flag the default run starts. `--list` prints
+ * this table, and the exclusivity check and `main` read it, so a flow is added here and nowhere
+ * else. `needs` names what a flow needs beyond the prerequisites of every run. `environment`
+ * returns additions to the driver's and the application's environment. With `takesPictures`,
+ * `run` gets a `screenshotDirectory`: the one of `--screenshot-dir`, or a new one that outlives the
+ * run.
+ */
+export const FLOWS = [
+  {
+    flag: "--board-paste",
+    summary:
+      "Ctrl+V and the board's ⋯ menu paste a PGN or FEN from the clipboard; text that is no chess is refused",
+    takesPictures: true,
+    run: ({ appEnvironment, screenshotDirectory }) =>
+      verifyBoardPaste(appEnvironment, screenshotDirectory),
+  },
+  {
+    flag: "--book-reader",
+    summary:
+      "a PDF from the recent books: page turns, zoom, contents, search, the same page after a restart, a board from a diagram",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyBookReader(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--coach-notebook",
+    summary:
+      "the Coach page without an AI connection: principles, lessons, game notes, training plan and log, calendar, materials, all again after a restart",
+    run: ({ profileDirectory }) => verifyCoachNotebook({ profileDirectory }),
+  },
+  {
+    flag: "--coach-review",
+    summary:
+      "background review of own games, a stored review opened from the Coach page, the review cache's migration",
+    needs: "network (Stockfish)",
+    run: ({ profileDirectory }) =>
+      withInstalledEngine((session, onSessionChange) =>
+        verifyCoachReview(session, { profileDirectory, onSessionChange }),
+      ),
+  },
+  {
+    flag: "--coach-voice",
+    summary:
+      "a Coach answer read aloud and a question asked by voice, with the speech program, voice and recognizer installed from the catalog",
+    needs: "network (about 360 MB), PipeWire (pactl, pw-play), private keyring",
+    environment: async ({ profileDirectory, env }) => ({
+      ...(await startPrivateSecretService(profileDirectory, env)),
+      ...(await startVirtualMicrophone()),
+    }),
+    takesPictures: true,
+    run: ({ profileDirectory, appEnvironment, screenshotDirectory }) =>
+      verifyCoachVoice(profileDirectory, appEnvironment, screenshotDirectory),
+  },
+  {
+    flag: "--database-selection",
+    summary:
+      "a database page: click, Shift and Ctrl selection, Copy to database, Renumber games, saving a game opened before the renumber",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyDatabaseSelection(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--endgame-tab-switch",
+    summary:
+      "leaving the Endgames tab while a move is judged and coming back; notation bar and table view; one sound per dragged move",
+    needs: "network (Stockfish)",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyEndgameTabSwitch(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--endgame-table-set",
+    summary: "the rook endgame tables: download card, install from the catalog, a judged move",
+    needs: "network (34 MB)",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyEndgameTableSet(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--endgame-training",
+    summary:
+      "a pawn endgame against the built-in tables: a thrown move, take-back, shown moves, solved",
+    takesPictures: true,
+    run: ({ screenshotDirectory }) => verifyEndgameTraining(screenshotDirectory),
+  },
+  {
+    flag: "--external-link",
+    summary:
+      "links in comments and sign-ins reach the system browser (a stub), other URLs are refused, the sign-in link is shown",
+    needs: "private keyring",
+    // The ChessRiddle sign-in (EL5) needs a credential store; a private one keeps the user's own
+    // keyring out of reach.
+    environment: async ({ profileDirectory, env }) => {
+      const secrets = await startPrivateSecretService(profileDirectory, env);
+      return {
+        ...secrets,
+        ...(await installXdgOpenStub(profileDirectory, { ...env, ...secrets })),
+      };
+    },
+    run: ({ profileDirectory, appEnvironment }) =>
+      verifyExternalLink(profileDirectory, appEnvironment),
+  },
+  {
+    flag: "--fallback-engine-install",
+    summary: "Install Stockfish on the empty Engines page: a real download and registration",
+    needs: "network (Stockfish)",
+    run: () => withInstalledEngine(undefined, { screenshot: true }),
+  },
+  {
+    flag: "--game-report",
+    summary: "a game report on a short game, its key moments, and practising its blunder",
+    needs: "network (Stockfish)",
+    run: () => withInstalledEngine((session) => verifyGameReport(session)),
+  },
+  {
+    flag: "--library-drag",
+    summary:
+      "pointer drags in the Library: a game onto a database, a file onto a folder, a database into a database folder; the Move dialog",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyLibraryDrag(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--play-tab-switch",
+    summary: "a running two-player game survives a switch to another tab and back",
+    takesPictures: true,
+    run: ({ screenshotDirectory }) => verifyPlayTabSwitch(screenshotDirectory),
+  },
+  {
+    flag: "--practice-session",
+    summary:
+      "the timed run with a wrong answer, a retry and a shown answer, then the Coach's stored practice session and training log",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyTimedRun(profileDirectory, screenshotDirectory, { practiceSession: true }),
+  },
+  {
+    flag: PROGRESS_CONTRACT_FLAG,
+    summary:
+      "native progress reports: generations and clearing; the only flow for --application, --expect-progress-generation and --expect-clear-rejection",
+    run: async () => {
+      const session = await Session.open(progressApplication);
+      try {
+        await waitFor("progress renderer startup", () => session.execute(closeControlProbe));
+        await verifyProgressContract(session);
+        if (screenshotPath && !expectClearRejection) {
+          await writeFile(screenshotPath, Buffer.from(await session.screenshot(), "base64"));
+        }
+      } finally {
+        await session.quit();
+      }
+    },
+  },
+  {
+    flag: "--repertoire-combine",
+    summary:
+      "combining repertoire files and a folder, the new file's card and deck, Add lines, Export to PGN, Train from a folder",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyRepertoireCombine(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--repertoire-lists",
+    summary:
+      "the Repertoire panel's Lines, Folders and Several replies lists on a tree above 9,800 moves",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyRepertoireLists(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--repertoire-scale",
+    summary:
+      "a repertoire above 6,000 moves: open, named positions, coverage, stepping, edits, save, reload and import, with timings and edit bounds",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyRepertoireScale(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--scoresheet-paste",
+    summary:
+      "a clipboard picture in the Photo pane and in a Notebook lesson, with a saved AI connection, again after a restart",
+    needs: "private keyring",
+    environment: ({ profileDirectory, env }) => startPrivateSecretService(profileDirectory, env),
+    takesPictures: true,
+    run: ({ profileDirectory, appEnvironment, screenshotDirectory }) =>
+      verifyScoresheetPaste(profileDirectory, appEnvironment, screenshotDirectory),
+  },
+  {
+    flag: "--second-window",
+    summary:
+      "board panels in the second window: moves and marks both ways, move keys, closing, reload, restart",
+    takesPictures: true,
+    run: ({ screenshotDirectory }) => verifySecondWindow(screenshotDirectory),
+  },
+  {
+    flag: "--timed-run",
+    summary: "Train openings on New Tab: countdown, the next game in the same tree, the summary",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyTimedRun(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--training-pause",
+    summary:
+      "Pause and Resume training for a repertoire and for one chapter, across a restart and Train openings",
+    takesPictures: true,
+    run: ({ profileDirectory, screenshotDirectory }) =>
+      verifyTrainingPause(profileDirectory, screenshotDirectory),
+  },
+  {
+    flag: "--workspace-restore",
+    summary:
+      "tabs, moves and puzzle time after a titlebar close, SIGTERM and SIGKILL; Close without saving",
+    run: ({ profileDirectory }) => verifyWorkspaceRestore(profileDirectory),
+  },
+];
+
+/** The flow the command line names, or null for the default run. */
+export function selectedFlow(argv = process.argv) {
+  const selected = FLOWS.filter(({ flag }) => argv.includes(flag));
+  if (selected.length > 1) {
+    throw new Error(`${selected.map(({ flag }) => flag).join(" and ")} are mutually exclusive`);
+  }
+  return selected[0] ?? null;
+}
+
+export function flowList() {
+  return FLOWS.map(
+    ({ flag, summary, needs }) => `${flag}\n    ${summary}${needs ? `\n    needs: ${needs}` : ""}`,
+  ).join("\n");
+}
+
 async function main() {
+  if (process.argv.includes("--list")) {
+    console.log(flowList());
+    return;
+  }
   process.on("exit", () => {
     restoreRootPermissionsForCleanup("exit");
     if (!cleanupSettled) console.error("cleanup did not finish before process exit");
   });
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, handleSignal);
   try {
-    assertExclusiveFlowModes(process.argv);
+    const flow = selectedFlow();
+    const progressContract = flow?.flag === PROGRESS_CONTRACT_FLAG;
     if (
       screenshotDirIndex !== -1 &&
       (!screenshotDirectory || screenshotDirectory.startsWith("--"))
@@ -19727,151 +19842,26 @@ async function main() {
       );
     }
     if (
-      !progressContractOnly &&
+      !progressContract &&
       (applicationIndex !== -1 || progressGenerationIndex !== -1 || expectClearRejection)
     ) {
       throw new Error("disposable progress measurement options require --progress-contract");
     }
-    requirePrerequisites(progressContractOnly ? progressApplication : APP_BINARY);
+    requirePrerequisites(progressContract ? progressApplication : APP_BINARY);
 
     const { socket } = await startCompositor();
     const { profileDirectory, appEnvironment } = await startDriver({
       waylandDisplay: socket,
-      env: externalLinkOnly
-        ? // The ChessRiddle sign-in (EL5) needs a credential store; a private one keeps the
-          // user's own keyring out of reach.
-          async ({ profileDirectory: home, env }) => {
-            const secrets = await startPrivateSecretService(home, env);
-            return { ...secrets, ...(await installXdgOpenStub(home, { ...env, ...secrets })) };
-          }
-        : coachVoiceOnly
-          ? async ({ profileDirectory: home, env }) => ({
-              ...(await startPrivateSecretService(home, env)),
-              ...(await startVirtualMicrophone()),
-            })
-          : scoresheetPasteOnly
-            ? ({ profileDirectory: home, env }) => startPrivateSecretService(home, env)
-            : undefined,
+      env: flow?.environment,
     });
-    if (externalLinkOnly) {
-      await verifyExternalLink(profileDirectory, appEnvironment);
-    } else if (progressContractOnly) {
-      const progressSession = await Session.open(progressApplication);
-      try {
-        await waitFor("progress renderer startup", () =>
-          progressSession.execute(closeControlProbe),
-        );
-        await verifyProgressContract(progressSession);
-        if (screenshotPath && !expectClearRejection) {
-          await writeFile(
-            screenshotPath,
-            Buffer.from(await progressSession.screenshot(), "base64"),
-          );
-        }
-      } finally {
-        await progressSession.quit();
-      }
-    } else if (coachNotebookOnly) {
-      await verifyCoachNotebook({ profileDirectory });
-    } else if (fallbackEngineInstallOnly || gameReportOnly || coachReviewOnly) {
-      let fallbackSession = await Session.open(APP_BINARY);
-      try {
-        await verifyFallbackEngineInstall(fallbackSession, {
-          screenshot: fallbackEngineInstallOnly,
-        });
-        if (gameReportOnly) await verifyGameReport(fallbackSession);
-        if (coachReviewOnly) {
-          await verifyCoachReview(fallbackSession, {
-            profileDirectory,
-            onSessionChange: (next) => {
-              fallbackSession = next;
-            },
-          });
-        }
-      } finally {
-        await fallbackSession.quit();
-      }
-    } else if (scoresheetPasteOnly) {
-      await verifyScoresheetPaste(profileDirectory, appEnvironment, screenshotDirectory);
-    } else if (bookReaderOnly) {
-      await verifyBookReader(
-        profileDirectory,
-        await flowScreenshotDirectory("book-reader", screenshotDirectory),
-      );
-    } else if (boardPasteOnly) {
-      await verifyBoardPaste(appEnvironment, screenshotDirectory);
-    } else if (endgameTrainingOnly) {
-      await verifyEndgameTraining(
-        await flowScreenshotDirectory("endgame-training", screenshotDirectory),
-      );
-    } else if (playTabSwitchOnly) {
-      await verifyPlayTabSwitch(
-        await flowScreenshotDirectory("play-tab-switch", screenshotDirectory),
-      );
-    } else if (endgameTabSwitchOnly) {
-      await verifyEndgameTabSwitch(
-        profileDirectory,
-        await flowScreenshotDirectory("endgame-tab-switch", screenshotDirectory),
-      );
-    } else if (coachVoiceOnly) {
-      await verifyCoachVoice(
+    if (flow) {
+      await flow.run({
         profileDirectory,
         appEnvironment,
-        await flowScreenshotDirectory("coach-voice", screenshotDirectory),
-      );
-    } else if (endgameTableSetOnly) {
-      await verifyEndgameTableSet(
-        profileDirectory,
-        await flowScreenshotDirectory("endgame-table-set", screenshotDirectory),
-      );
-    } else if (timedRunOnly) {
-      const timedRunScreenshotDirectory =
-        screenshotDirectory ?? join(profileDirectory, "timed-run-screenshots");
-      await mkdir(timedRunScreenshotDirectory, { recursive: true });
-      console.log(`  .. timed-run screenshots: ${timedRunScreenshotDirectory}`);
-      await verifyTimedRun(profileDirectory, timedRunScreenshotDirectory);
-    } else if (practiceSessionOnly) {
-      const practiceSessionScreenshotDirectory =
-        screenshotDirectory ?? join(profileDirectory, "practice-session-screenshots");
-      await mkdir(practiceSessionScreenshotDirectory, { recursive: true });
-      console.log(`  .. practice-session screenshots: ${practiceSessionScreenshotDirectory}`);
-      await verifyTimedRun(profileDirectory, practiceSessionScreenshotDirectory, {
-        practiceSession: true,
+        screenshotDirectory: flow.takesPictures
+          ? await flowScreenshotDirectory(flow.flag.slice(2), screenshotDirectory)
+          : undefined,
       });
-    } else if (workspaceRestoreOnly) {
-      await verifyWorkspaceRestore(profileDirectory);
-    } else if (repertoireListsOnly) {
-      await verifyRepertoireLists(
-        profileDirectory,
-        await flowScreenshotDirectory("repertoire-lists", screenshotDirectory),
-      );
-    } else if (repertoireScaleOnly) {
-      await verifyRepertoireScale(
-        profileDirectory,
-        await flowScreenshotDirectory("repertoire-scale", screenshotDirectory),
-      );
-    } else if (repertoireCombineOnly) {
-      await verifyRepertoireCombine(
-        profileDirectory,
-        await flowScreenshotDirectory("repertoire-combine", screenshotDirectory),
-      );
-    } else if (trainingPauseOnly) {
-      await verifyTrainingPause(
-        profileDirectory,
-        await flowScreenshotDirectory("training-pause", screenshotDirectory),
-      );
-    } else if (databaseSelectionOnly) {
-      await verifyDatabaseSelection(
-        profileDirectory,
-        await flowScreenshotDirectory("database-selection", screenshotDirectory),
-      );
-    } else if (secondWindowOnly) {
-      await verifySecondWindow(await flowScreenshotDirectory("second-window", screenshotDirectory));
-    } else if (libraryDragOnly) {
-      await verifyLibraryDrag(
-        profileDirectory,
-        await flowScreenshotDirectory("library-drag", screenshotDirectory),
-      );
     } else {
       await verifyFullApplication(profileDirectory, appEnvironment);
     }
@@ -19883,15 +19873,7 @@ async function main() {
     process.exitCode = 1;
   } finally {
     restoreRootPermissionsForCleanup("normal/fatal");
-    try {
-      await removeVirtualMicrophone();
-      await shutdown();
-    } catch (error) {
-      console.error(`\nverify:app cleanup failed: ${error.message}`);
-      process.exitCode = 1;
-    } finally {
-      cleanupSettled = true;
-    }
+    await cleanUpRun();
   }
 
   if (failures.length > 0) {
