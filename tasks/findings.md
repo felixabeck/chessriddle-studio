@@ -44084,7 +44084,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### A long dictation can end in "[no audio]" or "[BLANK", and a microphone that goes away throws the whole dictation away
 
-* **ID:** f-20261230-26 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-26 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/speech/capture.rs:364-405` (`recognize`), `:158-181` (`heard`, `windows`) For part 2: `src-tauri/src/speech/capture.rs:345-349` (`record`)
@@ -44093,6 +44093,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** (1) in `recognize`, skip a window in which no block reaches `HEARD_RMS`, the rule the whole recording already has. Do not filter bracketed text: "[BLANK" shows that it arrives cut off. (2) there, return `Recorded::Audio(recorder)` when `recorder.heard()`, else the error as today. The same screen already keeps the audio at a stop and at the two-minute limit, and the text only goes into the draft.
 * **Proof:** (1) speech followed by a silent last window calls the fake recognizer once. Control: `a_long_recording_is_recognized_window_by_window_and_joined` still gives three calls. (2) a fake microphone that delivers speech and then nothing gives the audio; `a_microphone_that_fails_or_stays_mute_is_reported` stays green.
 * **Prior art:** none.
+* **Handled 2026-12-30 (Claude Code, Opus 5.6, drain session 4f9bd70c-45a4-4d18-8723-de7288771fa8):** (1) `recognize` leaves out a window in which no block reaches `HEARD_RMS`, through `Recorder::heard_in`, the one rule the whole recording uses too. (2) `record` returns the audio when the microphone stops delivering after speech, and still reports `NoMicrophone` when it heard none. `docs/coach.md` says both.
+* **Proof:** `a_silent_window_is_not_sent_to_the_recognizer` and `a_microphone_that_goes_away_keeps_a_recording_with_speech` fail without the fix (20 passed, 2 failed) and pass with it; `a_long_recording_is_recognized_window_by_window_and_joined` still makes three calls and `a_microphone_that_fails_or_stays_mute_is_reported` stays green. No real device was unplugged and Whisper itself was not run.
+* **Known limit:** a window that holds a noise above the threshold but no speech still goes to Whisper.
+* **Rejected:** filtering bracketed text, because "[BLANK" arrives cut off.
+* **Review:** correctness, root-cause, tests, error-handling, code-quality and minimalism (Grok) approved; four wording points were repaired and closed.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"243e8449e9b8abe677ce7b874da3c981836118ad5ae363d7b8a03ca049a3834d","header_sha256":"2c2073408219324a3954551d28bdb21bd42a2fad3f54ccfe77c8c058ad7a8ec5","header_status":"handled","input_sha256":"abe53b2a7fd404d5c99a5702814bdbb65cef7a2b652e79e895d470cfc8b0a73a","kind":"mutation-receipt","operation":"92b3bdd0df7cd4bae074ba2f9f81d2a855b82740f74d4dfbaa54e0ed6cc7f5c2","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-26"],"target":"f-20261230-26","v":1} -->
 
 ---
 
