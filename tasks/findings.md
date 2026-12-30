@@ -44147,7 +44147,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 ## 2026-12-30 — filed through the inbox spool
 
 ### Five screenshots still show the interface before the one-Coach change
-* **ID:** f-20261230-30 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-30 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Impact class:** tooling
 * **Found by:** drain-27 (Claude Code), read from the `Test` run of 851c955f3, 2026-12-30
@@ -44158,3 +44158,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** the job log names five `toHaveScreenshot` failures, each about 1 percent of the pixels.
 * **CI run:** 52779650490
 * **Repair owner:** 03b31d64-2b7e-4c31-9e0f-3a70366c628b on tuxedo-atlas, 2026-12-30T15:39:24Z
+
+Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the Assistant`).
+
+* **Proof:** the 56 tests of the four specs pass with the five new pictures; old and new differ only in the header and the Help submenu. The other e2e shards of run 52779650490 are green.
+* **Review:** the tests lens (agy) approved.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"3e5d3c1eefd5e2edb8ab8e31f878b81f81af1bb2fad9843e9e96df726f0f7270","header_sha256":"604e768ae7f2910e563ba770a18ad90f5e09690c851ca3e007fa72385e5bc969","header_status":"handled","input_sha256":"f496806a991c23dc34dc38cf3207960c8f12339cb66084db42b26b5154719d2f","kind":"mutation-receipt","operation":"91a3402c94453601f57545493ee18cf6dc8b9fd4cbecbcb54757cee0a80459f1","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-30"],"target":"f-20261230-30","v":1} -->
