@@ -44170,3 +44170,22 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Proof:** the 56 tests of the four specs pass with the five new pictures; old and new differ only in the header and the Help submenu. The other e2e shards of run 52779650490 are green.
 * **Review:** the tests lens (agy) approved.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"3e5d3c1eefd5e2edb8ab8e31f878b81f81af1bb2fad9843e9e96df726f0f7270","header_sha256":"604e768ae7f2910e563ba770a18ad90f5e09690c851ca3e007fa72385e5bc969","header_status":"handled","input_sha256":"f496806a991c23dc34dc38cf3207960c8f12339cb66084db42b26b5154719d2f","kind":"mutation-receipt","operation":"91a3402c94453601f57545493ee18cf6dc8b9fd4cbecbcb54757cee0a80459f1","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-30"],"target":"f-20261230-30","v":1} -->
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### The Rust CI job fails now and then: a Coach test counts the reads of a stored game before the running answer's own read is over
+
+* **ID:** f-20261230-31 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 9baae65b-1354-4f0e-b184-d900c460bca5
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.6), 2026-12-30, drain session, from the red `rust` job that refused its push.
+* **CI run:** 52771436725
+* **Repair owner:** 9baae65b-1354-4f0e-b184-d900c460bca5 on tuxedo-atlas, 2026-12-30T15:10:47Z
+* **Where:** `src-tauri/src/coach/personal.rs:13761` (`an_answer_links_a_move_and_a_line_of_a_reviewed_game_with_and_without_a_board`); `src-tauri/src/coach/live_marks.rs:318-349` (`LiveLinker`).
+* **Defect:** the test expects the named game to be read exactly once. Since 0299cf767 the linker of the running answer has its own reads beside those of the finished answer, on purpose. Whether it gets to its read before the scripted model is done depends on timing, so the count is one or two.
+* **Failure scenario:** run 52771436725 at 28c6ba523, a push that changed only `tasks/`: `left: ["read mine 9", "read mine 9"], right: ["read mine 9"]`. Every push is refused until the job is green. The app behaves as intended.
+* **Fix direction:** accept both counts there, and pin the exact count in `a_running_answer_links_its_marks_while_the_model_still_writes`, where the model waits for the linker.
+* **Proof:** the exact count in that test fails when either reader reads the game more than once.
+* **Prior art:** none.
