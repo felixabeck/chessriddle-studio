@@ -44082,7 +44082,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 ## 2026-12-30 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261230-28 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-28 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 4e7ac08c-ae2a-4169-8f33-02c8d51f1e0e
 
 * **Impact class:** tooling
@@ -44093,3 +44093,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** `gh run view 52747901711 --log-failed`
 * **CI run:** 52747901711
 * **Repair owner:** f2fce89b-7145-4cd4-b01c-cf03c02f369c on tuxedo-atlas, 2026-12-30T12:36:01Z
+* **Handled 2026-12-30 (Claude Code drain session 442d9302-c35c-4e5b-bbaf-cd41be9f256e, commit "ci(windows): attach one measurement disk and retry a refused attach"):** the red step was "Mount FAT32 and exFAT measurement volumes". `Mount-VHD` refused the second disk (`chessfable-exFAT.vhd`) without a reason, so the Rust tests never started. The measurement check then failed as well, on a path that was never set.
+* **Fix:** one disk carries both volumes, so the step attaches once instead of twice. A refused attach is retried up to five times, 5 s apart, and each refusal logs its full error record. The measurement check runs only after a successful mount.
+* **Not determined:** why Windows refused the attach. It failed in 1 of the 39 completed runs among the 40 newest and did not recur in the probe. If all five attempts are ever refused, the log now has the full error record.
+* **Proof:** throwaway branch `probe-f-20261230-28`, run 52751602103, five hosted runners. New step 60 of 60 mounts, old step 60 of 60. Two injected refusals recover, permanent refusal throws after five attempts. Run 52754590110 ran the changed job with only the two tests that use the volumes: mount, tests, measurement check and dismount all passed, with the statuses recorded in 2026-10. The full Windows suite with the new step runs on `master` with this push.
+* **Review:** correctness and error-handling approved. Root-cause asked for the refusal itself to be removed: skipped, because it happens inside the hosted runner's Hyper-V and nothing in this repository causes it.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"ecce0d3452a423f7d5cc5bc1db2a4343d1adda4cbc6434b80ddaa5a5f3abc159","header_sha256":"09bf7a13fab7b77900c6a60d423e3da6f3ec1cbc32eaeafc974087190e116c0c","header_status":"handled","input_sha256":"e13769f405e896bad0192d0f726e9a1c6ee168c1941a339dfcd091f642e5c448","kind":"mutation-receipt","operation":"c0ee1a51e604d0bd3bf5fb64f585d30e91d7cc993fd68c5de2cdfa68e7c5e3be","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-28"],"target":"f-20261230-28","v":1} -->
