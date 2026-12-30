@@ -44214,7 +44214,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### The Rust CI job fails now and then: a Coach test counts the reads of a stored game before the running answer's own read is over
 
-* **ID:** f-20261230-31 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-31 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 9baae65b-1354-4f0e-b184-d900c460bca5
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, drain session, from the red `rust` job that refused its push.
@@ -44226,6 +44226,9 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** accept both counts there, and pin the exact count in `a_running_answer_links_its_marks_while_the_model_still_writes`, where the model waits for the linker.
 * **Proof:** the exact count in that test fails when either reader reads the game more than once.
 * **Prior art:** none.
+* **Closed 2026-12-30 (Claude Code, Opus 5.6, drain session):** already fixed on `master` by d1a665054, no further code change. `an_answer_links_a_move_and_a_line_of_a_reviewed_game_with_and_without_a_board` accepts one or two reads, and `a_running_answer_links_its_marks_while_the_model_still_writes`, whose model waits for the linker, pins exactly two (one by the linker, one for the finished answer), so a further read by either one fails there.
+* **Verified:** the red run 52784281152 (50c4ea8f3) does not contain the fix; the `rust` job is green in the later runs 52787497988, 52793043675 and 52822293557, which do. Both tests pass locally at bf6fb995c. No other test in `coach/personal.rs` pins the reads of a stored game while a linker runs beside the answer.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"282d3fccf7d183f87842bc57ad4af5d5f68b0900d48e345f4219af72a247edab","header_sha256":"b7b2f64b84c4cd5ff20b67e6b46b31a0ee4cf2bac9b6ba278c7cca6bf0737257","header_status":"handled","input_sha256":"7c77786777862a61534bea19091b529021d2c7141fe48f50fcb5d1621803cdc8","kind":"mutation-receipt","operation":"6ef0bc9415ad350addbcb0f51c344b0c896e0af39c2cd1db4e33ac5e5bee3f7d","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-31"],"target":"f-20261230-31","v":1} -->
 
 ---
 
