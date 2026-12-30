@@ -12,6 +12,7 @@ import { chosenContinuationIndex } from "@/state/store/variationChooser";
 import { isVisibleContinuation } from "@/utils/treeReducer";
 import { isEngineLinePreviewOpen, isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { useMarksOpenVariations, useVariationJump } from "@/hooks/openVariationHooks";
+import { useFocusedNavigation } from "@/components/boards/useNotationFocus";
 import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
 import IconAction from "./IconAction";
 import { releaseFocusOnMoveKey } from "./MoveCell";
@@ -31,21 +32,24 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
   const groupRef = useRef<HTMLDivElement>(null);
   const store = useContext(TreeStateContext)!;
   const { t } = useTranslation();
-  const goToNext = useStore(store, (s) => s.goToNext);
+  const {
+    onlyShownContinuation,
+    goToNext,
+    goToEnd: end,
+    goToBranchEndOrNextLine: endBranch,
+    nextBranching,
+  } = useFocusedNavigation(store);
   const goToContinuation = useStore(store, (s) => s.goToContinuation);
   const goToPrevious = useStore(store, (s) => s.goToPrevious);
   const start = useStore(store, (s) => s.goToStart);
-  const end = useStore(store, (s) => s.goToEnd);
   const deleteMove = useStore(store, (s) => s.deleteMove);
   const deleteVariation = useStore(store, (s) => s.deleteVariation);
   const deleteMovesAfter = useStore(store, (s) => s.deleteMovesAfter);
   const promoteVariation = useStore(store, (s) => s.promoteVariation);
   const deletion = useContext(MoveDeletionContext);
   const startBranch = useStore(store, (s) => s.goToBranchStart);
-  const endBranch = useStore(store, (s) => s.goToBranchEndOrNextLine);
   const nextBranch = useStore(store, (s) => s.nextBranch);
   const previousBranch = useStore(store, (s) => s.previousBranch);
-  const nextBranching = useStore(store, (s) => s.nextBranching);
   const previousBranching = useStore(store, (s) => s.previousBranching);
   const marksOpenVariations = useMarksOpenVariations();
   const goToNextOpenVariation = useVariationJump(store);
@@ -73,6 +77,7 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
       const state = store.getState();
       const c = nextContinuation(state);
       // In Read the arrow follows one line, the most played move (`goToNext`), so no chooser.
+      // Above a focus the notation shows one move, and the arrow plays it, so none there either.
       const listed = c
         ? c.children.filter((child, index) => isVisibleContinuation(child, index, showEngineLines))
         : [];
@@ -80,6 +85,7 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
         chooseVariation &&
         state.practicePath === null &&
         state.editMode !== "read" &&
+        onlyShownContinuation() === null &&
         c &&
         // A better line that is only shown on the game does not stop the arrow by itself.
         listed.some((child, index) => index > 0 && !child.shownLine)

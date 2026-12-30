@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import Comment from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { useFocusedNavigation } from "@/components/boards/useNotationFocus";
 import { clockEntryFocusFamily } from "@/state/atoms";
 import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import { isTreeTab } from "@/utils/tabFiles";
@@ -89,6 +90,7 @@ function ClockInput() {
   const position = useStore(store, (s) => s.position);
   const documentId = useStore(store, (s) => s.documentId);
   const setClock = useStore(store, (s) => s.setClock);
+  const { goToNext } = useFocusedNavigation(store);
 
   const atRoot = position.length === 0;
   const currentNode = getNodeAtPath(root, position);
@@ -187,7 +189,7 @@ function ClockInput() {
     if (direction === "forward" && state.currentNode().children.length === 0) return;
     if (direction === "backward" && state.position.length <= 1) return;
     const previous = state.position.join();
-    if (direction === "forward") state.goToNext();
+    if (direction === "forward") goToNext();
     else state.goToPrevious();
     const destination = store.getState().position.join();
     if (destination !== previous) {

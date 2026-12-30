@@ -2471,3 +2471,11 @@ finding ids and date.
 - **In the recommendation Felix answered:** a click on any piece, the player's or the opponent's, no longer erases; with a piece selected, a click on an empty square it cannot reach only deselects it, and the next click erases.
 - **Ruled out:** turning the setting off by default; erasing on every click that turns out not to be a move, which needs the click's outcome first.
 - **Date:** 2026-12-30.
+
+## 2026-12-30 — Stepping forward stays on the line a focused notation shows
+
+- **Question:** With "Showing only lines after …" the notation shows one plain line up to that move, but the right arrow still opened the list of continuations with the moves the notation hides. Should it only follow the visible move?
+- **Choice (Felix, 2026-12-30, accepting the recommendation):** Yes. Up to that move the right arrow plays the one visible move without a list. Below it the list opens as usual, because those branches are visible. "Go to end" goes to the end of the first line of the part shown. With "Show whole repertoire" nothing changes. The view stays editable; a view without edits is Read.
+- **Felix's words (verbatim, 2026-12-30):** "When I click through such a line with right arrow, then the selectors open anyway, even though I only see this one line as the main line. Is this on purpose or should in this view always just the move selected that is visible, read only?" On the proposal: "Do everything as you recommend."
+- **Decided by the implementing session (not Felix's words):** the same holds for the mouse wheel, Tab in the clock field and the comment editor, and, above that move, for the keys to the end of the line and to the next branching. The board shows no variation arrows for hidden moves there. Keys that switch to another line on purpose (next and previous variation, next open variation, down at the end of a line) still leave the part and widen it.
+- **Date:** 2026-12-30.

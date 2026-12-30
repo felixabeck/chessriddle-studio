@@ -171,6 +171,41 @@ test("repertoire-focus: named positions fold, a focus shows the lead-in and the 
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
+test("repertoire-focus: the right arrow follows the line shown above the focus, without a list", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: buildCommands() });
+    await openRepertoire(page);
+    const notation = page.locator("#bottomRight");
+    const chooser = page.getByRole("listbox", { name: "Choose a continuation" });
+    const current = notation.locator('[data-notation-current="true"]');
+    const next = page.getByRole("button", { name: "Next move", exact: true });
+    await notation.getByRole("button", { name: "c5", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Show lines from here", exact: true }).click();
+    await page.getByRole("button", { name: "Go to start", exact: true }).click();
+
+    await next.click();
+    await expect(current).toContainText("e4");
+    // 1...e5 is hidden here, so 1...c5 is played at once.
+    await next.click();
+    await expect(chooser).toHaveCount(0);
+    await expect(current).toContainText("c5");
+
+    await page.getByRole("button", { name: "Go to start", exact: true }).click();
+    await page.getByRole("button", { name: "Go to end", exact: true }).click();
+    await expect(current).toContainText("d6");
+    await expect(notation.locator("[data-notation-focus-header]")).toContainText(
+        "Showing only lines after Sicilian",
+    );
+
+    // With the whole repertoire in view, the same step asks again.
+    await notation.getByRole("button", { name: "Show whole repertoire", exact: true }).click();
+    await notation.getByRole("button", { name: "e4", exact: true }).click();
+    await next.click();
+    await expect(chooser).toBeVisible();
+});
+
 /** A repertoire built from lexer tokens: the PGN text and its tokens from one source. */
 function repertoireScenario(body: Token[], extra: Record<string, unknown> = {}) {
     const text = body

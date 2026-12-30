@@ -24,9 +24,10 @@ import {
 } from "@/components/common/tests/commentDialectCases";
 import { assertCommentFormatting } from "@/components/common/tests/assertCommentFormatting";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
-import { EphemeralTabScope } from "@/state/tabScope";
+import { EphemeralTabScope, WorkspaceTabScope } from "@/state/tabScope";
+import { focusTokens } from "@/components/common/notationRows";
 import { keyMapAtom } from "@/state/keybinds";
-import { chooseVariationAtom } from "@/state/atoms";
+import { chooseVariationAtom, notationFocusFamily } from "@/state/atoms";
 import { nextContinuation } from "@/state/store/tree";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -102,6 +103,8 @@ afterEach(async () => {
   }
 });
 
+const EDITOR_TAB = "annotation-editor-test";
+
 function CurrentFenInput() {
   const fen = useStore(store, (s) => s.currentNode().fen);
   return <FenInput currentFen={fen} />;
@@ -113,7 +116,9 @@ function editorTree(controls = false, fenInput = false) {
       <Provider store={atoms}>
         <TreeStateContext.Provider value={store}>
           <VariationChooserContext.Provider value={chooser}>
-            <AnnotationEditor />
+            <WorkspaceTabScope tabId={EDITOR_TAB}>
+              <AnnotationEditor />
+            </WorkspaceTabScope>
             {controls && (
               // The board's move controls always live in a tab.
               <EphemeralTabScope>
@@ -331,6 +336,22 @@ test("editor navigation follows child zero, retains focus, appends and isolates 
   expect(document.activeElement).toBe(editorElement());
   expect(editor().getText()).toBe("first draft");
   expect(editor().state.selection.from).toBe(editor().state.doc.content.size - 1);
+});
+
+test("editor navigation follows the line above the notation's focus", async () => {
+  await mount("", true);
+  await act(async () => {
+    for (const payload of ["e4", "d4"]) {
+      store.getState().goToStart();
+      store.getState().makeMove({ payload });
+    }
+    store.getState().goToStart();
+    const { documentId, root: tree } = store.getState();
+    atoms.set(notationFocusFamily(EDITOR_TAB), { documentId, tokens: focusTokens(tree, [1]) });
+  });
+  await focusEditor();
+  await press("Tab", "Tab");
+  expect(store.getState().position).toEqual([1]);
 });
 
 test("editor navigation stays at root and at a transposed leaf with a continuation elsewhere", async () => {

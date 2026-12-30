@@ -21,7 +21,10 @@ import {
   showArrowsAtom,
   showVariationArrowsAtom,
   invisibleFamily,
+  enableBoardScrollAtom,
+  notationFocusFamily,
 } from "@/state/atoms";
+import { focusTokens } from "@/components/common/notationRows";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import type { VariationChooserStore } from "@/state/store/variationChooser";
 import { press } from "@/tests/keyboard";
@@ -410,4 +413,37 @@ test("imported six-color arrows and squares reach the board with distinct brushe
   for (const [name, brush] of Object.entries(unchanged)) {
     expect(brushes[name]).toEqual(brush);
   }
+});
+
+test("above the notation's focus the board shows no arrows for hidden moves and the wheel keeps to the line", () => {
+  // 1.e4, 1.d4 d5 (1...f5) and 1.c4: the focus is on 1.d4.
+  const store = createTreeStore(undefined, initialTree());
+  for (const payload of ["d5", "f5"]) {
+    store.getState().goToMove([1]);
+    store.getState().makeMove({ payload });
+  }
+  store.getState().goToStart();
+  const atoms = render(store.getState());
+  const arrows = () =>
+    boardConfig.drawable!.autoShapes!.filter((shape) => shape.brush === "variation");
+  expect(arrows()).toHaveLength(3);
+
+  act(() => {
+    atoms.set(enableBoardScrollAtom, true);
+    const { documentId, root: moves } = tree.getState();
+    atoms.set(notationFocusFamily("chooser-test"), {
+      documentId,
+      tokens: focusTokens(moves, [1]),
+    });
+  });
+  expect(arrows()).toEqual([]);
+
+  act(() => {
+    host
+      .querySelector("[data-chessground]")!
+      .dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true }));
+  });
+  expect(tree.getState().position).toEqual([1]);
+  // From the focus on, the alternatives are visible and have their arrows.
+  expect(arrows()).toHaveLength(2);
 });

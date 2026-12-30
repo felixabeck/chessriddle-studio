@@ -5,7 +5,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import MoveControls from "@/components/common/MoveControls";
 import { TreeStateContext, VariationChooserContext } from "@/components/common/TreeStateContext";
-import { chooseVariationAtom, clockEntryFocusFamily, tabsAtom } from "@/state/atoms";
+import {
+  chooseVariationAtom,
+  clockEntryFocusFamily,
+  notationFocusFamily,
+  tabsAtom,
+} from "@/state/atoms";
+import { focusTokens } from "@/components/common/notationRows";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { createVariationChooserStore } from "@/state/store/variationChooser";
 import { EphemeralTabScope, WorkspaceTabScope } from "@/state/tabScope";
@@ -702,4 +708,20 @@ test("in Read on a move played beside the repertoire the panel shows no node's a
 
   await act(async () => tree.getState().goToPrevious());
   expect(host.querySelector("[data-annotation-trial-move]")).toBeNull();
+});
+
+test("Tab in the clock field follows the line above the notation's focus", async () => {
+  tree = createTreeStore();
+  // 1.e4 e5 (1...c5): the focus is on the side line.
+  tree.getState().makeMoves({ payload: ["e4", "e5"] });
+  tree.getState().goToMove([0]);
+  tree.getState().makeMove({ payload: "c5" });
+  tree.getState().goToMove([0]);
+  await renderPanel();
+  const { documentId, root: moves } = tree.getState();
+  await act(async () =>
+    atoms.set(notationFocusFamily(PANEL_TAB), { documentId, tokens: focusTokens(moves, [0, 1]) }),
+  );
+  await pressKey(clockInput(), "Tab");
+  expect(tree.getState().position).toEqual([0, 1]);
 });

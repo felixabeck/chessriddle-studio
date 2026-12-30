@@ -26,6 +26,7 @@ import { useHotkeys } from "@/hooks/useHotkeys";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { useFocusedNavigation } from "@/components/boards/useNotationFocus";
 import { spellCheckAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { createCommentMarkdown } from "@/utils/commentMarkdown";
@@ -362,11 +363,12 @@ function AnnotationEditor() {
     // A new board under the same comment (`fen`) drops a refused draft.
   }, [comment, editor, field, positionKey, writesBefore, currentNode.fen]);
 
+  const { goToNext } = useFocusedNavigation(store);
   const navigate = (forward: boolean) => {
     const state = store.getState();
     if (forward && state.currentNode().children.length === 0) return;
     const previous = state.position.join();
-    if (forward) state.goToNext();
+    if (forward) goToNext();
     else state.goToPrevious();
     const destination = store.getState().position.join();
     if (destination !== previous) focusDestination.current = destination;

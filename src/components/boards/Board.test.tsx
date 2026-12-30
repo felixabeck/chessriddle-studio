@@ -43,6 +43,7 @@ vi.mock("@/state/atoms", async () => {
   const showComments = atom(false);
   const notationHidden = atom(false);
   const reviewFocus = atom(null);
+  const notationFocus = atom(null);
   return {
     autoPromoteAtom: atom(false),
     createBestMovesAtom: () => atom(new Map()),
@@ -55,6 +56,7 @@ vi.mock("@/state/atoms", async () => {
     invisibleFamily: () => notationHidden,
     matchesReviewFocus,
     reviewFocusFamily: () => reviewFocus,
+    notationFocusFamily: () => notationFocus,
     enableBoardScrollAtom: atom(false),
     materialDisplayAtom: atom("diff"),
     moveHighlightAtom: atom(false),

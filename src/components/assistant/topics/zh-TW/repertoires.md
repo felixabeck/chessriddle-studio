@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將章節顯示為單一樹狀結構或清單、將變化歸入分組、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: baeaeffde9379435
+source: 12fc4407a267c1b3
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫檔案中的對局稱為章節，例如每個變例一章。開啟開局庫檔案時，其所有章節會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。可透過[[setting:default-repertoire-panel-tab]]選擇其他面板。
@@ -86,7 +86,7 @@ source: baeaeffde9379435
 - {{label:Board.Tabs.Repertoire}} 分頁按樹的順序列出 {{label:Board.Practice.Build.NamedPositions}}，並顯示其變例數和到期卡片，表格中有一欄 {{label:Board.Practice.Build.Lines}}。點擊已命名的局面即可前往並只顯示該部分；其選單中的 {{label:Board.Practice.Build.TrainPart}} 會開啟 {{label:Board.Tabs.Practice}} 並只練習該部分。
 - 拖曳命名局面的把手，即可在同一層級的名稱中按你自己的順序排列；在把手上按空白鍵拿起，用方向鍵移動，再按空白鍵放下。它下面的名稱會隨之移動。順序會立即儲存到檔案中，閱讀模式下也是如此，[[page:library]] 中的卡片也會顯示該順序。未排列的名稱按樹的順序排在已排列的名稱之後。
 - 如果一個已命名的局面在自己的著法上方沒有已命名的局面，它會列在其變例轉入該局面的那個已命名部分下面，因此你在跟隨換序之後新增的名稱會留在你來時的開局下。
-- 在編輯模式下，在著法上按右鍵並選取 {{label:Notation.Focus.ShowLinesFromHere}}，可只顯示其下方的部分：通往該處的著法會連同註解顯示為一條單純的主線，後面接著其下方的全部內容。記譜標頭中的 {{label:Notation.Focus.ShowWhole}} 可重新顯示整棵樹。
+- 在編輯模式下，在著法上按右鍵並選取 {{label:Notation.Focus.ShowLinesFromHere}}，可只顯示其下方的部分：通往該處的著法會連同註解顯示為一條單純的主線，後面接著其下方的全部內容。在到達該部分之前，右方向鍵和 {{label:Common.MoveControls.GoToEnd}} 會沿著這條主線前進。記譜標頭中的 {{label:Notation.Focus.ShowWhole}} 可重新顯示整棵樹。
 - 當視野中有超過 400 步著法時，已命名的局面會摺疊開啟，僅顯示為包含名稱與變化數的一列；點擊該列即可展開。
 - 記譜標題列中的 {{label:Notation.CollapseAll}} 會重新摺疊所有已命名的局面，並回到列表頂端，讓你看到開局的簡短列表。在你轉到其他著法之前，棋盤保持不變；支線保持原樣。
 - 著法上方的一行列出通往目前著法途中你命名的局面名稱，從最外層開始，例如「卡羅-康 › 推進變例」，後面是開局的書名。點擊某個名稱即可回到該局面，其標題會展開。途中沒有已命名的局面時，這一行只顯示書名。

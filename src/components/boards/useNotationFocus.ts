@@ -1,11 +1,16 @@
-import { getDefaultStore, useAtom } from "jotai";
+import { getDefaultStore, useAtom, useAtomValue } from "jotai";
 import { createContext, useCallback, useContext, useMemo } from "react";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatNumberedLine, MOVE_NUMBER_NO_BREAK } from "@/utils/format";
-import type { TreeNode } from "@/utils/treeReducer";
+import { getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
+import { isPrefix } from "@/utils/misc";
 import { useStore } from "zustand";
-import { notationFocusFamily } from "@/state/atoms";
-import { registerStoredGameReloadCleanup, type TreeStore } from "@/state/store/tree";
+import { notationFocusFamily, type NotationFocus } from "@/state/atoms";
+import {
+    registerStoredGameReloadCleanup,
+    type TreeStore,
+    type TreeStoreState,
+} from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
 import { focusTokens, nodesOnPath, resolveFocusPath } from "../common/notationRows";
 import { TreeStateContext } from "../common/TreeStateContext";
@@ -14,6 +19,13 @@ import { TreeStateContext } from "../common/TreeStateContext";
 // of the same game (a running Coach turn stays bound to it), but it can bring lines outside the
 // focused part, such as another board's "Add lines", which a fresh document id used to reveal.
 registerStoredGameReloadCleanup((tab) => getDefaultStore().set(notationFocusFamily(tab), null));
+
+/** The path of a stored focus in `root`; empty without one, or when it names another document. */
+function pathOfFocus(root: TreeNode, documentId: number, focus: NotationFocus | null): number[] {
+    return focus !== null && focus.documentId === documentId
+        ? resolveFocusPath(root, focus.tokens)
+        : [];
+}
 
 export type NotationFocusControl = {
     /** The resolved focus; empty when there is none. */
@@ -48,13 +60,7 @@ export function useNotationFocus(
     const documentId = useStore(store, (state) => state.documentId);
     const [focus, setFocus] = useAtom(useTabAtom(notationFocusFamily));
 
-    const path = useMemo(
-        () =>
-            focus !== null && focus.documentId === documentId
-                ? resolveFocusPath(root, focus.tokens)
-                : [],
-        [documentId, focus, root],
-    );
+    const path = useMemo(() => pathOfFocus(root, documentId, focus), [documentId, focus, root]);
 
     const setFocusPath = useCallback(
         (target: number[]) => {
@@ -81,6 +87,102 @@ export function useNotationFocus(
     );
 
     return { path, resolved, focusAt, setFocusPath, clearFocus };
+}
+
+/**
+ * The focus that moving forward keeps to; empty when it follows its own line instead: the most
+ * played move in Read, which shows no focus, and the drill line in practice.
+ */
+function steppingFocus(
+    state: Pick<TreeStoreState, "root" | "documentId" | "editMode" | "practicePath">,
+    focus: NotationFocus | null,
+): number[] {
+    if (state.editMode === "read" || state.practicePath !== null) return [];
+    return pathOfFocus(state.root, state.documentId, focus);
+}
+
+/** Whether the cursor stands on the plain line above the focus, where one move is shown. */
+function isOnLeadIn(position: number[], focusPath: number[]): boolean {
+    return position.length < focusPath.length && isPrefix(position, focusPath);
+}
+
+export type FocusedNavigation = {
+    /**
+     * The index of the one continuation the notation shows while the cursor stands above the
+     * focus; null when every continuation is shown.
+     */
+    onlyShownContinuation: () => number | null;
+    goToNext: () => void;
+    goToEnd: () => void;
+    goToBranchEndOrNextLine: () => void;
+    nextBranching: () => void;
+};
+
+/**
+ * The store's forward steps, kept to what the owner tab's notation shows: up to its focus only the
+ * line leading there, below it the whole part. Without a focus they are the store's own.
+ */
+export function useFocusedNavigation(store: TreeStore): FocusedNavigation {
+    const focus = useAtomValue(useTabAtom(notationFocusFamily));
+    return useMemo(() => {
+        const onlyShownContinuation = () => {
+            const state = store.getState();
+            const focusPath = steppingFocus(state, focus);
+            return isOnLeadIn(state.position, focusPath) ? focusPath[state.position.length] : null;
+        };
+        const goToFocusedEnd = (focusPath: number[]) => {
+            const { root, goToMove } = store.getState();
+            const target = [...focusPath];
+            let node = getNodeAtPath(root, target);
+            while (node.children.length > 0) {
+                target.push(0);
+                node = node.children[0];
+            }
+            goToMove(target);
+        };
+        return {
+            onlyShownContinuation,
+            goToNext: () => {
+                const index = onlyShownContinuation();
+                if (index === null) store.getState().goToNext();
+                else store.getState().goToContinuation(index);
+            },
+            goToEnd: () => {
+                const state = store.getState();
+                const focusPath = steppingFocus(state, focus);
+                if (focusPath.length > 0) goToFocusedEnd(focusPath);
+                else state.goToEnd();
+            },
+            goToBranchEndOrNextLine: () => {
+                const state = store.getState();
+                const focusPath = steppingFocus(state, focus);
+                if (isOnLeadIn(state.position, focusPath)) goToFocusedEnd(focusPath);
+                else state.goToBranchEndOrNextLine();
+            },
+            nextBranching: () => {
+                const state = store.getState();
+                const focusPath = steppingFocus(state, focus);
+                if (!isOnLeadIn(state.position, focusPath)) {
+                    state.nextBranching();
+                    return;
+                }
+                // The branchings on the way there are hidden: the first one shown is the target.
+                const target = [...focusPath];
+                let node = getNodeAtPath(state.root, target);
+                while (node.children.length === 1) {
+                    target.push(0);
+                    node = node.children[0];
+                }
+                state.goToMove(target);
+            },
+        };
+    }, [focus, store]);
+}
+
+/** Whether the notation shows one continuation of the current move because of the focus. */
+export function useOnFocusLeadIn(store: TreeStore): boolean {
+    const focus = useAtomValue(useTabAtom(notationFocusFamily));
+    return useStore(store, (state) => isOnLeadIn(state.position, steppingFocus(state, focus)));
 }
 
 /** How a part of the tree is named on screen. */

@@ -108,6 +108,7 @@ import { useEvalBarScore } from "./useEvalBarScore";
 import MoveInput from "./MoveInput";
 import PromotionModal from "./PromotionModal";
 import { useMoveWheel } from "./useMoveWheel";
+import { useFocusedNavigation, useOnFocusLeadIn } from "./useNotationFocus";
 
 const LARGE_BRUSH = 11;
 const MEDIUM_BRUSH = 7.5;
@@ -251,7 +252,8 @@ function Board({
     ),
   );
 
-  const goToNext = useStore(store, (s) => s.goToNext);
+  const { goToNext } = useFocusedNavigation(store);
+  const onFocusLeadIn = useOnFocusLeadIn(store);
   const goToPrevious = useStore(store, (s) => s.goToPrevious);
   const storeMakeMove = useStore(store, (s) => s.makeMove);
   // A repertoire in Read is looked at, not edited: nothing is drawn, and a move it does not hold
@@ -441,8 +443,9 @@ function Board({
       }
     }
 
-    // Variation arrows: show all children moves when there are alternatives
-    if (!isPractice && !choice && showVariationArrows && !notationHidden) {
+    // Variation arrows: show all children moves when there are alternatives. Above a focus the
+    // notation hides the alternatives, so the board does too.
+    if (!isPractice && !choice && showVariationArrows && !notationHidden && !onFocusLeadIn) {
       const shown = currentNode.children.filter((child, index) =>
         isVisibleContinuation(child, index, showEngineLines),
       );
@@ -469,6 +472,7 @@ function Board({
     showEngineLines,
     currentNode.children,
     notationHidden,
+    onFocusLeadIn,
     reviewFocusMatches,
     reviewFocus,
   ]);

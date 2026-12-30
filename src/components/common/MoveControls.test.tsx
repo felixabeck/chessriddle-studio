@@ -4,7 +4,8 @@ import { act, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
-import { showEngineLinesAtom, showVariationsFamily } from "@/state/atoms";
+import { notationFocusFamily, showEngineLinesAtom, showVariationsFamily } from "@/state/atoms";
+import { focusTokens } from "./notationRows";
 import { EphemeralTabScope, useTabAtom } from "@/state/tabScope";
 import { press } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -119,8 +120,15 @@ function CaptureStore() {
 /** The tab's "show variations" setting as the controls see it. */
 let variations: { shown: boolean; set: (shown: boolean) => void };
 let setEngineLines: (shown: boolean) => void;
+/** Focuses the tab's notation on the part below `path`, as "Show lines from here" does. */
+let focusOn: (path: number[]) => void;
 function CaptureVariations() {
   setEngineLines = useSetAtom(showEngineLinesAtom);
+  const setFocus = useSetAtom(useTabAtom(notationFocusFamily));
+  focusOn = (path) => {
+    const { documentId, root: tree } = store.getState();
+    setFocus({ documentId, tokens: focusTokens(tree, path) });
+  };
   const [shown, set] = useAtom(useTabAtom(showVariationsFamily));
   variations = { shown, set };
   return null;
@@ -1125,4 +1133,114 @@ test("hidden engine lines are not offered, and the listed move is the one played
   press("ArrowRight");
   expect(store.getState().currentNode().san).toBe("c4");
   act(() => setEngineLines(true));
+});
+
+// 1.e4 e5 (1.d4 d5 (1...f5) 2.c4 (2.Nf3) e6 (2...c6) 3.Nc3): the focus is on 2.c4, a line whose
+// moves have hidden alternatives at the root and after 1.d4, and visible ones after 2.c4.
+const FOCUS = [1, 1, 1];
+function focusStore() {
+  const tree = defaultTree();
+  const node = (san: string, halfMoves: number, children: ReturnType<typeof fixtureNode>[] = []) =>
+    fixtureNode(san, { halfMoves, children });
+  tree.root.children = [
+    node("e4", 1, [node("e5", 2)]),
+    node("d4", 1, [
+      node("f5", 2),
+      node("d5", 2, [
+        node("Nf3", 3),
+        node("c4", 3, [node("e6", 4, [node("Nc3", 5)]), node("c6", 4)]),
+      ]),
+    ]),
+  ];
+  return createTreeStore(undefined, tree);
+}
+
+test.each([true, false])(
+  "above a focus the next move is the one the notation shows (chooser setting %s)",
+  (chooseVariation) => {
+    settings.chooseVariation = chooseVariation;
+    store = focusStore();
+    render();
+    act(() => focusOn(FOCUS));
+
+    for (const expected of [[1], [1, 1], [1, 1, 1]]) {
+      press("ArrowRight");
+      expect(options()).toEqual([]);
+      expect(store.getState().position).toEqual(expected);
+    }
+
+    // Below the focus every branch is visible, so the list opens as usual.
+    press("ArrowRight");
+    expect(options()).toHaveLength(chooseVariation ? 2 : 0);
+    expect(store.getState().position).toEqual(chooseVariation ? FOCUS : [...FOCUS, 0]);
+  },
+);
+
+test("with a focus, the end is the end of the part shown, from above it and from below", () => {
+  store = focusStore();
+  render();
+  act(() => focusOn(FOCUS));
+
+  press("ArrowDown", { shiftKey: true });
+  expect(store.getState().position).toEqual([...FOCUS, 0, 0]);
+
+  act(() => store.getState().goToMove([...FOCUS, 1]));
+  press("ArrowDown", { shiftKey: true });
+  expect(store.getState().position).toEqual([...FOCUS, 0, 0]);
+});
+
+test("above a focus the branch keys go forward to what the notation shows", () => {
+  store = focusStore();
+  render();
+  act(() => focusOn(FOCUS));
+
+  press("ArrowDown");
+  expect(store.getState().position).toEqual([...FOCUS, 0, 0]);
+
+  act(() => store.getState().goToStart());
+  press("ArrowRight", { shiftKey: true });
+  expect(store.getState().position).toEqual(FOCUS);
+
+  // At the focus, and below it, the keys act as ever: at a line's end, down goes to the next line.
+  press("ArrowRight", { shiftKey: true });
+  expect(store.getState().position).toEqual([...FOCUS, 0, 0]);
+  act(() => store.getState().goToMove([...FOCUS, 1]));
+  press("ArrowDown");
+  expect(store.getState().position).toEqual([...FOCUS, 0]);
+
+  // A part without a branch at its start: on to the first branch or end below it.
+  act(() => {
+    focusOn([...FOCUS, 0]);
+    store.getState().goToStart();
+  });
+  press("ArrowRight", { shiftKey: true });
+  expect(store.getState().position).toEqual([...FOCUS, 0, 0]);
+});
+
+test("a focus does not steer Read, which shows its own line, nor a practice drill", () => {
+  store = focusStore();
+  render();
+  act(() => {
+    focusOn(FOCUS);
+    store.setState({ practicePath: [0, 0] });
+  });
+  press("ArrowRight");
+  expect(store.getState().position).toEqual([0]);
+
+  act(() => {
+    store.setState({ practicePath: null });
+    store.getState().goToStart();
+    expect(store.getState().setEditMode("read")).toBe(true);
+  });
+  press("ArrowRight");
+  expect(store.getState().position).toEqual([0]);
+});
+
+test("a focus set for another document of the tab does not steer the moves", () => {
+  store = focusStore();
+  render();
+  act(() => focusOn(FOCUS));
+  act(() => store.setState({ documentId: store.getState().documentId + 1 }));
+  press("ArrowRight");
+  expect(options()).toHaveLength(2);
 });
