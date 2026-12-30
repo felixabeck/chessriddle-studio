@@ -30,6 +30,9 @@ import {
     MAX_REVIEW_FACTS,
     MISTAKE_KINDS,
 } from "@/utils/gameReview";
+import { i18nKey } from "@/utils/i18nKey";
+import { translateOrEnglish } from "@/utils/translateOrEnglish";
+import { currentLocale } from "@/i18n";
 import { z } from "zod";
 import { linkedGameLocatorSchema } from "@/utils/pathCapabilities";
 import {
@@ -96,21 +99,30 @@ export class TreeStorageLimitError extends Error {
 }
 
 function formatTreeLimitCount(value: number): string {
-    return value.toLocaleString("en-US");
+    return new Intl.NumberFormat(currentLocale()).format(value);
+}
+
+function depthLimitValues(): Record<string, string> {
+    return {
+        moves: formatTreeLimitCount(MAX_TREE_MOVES),
+        halfMoves: formatTreeLimitCount(MAX_TREE_DEPTH),
+    };
+}
+
+function nodeLimitValues(): Record<string, string> {
+    return { positions: formatTreeLimitCount(MAX_TREE_NODES) };
 }
 
 function treeLimitAdmissionMessage(limit: TreeStorageLimit): string {
-    if (limit === "depth") {
-        return `This game is too long to open in a tab: a tab holds at most ${formatTreeLimitCount(MAX_TREE_MOVES)} moves (${formatTreeLimitCount(MAX_TREE_DEPTH)} half-moves).`;
-    }
-    return `This game is too large to open in a tab: a tab holds at most ${formatTreeLimitCount(MAX_TREE_NODES)} positions including variations.`;
+    return limit === "depth"
+        ? translateOrEnglish(i18nKey("Tab.Storage.OpenTooLong"), depthLimitValues())
+        : translateOrEnglish(i18nKey("Tab.Storage.OpenTooLarge"), nodeLimitValues());
 }
 
 function treeLimitFlushMessage(limit: TreeStorageLimit): string {
-    if (limit === "depth") {
-        return `Could not save this game: it is longer than ${formatTreeLimitCount(MAX_TREE_MOVES)} moves (${formatTreeLimitCount(MAX_TREE_DEPTH)} half-moves), the most a tab can hold.`;
-    }
-    return `Could not save this game: it has more than ${formatTreeLimitCount(MAX_TREE_NODES)} positions including variations, the most a tab can hold.`;
+    return limit === "depth"
+        ? translateOrEnglish(i18nKey("Tab.Storage.SaveTooLong"), depthLimitValues())
+        : translateOrEnglish(i18nKey("Tab.Storage.SaveTooLarge"), nodeLimitValues());
 }
 
 export function createTabIdSchema() {
@@ -861,7 +873,7 @@ function refuseFlush(limit: TreeStorageLimit | null): never {
     if (limit !== null) {
         throw new TreeStorageLimitError(limit, treeLimitFlushMessage(limit));
     }
-    throw new Error("Could not save this game: it no longer fits tab storage.");
+    throw new Error(translateOrEnglish(i18nKey("Tab.Storage.Unfit")));
 }
 
 /** The read gate as a predicate: whether this tree state would rehydrate if it were stored. */

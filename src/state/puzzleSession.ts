@@ -1,6 +1,6 @@
 import { z } from "zod";
-import i18n from "@/i18n";
-import enUSCatalogue from "@/translation/en-US.json";
+import { i18nKey } from "@/utils/i18nKey";
+import { translateOrEnglish } from "@/utils/translateOrEnglish";
 import { getPuzzleProgress, validateMoveSequence } from "@/utils/puzzles";
 import {
     getBoardState,
@@ -102,10 +102,7 @@ export function selectedPuzzleIndex(session: PuzzleSession | undefined): number 
 }
 
 function puzzleSessionQuotaError(): Error {
-    return new Error(
-        i18n.t("Common.StorageQuotaExceeded") ||
-            enUSCatalogue.translation["Common.StorageQuotaExceeded"],
-    );
+    return new Error(translateOrEnglish(i18nKey("Common.StorageQuotaExceeded")));
 }
 
 /** Infer legacy ownership first. Migration passes [] because its rows are not new admissions. */

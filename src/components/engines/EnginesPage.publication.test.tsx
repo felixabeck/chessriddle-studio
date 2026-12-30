@@ -11,7 +11,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig, useSWRConfig } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import i18n, { initializeI18n } from "@/i18n";
+import i18n, { changeLocale, initializeI18n } from "@/i18n";
 import { Route } from "@/routes/engines";
 import { enginesAtom } from "@/state/atoms";
 import { decodeCompressedOrJson } from "@/state/store/debouncedStorage";
@@ -744,13 +744,17 @@ test.each(["valid", "invalid"] as const)(
     if (configuration === "invalid") {
       await act(async () => button("Save", dialog).click());
     }
-    expect(dialog.textContent?.includes("Invalid Configuration")).toBe(configuration === "invalid");
+    expect(dialog.textContent?.includes(i18n.t("Engines.Settings.InvalidConfiguration"))).toBe(
+      configuration === "invalid",
+    );
     await act(async () => {
       release();
     });
     await vi.waitFor(() => expect(store.get(enginesAtom)?.[0].name).toBe("Older inline receipt"));
     expect(textarea.value).toBe(entered);
-    expect(dialog.textContent?.includes("Invalid Configuration")).toBe(configuration === "invalid");
+    expect(dialog.textContent?.includes(i18n.t("Engines.Settings.InvalidConfiguration"))).toBe(
+      configuration === "invalid",
+    );
     await act(async () =>
       dialog
         .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t("Common.Close")}"]`)!
@@ -762,9 +766,19 @@ test.each(["valid", "invalid"] as const)(
     expect(JSON.parse(reopened.querySelector("textarea")!.value)).toEqual(
       store.get(enginesAtom)![0],
     );
-    expect(reopened.textContent).not.toContain("Invalid Configuration");
+    expect(reopened.textContent).not.toContain(i18n.t("Engines.Settings.InvalidConfiguration"));
   },
 );
+
+test("an invalid engine JSON is refused in the app language", async () => {
+  await changeLocale("de-DE");
+  await mount();
+  await act(async () => button("JSON bearbeiten").click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  await type(dialog.querySelector("textarea")!, "not JSON");
+  await act(async () => button("Speichern", dialog).click());
+  expect(dialog.textContent).toContain("Ungültige Konfiguration");
+});
 
 test("refused inline attachment keeps authoritative image and cleans up its issued draft on unmount", async () => {
   await mount();

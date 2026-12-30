@@ -1,5 +1,10 @@
-import { expect, test } from "vitest";
+import { createInstance } from "i18next";
+import { afterEach, expect, test, vi } from "vitest";
+import i18n from "@/i18n";
+import { catalogueI18n } from "@/tests/catalogues";
 import { persistStorageWriteError } from "./storageWriteError";
+
+afterEach(() => vi.restoreAllMocks());
 
 test.each([42, null, undefined])(
     "wraps a non-Error storage failure with its original cause: %s",
@@ -26,4 +31,23 @@ test("recognizes a plain quota-shaped failure and retains its cause", () => {
 test("returns a non-quota Error as-is", () => {
     const cause = new Error("disk went away");
     expect(persistStorageWriteError(cause)).toBe(cause);
+});
+
+test("both refusals are shown in the app language", async () => {
+    vi.spyOn(i18n, "t").mockImplementation((await catalogueI18n("de-DE")).t);
+
+    expect(persistStorageWriteError({ name: "QuotaExceededError" }).message).toBe(
+        "Die Partie konnte nicht geöffnet werden: Der Sitzungsspeicher des Browsers ist voll. Schließe einige offene Tabs und versuche es erneut.",
+    );
+    expect(persistStorageWriteError(null).message).toBe(
+        "Diese Partie konnte nicht gespeichert werden. Der Sitzungsspeicher hat das Schreiben abgelehnt.",
+    );
+});
+
+test("a refusal before i18next is initialized is shown in English", () => {
+    vi.spyOn(i18n, "t").mockImplementation(createInstance().t);
+
+    expect(persistStorageWriteError({ name: "QuotaExceededError" }).message).toContain(
+        "session storage is full",
+    );
 });

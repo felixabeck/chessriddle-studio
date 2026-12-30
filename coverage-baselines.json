@@ -36,7 +36,8 @@
           "src/index.tsx",
           "src/utils/i18nKey.ts",
           "src/utils/lazyModule.ts",
-          "src/utils/nativeContextMenu.ts"
+          "src/utils/nativeContextMenu.ts",
+          "src/utils/translateOrEnglish.ts"
         ]
       },
       {

@@ -631,7 +631,7 @@ function JSONModal({
               if (owner.active) setSaving(false);
             }
           } else {
-            setError("Invalid Configuration");
+            setError(t("Engines.Settings.InvalidConfiguration"));
           }
         }}
       >

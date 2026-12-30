@@ -1,7 +1,7 @@
 import type { SyncStringStorage } from "jotai/vanilla/utils/atomWithStorage";
 import { z } from "zod";
-import i18n from "@/i18n";
-import enUSCatalogue from "@/translation/en-US.json";
+import { i18nKey } from "@/utils/i18nKey";
+import { translateOrEnglish } from "@/utils/translateOrEnglish";
 import { decodeCompressedOrJson, serializeStorageValue } from "./store/debouncedStorage";
 import { persistStorageWriteError } from "./storageWriteError";
 import { createTabIdSchema, tabStorage } from "./store/tabStorage";
@@ -329,37 +329,27 @@ export function sweepLegacyPuzzleKeys(workspace: Workspace) {
     }
 }
 
-const workspaceErrorKey = "Common.ConfirmationError.unexpected";
+const workspaceErrorKey = i18nKey("Common.ConfirmationError.unexpected");
 
 function workspaceActionError(cause: Error): Error {
     // Workspace hydration can report an error before index.tsx initializes i18next.
-    return new Error(i18n.t(workspaceErrorKey) || enUSCatalogue.translation[workspaceErrorKey], {
-        cause,
-    });
+    return new Error(translateOrEnglish(workspaceErrorKey), { cause });
 }
 
 export function pendingTreeRemovalCapacityError(droppedCount: number): Error {
-    return new Error(
-        i18n.t("Common.PendingTreeRemovalOverflow") ||
-            enUSCatalogue.translation["Common.PendingTreeRemovalOverflow"],
-        {
-            cause: new Error(
-                `Pending tree removals exceeded ${MAX_PENDING_TREE_REMOVALS}; dropped ${droppedCount}`,
-            ),
-        },
-    );
+    return new Error(translateOrEnglish(i18nKey("Common.PendingTreeRemovalOverflow")), {
+        cause: new Error(
+            `Pending tree removals exceeded ${MAX_PENDING_TREE_REMOVALS}; dropped ${droppedCount}`,
+        ),
+    });
 }
 
 export function pendingPuzzleRemovalCapacityError(droppedCount: number): Error {
-    return new Error(
-        i18n.t("Common.PendingPuzzleRemovalOverflow") ||
-            enUSCatalogue.translation["Common.PendingPuzzleRemovalOverflow"],
-        {
-            cause: new Error(
-                `Pending legacy puzzle removals exceeded ${MAX_PENDING_PUZZLE_REMOVALS}; dropped ${droppedCount}`,
-            ),
-        },
-    );
+    return new Error(translateOrEnglish(i18nKey("Common.PendingPuzzleRemovalOverflow")), {
+        cause: new Error(
+            `Pending legacy puzzle removals exceeded ${MAX_PENDING_PUZZLE_REMOVALS}; dropped ${droppedCount}`,
+        ),
+    });
 }
 
 export function reportPendingRemovalOverflow(

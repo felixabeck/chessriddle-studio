@@ -1,6 +1,7 @@
 import type { Score, ScoresheetLayoutBlock, ScoreValue } from "@/bindings";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DrawShape } from "@lichess-org/chessground/draw";
+import { changeLocale, initializeI18n } from "@/i18n";
 import { parseUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import {
@@ -2050,6 +2051,36 @@ function treeOverNodeLimit() {
     tree.root.children = Array(100_000).fill({ ...tree.root, children: [] });
     return tree;
 }
+
+test("every refusal of a tree is shown in the app language with its number format", async () => {
+    await initializeI18n();
+    await changeLocale("de-DE");
+    try {
+        expect(() => storage.seed("depth", treeOfDepth(2049))).toThrow(
+            "Diese Partie ist zu lang für einen Tab: Ein Tab fasst höchstens 1.024 Züge (2.048 Halbzüge).",
+        );
+        expect(() => storage.seed("nodes", treeOverNodeLimit())).toThrow(
+            "Diese Partie ist zu groß für einen Tab: Ein Tab fasst höchstens 100.000 Stellungen einschließlich Varianten.",
+        );
+        const refusedFlush = (tabId: string, state: unknown) => {
+            storage.write(tabId, { version: 0, state });
+            storage.flush({ notify: true });
+            return persistError.reportPersistError.mock.lastCall?.[0].message;
+        };
+        expect(refusedFlush("save-depth", treeOfDepth(2049))).toBe(
+            "Diese Partie konnte nicht gespeichert werden: Sie ist länger als 1.024 Züge (2.048 Halbzüge). Mehr fasst ein Tab nicht.",
+        );
+        expect(refusedFlush("save-nodes", treeOverNodeLimit())).toBe(
+            "Diese Partie konnte nicht gespeichert werden: Sie hat mehr als 100.000 Stellungen einschließlich Varianten. Mehr fasst ein Tab nicht.",
+        );
+        const unfit = treeWith((tree) => (tree.root.comment = "x".repeat(PGN_TEXT_MAX + 1)));
+        expect(refusedFlush("save-unfit", unfit)).toBe(
+            "Diese Partie konnte nicht gespeichert werden: Sie passt nicht mehr in den Speicher des Tabs.",
+        );
+    } finally {
+        await changeLocale("en-US");
+    }
+});
 
 test("over-limit trees fail canRehydrate, prepareTreeForStorage, and decodeLegacyOrCompressed", () => {
     expect(canRehydrate(treeOfDepth(2048))).toBe(true);

@@ -537,7 +537,7 @@ test("uncertain persisted workspace replays exact UUID intents without a tree an
 test("legacy cleanup capacity errors keep localized action text and the concrete refusal cause", () => {
     const translate = vi.spyOn(i18n, "t");
     const error = pendingPuzzleRemovalCapacityError(2);
-    expect(translate).toHaveBeenCalledExactlyOnceWith("Common.PendingPuzzleRemovalOverflow");
+    expect(translate).toHaveBeenCalledExactlyOnceWith("Common.PendingPuzzleRemovalOverflow", {});
     expect(error).toBeInstanceOf(Error);
     expect(error.message).toBe(puzzleOverflowMessage);
     expect(enUSCatalogue.translation["Common.PendingPuzzleRemovalOverflow"]).toBe(
@@ -2156,7 +2156,7 @@ test("pending-removal capacity errors have a localized user message and exact ca
     const translate = vi.spyOn(i18n, "t");
     const error = pendingTreeRemovalCapacityError(1);
 
-    expect(translate).toHaveBeenCalledExactlyOnceWith("Common.PendingTreeRemovalOverflow");
+    expect(translate).toHaveBeenCalledExactlyOnceWith("Common.PendingTreeRemovalOverflow", {});
     expect(error.message).toBe(treeOverflowMessage);
     expect(enUSCatalogue.translation["Common.PendingTreeRemovalOverflow"]).toBe(
         treeOverflowMessage,
