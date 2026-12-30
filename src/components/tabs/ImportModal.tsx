@@ -15,9 +15,10 @@ import { remoteFailureMessage } from "@/components/files/remoteHttpGuidance";
 import { normalizeError } from "@/platform/errors";
 import { useAbortableAction } from "@/hooks/useAbortableAction";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
-import { addRecentFileAtom } from "@/state/atoms";
+import { addRecentFileAtom, effectiveOwnNamesAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { beginFileOpen } from "@/state/fileStructureChange";
+import { seedOwnOrientation } from "@/state/ownGamesIdentity";
 import { parsePGN } from "@/utils/chess";
 import { getChesscomGame } from "@/utils/chess.com/api";
 import { translateChessopsError } from "@/utils/chessops";
@@ -336,6 +337,7 @@ export default function ImportModal({
         }
 
         const tree = await parsePGN(linkPgn);
+        seedOwnOrientation(tree.headers, store.get(effectiveOwnNamesAtom));
         replaceImportedTab(
           submittingOwnerId,
           {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { boardLayoutFamily } from "@/state/layoutStorage";
 import type { ConnectionSummary, ModelInfo, ScoresheetGame } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
-import { tabFamily, tabsAtom } from "@/state/atoms";
+import { ownGamesIdentityAtom, tabFamily, tabsAtom } from "@/state/atoms";
 import {
   clearAllScoresheetPhotosForTests,
   formatScoresheetIntakeCounts,
@@ -16,7 +16,7 @@ import {
   scoresheetNoticeAcceptedAtom,
 } from "@/state/scoresheetPhotos";
 import { settingsNavigationRequestAtom } from "@/state/settingsNavigation";
-import { defaultTree } from "@/utils/treeReducer";
+import { defaultTree, type TreeState } from "@/utils/treeReducer";
 import { photoDropConsumer, usePhotoDropRouter } from "@/components/coach/photoDropRouting";
 import ImportPhotoPane from "./ImportPhotoPane";
 
@@ -612,6 +612,24 @@ test("first-use notice blocks sending until accepted, then reads, builds tree, s
   // The Photo tab lives in the tab strip, so a hidden strip is shown.
   expect(store.get(boardLayoutFamily("game")).tabsHidden).toBe(false);
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+test("a game the user played as Black opens from Black's side", async () => {
+  const openImportedGame = vi.fn((_ownerId: string, _tab: unknown, _tree: TreeState) => ({
+    kind: "committed" as const,
+    id: "own-black-tab",
+  }));
+  const store = await renderPane({ openImportedGame, noticeAccepted: [CONNECTION.handle] });
+  store.set(ownGamesIdentityAtom, { names: ["Bob"], sources: [], excluded: [] });
+
+  await addOnePhoto();
+  mocks.scoresheetRead.mockResolvedValueOnce(SAMPLE_GAME);
+  await act(async () => {
+    buttonByText("Scoresheet.Read.Button").click();
+  });
+
+  expect(openImportedGame).toHaveBeenCalledOnce();
+  expect(openImportedGame.mock.calls[0][2].headers.orientation).toBe("black");
 });
 
 test("a reading uses the time control remembered from the Photo panel, loaded from storage", async () => {

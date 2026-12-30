@@ -1,6 +1,7 @@
 import type { Color } from "chessops";
 import { z } from "zod";
 import type { Session } from "@/utils/session";
+import type { GameHeaders } from "@/utils/treeReducer";
 
 export const OWN_GAMES_IDENTITY_STORAGE_KEY = "own-games-identity";
 export const MAX_OWN_NAMES = 16;
@@ -313,6 +314,18 @@ export function matchUserSide(
 ): Color | null {
     const sides = classifyOwnSides(white, black, ownNames);
     return sides === "white" || sides === "black" ? sides : null;
+}
+
+/**
+ * Sets Black's side on the headers of a game the user played as Black. A side already set wins, and
+ * every other game stays unset, which boards show from White's side.
+ */
+export function seedOwnOrientation(
+    headers: Pick<GameHeaders, "white" | "black" | "orientation">,
+    ownNames: ReadonlySet<string>,
+): void {
+    if (!headers.orientation && matchUserSide(headers.white, headers.black, ownNames) === "black")
+        headers.orientation = "black";
 }
 
 /** The words of a name search, which match in any order; `name_words` in `same_game.rs`. */

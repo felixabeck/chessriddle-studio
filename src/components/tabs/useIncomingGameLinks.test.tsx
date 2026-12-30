@@ -49,13 +49,23 @@ vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.show, hide: mocks.hide },
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
-const own = vi.hoisted(() => ({ sessions: [] as unknown[] }));
+const own = vi.hoisted(() => ({
+  sessions: [] as unknown[],
+  names: new Set<string>(),
+  namesAtom: {},
+}));
 vi.mock("jotai", () => ({
   useSetAtom: () => mocks.setTabs,
-  useStore: () => ({ get: () => own.sessions }),
+  useStore: () => ({
+    get: (atom: unknown) => (atom === own.namesAtom ? own.names : own.sessions),
+  }),
 }));
 vi.mock("./ownGameLinks", () => ({ openOwnGameLink: mocks.openOwnGameLink }));
-vi.mock("@/state/atoms", () => ({ sessionsAtom: {}, tabsAtom: {} }));
+vi.mock("@/state/atoms", () => ({
+  effectiveOwnNamesAtom: own.namesAtom,
+  sessionsAtom: {},
+  tabsAtom: {},
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, string>) =>
@@ -113,6 +123,7 @@ beforeEach(() => {
     if (typeof mock === "function" && "mockReset" in mock) mock.mockReset();
   }
   own.sessions = [];
+  own.names = new Set();
   mocks.takePendingGameLinks.mockResolvedValue([]);
   mocks.subscribe.mockImplementation(
     async (listener: () => void, onError: (cause: unknown) => void) => {
@@ -412,6 +423,39 @@ describe("a link with connected accounts", () => {
       error,
     );
     expect(mocks.createTab).not.toHaveBeenCalled();
+  });
+});
+
+describe("the board side of a game opened unsaved", () => {
+  const openedHeaders = () => mocks.createTab.mock.calls[0][0].initialTree.headers;
+
+  beforeEach(() => {
+    own.names = new Set(["caruana"]);
+    mocks.parsePGN.mockResolvedValue({ headers: { ...tree.headers } });
+    mocks.takePendingGameLinks.mockResolvedValueOnce([lichess]);
+  });
+
+  test("is Black's for a game the user played as Black without a connected account", async () => {
+    await act(async () => root.render(<Probe />));
+
+    expect(openedHeaders().orientation).toBe("black");
+  });
+
+  test.each(["not-own", "not-added"])("is Black's when the stored copy is %s", async (status) => {
+    own.sessions = [{}];
+    mocks.openOwnGameLink.mockResolvedValue({ status });
+
+    await act(async () => root.render(<Probe />));
+
+    expect(openedHeaders().orientation).toBe("black");
+  });
+
+  test("stays unset for another player's game", async () => {
+    own.names = new Set(["nakamura"]);
+
+    await act(async () => root.render(<Probe />));
+
+    expect(openedHeaders().orientation).toBeUndefined();
   });
 });
 

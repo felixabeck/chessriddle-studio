@@ -18,7 +18,8 @@ import { coachErrorCode } from "@/platform/coach";
 import { normalizeError, warnSafely } from "@/platform/errors";
 import { usePhotoDropConsumer } from "@/components/coach/photoDropRouting";
 import { tauri } from "@/platform/tauri";
-import { tabsAtom } from "@/state/atoms";
+import { effectiveOwnNamesAtom, tabsAtom } from "@/state/atoms";
+import { seedOwnOrientation } from "@/state/ownGamesIdentity";
 import { selectStripTab } from "@/state/stripTab";
 import { withNoticeAccepted } from "@/state/coach";
 import {
@@ -315,6 +316,7 @@ function ImportPhotoPane({
 
       if (!isActiveSubmit()) return;
 
+      seedOwnOrientation(tree.headers, store.get(effectiveOwnNamesAtom));
       const tab: Omit<Tab, "value" | "gameOrigin"> = {
         name: getGameName(tree.headers),
         type: "analysis",

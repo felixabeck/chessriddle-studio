@@ -14,9 +14,11 @@ const fixtures = vi.hoisted(() => ({
   atoms: {
     addRecentFile: Symbol("add-recent-file"),
     coachEnabled: Symbol("coach-enabled"),
+    effectiveOwnNames: Symbol("effective-own-names"),
     fontSize: Symbol("font-size"),
   },
   coachEnabled: false,
+  ownNames: new Set<string>(),
   file: {
     type: "file",
     handle: { id: { id: "selected-pgn" }, kind: "fileWorkspace" as const },
@@ -43,6 +45,8 @@ const fixtures = vi.hoisted(() => ({
   store: {
     tag: "import-modal-store",
     activeTabId: "owner-tab",
+    get: (atom: unknown) =>
+      atom === fixtures.atoms.effectiveOwnNames ? fixtures.ownNames : undefined,
     set: (...args: unknown[]) => fixtures.storeSet(...args),
   },
   storeSet: vi.fn(),
@@ -52,6 +56,7 @@ const fixtures = vi.hoisted(() => ({
 
 vi.mock("@/state/atoms", () => ({
   addRecentFileAtom: fixtures.atoms.addRecentFile,
+  effectiveOwnNamesAtom: fixtures.atoms.effectiveOwnNames,
   fontSizeAtom: fixtures.atoms.fontSize,
 }));
 vi.mock("@/state/coachAvailability", () => ({
@@ -354,6 +359,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.resetAllMocks();
   fixtures.coachEnabled = false;
+  fixtures.ownNames = new Set();
   fixtures.fileRevision.mockResolvedValue("r1");
   fixtures.store.activeTabId = "owner-tab";
   fixtures.replaceNewTab.mockReturnValue({ kind: "committed", id: "imported-tab" });
@@ -882,6 +888,21 @@ test("Link import parses and submits its tree once with the owner and analysis f
     tree,
   });
   expect(seed).not.toHaveBeenCalled();
+});
+
+test("Link import opens a game the user played as Black from Black's side", async () => {
+  fixtures.ownNames = new Set(["caruana"]);
+  const tree = defaultTree();
+  tree.headers.white = "Carlsen";
+  tree.headers.black = "Caruana";
+  fixtures.parsePGN.mockResolvedValue(tree);
+  await renderModal();
+  await chooseType("Link");
+  await setInputValue(input("Import.GameURL"), link);
+  await clickSubmit();
+  await vi.waitFor(() => expect(fixtures.replaceNewTab).toHaveBeenCalledOnce());
+
+  expect(fixtures.replaceNewTab.mock.calls[0][0].tree.headers.orientation).toBe("black");
 });
 
 test("FEN import submits a tree with the normalized FEN and owner fields", async () => {

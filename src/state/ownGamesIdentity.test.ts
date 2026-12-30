@@ -46,6 +46,7 @@ import {
     markedGameSourceKey,
     markGameSource,
     matchUserSide,
+    seedOwnOrientation,
     normalizeOwnName,
     OWN_GAMES_IDENTITY_STORAGE_KEY,
     ownGamesIdentitySchema,
@@ -165,6 +166,20 @@ describe("normalizeOwnName and matching", () => {
         expect(matchUserSide("Unknown", "Bob", polluted)).toBeNull();
         expect(matchUserSide("?", "Bob", polluted)).toBeNull();
         expect(matchUserSide("", "Bob", polluted)).toBeNull();
+    });
+
+    test.each([
+        ["the user as Black", { white: "Bob", black: "Me" }, "black"],
+        ["the user as White", { white: "Me", black: "Bob" }, undefined],
+        ["another player's game", { white: "Bob", black: "Alice" }, undefined],
+        ["both players the user's", { white: "Me", black: "Alt" }, undefined],
+        ["a side already set", { white: "Bob", black: "Me", orientation: "white" }, "white"],
+    ] as const)("seedOwnOrientation: %s", (_case, game, expected) => {
+        const headers: Parameters<typeof seedOwnOrientation>[0] = { ...game };
+
+        seedOwnOrientation(headers, effectiveOwnNames(["Me", "Alt"], []));
+
+        expect(headers.orientation).toBe(expected);
     });
 });
 

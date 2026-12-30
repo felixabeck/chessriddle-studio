@@ -10,7 +10,8 @@ import { warnSafely } from "@/platform/errors";
 import { error as logError } from "@/platform/native";
 import { tauri, tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
-import { sessionsAtom, tabsAtom } from "@/state/atoms";
+import { effectiveOwnNamesAtom, sessionsAtom, tabsAtom } from "@/state/atoms";
+import { seedOwnOrientation } from "@/state/ownGamesIdentity";
 import { parsePGN } from "@/utils/chess";
 import { ChessComGameResponseError, fetchChessComGamePgn } from "@/utils/chess.com/api";
 import { getLichessGame } from "@/utils/lichess/api";
@@ -81,6 +82,7 @@ async function openGameLink(link: GameLink, context: OpenContext, signal: AbortS
             if (own.status === "failed") throw own.error;
             notAdded = own.status === "not-added";
         }
+        seedOwnOrientation(tree.headers, context.store.get(effectiveOwnNamesAtom));
         const id = await createTab({
             tab: { name: getGameName(tree.headers), type: "analysis" },
             setTabs,
