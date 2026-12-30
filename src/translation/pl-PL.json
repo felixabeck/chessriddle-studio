@@ -4549,7 +4549,7 @@
     "Settings.EngineStart.LastUsed": "Ostatnio używane",
     "Settings.EngineStart.Off": "Wyłączone",
     "Settings.EraseDrawablesOnClick": "Usuń rysunki po kliknięciu",
-    "Settings.EraseDrawablesOnClick.Desc": "Wyczyść szachownicę z narysowanych strzałek i zaznaczonych pól, klikając lewym przyciskiem myszy",
+    "Settings.EraseDrawablesOnClick.Desc": "Kliknij lewym przyciskiem puste pole, aby usunąć narysowane strzałki i zaznaczenia pól. Wykonanie ruchu ich nie usuwa.",
     "Settings.FlipBoardAfterMove": "Automatycznie odwracaj szachownicę",
     "Settings.FlipBoardAfterMove.Desc": "Automatycznie odwracaj szachownicę po ruchu w partiach z człowiekiem",
     "Settings.General": "Ogólne",

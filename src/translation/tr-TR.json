@@ -4223,7 +4223,7 @@
     "Settings.EngineStart.LastUsed": "Son kullanılanlar",
     "Settings.EngineStart.Off": "Kapalı",
     "Settings.EraseDrawablesOnClick": "Tıklandığında Çizilenleri Sil",
-    "Settings.EraseDrawablesOnClick.Desc": "Tahtadaki okları ve kare işaretlerini sol tıklandığında sil",
+    "Settings.EraseDrawablesOnClick.Desc": "Çizilen okları ve kare işaretlerini silmek için boş bir kareye sol tıklayın. Hamle yapınca silinmezler.",
     "Settings.FlipBoardAfterMove": "Hamleden sonra tahtayı çevir",
     "Settings.FlipBoardAfterMove.Desc": "Her hamleden sonra tahtanın yönünü değiştir",
     "Settings.General": "Genel",

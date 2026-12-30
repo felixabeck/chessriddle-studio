@@ -2462,3 +2462,12 @@ finding ids and date.
 - **Ruled out:** One setting for every board: with Info as its default, players would lose the opening tree with the database statistics as the first view of a repertoire (friend's row 34, 2026-12-06).
 - **Decided by the implementing session (not Felix's words):** a game opened with hidden moves does not start on Report either, but on Info, as it already did for Database, because a stored review shows the game's mistakes. Practice is not offered, as before. A board with a chess book still opens on its Book panel.
 - **Date:** 2026-12-30.
+
+## 2026-12-30 — Only a click on an empty square erases drawn arrows
+
+- **Question:** Playing a move erased the arrows and square marks of the position it left, because the press on the piece counted as a click. When should a click erase them?
+- **Choice (Felix, 2026-12-30):** Only a click on an empty square erases them. The setting "Erase Drawables On Click" stays and stays on by default.
+- **Felix's words (verbatim, 2026-12-30):** "this erase drawables on click, this should definitely stay because this is the default that all players are used to. But this is just a bug that when I make a move that this counts as a click." Then: "Why can't we just make it so that the arrows only disappear when I click on an empty square? I think this would make it much easier." On the refined rule: "Do everything as you recommend."
+- **In the recommendation Felix answered:** a click on any piece, the player's or the opponent's, no longer erases; with a piece selected, a click on an empty square it cannot reach only deselects it, and the next click erases.
+- **Ruled out:** turning the setting off by default; erasing on every click that turns out not to be a move, which needs the click's outcome first.
+- **Date:** 2026-12-30.

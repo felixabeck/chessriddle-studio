@@ -3838,7 +3838,7 @@ test.each([true, false])(
       { orig: "d4", brush: "green" },
       { orig: "a3", dest: "a5", brush: "green" },
     ];
-    expect(mocks.board?.drawable?.eraseOnMovablePieceClick).toBe(erase);
+    expect(mocks.board?.drawable?.eraseOnEmptySquareClick).toBe(erase);
     expect(mocks.board?.drawable?.onChange).toEqual(expect.any(Function));
     await act(async () => mocks.board!.drawable!.onChange!(marks));
     expect(treeStore.getState().currentNode().shapes).toEqual(marks);

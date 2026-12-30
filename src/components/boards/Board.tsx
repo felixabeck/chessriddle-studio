@@ -679,9 +679,6 @@ function Board({
                 {...focusTarget}
                 className={`${classes.chessboard} ${focusTarget.className}`}
                 ref={boardRef}
-                onClick={() => {
-                  if (nodeDrawables.eraseOnMovablePieceClick) clearShapes();
-                }}
                 onWheel={onWheel}
               >
                 <PromotionModal

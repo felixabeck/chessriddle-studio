@@ -4386,7 +4386,7 @@
     "Settings.EngineStart.LastUsed": "Últimos usados",
     "Settings.EngineStart.Off": "Desligado",
     "Settings.EraseDrawablesOnClick": "Apagar desenhos ao clicar",
-    "Settings.EraseDrawablesOnClick.Desc": "Limpar o tabuleiro das setas desenhadas e casas marcadas ao clicar com o botão esquerdo do rato",
+    "Settings.EraseDrawablesOnClick.Desc": "Clique com o botão esquerdo numa casa vazia para apagar as setas e as casas marcadas. Ao jogar um lance, elas mantêm-se.",
     "Settings.FlipBoardAfterMove": "Rodar automaticamente o tabuleiro",
     "Settings.FlipBoardAfterMove.Desc": "Rodar automaticamente o tabuleiro após fazer um lance em partidas contra humanos",
     "Settings.General": "Geral",

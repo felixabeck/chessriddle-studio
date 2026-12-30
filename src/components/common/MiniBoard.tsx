@@ -85,7 +85,7 @@ export function MiniBoard({
           enabled: !interactive,
           visible: true,
           defaultSnapToValidMove: true,
-          eraseOnMovablePieceClick: true,
+          eraseOnEmptySquareClick: true,
           ...(shapes && { shapes }),
         }}
       />

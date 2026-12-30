@@ -2,7 +2,6 @@ import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { MantineProvider } from "@mantine/core";
 import type { Config } from "@lichess-org/chessground/config";
-import type { DrawShape } from "@lichess-org/chessground/draw";
 import { defaults } from "@lichess-org/chessground/state";
 import { afterEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -20,7 +19,6 @@ const { api, createChessground } = vi.hoisted(() => {
     playPremove: vi.fn(() => false),
     cancelPremove: vi.fn(),
     state: {
-      drawable: { current: undefined as object | undefined },
       dom: { bounds: { clear: vi.fn() } },
     },
     getFen: vi.fn(() => "start"),
@@ -71,7 +69,6 @@ afterEach(async () => {
   api.redrawAll.mockClear();
   api.setAutoShapes.mockClear();
   api.setShapes.mockClear();
-  api.state.drawable.current = undefined;
   api.state.dom.bounds.clear.mockClear();
   createChessground.mockClear();
   observed.clear();
@@ -96,62 +93,19 @@ async function renderDrawable(drawable: Config["drawable"]) {
   return config.drawable!.onChange!;
 }
 
-test("explicit false restores normalized saved shapes after an ordinary clear without forwarding it", async () => {
-  const savedShapes: DrawShape[] = [
-    { orig: "h5", dest: "h5", brush: "cyan" },
-    { orig: "e2", dest: "e4", brush: "blue" },
-  ];
-  const onChange = vi.fn();
-  const changeShapes = await renderDrawable({
-    eraseOnMovablePieceClick: false,
-    shapes: savedShapes,
-    onChange,
-  });
-  expect(createChessground.mock.calls[0][1].drawable?.shapes).toEqual([
-    { orig: "h5", dest: undefined, brush: "cyan" },
-    savedShapes[1],
-  ]);
-
-  await act(async () => changeShapes([]));
-
-  expect(api.setShapes).toHaveBeenCalledExactlyOnceWith([
-    { orig: "h5", dest: undefined, brush: "cyan" },
-    savedShapes[1],
-  ]);
-  expect(onChange).not.toHaveBeenCalled();
-  expect(savedShapes[0].dest).toBe("h5");
-});
-
-test.each([false, true])(
-  "explicit false forwards a drawing gesture while it is active, toggling off: %s",
-  async (toggleOff) => {
-    const savedShape: DrawShape = { orig: "c4", brush: "green" };
+test.each([true, false])(
+  "passes the erase preference %s to the board and forwards every drawing change",
+  async (eraseOnEmptySquareClick) => {
     const onChange = vi.fn();
     const changeShapes = await renderDrawable({
-      eraseOnMovablePieceClick: false,
-      shapes: [savedShape],
+      eraseOnEmptySquareClick,
+      shapes: [{ orig: "h5", dest: "h5", brush: "cyan" }],
       onChange,
     });
-    api.state.drawable.current = { orig: "c4" };
-    const shapes: DrawShape[] = toggleOff
-      ? []
-      : [savedShape, { orig: "e2", dest: "e4", brush: "blue" }];
-
-    await act(async () => changeShapes(shapes));
-
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(shapes);
-    expect(api.setShapes).not.toHaveBeenCalled();
-  },
-);
-
-test.each([true, undefined])(
-  "forwards an ordinary empty-shape change with erase preference %s",
-  async (eraseOnMovablePieceClick) => {
-    const onChange = vi.fn();
-    const changeShapes = await renderDrawable({
-      eraseOnMovablePieceClick,
-      shapes: [{ orig: "c4", brush: "green" }],
-      onChange,
+    expect(createChessground.mock.calls[0][1].drawable).toMatchObject({
+      eraseOnEmptySquareClick,
+      // A square mark saved with its own square as the end is no arrow.
+      shapes: [{ orig: "h5", dest: undefined, brush: "cyan" }],
     });
 
     await act(async () => changeShapes([]));

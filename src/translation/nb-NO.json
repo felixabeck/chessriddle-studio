@@ -4223,7 +4223,7 @@
     "Settings.EngineStart.LastUsed": "Sist brukt",
     "Settings.EngineStart.Off": "Av",
     "Settings.EraseDrawablesOnClick": "Slett tegninger ved klikk",
-    "Settings.EraseDrawablesOnClick.Desc": "Fjern piler og markerte ruter fra brette med venstre museklikk",
+    "Settings.EraseDrawablesOnClick.Desc": "Venstreklikk på en tom rute for å fjerne piler og markerte ruter. De blir stående når du spiller et trekk.",
     "Settings.FlipBoardAfterMove": "Snu brettet automatisk",
     "Settings.FlipBoardAfterMove.Desc": "Snu automatisk brettet etter et trekk i menneskelige partier",
     "Settings.General": "Generelt",

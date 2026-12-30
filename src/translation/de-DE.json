@@ -4223,7 +4223,7 @@
     "Settings.EngineStart.LastUsed": "Zuletzt benutzt",
     "Settings.EngineStart.Off": "Aus",
     "Settings.EraseDrawablesOnClick": "Zeichnungen mit Klick löschen",
-    "Settings.EraseDrawablesOnClick.Desc": "Lösche Pfeile und Feldmarkierungen auf dem Brett durch Linksklick",
+    "Settings.EraseDrawablesOnClick.Desc": "Ein Linksklick auf ein leeres Feld löscht Pfeile und Feldmarkierungen. Beim Spielen eines Zuges bleiben sie erhalten.",
     "Settings.FlipBoardAfterMove": "Brett automatisch drehen",
     "Settings.FlipBoardAfterMove.Desc": "Dreht das Brett nach einem Zug in Partien gegen Menschen automatisch.",
     "Settings.General": "Allgemein",

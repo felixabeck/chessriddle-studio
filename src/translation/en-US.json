@@ -4223,7 +4223,7 @@
     "Settings.EngineStart.LastUsed": "Last used",
     "Settings.EngineStart.Off": "Off",
     "Settings.EraseDrawablesOnClick": "Erase Drawables On Click",
-    "Settings.EraseDrawablesOnClick.Desc": "Clear the board of drawn arrows & square marks by left-clicking the mouse",
+    "Settings.EraseDrawablesOnClick.Desc": "Left-click an empty square to clear drawn arrows & square marks. Playing a move keeps them.",
     "Settings.FlipBoardAfterMove": "Auto-Flip Board",
     "Settings.FlipBoardAfterMove.Desc": "Automatically flip the board after making a move on human games",
     "Settings.General": "General",

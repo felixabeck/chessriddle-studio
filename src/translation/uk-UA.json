@@ -4549,7 +4549,7 @@
     "Settings.EngineStart.LastUsed": "Останні",
     "Settings.EngineStart.Off": "Вимк.",
     "Settings.EraseDrawablesOnClick": "Стерти позначки при кліку",
-    "Settings.EraseDrawablesOnClick.Desc": "Очистити дошку від намальованих стрілок і виділених полів при натисканні лівої кнопки миші",
+    "Settings.EraseDrawablesOnClick.Desc": "Клацніть лівою кнопкою порожнє поле, щоб стерти намальовані стрілки й позначки полів. Під час ходу вони зберігаються.",
     "Settings.FlipBoardAfterMove": "Автоматично перевертати дошку",
     "Settings.FlipBoardAfterMove.Desc": "Автоматично перевертати дошку після ходу в партіях із людиною",
     "Settings.General": "Загальні",

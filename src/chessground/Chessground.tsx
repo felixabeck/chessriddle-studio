@@ -177,24 +177,6 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
       brushes: { ...props.drawable?.brushes, ...pgnDrawingBrushes },
       onChange: (shapes) => {
         divergedRef.current = true;
-        const api = apiRef.current;
-        // Chessground clears on empty/opponent-square clicks even when its
-        // eraseOnMovablePieceClick is false. Keep the explicit user preference.
-        // Drawing changes run while drawable.current still identifies the gesture.
-        if (
-          props.drawable?.eraseOnMovablePieceClick === false &&
-          props.drawable.shapes &&
-          api &&
-          !api.state.drawable.current
-        ) {
-          const element = boardRef.current;
-          if (element) {
-            api.setShapes(
-              configForBounds(props, element.getBoundingClientRect()).drawable?.shapes ?? [],
-            );
-          }
-          return;
-        }
         props.drawable?.onChange?.(shapes);
       },
     },

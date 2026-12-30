@@ -4549,7 +4549,7 @@
     "Settings.EngineStart.LastUsed": "Апошнія",
     "Settings.EngineStart.Off": "Выкл.",
     "Settings.EraseDrawablesOnClick": "Сцерці пазнакі пры кліку",
-    "Settings.EraseDrawablesOnClick.Desc": "Ачысціць дошку ад намаляваных стрэлак і пазначаных палёў пры націску левай кнопкі мышы",
+    "Settings.EraseDrawablesOnClick.Desc": "Націсніце левай кнопкай на пустое поле, каб сцерці намаляваныя стрэлкі і пазнакі палёў. Падчас ходу яны захоўваюцца.",
     "Settings.FlipBoardAfterMove": "Аўтаматычна пераварочваць дошку",
     "Settings.FlipBoardAfterMove.Desc": "Аўтаматычна пераварочваць дошку пасля ходу ў гульнях паміж людзьмі",
     "Settings.General": "Агульныя",

@@ -4060,7 +4060,7 @@
     "Settings.EngineStart.LastUsed": "上次使用",
     "Settings.EngineStart.Off": "关闭",
     "Settings.EraseDrawablesOnClick": "点击时清除绘制",
-    "Settings.EraseDrawablesOnClick.Desc": "通过鼠标左键点击清除棋盘上绘制的箭头和格子标记",
+    "Settings.EraseDrawablesOnClick.Desc": "左键点击空格可清除绘制的箭头和格子标记。走棋时会保留它们",
     "Settings.FlipBoardAfterMove": "走棋后自动翻转棋盘",
     "Settings.FlipBoardAfterMove.Desc": "在人类对局中走棋后自动翻转棋盘",
     "Settings.General": "通用",

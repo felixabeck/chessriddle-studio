@@ -4386,7 +4386,7 @@
     "Settings.EngineStart.LastUsed": "Últimos usados",
     "Settings.EngineStart.Off": "Desactivado",
     "Settings.EraseDrawablesOnClick": "Borrar dibujos al hacer clic",
-    "Settings.EraseDrawablesOnClick.Desc": "Borrar el tablero de las flechas y casillas marcadas al hacer clic izquierdo en el ratón",
+    "Settings.EraseDrawablesOnClick.Desc": "Haz clic izquierdo en una casilla vacía para borrar las flechas y casillas marcadas. Al jugar un movimiento se conservan.",
     "Settings.FlipBoardAfterMove": "Girar tablero automáticamente",
     "Settings.FlipBoardAfterMove.Desc": "Gira el tablero automáticamente tras una jugada en partidas humanas",
     "Settings.General": "General",

@@ -4060,7 +4060,7 @@
     "Settings.EngineStart.LastUsed": "前回のエンジン",
     "Settings.EngineStart.Off": "オフ",
     "Settings.EraseDrawablesOnClick": "クリックで描画を消す",
-    "Settings.EraseDrawablesOnClick.Desc": "左クリックで、盤に描いた矢印とマスの印を消します",
+    "Settings.EraseDrawablesOnClick.Desc": "空いているマスを左クリックすると、描いた矢印とマスの印を消します。指し手では消えません",
     "Settings.FlipBoardAfterMove": "盤を自動で反転",
     "Settings.FlipBoardAfterMove.Desc": "人間どうしの対局で、手を指した後に盤を自動的に反転します",
     "Settings.General": "一般",

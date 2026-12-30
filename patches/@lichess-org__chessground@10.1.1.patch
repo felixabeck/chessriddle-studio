@@ -78,6 +78,50 @@ index bc7d1f65c492788415871134107338e5aec994e6..f187ac5872fce58da1c27df63b64c486
 +const easing = (t) => (1 - Math.cos(Math.PI * t)) / 2;
  //# sourceMappingURL=anim.js.map
 \ No newline at end of file
+diff --git a/dist/config.d.ts b/dist/config.d.ts
+index a406e74c8db023d5cc1cdae6fa41a5b396d927a8..135fb089ff90ef928192321e4d509572aa85e2e8 100644
+--- a/dist/config.d.ts
++++ b/dist/config.d.ts
+@@ -80,7 +80,7 @@ export interface Config {
+         enabled?: boolean;
+         visible?: boolean;
+         defaultSnapToValidMove?: boolean;
+-        eraseOnMovablePieceClick?: boolean;
++        eraseOnEmptySquareClick?: boolean;
+         shapes?: DrawShape[];
+         autoShapes?: DrawShape[];
+         brushes?: DrawBrushes;
+diff --git a/dist/drag.js b/dist/drag.js
+index 5264c11d27562cd7f28a0a52f797a0da38a87643..40e4dcf26e8356456736a7b33db352f86e915340 100644
+--- a/dist/drag.js
++++ b/dist/drag.js
+@@ -14,9 +14,10 @@ export function start(s, e) {
+         return;
+     const piece = s.pieces.get(orig);
+     const previouslySelected = s.selected;
+-    if (!previouslySelected &&
+-        s.drawable.enabled &&
+-        (s.drawable.eraseOnMovablePieceClick || !piece || piece.color !== s.turnColor))
++    // ChessRiddle Studio: a press on a piece, or on any square while a piece is selected, may play a
++    // move, and a move must never erase drawings. So only an empty square erases them, with
++    // no piece selected.
++    if (s.drawable.eraseOnEmptySquareClick && s.drawable.enabled && !previouslySelected && !piece)
+         drawClear(s);
+     // Prevent touch scroll and create no corresponding mouse event, if there
+     // is an intent to interact with the board.
+diff --git a/dist/draw.d.ts b/dist/draw.d.ts
+index 20f8c69577c91655eb8349b897de66a6e285518b..014e691929297c80ad074a6d4eb162dccc842499 100644
+--- a/dist/draw.d.ts
++++ b/dist/draw.d.ts
+@@ -42,7 +42,7 @@ export interface Drawable {
+     enabled: boolean;
+     visible: boolean;
+     defaultSnapToValidMove: boolean;
+-    eraseOnMovablePieceClick: boolean;
++    eraseOnEmptySquareClick: boolean;
+     onChange?: (shapes: DrawShape[]) => void;
+     shapes: DrawShape[];
+     autoShapes: DrawShape[];
 diff --git a/dist/draw.js b/dist/draw.js
 index 3d3cd72449d19a96174e1f9399989058f87206c6..e0864694a4519bf11e68614fee5977a785353b23 100644
 --- a/dist/draw.js
@@ -111,6 +155,19 @@ index 3d3cd72449d19a96174e1f9399989058f87206c6..e0864694a4519bf11e68614fee5977a7
  }
  function addShape(drawable, cur) {
      const similar = drawable.shapes.find(s => sameEndpoints(s, cur));
+diff --git a/dist/state.js b/dist/state.js
+index a49caa805f6e9db752935a1abfbffde0dbbef96c..5c372a847722bf73ccc2a243e524e2f8c32b6f7b 100644
+--- a/dist/state.js
++++ b/dist/state.js
+@@ -66,7 +66,7 @@ export function defaults() {
+             enabled: true, // can draw
+             visible: true, // can view
+             defaultSnapToValidMove: true,
+-            eraseOnMovablePieceClick: true,
++            eraseOnEmptySquareClick: true,
+             shapes: [],
+             autoShapes: [],
+             brushes: {
 diff --git a/dist/svg.d.ts b/dist/svg.d.ts
 index ec86a2dfc57d7a763acc3f64bf7412a1e5068a5c..11d789d39d63d6bc3a212a53246d7b306a2319cd 100644
 --- a/dist/svg.d.ts

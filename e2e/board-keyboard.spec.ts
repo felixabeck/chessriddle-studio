@@ -2,6 +2,7 @@ import {
     activeWorkspaceTab,
     assertChooserInsideBoard,
     assertNothingClipped,
+    boardBox,
     chooseBoardMoreAction,
     createLiveGameState,
     dragBoard,
@@ -15,6 +16,7 @@ import {
     playBoardMove,
     preserveStorageForReload,
     selectFilesTreeRow,
+    squarePosition,
     test,
     waitForBoardSizeSettled,
     waitForFontsSettled,
@@ -929,6 +931,80 @@ test("board-keyboard: user marks coexist, toggle individually, persist per node 
     await expect(arrows).toHaveCount(0);
     await page.getByRole("button", { name: "Next move", exact: true }).click();
     await expect(squareMarks).toHaveCount(1);
+});
+
+for (const way of ["click", "drag"] as const) {
+    test(`board-keyboard: a move played by ${way} keeps the drawings of both positions`, async ({
+        page,
+    }) => {
+        await page.goto("/");
+        await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+        const board = page.locator("cg-board").first();
+        const play = (from: string, to: string) =>
+            way === "click"
+                ? playBoardMove(page, board, from, to)
+                : dragBoard(page, board, from, to, "left");
+        const start = page.getByRole("button", { name: "Go to start", exact: true });
+        const next = page.getByRole("button", { name: "Next move", exact: true });
+        const svg = page.locator(".cg-wrap svg.cg-shapes").first();
+        const squareMarks = svg.locator("g[cgHash] rect.cg-square-mark");
+        const arrows = svg.locator("g[cgHash] line");
+
+        await drawMark(page, board, "a3", "a5");
+        await expect(arrows).toHaveCount(1);
+        await play("e2", "e4");
+        await expect(arrows).toHaveCount(0);
+        await drawMark(page, board, "f5");
+        await expect(squareMarks).toHaveCount(1);
+        await start.click();
+        await expect(arrows).toHaveCount(1);
+
+        // Again, into a move that exists already and has its own mark.
+        await play("e2", "e4");
+        await expect(arrows).toHaveCount(0);
+        await expect(squareMarks).toHaveCount(1);
+
+        await play("d7", "d5");
+        await expect(squareMarks).toHaveCount(0);
+        await drawMark(page, board, "h3", "h5");
+        await expect(arrows).toHaveCount(1);
+        // A capture lands on a piece instead of an empty square.
+        await play("e4", "d5");
+        await expect(arrows).toHaveCount(0);
+
+        await start.click();
+        await expect(arrows).toHaveCount(1);
+        await next.click();
+        await expect(squareMarks).toHaveCount(1);
+        await next.click();
+        await expect(arrows).toHaveCount(1);
+    });
+}
+
+test("board-keyboard: only a click on an empty square with no piece selected erases drawings", async ({
+    page,
+}) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    const board = page.locator("cg-board").first();
+    const arrows = page.locator(".cg-wrap svg.cg-shapes g[cgHash] line");
+    const selected = board.locator("square.selected:visible");
+    const click = async (square: string) =>
+        board.click({ position: squarePosition(square, await boardBox(board)) });
+    await drawMark(page, board, "a3", "a5");
+    await expect(arrows).toHaveCount(1);
+
+    await click("e7");
+    await expect(arrows).toHaveCount(1);
+    await click("e2");
+    await expect(selected).toHaveCount(1);
+    await expect(arrows).toHaveCount(1);
+    // e2 cannot go to h5: this click only deselects the piece.
+    await click("h5");
+    await expect(selected).toHaveCount(0);
+    await expect(arrows).toHaveCount(1);
+    await click("h5");
+    await expect(arrows).toHaveCount(0);
 });
 
 test("board-keyboard: explicit keep-drawings preference survives left clicks and still permits toggling", async ({

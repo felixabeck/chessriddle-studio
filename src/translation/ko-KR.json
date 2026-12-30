@@ -4060,7 +4060,7 @@
     "Settings.EngineStart.LastUsed": "마지막 사용",
     "Settings.EngineStart.Off": "끄기",
     "Settings.EraseDrawablesOnClick": "클릭으로 그림 지우기",
-    "Settings.EraseDrawablesOnClick.Desc": "마우스 왼쪽 클릭으로 보드의 그려진 화살표와 칸 표시를 지웁니다",
+    "Settings.EraseDrawablesOnClick.Desc": "빈 칸을 왼쪽 클릭하면 그려진 화살표와 칸 표시를 지웁니다. 수를 두어도 지워지지 않습니다",
     "Settings.FlipBoardAfterMove": "수 후 자동으로 보드 뒤집기",
     "Settings.FlipBoardAfterMove.Desc": "사람과의 대국에서 수를 둔 뒤 자동으로 보드를 뒤집습니다",
     "Settings.General": "일반",

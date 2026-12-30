@@ -4386,7 +4386,7 @@
     "Settings.EngineStart.LastUsed": "Ultimi usati",
     "Settings.EngineStart.Off": "Disattivato",
     "Settings.EraseDrawablesOnClick": "Cancella annotazioni grafiche con un click",
-    "Settings.EraseDrawablesOnClick.Desc": "Rimuovi frecce e case evidenziate dalla scacchiera con il tasto sinistro del mouse",
+    "Settings.EraseDrawablesOnClick.Desc": "Fai clic con il tasto sinistro su una casa vuota per cancellare frecce e case evidenziate. Giocando una mossa restano.",
     "Settings.FlipBoardAfterMove": "Capovolgi automaticamente la scacchiera",
     "Settings.FlipBoardAfterMove.Desc": "Capovolgi automaticamente la scacchiera dopo una mossa nelle partite umane",
     "Settings.General": "Generale",

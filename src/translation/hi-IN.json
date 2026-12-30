@@ -4223,7 +4223,7 @@
     "Settings.EngineStart.LastUsed": "पिछली बार वाले",
     "Settings.EngineStart.Off": "बंद",
     "Settings.EraseDrawablesOnClick": "क्लिक से चित्रण मिटाएँ",
-    "Settings.EraseDrawablesOnClick.Desc": "लेफ़्ट-क्लिक से बोर्ड पर बने तीर और खानों के निशान मिटाएँ",
+    "Settings.EraseDrawablesOnClick.Desc": "बने हुए तीर और खानों के निशान मिटाने के लिए खाली खाने पर लेफ़्ट-क्लिक करें। चाल चलने पर वे बने रहते हैं।",
     "Settings.FlipBoardAfterMove": "बोर्ड अपने आप पलटें",
     "Settings.FlipBoardAfterMove.Desc": "दो इंसानों की बाजी में हर चाल के बाद बोर्ड अपने आप पलटें",
     "Settings.General": "सामान्य",

@@ -1,5 +1,6 @@
 import {
     activeWorkspaceTab,
+    dragBoard,
     assertNothingClipped,
     drawMark,
     playBoardMove,
@@ -4155,6 +4156,43 @@ for (const erase of [true, false]) {
         }
     });
 }
+
+test("accounts-puzzles-engines: puzzle moves by click and by drag keep the drawings of the positions they leave", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.addInitScript(() => localStorage.setItem("puzzle-jump-immediately", "false"));
+    await openTestPuzzle(page, mockScenario, {
+        databaseId: "drawing-puzzles",
+        databaseName: "Drawings",
+    });
+    const board = page.locator("cg-board").first();
+    await expect(
+        page.getByRole("button", { name: "Challenge 1: incomplete", exact: true }),
+    ).toBeVisible();
+    const arrows = page.locator(".cg-wrap svg.cg-shapes g[cgHash] line");
+    const tab = (await activeWorkspaceTab(page))!;
+    const key = tab.treeKey ?? tab.value;
+    // The puzzle's moves so far, as the number of drawings on each position.
+    const drawingsPerPosition = async () => {
+        const stored = await page.evaluate((key) => sessionStorage.getItem(key), key);
+        const { state } = deserializeStorageValue<{ state: TreeState }>(stored!)!;
+        const counts: number[] = [];
+        for (let node = state.root; node; node = node.children[0]) counts.push(node.shapes.length);
+        return counts;
+    };
+
+    await expect.poll(drawingsPerPosition).toEqual([0, 0]);
+    await drawMark(page, board, "a3", "a5");
+    await expect(arrows).toHaveCount(1);
+    // The puzzle answers this move with 2...Nc6 by itself.
+    await playBoardMove(page, board, "g1", "f3");
+    await expect.poll(drawingsPerPosition).toEqual([0, 1, 0, 0]);
+    await drawMark(page, board, "h3", "h5");
+    await expect(arrows).toHaveCount(1);
+    await dragBoard(page, board, "b1", "c3", "left");
+    await expect.poll(drawingsPerPosition).toEqual([0, 1, 0, 1, 0]);
+});
 
 test("accounts-puzzles-engines: selected puzzle B survives reload, refused admission retries and close reclaims its keys", async ({
     page,

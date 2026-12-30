@@ -4223,7 +4223,7 @@
     "Settings.EngineStart.LastUsed": "Laatst gebruikt",
     "Settings.EngineStart.Off": "Uit",
     "Settings.EraseDrawablesOnClick": "Tekeningen wissen bij klikken",
-    "Settings.EraseDrawablesOnClick.Desc": "Getekende pijlen en gemarkeerde velden van het bord wissen door met de linkermuisknop te klikken",
+    "Settings.EraseDrawablesOnClick.Desc": "Klik met links op een leeg veld om getekende pijlen en gemarkeerde velden te wissen. Bij het spelen van een zet blijven ze staan.",
     "Settings.FlipBoardAfterMove": "Bord automatisch draaien",
     "Settings.FlipBoardAfterMove.Desc": "Het bord bij partijen tussen mensen na elke zet automatisch draaien",
     "Settings.General": "Algemeen",

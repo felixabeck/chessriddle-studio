@@ -4549,7 +4549,7 @@
     "Settings.EngineStart.LastUsed": "Последние",
     "Settings.EngineStart.Off": "Выкл.",
     "Settings.EraseDrawablesOnClick": "Стереть отметки при клике",
-    "Settings.EraseDrawablesOnClick.Desc": "Очистить доску от нарисованных стрелок и выделенных полей при нажатии левой кнопкой мыши",
+    "Settings.EraseDrawablesOnClick.Desc": "Щёлкните левой кнопкой по пустому полю, чтобы стереть нарисованные стрелки и отметки полей. При ходе они сохраняются.",
     "Settings.FlipBoardAfterMove": "Автоматически переворачивать доску",
     "Settings.FlipBoardAfterMove.Desc": "Автоматически переворачивать доску после хода в партиях с человеком",
     "Settings.General": "Общие",

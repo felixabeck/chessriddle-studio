@@ -4386,7 +4386,7 @@
     "Settings.EngineStart.LastUsed": "Derniers utilisés",
     "Settings.EngineStart.Off": "Désactivé",
     "Settings.EraseDrawablesOnClick": "Effacer les indications au clic",
-    "Settings.EraseDrawablesOnClick.Desc": "Efface toutes les indications de l'échiquier en cliquant avec la souris",
+    "Settings.EraseDrawablesOnClick.Desc": "Un clic gauche sur une case vide efface les flèches et les cases marquées. Jouer un coup les conserve.",
     "Settings.FlipBoardAfterMove": "Retourner automatiquement l’échiquier",
     "Settings.FlipBoardAfterMove.Desc": "Retourner automatiquement l’échiquier après un coup dans une partie humaine",
     "Settings.General": "Général",

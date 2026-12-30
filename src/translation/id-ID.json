@@ -4060,7 +4060,7 @@
     "Settings.EngineStart.LastUsed": "Terakhir dipakai",
     "Settings.EngineStart.Off": "Mati",
     "Settings.EraseDrawablesOnClick": "Hapus gambar dengan klik",
-    "Settings.EraseDrawablesOnClick.Desc": "Hapus panah & tanda petak dari papan dengan klik kiri",
+    "Settings.EraseDrawablesOnClick.Desc": "Klik kiri petak kosong untuk menghapus panah & tanda petak. Memainkan langkah tidak menghapusnya.",
     "Settings.FlipBoardAfterMove": "Balik papan otomatis",
     "Settings.FlipBoardAfterMove.Desc": "Otomatis membalik papan setelah langkah dalam partai antarmanusia",
     "Settings.General": "Umum",
