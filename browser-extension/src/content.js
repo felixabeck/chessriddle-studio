@@ -4,7 +4,7 @@
   if (globalThis[key]) return;
   const { getContext, deepLink } = globalThis.ChessRiddleStudioExtension;
   const label = "Analyze in ChessRiddle Studio";
-  // Resolved once at start: after an extension update the old script keeps
+  // Resolved once at start: after an extension update Chrome keeps the old script
   // running in the page, and the runtime then refuses every further call.
   const markUrl = chrome.runtime.getURL("icons/48.png");
   let button = null;
@@ -104,5 +104,9 @@
   addEventListener("pageshow", start);
   document.addEventListener("visibilitychange", schedule);
   globalThis[key] = { stop };
+  // Firefox instead ends the old script on an update and starts the new one in the open
+  // page, where the old button is still there.
+  for (const leftover of document.querySelectorAll('[data-chessriddle-studio="analyze"]'))
+    leftover.remove();
   start();
 })();

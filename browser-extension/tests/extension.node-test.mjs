@@ -15,6 +15,8 @@ const lichess = "https://lichess.org/Ab12Cd34";
 for (const input of [
   chess,
   "https://chess.com/analysis/game/live/123456789?tab=review#42",
+  "https://www.chess.com/game/123456789",
+  "https://www.chess.com/analysis/game/123456789",
   "https://www.chess.com/live/game/123456789",
   "https://www.chess.com/play/online/game/123456789",
   "https://www.chess.com/play/online?gameId=123456789",
@@ -113,6 +115,38 @@ test("a direct Chess.com game route alone does not prove completion", async (t) 
     '<div class="game-result">1-0</div>';
   await settle();
   assert.ok(getButton(window));
+});
+
+test("the short Chess.com address gets the live link only once the game is finished", (t) => {
+  const short = chess.replace("/live/", "/");
+  const running = setup(t, short, chessLive);
+  running.eval(content);
+  assert.equal(getButton(running), null);
+  const finished = setup(
+    t,
+    short,
+    '<main class="board-layout-main"></main><div class="review-buttons-component"></div>',
+  );
+  finished.eval(content);
+  assert.equal(new URL(getButton(finished).href).searchParams.get("url"), chess);
+});
+
+test("an analysis page without a game type in its address gets the live link", (t) => {
+  const window = setup(t, "https://www.chess.com/analysis/game/123456789", chessAnalysis);
+  window.eval(content);
+  assert.equal(new URL(getButton(window).href).searchParams.get("url"), chess);
+});
+
+test("a button left behind by the script before an update is removed at start", (t) => {
+  const leftover = '<a class="crs-analyze" data-chessriddle-studio="analyze">Old</a>';
+  const finished = setup(t, chess, chessAnalysis + leftover);
+  finished.eval(content);
+  const buttons = finished.document.querySelectorAll('[data-chessriddle-studio="analyze"]');
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].textContent, "Analyze in ChessRiddle Studio");
+  const running = setup(t, chess, chessLive + leftover);
+  running.eval(content);
+  assert.equal(getButton(running), null);
 });
 
 test("historical Chess.com page gets one accessible link with the Studio mark", (t) => {

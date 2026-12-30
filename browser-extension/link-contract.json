@@ -32,6 +32,11 @@
       "game": { "site": "chess-com", "game_type": "live", "game_id": "123456789" }
     },
     {
+      "source": "https://www.chess.com/game/123456789",
+      "link": "chessriddle-studio://import?url=https%3A%2F%2Fwww.chess.com%2Fgame%2Flive%2F123456789",
+      "game": { "site": "chess-com", "game_type": "live", "game_id": "123456789" }
+    },
+    {
       "source": "https://www.chess.com/game/daily/42",
       "link": "chessriddle-studio://import?url=https%3A%2F%2Fwww.chess.com%2Fgame%2Fdaily%2F42",
       "game": { "site": "chess-com", "game_type": "daily", "game_id": "42" }
@@ -50,6 +55,8 @@
   "notLinked": [
     "https://www.chess.com/game/live/123456789012345678901",
     "https://www.chess.com/game/live/0123",
+    "https://www.chess.com/game/0123",
+    "https://www.chess.com/game/blitz/123",
     "https://www.chess.com/events/2026-some-event/01/Player_A-Player_B",
     "https://lichess.org/study/abcdefgh",
     "https://lichess.org/training/abcde",

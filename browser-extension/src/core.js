@@ -37,11 +37,12 @@
     if (CHESS_HOSTS.has(url.hostname)) {
       const path = url.pathname.replace(/\/$/, "");
       const match =
-        path.match(/^\/(?:analysis\/)?game\/(live|daily)\/([1-9]\d{0,19})(?:\/analysis)?$/) ||
+        // Without a type it is a live game, as in the desktop app's own import.
+        path.match(/^\/(?:analysis\/)?game\/(?:(live|daily)\/)?([1-9]\d{0,19})(?:\/analysis)?$/) ||
         path.match(/^\/(live|daily)\/game\/([1-9]\d{0,19})$/) ||
         path.match(/^\/play\/(online|daily)\/game\/([1-9]\d{0,19})$/);
       if (match) {
-        const type = match[1] === "online" ? "live" : match[1];
+        const type = match[1] === "daily" ? "daily" : "live";
         return `https://www.chess.com/game/${type}/${match[2]}`;
       }
       if (/^\/(?:analysis(?:\/game)?|play\/(?:online|daily)|live)\/?$/.test(path)) {
@@ -152,9 +153,11 @@
       if (!hasResult && !firstVisible(document, ".round__app .result-wrap")) return null;
     } else {
       const analysisRoute =
-        /^\/analysis(?:\/game(?:\/(?:live|daily)\/\d+(?:\/analysis)?)?)?\/?$/.test(page.pathname);
+        /^\/analysis(?:\/game(?:\/(?:(?:live|daily)\/)?\d+(?:\/analysis)?)?)?\/?$/.test(
+          page.pathname,
+        );
       const historicalGame =
-        /^\/game\/(?:live|daily)\/\d+(?:\/analysis)?\/?$/.test(page.pathname) &&
+        /^\/game\/(?:(?:live|daily)\/)?\d+(?:\/analysis)?\/?$/.test(page.pathname) &&
         firstVisible(
           document,
           ".game-review-buttons-component, .analysis-view-component, .analysis-layout-main, .analysis-controls-component, .review-buttons-component",

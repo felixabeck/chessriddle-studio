@@ -4,7 +4,9 @@ A shared Manifest V3 extension for desktop Chrome/Chromium, Firefox and Safari (
 version ships inside the macOS application, see [Safari](#safari)). It adds an
 **Analyze in ChessRiddle Studio** link inside the game controls of finished
 Chess.com and Lichess games. A click opens the game in the locally installed
-ChessRiddle Studio, in a new analysis tab. Nothing else is started.
+ChessRiddle Studio, in an analysis tab. A finished game of a connected account whose
+games were downloaded opens as the stored game, and Studio adds it to the downloaded
+games first when it is missing. No report or engine is started.
 
 Adapted from the En Croissant extension by Francisco Salgueiro (upstream commit
 `1064ffc2b`, GPL-3.0).
@@ -45,7 +47,7 @@ in `manifest.json` only.
 
 | Interface                                                                | Availability                                                                                  |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| Chess.com `/game/live/ID`, `/game/daily/ID`, `/analysis/game/TYPE/ID` (also with a trailing `/analysis`) | Historical game/analysis controls |
+| Chess.com `/game/live/ID`, `/game/daily/ID`, `/analysis/game/TYPE/ID` (also with a trailing `/analysis`); `/game/ID` and `/analysis/game/ID`, linked as `/game/live/ID` | Historical game/analysis controls |
 | Chess.com `/live/game/ID`, `/play/online/game/ID`, `/play/daily/game/ID` | After visible game completion                                                                 |
 | Chess.com `/play/online`, `/play/daily`, `/live`                         | After completion, using `gameId` in the URL or an unambiguous game link in the end-of-game UI |
 | Chess.com `/analysis?gameId=ID`                                          | Historical game controls; `gameType=daily` preserves daily games                              |
@@ -158,6 +160,9 @@ Lichess answers headless browsers with a challenge page; use a visible browser.
    result modal, and test a rematch. Confirm no stale link remains during play.
 2. Open Chess.com live and daily historical analysis; use next/previous game
    navigation, then Back/Forward. Confirm exactly one button targets that game.
+   Look at the address of a just finished live game: `/game/live/ID` and `/game/ID`
+   must both show the button. Open the analysis address of a running daily game; no
+   button may appear.
 3. Finish a Lichess game, open its analysis page, flip the board, and open a
    12-character player link. Confirm only the public 8-character ID reaches the
    app. Check an ongoing game as well.

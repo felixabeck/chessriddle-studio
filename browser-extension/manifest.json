@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Analyze in ChessRiddle Studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Open finished Chess.com and Lichess games in ChessRiddle Studio for analysis.",
   "homepage_url": "https://chessriddle.com/studio",
   "icons": {
