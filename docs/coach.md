@@ -103,12 +103,12 @@ Everything goes to the provider of the chosen connection and to nobody else. The
 | `Databases` | Players, games and statistics of the databases not switched off, and the opponent preparation from them |
 | `OpeningBooks` | Names of the ChessBase books in the explorer's list and what they hold for a position |
 | `File` | Of an attached file: name, part titles, search results, the parts read, the pictures whose positions are read |
-| **`OnStart`** | *Only when the player starts it* |
+| **`OnStart`** | *Only when the player starts it; practice feedback also by itself once its setting is on* |
 | `ImportNotes` | The notes' text part by part; the titles and beginnings of the notebook's own entries, for the comparison. Never the Coach's notes |
 | `GameNotes` | Each chosen annotated game, one at a time, and the names of the kinds of mistake |
 | `TrackingSheet` | The sheet's text part by part. The games are matched on this computer and not sent |
 | `Picture` | One picture of an imported document |
-| `PracticeFeedback` | The one practice session "Feedback from the Coach" sends |
+| `PracticeFeedback` | The one practice session "Feedback from the Coach" sends; with "Always ask the Coach after a session" on, every repertoire Practice session with an answer when it ends, to whichever connection is chosen then |
 
 Five other things have a notice of their own, each stored per connection:
 
@@ -118,7 +118,7 @@ Five other things have a notice of their own, each stored per connection:
 | Scoresheet (`Scoresheet.Notice`) | The processed photos, the transcription instructions, and in a correction round the refused move, the position and its legal moves |
 | Lesson picture (`Coach.Notebook.Picture.Notice`) | One picture, the reading instructions, the side to move the dialog shows |
 | Chat picture (`Coach.ChatPictures.Notice`) | The same, for "Read the position" on a picture of the chat |
-| Book (`Book.Notice`) | A diagram, or a book page to read its moves |
+| Book (`Book.Notice`) | A diagram, or a book page to read its moves, with the next page when the diagram ends in the lower third (`needsNextPage`) |
 
 The ChessDB check has a notice of its own as well (`RepertoireCheck.Notice`), accepted once for this computer: Studio sends ChessDB every position of the chosen part of the repertoire in which the player is to move.
 

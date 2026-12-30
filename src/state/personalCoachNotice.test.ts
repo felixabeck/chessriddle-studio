@@ -198,9 +198,32 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
             "Your practice sessions in repertoire Practice, ChessRiddle Training, the offline puzzles and the endgame trainer: the positions, your answers, retries, hints, shown solutions and response times. For puzzles also the ratings, every line you submitted and your own notes. For coordinates rounds the score, the missed squares and the settings. For a training session also its plan, the results of each part and your rating changes",
         );
         expect(enUS.translation["PersonalCoach.Notice.OnStart.PracticeFeedback"]).toBe(
-            "Feedback from the Coach: the practice session you send, with its positions, answers, retries, hints, shown solutions and response times. For puzzles also the ratings, every line you submitted and your own notes. For coordinates rounds the score, the missed squares and the settings. For a training session also its plan, the results of each part and your rating changes",
+            'Feedback from the Coach: the practice session you send, with its positions, answers, retries, hints, shown solutions and response times. For puzzles also the ratings, every line you submitted and your own notes. For coordinates rounds the score, the missed squares and the settings. For a training session also its plan, the results of each part and your rating changes. With "Always ask the Coach after a session" on, every repertoire Practice session is sent when it ends',
         );
         expect(noticeText()).toContain("Your practice sessions in repertoire Practice");
+    });
+
+    test("the practice item names the setting that sends every session, by its label, in every language", () => {
+        const without = shippedCatalogues().filter(({ translation }) => {
+            const label = translation["Board.Practice.CoachFeedbackAlways"];
+            return (
+                !label ||
+                !translation["PersonalCoach.Notice.OnStart.PracticeFeedback"]?.includes(label)
+            );
+        });
+        expect(without.map(({ locale }) => locale)).toEqual([]);
+    });
+
+    test("the book's notice names the next page in every language", () => {
+        expect(enUS.translation["Book.Notice.Body"]).toContain(
+            "the book's page, and the next one when the text may go on there, to read its moves",
+        );
+        const next =
+            /next|nächste|siguiente|suivante|successiva|berikutnya|neste|volgende|następna|seguinte|sonraki|наступная|наступна|следующая|अगला|次の|다음|下一/;
+        const without = shippedCatalogues().filter(
+            ({ translation }) => !next.test(translation["Book.Notice.Body"] ?? ""),
+        );
+        expect(without.map(({ locale }) => locale)).toEqual([]);
     });
 
     test("the notice names the offline puzzles, the endgame trainer and Studio's settings in every language", () => {
