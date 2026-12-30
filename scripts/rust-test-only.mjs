@@ -1199,19 +1199,6 @@ function buildRustFileStructure(path, source, includeAnalysis = false, maskCache
       context,
     });
   }
-  const functionItems = includeAnalysis
-    ? [...pairs]
-        .filter(([open, close]) => open < close && masked[open] === "{")
-        .map(([open, close]) => {
-          if (contexts.get(open)?.form !== "function-body") return null;
-          const header = headerBeforeBrace(path, source, masked, pairs, open);
-          const name = header.match(/\bfn\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)/)?.[1];
-          if (!name) return null;
-          const start = open - header.length;
-          return { name, start, end: close + 1, text: source.slice(start, close + 1) };
-        })
-        .filter(Boolean)
-    : undefined;
 
   // These records are valuation-independent. Map instances are only read after construction;
   // evaluation clones groups and attributes before adding cfg-specific fields.
@@ -1227,14 +1214,12 @@ function buildRustFileStructure(path, source, includeAnalysis = false, maskCache
     Object.freeze(candidate.range);
     Object.freeze(candidate);
   }
-  for (const item of functionItems ?? []) Object.freeze(item);
   for (const context of contexts.values()) Object.freeze(context);
   Object.freeze(comments);
   Object.freeze(lineStarts);
   Object.freeze(groups);
   Object.freeze(macroRegions);
   Object.freeze(innerAttributeStructures);
-  if (functionItems) Object.freeze(functionItems);
   Object.freeze(pairs);
   Object.freeze(contexts);
   return Object.freeze({
@@ -1247,7 +1232,6 @@ function buildRustFileStructure(path, source, includeAnalysis = false, maskCache
     groups,
     macroRegions,
     innerAttributeStructures,
-    functionItems,
     lineStarts,
   });
 }
@@ -1497,13 +1481,6 @@ function analyzeRustFile(
     analysis.sourceRegions = sourceRegions;
     analysis.innerAttributes = innerAttributes;
     analysis.macroRegions = macroRegions;
-    analysis.functionItems = structure.functionItems;
-    for (const region of sourceRegions) {
-      const containing = analysis.functionItems
-        .filter((item) => item.start <= region.start && region.start < item.end)
-        .sort((left, right) => left.end - left.start - (right.end - right.start))[0];
-      region.function = containing;
-    }
   }
   return analysis;
 }

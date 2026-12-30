@@ -55,8 +55,6 @@ const CLIPPY_SUPPRESSING_LINTS = Object.freeze([
   "warnings",
 ]);
 
-const INITIAL_PATH_EXPECT_BASELINE = Object.freeze([]);
-const PATH_EXPECT_BASELINE = Object.freeze([]);
 const INITIAL_GATE_REGION_BASELINE = Object.freeze([
   Object.freeze({
     path: "src-tauri/src/main.rs",
@@ -597,22 +595,6 @@ function exactCrateRootTestAllowance(path, innerAttribute, maskCache) {
   );
 }
 
-function isCountedPathExpect(path, attribute, maskCache) {
-  const masked = attribute.maskedText ?? maskRustSource(attribute.text, maskCache);
-  const meta = masked.trim();
-  const direct = meta.match(/^expect\s*\(([^)]*)\)/);
-  if (!direct) return false;
-  const names = suppressionForms(attribute.text, masked)
-    .filter(({ level }) => level === "expect")
-    .flatMap(({ names: suppressions }) => suppressions);
-  return (
-    path === "src-tauri/src/main.rs" &&
-    names.length === 1 &&
-    names[0] === "clippy::disallowed_methods" &&
-    /\bclippy\s*::\s*disallowed_methods\b/.test(direct[1])
-  );
-}
-
 function methodTokens(text, maskCache) {
   const escaped = PATH_METHODS.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const expression = new RegExp(`\\b(?:${escaped.join("|")})\\b`, "g");
@@ -623,11 +605,6 @@ function methodTokens(text, maskCache) {
       return !/\blet\s+(?:mut\s+)?$/.test(before);
     })
     .map((match) => match[0]);
-}
-
-function hasDirectMethodCall(text, name, maskCache) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:\\.|::)\\s*${escaped}\\s*\\(`).test(maskRustSource(text, maskCache));
 }
 
 function hasMacroInvocation(text, maskCache) {
@@ -645,27 +622,23 @@ function inspectAttributeControls({
   isInfra,
   inMacroDefinition,
   skipCfgChecks = false,
-  allowCountedExpect = false,
   allowCrateRootException = false,
   isCrateRootAttribute = false,
   maskCache,
   lineStartsByPath,
 }) {
-  const beforeCountViolations = [];
-  const afterCountViolations = [];
+  const violations = [];
   const starts = lineStartsByPath?.get(path);
   const line = starts ? lineAtFromStarts(offset, starts) : lineAt(source, offset);
   const maskedAttribute = attribute.maskedText ?? maskRustSource(attribute.text, maskCache);
   const forms = suppressionForms(attribute.text, maskedAttribute);
   if (maskedAttribute.includes("$")) {
-    beforeCountViolations.push(
+    violations.push(
       `${path}:${line}: R5: attribute metavariable can generate an unreviewed rustc or clippy attribute`,
     );
   }
 
   const suppressionApplies = forms.length > 0 && (!isInfra || inMacroDefinition);
-  const countedExpect =
-    suppressionApplies && allowCountedExpect && isCountedPathExpect(path, attribute, maskCache);
   const crateRootException =
     suppressionApplies &&
     allowCrateRootException &&
@@ -677,16 +650,16 @@ function inspectAttributeControls({
       },
       maskCache,
     );
-  if (suppressionApplies && !countedExpect && !crateRootException) {
+  if (suppressionApplies && !crateRootException) {
     const prefix = isInner ? "inner " : "";
-    beforeCountViolations.push(
+    violations.push(
       `${path}:${line}: R5: ${prefix}${forms.map(({ level, names }) => `${level}(${names.join(", ")})`).join("; ")} can suppress disallowed Path methods`,
     );
   }
 
   if (!skipCfgChecks) {
     if (/\bclippy\b(?!\s*::)/.test(maskedAttribute)) {
-      afterCountViolations.push(
+      violations.push(
         `${path}:${line}: R5: production cfg attribute may not use the clippy cfg atom`,
       );
     }
@@ -695,25 +668,19 @@ function inspectAttributeControls({
       /^\s*cfg_attr\s*\(/.test(maskedAttribute) &&
       /\bcfg\s*\(/.test(maskedAttribute)
     ) {
-      afterCountViolations.push(
+      violations.push(
         `${path}:${line}: R5: cfg_attr payload may not introduce a nested cfg predicate`,
       );
     }
   }
 
-  return { beforeCountViolations, afterCountViolations, countedExpect };
+  return violations;
 }
 
 function checkPathMethodExpectationsWithClassification(
   entries,
   classification,
-  {
-    initialBaseline = INITIAL_PATH_EXPECT_BASELINE,
-    baseline = PATH_EXPECT_BASELINE,
-    presentPaths,
-    lineStartsByPath: suppliedLineStartsByPath,
-    maskCache: suppliedMaskCache,
-  } = {},
+  { lineStartsByPath: suppliedLineStartsByPath, maskCache: suppliedMaskCache } = {},
 ) {
   const lineStartsByPath =
     suppliedLineStartsByPath ??
@@ -722,16 +689,12 @@ function checkPathMethodExpectationsWithClassification(
   const maskCache = suppliedMaskCache ?? new Map();
   const violations = [];
   const analyses = classification.analysis;
-  const observed = new Map();
-  const candidateKeys = new Set();
 
   for (const { path, contents } of entries) {
     const analysis = analyses.get(path);
     if (!analysis) continue;
-    const regionByStart = new Map(analysis.sourceRegions.map((region) => [region.start, region]));
     for (const group of analysis.groups) {
       if (isTestOnlyOffset(path, contents, group.start, classification, lineStartsByPath)) continue;
-      const region = regionByStart.get(group.start);
       const isInfra = isInfraPath(path);
       for (const attribute of group.attributes) {
         const inMacroDefinition = analysis.macroRegions?.some(
@@ -751,50 +714,10 @@ function checkPathMethodExpectationsWithClassification(
             classification,
             lineStartsByPath,
           ),
-          allowCountedExpect: true,
           maskCache,
           lineStartsByPath,
         });
-        violations.push(...controls.beforeCountViolations);
-        if (controls.countedExpect) {
-          const row = region;
-          const fn = row?.function;
-          const key = fn ? `${path}::${fn.name}` : `${path}::<outside-function>`;
-          candidateKeys.add(key);
-          const maskedStatement = row
-            ? maskRustSource(contents.slice(row.range.start, row.range.end), maskCache)
-            : "";
-          const statementStart = row
-            ? maskRustSource(contents.slice(group.end, row.range.end), maskCache).trimStart()
-            : "";
-          const tokens = methodTokens(maskedStatement, maskCache);
-          const direct =
-            tokens.length === 1 && hasDirectMethodCall(maskedStatement, tokens[0], maskCache);
-          const startsLet = /^let\b/.test(statementStart);
-          const macro = hasMacroInvocation(maskedStatement, maskCache);
-          if (!fn || !startsLet || tokens.length !== 1 || !direct || macro) {
-            violations.push(
-              `${path}:${lineAt(contents, attribute.start)}: R5: counted expect must annotate one direct Path method call in a single let statement without a macro`,
-            );
-          }
-          if (fn) {
-            const methods = observed.get(key) ?? [];
-            if (tokens.length === 1) methods.push(tokens[0]);
-            observed.set(key, methods);
-            const itemHash = sha256(normaliseRustText(fn.text));
-            const expected = baseline.find((entry) => `${entry.path}::${entry.function}` === key);
-            if (!expected) {
-              violations.push(
-                `${path}:${lineAt(contents, attribute.start)}: R5: counted expect in ${fn.name} has no pinned baseline entry`,
-              );
-            } else if (itemHash !== expected.sha256) {
-              violations.push(
-                `${path}:${lineAt(contents, attribute.start)}: R5: pinned function ${fn.name} changed from its recorded text`,
-              );
-            }
-          }
-        }
-        violations.push(...controls.afterCountViolations);
+        violations.push(...controls);
       }
     }
     for (const inner of analysis.innerAttributes) {
@@ -816,7 +739,7 @@ function checkPathMethodExpectationsWithClassification(
         maskCache,
         lineStartsByPath,
       });
-      violations.push(...controls.beforeCountViolations, ...controls.afterCountViolations);
+      violations.push(...controls);
     }
 
     const masked = maskRustSource(contents, maskCache);
@@ -839,104 +762,18 @@ function checkPathMethodExpectationsWithClassification(
     }
   }
 
-  const measuredCounts = Object.fromEntries(
-    [...observed].map(([key, methods]) => [key, methods.length]),
-  );
-  const expectedCounts = Object.fromEntries(
-    baseline.map((entry) => [
-      `${entry.path}::${entry.function}`,
-      Object.values(entry.methods).reduce((sum, count) => sum + count, 0),
-    ]),
-  );
-  const siteMessages = {
-    pathFor: (key) => key.slice(0, key.lastIndexOf("::")),
-    added: (_key, path) => `pinned expect entry ${path} is not part of the shrink-only baseline`,
-    residency: (_key, path) =>
-      `pinned expect path ${path} is not present in the working tree and must be removed`,
-    empty: (key) => `pinned expect entry ${key} has no counted reaches and must be removed`,
-    mismatch: (key, _path, measured, expected) =>
-      `pinned expect entry ${key} has ${measured} counted reaches, baseline ${expected}`,
-  };
-  violations.push(
-    ...validateShrinkOnlyBaseline({
-      rule: "R5",
-      initialBaseline: initialBaseline.map((entry) => `${entry.path}::${entry.function}`),
-      baseline: baseline.map((entry) => `${entry.path}::${entry.function}`),
-      counts: expectedCounts,
-      measure: (key) => measuredCounts[key] ?? 0,
-      measurePresentPaths: entries.map(({ path }) => path),
-      presentPaths,
-      messages: siteMessages,
-    }),
-  );
-
-  for (const key of candidateKeys) {
-    if (!baseline.some((entry) => `${entry.path}::${entry.function}` === key)) continue;
-    const actual = (observed.get(key) ?? []).sort();
-    const expected = baseline.find((entry) => `${entry.path}::${entry.function}` === key).methods;
-    const expectedMethods = Object.entries(expected)
-      .flatMap(([method, count]) => Array.from({ length: count }, () => method))
-      .sort();
-    if (
-      actual.length !== expectedMethods.length ||
-      actual.some((method, index) => method !== expectedMethods[index])
-    ) {
-      violations.push(
-        `R5: counted expect methods for ${key} differ from the pinned method multiset`,
-      );
-    }
-  }
-  for (const entry of baseline) {
-    const key = `${entry.path}::${entry.function}`;
-    const initial = initialBaseline.find(
-      (candidate) => `${candidate.path}::${candidate.function}` === key,
-    );
-    if (!initial) continue;
-    for (const [method, count] of Object.entries(entry.methods)) {
-      if (count > (initial.methods[method] ?? 0)) {
-        violations.push(
-          `R5: counted ${method} expects in ${key} exceed the initial shrink-only baseline`,
-        );
-      }
-    }
-  }
-  for (const [key, methods] of observed) {
-    if (
-      candidateKeys.has(key) &&
-      !baseline.some((entry) => `${entry.path}::${entry.function}` === key)
-    ) {
-      violations.push(`R5: counted expect in ${key} has no pinned baseline entry`);
-    }
-    const initial = initialBaseline.find((entry) => `${entry.path}::${entry.function}` === key);
-    if (initial) {
-      const max = initial.methods;
-      const actualCounts = Object.fromEntries(PATH_METHODS.map((method) => [method, 0]));
-      for (const method of methods) actualCounts[method] += 1;
-      for (const [method, count] of Object.entries(actualCounts)) {
-        if (count > (max[method] ?? 0)) {
-          violations.push(
-            `R5: counted ${method} expects in ${key} exceed the initial shrink-only baseline`,
-          );
-        }
-      }
-    }
-  }
-
   return [...new Set(violations)];
 }
 
-export function checkPathMethodExpectations(sources, options = {}) {
+export function checkPathMethodExpectations(sources) {
   const entries = sourceEntries(sources);
-  const maskCache = options.maskCache ?? new Map();
+  const maskCache = new Map();
   try {
     const classification = classifyRustTestOnlySources(entries, undefined, {
       includeAnalysis: true,
       maskCache,
     });
-    return checkPathMethodExpectationsWithClassification(entries, classification, {
-      ...options,
-      maskCache,
-    });
+    return checkPathMethodExpectationsWithClassification(entries, classification, { maskCache });
   } catch (error) {
     return [unclassifiableCfgViolation(error)];
   }
@@ -1857,7 +1694,6 @@ export function checkRustReleaseSurface(sources, allowlist = DEAD_CODE_ALLOWLIST
   if (options.includeR5) {
     violations.push(
       ...checkPathMethodExpectationsWithClassification(entries, classification, {
-        presentPaths: options.checkResidency ? entries.map(({ path }) => path) : undefined,
         lineStartsByPath: classification.lineStartsByPath,
         maskCache,
       }),

@@ -17,7 +17,6 @@ import {
   allowedSource,
   BASELINE_RUST_FILES,
   CHECKOUT_MAIN,
-  customExpectBaseline,
   expectCliStatus,
   expectR5Diagnostic,
   LEGACY_ALLOWED_FILE,
@@ -641,7 +640,7 @@ mod tests {
   });
 });
 
-describe("R5 suppression containment and counted statements", () => {
+describe("R5 suppression containment", () => {
   const suppressionCases = [
     ["method allow", "#[allow(clippy::disallowed_methods)]\nfn probe() {}\n"],
     ["inner style allow", "#![allow(clippy::style)]\nfn probe() {}\n"],
@@ -680,170 +679,21 @@ describe("R5 suppression containment and counted statements", () => {
       "inner allow(clippy::style) can suppress disallowed Path methods",
     );
   });
-  test("O3.1 does not count a main-file allow or an inner expect as a pinned site", () => {
+  test("O3.1 rejects an outer allow and an inner expect in the main file", () => {
     const source = CHECKOUT_MAIN.replace(
       "#![cfg_attr(test, allow(clippy::disallowed_methods))]",
       "#![cfg_attr(test, allow(clippy::disallowed_methods))]\n#![expect(clippy::disallowed_methods)]",
-    ).replace("fn main() {", "#[allow(clippy::disallowed_methods)]\nfn main() {");
+    ).replace("fn main() ->", "#[allow(clippy::disallowed_methods)]\nfn main() ->");
     const violations = pathMethodViolations(source, "src-tauri/src/main.rs");
     expectR5Diagnostic(violations, "inner expect(clippy::disallowed_methods)");
-    expect(violations.some((line) => line.includes("pinned expect entry"))).toBe(false);
+    expectR5Diagnostic(violations, "R5: allow(clippy::disallowed_methods)");
   });
-  const malformedStatements = [
-    [
-      "function item",
-      "fn for_database(p: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    fn nested() { let _ = p.exists(); }\n}\n",
-    ],
-    [
-      "two method tokens",
-      "fn for_database(p: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    let _ = p.exists() && p.is_file();\n}\n",
-    ],
-    [
-      "multiline two method tokens",
-      "fn for_database(p: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    let _ = p.exists()\n        && p.is_file();\n}\n",
-    ],
-    [
-      "UFCS beside a method call",
-      "fn for_database(p: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    let _ = p.exists() && Path::exists(p);\n}\n",
-    ],
-    [
-      "macro invocation",
-      "fn for_database(p: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    let _ = probe!(p.exists());\n}\n",
-    ],
-    [
-      "method bound as a value",
-      "fn for_database(_p: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    let check = Path::exists;\n}\n",
-    ],
-  ];
-  test.each(malformedStatements)(
-    "O3.2 rejects a counted expect followed by %s",
-    (_name, contents) => {
-      const entry = customExpectBaseline("src-tauri/src/main.rs", contents, "for_database", {
-        exists: 1,
-      });
-      const violations = pathMethodViolations(contents, "src-tauri/src/main.rs", {
-        initialBaseline: [entry],
-        baseline: [entry],
-      });
-      expectR5Diagnostic(
-        violations,
-        "counted expect must annotate one direct Path method call in a single let statement without a macro",
-      );
-    },
-  );
-  test("O3.2 rejects a method swap against the counted multiset", () => {
-    const contents =
-      "fn for_database(p: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    let _ = p.is_dir();\n}\n";
-    const entry = customExpectBaseline("src-tauri/src/main.rs", contents, "for_database", {
-      exists: 1,
-    });
-    expectR5Diagnostic(
-      pathMethodViolations(contents, "src-tauri/src/main.rs", {
-        initialBaseline: [entry],
-        baseline: [entry],
-      }),
-      "counted expect methods",
-    );
-  });
-  test("O3.2 accepts the multiline invalidate_entries single-reach statement", () => {
-    const contents =
-      "fn invalidate_entries(database: &Path) {\n" +
-      "    #[expect(clippy::disallowed_methods)]\n" +
-      "    let database = database\n" +
-      "        .canonicalize()\n" +
-      "        .unwrap_or_else(|_| database.to_path_buf());\n" +
-      "}\n";
-    const entry = customExpectBaseline("src-tauri/src/main.rs", contents, "invalidate_entries", {
-      canonicalize: 1,
-    });
-    expect(
-      pathMethodViolations(contents, "src-tauri/src/main.rs", {
-        initialBaseline: [entry],
-        baseline: [entry],
-      }),
-    ).toEqual([]);
-  });
-  test("O3.2 pins each counted function and rejects an expectation outside its function", () => {
-    const contents =
-      "fn for_database(p: &Path) {\n" +
-      "    #[expect(clippy::disallowed_methods)]\n    let _ = p.exists();\n}\n";
-    const entry = customExpectBaseline("src-tauri/src/main.rs", contents, "for_database", {
-      exists: 1,
-    });
-    const elsewhere =
-      contents +
-      "fn another(p: &Path) {\n" +
-      "    #[expect(clippy::disallowed_methods)]\n    let _ = p.exists();\n}\n";
-    expectR5Diagnostic(
-      pathMethodViolations(elsewhere, "src-tauri/src/main.rs", {
-        initialBaseline: [entry],
-        baseline: [entry],
-      }),
-      "counted expect in another has no pinned baseline entry",
-    );
-  });
-  test("O3.2 rejects a one-byte edit to a synthetic pinned function", () => {
-    const contents =
-      'fn for_database(p: &Path) {\n    #[expect(clippy::disallowed_methods, reason = "stamp")]\n    let _ = p.exists();\n}\n';
-    const entry = customExpectBaseline("src-tauri/src/main.rs", contents, "for_database", {
-      exists: 1,
-    });
-    const edited = contents.replace("stamp", "stamP");
-    expect(edited).not.toBe(contents);
-    expectR5Diagnostic(
-      pathMethodViolations(edited, "src-tauri/src/main.rs", {
-        initialBaseline: [entry],
-        baseline: [entry],
-      }),
-      "pinned function for_database changed from its recorded text",
-    );
-  });
-  test("O3.2 CLI rejects a counted expectation added to the checkout with an empty baseline", async () => {
+  test("O3.2 CLI rejects an expectation added to the checkout's main file", async () => {
     const moved = `${CHECKOUT_MAIN}\nfn moved_site(path: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    let _ = path.canonicalize();\n}\n`;
     const result = await runCheckerOver([{ path: "src-tauri/src/main.rs", contents: moved }]);
     expectCliStatus(result, 1);
     expect(result.output).toContain(
-      "R5: counted expect in moved_site has no pinned baseline entry",
-    );
-  });
-  test("O3.3 shares count, addition, empty-entry, and residency validation for R5", () => {
-    const path = "src-tauri/src/main.rs";
-    const contents =
-      "fn for_database(p: &Path) {\n    #[expect(clippy::disallowed_methods)]\n    let _ = p.exists();\n}\n";
-    const entry = customExpectBaseline(path, contents, "for_database", { exists: 1 });
-    expectR5Diagnostic(
-      pathMethodViolations(contents, path, {
-        initialBaseline: [entry],
-        baseline: [{ ...entry, methods: { exists: 2 } }],
-      }),
-      "has 1 counted reaches, baseline 2",
-    );
-
-    const added = { ...entry, function: "not_initially_pinned", methods: { exists: 1 } };
-    expectR5Diagnostic(
-      pathMethodViolations(contents, path, {
-        initialBaseline: [entry],
-        baseline: [entry, added],
-      }),
-      "is not part of the shrink-only baseline",
-    );
-
-    const empty = { ...entry, function: "empty_entry", methods: {} };
-    expectR5Diagnostic(
-      pathMethodViolations(contents, path, {
-        initialBaseline: [entry, empty],
-        baseline: [entry, empty],
-      }),
-      "has no counted reaches and must be removed",
-    );
-
-    expectR5Diagnostic(
-      pathMethodViolations(contents, path, {
-        initialBaseline: [entry],
-        baseline: [entry],
-        presentPaths: [],
-      }),
-      "pinned expect path src-tauri/src/main.rs is not present",
+      "R5: expect(clippy::disallowed_methods) can suppress disallowed Path methods",
     );
   });
 });

@@ -1,5 +1,4 @@
 import { mkdtemp, mkdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,7 +8,6 @@ import {
   checkRustReleaseSurface,
   DEAD_CODE_ALLOWLIST,
 } from "./check-rust-release-surface.mjs";
-import { classifyRustTestOnlySources } from "./rust-test-only.mjs";
 
 export const LEGACY_ALLOWED_FILE = "src-tauri/src/infra/path_authority.rs";
 
@@ -144,8 +142,8 @@ export function expectCliStatus(result, expectedStatus) {
 
 export const CHECKOUT_MAIN = new Map(CHECKOUT_FILES).get("src-tauri/src/main.rs");
 
-export function pathMethodViolations(contents, path = "src-tauri/src/probe.rs", options = {}) {
-  return checkPathMethodExpectations(new Map([[path, contents]]), options);
+export function pathMethodViolations(contents, path = "src-tauri/src/probe.rs") {
+  return checkPathMethodExpectations(new Map([[path, contents]]));
 }
 
 export function r5Violations(path, contents, extraSources = []) {
@@ -156,20 +154,6 @@ export function r5Violations(path, contents, extraSources = []) {
   return checkRustReleaseSurface(entries, DEAD_CODE_ALLOWLIST, { includeR5: true }).filter((line) =>
     line.includes("R5:"),
   );
-}
-
-export function customExpectBaseline(path, contents, functionName, methods) {
-  const analysis = classifyRustTestOnlySources(new Map([[path, contents]]), undefined, {
-    includeAnalysis: true,
-  }).analysis.get(path);
-  const item = analysis.functionItems.find((candidate) => candidate.name === functionName);
-  const normalised = item.text.replace(/\r\n?/g, "\n").replace(/\s+/g, " ").trim();
-  return {
-    path,
-    function: functionName,
-    sha256: createHash("sha256").update(normalised).digest("hex"),
-    methods,
-  };
 }
 
 export function expectR5Diagnostic(violations, diagnostic) {
