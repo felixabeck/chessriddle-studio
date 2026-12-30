@@ -29,6 +29,7 @@ type PreferenceCase = {
         | "coverageMinGamesAtom"
         | "materialDisplayAtom"
         | "defaultPanelTabAtom"
+        | "defaultRepertoirePanelTabAtom"
         | "engineStartModeAtom"
         | "lastUsedEnginesAtom"
         | "coachReadAloudAtom"
@@ -123,8 +124,15 @@ const preferences: PreferenceCase[] = [
         key: "default-panel-tab",
         atomName: "defaultPanelTabAtom",
         defaultValue: "info",
+        invalidValues: ["practice", "repertoire", "Info", "", 0, null],
+        validValues: ["info", "analysis", "report", "database", "annotate", "coach"],
+    },
+    {
+        key: "default-repertoire-panel-tab",
+        atomName: "defaultRepertoirePanelTabAtom",
+        defaultValue: "repertoire",
         invalidValues: ["practice", "Info", "", 0, null],
-        validValues: ["info", "analysis", "database", "annotate"],
+        validValues: ["repertoire", "info", "analysis", "report", "database", "annotate", "coach"],
     },
     {
         key: "engine-start-mode",

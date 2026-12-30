@@ -2,10 +2,10 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、将章节显示为单棵树或列表、将变化归入分组、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库文件中的对局称为章节，例如每个变例一章。打开开局库文件时，所有章节会合并为一棵树显示（见下文）。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
+开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库文件中的对局称为章节，例如每个变例一章。打开开局库文件时，所有章节会合并为一棵树显示（见下文）。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。可通过[[setting:default-repertoire-panel-tab]]选择其他面板。
 
 要创建开局库，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.NewRepertoire.Title}}（或在 [[page:library]] 中创建开局库文件）。输入 {{label:Common.Name}}，选择 {{label:Common.WHITE}} 或 {{label:Common.BLACK}}，也可以在 {{label:Home.Card.NewRepertoire.FromPgn}} 下选择或粘贴 PGN，然后点击 {{label:Common.Create}}。该 PGN 中的每一局都会成为新开局库中的一个章节；无法读取或会丢失着法或注释的对局会被略过，并在报告中列出其名称。报告还会说明有多少章节因属于另一方颜色或从其他局面开始而不在树中。如果 PGN 将其对局标记为某一方颜色，开局库会采用该颜色，而不是您选择的颜色，报告也会说明这一点。您还可以在 {{label:Home.Card.ImportGame.Title}} 中勾选 {{label:Import.SaveToCollection}} 并将文件类型设为 {{label:Files.FileType.Repertoire}} 来导入 PGN。
 

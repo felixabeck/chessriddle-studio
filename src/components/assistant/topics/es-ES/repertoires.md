@@ -2,10 +2,10 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, consulta sus capítulos como un solo árbol o como una lista, ordena sus líneas en grupos, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. Las partidas de un archivo de repertorio se llaman capítulos, por ejemplo uno por variante. Al abrir un archivo de repertorio, todos sus capítulos se muestran combinados en un solo árbol (ver más abajo). El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
+Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. Las partidas de un archivo de repertorio se llaman capítulos, por ejemplo uno por variante. Al abrir un archivo de repertorio, todos sus capítulos se muestran combinados en un solo árbol (ver más abajo). El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}. Con [[setting:default-repertoire-panel-tab]] eliges otro panel.
 
 Para crear un repertorio, abre [[page:new-tab]] y haz clic en {{label:Home.Card.NewRepertoire.Title}} (o crea un archivo de repertorio en [[page:library]]). Introduce un {{label:Common.Name}}, elige {{label:Common.WHITE}} o {{label:Common.BLACK}}, selecciona o pega opcionalmente un PGN en {{label:Home.Card.NewRepertoire.FromPgn}} y haz clic en {{label:Common.Create}}. Cada partida de ese PGN pasa a ser un capítulo del nuevo repertorio; una partida que no se pueda leer, o que perdería jugadas o comentarios, queda fuera y se indica en el informe. El informe también indica cuántos capítulos no forman parte del árbol, por ser del otro color o empezar en otra posición. Si el PGN marca sus partidas para un color, el repertorio toma ese color y no el que elegiste, y el informe lo dice. También puedes importar un PGN desde {{label:Home.Card.ImportGame.Title}} con {{label:Import.SaveToCollection}} activado y tipo de archivo {{label:Files.FileType.Repertoire}}.
 

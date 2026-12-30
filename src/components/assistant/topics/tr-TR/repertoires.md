@@ -2,10 +2,10 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, bölümlerini tek bir ağaç veya liste halinde görme, varyantlarını gruplara ayırma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir parça üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar dosyasının oyunlarına bölüm denir, örneğin her varyant için bir bölüm. Bir repertuvar dosyasını açmak tüm bölümlerini tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
+Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar dosyasının oyunlarına bölüm denir, örneğin her varyant için bir bölüm. Bir repertuvar dosyasını açmak tüm bölümlerini tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır. [[setting:default-repertoire-panel-tab]] ile başka bir panel seçilir.
 
 Repertuvar oluşturmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.NewRepertoire.Title}} öğesine tıklayın (veya [[page:library]] içinde bir repertuvar dosyası oluşturun). Bir {{label:Common.Name}} girin, {{label:Common.WHITE}} veya {{label:Common.BLACK}} seçin, isteğe bağlı olarak {{label:Home.Card.NewRepertoire.FromPgn}} altında bir PGN seçin ya da yapıştırın ve {{label:Common.Create}} düğmesine tıklayın. O PGN'deki her oyun yeni repertuvarın bir bölümü olur; okunamayan ya da hamle veya yorum kaybedecek bir oyun dışarıda bırakılır ve raporda adıyla belirtilir. Rapor, diğer renk için olduğundan veya başka bir konumdan başladığından kaç bölümün ağacın parçası olmadığını da söyler. PGN oyunlarını bir renk için işaretliyorsa repertuvar seçtiğiniz rengi değil o rengi alır ve rapor bunu belirtir. Ayrıca {{label:Import.SaveToCollection}} açık ve dosya türü {{label:Files.FileType.Repertoire}} olacak şekilde {{label:Home.Card.ImportGame.Title}} üzerinden de PGN içe aktarabilirsiniz.
 

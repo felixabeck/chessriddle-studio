@@ -136,6 +136,7 @@ test("board and analysis rows keep the specified group membership and order", ()
     ]);
     expect(idsFor("analysis", "layoutSaving")).toEqual([
         "default-panel-tab",
+        "default-repertoire-panel-tab",
         "engine-start",
         "board-layout",
         "auto-save",

@@ -49,6 +49,7 @@ import {
   boardTabsHiddenFamily,
   clockEntryFocusFamily,
   reportModalOpenFamily,
+  effectivePanelTab,
   tabFamily,
   enableAllByHandFamily,
   practiceMoveControllerFamily,
@@ -525,8 +526,9 @@ function BoardAnalysis() {
   const stripTabIds = stripTabs.map((item) => item.value);
   // Fallback never shows Practice (keeps training mode aligned with the stored selection) and never
   // shows Photo (avoids loading the lazy scoresheet panel on fallback); stored selection is not rewritten.
-  const shownTab = stripTabIds.includes(currentTabSelected)
-    ? currentTabSelected
+  const effectiveTab = effectivePanelTab(currentTabSelected, coachEnabled);
+  const shownTab = stripTabIds.includes(effectiveTab)
+    ? effectiveTab
     : stripTabIds.includes("annotate")
       ? "annotate"
       : (stripTabIds.find((id) => id !== "practice" && id !== "photo" && id !== "book") ??

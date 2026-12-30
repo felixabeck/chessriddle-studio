@@ -2,10 +2,10 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se kapitlene som ett tre eller som en liste, sorter linjene i grupper, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Partiene i en repertoarfil kalles kapitler, for eksempel ett per variant. Når du åpner en repertoarfil, vises alle kapitlene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
+Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Partiene i en repertoarfil kalles kapitler, for eksempel ett per variant. Når du åpner en repertoarfil, vises alle kapitlene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}. Med [[setting:default-repertoire-panel-tab]] velger du et annet panel.
 
 For å opprette et repertoar åpner du [[page:new-tab]] og klikker {{label:Home.Card.NewRepertoire.Title}} (eller oppretter en repertoarfil i [[page:library]]). Skriv inn et {{label:Common.Name}}, velg {{label:Common.WHITE}} eller {{label:Common.BLACK}}, velg eller lim inn en PGN under {{label:Home.Card.NewRepertoire.FromPgn}} om ønskelig, og klikk {{label:Common.Create}}. Hvert parti i denne PGN-filen blir et kapittel i det nye repertoaret; et parti som ikke kan leses, eller som ville miste trekk eller kommentarer, utelates og nevnes i rapporten. Rapporten sier også hvor mange kapitler som ikke hører til treet, fordi de er for den andre fargen eller starter i en annen stilling. Når PGN-filen merker partiene sine for en farge, får repertoaret den fargen og ikke den du valgte, og rapporten sier det. Du kan også importere en PGN fra {{label:Home.Card.ImportGame.Title}} med {{label:Import.SaveToCollection}} på og filtypen {{label:Files.FileType.Repertoire}}.
 

@@ -2,10 +2,10 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, przeglądaj jego rozdziały jako jedno drzewo lub jako listę, układaj jego warianty w grupy, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Partie pliku repertuaru nazywają się rozdziałami, na przykład po jednym na wariant. Otwarcie pliku repertuaru pokazuje wszystkie jego rozdziały połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
+Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Partie pliku repertuaru nazywają się rozdziałami, na przykład po jednym na wariant. Otwarcie pliku repertuaru pokazuje wszystkie jego rozdziały połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}. Inny panel wybierzesz w ustawieniu [[setting:default-repertoire-panel-tab]].
 
 Aby utworzyć repertuar, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.NewRepertoire.Title}} (albo utwórz plik repertuaru w [[page:library]]). Wpisz {{label:Common.Name}}, wybierz {{label:Common.WHITE}} lub {{label:Common.BLACK}}, opcjonalnie wskaż lub wklej PGN w sekcji {{label:Home.Card.NewRepertoire.FromPgn}} i kliknij {{label:Common.Create}}. Każda partia z tego pliku PGN staje się rozdziałem nowego repertuaru; partia, której nie da się wczytać lub która straciłaby ruchy albo komentarze, zostaje pominięta i wskazana w raporcie. Raport podaje też, ile rozdziałów nie należy do drzewa, bo są dla drugiego koloru albo zaczynają się w innej pozycji. Gdy PGN oznacza swoje partie dla jakiegoś koloru, repertuar przyjmuje ten kolor, a nie wybrany przez ciebie, i raport o tym informuje. Możesz też zaimportować PGN w oknie {{label:Home.Card.ImportGame.Title}} z zaznaczoną opcją {{label:Import.SaveToCollection}} i typem pliku {{label:Files.FileType.Repertoire}}.
 

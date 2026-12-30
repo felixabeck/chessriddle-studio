@@ -1041,9 +1041,11 @@ test.each([true, false])(
 test.each([
   { preference: true, defaultPanel: "database", panel: "info" },
   { preference: false, defaultPanel: "database", panel: "database" },
+  { preference: true, defaultPanel: "report", panel: "info" },
+  { preference: false, defaultPanel: "report", panel: "report" },
   { preference: true, defaultPanel: "analysis", panel: "analysis" },
 ] as const)(
-  "a game opened with hidden moves never starts on the Database panel ($preference, $defaultPanel)",
+  "a game opened with hidden moves never starts on the Database or Report panel ($preference, $defaultPanel)",
   async ({ preference, defaultPanel, panel }) => {
     // A board's panel starts from the setting in the app's default store.
     const appStore = getDefaultStore();

@@ -2453,3 +2453,12 @@ finding ids and date.
 - **Decided by the implementing session (not Felix's words):** only automatic review compares again, and only games inside the review window, after the games that still need a review. A repertoire that could not be read in full changes no result.
 - **Finding:** f-20261229-45.
 - **Date:** 2026-12-29.
+
+## 2026-12-30 — The panel a repertoire opens on is a setting, and Coach and Report are choices
+
+- **Question:** A repertoire always opened on its Repertoire panel, whatever the setting "Default panel" said, and that setting did not offer the Coach. Should a repertoire follow the setting, and which panels should it offer?
+- **Choice (Felix, 2026-12-30, accepting the recommendation):** Two settings. "Default panel" (every other board, default Info) offers Info, Analysis, Report, Database, Annotate and Coach. "Default panel for repertoires" offers the same and Repertoire, which stays its default. The Coach can change both. A change applies to boards opened afterwards.
+- **Felix's words (verbatim, 2026-12-30):** "Currently when I open a new file, it always starts at repertoire. Why at repertoire? And why not info? Because info is the default. And why is there not coach in the list? Shouldn't there be coach? As well as a selectable default in the settings?" On the proposal: "Do everything as you recommend."
+- **Ruled out:** One setting for every board: with Info as its default, players would lose the opening tree with the database statistics as the first view of a repertoire (friend's row 34, 2026-12-06).
+- **Decided by the implementing session (not Felix's words):** a game opened with hidden moves does not start on Report either, but on Info, as it already did for Database, because a stored review shows the game's mistakes. Practice is not offered, as before. A board with a chess book still opens on its Book panel.
+- **Date:** 2026-12-30.

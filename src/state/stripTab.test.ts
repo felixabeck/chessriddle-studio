@@ -1,6 +1,6 @@
-import { createStore } from "jotai";
+import { createStore, getDefaultStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { tabFamily, tabsAtom } from "./atoms";
+import { defaultPanelTabAtom, defaultRepertoirePanelTabAtom, tabFamily, tabsAtom } from "./atoms";
 import {
     opponentPreparationAtom,
     type StoredOpponentPreparation,
@@ -168,6 +168,24 @@ describe("the strip tab a board starts on", () => {
         // A chosen panel stays chosen.
         store.set(tabFamily("start-rep"), "info");
         expect(store.get(tabFamily("start-rep"))).toBe("info");
+    });
+
+    test("a repertoire board follows its own default panel, every other board the general one", () => {
+        const settings = getDefaultStore();
+        settings.set(defaultPanelTabAtom, "coach");
+        settings.set(defaultRepertoirePanelTabAtom, "info");
+        try {
+            const store = createStore();
+            store.set(tabsAtom, [makeRepertoireTab("start-rep"), makeGameTab("start-game")]);
+            expect(store.get(tabFamily("start-rep"))).toBe("info");
+            expect(store.get(tabFamily("start-game"))).toBe("coach");
+            // A later change leaves boards that exist where they are.
+            settings.set(defaultRepertoirePanelTabAtom, "database");
+            expect(store.get(tabFamily("start-rep"))).toBe("info");
+        } finally {
+            settings.set(defaultPanelTabAtom, "info");
+            settings.set(defaultRepertoirePanelTabAtom, "repertoire");
+        }
     });
 
     test("a request to open Practice starts there, and opening a repertoire keeps a hidden strip hidden", () => {

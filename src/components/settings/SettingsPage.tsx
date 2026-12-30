@@ -39,7 +39,11 @@ import {
   reportLinesAtom,
   chooseVariationAtom,
   defaultPanelTabAtom,
+  defaultRepertoirePanelTabAtom,
+  effectivePanelTab,
+  offeredPanelTabs,
   type DefaultPanelTab,
+  type DefaultRepertoirePanelTab,
   engineStartModeAtom,
   type EngineStartMode,
   enableBoardScrollAtom,
@@ -309,6 +313,9 @@ export default function Page() {
   const [animationSpeed, setAnimationSpeed] = useAtom(boardAnimationSpeedAtom);
   const [materialDisplay, setMaterialDisplay] = useAtom(materialDisplayAtom);
   const [defaultPanelTab, setDefaultPanelTab] = useAtom(defaultPanelTabAtom);
+  const [defaultRepertoirePanelTab, setDefaultRepertoirePanelTab] = useAtom(
+    defaultRepertoirePanelTabAtom,
+  );
   const [engineStartMode, setEngineStartMode] = useAtom(engineStartModeAtom);
   const resetBoardLayouts = useSetAtom(resetBoardLayoutsAtom);
   const [practiceGrading, setPracticeGrading] = useAtom(practiceGradingAtom);
@@ -333,6 +340,18 @@ export default function Page() {
       }).filter((setting) => setting.shown),
     [t, coachEnabled],
   );
+
+  const defaultPanelChoices = useMemo(() => {
+    const labels: Record<DefaultPanelTab, string> = {
+      info: t("Board.Tabs.Info"),
+      analysis: t("Board.Tabs.Analysis"),
+      report: t("Board.Analysis.Report"),
+      database: t("Board.Tabs.Database"),
+      annotate: t("Board.Tabs.Annotate"),
+      coach: t("Board.Tabs.Coach"),
+    };
+    return offeredPanelTabs(coachEnabled).map((value) => ({ label: labels[value], value }));
+  }, [t, coachEnabled]);
 
   const settingControls: Record<SettingId, () => React.ReactNode> = useMemo(
     () => ({
@@ -443,15 +462,21 @@ export default function Page() {
       "hide-preview-moves": () => <SettingsSwitch atom={hidePreviewMovesAtom} />,
       "default-panel-tab": () => (
         <SettingsSelect
+          data={defaultPanelChoices}
+          allowDeselect={false}
+          value={effectivePanelTab(defaultPanelTab, coachEnabled)}
+          onChange={(val) => setDefaultPanelTab(val as DefaultPanelTab)}
+        />
+      ),
+      "default-repertoire-panel-tab": () => (
+        <SettingsSelect
           data={[
-            { label: t("Board.Tabs.Info"), value: "info" },
-            { label: t("Board.Tabs.Analysis"), value: "analysis" },
-            { label: t("Board.Tabs.Database"), value: "database" },
-            { label: t("Board.Tabs.Annotate"), value: "annotate" },
+            { label: t("Board.Tabs.Repertoire"), value: "repertoire" },
+            ...defaultPanelChoices,
           ]}
           allowDeselect={false}
-          value={defaultPanelTab}
-          onChange={(val) => setDefaultPanelTab(val as DefaultPanelTab)}
+          value={effectivePanelTab(defaultRepertoirePanelTab, coachEnabled)}
+          onChange={(val) => setDefaultRepertoirePanelTab(val as DefaultRepertoirePanelTab)}
         />
       ),
       "engine-start": () => (
@@ -723,8 +748,12 @@ export default function Page() {
       setShowCoordinates,
       setAnimationSpeed,
       setMaterialDisplay,
+      coachEnabled,
+      defaultPanelChoices,
       defaultPanelTab,
       setDefaultPanelTab,
+      defaultRepertoirePanelTab,
+      setDefaultRepertoirePanelTab,
       engineStartMode,
       setEngineStartMode,
       resetBoardLayouts,

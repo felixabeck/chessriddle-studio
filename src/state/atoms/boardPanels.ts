@@ -4,7 +4,11 @@ import { atom, getDefaultStore, type SetStateAction, type WritableAtom } from "j
 import type { ReportGoMode } from "@/state/reportSettings";
 import type { MoveSquares } from "@/utils/chessops";
 import { isRepertoireTab } from "@/utils/tabFiles";
-import { defaultPanelTabAtom, hidePreviewMovesAtom } from "./preferences";
+import {
+    defaultPanelTabAtom,
+    defaultRepertoirePanelTabAtom,
+    hidePreviewMovesAtom,
+} from "./preferences";
 import { tabAtomFamily } from "./tabFamilies";
 import { currentTabAtom, tabsAtom } from "./tabs";
 
@@ -39,21 +43,22 @@ export const showVariationsFamily = tabAtomFamily((_tab: string) => atom(true));
 export const showDiagramsFamily = tabAtomFamily((_tab: string) => atom(true));
 
 /**
- * A board's selected strip tab. Until one is chosen, a repertoire board shows its Repertoire panel
- * (whether opened, restored or a new chapter draft), a board with a chess book its Book panel
- * (opened or restored), and every other board the default-panel setting as it stood when the
- * board's atom was created (the app runs on the default store); later setting changes leave
- * existing boards where they are.
+ * A board's selected strip tab. Until one is chosen, a repertoire board (whether opened, restored
+ * or a new chapter draft) shows the default panel for repertoires, a board with a chess book its
+ * Book panel (opened or restored), and every other board the default panel. Both settings count as
+ * they stood when the board's atom was created (the app runs on the default store); later setting
+ * changes leave existing boards where they are.
  */
 export const tabFamily = tabAtomFamily((tabId: string) => {
     const defaultPanel = getDefaultStore().get(defaultPanelTabAtom);
+    const defaultRepertoirePanel = getDefaultStore().get(defaultRepertoirePanelTabAtom);
     const chosen = atom<string | null>(null);
     const selected: WritableAtom<string, [SetStateAction<string>], void> = atom(
         (get) => {
             const picked = get(chosen);
             if (picked !== null) return picked;
             const tab = get(tabsAtom).find((candidate) => candidate.value === tabId);
-            if (isRepertoireTab(tab)) return "repertoire";
+            if (isRepertoireTab(tab)) return defaultRepertoirePanel;
             return tab?.book ? "book" : defaultPanel;
         },
         (get, set, update: SetStateAction<string>) =>
@@ -64,13 +69,15 @@ export const tabFamily = tabAtomFamily((tabId: string) => {
 
 /**
  * When the hide-preview-moves preference is on, the tab starts with its moves hidden. A board that
- * would start on the Database panel starts on Info instead: that panel lists this very game with
- * its continuation and would spoil it. Choosing the Database panel afterwards works as always.
+ * would start on the Database or Report panel starts on Info instead: the first lists this very
+ * game with its continuation, the second shows a stored review's mistakes, and both would spoil it.
+ * Choosing either panel afterwards works as always.
  */
 export function applyPreviewMovesHidden(store: ReturnType<typeof getDefaultStore>, tabId: string) {
     if (!store.get(hidePreviewMovesAtom)) return;
     store.set(invisibleFamily(tabId), true);
-    if (store.get(tabFamily(tabId)) === "database") {
+    const panel = store.get(tabFamily(tabId));
+    if (panel === "database" || panel === "report") {
         store.set(tabFamily(tabId), "info");
     }
 }

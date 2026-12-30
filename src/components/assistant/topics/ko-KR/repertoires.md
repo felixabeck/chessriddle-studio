@@ -2,10 +2,10 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 챕터를 하나의 트리나 목록으로 보기, 변화를 그룹으로 정리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기. 목록으로 한 포지션 아래의 변화와 내 수가 여러 개인 포지션을 볼 수 있습니다.
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 파일의 게임은 챕터라고 하며, 예를 들어 변화마다 하나씩 둡니다. 레퍼토리 파일을 열면 모든 챕터가 하나의 트리로 합쳐져 표시됩니다(아래 참조). 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다.
+레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 파일의 게임은 챕터라고 하며, 예를 들어 변화마다 하나씩 둡니다. 레퍼토리 파일을 열면 모든 챕터가 하나의 트리로 합쳐져 표시됩니다(아래 참조). 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다. [[setting:default-repertoire-panel-tab]]에서 다른 패널을 선택할 수 있습니다.
 
 레퍼토리를 만들려면 [[page:new-tab]]을 열고 {{label:Home.Card.NewRepertoire.Title}}을(를) 클릭하거나([[page:library]]에서 레퍼토리 파일을 만들 수도 있음) {{label:Common.Name}}을 입력하고 {{label:Common.WHITE}} 또는 {{label:Common.BLACK}}을 선택한 뒤 선택적으로 {{label:Home.Card.NewRepertoire.FromPgn}}에서 PGN을 고르거나 붙여 넣고 {{label:Common.Create}}을(를) 클릭하세요. 그 PGN의 모든 게임이 새 레퍼토리의 챕터가 되며, 읽을 수 없거나 수 또는 주석이 손실되는 게임은 제외되고 보고서에 이름이 나옵니다. 보고서에는 다른 색용이거나 다른 국면에서 시작해 트리에 포함되지 않는 챕터 수도 나옵니다. PGN의 게임에 색이 표시되어 있으면 레퍼토리는 선택한 색이 아니라 그 색이 되며, 보고서에 그렇게 나옵니다. {{label:Import.SaveToCollection}}을 켜고 파일 유형을 {{label:Files.FileType.Repertoire}}로 설정해 {{label:Home.Card.ImportGame.Title}}에서 PGN을 가져올 수도 있습니다.
 

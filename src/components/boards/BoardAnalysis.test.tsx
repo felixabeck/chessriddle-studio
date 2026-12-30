@@ -1455,8 +1455,8 @@ describe("BoardAnalysis", () => {
   test("a build without the Coach has no Coach tab, panel or shortcut", async () => {
     const { headings, selected, shortcut } = await renderCoachChoice();
     expect(headings).not.toContain("Board.Tabs.Coach");
-    // A stored choice of the Coach is derived around, not rewritten.
-    expect(selected).toBe("Board.Tabs.Annotate");
+    // Info stands in for a stored choice of the Coach, which is not rewritten.
+    expect(selected).toBe("Board.Tabs.Info");
     expect(jotaiStore.get(tabFamily(tabId))).toBe("coach");
     expect(container.querySelector('[data-testid="coach-panel"]')).toBeNull();
     expect(shortcut).toBeUndefined();

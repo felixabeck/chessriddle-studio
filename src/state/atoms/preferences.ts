@@ -306,8 +306,18 @@ export const boardAnimationSpeedAtom = atomWithStorage<BoardAnimationSpeed>(
     "normal",
     createZodStorage(z.enum(BOARD_ANIMATION_SPEEDS), localStorage),
 );
-/** Side-panel tab a board opens on. Practice is not offered: repertoires open it only on request. */
-export const DEFAULT_PANEL_TABS = ["info", "analysis", "database", "annotate"] as const;
+/**
+ * Side-panel tab a board opens on; a repertoire's board follows `DEFAULT_REPERTOIRE_PANEL_TABS`.
+ * Practice is in neither list: repertoires open it only on request.
+ */
+export const DEFAULT_PANEL_TABS = [
+    "info",
+    "analysis",
+    "report",
+    "database",
+    "annotate",
+    "coach",
+] as const;
 export type DefaultPanelTab = (typeof DEFAULT_PANEL_TABS)[number];
 // Hydrated with the document's eager preferences, so `tabFamily` sees the stored choice even when
 // no settings page has mounted it.
@@ -316,6 +326,27 @@ export const defaultPanelTabAtom = documentPreferences.atomWithStorage<DefaultPa
     "info",
     createZodStorage(z.enum(DEFAULT_PANEL_TABS), localStorage),
 );
+/** Side-panel tab a repertoire's board opens on. */
+export const DEFAULT_REPERTOIRE_PANEL_TABS = ["repertoire", ...DEFAULT_PANEL_TABS] as const;
+export type DefaultRepertoirePanelTab = (typeof DEFAULT_REPERTOIRE_PANEL_TABS)[number];
+// Hydrated eagerly for `tabFamily`, like `defaultPanelTabAtom`.
+export const defaultRepertoirePanelTabAtom =
+    documentPreferences.atomWithStorage<DefaultRepertoirePanelTab>(
+        "default-repertoire-panel-tab",
+        "repertoire",
+        createZodStorage(z.enum(DEFAULT_REPERTOIRE_PANEL_TABS), localStorage),
+    );
+/** The default panels to offer: the Coach only where it is available. */
+export function offeredPanelTabs(coachEnabled: boolean): readonly DefaultPanelTab[] {
+    return DEFAULT_PANEL_TABS.filter((panel) => panel !== "coach" || coachEnabled);
+}
+/** The panel shown for a stored one: Info stands in for the Coach while it is not available. */
+export function effectivePanelTab<Panel extends string>(
+    panel: Panel,
+    coachEnabled: boolean,
+): Panel | "info" {
+    return panel === "coach" && !coachEnabled ? "info" : panel;
+}
 export const showCoordinatesAtom = documentPreferences.atomWithStorage<CoordinateMode>(
     "show-coordinates-v2",
     "no",

@@ -2,10 +2,10 @@
 id: repertoires
 title: Openingsrepertoires
 summary: Maak een repertoire, bekijk de hoofdstukken als boom of lijst, verdeel varianten over groepen, importeer en voeg varianten toe, benoem stellingen en werk aan één deel, bouw dekking op met een referentiedatabase, oefen met gespreid herhalen, houd meerdere eigen antwoorden in één stelling, en volg open varianten en zetverwisselingen. Lijsten tonen de varianten na een stelling en de stellingen met meerdere antwoorden van jou.
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-Repertoires zijn PGN-bestanden van het type Repertoire die de tabs {{label:Board.Tabs.Repertoire}} en {{label:Board.Tabs.Practice}} aan het analysebord toevoegen. De partijen van een repertoirebestand heten hoofdstukken, bijvoorbeeld één per variant. Als je een repertoirebestand opent, worden alle hoofdstukken samengevoegd tot één boom getoond (zie hieronder). Het bord van een repertoire opent met {{label:Board.Tabs.Repertoire}}.
+Repertoires zijn PGN-bestanden van het type Repertoire die de tabs {{label:Board.Tabs.Repertoire}} en {{label:Board.Tabs.Practice}} aan het analysebord toevoegen. De partijen van een repertoirebestand heten hoofdstukken, bijvoorbeeld één per variant. Als je een repertoirebestand opent, worden alle hoofdstukken samengevoegd tot één boom getoond (zie hieronder). Het bord van een repertoire opent met {{label:Board.Tabs.Repertoire}}. Met [[setting:default-repertoire-panel-tab]] kies je een ander paneel.
 
 Om een repertoire te maken, open je [[page:new-tab]] en klik je op {{label:Home.Card.NewRepertoire.Title}} (of maak je een repertoirebestand in [[page:library]]). Voer een {{label:Common.Name}} in, kies {{label:Common.WHITE}} of {{label:Common.BLACK}}, kies of plak eventueel een PGN onder {{label:Home.Card.NewRepertoire.FromPgn}} en klik op {{label:Common.Create}}. Elke partij van die PGN wordt een hoofdstuk van het nieuwe repertoire; een partij die niet kan worden gelezen of zetten of commentaar zou verliezen, wordt weggelaten en in het verslag genoemd. Het verslag noemt ook hoeveel hoofdstukken niet bij de boom horen, omdat ze voor de andere kleur zijn of vanuit een andere stelling beginnen. Als de PGN haar partijen voor een kleur markeert, krijgt het repertoire die kleur en niet de gekozen kleur, en het verslag zegt dat. Je kunt een PGN ook importeren via {{label:Home.Card.ImportGame.Title}} met {{label:Import.SaveToCollection}} ingeschakeld en het bestandstype {{label:Files.FileType.Repertoire}}.
 

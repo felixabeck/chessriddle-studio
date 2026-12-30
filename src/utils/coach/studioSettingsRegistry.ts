@@ -6,6 +6,7 @@ import type { Atoms } from "@/state/aiTurnController";
 import {
     BOARD_ANIMATION_SPEEDS,
     DEFAULT_PANEL_TABS,
+    DEFAULT_REPERTOIRE_PANEL_TABS,
     ENGINE_START_MODES,
     MATERIAL_DISPLAY_MODES,
     MOVE_METHODS,
@@ -29,6 +30,7 @@ import {
     chooseVariationAtom,
     coverageMinGamesAtom,
     defaultPanelTabAtom,
+    defaultRepertoirePanelTabAtom,
     enableBoardScrollAtom,
     engineStartModeAtom,
     eraseDrawablesOnClickAtom,
@@ -303,6 +305,8 @@ export const STUDIO_SETTINGS: Record<StudioSettingKey, StudioSetting> = {
     autoSave: flag(autoSaveAtom),
     materialDisplay: choice(materialDisplayAtom, MATERIAL_DISPLAY_MODES),
     defaultPanelTab: choice(defaultPanelTabAtom, DEFAULT_PANEL_TABS),
+    // Which side panel a repertoire's board opens on; other boards follow defaultPanelTab.
+    defaultRepertoirePanelTab: choice(defaultRepertoirePanelTabAtom, DEFAULT_REPERTOIRE_PANEL_TABS),
     // Which engines a board starts by itself the first time it is shown.
     engineStart: choice(engineStartModeAtom, ENGINE_START_MODES),
     soundVolume: fraction(soundVolumeAtom, 0, 1),

@@ -2,10 +2,10 @@
 id: repertoires
 title: Repertoar pembukaan
 summary: Buat repertoar, lihat babnya sebagai pohon atau daftar, kelompokkan varian, impor dan tambahkan varian, beri nama posisi dan kerjakan satu bagian, bangun cakupan terhadap basis data referensi, berlatih dengan pengulangan berjarak, simpan beberapa balasan sendiri dalam satu posisi, dan lacak varian terbuka serta transposisi. Daftar menampilkan varian di bawah sebuah posisi dan posisi dengan beberapa balasan Anda.
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-Repertoar adalah berkas PGN berjenis Repertoar yang menambahkan tab {{label:Board.Tabs.Repertoire}} dan {{label:Board.Tabs.Practice}} ke papan analisis. Partai dalam berkas repertoar disebut bab, misalnya satu bab per varian. Membuka berkas repertoar menampilkan semua babnya digabung menjadi satu pohon (lihat di bawah). Papan sebuah repertoar terbuka di {{label:Board.Tabs.Repertoire}}.
+Repertoar adalah berkas PGN berjenis Repertoar yang menambahkan tab {{label:Board.Tabs.Repertoire}} dan {{label:Board.Tabs.Practice}} ke papan analisis. Partai dalam berkas repertoar disebut bab, misalnya satu bab per varian. Membuka berkas repertoar menampilkan semua babnya digabung menjadi satu pohon (lihat di bawah). Papan sebuah repertoar terbuka di {{label:Board.Tabs.Repertoire}}. Pilih panel lain dengan [[setting:default-repertoire-panel-tab]].
 
 Untuk membuat repertoar, buka [[page:new-tab]] dan klik {{label:Home.Card.NewRepertoire.Title}} (atau buat berkas repertoar di [[page:library]]). Masukkan {{label:Common.Name}}, pilih {{label:Common.WHITE}} atau {{label:Common.BLACK}}, jika mau pilih atau tempelkan PGN di {{label:Home.Card.NewRepertoire.FromPgn}}, dan klik {{label:Common.Create}}. Setiap partai dalam PGN itu menjadi bab repertoar baru; partai yang tidak dapat dibaca, atau yang akan kehilangan langkah atau komentar, tidak disertakan dan disebutkan dalam laporan. Laporan itu juga menyebutkan berapa bab yang bukan bagian dari pohon karena untuk warna lain atau dimulai dari posisi lain. Jika PGN menandai partainya untuk suatu warna, repertoar memakai warna itu, bukan warna yang Anda pilih, dan laporan menyatakannya. Anda juga dapat mengimpor PGN dari {{label:Home.Card.ImportGame.Title}} dengan {{label:Import.SaveToCollection}} aktif dan jenis berkas {{label:Files.FileType.Repertoire}}.
 

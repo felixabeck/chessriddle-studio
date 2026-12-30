@@ -2,10 +2,10 @@
 id: repertoires
 title: オープニングレパートリー
 summary: レパートリーを作り、章をツリーまたは一覧で見て、手順をグループに分け、手順をインポート・追加し、局面に名前を付けて一部分に取り組み、参照データベースに対するカバー率を高め、間隔反復で練習し、1 つの局面に自分の応手を複数持ち、未完成の変化と手順前後を把握します。一覧では、ある局面より先の手順と、自分の応手が複数ある局面を見られます。
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-レパートリーは、種類が「レパートリー」の PGN ファイルで、分析盤に「{{label:Board.Tabs.Repertoire}}」タブと「{{label:Board.Tabs.Practice}}」タブが加わります。レパートリーのファイルの対局は「章」と呼びます。たとえば、変化ごとに 1 つの章にします。レパートリーのファイルを開くと、すべての章が 1 つのツリーにまとまって表示されます（下記参照）。レパートリーの盤は「{{label:Board.Tabs.Repertoire}}」で開きます。
+レパートリーは、種類が「レパートリー」の PGN ファイルで、分析盤に「{{label:Board.Tabs.Repertoire}}」タブと「{{label:Board.Tabs.Practice}}」タブが加わります。レパートリーのファイルの対局は「章」と呼びます。たとえば、変化ごとに 1 つの章にします。レパートリーのファイルを開くと、すべての章が 1 つのツリーにまとまって表示されます（下記参照）。レパートリーの盤は「{{label:Board.Tabs.Repertoire}}」で開きます。別のパネルは[[setting:default-repertoire-panel-tab]]で選べます。
 
 レパートリーを作るには、[[page:new-tab]] を開いて「{{label:Home.Card.NewRepertoire.Title}}」をクリックします（[[page:library]] でレパートリーのファイルを作ることもできます）。「{{label:Common.Name}}」を入力し、「{{label:Common.WHITE}}」または「{{label:Common.BLACK}}」を選び、必要なら「{{label:Home.Card.NewRepertoire.FromPgn}}」で PGN を選ぶか貼り付けて、「{{label:Common.Create}}」をクリックします。その PGN の対局は、それぞれ新しいレパートリーの章になります。読み込めない対局や、手やコメントが失われる対局は除かれ、報告に名前が載ります。報告には、もう一方の色のものか別の局面から始まるためにツリーに含まれない章の数も示されます。PGN の対局にどちらの色用かが記されている場合、レパートリーは選んだ色ではなくその色になり、報告にもそう示されます。「{{label:Home.Card.ImportGame.Title}}」で「{{label:Import.SaveToCollection}}」をオンにし、ファイルの種類を「{{label:Files.FileType.Repertoire}}」にして PGN をインポートすることもできます。
 

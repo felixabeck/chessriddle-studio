@@ -1,5 +1,5 @@
 import { emojiOf } from "@/components/common/iconCatalog";
-import { offersTitleBarChoice } from "@/state/atoms";
+import { offeredPanelTabs, offersTitleBarChoice } from "@/state/atoms";
 
 /** Tab order of the settings browser; titles come from `settingCategoryTitle` below; category descriptions live in SettingsPage `categoryInfo`; emoji come from the icon catalogue. */
 export const SETTING_CATEGORIES = [
@@ -468,15 +468,22 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             group: "layoutSaving",
             title: t("Settings.DefaultPanel"),
             description: t("Settings.DefaultPanel.Desc"),
+            keywords: ["default", "panel", "tab", "open", ...offeredPanelTabs(facts.coachEnabled)],
+            shown: true,
+        },
+        {
+            id: "default-repertoire-panel-tab",
+            category: "analysis",
+            group: "layoutSaving",
+            title: t("Settings.DefaultRepertoirePanel"),
+            description: t("Settings.DefaultRepertoirePanel.Desc"),
             keywords: [
                 "default",
                 "panel",
                 "tab",
                 "open",
-                "info",
-                "analysis",
-                "database",
-                "annotate",
+                "repertoire",
+                ...offeredPanelTabs(facts.coachEnabled),
             ],
             shown: true,
         },

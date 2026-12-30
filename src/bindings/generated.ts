@@ -7823,7 +7823,7 @@ export type StudioSettingKey = "fontSize" | "pieceSize" | "pieceSet" | "boardIma
 /**
  * The system's title bar instead of Studio's; only where Settings offers the choice.
  */
-"nativeTitleBar" | "restoreOpenTabs" | "spellCheck" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "lastMoveHighlightColor" | "lastMoveHighlightOpacity" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | 
+"nativeTitleBar" | "restoreOpenTabs" | "spellCheck" | "moveMethod" | "moveInput" | "autoPromote" | "flipBoardAfterMove" | "showDests" | "moveHighlight" | "lastMoveHighlightColor" | "lastMoveHighlightOpacity" | "showArrows" | "showVariationArrows" | "snapArrows" | "showConsecutiveArrows" | "eraseDrawablesOnClick" | "enableBoardScroll" | "chooseVariation" | "previewBoardOnHover" | "hidePreviewMoves" | "autoSave" | "materialDisplay" | "defaultPanelTab" | "defaultRepertoirePanelTab" | "engineStart" | "soundVolume" | "soundCollection" | "moveNotation" | "practiceGrading" | "practiceNewPerSession" | "practiceTrainMinutes" | "repertoireDepth" | "hidePuzzleRating" | "progressivePuzzles" | 
 /**
  * The offline puzzles' lowest and highest rating.
  */

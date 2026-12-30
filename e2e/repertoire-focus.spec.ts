@@ -6,6 +6,7 @@ import {
     expectButtonUncut,
     filesWorkspaceCommands,
     filesWorkspaceFixture,
+    gotoPreservingStorage,
     preserveStorageForReload,
     scrollbarFreeScreenshot,
     seedBoardLayouts,
@@ -764,4 +765,46 @@ test("repertoire-focus: the Repertoire panel's table goes to a move, adds a data
     await preserveStorageForReload(page);
     await expect(repertoireTab).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-focus: a repertoire opens on the panel chosen in Settings, another board on its own", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    await mockScenario({
+        commands: { ...buildCommands(), coach_available: { result: true } },
+    });
+    await page.goto("/settings");
+    await page.locator('[data-settings-category="analysis"]').click();
+    const boards = page.locator('[data-setting-id="default-panel-tab"]');
+    const repertoires = page.locator('[data-setting-id="default-repertoire-panel-tab"]');
+    await boards.scrollIntoViewIfNeeded();
+    await expect(boards.getByRole("textbox")).toHaveValue("Info");
+    await expect(repertoires.getByRole("textbox")).toHaveValue("Repertoire");
+
+    await boards.getByRole("textbox").click();
+    await page.getByRole("option", { name: "Coach", exact: true }).click();
+    await repertoires.getByRole("textbox").click();
+    await page.getByRole("option", { name: "Info", exact: true }).click();
+    await expect(boards.getByRole("textbox")).toHaveValue("Coach");
+    await expect(repertoires.getByRole("textbox")).toHaveValue("Info");
+    await waitForFontsSettled(page);
+    await expect(boards).toHaveScreenshot("default-panel-setting.png");
+    await expect(repertoires).toHaveScreenshot("default-repertoire-panel-setting.png");
+
+    // The library folder is kept with the settings, so none has to be chosen here.
+    await gotoPreservingStorage(page, "/library");
+    await selectFilesTreeRow(page, repertoireFile.name);
+    await page.locator('[data-line-index="0"] [role="button"]').dblclick();
+    await expect(page).toHaveURL("/");
+    const panelTab = (panel: string) => page.locator(`[data-panel-tab="${panel}"]`);
+    await expect(panelTab("info")).toHaveAttribute("aria-selected", "true");
+    await expect(panelTab("repertoire")).toHaveAttribute("aria-selected", "false");
+    await capture("default-repertoire-panel-info");
+
+    await page.getByRole("button", { name: "New Tab", exact: true }).click();
+    await page.getByRole("button", { name: /^Analysis Board$/ }).click();
+    await expect(panelTab("coach")).toHaveAttribute("aria-selected", "true");
+    await expect(panelTab("repertoire")).toHaveCount(0);
 });

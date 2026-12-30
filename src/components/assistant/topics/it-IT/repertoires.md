@@ -2,10 +2,10 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi i suoi capitoli come un unico albero o come elenco, ordina le sue linee in gruppi, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: c67721dc8d28be74
+source: baeaeffde9379435
 ---
 
-I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Le partite di un file di repertorio si chiamano capitoli, ad esempio uno per variante. Aprendo un file di repertorio, tutti i suoi capitoli vengono mostrati uniti in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
+I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Le partite di un file di repertorio si chiamano capitoli, ad esempio uno per variante. Aprendo un file di repertorio, tutti i suoi capitoli vengono mostrati uniti in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}. Con [[setting:default-repertoire-panel-tab]] scegli un altro pannello.
 
 Per creare un repertorio, apri [[page:new-tab]] e fai clic su {{label:Home.Card.NewRepertoire.Title}} (oppure crea un file di repertorio in [[page:library]]). Inserisci un {{label:Common.Name}}, scegli {{label:Common.WHITE}} o {{label:Common.BLACK}}, seleziona o incolla facoltativamente un PGN sotto {{label:Home.Card.NewRepertoire.FromPgn}} e fai clic su {{label:Common.Create}}. Ogni partita di quel PGN diventa un capitolo del nuovo repertorio; una partita che non può essere letta, o che perderebbe mosse o commenti, viene esclusa e indicata nel resoconto. Il resoconto dice anche quanti capitoli non fanno parte dell’albero, perché sono per l’altro colore o iniziano da un’altra posizione. Se il PGN contrassegna le sue partite per un colore, il repertorio prende quel colore e non quello scelto da te, e il resoconto lo dice. Puoi anche importare un PGN da {{label:Home.Card.ImportGame.Title}} attivando {{label:Import.SaveToCollection}} con tipo file {{label:Files.FileType.Repertoire}}.
 

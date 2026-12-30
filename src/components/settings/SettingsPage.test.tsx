@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   boardBorderAtom,
   defaultPanelTabAtom,
+  defaultRepertoirePanelTabAtom,
   fileWorkspaceAtom,
   fileWorkspaceDisplayNameAtom,
   materialDisplayAtom,
@@ -433,20 +434,50 @@ test("the review marks select offers the four choices and stores the choice with
   });
 });
 
-test("the default panel select offers the four board panels and stores the choice", async () => {
-  const { atoms, host } = await renderSettingsPage();
-  await pickSelectOption(host, "Settings.DefaultPanel", {
-    initial: "Board.Tabs.Info",
-    options: [
+test.each([true, false])(
+  "both default panel selects offer the board panels, the Coach only where it is available (%s)",
+  async (coachEnabled) => {
+    coach.enabled = coachEnabled;
+    const { atoms, host } = await renderSettingsPage();
+    const panels = [
       "Board.Tabs.Info",
       "Board.Tabs.Analysis",
+      "Board.Analysis.Report",
       "Board.Tabs.Database",
       "Board.Tabs.Annotate",
-    ],
-    choice: "Board.Tabs.Database",
-  });
-  expect(atoms.get(defaultPanelTabAtom)).toBe("database");
-  expect(localStorage.getItem("default-panel-tab")).toBe(JSON.stringify("database"));
+      ...(coachEnabled ? ["Board.Tabs.Coach"] : []),
+    ];
+    await pickSelectOption(host, "Settings.DefaultPanel", {
+      initial: "Board.Tabs.Info",
+      options: panels,
+      choice: "Board.Tabs.Database",
+    });
+    expect(atoms.get(defaultPanelTabAtom)).toBe("database");
+    expect(localStorage.getItem("default-panel-tab")).toBe(JSON.stringify("database"));
+    expect(atoms.get(defaultRepertoirePanelTabAtom)).toBe("repertoire");
+
+    await pickSelectOption(host, "Settings.DefaultRepertoirePanel", {
+      initial: "Board.Tabs.Repertoire",
+      options: ["Board.Tabs.Repertoire", ...panels],
+      choice: "Board.Tabs.Info",
+    });
+    expect(atoms.get(defaultRepertoirePanelTabAtom)).toBe("info");
+    expect(localStorage.getItem("default-repertoire-panel-tab")).toBe(JSON.stringify("info"));
+    expect(atoms.get(defaultPanelTabAtom)).toBe("database");
+  },
+);
+
+test("a stored Coach panel reads as Info while the Coach is not available, and stays stored", async () => {
+  const store = createStore();
+  store.set(defaultPanelTabAtom, "coach");
+  store.set(defaultRepertoirePanelTabAtom, "coach");
+  const { host } = await renderSettingsPage(store);
+  for (const label of ["Settings.DefaultPanel", "Settings.DefaultRepertoirePanel"])
+    expect(host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.value).toBe(
+      "Board.Tabs.Info",
+    );
+  expect(store.get(defaultPanelTabAtom)).toBe("coach");
+  expect(store.get(defaultRepertoirePanelTabAtom)).toBe("coach");
 });
 
 test("keybind actions are labelled in the active language", async () => {
