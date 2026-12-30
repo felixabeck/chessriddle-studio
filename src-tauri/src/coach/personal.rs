@@ -13868,7 +13868,12 @@ pub(crate) mod tests {
                 );
                 assert_eq!(backend.seen_messages.lock().unwrap().len(), 1, "no repair");
                 assert_eq!(answer.text, written);
-                assert_eq!(*fake.asked.lock().unwrap(), ["read mine 9"], "read once");
+                // The linker of the running answer may have got to its own read of the game too.
+                let asked = fake.asked.lock().unwrap().clone();
+                assert!(
+                    asked == ["read mine 9"] || asked == ["read mine 9"; 2],
+                    "{asked:?}"
+                );
                 let [("e6", AFTER_E6, Some(game))] = moves(&answer)[..] else {
                     panic!("{:?}", answer.segments);
                 };
@@ -14040,6 +14045,11 @@ pub(crate) mod tests {
                     "the finished answer has the same: {mark:?}"
                 );
             }
+            assert_eq!(
+                *fake.asked.lock().unwrap(),
+                ["read mine 9"; 2],
+                "read once by the linker and once for the finished answer"
+            );
         }
 
         /// The feedback form is linked by the finished answer alone, which knows whether a draft
