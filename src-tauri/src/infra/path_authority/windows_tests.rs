@@ -180,6 +180,8 @@ fn windows_engine_resource_directory_lease_carries_its_target() {
     let value = lease.uci_value().unwrap();
     assert!(!value.is_empty(), "directory lease must carry a target");
     assert!(value.contains("tables"), "{value}");
+    // Engines such as Stockfish 17 join the folder and a table's name with a forward slash.
+    assert_eq!(fs::read(format!("{value}/tablebase")).unwrap(), b"table");
 }
 
 /// The junction refusal is the no-follow walk's, not a platform refusal: the directory is

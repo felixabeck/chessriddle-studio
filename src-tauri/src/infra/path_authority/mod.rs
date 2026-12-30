@@ -1256,8 +1256,8 @@ pub struct FolderStatus {
     pub root_failure: Option<crate::error::RootFailure>,
 }
 
-/// Converts a stored native path to the Win32 form that `OpenerExt` and
-/// `FileDialogBuilder::set_directory` accept. Verbatim `\\?\` and `\\?\UNC\` prefixes
+/// Converts a stored native path to the Win32 form that `OpenerExt`,
+/// `FileDialogBuilder::set_directory` and engines accept. Verbatim `\\?\` and `\\?\UNC\` prefixes
 /// are stripped; other platforms return the path unchanged.
 pub(crate) fn native_shell_path(path: &Path) -> PathBuf {
     #[cfg(windows)]
@@ -1533,9 +1533,13 @@ impl EngineResourceLease {
         };
         Ok(target.to_string_lossy().into_owned())
     }
+    /// Without the `\\?\` of the canonical target: engines append file names with `/`, which
+    /// Windows does not accept behind that prefix.
     #[cfg(windows)]
     pub(crate) fn uci_value(&self) -> Result<String, Error> {
-        Ok(self.target.to_string_lossy().into_owned())
+        Ok(native_shell_path(&self.target)
+            .to_string_lossy()
+            .into_owned())
     }
 
     #[cfg(target_os = "macos")]
