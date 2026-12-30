@@ -24381,3 +24381,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Only the moves named to the player need current figures. These positions were already sent for the check the player asked for, so d-20261229-06 holds. Reversal path: remove `askAgain` and its call.
 * **Decided by:** Felix ("Do everything as you recommend", 2026-12-30: times, tooltip, asking again), Claude Code (Opus 5.6) (margins, pace, conditions) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"cf530b5ec697286d5d59f5fefa8c6fd9b42cea336fc2367cc7149f5ad2d768bf","input_sha256":"06588d152f58695e7ee7e1e5824229fc3f28e1c8847ad28f890ff20c8cd2d4eb","kind":"mutation-receipt","operation":"99c67b43b7b05d2b9365cba7d85b50a802f6d945694d97a9dcdd40768e1c46eb","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-10"],"target":"decisions-ledger","v":1} -->
+
+### d-20261230-11 — Does the release-surface checker keep its exemption for pinned `#[expect]` statements?
+
+* **Question:** Both lists of pinned `#[expect(clippy::disallowed_methods)]` statements in `src-tauri/src/main.rs` are empty. Does the code that grants the exemption stay?
+* **Governs:** f-20261230-14
+* **Chosen:** Delete it: the counted-expect branch, its two lists, its helpers and synthetic tests, and the function records in `scripts/rust-test-only.mjs` that only it read. Every production suppression of the lint outside `infra/` is refused by the general rule. This supersedes d-20261008-17.
+* **Rejected:** Keep the code for a later pin. d-20261008-17 feared that a pin would then have no guard. The code only granted the exemption, and without it the general rule refuses the same attribute.
+* **Reason:** The lists have been empty since 2026-10-08, and the crate split moved most file code into the library, where the exemption never applied. Reversal path: restore the branch and its tests from the parent of the commit that closes f-20261230-14.
+* **Decided by:** Claude Code (Opus 5.6), autonomously under `full auto`, drain session 28e0cfbb-74ca-4e2b-825e-62b3b6340081 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"83e3cda6cd41a313f14d3c27d19f579c942bb6167166c7fca101b2bccae3ab76","input_sha256":"2c651ba6c1431335974b35f59bfc5720ef78459a3695f5f60db7357bb44a91b2","kind":"mutation-receipt","operation":"0150d2582eee9a5720eac48488280c40c9466a95f79ce57801e18a064d66b576","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-11"],"target":"decisions-ledger","v":1} -->
