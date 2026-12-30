@@ -43778,7 +43778,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The Linux AppImage ships WebKitGTK 2.44.0 from April 2024, while Studio is checked only on 2.52, and no record says why
 
-* **ID:** f-20261230-07 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-07 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `.github/workflows/release.yml:82-97` (six packages pinned to `2.44.0-2`)
@@ -43787,6 +43787,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** build an AppImage with the current packages on Ubuntu 24.04 and start it there and on at least one rolling distribution. A dispatched rehearsal uploads nothing, so build it locally or in an ubuntu:24.04 container. If the window shows, delete the six version numbers and keep the package names. If it stays empty or crashes, keep the pin and write the observed reason beside it. Do not remove the pin without that test: an AppImage that does not start is worse than an old engine.
 * **Proof:** the extracted AppImage contains the current library, and a screenshot shows Studio's window on both systems; or the comment in `release.yml` names the observed failure.
 * **Prior art:** b0b1ad419 (upstream author, 2026-01-04, "pin more linux dependencies") added the pin without a reason, five weeks after ee050ee07 moved the build to Ubuntu 24.04. Upstream's `master` of 2026-11-10 still has it. No decision here chose it; d-20261106-08 only names it as the reason to keep `release.yml` out of the shared install action.
+* **Handled 2026-12-30** (14af99f0d, d-20261230-03): the AppImage carries the current WebKitGTK of Ubuntu 24.04 (2.52.6 on that day). Removing the pin alone was measured and refused: on Arch the window stayed empty with `EGL_BAD_PARAMETER`, because the bundler of `@tauri-apps/cli` 2.10.0 ships Ubuntu's `libwayland-client`. With CLI 2.13.1 the library stays out, and the AppImage of a full release-style build shows Studio's window on Ubuntu 24.04 and Arch on native Wayland with a real GPU; the same bundler output was also seen under X11 on both. A release step now fails when the library is bundled again; it was seen to fail on the published 1.21.0 file and on the build with only the pin removed.
+* **Rejected:** keeping the pin with a comment, because the cause is known and fixed upstream.
+* **Not checked on this machine:** the macOS and Windows packages of the new CLI; a manual run of `release.yml` after the push checks them.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"b6e14941806b644125720f2b8e5cafe341cf3a1f3162f09897a50bfd883302f8","header_sha256":"a8ae32eb0f9353def2ccdb4725611ac99f950d06fcf322fc32c847b4b9797a3c","header_status":"handled","input_sha256":"2884ffd7476accabd845b4dc91e3b4a2d7723019b2f8ee2f00b8c8c59f28a603","kind":"mutation-receipt","operation":"cba6efb9109812a59e8c85f54620c96160b66859b112756bca0ca9ce291c3989","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-07"],"target":"f-20261230-07","v":1} -->
 
 ### The catalog refresh script can sign and offer for publishing a database with missing games, because it reuses a half-extracted PGN and lets any shortfall pass its game-count check
 
