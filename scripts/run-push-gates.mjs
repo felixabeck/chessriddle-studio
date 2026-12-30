@@ -427,6 +427,8 @@ export const TEXT_READING_VITEST_FILES = [
   "src/styles/theme.test.ts",
   "src/utils/coach/gameSheet.test.ts",
   "src/utils/coach/gamesDigest.test.ts",
+  "src/utils/db.test.ts",
+  "src/utils/engines.controller.test.ts",
   "src/utils/moveSpeech.test.ts",
   "src/utils/pgnDate.test.ts",
   "src/utils/product.test.ts",
