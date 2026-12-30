@@ -43539,7 +43539,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The training calendar heads the figures of every week with "This week"
 
-* **ID:** f-20261229-51 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-51 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `src/components/coach/TrainingThisWeekView.tsx:319`
@@ -43548,6 +43548,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** use the existing key `Coach.Training.Period.Week` ("Week"); it is translated everywhere. Work it after or with the entry on the Guide's Coach pages: the Guide is the other user of `Coach.Training.Tab.Week`, and `pnpm i18n:extract` would remove a key the Guide still names. Renew `coach-training-week.png`, `coach-training-week-empty.png` and `coach-training-week-areas.png` (`e2e/coach-page.spec.ts`), and check other pictures that show the card.
 * **Proof:** in the arrow test of `src/components/coach/TrainingSection.test.tsx`: after `training-week-prev` the card does not hold `Coach.Training.Tab.Week` (red today). Control: the range changes, as now.
 * **Prior art:** `071fb1487`, `fc299a4a6`.
+* **Handled (2026-12-30, Claude Code Opus 5.6, drain):** commit `db9c97482`. The card is titled with `Coach.Training.Period.Week` ("Week"); `Coach.Training.Tab.Week` is gone from all languages.
+  * **Proof:** the arrow test of `TrainingSection.test.tsx` checks the title on a settled past week; red with the old key and with a title that differs only for past weeks. Ten pictures of `e2e/coach-page.spec.ts` re-recorded in the container, each changed only at the title (at 320 px the heading is one line shorter), then compared green. `coach-training-week.png` does not show the card and did not change. Not driven in the real app window.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"05092a15fb11185018fe1a95336e963be9f28c5117af2aeeac64ee0d9fe71cb1","header_sha256":"e7bd055541bcb26a8ea28db1b1719ed30993e5b364072d0560ca9dad98ae40a0","header_status":"handled","input_sha256":"ccc9983725ad2e66b4f34017dd4f6bead0ef16c8b4dd01e390c12cfeee0ee8bd","kind":"mutation-receipt","operation":"2d9912220b3251999dfdc09da3c6af83bce65173beedeb8d959f8ca3788979b5","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-51"],"target":"f-20261229-51","v":1} -->
 
 ### The architecture map repeats an early state of the Coach that `docs/coach.md` has replaced
 
