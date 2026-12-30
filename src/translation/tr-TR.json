@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Referans veritabanından çıkan ilk hamleyi N ile işaretler.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Yeniliği işaretlemek için <libraryLink>Kitaplık</libraryLink> bölümünden bir referans veritabanı seç.",
     "Board.Analysis.CheckThreat": "Rakibin tehdidini kontrol et",
+    "Board.Analysis.ChessDBRetrieved": "ChessDB'den alındı: {{time}}",
     "Board.Analysis.Collapse": "Analizi daralt",
     "Board.Analysis.CopyLineFailed": "Motor varyantı panoya kopyalanamadı.",
     "Board.Analysis.DisableEngine": "Motoru devre dışı bırak",

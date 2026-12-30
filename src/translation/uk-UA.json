@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Позначає літерою N перший хід, якого немає в довідковій базі.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Виберіть довідкову базу в <libraryLink>Бібліотеці</libraryLink>, щоб позначити новинку.",
     "Board.Analysis.CheckThreat": "Перевірити загрозу суперника",
+    "Board.Analysis.ChessDBRetrieved": "Отримано з ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Згорнути",
     "Board.Analysis.CopyLineFailed": "Не вдалося скопіювати варіант рушія до буфера обміну.",
     "Board.Analysis.DisableEngine": "Вимкнути рушій",

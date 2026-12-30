@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Marks the first move that leaves the reference database with N.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Choose a reference database in the <libraryLink>Library</libraryLink> to mark the novelty.",
     "Board.Analysis.CheckThreat": "Check the opponent's threat",
+    "Board.Analysis.ChessDBRetrieved": "Retrieved from ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Collapse analysis",
     "Board.Analysis.CopyLineFailed": "The engine line could not be copied to the clipboard.",
     "Board.Analysis.DisableEngine": "Disable engine",

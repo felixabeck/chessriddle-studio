@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+    formatDateTime,
+    localTimestamp,
     capitalize,
     formatNumberedLine,
     formatBytes,
@@ -242,4 +244,11 @@ describe("formatNumberedLine", () => {
         expect(formatNumberedLine(["Rd8", "Qe2"], 45)).toBe("23... Rd8 24. Qe2");
         expect(formatNumberedLine([], 10)).toBe("");
     });
+});
+
+test("a date and time is local, in the player's language or the same in every one", () => {
+    const time = new Date(2026, 11, 9, 7, 5).getTime();
+    expect(formatDateTime(time, "de-DE")).toBe("09.12.2026, 07:05");
+    expect(formatDateTime(time, "en-US")).toMatch(/^Dec 9, 2026, 7:05\sAM$/);
+    expect(localTimestamp(time)).toBe("2026-12-09 07:05");
 });

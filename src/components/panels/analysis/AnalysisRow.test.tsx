@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { INITIAL_FEN } from "chessops/fen";
 import { press } from "@/tests/keyboard";
+import { formatDateTime } from "@/utils/format";
 
 const mocks = vi.hoisted(() => ({
   scoreTypeFamily: vi.fn((_engineId: string) => Symbol("scoreType")),
@@ -15,7 +16,12 @@ const mocks = vi.hoisted(() => ({
 import AnalysisRow from "./AnalysisRow";
 import scoreBubbleClasses from "./ScoreBubble.module.css";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { time: string }) => (values ? `${key} ${values.time}` : key),
+    i18n: { language: "en-US" },
+  }),
+}));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 vi.mock("@/state/atoms", () => ({
   moveHighlightAtom: Symbol("moveHighlightAtom"),
@@ -49,7 +55,9 @@ vi.mock("@mantine/core", () => {
         {children}
       </span>
     ),
-    Tooltip: ({ label, children }: any) => <div title={label}>{children}</div>,
+    Tooltip: ({ label, disabled, children }: any) => (
+      <div title={disabled ? undefined : label}>{children}</div>
+    ),
     Portal: Container,
     rem: (value: number) => value,
     getDefaultZIndex: () => 300,
@@ -197,8 +205,9 @@ test.each([
   ["book", undefined, null],
   [" !", undefined, null],
 ] as const)(
-  "ChessDB shows the mark in the row and all three chances only on hover: %s",
+  "ChessDB shows the mark in the row, the chances and the time only on hover: %s",
   async (note, chances, mark) => {
+    const retrievedAt = new Date(2026, 11, 29, 22, 45).getTime();
     await act(async () =>
       root.render(
         <AnalysisRow
@@ -210,14 +219,14 @@ test.each([
           threat={false}
           fen="4k3/8/8/8/8/8/8/4K3 b - - 0 1"
           orientation="white"
-          chessdb={{ note, chances }}
+          chessdb={{ note, chances, retrievedAt }}
         />,
       ),
     );
-    expect(host.querySelector("[title]")?.getAttribute("title") ?? null).toBe(
-      chances
-        ? "Board.Analysis.Tablebase.WhiteWins 1.9% · Board.Analysis.Tablebase.Draw 96.4% · Board.Analysis.Tablebase.BlackWins 1.7%"
-        : null,
+    const shares =
+      "Board.Analysis.Tablebase.WhiteWins 1.9% · Board.Analysis.Tablebase.Draw 96.4% · Board.Analysis.Tablebase.BlackWins 1.7% · ";
+    expect(host.querySelector("[title]")?.getAttribute("title")).toBe(
+      `${chances ? shares : ""}Board.Analysis.ChessDBRetrieved ${formatDateTime(retrievedAt, "en-US")}`,
     );
     expect(host.textContent).toBe(["+0.34", mark].filter(Boolean).join(""));
   },
@@ -254,7 +263,7 @@ test("inert previous rows ignore insertion, hover preview, context and expansion
       threat={false}
       fen={INITIAL_FEN}
       orientation="white"
-      chessdb={{ note: "!! (30-11)" }}
+      chessdb={{ note: "!! (30-11)", retrievedAt: 0 }}
       inert={inert}
     />
   );

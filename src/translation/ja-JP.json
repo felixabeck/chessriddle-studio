@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "参照データベースから外れた最初の手に N の印を付けます。",
     "Board.Analysis.AnnotateNovelties.NoReference": "新手に印を付けるには、<libraryLink>ライブラリ</libraryLink>で参照データベースを選んでください。",
     "Board.Analysis.CheckThreat": "相手の脅威を確認",
+    "Board.Analysis.ChessDBRetrieved": "ChessDBから取得: {{time}}",
     "Board.Analysis.Collapse": "分析を折りたたむ",
     "Board.Analysis.CopyLineFailed": "エンジンの手順をクリップボードにコピーできませんでした。",
     "Board.Analysis.DisableEngine": "エンジンを無効にする",

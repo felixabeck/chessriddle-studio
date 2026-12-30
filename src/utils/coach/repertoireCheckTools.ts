@@ -35,7 +35,9 @@ import {
     repertoireUnreadable,
 } from "@/state/repertoireIndex";
 import { settledRepertoire } from "@/state/settledRepertoire";
+import { CHESSDB_FRESH_MS } from "@/utils/chessdb/api";
 import { positionFromFen } from "@/utils/chessops";
+import { localTimestamp } from "@/utils/format";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { fetchBatchStatistics } from "@/utils/repertoire";
 import { formatScore } from "@/utils/score";
@@ -51,7 +53,13 @@ import {
     type OwnMove,
     positionVerdict,
 } from "./repertoireCheck";
-import { readChessDbAnswers, REQUEST_INTERVAL_MS } from "./repertoireChecker";
+import {
+    appAnswerDeps,
+    askAgain,
+    type AskedAgain,
+    readChessDbAnswers,
+    REQUEST_INTERVAL_MS,
+} from "./repertoireChecker";
 import { chapterLabel, lineText, repertoireMark } from "./repertoireLinks";
 
 type CheckCall = Extract<PersonalToolCall, { kind: "checkRepertoire" }>;
@@ -64,6 +72,10 @@ export const MAX_COUNTED_POSITIONS = 300;
 const MAX_PLACES = 3;
 /** The sizes the losses are counted in, in centipawns: a neutral picture, no judgement. */
 const LOSS_STEPS_CP = [10, 20, 30, 50, 100, 200];
+/** A move this close below min_loss or below the loss it is kept with may be beyond it by now. */
+const NEAR_LIMIT_CP = 5;
+/** ChessDB is asked again until this much of the call's 20 seconds (`TOOL_DEADLINE_MS`). */
+const ASK_AGAIN_UNTIL_MS = 14_000;
 
 type Part = {
     scope: RepertoireCheckScope;
@@ -260,11 +272,6 @@ export function scoreText({ cp, decisive }: CheckScore): string {
     return formatScore({ type: "cp", value: cp });
 }
 
-function ageText(askedAt: number, now: number): string {
-    const days = Math.floor((now - askedAt) / DAY_MS);
-    return days < 1 ? "today" : `${days} day(s) ago`;
-}
-
 /** The first places of a move, each with the mark that opens the board after it. */
 function placesText(places: readonly CheckPlace[]): string {
     const named = places
@@ -281,22 +288,26 @@ function placesText(places: readonly CheckPlace[]): string {
 
 type KeptMoves = Map<string, KeptRepertoireMove>;
 
-const keptKey = (position: string, after: string) => `${position}|${after}`;
+const moveKey = (position: string, after: string) => `${position}|${after}`;
 
 /** The moves kept on purpose; a notebook that cannot be read is no empty one. */
 async function readKeptMoves(): Promise<KeptMoves | PersonalToolOutcome> {
     try {
         const kept = await tauri.notebookKeptRepertoireMoves();
-        return new Map(kept.map((move) => [keptKey(move.position, move.after), move]));
+        return new Map(kept.map((move) => [moveKey(move.position, move.after), move]));
     } catch (cause) {
         if (cause instanceof NotebookCommandError) return error("keptMovesUnavailable");
         throw cause;
     }
 }
 
-/** Whether a kept move still loses no more than the player agreed to. */
-function staysKept({ kept, known }: Row): boolean {
-    return kept !== null && known !== null && known.lossCp <= kept.lossCp + kept.againIfWorseByCp;
+/** Whether a kept move still loses no more than the player agreed to, or `marginCp` less. */
+function staysKept({ kept, known }: Row, marginCp = 0): boolean {
+    return (
+        kept !== null &&
+        known !== null &&
+        known.lossCp <= kept.lossCp + kept.againIfWorseByCp - marginCp
+    );
 }
 
 type Row = {
@@ -360,7 +371,7 @@ function lossCounts(rows: readonly Row[]): string[] {
     ];
 }
 
-function rowText(row: Row, games: ReadonlyMap<string, number> | null, now: number): string {
+function rowText(row: Row, games: ReadonlyMap<string, number> | null): string {
     const verdict =
         row.known && row.best
             ? `: ${scoreText(row.known.score)}; best ${row.best.san} ${scoreText(row.best.score)}; loses ${pawns(row.known.lossCp)}`
@@ -371,26 +382,15 @@ function rowText(row: Row, games: ReadonlyMap<string, number> | null, now: numbe
         ? `; kept on purpose when it lost ${pawns(row.kept.lossCp)}, to be listed again beyond ${pawns(row.kept.lossCp + row.kept.againIfWorseByCp)}`
         : "";
     const count = games ? `; ${games.get(row.position) ?? 0} games reach the position` : "";
-    return `- ${lineText(row.move.places[0].chapter, row.move.places[0].nodeIndex)}${verdict}${kept}${count}; asked ${ageText(row.askedAt, now)}; ${placesText(row.move.places)}`;
+    return `- ${lineText(row.move.places[0].chapter, row.move.places[0].nodeIndex)}${verdict}${kept}${count}; asked ${localTimestamp(row.askedAt)}; ${placesText(row.move.places)}`;
 }
 
-/** What the stored answers say about a part of the repertoire. */
-export async function repertoireCheckResults(
-    atoms: Pick<Atoms, "get">,
-    workspace: FileWorkspaceHandle | null,
-    query: RepertoireCheckQuery,
-    signal: AbortSignal,
-): Promise<PersonalToolOutcome> {
-    const part = await readPart(workspace, query.part);
-    if ("kind" in part) return part;
-    const { positions, unusableChapters, partial } = checkedRepertoire(part.files, part.scope);
-    const answers = await answersOf(positions);
-    if (!(answers instanceof Map)) return answers;
-    const readsKept = query.list === "worse" || query.list === "kept";
-    const keptMoves = readsKept ? await readKeptMoves() : new Map<string, KeptRepertoireMove>();
-    if (!(keptMoves instanceof Map)) return keptMoves;
-    const now = Date.now();
-
+/** The repertoire's moves in the positions that have an answer, compared with it. */
+function comparedRows(
+    positions: readonly CheckedPosition[],
+    answers: ReadonlyMap<string, ChessDbAnswer>,
+    keptMoves: KeptMoves,
+): { rows: Row[]; unknownPositions: number } {
     const rows: Row[] = [];
     let unknownPositions = 0;
     for (const position of positions) {
@@ -402,67 +402,208 @@ export async function repertoireCheckResults(
             rows.push({
                 position: position.position,
                 move,
-                kept: keptMoves.get(keptKey(position.position, move.after)) ?? null,
+                kept: keptMoves.get(moveKey(position.position, move.after)) ?? null,
                 askedAt: answer.askedAt,
                 best: verdict?.best ?? null,
                 known: verdict?.moves[index].known ?? null,
             });
         }
     }
-    const compared = rows.filter(({ known }) => known !== null);
-    const unknownMoves = rows.filter(({ best, known }) => best !== null && known === null);
-    const kept = rows.filter((row) => row.kept !== null);
-    const judged = compared.filter((row) => !staysKept(row));
-    const answered = positions.filter(({ position }) => answers.has(position)).length;
-    const head = [
-        `ChessDB on ${scopeText(part.scope)}: ${answered} of ${positions.length} positions have an answer${answered < positions.length ? `, ${positions.length - answered} were not asked yet` : ""}. ${compared.length} moves are compared, ${unknownMoves.length} moves have no evaluation, ${unknownPositions} positions are unknown to ChessDB. What is unknown is no mistake.`,
-        ...(compared.length > judged.length
-            ? [
-                  `${compared.length - judged.length} move(s) the player keeps on purpose are left out of worse; list kept names them.`,
-              ]
-            : []),
-        ...(atoms.get(repertoireCheckAtom) ? [statusText(atoms)] : []),
-        ...partNotes(unusableChapters, partial || part.snapshot.partial),
-    ];
-    if (query.list === "worse" && query.minLossCp === null) {
-        return ok([...head, ...lossCounts(judged)].join("\n"));
+    return { rows, unknownPositions };
+}
+
+const byLoss = (a: Row, b: Row) => (b.known?.lossCp ?? 0) - (a.known?.lossCp ?? 0);
+
+const uniquePositions = (rows: readonly Row[]) => [
+    ...new Set(rows.map(({ position }) => position)),
+];
+
+/** The moves that lose at least `lossCp`, without those the player keeps on purpose. */
+const worseRows = (rows: readonly Row[], lossCp: number) =>
+    rows.filter((row) => row.known !== null && row.known.lossCp >= lossCp && !staysKept(row));
+
+/** The moves that miss `worseRows` by so little that a new answer may add them; closest first. */
+const nearRows = (rows: readonly Row[], lossCp: number) => {
+    const listed = new Set(worseRows(rows, lossCp));
+    // A move that loses nothing is ChessDB's best: with a small min_loss all of them were near.
+    const from = Math.max(1, lossCp - NEAR_LIMIT_CP);
+    return rows
+        .filter(
+            (row) =>
+                row.known !== null &&
+                row.known.lossCp >= from &&
+                !listed.has(row) &&
+                !staysKept(row, NEAR_LIMIT_CP),
+        )
+        .sort(byLoss);
+};
+
+/** Why ChessDB is not asked again, or `null` when it may be. */
+function askingAgainBlocked(atoms: Pick<Atoms, "get">): string | null {
+    if (!atoms.get(chessDbNoticeAcceptedAtom)) {
+        return "the player has not accepted Studio's notice about ChessDB, which a start of the check shows";
+    }
+    const check = atoms.get(repertoireCheckAtom);
+    if (!check) {
+        return "there is no check; when the player asks for it, start one of this part with reuse_days 0";
+    }
+    if (check.status === "paused") return "the check is paused; resume goes on";
+    const progress = atoms.get(repertoireCheckProgressAtom);
+    if (check.status === "running" && progress?.id === check.id && progress.phase !== "asking") {
+        return "the running check waits or has stopped, as its state above says";
+    }
+    return null;
+}
+
+/** What asking again changed, and why what is still open is open. */
+function askedAgainText(
+    before: readonly Row[],
+    after: readonly Row[],
+    open: number,
+    { answers, unusable, stopped }: AskedAgain,
+    blocked: string | null,
+): string[] {
+    const keys = (rows: readonly Row[]) =>
+        new Set(rows.map(({ position, move }) => moveKey(position, move.after)));
+    const [old, now] = [keys(before), keys(after)];
+    const left = [...old].filter((key) => !now.has(key)).length;
+    const joined = [...now].filter((key) => !old.has(key)).length;
+    const texts: string[] = [];
+    if (answers.size > 0) {
+        texts.push(
+            `ChessDB was asked again just now about ${answers.size} position(s) with an older answer: ${left} move(s) left the list, ${joined} joined it.`,
+        );
+    }
+    if (open > 0) {
+        const goesOn = !stopped && answers.size > 0 && open > unusable;
+        const next = blocked
+            ? `They are not asked again: ${blocked}.`
+            : goesOn
+              ? "Call again with the same arguments before you go through the list: that asks about the next ones."
+              : "They could not be asked again in this call: say how old the figures are.";
+        texts.push(
+            `${open} position(s) at or just below the limit have an answer older than an hour, and ChessDB's evaluations change. ${next}`,
+        );
+    }
+    return texts;
+}
+
+/** What the stored answers say about a part of the repertoire; what is about to be named is asked again. */
+export async function repertoireCheckResults(
+    atoms: Pick<Atoms, "get">,
+    workspace: FileWorkspaceHandle | null,
+    query: RepertoireCheckQuery,
+    signal: AbortSignal,
+): Promise<PersonalToolOutcome> {
+    const calledAt = Date.now();
+    const part = await readPart(workspace, query.part);
+    if ("kind" in part) return part;
+    const { positions, unusableChapters, partial } = checkedRepertoire(part.files, part.scope);
+    const answers = await answersOf(positions);
+    if (!(answers instanceof Map)) return answers;
+    const readsKept = query.list === "worse" || query.list === "kept";
+    const keptMoves = readsKept ? await readKeptMoves() : new Map<string, KeptRepertoireMove>();
+    if (!(keptMoves instanceof Map)) return keptMoves;
+    let { rows, unknownPositions } = comparedRows(positions, answers, keptMoves);
+    const head = () => {
+        const compared = rows.filter(({ known }) => known !== null);
+        const unknownMoves = rows.filter(({ best, known }) => best !== null && known === null);
+        const keptCount = compared.filter((row) => staysKept(row)).length;
+        const answered = positions.filter(({ position }) => answers.has(position)).length;
+        return [
+            `ChessDB on ${scopeText(part.scope)}: ${answered} of ${positions.length} positions have an answer${answered < positions.length ? `, ${positions.length - answered} were not asked yet` : ""}. ${compared.length} moves are compared, ${unknownMoves.length} moves have no evaluation, ${unknownPositions} positions are unknown to ChessDB. What is unknown is no mistake.`,
+            ...(keptCount > 0
+                ? [
+                      `${keptCount} move(s) the player keeps on purpose are left out of worse; list kept names them.`,
+                  ]
+                : []),
+            ...(atoms.get(repertoireCheckAtom) ? [statusText(atoms)] : []),
+            ...partNotes(unusableChapters, partial || part.snapshot.partial),
+        ];
+    };
+    const minLossCp = query.list === "worse" ? query.minLossCp : null;
+    if (query.list === "worse" && minLossCp === null) {
+        return ok([...head(), ...lossCounts(worseRows(rows, 0))].join("\n"));
     }
 
     const lists: Record<RepertoireCheckQuery["list"], () => Row[]> = {
-        worse: () => judged.filter(({ known }) => known!.lossCp >= (query.minLossCp ?? 0)),
-        unknownMove: () => unknownMoves,
+        worse: () => worseRows(rows, minLossCp ?? 0),
+        unknownMove: () => rows.filter(({ best, known }) => best !== null && known === null),
         unknownPosition: () => rows.filter(({ best }) => best === null),
-        kept: () => kept,
+        kept: () => rows.filter((row) => row.kept !== null),
     };
-    let listed = lists[query.list]();
-    listed.sort((a, b) => (b.known?.lossCp ?? 0) - (a.known?.lossCp ?? 0));
+    const isOld = ({ askedAt }: Row) => calledAt - askedAt >= CHESSDB_FRESH_MS;
+    const matching = lists[query.list]();
+    const near = minLossCp === null ? [] : nearRows(rows, minLossCp).filter(isOld);
+    let uncounted = 0;
     let games: Map<string, number> | null = null;
     if (query.games) {
-        const asked = [...new Set(listed.map(({ position }) => position))];
+        const asked = uniquePositions(matching);
         if (asked.length > MAX_COUNTED_POSITIONS) {
             return ok(
                 [
-                    ...head,
-                    `${listed.length} moves match, too many to count their games at once (at most ${MAX_COUNTED_POSITIONS} positions). Ask for one file, some chapters or a larger min_loss, or leave database out.`,
+                    ...head(),
+                    `${matching.length} moves match, too many to count their games at once (at most ${MAX_COUNTED_POSITIONS} positions). Ask for one file, some chapters or a larger min_loss, or leave database out.`,
                 ].join("\n"),
             );
         }
-        const counted = await gamesOf(asked, query.games, signal);
+        const wanted = uniquePositions([...matching, ...near]);
+        const counted = await gamesOf(wanted.slice(0, MAX_COUNTED_POSITIONS), query.games, signal);
         if (!(counted instanceof Map)) return counted;
         games = counted;
-        const { minGames } = query.games;
-        listed = listed.filter(({ position }) => (counted.get(position) ?? 0) >= minGames);
-        if (query.sort === "games") {
-            listed.sort((a, b) => (counted.get(b.position) ?? 0) - (counted.get(a.position) ?? 0));
+        uncounted = Math.max(0, wanted.length - MAX_COUNTED_POSITIONS);
+    }
+    const occursEnough = ({ position }: Row) =>
+        !query.games || (games?.get(position) ?? 0) >= query.games.minGames;
+    const list = () => {
+        const listed = lists[query.list]().filter(occursEnough).sort(byLoss);
+        if (query.games && query.sort === "games") {
+            listed.sort((a, b) => (games?.get(b.position) ?? 0) - (games?.get(a.position) ?? 0));
         }
+        return listed;
+    };
+    let listed = list();
+    const askedAgain: string[] = [];
+    if (minLossCp !== null) {
+        const page = listed.slice(query.offset, query.offset + query.limit);
+        // The moves this answer names first, then those that may join them, then the later pages.
+        const old = uniquePositions(
+            [...page, ...near.filter(occursEnough), ...listed].filter(isOld),
+        );
+        const again = await askAgain(
+            old,
+            calledAt + ASK_AGAIN_UNTIL_MS,
+            { ...appAnswerDeps, mayAsk: () => askingAgainBlocked(atoms) === null },
+            signal,
+        );
+        if (signal.aborted) return error("tooSlow");
+        for (const [position, answer] of again.answers) answers.set(position, answer);
+        ({ rows, unknownPositions } = comparedRows(positions, answers, keptMoves));
+        const before = listed;
+        listed = list();
+        askedAgain.push(
+            ...askedAgainText(
+                before,
+                listed,
+                old.length - again.answers.size,
+                again,
+                askingAgainBlocked(atoms),
+            ),
+            ...(uncounted > 0
+                ? [
+                      `${uncounted} more position(s) just below the limit are not looked at: too many to count their games at once.`,
+                  ]
+                : []),
+        );
     }
     const shown = listed.slice(query.offset, query.offset + query.limit);
     const left = listed.length - query.offset - shown.length;
     return ok(
         [
-            ...head,
+            ...head(),
+            ...askedAgain,
             `${listed.length} move(s) match${shown.length > 0 ? `, ${query.offset + 1} to ${query.offset + shown.length} here` : ""}; evaluations are from the player's side:`,
-            ...shown.map((row) => rowText(row, games, now)),
+            ...shown.map((row) => rowText(row, games)),
             ...(left > 0
                 ? [`${left} more: go on with offset ${query.offset + shown.length}.`]
                 : []),

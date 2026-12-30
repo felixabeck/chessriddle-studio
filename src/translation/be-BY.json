@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Пазначае літарай N першы ход, якога няма ў даведачнай базе.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Выберыце даведачную базу ў <libraryLink>Бібліятэцы</libraryLink>, каб пазначыць навінку.",
     "Board.Analysis.CheckThreat": "Праверыць пагрозу саперніка",
+    "Board.Analysis.ChessDBRetrieved": "Атрымана з ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Згарнуць аналіз",
     "Board.Analysis.CopyLineFailed": "Не ўдалося скапіяваць варыянт рухавіка ў буфер абмену.",
     "Board.Analysis.DisableEngine": "Выключыць рухавік",

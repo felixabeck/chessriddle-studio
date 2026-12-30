@@ -44,6 +44,7 @@ import {
 } from "@/state/lessonTraining";
 import { lastMoveSquares, moveSquares, positionFromFen } from "@/utils/chessops";
 import { buildLessonAnalysisTree } from "@/utils/coach/notebook";
+import { formatDateTime } from "@/utils/format";
 import { createTab, runTabCreation, useTabActions } from "@/utils/tabs";
 import classes from "./LessonTraining.module.css";
 
@@ -178,12 +179,7 @@ export default function LessonTraining({
   useHotkeys("3", () => rate(3), rating);
   useHotkeys("4", () => rate(4), rating);
 
-  const nextDue =
-    nextDueTime === null
-      ? null
-      : new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(
-          nextDueTime,
-        );
+  const nextDue = nextDueTime === null ? null : formatDateTime(nextDueTime, i18n.language);
   const left = state.queue.length;
 
   return (

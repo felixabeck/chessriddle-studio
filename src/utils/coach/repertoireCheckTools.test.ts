@@ -1,5 +1,5 @@
 import { createStore } from "jotai";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChessDbAnswer, RepertoireCheckPart, RepertoireCheckQuery } from "@/bindings";
 import { NotebookCommandError, RepertoireCheckCommandError } from "@/platform/coach";
 import {
@@ -10,6 +10,7 @@ import {
     wantedRepertoireCheckAtom,
 } from "@/state/atoms/repertoireCheck";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
+import { CHESSDB_FRESH_MS } from "@/utils/chessdb/api";
 import { indexedChapter, indexedRepertoireFile } from "@/utils/tests/indexedRepertoire";
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +18,8 @@ const mocks = vi.hoisted(() => ({
     answers: vi.fn(),
     kept: vi.fn(),
     statistics: vi.fn(),
+    query: vi.fn(),
+    save: vi.fn(),
     warnSafely: vi.fn(),
 }));
 vi.mock("@/platform/errors", async (importOriginal) => ({
@@ -27,9 +30,14 @@ vi.mock("@/state/settledRepertoire", () => ({ settledRepertoire: mocks.settled }
 vi.mock("@/platform/tauri", () => ({
     tauri: {
         coachChessdbAnswers: mocks.answers,
+        coachChessdbAnswerSave: mocks.save,
         notebookKeptRepertoireMoves: mocks.kept,
         reconcileEngineAttachments: vi.fn().mockResolvedValue(undefined),
     },
+}));
+vi.mock("@/utils/chessdb/api", async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    queryKnownMoves: mocks.query,
 }));
 vi.mock("@/utils/repertoire", async (importOriginal) => ({
     ...(await importOriginal<object>()),
@@ -38,6 +46,8 @@ vi.mock("@/utils/repertoire", async (importOriginal) => ({
 
 const { checkRepertoire, MAX_COUNTED_POSITIONS, repertoireCheckResults, repertoireMoveLosses } =
     await import("./repertoireCheckTools");
+
+const { appAnswerDeps } = await import("./repertoireChecker");
 
 const handle = (id: string) => ({ kind: "fileWorkspace", id: { id } }) as never;
 const WORKSPACE = handle("library");
@@ -200,6 +210,25 @@ describe("check_repertoire", () => {
     });
 });
 
+/** A repertoire of `count` positions in which it plays 1. e4. */
+function manyPositions(count: number) {
+    const chapter = indexedChapter(0, ["e4"], white);
+    // Distinct positions: each takes other pawns off the board.
+    const without = (row: string, index: number, bits: number) =>
+        row.replace(/./g, (piece, at) => ((index >> (bits + at)) & 1 ? "1" : piece));
+    const nodes = Array.from({ length: count }, (_, index) => [
+        {
+            ...chapter.nodes[0],
+            boardState: `rnbqkbnr/${without("pppppppp", index, 3)}/8/8/8/8/${without("PPP", index, 0)}PPPPP/RNBQKBNR w KQkq -`,
+            path: [index],
+        },
+        { ...chapter.nodes[1], parent: index * 2, path: [index, 0] },
+    ]).flat();
+    mocks.settled.mockResolvedValue(
+        repertoire({ files: [indexedRepertoireFile("big", [{ ...chapter, nodes }])] }),
+    );
+}
+
 describe("repertoire_check_results", () => {
     beforeEach(() => {
         // 1. e4 loses 0.50, 1. d4 nothing, 2. Nf3 loses 0.49; 3. d4 has no evaluation.
@@ -231,7 +260,7 @@ describe("repertoire_check_results", () => {
             .filter((line) => line.startsWith("- "));
         expect(lines).toHaveLength(2);
         expect(lines[0]).toMatch(
-            /^- 1\. ?e4: -0\.20; best d4 \+0\.30; loses 0\.50; asked today; "najdorf", Chapter 1 \[\[rep:/,
+            /^- 1\. ?e4: -0\.20; best d4 \+0\.30; loses 0\.50; asked \d{4}-\d\d-\d\d \d\d:\d\d; "najdorf", Chapter 1 \[\[rep:/,
         );
         expect(lines[1]).toContain("loses 0.49");
         expect(await textOf(results({ minLossCp: 50 }))).toContain("1 move(s) match");
@@ -310,21 +339,7 @@ describe("repertoire_check_results", () => {
     });
 
     test("too many matches are not counted at once", async () => {
-        const chapter = indexedChapter(0, ["e4"], white);
-        // Distinct positions: each takes other pawns off the board.
-        const without = (row: string, index: number, bits: number) =>
-            row.replace(/./g, (piece, at) => ((index >> (bits + at)) & 1 ? "1" : piece));
-        const nodes = Array.from({ length: MAX_COUNTED_POSITIONS + 1 }, (_, index) => [
-            {
-                ...chapter.nodes[0],
-                boardState: `rnbqkbnr/${without("pppppppp", index, 3)}/8/8/8/8/${without("PPP", index, 0)}PPPPP/RNBQKBNR w KQkq -`,
-                path: [index],
-            },
-            { ...chapter.nodes[1], parent: index * 2, path: [index, 0] },
-        ]).flat();
-        mocks.settled.mockResolvedValue(
-            repertoire({ files: [indexedRepertoireFile("big", [{ ...chapter, nodes }])] }),
-        );
+        manyPositions(MAX_COUNTED_POSITIONS + 1);
         mocks.answers.mockImplementation(async (positions: string[]) =>
             positions.map((position) => ({
                 position,
@@ -343,6 +358,387 @@ describe("repertoire_check_results", () => {
         );
         expect(text).toContain("too many to count their games at once");
         expect(mocks.statistics).not.toHaveBeenCalled();
+    });
+
+    describe("older answers", () => {
+        const T0 = new Date(2026, 11, 30, 19, 26).getTime();
+        const YESTERDAY = new Date(2026, 11, 29, 22, 45).getTime();
+        const known = (moves: [string, number][]) => ({
+            kind: "known",
+            moves: moves.map(([uci, score]) => ({ uci, score })),
+        });
+        /** The answer of a call whose waits pass at once. */
+        const settledText = async (query: Partial<RepertoireCheckQuery>) => {
+            const text = textOf(results(query));
+            await vi.advanceTimersByTimeAsync(20_000);
+            return text;
+        };
+
+        beforeEach(async () => {
+            vi.useFakeTimers({ now: T0 });
+            mocks.save.mockResolvedValue(null);
+            mocks.query.mockReset();
+            appAnswerDeps.pace.nextAt = 0;
+            stored.clear();
+            await start();
+            atoms.set(repertoireCheckAtom, {
+                ...atoms.get(repertoireCheckAtom)!,
+                status: "finished",
+            });
+            store(
+                START,
+                [
+                    ["d2d4", 54],
+                    ["e2e4", 33],
+                ],
+                YESTERDAY,
+            );
+        });
+        afterEach(() => vi.useRealTimers());
+
+        test("a flagged move is asked again before it is named", async () => {
+            mocks.query.mockResolvedValue(
+                known([
+                    ["d2d4", 36],
+                    ["e2e4", 32],
+                ]),
+            );
+            const text = await settledText({ minLossCp: 20 });
+            expect(mocks.query).toHaveBeenCalledExactlyOnceWith(START, expect.anything());
+            expect(mocks.save).toHaveBeenCalledExactlyOnceWith({
+                position: START,
+                askedAt: T0,
+                moves: [
+                    { uci: "d2d4", score: 36 },
+                    { uci: "e2e4", score: 32 },
+                ],
+            });
+            expect(text).toContain("about 1 position(s) with an older answer: 1 move(s) left");
+            expect(text).toContain("0 move(s) match");
+        });
+
+        test("a move just below the limit can join the list, one further below is not asked", async () => {
+            store(
+                START,
+                [
+                    ["d2d4", 50],
+                    ["e2e4", 33],
+                ],
+                YESTERDAY,
+            );
+            store(
+                SICILIAN,
+                [
+                    ["b1c3", 50],
+                    ["g1f3", 36],
+                ],
+                YESTERDAY,
+            );
+            mocks.query.mockResolvedValue(
+                known([
+                    ["d2d4", 60],
+                    ["e2e4", 33],
+                ]),
+            );
+            const text = await settledText({ minLossCp: 20 });
+            expect(mocks.query.mock.calls.map(([position]) => position)).toEqual([START]);
+            expect(text).toContain("0 move(s) left the list, 1 joined it");
+            expect(text).toMatch(/loses 0\.27; asked 2026-12-30 19:26;/);
+        });
+
+        test("an answer younger than an hour is not asked again", async () => {
+            store(
+                START,
+                [
+                    ["d2d4", 54],
+                    ["e2e4", 33],
+                ],
+                T0 - CHESSDB_FRESH_MS + 1,
+            );
+            const text = await settledText({ minLossCp: 20 });
+            expect(mocks.query).not.toHaveBeenCalled();
+            expect(text).toContain("asked 2026-12-30 18:26");
+            expect(text).not.toContain("older than an hour");
+        });
+
+        test.each([
+            [
+                "paused",
+                () =>
+                    atoms.set(
+                        repertoireCheckAtom,
+                        (check) => check && { ...check, status: "paused" as const },
+                    ),
+                "paused",
+            ],
+            ["gone", () => atoms.set(repertoireCheckAtom, null), "there is no check"],
+            ["without the notice", () => atoms.set(chessDbNoticeAcceptedAtom, false), "notice"],
+            [
+                "waiting out a limit",
+                () => {
+                    const check = atoms.get(repertoireCheckAtom)!;
+                    atoms.set(repertoireCheckAtom, { ...check, status: "running" });
+                    atoms.set(repertoireCheckProgressAtom, {
+                        id: check.id,
+                        phase: "limited",
+                        done: 1,
+                        total: 4,
+                    });
+                },
+                "waits",
+            ],
+        ])("nothing is sent for a check that is %s", async (_name, change, reason) => {
+            change();
+            const text = await settledText({ minLossCp: 20 });
+            expect(mocks.query).not.toHaveBeenCalled();
+            expect(text).toContain("They are not asked again");
+            expect(text.split("They are not asked again")[1]).toContain(reason);
+            expect(text).toContain("asked 2026-12-29 22:45");
+        });
+
+        test("a failure keeps the older figures and says so", async () => {
+            mocks.query.mockResolvedValue({ kind: "rateLimited" });
+            const text = await settledText({ minLossCp: 20 });
+            expect(mocks.save).not.toHaveBeenCalled();
+            expect(text).toContain("could not be asked again in this call");
+            expect(text).toContain("loses 0.21; asked 2026-12-29 22:45");
+        });
+
+        test("the page is asked first, then near moves, and the next call goes on", async () => {
+            const old = (position: string, moves: [string, number][]) =>
+                store(position, moves, YESTERDAY);
+            old(START, [
+                ["d2d4", 90],
+                ["e2e4", 0],
+            ]);
+            old(SICILIAN, [
+                ["b1c3", 80],
+                ["g1f3", 0],
+            ]);
+            old(SICILIAN_D6, [
+                ["f1b5", 65],
+                ["d2d4", 0],
+            ]);
+            old(QUEENS_PAWN, [
+                ["g1f3", 57],
+                ["c1f4", 0],
+            ]);
+            const asked: string[] = [];
+            mocks.query.mockImplementation(async (position: string, ends: AbortSignal) => {
+                asked.push(position);
+                await new Promise((resolve, reject) => {
+                    setTimeout(resolve, 5_000);
+                    ends.addEventListener("abort", () => reject(new Error("ended")));
+                });
+                const { moves } = stored.get(position)!;
+                return { kind: "known", moves };
+            });
+            const text = await settledText({ minLossCp: 60, offset: 1, limit: 1 });
+            expect(asked).toEqual([SICILIAN, QUEENS_PAWN, START]);
+            expect(text).toContain("about 2 position(s)");
+            expect(text).toContain("2 position(s) at or just below the limit");
+            expect(text).toContain("Call again with the same arguments");
+        });
+
+        test("with games, near moves are counted too and rare ones are not asked", async () => {
+            store(
+                START,
+                [
+                    ["d2d4", 50],
+                    ["e2e4", 33],
+                ],
+                YESTERDAY,
+            );
+            store(
+                SICILIAN,
+                [
+                    ["b1c3", 50],
+                    ["g1f3", 33],
+                ],
+                YESTERDAY,
+            );
+            mocks.statistics.mockImplementation(
+                async (positions: string[]) =>
+                    new Map(
+                        positions.map((position) => [
+                            position,
+                            [{ move: "x", white: position === START ? 50 : 1, draw: 0, black: 0 }],
+                        ]),
+                    ),
+            );
+            mocks.query.mockResolvedValue(
+                known([
+                    ["d2d4", 60],
+                    ["e2e4", 33],
+                ]),
+            );
+            const text = await settledText({
+                minLossCp: 20,
+                games: { database: handle("mega"), startDate: null, minGames: 10 },
+            });
+            expect(mocks.query.mock.calls.map(([position]) => position)).toEqual([START]);
+            expect(text).toContain("50 games reach the position");
+        });
+
+        test("a move five centipawns below the limit is near, one further is not", async () => {
+            store(
+                START,
+                [
+                    ["d2d4", 15],
+                    ["e2e4", 0],
+                ],
+                YESTERDAY,
+            );
+            mocks.query.mockResolvedValue(
+                known([
+                    ["d2d4", 15],
+                    ["e2e4", 0],
+                ]),
+            );
+            await settledText({ minLossCp: 21 });
+            expect(mocks.query).not.toHaveBeenCalled();
+            await settledText({ minLossCp: 20 });
+            expect(mocks.query).toHaveBeenCalledOnce();
+        });
+
+        test("near moves too many to count their games are named", async () => {
+            manyPositions(MAX_COUNTED_POSITIONS + 1);
+            mocks.answers.mockImplementation(async (positions: string[]) =>
+                positions.map((position) => ({
+                    position,
+                    askedAt: YESTERDAY,
+                    moves: [
+                        { uci: "d2d4", score: 18 },
+                        { uci: "e2e4", score: 0 },
+                    ],
+                })),
+            );
+            mocks.statistics.mockResolvedValue(new Map());
+            const text = await settledText({
+                minLossCp: 20,
+                games: { database: handle("mega"), startDate: null, minGames: 1 },
+            });
+            expect(mocks.statistics.mock.calls[0][0]).toHaveLength(MAX_COUNTED_POSITIONS);
+            expect(text).toContain("1 more position(s) just below the limit are not looked at");
+        });
+
+        test("a kept move well within its agreed loss is not asked again", async () => {
+            store(
+                START,
+                [
+                    ["d2d4", 50],
+                    ["e2e4", 0],
+                ],
+                YESTERDAY,
+            );
+            const keptUpTo = (lossCp: number) =>
+                mocks.kept.mockResolvedValue([
+                    {
+                        position: START,
+                        after: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -",
+                        san: "e4",
+                        lossCp,
+                        againIfWorseByCp: 0,
+                    },
+                ]);
+            mocks.query.mockResolvedValue(
+                known([
+                    ["d2d4", 50],
+                    ["e2e4", 0],
+                ]),
+            );
+            keptUpTo(55);
+            await settledText({ minLossCp: 20 });
+            expect(mocks.query).not.toHaveBeenCalled();
+            keptUpTo(54);
+            await settledText({ minLossCp: 20 });
+            expect(mocks.query).toHaveBeenCalledOnce();
+        });
+
+        test("once only unusable positions are open, no further call is asked for", async () => {
+            store(
+                SICILIAN,
+                [
+                    ["b1c3", 80],
+                    ["g1f3", 0],
+                ],
+                YESTERDAY,
+            );
+            mocks.query
+                .mockResolvedValueOnce({ kind: "refused", status: "x" })
+                .mockResolvedValueOnce(
+                    known([
+                        ["d2d4", 54],
+                        ["e2e4", 33],
+                    ]),
+                );
+            const text = await settledText({ minLossCp: 20 });
+            expect(text).toContain("1 position(s) at or just below the limit");
+            expect(text).toContain("could not be asked again in this call");
+            expect(text).not.toContain("Call again");
+        });
+
+        test("a call that was stopped answers no list", async () => {
+            const controller = new AbortController();
+            mocks.query.mockImplementation(async () => {
+                controller.abort();
+                throw new Error("ended");
+            });
+            const query = {
+                part: ALL,
+                list: "worse" as const,
+                minLossCp: 20,
+                games: null,
+                sort: "loss" as const,
+                limit: 15,
+                offset: 0,
+            };
+            await expect(
+                repertoireCheckResults(atoms, WORKSPACE, query, controller.signal),
+            ).resolves.toEqual({ kind: "error", code: "tooSlow" });
+        });
+
+        test("a kept move close to its agreed loss is asked again and can come back", async () => {
+            store(
+                START,
+                [
+                    ["d2d4", 50],
+                    ["e2e4", 0],
+                ],
+                YESTERDAY,
+            );
+            mocks.kept.mockResolvedValue([
+                {
+                    position: START,
+                    after: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -",
+                    san: "e4",
+                    lossCp: 40,
+                    againIfWorseByCp: 12,
+                },
+            ]);
+            mocks.query.mockResolvedValue(
+                known([
+                    ["d2d4", 60],
+                    ["e2e4", 0],
+                ]),
+            );
+            const text = await settledText({ minLossCp: 20 });
+            expect(text).toContain("1 joined it");
+            expect(text).not.toContain("are left out of worse");
+        });
+
+        test("the counts are those after asking again", async () => {
+            mocks.query.mockResolvedValue({ kind: "unknown" });
+            const text = await settledText({ minLossCp: 20 });
+            expect(text).toContain("0 moves are compared");
+            expect(text).toContain("1 positions are unknown to ChessDB");
+        });
+
+        test("the lists without a limit ask nothing", async () => {
+            await settledText({});
+            await settledText({ list: "unknownMove" });
+            expect(mocks.query).not.toHaveBeenCalled();
+        });
     });
 
     describe("moves kept on purpose", () => {

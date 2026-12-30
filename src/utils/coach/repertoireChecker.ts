@@ -33,6 +33,9 @@ const SNAPSHOT_RETRY_MS = 1_000;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_SERVER_ERROR = 500;
 
+/** When the next request may start. */
+export type RequestPace = { nextAt: number };
+
 /** What the runner needs from the window; tests give doubles. */
 export type RepertoireCheckerDeps = {
     /** Whether the check still runs and the notice is accepted, asked right before each request. */
@@ -43,6 +46,8 @@ export type RepertoireCheckerDeps = {
     saveAnswer(answer: ChessDbAnswer): Promise<void>;
     onProgress(progress: RepertoireCheckProgress): void;
     now(): number;
+    /** Shared by everything that asks about the repertoire, so together it keeps to one a second. */
+    pace: RequestPace;
     /** Ends early, without an error, when `signal` aborts. */
     wait(ms: number, signal: AbortSignal): Promise<void>;
 };
@@ -51,6 +56,15 @@ export type RepertoireCheckOutcome =
     | { kind: "finished"; failed: number; partial: boolean }
     | { kind: "stopped"; phase: RepertoireCheckPhase }
     | { kind: "aborted" };
+
+/** What the store keeps of a usable answer. */
+function storedAnswer(
+    position: string,
+    answer: Extract<ChessDbPositionAnswer, { kind: "known" | "unknown" }>,
+    askedAt: number,
+): ChessDbAnswer {
+    return { position, askedAt, moves: answer.kind === "known" ? answer.moves : [] };
+}
 
 const ABORTED: RepertoireCheckOutcome = { kind: "aborted" };
 
@@ -85,6 +99,86 @@ function storePhase(error: unknown): RepertoireCheckPhase | null {
     return code === "unavailable" ? "storeClosed" : "storeFailed";
 }
 
+/** Waits for the next turn to send a request; ends early when `signal` aborts. */
+async function takeTurn(
+    { pace, now, wait }: Pick<RepertoireCheckerDeps, "pace" | "now" | "wait">,
+    signal: AbortSignal,
+): Promise<void> {
+    const at = Math.max(now(), pace.nextAt);
+    pace.nextAt = at + REQUEST_INTERVAL_MS;
+    await wait(at - now(), signal);
+}
+
+export type AskedAgain = {
+    answers: Map<string, ChessDbAnswer>;
+    /** Positions ChessDB gave no usable answer for. */
+    unusable: number;
+    /** A limit, a lost connection, a server error or the store ended it early. */
+    stopped: boolean;
+};
+
+/**
+ * Asks ChessDB again about `positions`, in their order and at most one a second, until `until`, and
+ * keeps each answer. For the few positions a Coach's answer is about to name, so unlike a check it
+ * waits nothing out.
+ */
+export async function askAgain(
+    positions: readonly string[],
+    until: number,
+    deps: Pick<RepertoireCheckerDeps, "mayAsk" | "query" | "saveAnswer" | "now" | "pace" | "wait">,
+    signal: AbortSignal,
+): Promise<AskedAgain> {
+    const answers = new Map<string, ChessDbAnswer>();
+    let unusable = 0;
+    const outcome = (stopped: boolean): AskedAgain => ({ answers, unusable, stopped });
+    const timeUp = new AbortController();
+    const timer = setTimeout(() => timeUp.abort(), Math.max(0, until - deps.now()));
+    const ends = AbortSignal.any([signal, timeUp.signal]);
+    try {
+        for (const position of positions) {
+            if (deps.now() >= until || !deps.mayAsk()) break;
+            await takeTurn(deps, ends);
+            if (ends.aborted || !deps.mayAsk()) break;
+            let answer: ChessDbPositionAnswer;
+            try {
+                answer = await deps.query(position, ends);
+            } catch (cause) {
+                if (ends.aborted) break;
+                warnSafely(
+                    `ChessDB check: asking again about ${position} failed: ${normalizeError(cause).message}`,
+                );
+                if (transientPhase(cause) !== null) return outcome(true);
+                unusable += 1;
+                continue;
+            }
+            if (answer.kind === "rateLimited") {
+                warnSafely("ChessDB check: asking again reached ChessDB's limit");
+                return outcome(true);
+            }
+            if (answer.kind === "refused") {
+                warnSafely(`ChessDB check: ${position} was refused: ${answer.status}`);
+                unusable += 1;
+                continue;
+            }
+            const stored = storedAnswer(position, answer, deps.now());
+            try {
+                await deps.saveAnswer(stored);
+            } catch (cause) {
+                if (storePhase(cause) !== null) {
+                    warnSafely(
+                        `ChessDB check: the answer store failed: ${normalizeError(cause).message}`,
+                    );
+                }
+                return outcome(true);
+            }
+            answers.set(position, stored);
+        }
+    } finally {
+        clearTimeout(timer);
+    }
+    return outcome(false);
+}
+
 /**
  * Asks ChessDB for every position of `check` that has no answer young enough, one request at a time
  * and at most one a second, and keeps each answer. A limit, a lost connection and a server error are
@@ -101,7 +195,6 @@ export async function runRepertoireCheck(
     const asked = new Set<string>();
     const failed = new Set<string>();
     let unusableInARow = 0;
-    let lastRequest = Number.NEGATIVE_INFINITY;
 
     const storeFailure = (error: unknown): RepertoireCheckOutcome => {
         if (signal.aborted) return ABORTED;
@@ -124,9 +217,8 @@ export async function runRepertoireCheck(
         report: (phase: RepertoireCheckPhase) => void,
     ): Promise<ChessDbPositionAnswer | null> => {
         for (let retry = FIRST_RETRY_MS; ; retry = Math.min(retry * 2, MAX_RETRY_MS)) {
-            await deps.wait(Math.max(0, lastRequest + REQUEST_INTERVAL_MS - deps.now()), signal);
+            await takeTurn(deps, signal);
             if (signal.aborted || !deps.mayAsk()) return null;
-            lastRequest = deps.now();
             let phase: RepertoireCheckPhase = "limited";
             try {
                 const answer = await deps.query(position, signal);
@@ -194,11 +286,7 @@ export async function runRepertoireCheck(
             if (answer.kind === "known" || answer.kind === "unknown") {
                 unusableInARow = 0;
                 try {
-                    await deps.saveAnswer({
-                        position,
-                        askedAt: deps.now(),
-                        moves: answer.kind === "known" ? answer.moves : [],
-                    });
+                    await deps.saveAnswer(storedAnswer(position, answer, deps.now()));
                 } catch (error) {
                     return storeFailure(error);
                 }
@@ -230,6 +318,20 @@ export function abortableWait(ms: number, signal: AbortSignal): Promise<void> {
     });
 }
 
+/** ChessDB, the native store and the clock, as the app has them. */
+export const appAnswerDeps: Pick<
+    RepertoireCheckerDeps,
+    "query" | "saveAnswer" | "now" | "pace" | "wait"
+> = {
+    query: queryKnownMoves,
+    saveAnswer: async (answer) => {
+        await tauri.coachChessdbAnswerSave(answer);
+    },
+    now: () => Date.now(),
+    pace: { nextAt: 0 },
+    wait: abortableWait,
+};
+
 /** The runner's dependencies in the app: the window's Library, ChessDB and the native store. */
 export function windowCheckerDeps(
     check: RepertoireCheck,
@@ -237,6 +339,7 @@ export function windowCheckerDeps(
     rest: Pick<RepertoireCheckerDeps, "mayAsk" | "onProgress">,
 ): RepertoireCheckerDeps {
     return {
+        ...appAnswerDeps,
         ...rest,
         // Another Library folder is another repertoire: there is nothing of this check in it.
         snapshot: async () => {
@@ -245,12 +348,6 @@ export function windowCheckerDeps(
                 ? settledRepertoire(current)
                 : null;
         },
-        query: queryKnownMoves,
         readAnswers: (positions) => tauri.coachChessdbAnswers(positions),
-        saveAnswer: async (answer) => {
-            await tauri.coachChessdbAnswerSave(answer);
-        },
-        now: () => Date.now(),
-        wait: abortableWait,
     };
 }

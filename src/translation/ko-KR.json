@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "참조 데이터베이스를 벗어나는 첫 수에 N을 표시합니다.",
     "Board.Analysis.AnnotateNovelties.NoReference": "새로운 수를 표시하려면 <libraryLink>라이브러리</libraryLink>에서 참조 데이터베이스를 선택하세요.",
     "Board.Analysis.CheckThreat": "상대의 위협 확인",
+    "Board.Analysis.ChessDBRetrieved": "ChessDB에서 가져온 시각: {{time}}",
     "Board.Analysis.Collapse": "분석 접기",
     "Board.Analysis.CopyLineFailed": "엔진 수순을 클립보드에 복사하지 못했습니다.",
     "Board.Analysis.DisableEngine": "엔진 비활성화",

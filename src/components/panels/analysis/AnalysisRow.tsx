@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useClipboardCopy } from "@/hooks/useClipboardCopy";
 import type { Score } from "@/bindings";
 import type { ChessDBLine } from "@/utils/chessdb/api";
+import { formatDateTime } from "@/utils/format";
 import { formatScore } from "@/utils/score";
 import { EngineLinePreviewMoves, useEngineLinePreview } from "./EngineLinePreview";
 import { EngineScoreBubble } from "./ScoreBubble";
@@ -35,7 +36,7 @@ function AnalysisRow({
   chessdb?: ChessDBLine["chessdb"];
 }) {
   const [open, setOpen] = useState<boolean>(false);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { copied, copy } = useClipboardCopy(t("Board.Analysis.CopyLineFailed"));
 
   const ref = useRef<HTMLTableRowElement>(null);
@@ -54,12 +55,20 @@ function AnalysisRow({
 
   const mark = chessdb?.note.match(/^[^\p{L}\p{N}\s()]+/u)?.[0];
   const chances = chessdb?.chances;
-  const chancesLabel =
-    chances &&
+  // ChessDB's scores change, so the time tells why another answer about the position differs.
+  const chessdbLabel =
+    chessdb &&
     [
-      `${t("Board.Analysis.Tablebase.WhiteWins")} ${chances.white.toFixed(1)}%`,
-      `${t("Board.Analysis.Tablebase.Draw")} ${chances.draw.toFixed(1)}%`,
-      `${t("Board.Analysis.Tablebase.BlackWins")} ${chances.black.toFixed(1)}%`,
+      ...(chances
+        ? [
+            `${t("Board.Analysis.Tablebase.WhiteWins")} ${chances.white.toFixed(1)}%`,
+            `${t("Board.Analysis.Tablebase.Draw")} ${chances.draw.toFixed(1)}%`,
+            `${t("Board.Analysis.Tablebase.BlackWins")} ${chances.black.toFixed(1)}%`,
+          ]
+        : []),
+      t("Board.Analysis.ChessDBRetrieved", {
+        time: formatDateTime(chessdb.retrievedAt, i18n.language),
+      }),
     ].join(" · ");
   const scoreBubble = (
     <EngineScoreBubble engineId={engineId} size="sm" score={score} inert={inert} />
@@ -69,7 +78,7 @@ function AnalysisRow({
     <Table.Tr ref={ref} className={classes.line} inert={inert} style={{ verticalAlign: "top" }}>
       <Table.Td width={chessdb ? 92 : 62}>
         {chessdb ? (
-          <Tooltip label={chancesLabel} disabled={!chancesLabel}>
+          <Tooltip label={chessdbLabel}>
             <Flex align="center" gap="xs" wrap="nowrap">
               {scoreBubble}
               {mark && (

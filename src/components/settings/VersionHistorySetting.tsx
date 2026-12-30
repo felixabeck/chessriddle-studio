@@ -3,10 +3,10 @@ import ConfirmModal, { confirmationErrorMessage } from "@/components/common/Conf
 import { databaseCopyDestination } from "@/components/databases/databaseVersionHistory";
 import { wrappingButton } from "@/components/common/wrappingButton";
 import { libraryButtonProps, libraryDangerButtonProps } from "@/components/library/presentation";
-import { formatVersionTime, versionNameStamp } from "@/components/library/versionTime";
+import { versionNameStamp } from "@/components/library/versionTime";
 import { tauri } from "@/platform/tauri";
 import { ensureFileWorkspace } from "@/utils/files";
-import { formatBytes, formatNumber } from "@/utils/format";
+import { formatBytes, formatDateTime, formatNumber } from "@/utils/format";
 import { Button, Group, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useState } from "react";
@@ -101,7 +101,7 @@ export function VersionHistorySetting() {
         title: t("VersionHistory.Copied.Title", { defaultValue: "Copy created" }),
         message: t("VersionHistory.Copied.Message", {
           defaultValue: "The version from {{date}} is now a separate file in the Library.",
-          date: formatVersionTime(version.createdAt, i18n.language),
+          date: formatDateTime(version.createdAt, i18n.language),
         }),
       });
     } catch (cause) {
@@ -193,7 +193,7 @@ export function VersionHistorySetting() {
               {entry.versions.map((version) => (
                 <Group key={version.id} justify="space-between" wrap="wrap" gap="xs">
                   <Text size="sm">
-                    {formatVersionTime(version.createdAt, i18n.language)} ·{" "}
+                    {formatDateTime(version.createdAt, i18n.language)} ·{" "}
                     {t("VersionHistory.Details", {
                       defaultValue: "Games: {{games}} · {{size}}",
                       games: formatNumber(version.gameCount),

@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Oznacza literą N pierwszy ruch spoza bazy referencyjnej.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Wybierz bazę referencyjną w <libraryLink>Bibliotece</libraryLink>, aby oznaczyć nowinkę.",
     "Board.Analysis.CheckThreat": "Sprawdź groźbę przeciwnika",
+    "Board.Analysis.ChessDBRetrieved": "Pobrano z ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Zwiń analizę",
     "Board.Analysis.CopyLineFailed": "Nie udało się skopiować wariantu silnika do schowka.",
     "Board.Analysis.DisableEngine": "Wyłącz silnik",

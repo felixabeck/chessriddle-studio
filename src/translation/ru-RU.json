@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Отмечает буквой N первый ход, которого нет в справочной базе.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Выберите справочную базу в <libraryLink>Библиотеке</libraryLink>, чтобы отметить новинку.",
     "Board.Analysis.CheckThreat": "Проверить угрозу",
+    "Board.Analysis.ChessDBRetrieved": "Получено из ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Свернуть",
     "Board.Analysis.CopyLineFailed": "Не удалось скопировать вариант движка в буфер обмена.",
     "Board.Analysis.DisableEngine": "Отключить движок",

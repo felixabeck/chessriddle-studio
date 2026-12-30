@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "用 N 標記第一個離開參考資料庫的著法。",
     "Board.Analysis.AnnotateNovelties.NoReference": "在<libraryLink>資料庫</libraryLink>中選擇參考資料庫以標記新著。",
     "Board.Analysis.CheckThreat": "檢查對手的威脅",
+    "Board.Analysis.ChessDBRetrieved": "從 ChessDB 取得：{{time}}",
     "Board.Analysis.Collapse": "收合分析",
     "Board.Analysis.CopyLineFailed": "無法將引擎變化複製到剪貼簿。",
     "Board.Analysis.DisableEngine": "停用引擎",

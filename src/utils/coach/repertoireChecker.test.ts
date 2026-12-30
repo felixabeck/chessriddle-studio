@@ -9,6 +9,7 @@ import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { indexedChapter, indexedRepertoireFile } from "@/utils/tests/indexedRepertoire";
 import {
     abortableWait,
+    askAgain,
     MAX_UNUSABLE_IN_A_ROW,
     readChessDbAnswers,
     type RepertoireCheckerDeps,
@@ -89,6 +90,7 @@ function setup(overrides: Partial<RepertoireCheckerDeps> = {}) {
         saveAnswer: async (saved) => void stored.set(saved.position, saved),
         onProgress: (step) => void progress.push(step),
         now: () => Date.now(),
+        pace: { nextAt: 0 },
         wait: abortableWait,
         ...overrides,
     };
@@ -313,6 +315,122 @@ describe("stopping", () => {
         await vi.advanceTimersByTimeAsync(10_000);
         await expect(run).resolves.toEqual({ kind: "aborted" });
         expect(asked).toHaveLength(2);
+    });
+});
+
+describe("asking again", () => {
+    const again = (
+        query: RepertoireCheckerDeps["query"],
+        rest: Partial<RepertoireCheckerDeps> = {},
+        until = T0 + 2_500,
+    ) => {
+        const controller = new AbortController();
+        const saveAnswer = vi.fn(async () => {});
+        const deps = {
+            mayAsk: () => true,
+            query,
+            saveAnswer,
+            now: () => Date.now(),
+            pace: { nextAt: 0 },
+            wait: abortableWait,
+            ...rest,
+        };
+        const run = askAgain(["a", "b", "c", "d"], until, deps, controller.signal);
+        return { run, saveAnswer, controller };
+    };
+    const hanging: RepertoireCheckerDeps["query"] = (_position, signal) =>
+        new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new HttpError("abort", "x")));
+        });
+    const nothing = { answers: new Map(), unusable: 0, stopped: false };
+
+    test("one a second until the time is up, each answer kept", async () => {
+        const { run, saveAnswer } = again(async () => KNOWN);
+        await vi.advanceTimersByTimeAsync(10_000);
+        const { answers, stopped } = await run;
+        expect([...answers].map(([position, { askedAt }]) => [position, askedAt - T0])).toEqual([
+            ["a", 0],
+            ["b", 1_000],
+            ["c", 2_000],
+        ]);
+        expect(stopped).toBe(false);
+        expect(saveAnswer).toHaveBeenCalledTimes(3);
+    });
+
+    test("beside a running check both together keep to one a second", async () => {
+        const pace = { nextAt: 0 };
+        const { asked } = setup({ pace });
+        const times: number[] = [];
+        again(
+            async () => {
+                times.push(Date.now());
+                return KNOWN;
+            },
+            { pace },
+            T0 + 20_000,
+        );
+        await vi.advanceTimersByTimeAsync(20_000);
+        const all = [...asked.map(({ at }) => at), ...times].sort((x, y) => x - y);
+        expect(all).toHaveLength(8);
+        for (const [index, at] of all.slice(1).entries()) {
+            expect(at - all[index]).toBeGreaterThanOrEqual(REQUEST_INTERVAL_MS);
+        }
+    });
+
+    test("the time or the caller ends a request that hangs, and that is no failure", async () => {
+        const timed = again(hanging);
+        await vi.advanceTimersByTimeAsync(2_500);
+        await expect(timed.run).resolves.toEqual(nothing);
+        const called = again(hanging, {}, T0 + 60_000);
+        await vi.advanceTimersByTimeAsync(100);
+        called.controller.abort();
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(called.run).resolves.toEqual(nothing);
+        expect(warnSafely).not.toHaveBeenCalled();
+    });
+
+    test("nothing is asked once the time is up or the permission is gone", async () => {
+        const query = vi.fn<RepertoireCheckerDeps["query"]>(async () => KNOWN);
+        await expect(again(query, {}, T0).run).resolves.toEqual(nothing);
+        expect(query).not.toHaveBeenCalled();
+        let allowed = true;
+        const { run } = again(query, { mayAsk: () => allowed });
+        await vi.advanceTimersByTimeAsync(500);
+        allowed = false;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect((await run).answers.size).toBe(1);
+        expect(query).toHaveBeenCalledTimes(1);
+    });
+
+    test("an unusable position is skipped, an unknown one kept, a limit ends it", async () => {
+        const query = vi
+            .fn<RepertoireCheckerDeps["query"]>()
+            .mockResolvedValueOnce({ kind: "refused", status: "x" })
+            .mockRejectedValueOnce(new HttpError("schema", "x"))
+            .mockResolvedValueOnce({ kind: "unknown" })
+            .mockResolvedValueOnce({ kind: "rateLimited" });
+        const { run } = again(query, {}, T0 + 20_000);
+        await vi.advanceTimersByTimeAsync(20_000);
+        const { answers, unusable, stopped } = await run;
+        expect([...answers.values()]).toEqual([{ position: "c", askedAt: T0 + 2_000, moves: [] }]);
+        expect([unusable, stopped]).toEqual([2, true]);
+        expect(warnSafely).toHaveBeenCalledTimes(3);
+    });
+
+    test("a lost connection or a store that fails ends it, and the answer does not count", async () => {
+        const offline = again(async () => {
+            throw new HttpError("network", "x");
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(offline.run).resolves.toEqual({ ...nothing, stopped: true });
+        const unsaved = again(async () => KNOWN, {
+            saveAnswer: async () => {
+                throw new RepertoireCheckCommandError("storage");
+            },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(unsaved.run).resolves.toEqual({ ...nothing, stopped: true });
+        expect(warnSafely).toHaveBeenCalledTimes(2);
     });
 });
 

@@ -244,7 +244,11 @@ pub(crate) fn tool_specs(writes_repertoires: bool) -> Vec<ToolSpec> {
                           it only counts how many moves lose how much, so that the player can \
                           choose. unknown_position and unknown_move name what ChessDB does not \
                           know: that is no mistake. kept names the moves the player plays on \
-                          purpose; worse leaves them out until they get worse than agreed. With \
+                          purpose; worse leaves them out until they get worse than agreed. Each \
+                          line says when ChessDB was asked. Its evaluations change: worse with \
+                          min_loss asks it again about the moves at or just below min_loss whose \
+                          answer is older than an hour, a few per call, and says how many are \
+                          left. With \
                           database, since and min_games only \
                           positions that occur that often count. Evaluations are from the \
                           player's side. Each move comes with its [[rep:<code>]] mark.",

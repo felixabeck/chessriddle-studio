@@ -5,11 +5,10 @@ import { libraryButtonProps } from "@/components/library/presentation";
 import { normalizeError } from "@/platform/errors";
 import { recordFileWrite } from "@/platform/fileWrites";
 import { tauri } from "@/platform/tauri";
-import { formatBytes, formatNumber } from "@/utils/format";
+import { formatBytes, formatDateTime, formatNumber } from "@/utils/format";
 import { Badge, Button, Group, Loader, Stack, Switch, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { formatVersionTime } from "./versionTime";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import type { CopyDestination, FileVersion, VersionList, VersionSource } from "@/bindings";
@@ -143,7 +142,7 @@ export function VersionHistoryModal({
         message: t("VersionHistory.Restored.Message", {
           defaultValue: "{{name}} is back to its state from {{date}}.",
           name,
-          date: formatVersionTime(version.createdAt, i18n.language),
+          date: formatDateTime(version.createdAt, i18n.language),
         }),
       });
       await refreshRestored();
@@ -158,7 +157,7 @@ export function VersionHistoryModal({
         title: t("VersionHistory.Copied.Title", { defaultValue: "Copy created" }),
         message: t("VersionHistory.Copied.Message", {
           defaultValue: "The version from {{date}} is now a separate file in the Library.",
-          date: formatVersionTime(version.createdAt, i18n.language),
+          date: formatDateTime(version.createdAt, i18n.language),
         }),
       });
       await onChanged();
@@ -212,12 +211,12 @@ export function VersionHistoryModal({
                 ? t("VersionHistory.ConfirmRestore", {
                     defaultValue:
                       "Restore the version from {{date}}? Studio first saves the current state as a version, so you can undo this.",
-                    date: formatVersionTime(pending.version.createdAt, i18n.language),
+                    date: formatDateTime(pending.version.createdAt, i18n.language),
                   })
                 : t("VersionHistory.ConfirmRestoreAnyway", {
                     defaultValue:
                       "Studio could not save the current state as a version. The database may be damaged. Restore the version from {{date}} anyway? The current state is then lost.",
-                    date: formatVersionTime(pending.version.createdAt, i18n.language),
+                    date: formatDateTime(pending.version.createdAt, i18n.language),
                   })}
             </Text>
             {pending.kind === "restore" && pending.version.hasPractice && (
@@ -278,7 +277,7 @@ export function VersionHistoryModal({
               >
                 <Stack gap={2} miw={0}>
                   <Group gap="xs" wrap="wrap">
-                    <Text fw={600}>{formatVersionTime(version.createdAt, i18n.language)}</Text>
+                    <Text fw={600}>{formatDateTime(version.createdAt, i18n.language)}</Text>
                     {version.reason === "beforeRestore" && (
                       <Badge variant="light" color="gray">
                         {t("VersionHistory.BeforeRestore", { defaultValue: "Before a restore" })}

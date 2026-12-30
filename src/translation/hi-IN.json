@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "संदर्भ डेटाबेस से बाहर जाने वाली पहली चाल को N से चिह्नित करता है।",
     "Board.Analysis.AnnotateNovelties.NoReference": "नई चाल चिह्नित करने के लिए <libraryLink>लाइब्रेरी</libraryLink> में संदर्भ डेटाबेस चुनें।",
     "Board.Analysis.CheckThreat": "प्रतिद्वंद्वी का ख़तरा देखें",
+    "Board.Analysis.ChessDBRetrieved": "ChessDB से प्राप्त: {{time}}",
     "Board.Analysis.Collapse": "विश्लेषण समेटें",
     "Board.Analysis.CopyLineFailed": "इंजन की लाइन क्लिपबोर्ड पर कॉपी नहीं हो सकी।",
     "Board.Analysis.DisableEngine": "इंजन बंद करें",

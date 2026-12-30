@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "用 N 标记第一个离开参考数据库的着法。",
     "Board.Analysis.AnnotateNovelties.NoReference": "在<libraryLink>资料库</libraryLink>中选择参考数据库以标记新着。",
     "Board.Analysis.CheckThreat": "检查对手的威胁",
+    "Board.Analysis.ChessDBRetrieved": "从 ChessDB 获取：{{time}}",
     "Board.Analysis.Collapse": "折叠分析",
     "Board.Analysis.CopyLineFailed": "无法将引擎变化复制到剪贴板。",
     "Board.Analysis.DisableEngine": "禁用引擎",

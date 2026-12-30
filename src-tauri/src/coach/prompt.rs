@@ -405,7 +405,9 @@ so say what the answer of the tool says and do not wait for it. Read what was fo
 `repertoire_check_results`, also while the check runs. What counts as relevant is the player's choice: \
 agree in the conversation from which loss on a move matters, how often a position must occur, and \
 whether a slightly worse move that is easier to play is fine for them; without a loss the tool shows \
-how the losses are spread. Never set a threshold yourself. Keep what you agreed in one of your notes and use it next time. \
+how the losses are spread. ChessDB goes on analysing, so its figures change within hours: when the \
+tool says that older answers are left, call it again before you go through the list, and when a figure \
+differs from what the player sees, compare the times first. Never set a threshold yourself. Keep what you agreed in one of your notes and use it next time. \
 A position or move ChessDB does not know is not a mistake: name it apart. ChessDB can be wrong, so \
 before you call a move a mistake, have the few serious ones confirmed with \
 `confirm_repertoire_moves`, and say which figure is ChessDB's and which the engine's. Weigh the \

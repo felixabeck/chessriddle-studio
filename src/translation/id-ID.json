@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Menandai langkah pertama yang keluar dari basis data referensi dengan N.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Pilih basis data referensi di <libraryLink>Pustaka</libraryLink> untuk menandai langkah baru.",
     "Board.Analysis.CheckThreat": "Periksa ancaman lawan",
+    "Board.Analysis.ChessDBRetrieved": "Diambil dari ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Ciutkan analisis",
     "Board.Analysis.CopyLineFailed": "Varian mesin tidak dapat disalin ke papan klip.",
     "Board.Analysis.DisableEngine": "Nonaktifkan mesin",

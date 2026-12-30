@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Markerer det første trekket som forlater referansedatabasen med N.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Velg en referansedatabase i <libraryLink>Biblioteket</libraryLink> for å markere nyheten.",
     "Board.Analysis.CheckThreat": "Sjekk motstanderens trussel",
+    "Board.Analysis.ChessDBRetrieved": "Hentet fra ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Skjul analyse",
     "Board.Analysis.CopyLineFailed": "Motorvarianten kunne ikke kopieres til utklippstavlen.",
     "Board.Analysis.DisableEngine": "Deaktiver motor",

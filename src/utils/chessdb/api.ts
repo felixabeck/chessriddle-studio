@@ -15,7 +15,8 @@ const endpoint = "https://www.chessdb.cn/cdb.php";
 export type ChessDBChances = { white: number; draw: number; black: number };
 
 export type ChessDBLine = BestMoves & {
-    chessdb?: { note: string; chances?: ChessDBChances };
+    /** `retrievedAt`: when ChessDB gave the score, in milliseconds since the epoch. */
+    chessdb?: { note: string; chances?: ChessDBChances; retrievedAt: number };
 };
 
 export type ChessDBOutcome = [number, ChessDBLine[]] | { type: "not-in-database" } | null;
@@ -46,6 +47,11 @@ const bestOkSchema = z.object({
 const allResponseSchema = statusSchema.pipe(z.union([allOkSchema, nonOkSchema]));
 const bestResponseSchema = statusSchema.pipe(z.union([bestOkSchema, nonOkSchema]));
 
+/**
+ * ChessDB goes on analysing, so its scores change: an older answer is asked for again. The
+ * Coach's texts say "an hour" (`repertoireCheckTools.ts`, `repertoire_check_tools.rs`).
+ */
+export const CHESSDB_FRESH_MS = 60 * 60 * 1000;
 // Each action retains at most 128 positions (256 entries total), plus bounded pending requests.
 export const CHESSDB_CACHE_CAPACITY = 128;
 export const CHESSDB_MAX_IN_FLIGHT = 128;
@@ -53,22 +59,30 @@ export const CHESSDB_QUEUE_CAPACITY = 128;
 // Cap displayed lines and concurrent child PV requests to match LinesSlider's 1..5 policy.
 export const CHESSDB_MAX_MULTIPV = 5;
 
-class PositionRequests<T> {
-    private cache = new LruCache<string, T>(CHESSDB_CACHE_CAPACITY);
-    private pending = new Map<string, Promise<T>>();
+type Retrieved<T> = { value: T; retrievedAt: number };
 
-    get(fen: string, load: () => Promise<T>, cacheable: (value: T) => boolean): Promise<T> {
+class PositionRequests<T> {
+    private cache = new LruCache<string, Retrieved<T>>(CHESSDB_CACHE_CAPACITY);
+    private pending = new Map<string, Promise<Retrieved<T>>>();
+
+    get(
+        fen: string,
+        load: () => Promise<T>,
+        cacheable: (value: T) => boolean,
+    ): Promise<Retrieved<T>> {
         const key = getBoardState(fen);
         const cached = this.cache.get(key);
-        if (cached !== undefined) return Promise.resolve(cached);
+        if (cached && Date.now() - cached.retrievedAt < CHESSDB_FRESH_MS)
+            return Promise.resolve(cached);
         const pending = this.pending.get(key);
         if (pending) return pending;
         if (this.pending.size >= CHESSDB_MAX_IN_FLIGHT)
             return Promise.reject(new Error("Too many pending ChessDB requests"));
         const request = load()
             .then((value) => {
-                if (cacheable(value)) this.cache.set(key, value);
-                return value;
+                const retrieved = { value, retrievedAt: Date.now() };
+                if (cacheable(value)) this.cache.set(key, retrieved);
+                return retrieved;
             })
             .finally(() => this.pending.delete(key));
         this.pending.set(key, request);
@@ -167,7 +181,7 @@ export async function getBestMoves(
         pos.play(m);
     }
     const fen = makeFen(pos.toSetup());
-    const response = await moveLists.get(
+    const { value: response, retrievedAt } = await moveLists.get(
         fen,
         () => requestMoves(fen),
         (value) => "moves" in value && value.moves.length > 0,
@@ -194,7 +208,7 @@ export async function getBestMoves(
             nps: 0n,
             sanMoves,
             uciMoves,
-            chessdb: { note: move.note, chances: chessDbChances(move, pos.turn) },
+            chessdb: { note: move.note, chances: chessDbChances(move, pos.turn), retrievedAt },
         };
         return [{ child, line }];
     });
@@ -203,7 +217,7 @@ export async function getBestMoves(
         ranked.map(async ({ child, line }): Promise<ChessDBLine> => {
             const childFen = makeFen(child.toSetup());
             try {
-                const pv = await childPvs.get(
+                const { value: pv } = await childPvs.get(
                     childFen,
                     () =>
                         remoteHttp.get(requestUrl("querypv", childFen), {

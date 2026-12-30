@@ -10,6 +10,20 @@ export function formatNumber(value?: number, locale?: string): string {
     return new Intl.NumberFormat(locale).format(value);
 }
 
+/** A local date and time as the player's language writes it. */
+export function formatDateTime(time: number | string, locale: string): string {
+    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
+        new Date(time),
+    );
+}
+
+/** A local date and time that reads the same in every language ("2026-12-01 14:05"). */
+export function localTimestamp(time: number | string): string {
+    const date = new Date(time);
+    const pad = (value: number) => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 const MILLISECONDS_PER_SECOND = 1000;
 const TENTHS_PER_SECOND = 10;
 const MILLISECONDS_PER_TENTH = MILLISECONDS_PER_SECOND / TENTHS_PER_SECOND;

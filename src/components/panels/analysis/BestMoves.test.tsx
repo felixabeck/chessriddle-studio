@@ -771,9 +771,9 @@ test.each([
     const lines: ChessDBLine[] = [
       {
         ...displayLines[0],
-        chessdb: { note: "! (30-11)", chances: { white: 2, draw: 96, black: 2 } },
+        chessdb: { note: "! (30-11)", chances: { white: 2, draw: 96, black: 2 }, retrievedAt: 0 },
       },
-      { ...displayLines[0], multipv: 2, chessdb: { note: "? (12-7)" } },
+      { ...displayLines[0], multipv: 2, chessdb: { note: "? (12-7)", retrievedAt: 0 } },
     ];
     await h.remember(lines);
     await h.render(panel([], INITIAL_FEN, 0, engine));

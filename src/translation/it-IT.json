@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Segna con N la prima mossa che esce dal database di riferimento.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Scegli un database di riferimento nella <libraryLink>Libreria</libraryLink> per segnare la novità.",
     "Board.Analysis.CheckThreat": "Controlla la minaccia dell'avversario",
+    "Board.Analysis.ChessDBRetrieved": "Ottenuto da ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Comprimi analisi",
     "Board.Analysis.CopyLineFailed": "Impossibile copiare la variante del motore negli appunti.",
     "Board.Analysis.DisableEngine": "Disabilita motore",

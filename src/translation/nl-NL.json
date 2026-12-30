@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Markeert de eerste zet die de referentiedatabase verlaat met N.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Kies een referentiedatabase in de <libraryLink>Bibliotheek</libraryLink> om het nieuwtje te markeren.",
     "Board.Analysis.CheckThreat": "Dreiging van de tegenstander controleren",
+    "Board.Analysis.ChessDBRetrieved": "Opgehaald uit ChessDB: {{time}}",
     "Board.Analysis.Collapse": "Analyse inklappen",
     "Board.Analysis.CopyLineFailed": "De enginevariant kon niet naar het klembord worden gekopieerd.",
     "Board.Analysis.DisableEngine": "Engine uitschakelen",

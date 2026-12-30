@@ -66,6 +66,7 @@
     "Board.Analysis.AnnotateNovelties.Desc": "Markiert den ersten Zug, der die Referenzdatenbank verlässt, mit N.",
     "Board.Analysis.AnnotateNovelties.NoReference": "Wähle in der <libraryLink>Bibliothek</libraryLink> eine Referenzdatenbank, um die Neuerung zu markieren.",
     "Board.Analysis.CheckThreat": "Drohung des Gegners prüfen",
+    "Board.Analysis.ChessDBRetrieved": "Von ChessDB abgerufen: {{time}}",
     "Board.Analysis.Collapse": "Analyse einklappen",
     "Board.Analysis.CopyLineFailed": "Die Engine-Zeile konnte nicht in die Zwischenablage kopiert werden.",
     "Board.Analysis.DisableEngine": "Engine deaktivieren",

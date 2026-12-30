@@ -262,6 +262,33 @@ test("MultiPV 1 then 5 reuses the move list and fetches only missing child PVs",
     expect(requests("querypv")).toHaveLength(5);
 });
 
+test("an answer older than an hour is asked for again and each line names its time", async () => {
+    vi.useFakeTimers({ now: 1_798_500_000_000, toFake: ["Date"] });
+    try {
+        let score = 54;
+        respond((url) =>
+            url.searchParams.get("action") === "queryall"
+                ? { status: "ok", moves: [move("e2e4", score)] }
+                : pv(),
+        );
+        const read = async () => {
+            const [line] = lines(await lookup());
+            return [line.score.value.value, line.chessdb?.retrievedAt];
+        };
+        const first = Date.now();
+        expect(await read()).toEqual([54, first]);
+        score = 36;
+        vi.setSystemTime(first + api.CHESSDB_FRESH_MS - 1);
+        expect(await read()).toEqual([54, first]);
+        vi.setSystemTime(first + api.CHESSDB_FRESH_MS);
+        expect(await read()).toEqual([36, first + api.CHESSDB_FRESH_MS]);
+        expect(requests("queryall")).toHaveLength(2);
+        expect(requests("querypv")).toHaveLength(2);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
 test("concurrent MultiPV 1 and 5 deduplicate the root and overlapping child requests", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -442,6 +469,7 @@ test.each([
     expect(lines(await lookup())[0].chessdb).toEqual({
         note: "! (30-11)",
         chances: undefined,
+        retrievedAt: expect.any(Number),
     });
 });
 

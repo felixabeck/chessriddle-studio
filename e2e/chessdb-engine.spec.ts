@@ -176,8 +176,9 @@ for (const known of [true, false]) {
                 await row.getByText(line.note[0], { exact: true }).hover();
                 await expect(
                     page.getByRole("tooltip", {
-                        name: `White wins ${line.winrate}% · Draw ${line.drawrate}% · Black wins ${line.lossrate}%`,
-                        exact: true,
+                        name: new RegExp(
+                            `^White wins ${line.winrate}% · Draw ${line.drawrate}% · Black wins ${line.lossrate}% · Retrieved from ChessDB: .*\\d:\\d\\d`,
+                        ),
                     }),
                 ).toBeVisible();
             }
