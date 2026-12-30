@@ -112,7 +112,7 @@ test("board-pgn-copy-paste: a null move in a sideline ends that sideline and is 
     await page.screenshot({ path: testInfo.outputPath("shortened-variation.png") });
 });
 
-test("board-pgn-copy-paste: the PGN editor refuses a text with an illegal move, and an Update can be undone", async ({
+test("board-pgn-copy-paste: the PGN editor refuses a text with an illegal move, keeps typed text across panels, and an Update can be undone", async ({
     page,
     mockScenario,
 }, testInfo) => {
@@ -141,6 +141,13 @@ test("board-pgn-copy-paste: the PGN editor refuses a text with an illegal move, 
 
     await editor.fill("1. d4 *");
     await expect(refusal).toHaveCount(0);
+
+    // Text not yet taken with Update is still there after a look at another panel.
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await page.getByRole("tab", { name: "Info", exact: true }).click();
+    await expect(editor).toHaveValue("1. d4 *");
+    await page.screenshot({ path: testInfo.outputPath("pgn-editor-kept-draft.png") });
     await update.click();
     await expect(notation).toContainText("d4");
     await expect(notation).not.toContainText("e4");

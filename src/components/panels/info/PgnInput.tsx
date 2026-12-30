@@ -3,11 +3,11 @@ import { Box, Button, rem, Stack, Text, Textarea } from "@mantine/core";
 import { Check, Copy } from "lucide-react";
 import deepEqual from "fast-deep-equal";
 import { useAtom } from "jotai";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useClipboardCopy } from "@/hooks/useClipboardCopy";
-import { useStore } from "zustand";
+import { createStore, type StoreApi, useStore } from "zustand";
 import { isTreeViewDeferred, useTreeView } from "@/state/deferredTreeView";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { IconAction } from "@/components/common/IconAction";
@@ -23,6 +23,29 @@ import { isTreeTab, loadTreeTabSave, sameTabOwner, useTabActions } from "@/utils
 // Accepted edits belong to the cached document across panel remounts. One pending edit per
 // store is retired by newer intent or document changes, and releases every subscription.
 const pendingPgnEdits = new WeakMap<TreeStore, { retire: () => void }>();
+
+type EditorDraft = {
+  text: string;
+  /** The document and its PGN the text was typed over: shown only while both are the present ones. */
+  documentId: number;
+  base: string;
+  /** Why the last Update of this text was refused. */
+  refusal?: string;
+};
+type DraftStore = StoreApi<{ draft: EditorDraft | null }>;
+
+// Typed text not yet taken with Update belongs to the document too: every way to leave the panel
+// unmounts the editor. At most one draft per tree store, gone with it.
+const pgnDrafts = new WeakMap<TreeStore, DraftStore>();
+
+function draftStoreOf(store: TreeStore): DraftStore {
+  let draftStore = pgnDrafts.get(store);
+  if (!draftStore) {
+    draftStore = createStore(() => ({ draft: null }));
+    pgnDrafts.set(store, draftStore);
+  }
+  return draftStore;
+}
 
 /**
  * Why the edited text cannot replace the game with the start position `currentFen`, or null when
@@ -48,19 +71,12 @@ function refusalReason(
   return losses.length > 0 ? t("PgnInput.ContentLost") : null;
 }
 
-type EditorDraft = {
-  text: string;
-  base: string;
-  /** Why the last Update of this text was refused. */
-  refusal?: string;
-};
-
 function PgnInput() {
   const store = useContext(TreeStateContext)!;
   const tabId = useOwnerTabId();
   const { workspace, getTab } = useTabActions();
   const mounted = useRef(false);
-  const { root, headers } = useTreeView(store);
+  const { root, headers, documentId } = useTreeView(store);
   const applyPgnEdit = useStore(store, (s) => s.applyPgnEdit);
   // A repertoire in Read shows its PGN but takes no edit of it (the store refuses one too).
   const reading = useStore(store, (s) => s.editMode === "read");
@@ -92,10 +108,14 @@ function PgnInput() {
 
   const hidesContent = pgn !== realPGN;
 
-  const [editor, setEditor] = useState<EditorDraft>({ text: pgn, base: pgn });
-  const tmp = editor.text;
-  const setTmp = (text: string) => setEditor((current) => ({ text, base: current.base }));
-  const draftIsComplete = editor.base === realPGN;
+  const draftStore = draftStoreOf(store);
+  const kept = useStore(draftStore, (s) => s.draft);
+  // Compared by text, not by root: showing a stored review gives the tree a new root without
+  // changing the PGN. A changed game or filter only hides the draft, so Undo brings it back. Read
+  // shows the game itself.
+  const draft = !reading && kept?.documentId === documentId && kept.base === pgn ? kept : null;
+  const text = draft?.text ?? pgn;
+  const refusal = draft?.refusal;
 
   useEffect(() => {
     mounted.current = true;
@@ -103,12 +123,6 @@ function PgnInput() {
       mounted.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    // Only a new serialization replaces the draft: showing a stored review gives the tree a new
-    // root without changing the text.
-    setEditor((current) => (current.base === pgn ? current : { text: pgn, base: pgn }));
-  }, [pgn]);
 
   const controls = (
     <>
@@ -146,7 +160,7 @@ function PgnInput() {
   );
 
   async function updatePgn() {
-    if (hidesContent || !draftIsComplete) return;
+    if (hidesContent) return;
     if (root !== store.getState().root) return;
     const owner = getTab(tabId);
     if (!owner || getCachedTreeStore(tabId) !== store || workspace.get(closingTabsAtom).has(tabId))
@@ -187,6 +201,14 @@ function PgnInput() {
     const retireChangedDocument = () => {
       if (!isCurrent()) operation.retire();
     };
+    const refuse = (reason: string) => {
+      const message = `${reason} ${t("PgnInput.NotUpdated")}`;
+      draftStore.setState(({ draft: current }) =>
+        current?.text === text ? { draft: { ...current, refusal: message } } : {},
+      );
+      if (!mounted.current || store.getState().editMode === "read")
+        notifyUnlessCancelled(t("Common.Error"), { category: "validation", message });
+    };
     pendingPgnEdits.set(store, operation);
     try {
       subscriptions.push(store.subscribe(retireChangedDocument));
@@ -194,14 +216,11 @@ function PgnInput() {
       subscriptions.push(workspace.sub(closingTabsAtom, retireChangedDocument));
       if (!isCurrent()) return;
       const resolveEdit = isTreeTab(owner) ? (await loadTreeTabSave()).resolveTreeTabEdit : null;
-      const report = await parsePGNWithLossReport(tmp, undefined, { signal: controller.signal });
+      const report = await parsePGNWithLossReport(text, undefined, { signal: controller.signal });
       if (!isCurrent()) return;
       const reason = refusalReason(report, captured.root.fen, t);
       if (reason !== null) {
-        const refusal = `${reason} ${t("PgnInput.NotUpdated")}`;
-        if (mounted.current)
-          setEditor((current) => (current.text === tmp ? { ...current, refusal } : current));
-        else notifyUnlessCancelled(t("Common.Error"), { category: "validation", message: refusal });
+        refuse(reason);
         return;
       }
       const parsed = report.tree;
@@ -221,7 +240,13 @@ function PgnInput() {
           dirty: true,
           position: [],
         });
-      } else if (mounted.current) setTmp(pgn);
+        // The store takes no edit when the repertoire went to Read meanwhile: keep the text.
+        if (store.getState().root === captured.root) {
+          refuse(t("Repertoire.Mode.SwitchToEdit"));
+          return;
+        }
+      }
+      draftStore.setState({ draft: null });
     } catch (error) {
       if (isCurrent()) notifyUnlessCancelled(t("Common.Error"), error);
     } finally {
@@ -237,23 +262,26 @@ function PgnInput() {
         autosize
         readOnly={hidesContent || reading}
         description={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
-        error={editor.refusal !== undefined}
-        value={tmp}
+        error={refusal !== undefined}
+        value={text}
         onChange={(e) => {
           pendingPgnEdits.get(store)?.retire();
-          setTmp(e.currentTarget.value);
+          const typed = e.currentTarget.value;
+          draftStore.setState({
+            draft: typed === pgn ? null : { text: typed, documentId, base: pgn },
+          });
         }}
       />
       <IconAction
         label={copied ? t("Common.Copied") : t("Menu.Edit.Copy")}
         color={copied ? "success" : "gray"}
         variant="subtle"
-        onClick={() => void copy(tmp)}
+        onClick={() => void copy(text)}
         style={{ position: "absolute", top: 15, right: 15 }}
       >
         {copied ? <Check style={{ width: rem(16) }} /> : <Copy style={{ width: rem(16) }} />}
       </IconAction>
-      {!hidesContent && !reading && draftIsComplete && realPGN !== tmp && (
+      {!hidesContent && draft && (
         <Button style={{ position: "absolute", bottom: 15, right: 15 }} onClick={() => updatePgn()}>
           {t("Common.Update")}
         </Button>
@@ -266,9 +294,9 @@ function PgnInput() {
       {controls}
       {pgnArea}
       {/* Below the box Update is placed in: the field's own error text would lie under the button. */}
-      {editor.refusal !== undefined && (
+      {refusal !== undefined && (
         <Text size="sm" c="danger" role="alert" style={{ overflowWrap: "anywhere" }}>
-          {editor.refusal}
+          {refusal}
         </Text>
       )}
     </Stack>

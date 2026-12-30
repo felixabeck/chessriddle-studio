@@ -5,6 +5,7 @@ import { Provider, createStore } from "jotai";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
+import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 import { tabStorage, TabStorageRepository } from "@/state/store/tabStorage";
 import {
   closeWorkspaceTabAtom,
@@ -380,6 +381,130 @@ test("showing a stored review keeps an unsaved PGN draft when the serialization 
   });
   expect(store.getState().root).not.toBe(rootBefore);
   expect(editor().querySelector("textarea")!.value).toBe(draftText);
+});
+
+describe("typed text not yet taken with Update", () => {
+  const typed = '[Event "Typed"]\n\n1. d4 *';
+  const shown = () => editor().querySelector("textarea")!.value;
+
+  test("is there again with Update after leaving the panel, and Update takes it once", async () => {
+    const { store, render } = await setup();
+    const before = shown();
+    await draft(typed);
+    await render(0);
+    await render();
+    expect(shown()).toBe(typed);
+    mocks.parsePGN.mockResolvedValueOnce(parsedTree("Taken after the return"));
+    await update();
+    expect(mocks.parsePGN.mock.calls[0][0]).toBe(typed);
+    expect(store.getState().headers.event).toBe("Taken after the return");
+
+    // Undo brings the old game back, not the text that was already taken.
+    await render(0);
+    await act(async () => store.getState().undo());
+    await render();
+    expect(shown()).toBe(before);
+    expect(updateButton()).toBeUndefined();
+  });
+
+  test.each([true, false])(
+    "gives way to a changed game and returns with its undo (panel open: %s)",
+    async (open) => {
+      const { store, render } = await setup();
+      await draft(typed);
+      await render(open ? 1 : 0);
+      await act(async () => store.getState().setComment("Board comment"));
+      expect(host.querySelector("textarea")?.value).not.toBe(typed);
+      await act(async () => store.getState().undo());
+      await render();
+      expect(shown()).toBe(typed);
+      expect(updateButton()).toBeDefined();
+    },
+  );
+
+  test("shows the present game after a change made while the panel was closed", async () => {
+    const { store, render } = await setup();
+    await draft(typed);
+    await render(0);
+    await act(async () => store.getState().setComment("Board comment"));
+    await render();
+    expect(shown()).toContain("Board comment");
+    expect(updateButton()).toBeUndefined();
+  });
+
+  test("never shows in another game that reads the same in the same tab", async () => {
+    const { store, render } = await setup();
+    const before = shown();
+    await draft(typed);
+    await render(0);
+    const { root, headers } = store.getState();
+    await act(async () => store.getState().setState({ ...defaultTree(), root, headers }));
+    await render();
+    expect(shown()).toBe(before);
+    expect(updateButton()).toBeUndefined();
+  });
+
+  test("never shows in another document with the same game", async () => {
+    const { store, render } = await setup();
+    const before = shown();
+    await draft(typed);
+    const other = createTreeStore();
+    other.setState({ root: store.getState().root, headers: store.getState().headers });
+    await render(1, other);
+    expect(shown()).toBe(before);
+    expect(updateButton()).toBeUndefined();
+    await render(1, store);
+    expect(shown()).toBe(typed);
+  });
+
+  test("survives a panel opened while a file install still defers the view", async () => {
+    const { store, render } = await setup();
+    await draft(typed);
+    await render(0);
+    deferTreeView(store);
+    await render();
+    expect(shown()).toBe("");
+    await act(async () => {
+      store.setState((state) => ({ root: { ...state.root } }));
+      releaseTreeView(store);
+    });
+    expect(shown()).toBe(typed);
+  });
+
+  test("an Update overtaken by Read says so and keeps the text for Edit", async () => {
+    const { store } = await setup();
+    const before = shown();
+    const pending = deferred<ReturnType<typeof parsedTree>>();
+    mocks.parsePGN.mockReturnValueOnce(pending.promise);
+    await draft(typed);
+    await update();
+    await act(async () => store.getState().setEditMode("read"));
+    expect(shown()).toBe(before);
+    await act(async () => pending.resolve(parsedTree("Refused in Read")));
+    expect(store.getState().headers.event).toBe("Initial game");
+    expect(shown()).toBe(before);
+    const message = "Repertoire.Mode.SwitchToEdit PgnInput.NotUpdated";
+    expect(mocks.showNotification).toHaveBeenCalledExactlyOnceWith({
+      color: "danger",
+      title: "Common.Error",
+      message,
+    });
+    await act(async () => store.getState().setEditMode("edit"));
+    expect(shown()).toBe(typed);
+    expect(alertText()).toBe(message);
+  });
+
+  test("typed back to the game's own text offers no Update", async () => {
+    const { render } = await setup();
+    const before = shown();
+    await draft(typed);
+    expect(updateButton()).toBeDefined();
+    await draft(before);
+    expect(updateButton()).toBeUndefined();
+    await render(0);
+    await render();
+    expect(shown()).toBe(before);
+  });
 });
 
 test("PGN editor replacement keeps the same game's source stamp and append marker", async () => {
@@ -1176,6 +1301,9 @@ describe("a text the game cannot hold", () => {
       title: "Common.Error",
       message: `${illegalMove} 1... Ne5 PgnInput.NotUpdated`,
     });
+    await render();
+    expect(editor().querySelector("textarea")!.value).toBe("1. e4 Ne5 *");
+    expect(alertText()).toBe(`${illegalMove} 1... Ne5 PgnInput.NotUpdated`);
   });
 
   test("in a repertoire's tree tab an illegal move installs nothing", async () => {
