@@ -44,6 +44,7 @@ import { LessonPositionSetup } from "./LessonPositionSetup";
 import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
 import { DialogSaveAlert } from "./DialogSaveAlert";
 import { editBaseOf, isEditConflict } from "./editBase";
+import type { SideChoice } from "./usePictureRead";
 import { useStoredPicture } from "./useStoredPicture";
 import { formatNotebookErrorMessage } from "./notebookErrorText";
 
@@ -165,8 +166,10 @@ export function NotebookEntryDialog({
   // when a new picture is stored on Save; `newPicture` is one pasted or chosen and not stored yet.
   const [pictureId, setPictureId] = useState<string | null>(null);
   const [newPicture, setNewPicture] = useState<string | null>(null);
-  // The side to move the player chose while the field holds no FEN (see `SideToMoveControl`).
-  const [chosenSide, setChosenSide] = useState<Color>("white");
+  // The side to move the player last chose: shown while the field holds no FEN (see
+  // `SideToMoveControl`), and put on a picture reading's answer when chosen while it ran.
+  const [sideChoice, setSideChoice] = useState<SideChoice>({ side: "white" });
+  const chosenSide = sideChoice.side;
   const [setUpOpen, setSetUpOpen] = useState(false);
 
   // Without the kind and the side for an empty board: neither is something the player wrote.
@@ -205,7 +208,7 @@ export function NotebookEntryDialog({
       setPositionFen(entry.positionFen ?? "");
       setOrientation(entry.orientation ?? "white");
       setPictureId(entry.pictureId);
-      setChosenSide(turnFromFen(entry.positionFen ?? "") ?? "white");
+      setSideChoice({ side: turnFromFen(entry.positionFen ?? "") ?? "white" });
       setLineText(
         entry.lineSan.length > 0
           ? entry.positionFen
@@ -225,7 +228,7 @@ export function NotebookEntryDialog({
       setOrientation(initialDraft?.orientation ?? "white");
       setLineText(initialDraft?.lineText ?? "");
       setPictureId(null);
-      setChosenSide(turnFromFen(initialDraft?.positionFen ?? "") ?? "white");
+      setSideChoice({ side: turnFromFen(initialDraft?.positionFen ?? "") ?? "white" });
     }
     setNewPicture(null);
     setSetUpOpen(false);
@@ -392,7 +395,7 @@ export function NotebookEntryDialog({
       sideToMoveDisabled={submitting}
       sideChoice={{
         side: chosenSide,
-        onChange: setChosenSide,
+        onChange: (side) => setSideChoice({ side }),
         withoutFen: pictureView.status !== "none",
       }}
       setUp={{ onOpen: () => setSetUpOpen(true), disabled: submitting }}
@@ -515,6 +518,7 @@ export function NotebookEntryDialog({
                   positionFen={positionFen}
                   orientation={orientation}
                   sideToMove={sideToMove}
+                  sideChoice={sideChoice}
                   saving={submitting}
                   pasteBlocked={setUpOpen}
                   onPictureTaken={setNewPicture}
@@ -538,7 +542,7 @@ export function NotebookEntryDialog({
                 picture={pictureDataUrl}
                 onApply={(fen, nextOrientation) => {
                   writePositionField(fen, nextOrientation);
-                  setChosenSide(turnFromFen(fen) ?? chosenSide);
+                  setSideChoice({ side: turnFromFen(fen) ?? chosenSide });
                   setSetUpOpen(false);
                 }}
                 onClose={() => setSetUpOpen(false)}

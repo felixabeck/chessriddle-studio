@@ -13,7 +13,7 @@ import { FreeBoardEditor } from "@/components/boards/FreeBoardEditor";
 import { UnavailableHint } from "@/components/common/UnavailableHint";
 import { SideToMoveControl } from "@/components/coach/SideToMoveControl";
 import type { useAiRead } from "@/components/coach/useAiRead";
-import { usePictureRead } from "@/components/coach/usePictureRead";
+import { type SideChoice, usePictureRead } from "@/components/coach/usePictureRead";
 import { AiModelButton, aiSelectionHint } from "@/components/panels/coach/AiModelSelection";
 import { AiNoticeModal } from "@/components/panels/coach/AiNoticeModal";
 import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
@@ -132,7 +132,8 @@ export function PicturePositionDialog({
 }) {
   const { t } = useTranslation();
   const problemText = useProblemText();
-  const [turn, setTurn] = useState<Color | null>(null);
+  const [sideChoice, setSideChoice] = useState<SideChoice | null>(null);
+  const turn = sideChoice?.side ?? null;
   const [fen, setFen] = useState(() =>
     dialogFen(startPlacement, null, presetCastling(startPlacement)),
   );
@@ -154,7 +155,7 @@ export function PicturePositionDialog({
   const canUseAi = coachEnabled && hasConnection;
 
   const chooseTurn = useCallback((side: Color) => {
-    setTurn(side);
+    setSideChoice({ side });
     setFen((current) => {
       const parts = current.trim().split(/\s+/);
       parts[1] = side === "black" ? "b" : "w";
@@ -224,12 +225,12 @@ export function PicturePositionDialog({
                 <PictureAiReading
                   testIdPrefix={testIdPrefix}
                   picture={picture}
-                  sideToMove={turn ?? undefined}
+                  sideChoice={sideChoice ?? undefined}
                   analysing={analysing}
                   reading={reading}
                   onRead={(readFen) => {
                     const readTurn = turnFromFen(readFen) ?? "white";
-                    setTurn(readTurn);
+                    setSideChoice({ side: readTurn });
                     setFen(
                       withEnPassant(
                         dialogFen(placementOf(readFen), readTurn, readFen.split(/\s+/)[2] ?? "-"),
@@ -364,14 +365,14 @@ export function ReadingOutcome({
 function PictureAiReading({
   testIdPrefix,
   picture,
-  sideToMove,
+  sideChoice,
   analysing,
   reading,
   onRead,
 }: {
   testIdPrefix: string;
   picture: string;
-  sideToMove?: Color;
+  sideChoice?: SideChoice;
   analysing: boolean;
   reading: PicturePositionReading;
   onRead: (fen: string) => void;
@@ -379,7 +380,8 @@ function PictureAiReading({
   const { t } = useTranslation();
   const read = usePictureRead({
     picture,
-    sideToMove,
+    sideToMove: sideChoice?.side,
+    sideChoice,
     noticeAcceptedAtom: reading.notice.acceptedAtom,
     onRead: (fen) => onRead(fen),
     messages: reading.messages,

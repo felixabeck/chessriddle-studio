@@ -3,13 +3,13 @@ import type { Color } from "chessops";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import SideLabel from "@/components/common/SideLabel";
-import { swapMove, turnFromFen } from "@/utils/chessops";
+import { turnFromFen, withSideToMove } from "@/utils/chessops";
 import classes from "./SideToMoveControl.module.css";
 
 /**
  * "Side to move" for a position typed or read into a FEN field. While the text is a FEN it rewrites
  * only the side to move (and drops the en-passant square when the turn changes) through
- * `swapMove`, so a position that parses but is refused can be changed back. While it is no FEN at
+ * `withSideToMove`, so a position that parses but is refused can be changed back. While it is no FEN at
  * all, the control is disabled, unless its holder keeps a chosen side of its own and allows it
  * (`chosenSide`, `onChosenSideChange` and `choiceWithoutFen`: the lesson dialog while it holds a
  * picture that is not read yet): then it shows and changes that choice. A change while the text is
@@ -68,9 +68,8 @@ export function SideToMoveControl({
             return;
           }
           onChosenSideChange?.(color);
-          // Only text that parses reaches swapMove, which throws on anything else.
-          if (side === undefined || color === side) return;
-          onChange(swapMove(fen.trim(), color));
+          const next = withSideToMove(fen, color);
+          if (next !== fen) onChange(next);
         }}
         data={options}
         disabled={disabled || (!selection && side === undefined && !keepsChoice)}

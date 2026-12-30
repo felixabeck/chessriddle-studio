@@ -100,6 +100,15 @@ export function swapMove(fen: string, color?: Color) {
 }
 
 /**
+ * The FEN with this side to move, through {@link swapMove}. Text that already has it, or that is no
+ * FEN, is returned unchanged.
+ */
+export function withSideToMove(fen: string, side: Color): string {
+    const current = turnFromFen(fen);
+    return current === undefined || current === side ? fen : swapMove(fen.trim(), side);
+}
+
+/**
  * Rewrites an en-passant field to "-" when the native side would reject it, keeping every
  * other byte of the FEN. The test mirrors shakmaty's `EnPassant::from_setup`, which the
  * engine, the game report and the database importer apply: the square is on the mover's

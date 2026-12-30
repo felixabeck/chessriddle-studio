@@ -287,6 +287,28 @@ describe("the book's diagram dialog", () => {
     expect(onAnalyse.mock.calls[0]![0]).toContain(" b ");
   });
 
+  test("a side chosen during the AI reading stays, and an impossible result is named", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.coachConnectionHandles.mockResolvedValue([CONNECTION.handle]);
+    mocks.chosenConnection.current = CONNECTION;
+    store.set(bookPictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show("4k3/8/8/8/8/8/4P3/4K3");
+    await click(query("book-diagram-read-ai"));
+    await chooseSide("white");
+    // Black is in check, so White cannot be to move.
+    await act(async () =>
+      reads[0]!.resolve({
+        status: "position",
+        fen: "4k3/4Q3/4K3/8/8/8/8/8 b - - 0 1",
+        orientation: "white",
+      }),
+    );
+    await act(async () => {});
+    expect(editorFen()).toBe("4k3/4Q3/4K3/8/8/8/8/8 w - - 0 1");
+    expect(query("book-diagram-problem")?.textContent).toBe("Book.Dialog.Problem.OppositeCheck");
+    expect(analyse().disabled).toBe(true);
+  });
+
   test("the AI reading of the diagram stops when Analyze takes the position, and speaks of the book on a refused input", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
     mocks.coachConnectionHandles.mockResolvedValue([CONNECTION.handle]);

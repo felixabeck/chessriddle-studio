@@ -11,6 +11,7 @@ import {
     moveSquares,
     positionFromFen,
     swapMove,
+    withSideToMove,
     turnFromFen,
 } from "./chessops";
 
@@ -19,6 +20,18 @@ function position(fen: string) {
     if (!pos) throw error;
     return pos;
 }
+
+describe("withSideToMove", () => {
+    test("sets the other side and drops the en-passant square, and leaves the same side and no FEN alone", () => {
+        const withEp = "rnbqkbnr/ppp2ppp/4p3/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 1";
+        expect(withSideToMove(` ${withEp} `, "black")).toBe(
+            withEp.replace(" w KQkq d6 ", " b KQkq - "),
+        );
+        expect(withSideToMove(withEp, "white")).toBe(withEp);
+        expect(withSideToMove("no position", "black")).toBe("no position");
+        expect(withSideToMove("", "black")).toBe("");
+    });
+});
 
 describe("swapMove", () => {
     test("toggles the side to move", () => {

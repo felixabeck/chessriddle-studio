@@ -124,7 +124,7 @@ async function chooseSide(color: "white" | "black") {
   await click(query("chat-picture-position-side")!.querySelector(`input[value="${color}"]`));
 }
 
-async function readWithAi(reading: PositionReading) {
+async function readWithAi(reading: PositionReading, whileReading?: () => Promise<void>) {
   // The board starts empty here, so the reading is the main route and keeps its weight.
   expect(query("chat-picture-position-read-ai")!.getAttribute("data-variant")).toBe("default");
   await click(query("chat-picture-position-read-ai"));
@@ -132,6 +132,7 @@ async function readWithAi(reading: PositionReading) {
     (button) => button.textContent === "Coach.ChatPictures.Notice.Accept",
   );
   if (accept) await click(accept);
+  await whileReading?.();
   await act(async () => reads.at(-1)!.resolve(reading));
   await act(async () => {});
 }
@@ -225,6 +226,28 @@ describe("the position of a chat picture", () => {
 
     await chooseSide("black");
     expect(editorFen().split(" ")[3]).toBe("-");
+  });
+
+  test("a side chosen while the picture is read stays, and drops the answer's en-passant square", async () => {
+    store.set(chatPictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await showDialog();
+    await readWithAi({ status: "position", fen: EP_FEN, orientation: "white" }, () =>
+      chooseSide("black"),
+    );
+    expect(mocks.coachReadPosition.mock.calls[0]![0]).not.toHaveProperty("sideToMove");
+    const kept = EP_FEN.replace(" w KQkq d6 ", " b KQkq - ");
+    expect(editorFen()).toBe(kept);
+    await click(analyse());
+    expect(mocks.createTab.mock.calls[0]![0].initialTree.root.fen).toBe(kept);
+  });
+
+  test("a side chosen before the reading is sent with it, and the answer's side counts", async () => {
+    store.set(chatPictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await showDialog();
+    await chooseSide("black");
+    await readWithAi({ status: "position", fen: EP_FEN, orientation: "white" });
+    expect(mocks.coachReadPosition.mock.calls[0]![0]).toHaveProperty("sideToMove", "black");
+    expect(editorFen()).toBe(EP_FEN);
   });
 
   test("a failed reading shows the picture's own error text, not the book's", async () => {

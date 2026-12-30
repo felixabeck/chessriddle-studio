@@ -32,7 +32,7 @@ import classes from "./CoachPage.module.css";
 import { LESSON_DIALOG_BOARD_SIZE } from "./LessonBoardPreview";
 import { PictureThumbnail } from "./PictureThumbnail";
 import { usePositionReadUnsettled } from "./positionReads";
-import { usePictureRead } from "./usePictureRead";
+import { type SideChoice, usePictureRead } from "./usePictureRead";
 
 /**
  * The lesson's picture as the dialog shows it: none, one pasted or chosen and not stored yet
@@ -74,6 +74,7 @@ export function LessonPicture({
   positionFen,
   orientation,
   sideToMove,
+  sideChoice,
   saving,
   pasteBlocked,
   onPictureTaken,
@@ -94,6 +95,8 @@ export function LessonPicture({
   orientation: BoardOrientation;
   /** The side to move the dialog shows, sent with a reading. */
   sideToMove: Color;
+  /** The player's last choice of the side; one made during a reading goes onto its answer. */
+  sideChoice: SideChoice;
   /** True while the dialog saves: a running read is ended first. */
   saving: boolean;
   /** True while another window of the dialog is in front ("Set up position"): Ctrl/Cmd+V waits. */
@@ -312,6 +315,7 @@ export function LessonPicture({
           positionFen={positionFen}
           orientation={orientation}
           sideToMove={sideToMove}
+          sideChoice={sideChoice}
           saving={saving}
           intakeBusy={intakeBusy}
           noticeOpen={noticeOpen}
@@ -374,6 +378,7 @@ function PictureReader({
   positionFen,
   orientation,
   sideToMove,
+  sideChoice,
   saving,
   intakeBusy,
   noticeOpen,
@@ -387,6 +392,7 @@ function PictureReader({
   positionFen: string;
   orientation: BoardOrientation;
   sideToMove: Color;
+  sideChoice: SideChoice;
   saving: boolean;
   intakeBusy: boolean;
   /** The first-use notice, held by the picture part so its paste shortcut can pause. */
@@ -425,6 +431,7 @@ function PictureReader({
   } = usePictureRead({
     picture,
     sideToMove,
+    sideChoice,
     noticeAcceptedAtom: pictureNoticeAcceptedAtom,
     onRead: handleRead,
     noticeOpen,

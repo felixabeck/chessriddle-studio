@@ -919,6 +919,71 @@ describe("the side to move before a reading", () => {
   });
 });
 
+describe("the side to move chosen while a reading runs", () => {
+  const WHITE_ANSWER = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1";
+  const BLACK_ANSWER = "4k3/8/8/8/8/8/4P3/4K3 b - - 0 1";
+
+  async function startReading(positionFen = "") {
+    withConnection();
+    store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show({ positionFen });
+    await click(button("notebook-dialog-picture-paste"));
+    await click(button("notebook-dialog-picture-read"));
+  }
+
+  async function answer(fen: string) {
+    await act(async () =>
+      pendingReads[0].resolve({ status: "position", fen, orientation: "white" }),
+    );
+    await act(async () => {});
+  }
+
+  test("goes onto the answer", async () => {
+    await startReading();
+    await click(sideRadio("black"));
+    await answer(WHITE_ANSWER);
+    expect(positionField().value).toBe(BLACK_ANSWER);
+    expect(sideRadio("black").checked).toBe(true);
+  });
+
+  test("goes onto the answer over a position in the field, and Undo is still offered", async () => {
+    await startReading("4k3/8/8/8/8/8/8/4K3 b - - 0 1");
+    await click(sideRadio("white"));
+    await answer(BLACK_ANSWER);
+    expect(positionField().value).toBe(WHITE_ANSWER);
+    await click(query("notebook-dialog-picture-undo")?.querySelector("button") ?? null);
+    // The field as the choice made during the reading had left it.
+    expect(positionField().value).toBe("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+  });
+
+  test("a side chosen before the reading is only sent: the answer's side counts", async () => {
+    withConnection();
+    store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    await click(sideRadio("black"));
+    await click(button("notebook-dialog-picture-read"));
+    expect(mocks.coachReadPosition.mock.calls[0][0]).toHaveProperty("sideToMove", "black");
+    await answer(WHITE_ANSWER);
+    expect(positionField().value).toBe(WHITE_ANSWER);
+  });
+
+  test("a field cleared meanwhile is no choice: the answer keeps the side that was sent", async () => {
+    withConnection();
+    store.set(pictureNoticeAcceptedAtom, [CONNECTION.handle]);
+    await show();
+    await click(button("notebook-dialog-picture-paste"));
+    await typePosition("4k3/8/8/8/8/8/8/4K3 b - - 0 1");
+    await click(button("notebook-dialog-picture-read"));
+    expect(mocks.coachReadPosition.mock.calls[0][0]).toHaveProperty("sideToMove", "black");
+    await typePosition("");
+    // The control falls back to White, which the player never chose.
+    expect(sideRadio("white").checked).toBe(true);
+    await answer(BLACK_ANSWER);
+    expect(positionField().value).toBe(BLACK_ANSWER);
+  });
+});
+
 describe("Set up position", () => {
   const setUpFen = () => query("mock-free-board-fen") as HTMLInputElement;
   async function editBoard(value: string) {
