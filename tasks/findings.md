@@ -43936,7 +43936,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The `total` bundle ceiling has been raised 253 times, never stopped a real regression, and measures mostly translations and Guide texts
 
-* **ID:** f-20261230-18 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-18 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `scripts/check-bundle-budget.mjs:99-116` (metric list in `assertBundleBudget`), `:112-121` (`formatBundleReport`), `bundle-budgets.json` (`limits.total`), `docs/bundle-budgets.md` (562 lines, 350,623 bytes), `docs/localization.md` (step 6 of "Adding a language"), `.claude/skills/push/SKILL.md:175`, `scripts/check-bundle-budget-tests.mjs`
@@ -43945,6 +43945,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** Delete `limits.total` and take `total` out of the metric list; keep printing the figure without a limit. Keep `entry` and `largestLazy` as they are. In `docs/bundle-budgets.md` keep only the rules and the current reason for the two limits; the decisions and git hold the old figures. Change `docs/localization.md` step 6, which demands a raised total for a new language. The new decision supersedes the total ceiling of d-20261230-02 (the current one), and the rule from d-20260923-03 and d-20261010-08 that growth of the total needs a measured decision. The entry and largest-lazy ceilings (d-20261229-22) stand.
 * **Proof:** With the limit gone, a report whose total is far higher passes, and one whose entry or largest lazy import is one byte over its limit still fails (unit test). `pnpm bundle:check` still prints the total.
 * **Prior art:** f-20260920-04 described the same ceiling at 0.25 % headroom and was closed as obsolete because "the cap is now raised per reviewed growth". New evidence: the number of raises and what they caught. All these decisions were made by agents, none by Felix.
+* **Closed 2026-12-30** (165e98d6a, `d-20261230-07`): `limits.total` is gone, the check prints the total with `(no limit)`, and the ceilings for the entry and the largest lazy import stay. `docs/bundle-budgets.md` holds only the rules and the current reason; step 6 of "Adding a language" no longer asks for a raised total. Proof: a unit test with a total of 1 GiB passes, and one byte over either remaining ceiling fails; `pnpm bundle:check` prints the total.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b541fdeb74e046c583aa06295e36fc995d7039535d83b6b787928ac370a344fc","header_sha256":"69c7460693b88da19f6fd8c6c3aab24abc435b5f322c4fb8b5efba6f273aace3","header_status":"handled","input_sha256":"0a2d870705e785708ab3b52079ee5ff2b0e9a8dcf6429c4aea04b48b5fed32ee","kind":"mutation-receipt","operation":"20c177c934f3fedf0d5e81a92de0160604fdc10cfeb52174486eba894a5790b8","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-18"],"target":"f-20261230-18","v":1} -->
 
 ### Three texts are shown in English in every language: the engine JSON error, the "storage is full" notice and nine language names
 
