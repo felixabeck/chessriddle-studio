@@ -44076,3 +44076,20 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Rejected:** a permanent regression test for the patch, because the patch is temporary and pnpm refuses an install when it no longer applies.
 * **Review:** correctness, root-cause, code-quality and minimalism approved; the tests lens asked for that permanent test and was declined under rule 6d for the reason above.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"6bb8c60dfed63473a1999e7330a005604c337d62191ebf6167a7bd183f45ba57","header_sha256":"ba4cc32d5473476a6dbc73a795d7a066d1156a74e2047643dd916d60d97acadf","header_status":"handled","input_sha256":"6583bfcf64ed055235ddf4c4b341680513ab397ef314fa087e88304c0a085cfb","kind":"mutation-receipt","operation":"15aeef8ea2e822431e0a7c9c520cb609328c3def525f133950529d38918fe425","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-27"],"target":"f-20261230-27","v":1} -->
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261230-28 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 4e7ac08c-ae2a-4169-8f33-02c8d51f1e0e
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `rust-windows-test`.
+* **Defect:** failed jobs: `rust-windows-test` (first red run undetermined (older run 52746023348 is not completed)).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/52747901711
+* **Proof:** `gh run view 52747901711 --log-failed`
+* **CI run:** 52747901711
+* **Repair owner:** f2fce89b-7145-4cd4-b01c-cf03c02f369c on tuxedo-atlas, 2026-12-30T12:36:01Z
