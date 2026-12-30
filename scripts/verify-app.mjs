@@ -9234,6 +9234,8 @@ export function downgradeReviewCacheToVersion2(databasePath) {
         "DROP TABLE IF EXISTS FormerGameIds; " +
         // Version 7's table, for the same reason.
         "DROP TABLE IF EXISTS SwitchedOffSources; " +
+        // Version 9's column, for the same reason.
+        "ALTER TABLE GameSummaries DROP COLUMN RepertoireKey; " +
         "PRAGMA user_version = 2; " +
         "COMMIT;",
     );
@@ -15540,6 +15542,19 @@ async function verifyTrainingPause(profileDirectory, screenshotDirectory) {
   }
 }
 
+/**
+ * The handle of a seeded database in the running application. The seed session's own handle does
+ * not outlive its restart: a start drops registry entries nothing refers to (d-20261222-03), and
+ * the listing then gives the file another id.
+ */
+async function listedDatabase(invoke, filename) {
+  const { root } = await invoke("get_database_workspace", {});
+  const { entries } = await invoke("list_workspace_databases", { root, ticket: null });
+  const entry = entries.find((candidate) => candidate.filename === filename);
+  if (!entry) throw new Error(`${filename} is not in the databases folder`);
+  return entry.handle;
+}
+
 async function verifyLibraryDrag(profileDirectory, screenshotDirectory) {
   const fixtureDirectory = join(profileDirectory, "path-owner-fixture");
   const filesWorkspace = join(fixtureDirectory, "files-workspace");
@@ -15553,7 +15568,7 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
   await mkdir(folderPath, { recursive: true });
   await writeFile(sourcePath, sourcePgn);
   await writeFile(seedPath, libraryDragPgn(LIBRARY_DRAG_SEED_WHITE, "1. c4 c5"));
-  const database = await seedDatabaseProfile(profileDirectory, {
+  await seedDatabaseProfile(profileDirectory, {
     flow: "library-drag",
     filesWorkspace,
     rootId: LIBRARY_DRAG_ROOT_ID,
@@ -15567,6 +15582,7 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
     createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
   });
   const invoke = (command, args) => invokeIpc(session, "__verifyLibraryDragIPC", command, args);
+  let database;
   const gameCount = async () => {
     const info = await invoke("get_db_info", { file: database, ticket: null });
     if (info.status !== "ready") throw new Error(`database was ${JSON.stringify(info)}`);
@@ -15603,6 +15619,7 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
           `document.querySelector(arguments[0])`,
           [libraryDragDatabaseRow],
         );
+        database = await listedDatabase(invoke, LIBRARY_DRAG_DATABASE_FILENAME);
         const count = await gameCount();
         if (count !== 1) throw new Error(`seeded database had ${count} games, expected 1`);
       },
@@ -15911,6 +15928,7 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
 
 const DATABASE_SELECTION_ROOT_ID = "verify-database-selection-root";
 const DATABASE_SELECTION_TITLE = "verify selection source";
+const DATABASE_SELECTION_FILENAME = "verify-selection-source.db3";
 const DATABASE_SELECTION_TARGET_FILENAME = "verify-selection-target.db3";
 const DATABASE_SELECTION_SEED_NAME = "verify-selection-seed";
 const DATABASE_SELECTION_TARGET_SEED_NAME = "verify-selection-target-seed";
@@ -15968,11 +15986,11 @@ async function verifyDatabaseSelection(profileDirectory, screenshotDirectory) {
     join(filesWorkspace, `${DATABASE_SELECTION_TARGET_SEED_NAME}.pgn`),
     fixtureGamePgn("verify:database-selection", "Target Seed", "Sel Black", "1. d4 d5 *"),
   );
-  const database = await seedDatabaseProfile(profileDirectory, {
+  await seedDatabaseProfile(profileDirectory, {
     flow: "database-selection",
     filesWorkspace,
     rootId: DATABASE_SELECTION_ROOT_ID,
-    databaseFilename: "verify-selection-source.db3",
+    databaseFilename: DATABASE_SELECTION_FILENAME,
     databaseTitle: DATABASE_SELECTION_TITLE,
     seedPgnName: DATABASE_SELECTION_SEED_NAME,
   });
@@ -16031,12 +16049,14 @@ async function verifyDatabaseSelection(profileDirectory, screenshotDirectory) {
     return passed;
   };
   try {
+    let database;
     let target;
     const opened = await ds("DS1 the database page lists the four seeded games", async () => {
       await waitFor("database-selection renderer startup", () =>
         session.execute(closeControlProbe),
       );
       await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+      database = await listedDatabase(invoke, DATABASE_SELECTION_FILENAME);
       const root = (await invoke("get_database_workspace", {})).root;
       target = await invoke("create_workspace_database", {
         root,

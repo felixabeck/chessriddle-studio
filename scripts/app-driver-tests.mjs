@@ -1788,16 +1788,16 @@ test("downgradeReviewCacheToVersion2 drops the sheet trigger and table, sets ver
     const database = new DatabaseSync(path);
     database.exec(
       "CREATE TABLE Analyses (AnalysisKey TEXT PRIMARY KEY NOT NULL, RulesVersion INTEGER NOT NULL, Document TEXT NOT NULL, UpdatedAt INTEGER NOT NULL); " +
-        "CREATE TABLE GameSummaries (SourceId TEXT NOT NULL, ContentId TEXT NOT NULL, State TEXT NOT NULL, RulesVersion INTEGER NOT NULL, DateKey TEXT, GameTime TEXT, TimeClass TEXT, UserSide TEXT, RowNumberHint INTEGER NOT NULL, FailedAttempts INTEGER NOT NULL, UnseenPasses INTEGER NOT NULL, Document TEXT NOT NULL, UpdatedAt INTEGER NOT NULL, UserRating INTEGER, OpponentRating INTEGER, Platform TEXT, PRIMARY KEY (SourceId, ContentId)); " +
+        "CREATE TABLE GameSummaries (SourceId TEXT NOT NULL, ContentId TEXT NOT NULL, State TEXT NOT NULL, RulesVersion INTEGER NOT NULL, DateKey TEXT, GameTime TEXT, TimeClass TEXT, UserSide TEXT, RowNumberHint INTEGER NOT NULL, FailedAttempts INTEGER NOT NULL, UnseenPasses INTEGER NOT NULL, Document TEXT NOT NULL, UpdatedAt INTEGER NOT NULL, UserRating INTEGER, OpponentRating INTEGER, Platform TEXT, RepertoireKey TEXT, PRIMARY KEY (SourceId, ContentId)); " +
         "CREATE TABLE GameSheets (SourceId TEXT NOT NULL, ContentId TEXT NOT NULL, SheetVersion INTEGER NOT NULL, SheetAttempts INTEGER NOT NULL, AnalysisKey TEXT, Players TEXT, OpponentLower TEXT, UserResult TEXT, OpeningLower TEXT, Eco TEXT, Line TEXT, Sheet TEXT, PRIMARY KEY (SourceId, ContentId)); " +
         "CREATE INDEX GameSheetsContentId ON GameSheets(ContentId); " +
         "CREATE TRIGGER GameSummariesDeleteSheet AFTER DELETE ON GameSummaries BEGIN DELETE FROM GameSheets WHERE SourceId = old.SourceId AND ContentId = old.ContentId; END; " +
         "CREATE TABLE SwitchedOffSources (SourceId TEXT PRIMARY KEY NOT NULL); " +
         "INSERT INTO Analyses VALUES ('k1', 1, '{\"derived\":1}', 4); " +
-        "INSERT INTO GameSummaries VALUES ('s', 'a', 'reviewed', 1, NULL, NULL, NULL, 'white', 1, 0, 0, '{}', 5, 1850, 1900, 'lichess'); " +
-        "INSERT INTO GameSummaries VALUES ('s', 'b', 'reviewed', 1, NULL, NULL, NULL, 'white', 2, 0, 0, '{}', 6, NULL, NULL, 'other'); " +
+        "INSERT INTO GameSummaries VALUES ('s', 'a', 'reviewed', 1, NULL, NULL, NULL, 'white', 1, 0, 0, '{}', 5, 1850, 1900, 'lichess', 'r'); " +
+        "INSERT INTO GameSummaries VALUES ('s', 'b', 'reviewed', 1, NULL, NULL, NULL, 'white', 2, 0, 0, '{}', 6, NULL, NULL, 'other', NULL); " +
         "INSERT INTO GameSheets VALUES ('s', 'a', 1, 0, 'k1', 'Me – You', 'you', 'win', NULL, NULL, 'line', 'sheet'); " +
-        "PRAGMA user_version = 3;",
+        "PRAGMA user_version = 9;",
     );
     database.close();
     assert.deepEqual(readReviewCacheSheets(path), [
@@ -1820,6 +1820,7 @@ test("downgradeReviewCacheToVersion2 drops the sheet trigger and table, sets ver
     assert.equal(schema.version, 2);
     assert.deepEqual(schema.tables, ["Analyses", "GameSummaries"]);
     assert.ok(schema.columns.includes("Platform"));
+    assert.ok(!schema.columns.includes("RepertoireKey"));
     assert.deepEqual(readReviewCacheAnalyses(path), analyses);
     const check = new DatabaseSync(path, { readOnly: true });
     const triggers = check
