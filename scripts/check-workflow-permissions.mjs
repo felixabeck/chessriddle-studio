@@ -13,7 +13,6 @@ export const WRITE_JOB_ALLOWED_ACTIONS = new Set([
   "jay0lee/certum-cloud-code-sign",
   "jay0lee/certum-cloud-code-sign/teardown",
   "pnpm/action-setup",
-  "swatinem/rust-cache",
   "tauri-apps/tauri-action",
 ]);
 

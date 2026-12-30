@@ -1,11 +1,10 @@
 //! The one door through which Studio hands a link or a path to the desktop.
 //!
 //! A Linux AppImage starts through `AppRun` and the linuxdeploy GTK and GStreamer hooks, which put
-//! the AppImage's own `usr/bin` (with a bundled `xdg-open`) first on `PATH`, its libraries first
-//! on `LD_LIBRARY_PATH`, its GTK, GIO and GStreamer modules into a dozen variables, and force
-//! `GTK_THEME` and `GDK_BACKEND`. The opener plugin passes that environment on, so the bundled
-//! `xdg-open` runs and the browser or file manager it starts inherits all of it. On the reporting
-//! user's Ubuntu 24.04 no browser appeared, while the `.deb` of the same version worked.
+//! the AppImage's own `usr/bin` first on `PATH`, its libraries first on `LD_LIBRARY_PATH`, its GTK,
+//! GIO and GStreamer modules into a dozen variables, and force `GTK_THEME`. The opener plugin
+//! passes that environment on, so the browser or file manager it starts inherits all of it. On the
+//! reporting user's Ubuntu 24.04 no browser appeared, while the `.deb` of the same version worked.
 //!
 //! So inside a genuine AppImage run the opener commands (the plugin's own list from
 //! `open::commands`) start with the environment the user had before `AppRun`: every entry under
@@ -63,11 +62,7 @@ mod linux {
 
     /// Variables the AppImage hooks set unconditionally, without a path: their value is never the
     /// user's own, so a program started for the user gets the desktop's default instead.
-    const HOOK_SET_VARIABLES: [&str; 3] = [
-        "GTK_THEME",
-        "GDK_BACKEND",
-        "GST_REGISTRY_REUSE_PLUGIN_SCANNER",
-    ];
+    const HOOK_SET_VARIABLES: [&str; 2] = ["GTK_THEME", "GST_REGISTRY_REUSE_PLUGIN_SCANNER"];
 
     /// Variables of the AppImage runtime itself. A program started for the user, another AppImage
     /// among them, must not take itself for this one.
@@ -238,8 +233,8 @@ mod linux {
                 .and_then(|(_, value)| value.to_str())
         }
 
-        /// The environment of the published 1.16.0 AppImage after `AppRun` and its hooks, mounted at
-        /// `/tmp/.mount_ChessRabc`, over a user session.
+        /// The environment of an AppImage bundled by `@tauri-apps/cli` 2.13.1 after `AppRun` and its
+        /// hooks, mounted at `/tmp/.mount_ChessRabc`, over a user session that sets `GDK_BACKEND`.
         fn appimage_session() -> Vec<(OsString, OsString)> {
             let d = "/tmp/.mount_ChessRabc";
             vars(&[
@@ -257,16 +252,16 @@ mod linux {
                 ("GTK_PATH", &format!("{d}//usr/lib/gtk-3.0")),
                 ("GTK_IM_MODULE_FILE", &format!("{d}//usr/lib/gtk-3.0/3.0.0/immodules.cache")),
                 ("GDK_PIXBUF_MODULE_FILE", &format!("{d}//usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache")),
-                ("GIO_EXTRA_MODULES", &format!("{d}/usr/lib/x86_64-linux-gnu/gio/modules")),
+                ("GIO_MODULE_DIR", &format!("{d}//usr/lib/gio/modules")),
                 ("GSETTINGS_SCHEMA_DIR", &format!("{d}//usr/share/glib-2.0/schemas")),
                 ("GI_TYPELIB_PATH", &format!("{d}//usr/lib/girepository-1.0")),
                 ("GST_PLUGIN_SYSTEM_PATH_1_0", &format!("{d}/usr/lib/gstreamer-1.0")),
                 ("GST_REGISTRY_REUSE_PLUGIN_SCANNER", "no"),
                 ("GTK_THEME", "Adwaita:dark"),
-                ("GDK_BACKEND", "x11"),
-                ("APPIMAGE", "/home/user/Downloads/ChessRiddle.Studio_1.16.0_amd64.AppImage"),
+                ("GDK_BACKEND", "wayland"),
+                ("APPIMAGE", "/home/user/Downloads/ChessRiddle.Studio_1.21.0_amd64.AppImage"),
                 ("APPDIR", d),
-                ("ARGV0", "./ChessRiddle.Studio_1.16.0_amd64.AppImage"),
+                ("ARGV0", "./ChessRiddle.Studio_1.21.0_amd64.AppImage"),
                 ("OWD", "/home/user/Downloads"),
             ])
         }
@@ -291,13 +286,12 @@ mod linux {
                 "GTK_PATH",
                 "GTK_IM_MODULE_FILE",
                 "GDK_PIXBUF_MODULE_FILE",
-                "GIO_EXTRA_MODULES",
+                "GIO_MODULE_DIR",
                 "GSETTINGS_SCHEMA_DIR",
                 "GI_TYPELIB_PATH",
                 "GST_PLUGIN_SYSTEM_PATH_1_0",
                 "GST_REGISTRY_REUSE_PLUGIN_SCANNER",
                 "GTK_THEME",
-                "GDK_BACKEND",
                 "APPIMAGE",
                 "APPDIR",
                 "ARGV0",
@@ -315,6 +309,7 @@ mod linux {
                 "WAYLAND_DISPLAY",
                 "DBUS_SESSION_BUS_ADDRESS",
                 "XDG_CURRENT_DESKTOP",
+                "GDK_BACKEND",
             ] {
                 assert!(
                     get(&cleaned, kept).is_some(),
@@ -439,7 +434,7 @@ mod linux {
                     OsString::from("LD_LIBRARY_PATH"),
                     OsString::from(format!("{}/usr/lib/", appdir.display())),
                 ),
-                (OsString::from("GDK_BACKEND"), OsString::from("x11")),
+                (OsString::from("GTK_THEME"), OsString::from("Adwaita:dark")),
                 (OsString::from("APPDIR"), appdir.clone().into_os_string()),
                 (OsString::from("CHESSRIDDLE_KEPT"), OsString::from("yes")),
             ];
@@ -471,7 +466,7 @@ mod linux {
                 !recorded.contains(&appdir.display().to_string()),
                 "{recorded}"
             );
-            assert!(!recorded.contains("GDK_BACKEND"), "{recorded}");
+            assert!(!recorded.contains("GTK_THEME"), "{recorded}");
             assert!(!recorded.contains("LD_LIBRARY_PATH"), "{recorded}");
             assert!(!recorded.contains("CARGO_MANIFEST_DIR"), "{recorded}");
             assert!(recorded.contains("CHESSRIDDLE_KEPT=yes"), "{recorded}");

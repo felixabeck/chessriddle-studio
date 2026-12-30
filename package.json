@@ -144,7 +144,7 @@
     "@stryker-mutator/core": "9.6.1",
     "@stryker-mutator/vitest-runner": "9.6.1",
     "@tanstack/router-plugin": "^1.161.1",
-    "@tauri-apps/cli": "2.10.0",
+    "@tauri-apps/cli": "2.13.1",
     "@types/babel__core": "^7.20.5",
     "@types/dom-to-image": "^2.6.7",
     "@types/lodash": "^4.17.0",
