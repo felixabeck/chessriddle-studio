@@ -44021,3 +44021,22 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** (1) in `recognize`, skip a window in which no block reaches `HEARD_RMS`, the rule the whole recording already has. Do not filter bracketed text: "[BLANK" shows that it arrives cut off. (2) there, return `Recorded::Audio(recorder)` when `recorder.heard()`, else the error as today. The same screen already keeps the audio at a stop and at the two-minute limit, and the text only goes into the draft.
 * **Proof:** (1) speech followed by a silent last window calls the fake recognizer once. Control: `a_long_recording_is_recognized_window_by_window_and_joined` still gives three calls. (2) a fake microphone that delivers speech and then nothing gives the audio; `a_microphone_that_fails_or_stays_mute_is_reported` stays green.
 * **Prior art:** none.
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### Frontend coverage turns red on unchanged code: one file's counts are shifted and some branch counts are negative
+
+* **ID:** f-20261230-27 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 815dedaf-9370-4d37-8a00-268a662b7c9b
+* **Impact class:** tooling
+* **CI run:** 52682434175
+* **Repair owner:** 815dedaf-9370-4d37-8a00-268a662b7c9b on tuxedo-atlas, 2026-12-30T05:32:21Z
+* **Found by:** Claude Code (Opus 5.6), 2026-12-30, drain session, from the red `frontend` job that refused its push.
+* **Where:** `@vitest/coverage-v8` 4.1.0 `dist/provider.js:32-42` (merge of the workers' coverage) and `dist/index.js` (`takeCoverage`); `vitest` 4.1.0 `dist/module-evaluator.js:200-228`.
+* **Defect:** `startOffset` is the length of the wrapper vitest puts before each module. A worker records it only when the module has finished evaluating, so a module still loading when its test file ends reports 0. `mergeProcessCovs` drops the value on every merge, and the provider then takes it from the worker read last. If that worker reported 0, every count of that file is read at the wrong place.
+* **Failure scenario:** run 52682434175 at 723bddbeb, a push that changed only `tasks/`. `src/state/coachGameTabs.ts` got seven negative branch counts (`BRDA:80,8,1,-46`), and 313 of its 337 records differ from the green run 52660730041 on the same source; the check stops with "BRDA taken must be a canonical decimal or -". Without a negative number the shifted counts would pass as wrong coverage. Every push is refused until the job is green.
+* **Fix direction:** keep the offset known before the merge, as `@vitest/coverage-v8` 5.1.2 does (`merged.startOffset ||= previous?.startOffset || script.startOffset || 0`), through a `patches/` entry until the move to vitest 5.
+* **Proof:** two test files of one module, one that ends while the module still loads: shifted counts without the patch, correct counts with it.
+* **Prior art:** f-20261005-05 and d-20261023-13 met a negative count from V8's own ranges in one function; that repair was local and is another mechanism.
