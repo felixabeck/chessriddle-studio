@@ -39,11 +39,11 @@ export function isNotebookStoreFatalError(code: NotebookError): code is Notebook
     return code === "unavailable" || code === "damaged" || code === "tooNew";
 }
 
-/** A change in a game's own store: its undo needs the Library's sources, and it has no page. */
+/** A change in a game's own store or of a Library folder's name: its undo needs the Library's sources, and it has no page. */
 export function isInGameStore(
     kind: CoachChangeKind,
-): kind is Extract<CoachChangeKind, "gameComment" | "game" | "repertoire"> {
-    return kind === "gameComment" || kind === "game" || kind === "repertoire";
+): kind is Extract<CoachChangeKind, "gameComment" | "game" | "repertoire" | "folder"> {
+    return kind === "gameComment" || kind === "game" || kind === "repertoire" || kind === "folder";
 }
 
 /**

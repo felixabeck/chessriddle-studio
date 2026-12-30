@@ -85,6 +85,8 @@ function formatChangeKind(
       return t("Coach.Notebook.Changes.Kind.PuzzleNote");
     case "keptMove":
       return t("Coach.Notebook.Changes.Kind.KeptMove");
+    case "folder":
+      return t("Library.Folder", { defaultValue: "Folder" });
     case "principle":
     case "note":
     case "coachNote":

@@ -6214,6 +6214,53 @@ pub(crate) fn rename_workspace_entry_at(
     )
 }
 
+const RENAME_STAGING_PREFIX: &str = ".chessriddle-rename-";
+
+/// Renames or moves a folder without replacing anything. Two spellings the filesystem treats as one
+/// name (its own case folding, not Unicode's) would collide with each other, so such a rename goes
+/// through a unique staging name, restored on failure.
+pub(crate) fn rename_folder_at(
+    source_parent: &File,
+    old_leaf: &OsStr,
+    identity: (u64, u64),
+    target_parent: &File,
+    new_leaf: &OsStr,
+) -> Result<AtomicFileOutcome, Error> {
+    use crate::infra::path_authority::{fold_leaf_name_for_collision, opened_file_identity};
+    let rename = |leaf: &OsStr| {
+        rename_workspace_entry_at(source_parent, leaf, identity, true, target_parent, new_leaf)
+    };
+    let one_name = old_leaf != new_leaf
+        && fold_leaf_name_for_collision(old_leaf) == fold_leaf_name_for_collision(new_leaf)
+        && opened_file_identity(source_parent)? == opened_file_identity(target_parent)?;
+    if !one_name {
+        return rename(old_leaf);
+    }
+    let staging =
+        std::ffi::OsString::from(format!("{RENAME_STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
+    rename_entry_at(
+        source_parent,
+        old_leaf,
+        identity,
+        true,
+        source_parent,
+        &staging,
+    )
+    .map(|_| ())?;
+    rename(&staging).map_err(|error| {
+        let restore = rename_entry_at(
+            source_parent,
+            &staging,
+            identity,
+            true,
+            source_parent,
+            old_leaf,
+        )
+        .map(|_| ());
+        Error::with_cleanup(error, restore)
+    })
+}
+
 #[cfg(unix)]
 fn rename_entry_at_with_collision(
     source_parent: &File,

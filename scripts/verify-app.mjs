@@ -12697,6 +12697,7 @@ async function verifyTimedRun(
   }
 }
 
+const LIBRARY_DRAG_RENAMED_FOLDER = "verify-library-drag-renamed";
 const LIBRARY_DRAG_ROOT_ID = "verify-library-drag-db-root";
 const LIBRARY_DRAG_DATABASE_TITLE = "verify drag database";
 const LIBRARY_DRAG_SOURCE_NAME = "verify-drag-source";
@@ -15605,6 +15606,8 @@ async function verifyLibraryDrag(profileDirectory, screenshotDirectory) {
   const sourcePgn = `${libraryDragPgn(LIBRARY_DRAG_STAYING_WHITE, "1. e4 e5")}
 ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
   await mkdir(folderPath, { recursive: true });
+  // By name alone it would stand before the other entries that begin with a small letter.
+  await mkdir(join(filesWorkspace, "Online games"));
   await writeFile(sourcePath, sourcePgn);
   await writeFile(seedPath, libraryDragPgn(LIBRARY_DRAG_SEED_WHITE, "1. c4 c5"));
   await seedDatabaseProfile(profileDirectory, {
@@ -15761,6 +15764,57 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
         throw new Error("moving the file changed its content");
       }
     });
+    await ld(
+      "LD5b the folder's pencil renames it on disk, its file keeps its handle, and Online games stays last without a pencil",
+      async () => {
+        if (!listed) throw new Error("LD1 Library fixtures were not listed");
+        const pencil = `[...document.querySelectorAll('[data-section="files"] [role="treeitem"]')]
+          .find(node => node.getAttribute('aria-label') === arguments[0])
+          ?.querySelector('button[aria-label="Rename folder"]')`;
+        const fileIn = async (folder) => {
+          const entries = await listFixtureEntries(invoke);
+          return entries
+            .find((entry) => entry.name === folder)
+            ?.children.find((entry) => entry.name === LIBRARY_DRAG_SOURCE_NAME)?.handle.id.id;
+        };
+        const before = await fileIn(LIBRARY_DRAG_FOLDER_NAME);
+        if (!before) throw new Error("the moved file is not listed in its folder");
+        const button = await reachableStableCoordinates(session, "the folder's pencil", pencil, [
+          LIBRARY_DRAG_FOLDER_NAME,
+        ]);
+        await clickAt(session, button.x, button.y);
+        await waitFor("the rename dialog with the folder's name", () =>
+          session.execute(
+            `return document.querySelector('[role="dialog"] input')?.value === arguments[0];`,
+            [LIBRARY_DRAG_FOLDER_NAME],
+          ),
+        );
+        await fillInput(session, '[role="dialog"] input', LIBRARY_DRAG_RENAMED_FOLDER);
+        await clickButton(session, "Confirm");
+        await filesRowCoordinates(session, LIBRARY_DRAG_RENAMED_FOLDER);
+        const renamed = join(filesWorkspace, LIBRARY_DRAG_RENAMED_FOLDER);
+        if (existsSync(folderPath)) throw new Error("the folder's old name is still on disk");
+        const pgn = await readFile(join(renamed, `${LIBRARY_DRAG_SOURCE_NAME}.pgn`), "utf8");
+        if (pgn !== sourcePgn) throw new Error("renaming the folder changed its file");
+        const after = await fileIn(LIBRARY_DRAG_RENAMED_FOLDER);
+        if (after !== before) throw new Error(`the file's handle was ${before}, now ${after}`);
+        const rows = await session.execute(
+          `return [...document.querySelectorAll('[data-section="files"] [role="treeitem"][aria-level="1"]')]
+             .map(node => ({ name: node.getAttribute('aria-label'),
+                             pencil: !!node.querySelector('button[aria-label="Rename folder"]') }));`,
+        );
+        const last = rows.at(-1);
+        if (last?.name !== "Online games" || last.pencil) {
+          throw new Error(`the Files rows were ${JSON.stringify(rows)}`);
+        }
+        await writeFlowScreenshot(
+          "library-drag",
+          screenshotDirectory,
+          "folder-renamed.png",
+          session,
+        );
+      },
+    );
     const folderCreated = await ld(
       "LD6 New folder -> In Databases creates a real folder in the database root",
       async () => {

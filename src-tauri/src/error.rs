@@ -804,7 +804,7 @@ impl Error {
     /// The stored path no longer leads to the chosen file: it is gone (deleted, moved, or on a
     /// drive that is not connected), or something else took its place. A new choice of the file is
     /// what helps, unlike for a folder move in progress, a timeout or a refused permission.
-    pub(crate) fn is_missing_or_replaced_file(&self) -> bool {
+    pub fn is_missing_or_replaced_file(&self) -> bool {
         match self.unlabelled() {
             Self::Io(error) => matches!(
                 error.kind(),

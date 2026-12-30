@@ -29,9 +29,11 @@ export function FileWorkspaceDialogs({ files }: { files: FileWorkspace }) {
             ? t("Files.EditMetadata")
             : files.action === "rename"
               ? t("Files.RenameFile", { defaultValue: "Rename file" })
-              : files.action === "folder"
-                ? t("Files.CreateFolder", { defaultValue: "Create folder" })
-                : t("Files.CreateFile", { defaultValue: "Create file" })
+              : files.action === "renameFolder"
+                ? t("Library.Folders.Rename", { defaultValue: "Rename folder" })
+                : files.action === "folder"
+                  ? t("Files.CreateFolder", { defaultValue: "Create folder" })
+                  : t("Files.CreateFile", { defaultValue: "Create file" })
         }
         inputRef={files.actionInputRef}
         name={files.name}

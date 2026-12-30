@@ -59,6 +59,8 @@ pub(crate) const MAX_HELP_ANSWER_BYTES: usize = 64 * 1024;
 /// Most bytes of the chapters in [`PersonalToolOutcome::TrainingPauses`], as JSON; must match
 /// `MAX_PAUSE_CHAPTERS_BYTES` in the renderer. The model never reads them.
 pub(crate) const MAX_PAUSE_CHAPTERS_BYTES: usize = 1024 * 1024;
+/// Most bytes of the workspace's folders as JSON. The model never reads them all.
+pub(crate) const MAX_FOLDERS_BYTES: usize = 1024 * 1024;
 /// Most requests waiting for an answer across every window; a turn runs its calls one at a time.
 const MAX_PENDING_REQUESTS: usize = 16;
 /// Most characters of the player's name in `opponent_preparation`.
@@ -207,6 +209,9 @@ pub(crate) enum PersonalToolCall {
     ConfirmRepertoireMoves {
         moves: Vec<super::repertoire_check_tools::RepertoireMove>,
     },
+    /// The folders of the player's PGN workspace. Asked by `rename_folder` itself; answered with
+    /// [`PersonalToolOutcome::LibraryFolders`].
+    LibraryFolders,
     /// Which stored games the Coach must not write now. Asked right before each write of a game,
     /// never by the model; answered with [`PersonalToolOutcome::BusyGames`].
     BusyGames,
@@ -350,6 +355,11 @@ pub(crate) enum PersonalToolOutcome {
     BusyGames {
         games: Vec<BusyGameInput>,
     },
+    /// The answer to [`PersonalToolCall::LibraryFolders`].
+    LibraryFolders {
+        workspace: FileWorkspaceHandle,
+        folders: Vec<super::folder_tools::LibraryFolder>,
+    },
     Error {
         code: PersonalToolErrorCode,
     },
@@ -357,7 +367,8 @@ pub(crate) enum PersonalToolOutcome {
 
 impl PersonalToolOutcome {
     /// Whether the answer keeps its bounds: [`MAX_TOOL_ANSWER_BYTES`] for its text or its links as
-    /// JSON, [`MAX_HELP_ANSWER_BYTES`] for help, [`MAX_PAUSE_CHAPTERS_BYTES`] for chapters as JSON, [`MAX_BUSY_GAMES`] games.
+    /// JSON, [`MAX_HELP_ANSWER_BYTES`] for help, [`MAX_PAUSE_CHAPTERS_BYTES`] for chapters and
+    /// [`MAX_FOLDERS_BYTES`] for folders as JSON, [`MAX_BUSY_GAMES`] games.
     pub(super) fn fits(&self) -> bool {
         fn json_len<T: Serialize>(value: &T) -> usize {
             serde_json::to_string(value).map_or(usize::MAX, |json| json.len())
@@ -373,6 +384,7 @@ impl PersonalToolOutcome {
             }
             Self::RepertoireMoveLosses { moves } => json_len(moves) <= MAX_TOOL_ANSWER_BYTES,
             Self::BusyGames { games } => games.len() <= MAX_BUSY_GAMES,
+            Self::LibraryFolders { folders, .. } => json_len(folders) <= MAX_FOLDERS_BYTES,
             Self::Error { .. } => true,
         }
     }
@@ -475,7 +487,8 @@ impl ToolRequests {
             log::warn!(
                 "personal_coach: the answer to tool call {call} of turn {turn} was refused: over \
                  {MAX_TOOL_ANSWER_BYTES} bytes of text or links, {MAX_HELP_ANSWER_BYTES} of help, \
-                 {MAX_PAUSE_CHAPTERS_BYTES} of chapters, or {MAX_BUSY_GAMES} games"
+                 {MAX_PAUSE_CHAPTERS_BYTES} of chapters, {MAX_FOLDERS_BYTES} of folders, or \
+                 {MAX_BUSY_GAMES} games"
             );
             let _ = entry.answer.send(PersonalToolOutcome::Error {
                 code: PersonalToolErrorCode::Unavailable,
@@ -1138,6 +1151,7 @@ pub(super) async fn ask_window(
             | PersonalToolOutcome::StudioLinks { .. }
             | PersonalToolOutcome::TrainingPauses { .. }
             | PersonalToolOutcome::RepertoireMoveLosses { .. }
+            | PersonalToolOutcome::LibraryFolders { .. }
             | PersonalToolOutcome::BusyGames { .. },
         ) => Ok(error_code_result(PersonalToolErrorCode::Unavailable)),
         Err(BridgeFailure::Unavailable) => {
@@ -1205,6 +1219,7 @@ pub(super) fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
         PersonalToolCall::StudioLinks { .. }
         | PersonalToolCall::OpenInStudio { .. }
         | PersonalToolCall::StudioSettings { .. }
+        | PersonalToolCall::LibraryFolders
         | PersonalToolCall::OwnGames { .. } => {
             PersonalActivity::with_text(PersonalActivitySource::Studio, None)
         }

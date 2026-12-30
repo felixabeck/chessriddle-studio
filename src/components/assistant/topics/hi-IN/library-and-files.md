@@ -2,7 +2,7 @@
 id: library-and-files
 title: फ़ाइलें और लाइब्रेरी
 summary: कार्य फ़ोल्डर तय करें, PGN फ़ाइलें बनाएँ और व्यवस्थित करें, बाजियाँ खोलें और सहेजें, और ट्रैश प्रबंधित करें।
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) आपके कार्य फ़ोल्डर की PGN फ़ाइलें (बाजियाँ, रेपर्टोयर, टूर्नामेंट, पहेलियाँ और दूसरी फ़ाइलें) और बाजियों के आपके डेटाबेस एक जगह लाती है।
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 फ़ाइलें बनाने से पहले कार्य फ़ोल्डर चुनें। अगर अब तक कोई फ़ोल्डर तय नहीं है, तो [[page:library]] पर {{label:Files.ChooseFolder}} पर क्लिक करें, या [[settings-category:directories]] में [[setting:files-directory]] ({{label:Settings.Directories.Files}}) सेट करें।
 
 [[page:library]] पर:
-- नई PGN फ़ाइल बनाने के लिए {{label:Files.CreateFile}} पर क्लिक करें, या फ़ाइलों को सब-फ़ोल्डर में रखने के लिए {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} पर।
+- नई PGN फ़ाइल बनाने के लिए {{label:Files.CreateFile}} पर क्लिक करें, या फ़ाइलों को सब-फ़ोल्डर में रखने के लिए {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} पर। फ़ोल्डर का नाम {{label:Library.Folders.Rename}} (उसकी पंक्ति में पेंसिल) से बदलें; उसकी फ़ाइलों की प्रशिक्षण प्रगति बनी रहती है। {{label:Library.Folders.OnlineGames}} का नाम नहीं बदलता और यह हमेशा सबसे अंत में रहता है।
 - फ़ाइल के प्रकार या {{label:Library.GamesDatabase}} के अनुसार फ़िल्टर करने के लिए {{label:Common.Search}} बॉक्स और {{label:Files.FileType}} ड्रॉप-डाउन का उपयोग करें।
 - किसी फ़ाइल को चुनकर उसकी बाजियों की झलक देखें (आँख वाले बटन से झलक अपनी चालें छिपा सकती है, [[setting:hide-preview-moves]]), उसे विश्लेषण बोर्ड पर खोलें, या {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} और {{label:Common.Delete}} का उपयोग करें।
 - फ़ाइल की झलक में {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} फ़ाइल की हूबहू प्रति, जैसे सभी वेरिएशन वाला रेपर्टोयर, आपकी चुनी हुई जगह पर सहेजता है।

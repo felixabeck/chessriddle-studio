@@ -2,7 +2,7 @@
 id: library-and-files
 title: ファイルとライブラリ
 summary: 作業フォルダーを設定し、PGN ファイルを作成・整理し、対局を開いて保存し、ごみ箱を管理します。
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]]（{{label:SideBar.Library}}）には、作業フォルダーの PGN ファイル（対局、レパートリー、大会、パズル、その他のファイル）と対局データベースがまとまっています。
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 ファイルを作る前に、作業フォルダーを選びます。まだフォルダーが設定されていなければ、[[page:library]] で「{{label:Files.ChooseFolder}}」をクリックするか、[[settings-category:directories]] の [[setting:files-directory]]（{{label:Settings.Directories.Files}}）で設定します。
 
 [[page:library]] では、次の操作ができます。
-- 「{{label:Files.CreateFile}}」で新しい PGN ファイルを作成します。{{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} で、ファイルを整理するサブフォルダーを作成します。
+- 「{{label:Files.CreateFile}}」で新しい PGN ファイルを作成します。{{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} で、ファイルを整理するサブフォルダーを作成します。フォルダーの名前は「{{label:Library.Folders.Rename}}」（その行の鉛筆）で変更します。中のファイルのトレーニングの進み具合はそのまま残ります。「{{label:Library.Folders.OnlineGames}}」の名前は変わらず、常に最後に表示されます。
 - 「{{label:Common.Search}}」の入力欄と「{{label:Files.FileType}}」のドロップダウンで、ファイルの種類や「{{label:Library.GamesDatabase}}」に絞り込みます。
 - ファイルを選ぶと対局をプレビューでき（目のボタン、[[setting:hide-preview-moves]] で手を隠せます）、分析盤で開けます。{{label:Board.Action.More}}（⋯）-> {{label:Files.Rename}}、{{label:Files.Move}}、{{label:Common.Delete}} も使えます。
 - ファイルのプレビューの {{label:Board.Action.More}}（⋯）-> {{label:Databases.Settings.ExportPGN}} は、すべての変化を含むレパートリーなど、ファイルとまったく同じコピーを選んだ場所に保存します。

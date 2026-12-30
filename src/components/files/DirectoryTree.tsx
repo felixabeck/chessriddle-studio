@@ -4,17 +4,10 @@ import {
   LibraryTypeBadge,
   libraryClasses,
   LibraryRowActions,
+  RenameFolderAction,
 } from "@/components/library/presentation";
 import { Box, Group, Text } from "@mantine/core";
-import {
-  FileText,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  FolderSymlink,
-  Pencil,
-  Trash2,
-} from "lucide-react";
+import { FileText, Folder, FolderOpen, FolderPlus, FolderSymlink, Trash2 } from "lucide-react";
 import { DatabaseIcon } from "@/components/common/iconCatalog";
 import { useAtom, useStore } from "jotai";
 import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -38,7 +31,14 @@ import { openFile } from "@/utils/openFile";
 import { runTabCreation } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { pressedKey } from "@/utils/hotkeys";
-import { FILE_TYPES, findEntry, type Directory, type Entry, type FileMetadata } from "./file";
+import {
+  FILE_TYPES,
+  findEntry,
+  isOnlineGamesFolder,
+  type Directory,
+  type Entry,
+  type FileMetadata,
+} from "./file";
 import { DATABASE_ROOT_KEY } from "@/components/library/databaseTree";
 import { isBackgroundRowClick, rowWheelOpen } from "@/components/common/gameOpen";
 import { fileEntryDisplayName } from "@/components/library/fileLabels";
@@ -152,6 +152,7 @@ export default function DirectoryTree({
   onRequestDelete,
   onMove,
   onRequestMove,
+  onRenameFolder,
   onCopyFile,
   isCollectionSource,
   onOpenCollection,
@@ -169,6 +170,7 @@ export default function DirectoryTree({
   onRequestDelete: (file: Entry) => void | Promise<void>;
   onMove?: (entry: Entry, destination: Entry) => void | Promise<void>;
   onRequestMove?: (entry: Entry) => void;
+  onRenameFolder?: (folder: Directory) => void;
   /** A file row was released on a database that can take games. */
   onCopyFile?: (file: FileMetadata, database: DatabaseDropTarget) => void;
   /** Whether the file is a linked collection source, which cannot be imported into a database. */
@@ -539,17 +541,7 @@ export default function DirectoryTree({
               >
                 <FolderPlus size={16} aria-hidden />
               </IconAction>
-              <IconAction
-                label={t("Library.Folders.Rename", { defaultValue: "Rename folder" })}
-                variant="subtle"
-                size="sm"
-                onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                  event.stopPropagation();
-                  node.onRename();
-                }}
-              >
-                <Pencil size={16} aria-hidden />
-              </IconAction>
+              <RenameFolderAction onRename={node.onRename} />
               <IconAction
                 label={t("Files.Move")}
                 variant="subtle"
@@ -635,6 +627,9 @@ export default function DirectoryTree({
               )}
             </div>
             <div className={classes.actions}>
+              {node.type === "directory" && !isOnlineGamesFolder(node) && onRenameFolder && (
+                <RenameFolderAction onRename={() => onRenameFolder(node)} />
+              )}
               <LibraryRowActions
                 onDelete={() => void onRequestDelete(node)}
                 onMove={() => onRequestMove?.(node)}

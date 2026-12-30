@@ -870,6 +870,7 @@ impl CommentWriteTools<'_> {
                 | PersonalToolOutcome::StudioLinks { .. }
                 | PersonalToolOutcome::TrainingPauses { .. }
                 | PersonalToolOutcome::RepertoireMoveLosses { .. }
+                | PersonalToolOutcome::LibraryFolders { .. }
                 | PersonalToolOutcome::BusyGames { .. },
             ) => unconfirmed(),
             // The window was never asked.
@@ -946,6 +947,7 @@ impl CommentWriteTools<'_> {
                 | PersonalToolOutcome::StudioHelp { .. }
                 | PersonalToolOutcome::StudioLinks { .. }
                 | PersonalToolOutcome::RepertoireMoveLosses { .. }
+                | PersonalToolOutcome::LibraryFolders { .. }
                 | PersonalToolOutcome::BusyGames { .. },
             )
             | Err(BridgeFailure::Unavailable | BridgeFailure::Lost) => {

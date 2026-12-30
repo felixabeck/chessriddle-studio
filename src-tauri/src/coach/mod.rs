@@ -22,6 +22,7 @@ pub(crate) mod document_text;
 pub(crate) mod driver;
 pub(crate) mod engine;
 pub(crate) mod error;
+pub(crate) mod folder_tools;
 pub(crate) use crate::db::game_comment_edit;
 pub(crate) mod game_comment_tools;
 pub(crate) mod game_comments;

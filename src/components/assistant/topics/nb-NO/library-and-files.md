@@ -2,7 +2,7 @@
 id: library-and-files
 title: Filer og biblioteket
 summary: Sett opp en arbeidsmappe, opprett og organiser PGN-filer, åpne og lagre partier og administrer papirkurven.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) samler PGN-filene i arbeidsområdet ditt (partier, repertoarer, turneringer, oppgaver og andre filer) sammen med partidatabasene dine.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Før du oppretter filer må du velge en arbeidsmappe. Hvis ingen mappe er valgt ennå, klikker du {{label:Files.ChooseFolder}} på [[page:library]], eller konfigurerer [[setting:files-directory]] ({{label:Settings.Directories.Files}}) under [[settings-category:directories]].
 
 På [[page:library]]:
-- Klikk {{label:Files.CreateFile}} for å opprette en ny PGN-fil eller {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} for å organisere filer i undermapper.
+- Klikk {{label:Files.CreateFile}} for å opprette en ny PGN-fil eller {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} for å organisere filer i undermapper. Gi en mappe nytt navn med {{label:Library.Folders.Rename}} (blyanten i raden); filene beholder treningsfremgangen. {{label:Library.Folders.OnlineGames}} beholder navnet sitt og står alltid sist.
 - Bruk søkefeltet {{label:Common.Search}} og rullegardinmenyen {{label:Files.FileType}} til å filtrere etter filtype eller {{label:Library.GamesDatabase}}.
 - Velg en fil for å forhåndsvise partiene i den (forhåndsvisningen kan skjule trekkene med øyeknappen, [[setting:hide-preview-moves]]), åpne den på analysebrettet eller bruke {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} og {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} i forhåndsvisningen av en fil lagrer en identisk kopi av filen, for eksempel et repertoar med alle variantene, der du velger.

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Fichiers et Bibliothèque
 summary: Configurez un dossier de travail, créez et organisez des fichiers PGN, ouvrez et enregistrez des parties et gérez la corbeille.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) rassemble les fichiers PGN de votre espace de travail (parties, répertoires, tournois, problèmes et autres fichiers) ainsi que vos bases de parties.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Avant de créer des fichiers, choisissez un dossier de travail. Si aucun dossier n’est encore défini, cliquez sur {{label:Files.ChooseFolder}} sur [[page:library]], ou configurez [[setting:files-directory]] ({{label:Settings.Directories.Files}}) dans [[settings-category:directories]].
 
 Sur [[page:library]] :
-- Cliquez sur {{label:Files.CreateFile}} pour créer un nouveau fichier PGN ou sur {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} pour organiser vos fichiers en sous-dossiers.
+- Cliquez sur {{label:Files.CreateFile}} pour créer un nouveau fichier PGN ou sur {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} pour organiser vos fichiers en sous-dossiers. Renommez un dossier avec {{label:Library.Folders.Rename}} (le crayon de sa ligne) ; ses fichiers gardent leur progression d’entraînement. {{label:Library.Folders.OnlineGames}} garde son nom et figure toujours en dernier.
 - Utilisez le champ {{label:Common.Search}} et le menu {{label:Files.FileType}} pour filtrer par type de fichier ou par {{label:Library.GamesDatabase}}.
 - Sélectionnez un fichier pour prévisualiser ses parties (l’aperçu peut masquer les coups avec le bouton œil, [[setting:hide-preview-moves]]), l’ouvrir sur l’échiquier d’analyse ou utiliser {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} et {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} dans l’aperçu d’un fichier enregistre une copie identique du fichier, par exemple un répertoire avec toutes ses variantes, à l’emplacement de votre choix.

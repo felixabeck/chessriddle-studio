@@ -108,6 +108,18 @@ impl Fixture {
         )
     }
 
+    /// The folder `name` directly in the Library, created when it is missing.
+    pub fn folder(&self, name: &str) -> FileWorkspaceHandle {
+        crate::file_workspace::ensure_workspace_folder_blocking(
+            &self.workspace,
+            name,
+            &self.state.pgn_path_authority,
+            &self.state.workspace_mutation,
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    }
+
     pub fn restore(&self, file: &FileWorkspaceHandle) {
         crate::file_workspace::restore_entry(
             &self.state.pgn_path_authority,

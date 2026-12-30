@@ -2,7 +2,7 @@
 id: library-and-files
 title: Ficheiros e Biblioteca
 summary: Configure uma pasta de trabalho, crie e organize ficheiros PGN, abra e guarde partidas e faça a gestão do lixo.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) reúne os ficheiros PGN da sua área de trabalho (partidas, repertórios, torneios, problemas e outros ficheiros) e as suas bases de dados de partidas.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Antes de criar ficheiros, escolha uma pasta de trabalho. Se ainda não existir nenhuma pasta definida, clique em {{label:Files.ChooseFolder}} em [[page:library]], ou configure [[setting:files-directory]] ({{label:Settings.Directories.Files}}) em [[settings-category:directories]].
 
 Em [[page:library]]:
-- Clique em {{label:Files.CreateFile}} para criar um novo ficheiro PGN ou em {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} para organizar ficheiros em subpastas.
+- Clique em {{label:Files.CreateFile}} para criar um novo ficheiro PGN ou em {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} para organizar ficheiros em subpastas. Mude o nome de uma pasta com {{label:Library.Folders.Rename}} (o lápis na linha dela); os ficheiros mantêm o progresso de treino. {{label:Library.Folders.OnlineGames}} mantém o nome e aparece sempre em último lugar.
 - Utilize o campo {{label:Common.Search}} e a lista {{label:Files.FileType}} para filtrar por tipo de ficheiro ou {{label:Library.GamesDatabase}}.
 - Selecione um ficheiro para pré-visualizar as respetivas partidas (a pré-visualização pode ocultar os lances com o botão do olho, [[setting:hide-preview-moves]]), abri-lo no tabuleiro de análise ou usar {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} e {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} na pré-visualização de um ficheiro guarda uma cópia idêntica do ficheiro, por exemplo um repertório com todas as variantes, no local que escolher.

@@ -24,7 +24,6 @@ pub enum DatabaseTreeEntry {
     Folder(DatabaseFolderHandle),
 }
 
-const RENAME_STAGING_PREFIX: &str = ".chessriddle-rename-";
 /// A folder name's bound in Unicode scalar values. Every supported filesystem allows 255 of its own
 /// units per name; on Windows `windows_component_refusal` also applies its 255 UTF-16 units.
 const MAX_FOLDER_NAME_CHARS: usize = 255;
@@ -254,30 +253,24 @@ fn relocate_folder_blocking(
             }
         };
         let target_parent = destination_directory.as_ref().unwrap_or(&source_parent);
-        // Spellings the filesystem treats as one name (its own case folding, not Unicode's).
-        let case_only = destination_directory.is_none()
-            && old_leaf != new_leaf
-            && crate::infra::path_authority::fold_leaf_name_for_collision(&old_leaf)
-                == crate::infra::path_authority::fold_leaf_name_for_collision(&new_leaf);
-        rename_folder(
+        crate::infra::fs::rename_folder_at(
             &source_parent,
             &old_leaf,
             identity,
             target_parent,
             &new_leaf,
-            case_only,
         )
+        .map(|_| ())
         .map_err(cross_device)?;
         let new_path = destination_path.join(&new_leaf);
         if let Err(error) = authority.rebase_workspace_entries(&path, &new_path) {
             if matches!(error, Error::CommittedDurabilityUncertain(_)) {
                 return Err(error);
             }
-            let restore = crate::infra::fs::rename_entry_at(
+            let restore = crate::infra::fs::rename_folder_at(
                 target_parent,
                 &new_leaf,
                 identity,
-                true,
                 &source_parent,
                 &old_leaf,
             )
@@ -286,59 +279,6 @@ fn relocate_folder_blocking(
         }
         Ok(())
     })?
-}
-
-/// Renames a folder without replacing anything. A case-only rename on a case-insensitive drive
-/// would collide with itself, so it goes through a unique staging name, restored on failure.
-fn rename_folder(
-    source_parent: &std::fs::File,
-    old_leaf: &OsStr,
-    identity: (u64, u64),
-    target_parent: &std::fs::File,
-    new_leaf: &OsStr,
-    case_only: bool,
-) -> Result<(), Error> {
-    if !case_only {
-        return crate::infra::fs::rename_workspace_entry_at(
-            source_parent,
-            old_leaf,
-            identity,
-            true,
-            target_parent,
-            new_leaf,
-        )
-        .map(|_| ());
-    }
-    let staging = OsString::from(format!("{RENAME_STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
-    crate::infra::fs::rename_entry_at(
-        source_parent,
-        old_leaf,
-        identity,
-        true,
-        source_parent,
-        &staging,
-    )
-    .map(|_| ())?;
-    if let Err(error) = crate::infra::fs::rename_workspace_entry_at(
-        source_parent,
-        &staging,
-        identity,
-        true,
-        target_parent,
-        new_leaf,
-    ) {
-        let restore = crate::infra::fs::rename_entry_at(
-            source_parent,
-            &staging,
-            identity,
-            true,
-            source_parent,
-            old_leaf,
-        )
-        .map(|_| ());
-        return Err(Error::with_cleanup(error, restore));
-    }
-    Ok(())
 }
 
 #[tauri::command]

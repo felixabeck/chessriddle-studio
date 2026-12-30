@@ -22,6 +22,7 @@ use serde_json::{Map, Value};
 
 use super::{
     backend::ToolCall,
+    folder_tools::RENAME_FOLDER,
     game_comment_tools::WRITE_GAME_COMMENTS,
     game_detail_tools::{CREATE_GAME, WRITE_GAME_DETAILS},
     game_note_tools::WRITE_GAME_NOTES,
@@ -492,10 +493,10 @@ impl LookupRecord {
             },
             // The writes that read back what they stored keep their answer whole, and leave its
             // items once it is too long or gives way to newer ones. `train_one_move` stores marks
-            // only and also lists; its change ids stay the same way.
+            // only and also lists, and `rename_folder` has one item; their change ids stay the same way.
             WRITE_GAME_NOTES | WRITE_GAME_COMMENTS | WRITE_GAME_DETAILS | WRITE_REPERTOIRE
-            | TRAIN_ONE_MOVE | WRITE_PLAN | WRITE_CALENDAR | WRITE_REVIEW | EDIT_MATERIAL
-            | WRITE_PUZZLE_NOTES => Noted {
+            | TRAIN_ONE_MOVE | RENAME_FOLDER | WRITE_PLAN | WRITE_CALENDAR | WRITE_REVIEW
+            | EDIT_MATERIAL | WRITE_PUZZLE_NOTES => Noted {
                 call: call_text,
                 result: (result.len() <= MAX_KEPT_RESULT_BYTES).then(|| result.to_owned()),
                 line: Line::status(result),
@@ -1143,6 +1144,7 @@ mod tests {
             WRITE_GAME_DETAILS,
             WRITE_REPERTOIRE,
             TRAIN_ONE_MOVE,
+            RENAME_FOLDER,
             WRITE_PLAN,
             WRITE_CALENDAR,
             WRITE_REVIEW,

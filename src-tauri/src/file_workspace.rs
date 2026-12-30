@@ -10,7 +10,8 @@ use crate::{
     infra::blocking::BLOCKING_GATEWAY,
     infra::cancellable_lock::lock_std_cancellable,
     infra::path_authority::{
-        equivalent_sibling_leaves, workspace_sidecar_leaf as sidecar_leaf, AppDataDir,
+        equivalent_sibling_leaves, fold_leaf_name_for_collision,
+        workspace_sidecar_leaf as sidecar_leaf, AppDataDir, DefaultDatabaseFolder,
         DefaultDirLookups, FileWorkspaceDescriptor, FileWorkspaceHandle, FolderStatus,
         IdentityBinding, NativePath, PathAuthority, PathClass, PathOperation, PathRef,
         SharedPathAuthority, WorkspaceMutationTarget, WorkspaceRemovalStatus,
@@ -2214,6 +2215,158 @@ pub(crate) fn rename_workspace_file_blocking(
         &mut disposition,
         None,
     )
+}
+
+/// What a folder rename came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderRename {
+    Renamed,
+    /// The folder already has the new name.
+    Unchanged,
+    /// The folder no longer has the name the caller expected.
+    ChangedSince,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn rename_workspace_folder(
+    workspace: FileWorkspaceHandle,
+    folder: FileWorkspaceHandle,
+    name: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), Error> {
+    rename_folder(&state, workspace, folder, None, name)
+        .await
+        .map(|_| ())
+}
+
+/// Renames a folder of the PGN workspace. Everything in it keeps its handle, as after a move, so
+/// open tabs, practice and linked collections stay with their files. With `expected`, only a folder
+/// that still has that name is renamed.
+pub async fn rename_folder(
+    state: &AppState,
+    workspace: FileWorkspaceHandle,
+    folder: FileWorkspaceHandle,
+    expected: Option<String>,
+    name: String,
+) -> Result<FolderRename, Error> {
+    let operation = state.operations.accept("rename_workspace_folder")?;
+    let cancellation = operation.token();
+    let pgn_path_authority = state.pgn_path_authority.clone();
+    let workspace_mutation = Arc::clone(&state.workspace_mutation);
+    crate::infra::operations::run_native_operation(
+        operation,
+        "rename_workspace_folder",
+        async move {
+            BLOCKING_GATEWAY
+                .spawn_cancellable(cancellation, move |token| {
+                    let mut renamed = FolderRename::Renamed;
+                    let result = rename_workspace_folder_blocking(
+                        &workspace,
+                        &folder,
+                        expected.as_deref(),
+                        &name,
+                        &pgn_path_authority,
+                        &workspace_mutation,
+                        token,
+                    )
+                    .map(|outcome| renamed = outcome);
+                    if renamed != FolderRename::Renamed {
+                        return Ok(renamed);
+                    }
+                    finish_committed_workspace_step(result, || {
+                        reconcile_workspace_collections(&pgn_path_authority, &workspace)
+                    })
+                    .map(|()| renamed)
+                })
+                .await
+        },
+    )
+    .await
+}
+
+pub(crate) fn rename_workspace_folder_blocking(
+    workspace: &FileWorkspaceHandle,
+    folder: &FileWorkspaceHandle,
+    expected: Option<&str>,
+    name: &str,
+    pgn_path_authority: &SharedPathAuthority,
+    workspace_mutation: &Mutex<()>,
+    cancellation: &CancellationToken,
+) -> Result<FolderRename, Error> {
+    let _guard = lock_workspace(
+        pgn_path_authority,
+        workspace_mutation,
+        &[workspace, folder],
+        cancellation,
+    )?;
+    let root = directory_target(pgn_path_authority, workspace)?;
+    let source = mutation_target(pgn_path_authority, folder)?;
+    ensure_registered_descendant(&root, &source)?;
+    if !source.is_dir || source.path() == root.path() {
+        return Err(Error::InvalidInput(
+            "workspace entry must be a folder inside the workspace".into(),
+        ));
+    }
+    let parent = source
+        .path()
+        .parent()
+        .ok_or_else(|| Error::InvalidInput("workspace folder has no parent".into()))?;
+    let target_leaf = std::ffi::OsString::from(validate_name(name)?);
+    // Downloads find this folder by its name, in the spelling the drive treats as the same one: it
+    // would be made again, and a folder given this name could not be renamed back.
+    let own = fold_leaf_name_for_collision(OsStr::new(DefaultDatabaseFolder::OnlineGames.name()));
+    if parent == root.path()
+        && [&source.leaf, &target_leaf]
+            .map(|leaf| fold_leaf_name_for_collision(leaf))
+            .contains(&own)
+    {
+        return Err(Error::InvalidInput(
+            "the name of the online games' folder is taken by the app".into(),
+        ));
+    }
+    if target_leaf == source.leaf {
+        return Ok(FolderRename::Unchanged);
+    }
+    if expected.is_some_and(|expected| source.leaf != OsStr::new(expected)) {
+        return Ok(FolderRename::ChangedSince);
+    }
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    let target = parent.join(&target_leaf);
+    let parent_identity = crate::infra::path_authority::opened_file_identity(&source.parent)?;
+    let outcome = crate::infra::fs::rename_folder_at(
+        &source.parent,
+        &source.leaf,
+        source.identity,
+        &source.parent,
+        &target_leaf,
+    )?;
+    let result = finish_workspace_rename(outcome, || {
+        rebind_after_move(
+            pgn_path_authority,
+            folder,
+            &source,
+            &target,
+            parent_identity,
+        )
+    });
+    match result {
+        Ok(()) => Ok(FolderRename::Renamed),
+        Err(error @ Error::CommittedDurabilityUncertain(_)) => Err(error),
+        Err(error) => {
+            let restore = crate::infra::fs::rename_folder_at(
+                &source.parent,
+                &target_leaf,
+                source.identity,
+                &source.parent,
+                &source.leaf,
+            )
+            .map(|_| ());
+            Err(Error::with_cleanup(error, restore))
+        }
+    }
 }
 
 #[cfg(test)]

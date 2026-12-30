@@ -160,6 +160,7 @@ describe("CoachChangeLine", () => {
     { entryKind: "keptMove" as const, label: "Coach.Notebook.Changes.Kind.KeptMove" },
     { entryKind: "game" as const, label: "Coach.Notebook.Changes.Kind.Game" },
     { entryKind: "repertoire" as const, label: "Coach.Notebook.Changes.Kind.Repertoire" },
+    { entryKind: "folder" as const, label: "Library.Folder" },
   ])(
     "a $entryKind change names its kind beside its title (step 21)",
     async ({ entryKind, label }) => {
@@ -234,6 +235,7 @@ describe("CoachChangeLine", () => {
     { entryKind: "gameComment" as const },
     { entryKind: "game" as const },
     { entryKind: "repertoire" as const },
+    { entryKind: "folder" as const },
     { entryKind: "puzzleNote" as const },
     { entryKind: "keptMove" as const },
   ])("a $entryKind change offers Undo but no Open button (area 2)", async ({ entryKind }) => {

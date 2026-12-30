@@ -834,6 +834,8 @@ export const tauriSubscriptions = {
         events.librarySyncChanged.listen(callback),
     coachGameChanged: (callback: Parameters<typeof events.coachGameChanged.listen>[0]) =>
         events.coachGameChanged.listen(callback),
+    coachFolderRenamed: (callback: Parameters<typeof events.coachFolderRenamed.listen>[0]) =>
+        events.coachFolderRenamed.listen(callback),
     signInLink: (callback: Parameters<typeof events.signInLink.listen>[0]) =>
         events.signInLink.listen(callback),
     speechPlayback: (callback: Parameters<typeof events.speechPlayback.listen>[0]) =>

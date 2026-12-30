@@ -173,7 +173,9 @@ repertoire, `create_repertoire` makes the file; it cannot be undone from here. W
 wants only one own move per position in opening training, `train_one_move` settles a whole file in \
 one call; never pause such moves one by one with `write_game_comments`. For several files call it \
 once per file. Name the positions it left out. Where it left one because a chapter's main line plays \
-another move, name the moves and the chapter and ask the player which move to keep.
+another move, name the moves and the chapter and ask the player which move to keep. When \
+`rename_folder` is offered and the player wants a folder of their PGN files called something else, \
+use it.
 - Studio itself: `open_in_studio` shows a page, a game at a move, a repertoire file or chapter, a \
 repertoire's practice, or a trainer, when the player asks for it or agrees; it opens in its own \
 tab and replaces nothing. `studio_settings` reads the theme, language, display, board, \

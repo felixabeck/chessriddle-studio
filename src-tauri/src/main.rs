@@ -76,8 +76,8 @@ use crate::file_workspace::{
     create_workspace_directory, create_workspace_file, delete_workspace_trash_item,
     empty_workspace_trash, get_default_file_workspace, get_file_folder_status,
     issue_file_workspace, list_file_workspace, list_workspace_trash, move_workspace_entry,
-    open_file_workspace, rename_workspace_file, restore_workspace_trash_item,
-    trash_workspace_entry, write_workspace_file_metadata,
+    open_file_workspace, rename_workspace_file, rename_workspace_folder,
+    restore_workspace_trash_item, trash_workspace_entry, write_workspace_file_metadata,
 };
 use crate::lexer::{lex_pgn, lex_pgn_games};
 use crate::lichess::{
@@ -974,6 +974,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             create_workspace_directory,
             move_workspace_entry,
             rename_workspace_file,
+            rename_workspace_folder,
             write_workspace_file_metadata,
             trash_workspace_entry,
             list_workspace_trash,
@@ -1256,6 +1257,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             library_sync::LibrarySyncChanged,
             second_window::SecondWindowChanged,
             coach::game_comments::CoachGameChanged,
+            coach::folder_tools::CoachFolderRenamed,
             pgn_drop::PgnFileDrag
         ));
 
@@ -3501,6 +3503,10 @@ mod blocking_offload_scans {
                 "rename_workspace_file_blocking",
             ),
             (
+                "pub async fn rename_folder(",
+                "rename_workspace_folder_blocking",
+            ),
+            (
                 "pub async fn write_workspace_file_metadata(",
                 "write_workspace_file_metadata_blocking",
             ),
@@ -3698,6 +3704,7 @@ mod blocking_offload_scans {
             "fn restore_trash_item(",
             "fn move_workspace_entry_blocking(",
             "fn rename_workspace_file_blocking(",
+            "fn rename_workspace_folder_blocking(",
             "fn write_workspace_file_metadata_blocking(",
             "fn create_workspace_file_blocking(",
             "fn remove_trash_blocking(",
@@ -5631,6 +5638,10 @@ mod blocking_offload_scans {
             (
                 "rename_workspace_file",
                 "renames entry inside non-migrating PGN workspace",
+            ),
+            (
+                "rename_workspace_folder",
+                "renames folder inside non-migrating PGN workspace",
             ),
             (
                 "trash_workspace_entry",

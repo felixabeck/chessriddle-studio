@@ -6,6 +6,7 @@ import type {
     WorkspaceListing,
 } from "@/bindings";
 import { emojiOf } from "@/components/common/iconCatalog";
+import { ONLINE_GAMES_FOLDER_NAME } from "@/components/library/fileLabels";
 import { i18nKey } from "@/utils/i18nKey";
 import {
     capabilityKey,
@@ -155,6 +156,14 @@ function convertEntries(entries: WorkspaceEntry[], parent: FileWorkspaceHandle):
     );
 }
 
+/**
+ * Whether the folder is the one the app files the player's online games into: downloads find it by
+ * its name, so it keeps it, and it comes after the player's own entries.
+ */
+export function isOnlineGamesFolder(entry: Entry): boolean {
+    return entry.type !== "file" && !!entry.topLevel && entry.name === ONLINE_GAMES_FOLDER_NAME;
+}
+
 /** Attach handle-free children only to parents prepared by this listing. */
 export function workspaceListingToEntries(
     listing: WorkspaceListing,
@@ -185,5 +194,8 @@ export function workspaceListingToEntries(
             ...(unread.kind === "directory" && !unread.parent ? { topLevel: true } : {}),
         });
     }
-    return entries;
+    // A stable sort: every other entry stays in the listing's order.
+    return entries.sort(
+        (left, right) => Number(isOnlineGamesFolder(left)) - Number(isOnlineGamesFolder(right)),
+    );
 }

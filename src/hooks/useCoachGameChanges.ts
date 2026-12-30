@@ -2,7 +2,7 @@ import { useStore } from "jotai";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
-import type { CoachGameChanged } from "@/bindings";
+import type { CoachFolderRenamed, CoachGameChanged } from "@/bindings";
 import { notifyListenerError } from "@/components/files/notifyError";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { tauriSubscriptions } from "@/platform/tauri";
@@ -11,7 +11,8 @@ import { tabsAtom } from "@/state/atoms";
 
 /**
  * Brings open views to a game the Coach wrote or restored, whatever started it (a turn, Undo in
- * an answer or on the Notebook page, the Coach's own undo tool).
+ * an answer or on the Notebook page, the Coach's own undo tool), and the Library to a folder it
+ * gave another name.
  *
  * Mounted application-wide: a turn keeps writing while the Coach page is closed, and an undo can
  * come from the Notebook page while the game's tab is in the background.
@@ -56,6 +57,19 @@ export function useCoachGameChanges() {
                 );
             }
             await Promise.all(refreshes);
+        },
+        { onError: notifyListenerError },
+    );
+    const subscribeToFolders = useCallback(
+        (listener: (event: { payload: CoachFolderRenamed }) => void) =>
+            tauriSubscriptions.coachFolderRenamed(listener),
+        [],
+    );
+    useTauriListener(
+        subscribeToFolders,
+        async ({ payload }) => {
+            const { reconcileWorkspaceListing } = await import("@/utils/workspaceListing");
+            await reconcileWorkspaceListing(payload.workspace, { cache, mutate });
         },
         { onError: notifyListenerError },
     );

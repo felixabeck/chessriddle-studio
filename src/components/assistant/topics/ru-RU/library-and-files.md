@@ -2,7 +2,7 @@
 id: library-and-files
 title: Файлы и библиотека
 summary: Настройка рабочей папки, создание и организация PGN-файлов, открытие и сохранение партий, а также работа с корзиной.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 Раздел [[page:library]] ({{label:SideBar.Library}}) объединяет ваши рабочие PGN-файлы (партии, репертуары, турниры, задачи и другие файлы) и базы данных партий.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Перед созданием файлов выберите рабочую папку. Если папка ещё не задана, нажмите {{label:Files.ChooseFolder}} на странице [[page:library]] или настройте [[setting:files-directory]] ({{label:Settings.Directories.Files}}) в разделе [[settings-category:directories]].
 
 На странице [[page:library]]:
-- Нажмите {{label:Files.CreateFile}}, чтобы создать новый PGN-файл, или {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, чтобы упорядочить файлы по подпапкам.
+- Нажмите {{label:Files.CreateFile}}, чтобы создать новый PGN-файл, или {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, чтобы упорядочить файлы по подпапкам. Переименуйте папку через {{label:Library.Folders.Rename}} (карандаш в её строке); файлы сохраняют прогресс тренировки. {{label:Library.Folders.OnlineGames}} сохраняет своё название и всегда стоит последней.
 - Используйте поле {{label:Common.Search}} и выпадающий список {{label:Files.FileType}} для фильтрации по типу файла или по пункту {{label:Library.GamesDatabase}}.
 - Выберите файл, чтобы просмотреть его партии (предпросмотр может скрыть ходы кнопкой-глазом, [[setting:hide-preview-moves]]), открыть его на доске анализа или использовать действия {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} и {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} в предпросмотре файла сохраняет точную копию файла, например репертуар со всеми вариантами, в выбранное вами место.

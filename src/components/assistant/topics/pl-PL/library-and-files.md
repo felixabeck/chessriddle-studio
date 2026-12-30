@@ -2,7 +2,7 @@
 id: library-and-files
 title: Pliki i Biblioteka
 summary: Skonfiguruj folder roboczy, twórz i porządkuj pliki PGN, otwieraj i zapisuj partie oraz zarządzaj koszem.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) łączy pliki PGN z Twojego obszaru roboczego (partie, repertuary, turnieje, zagadki i inne pliki) z Twoimi bazami partii.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Zanim utworzysz pliki, wybierz folder roboczy. Jeśli żaden folder nie jest jeszcze ustawiony, kliknij {{label:Files.ChooseFolder}} w [[page:library]] lub skonfiguruj [[setting:files-directory]] ({{label:Settings.Directories.Files}}) w [[settings-category:directories]].
 
 W [[page:library]]:
-- Kliknij {{label:Files.CreateFile}}, aby utworzyć nowy plik PGN, lub {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, aby uporządkować pliki w podfolderach.
+- Kliknij {{label:Files.CreateFile}}, aby utworzyć nowy plik PGN, lub {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, aby uporządkować pliki w podfolderach. Zmień nazwę folderu przyciskiem {{label:Library.Folders.Rename}} (ołówek w jego wierszu); pliki zachowują postępy treningu. {{label:Library.Folders.OnlineGames}} zachowuje swoją nazwę i zawsze jest na końcu.
 - Użyj pola {{label:Common.Search}} oraz listy rozwijanej {{label:Files.FileType}}, aby filtrować według typu pliku lub {{label:Library.GamesDatabase}}.
 - Wybierz plik, aby podejrzeć jego partie (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]), otworzyć go na tablicy analizy lub użyć {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} i {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} w podglądzie pliku zapisuje identyczną kopię pliku, na przykład repertuar ze wszystkimi wariantami, w wybranym przez Ciebie miejscu.

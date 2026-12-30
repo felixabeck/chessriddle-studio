@@ -24,7 +24,7 @@ import { firstBlockedFileGame, writeGamesOrientation } from "@/utils/fileGameWri
 import { patchFileTabsSidecar } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { durabilityUncertainMessage } from "../common/ConfirmModal";
-import type { Entry, FileMetadata, UsableEntry, FileType } from "./file";
+import type { Directory, Entry, FileMetadata, UsableEntry, FileType } from "./file";
 import { findEntry, parentFolderOf } from "./file";
 import { isRepertoireFile, repertoireSharedColor, type RepertoireColor } from "./repertoireColor";
 import { libraryFolders } from "@/components/library/libraryData";
@@ -41,7 +41,13 @@ import type { FileWorkspaceHandle, TrashItemId, WorkspaceTrashPage } from "@/bin
 
 type TrashTarget = { item: TrashItemId; name: string };
 
-const fileAction = { file: "file", folder: "folder", rename: "rename", edit: "edit" } as const;
+const fileAction = {
+    file: "file",
+    folder: "folder",
+    rename: "rename",
+    renameFolder: "renameFolder",
+    edit: "edit",
+} as const;
 type FileAction = (typeof fileAction)[keyof typeof fileAction];
 type ActionTarget =
     | { kind: "root"; handle: FileWorkspaceHandle }
@@ -307,6 +313,14 @@ export function useFileWorkspace(
     function rename() {
         openAction(fileAction.rename);
     }
+    function renameFolder(folder: Directory) {
+        if (!openPresentation({ kind: "entry", entry: folder })) return;
+        setMoveItem(null);
+        setMoveTarget(null);
+        setSelectedEntry(folder);
+        setName(folder.name);
+        setAction(fileAction.renameFolder);
+    }
     function editMetadata() {
         openAction(fileAction.edit);
     }
@@ -467,6 +481,29 @@ export function useFileWorkspace(
         const target = currentTarget(owner, owner.target);
         if (!target) {
             refuseUnavailable();
+            return;
+        }
+        if (action === fileAction.renameFolder) {
+            if (!("type" in target) || target.type !== "directory") {
+                refuseUnavailable();
+                return;
+            }
+            const newName = name.trim();
+            if (!newName) return;
+            const finish = () => {
+                closePresentation();
+                setName("");
+            };
+            if (newName === target.name) {
+                finish();
+                return;
+            }
+            await runMutation(
+                owner,
+                () => tauri.renameWorkspaceFolder(owner.workspace, target.handle, newName),
+                setSubmitting,
+                finish,
+            );
             return;
         }
         const source = "type" in target && target.type === "file" ? target : null;
@@ -670,6 +707,7 @@ export function useFileWorkspace(
             onRequestDelete: (entry: Entry) => {
                 if (entry.type !== "unreadable") setDeleteTarget(entry);
             },
+            onRenameFolder: renameFolder,
             onRequestMove: (entry: Entry) => {
                 if (entry.type === "unreadable") return;
                 openMove(entry);

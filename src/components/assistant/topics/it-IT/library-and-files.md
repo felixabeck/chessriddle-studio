@@ -2,7 +2,7 @@
 id: library-and-files
 title: File e Biblioteca
 summary: Configura una cartella di lavoro, crea e organizza file PGN, apri e salva partite e gestisci il cestino.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) riunisce i file PGN del tuo spazio di lavoro (partite, repertori, tornei, puzzle e altri file) e i tuoi database di partite.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Prima di creare file, scegli una cartella di lavoro. Se non è ancora impostata alcuna cartella, fai clic su {{label:Files.ChooseFolder}} in [[page:library]], oppure configura [[setting:files-directory]] ({{label:Settings.Directories.Files}}) sotto [[settings-category:directories]].
 
 Su [[page:library]]:
-- Fai clic su {{label:Files.CreateFile}} per creare un nuovo file PGN o su {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} per organizzare i file in sottocartelle.
+- Fai clic su {{label:Files.CreateFile}} per creare un nuovo file PGN o su {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} per organizzare i file in sottocartelle. Rinomina una cartella con {{label:Library.Folders.Rename}} (la matita nella sua riga); i suoi file mantengono i progressi di allenamento. {{label:Library.Folders.OnlineGames}} mantiene il suo nome ed è sempre l’ultima.
 - Usa il campo {{label:Common.Search}} e il menu {{label:Files.FileType}} per filtrare per tipo di file o {{label:Library.GamesDatabase}}.
 - Seleziona un file per visualizzarne l’anteprima delle partite (l’anteprima può nascondere le mosse con il pulsante a forma di occhio, [[setting:hide-preview-moves]]), aprirlo sulla scacchiera di analisi oppure usare {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} e {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} nell’anteprima di un file salva una copia identica del file, ad esempio un repertorio con tutte le sue varianti, nella posizione che scegli.

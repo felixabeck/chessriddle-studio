@@ -106,7 +106,20 @@ fn an_oversized_answer_ends_the_call_as_unavailable_and_the_bound_refuses_more()
     let help = |bytes: usize| PersonalToolOutcome::StudioHelp {
         text: "x".repeat(bytes),
     };
+    let folders = |path: usize| PersonalToolOutcome::LibraryFolders {
+        workspace: FileWorkspaceHandle::new(PathRef { id: "w".into() }),
+        folders: vec![crate::coach::folder_tools::LibraryFolder {
+            folder: FileWorkspaceHandle::new(PathRef { id: "f".into() }),
+            path: "x".repeat(path),
+        }],
+    };
+    let PersonalToolOutcome::LibraryFolders { folders: empty, .. } = folders(0) else {
+        unreachable!()
+    };
+    let folder_room = MAX_FOLDERS_BYTES - serde_json::to_string(&empty).unwrap().len();
     for (outcome, fits) in [
+        (folders(folder_room), true),
+        (folders(folder_room + 1), false),
         (studio_links(room), true),
         (studio_links(room + 1), false),
         (help(MAX_HELP_ANSWER_BYTES), true),

@@ -1,7 +1,7 @@
 import { wrappingButton } from "@/components/common/wrappingButton";
 import { IconAction } from "@/components/common/IconAction";
 import { Badge, Group, Text, type BadgeProps } from "@mantine/core";
-import { FolderSymlink, Trash2 } from "lucide-react";
+import { FolderSymlink, Pencil, Trash2 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import classes from "./Library.module.css";
@@ -105,6 +105,24 @@ export function LibraryDatabaseColumns({
       <span>{storage}</span>
       <span>{reference}</span>
     </div>
+  );
+}
+
+/** The pencil of a folder row, of files and of databases alike; its click stays on the icon. */
+export function RenameFolderAction({ onRename }: { onRename: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <IconAction
+      label={t("Library.Folders.Rename", { defaultValue: "Rename folder" })}
+      variant="subtle"
+      size="sm"
+      onClick={(event: MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        onRename();
+      }}
+    >
+      <Pencil size={16} aria-hidden />
+    </IconAction>
   );
 }
 

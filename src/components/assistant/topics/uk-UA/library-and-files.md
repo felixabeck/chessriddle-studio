@@ -2,7 +2,7 @@
 id: library-and-files
 title: Файли та бібліотека
 summary: Налаштування робочої теки, створення й упорядкування файлів PGN, відкриття та збереження партій і робота з кошиком.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 Розділ [[page:library]] ({{label:SideBar.Library}}) об’єднує ваші робочі файли PGN (партії, репертуари, турніри, задачі та інші файли) і бази даних партій.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Перед створенням файлів виберіть робочу теку. Якщо теку ще не вибрано, натисніть {{label:Files.ChooseFolder}} на сторінці [[page:library]] або налаштуйте [[setting:files-directory]] ({{label:Settings.Directories.Files}}) у [[settings-category:directories]].
 
 На сторінці [[page:library]]:
-- Натисніть {{label:Files.CreateFile}}, щоб створити новий файл PGN, або {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, щоб упорядкувати файли за підтеками.
+- Натисніть {{label:Files.CreateFile}}, щоб створити новий файл PGN, або {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, щоб упорядкувати файли за підтеками. Перейменуйте теку через {{label:Library.Folders.Rename}} (олівець у її рядку); файли зберігають прогрес тренування. {{label:Library.Folders.OnlineGames}} зберігає свою назву й завжди стоїть останньою.
 - Використовуйте поле {{label:Common.Search}} та випадний список {{label:Files.FileType}} для фільтрації за типом файлу або за пунктом {{label:Library.GamesDatabase}}.
 - Виберіть файл, щоб переглянути його партії (попередній перегляд може приховати ходи кнопкою-оком, [[setting:hide-preview-moves]]), відкрити на дошці аналізу або скористатися діями {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} і {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} у попередньому перегляді файлу зберігає точну копію файлу, наприклад репертуар з усіма варіантами, у вибране вами місце.

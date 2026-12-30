@@ -2,7 +2,7 @@
 id: library-and-files
 title: Berkas dan Pustaka
 summary: Siapkan folder ruang kerja, buat dan atur berkas PGN, buka dan simpan partai, serta kelola tempat sampah.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) menyatukan berkas PGN di ruang kerja Anda (partai, repertoar, turnamen, teka-teki, dan berkas lain) dan basis data partai Anda.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Sebelum membuat berkas, pilih folder ruang kerja. Jika belum ada folder yang ditetapkan, klik {{label:Files.ChooseFolder}} di [[page:library]], atau atur [[setting:files-directory]] ({{label:Settings.Directories.Files}}) di [[settings-category:directories]].
 
 Di [[page:library]]:
-- Klik {{label:Files.CreateFile}} untuk membuat berkas PGN baru atau {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} untuk menata berkas dalam subfolder.
+- Klik {{label:Files.CreateFile}} untuk membuat berkas PGN baru atau {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} untuk menata berkas dalam subfolder. Ganti nama folder dengan {{label:Library.Folders.Rename}} (pensil di barisnya); berkas di dalamnya tetap menyimpan kemajuan latihannya. {{label:Library.Folders.OnlineGames}} tetap memakai namanya dan selalu berada paling akhir.
 - Gunakan kolom {{label:Common.Search}} dan menu pilihan {{label:Files.FileType}} untuk memfilter menurut jenis berkas atau {{label:Library.GamesDatabase}}.
 - Pilih sebuah berkas untuk mempratinjau partainya (pratinjau dapat menyembunyikan langkahnya dengan tombol mata, [[setting:hide-preview-moves]]), buka di papan analisis, atau gunakan {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}}, dan {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} di pratinjau berkas menyimpan salinan yang persis sama, misalnya repertoar dengan semua variannya, ke tempat yang Anda pilih.

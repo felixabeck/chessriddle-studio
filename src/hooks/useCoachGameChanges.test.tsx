@@ -2,11 +2,18 @@ import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CoachGameChanged, DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
+import type {
+  CoachFolderRenamed,
+  CoachGameChanged,
+  DatabaseHandle,
+  FileWorkspaceHandle,
+} from "@/bindings";
 import type { Tab } from "@/state/workspaceTypes";
 
 const mocks = vi.hoisted(() => ({
   listen: vi.fn(),
+  listenToFolders: vi.fn(),
+  reconcileWorkspaceListing: vi.fn(async () => {}),
   recordDatabaseWrite: vi.fn(),
   refreshDatabaseGameQueriesOrNotify: vi.fn(async () => {}),
   refreshCoachGameTabs: vi.fn(async () => {}),
@@ -19,7 +26,13 @@ vi.mock("@/components/files/notifyError", () => ({
 }));
 vi.mock("@/bindings/generated", () => ({
   commands: {},
-  events: { coachGameChanged: { listen: mocks.listen } },
+  events: {
+    coachGameChanged: { listen: mocks.listen },
+    coachFolderRenamed: { listen: mocks.listenToFolders },
+  },
+}));
+vi.mock("@/utils/workspaceListing", () => ({
+  reconcileWorkspaceListing: mocks.reconcileWorkspaceListing,
 }));
 vi.mock("@/platform/databaseWrites", () => ({ recordDatabaseWrite: mocks.recordDatabaseWrite }));
 vi.mock("@/components/databases/databaseMutation", () => ({
@@ -40,6 +53,7 @@ const tab: Tab = {
 };
 
 let handler: ((event: { payload: CoachGameChanged }) => void) | undefined;
+let folderHandler: ((event: { payload: CoachFolderRenamed }) => void) | undefined;
 let root: Root;
 let container: HTMLDivElement;
 let store: ReturnType<typeof createStore>;
@@ -54,6 +68,10 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocks.listen.mockImplementation((next: (event: { payload: CoachGameChanged }) => void) => {
     handler = next;
+    return Promise.resolve(() => {});
+  });
+  mocks.listenToFolders.mockImplementation((next: typeof folderHandler) => {
+    folderHandler = next;
     return Promise.resolve(() => {});
   });
   store = createStore();
@@ -118,5 +136,16 @@ test("a failed tab refresh reaches the listener's error notice", async () => {
   await act(async () =>
     handler?.({ payload: { database: null, gameId: null, file, gameNumber: 2 } }),
   );
+  expect(mocks.notifyListenerError).toHaveBeenCalledTimes(1);
+});
+
+test("a folder the Coach renamed is listed again", async () => {
+  await act(async () => folderHandler?.({ payload: { workspace: file } }));
+  expect(mocks.reconcileWorkspaceListing).toHaveBeenCalledExactlyOnceWith(
+    file,
+    expect.objectContaining({ mutate: expect.any(Function) }),
+  );
+  mocks.reconcileWorkspaceListing.mockRejectedValueOnce(new Error("not listed"));
+  await act(async () => folderHandler?.({ payload: { workspace: file } }));
   expect(mocks.notifyListenerError).toHaveBeenCalledTimes(1);
 });

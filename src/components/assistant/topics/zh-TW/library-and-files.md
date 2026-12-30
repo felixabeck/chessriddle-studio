@@ -2,7 +2,7 @@
 id: library-and-files
 title: 檔案與資料庫
 summary: 設定工作區資料夾、建立與整理 PGN 檔案、開啟與儲存對局，以及管理垃圾桶。
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 整合了您的工作區 PGN 檔案（對局、開局庫、賽事、謎題與其他檔案）以及棋局資料庫。
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 建立檔案前，請先選擇工作區資料夾。若尚未設定資料夾，請在 [[page:library]] 上點擊 {{label:Files.ChooseFolder}}，或在 [[settings-category:directories]] 下設定 [[setting:files-directory]] ({{label:Settings.Directories.Files}})。
 
 在 [[page:library]] 中：
-- 點擊 {{label:Files.CreateFile}} 建立新的 PGN 檔案，或點擊 {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} 以子資料夾整理檔案。
+- 點擊 {{label:Files.CreateFile}} 建立新的 PGN 檔案，或點擊 {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} 以子資料夾整理檔案。使用 {{label:Library.Folders.Rename}}（所在列的鉛筆圖示）重新命名資料夾；其中的檔案會保留訓練進度。{{label:Library.Folders.OnlineGames}} 保持原名，並始終排在最後。
 - 使用 {{label:Common.Search}} 輸入框與 {{label:Files.FileType}} 下拉選單，依檔案類型或 {{label:Library.GamesDatabase}} 篩選。
 - 選取檔案即可預覽其中的對局（預覽可用眼睛按鈕隱藏著法，[[setting:hide-preview-moves]]）、在分析棋盤上開啟，或使用 {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}、{{label:Files.Move}} 與 {{label:Common.Delete}}。
 - 檔案預覽中的 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} 會將檔案的完全相同的副本（例如包含所有變著的開局庫）儲存到您選擇的位置。

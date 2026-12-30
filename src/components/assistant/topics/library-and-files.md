@@ -9,7 +9,7 @@ summary: Set up a workspace folder, create and organize PGN files, open and save
 Before creating files, choose a workspace folder. If no folder is set yet, click {{label:Files.ChooseFolder}} on [[page:library]], or configure [[setting:files-directory]] ({{label:Settings.Directories.Files}}) under [[settings-category:directories]].
 
 On [[page:library]]:
-- Click {{label:Files.CreateFile}} to create a new PGN file or {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} to organize files into subfolders.
+- Click {{label:Files.CreateFile}} to create a new PGN file or {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} to organize files into subfolders. Rename a folder with {{label:Library.Folders.Rename}} (the pencil in its row); its files keep their training progress. {{label:Library.Folders.OnlineGames}} keeps its name and is always listed last.
 - Use the {{label:Common.Search}} input and the {{label:Files.FileType}} dropdown to filter by file type or {{label:Library.GamesDatabase}}.
 - Select a file to preview its games (the preview can hide its moves with the eye button, [[setting:hide-preview-moves]]), open it on the analysis board, or use {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}}, and {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} in a file's preview saves an identical copy of the file, for example a repertoire with all its variations, to a place you choose.

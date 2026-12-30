@@ -389,6 +389,18 @@ impl CoachGameStore for MemoryGames {
         *self.changed.lock().unwrap() += 1;
         self.changed_at.lock().unwrap().push(location.clone());
     }
+
+    async fn rename_folder(
+        &self,
+        _workspace: &FileWorkspaceHandle,
+        _folder: &FileWorkspaceHandle,
+        _from: &str,
+        _to: &str,
+    ) -> Result<crate::file_workspace::FolderRename, Error> {
+        Err(Error::InvalidInput("no folders here".into()))
+    }
+
+    fn folder_renamed(&self, _workspace: &FileWorkspaceHandle) {}
 }
 
 /// A window with `busy` games open with unsaved changes; `other` answers every other call.
@@ -1192,7 +1204,8 @@ fn the_write_tools_are_offered_only_while_the_player_allows_it() {
             CREATE_GAME,
             WRITE_REPERTOIRE,
             CREATE_REPERTOIRE,
-            TRAIN_ONE_MOVE
+            TRAIN_ONE_MOVE,
+            super::folder_tools::RENAME_FOLDER
         ]
     );
 }
@@ -2596,6 +2609,7 @@ mod tool {
         use super::*;
         use crate::{
             coach::{
+                folder_tools::{CoachFolderRenamed, LibraryFolder, RENAME_FOLDER},
                 game_comments::{CoachGameChanged, NativeCoachGames},
                 personal_databases::NativeLookupDatabases,
             },
@@ -2612,6 +2626,7 @@ mod tool {
             store: Arc<dyn CoachGameStore>,
             app: tauri::App<tauri::test::MockRuntime>,
             told: Arc<Mutex<Vec<CoachGameChanged>>>,
+            renamed: Arc<Mutex<Vec<CoachFolderRenamed>>>,
         }
 
         async fn club() -> Club {
@@ -2643,11 +2658,19 @@ mod tool {
             }];
             let app = tauri::test::mock_app();
             tauri_specta::Builder::<tauri::test::MockRuntime>::new()
-                .events(tauri_specta::collect_events!(CoachGameChanged))
+                .events(tauri_specta::collect_events!(
+                    CoachGameChanged,
+                    CoachFolderRenamed
+                ))
                 .mount_events(&app);
             let told = Arc::new(Mutex::new(Vec::new()));
             let heard = Arc::clone(&told);
             CoachGameChanged::listen(app.handle(), move |event| {
+                heard.lock().unwrap().push(event.payload);
+            });
+            let renamed = Arc::new(Mutex::new(Vec::new()));
+            let heard = Arc::clone(&renamed);
+            CoachFolderRenamed::listen(app.handle(), move |event| {
                 heard.lock().unwrap().push(event.payload);
             });
             let store = Arc::new(NativeCoachGames::new(
@@ -2662,6 +2685,7 @@ mod tool {
                 store,
                 app,
                 told,
+                renamed,
             }
         }
 
@@ -2720,6 +2744,250 @@ mod tool {
 
         fn change(answer: &Value) -> CoachUndoSelection {
             CoachUndoSelection::Ids(vec![answer["change_id"].as_str().unwrap().into()])
+        }
+
+        /// Fails every rename halfway.
+        struct Halfway(Mutex<usize>);
+
+        #[async_trait]
+        impl CoachGameStore for Halfway {
+            async fn read(
+                &self,
+                _game: CoachGameRef,
+                _token: &CancellationToken,
+            ) -> Result<ReadOutcome, Error> {
+                unreachable!()
+            }
+            async fn prepare_details(
+                &self,
+                _game: &GameForEdit,
+                _change: &DetailsChange,
+                _token: &CancellationToken,
+            ) -> Result<DetailsOutcome, Error> {
+                unreachable!()
+            }
+            async fn collection_end(
+                &self,
+                _database: &DatabaseHandle,
+                _token: &CancellationToken,
+            ) -> Result<Option<CollectionEnd>, Error> {
+                unreachable!()
+            }
+            async fn create(
+                &self,
+                _place: &NewGamePlace,
+                _pgn: String,
+                _token: &CancellationToken,
+            ) -> Result<CreatedGame, Error> {
+                unreachable!()
+            }
+            async fn chapters(
+                &self,
+                _file: &FileWorkspaceHandle,
+                _token: &CancellationToken,
+            ) -> Result<FileChapters, Error> {
+                unreachable!()
+            }
+            async fn commit(
+                &self,
+                _write: &PreparedWrite,
+                _token: &CancellationToken,
+            ) -> Result<String, Error> {
+                unreachable!()
+            }
+            async fn restore(
+                &self,
+                _target: RestoreTarget,
+                _written_stamp: &str,
+                _previous_stamp: &str,
+                _previous: Vec<u8>,
+                _token: &CancellationToken,
+            ) -> Result<RestoreOutcome, Error> {
+                unreachable!()
+            }
+            fn changed(&self, _location: &GameLocation) {}
+            async fn rename_folder(
+                &self,
+                _workspace: &FileWorkspaceHandle,
+                _folder: &FileWorkspaceHandle,
+                _from: &str,
+                _to: &str,
+            ) -> Result<crate::file_workspace::FolderRename, Error> {
+                Err(Error::OperationAndCleanup {
+                    primary: "registry".into(),
+                    cleanup: "rename back".into(),
+                })
+            }
+            fn folder_renamed(&self, _workspace: &FileWorkspaceHandle) {
+                *self.0.lock().unwrap() += 1;
+            }
+        }
+
+        #[tokio::test]
+        async fn a_folder_rename_that_failed_halfway_keeps_its_record() {
+            let mut club = club().await;
+            let folders = [club.folder("Schwarz")];
+            let store = Arc::new(Halfway(Mutex::new(0)));
+            club.store = store.clone();
+            let answer = club.rename(&folders, "Schwarz", "Black").await;
+            assert_eq!(answer["outcome"], "unconfirmed", "{answer}");
+            assert_eq!(*store.0.lock().unwrap(), 1);
+            let failed = [CoachUndoResult::Failed(CoachUndoFailure::RestoreFailed)];
+            assert_eq!(club.undo(change(&answer)).await, failed);
+            assert_eq!(*store.0.lock().unwrap(), 2);
+        }
+
+        /// Answers with the folders the listing of the fixture's workspace has now.
+        struct Folders {
+            workspace: FileWorkspaceHandle,
+            folders: Vec<LibraryFolder>,
+        }
+
+        #[async_trait]
+        impl PersonalToolBridge for Folders {
+            async fn ask(
+                &self,
+                call: PersonalToolCall,
+                _token: &CancellationToken,
+            ) -> Result<PersonalToolOutcome, BridgeFailure> {
+                assert_eq!(call, PersonalToolCall::LibraryFolders);
+                Ok(PersonalToolOutcome::LibraryFolders {
+                    workspace: self.workspace.clone(),
+                    folders: self.folders.clone(),
+                })
+            }
+        }
+
+        impl Club {
+            fn folder(&self, path: &str) -> LibraryFolder {
+                let folder = self.fixture.folder(path);
+                LibraryFolder {
+                    folder,
+                    path: path.into(),
+                }
+            }
+
+            async fn rename(&self, folders: &[LibraryFolder], folder: &str, to: &str) -> Value {
+                let mut tools = self.tools(&[]);
+                tools.bridge = Some(Arc::new(Folders {
+                    workspace: self.fixture.workspace.clone(),
+                    folders: folders.to_vec(),
+                }));
+                let arguments = json!({ "folder": folder, "new_name": to });
+                serde_json::from_str(&call_text(&tools, RENAME_FOLDER, arguments).await).unwrap()
+            }
+
+            fn has(&self, path: &str) -> bool {
+                self.fixture
+                    .directory
+                    .path()
+                    .join("library")
+                    .join(path)
+                    .is_dir()
+            }
+        }
+
+        #[tokio::test]
+        async fn a_folder_is_renamed_announced_and_undone_in_order() {
+            let club = club().await;
+            let folders = [club.folder("Schwarz"), club.folder("Online games")];
+            let first = club.rename(&folders, "schwarz", "Black").await;
+            assert_eq!(first["outcome"], "renamed", "{first}");
+            assert!(club.has("Black") && !club.has("Schwarz"));
+            let workspace = club.fixture.workspace.clone();
+            let told = CoachFolderRenamed { workspace };
+            assert_eq!(*club.renamed.lock().unwrap(), [told]);
+
+            // The window's list is older than the folder's name: nothing happens to the folder.
+            let stale = club.rename(&folders, "Schwarz", "Dark").await;
+            assert!(
+                stale["error"].as_str().unwrap().contains("in the meantime"),
+                "{stale}"
+            );
+            let own = club.rename(&folders, "Online games", "Mine").await;
+            assert!(
+                own["error"].as_str().unwrap().contains("keeps its name"),
+                "{own}"
+            );
+            assert!(club.has("Black") && club.has("Online games"));
+
+            let other = [club.folder("Other")];
+            let taken = club.rename(&other, "Other", "Online games").await;
+            assert!(
+                taken["error"].as_str().unwrap().contains("no other folder"),
+                "{taken}"
+            );
+            let taken = club.rename(&other, "Other", "Black").await;
+            assert!(
+                taken["error"].as_str().unwrap().contains("already there"),
+                "{taken}"
+            );
+            let same = club.rename(&other, "Other", " Other ").await;
+            assert_eq!(same["outcome"], "unchanged", "{same}");
+
+            let now = [LibraryFolder {
+                path: "Black".into(),
+                ..folders[0].clone()
+            }];
+            let second = club.rename(&now, "Black", "Dark").await;
+            let changes = club
+                .setup
+                .notebook
+                .list_coach_changes(Some(TURN.into()))
+                .await
+                .unwrap();
+            // The refused renames left no record.
+            let titles: Vec<_> = changes
+                .iter()
+                .map(|change| change.entry_title.as_str())
+                .collect();
+            assert_eq!(titles, ["Black → Dark", "Schwarz → Black"]);
+            assert!(changes.iter().all(|change| change.can_undo));
+
+            let later = second["change_id"].as_str().unwrap().to_owned();
+            assert_eq!(
+                club.undo(change(&first)).await,
+                [CoachUndoResult::Skipped(CoachUndoReason::LaterCoachChange(
+                    later
+                ))]
+            );
+            assert!(club.has("Dark"));
+            let turn = CoachUndoSelection::Turn(TURN.into());
+            assert_eq!(
+                club.undo(turn).await,
+                [CoachUndoResult::Undone, CoachUndoResult::Undone]
+            );
+            assert!(club.has("Schwarz") && !club.has("Black") && !club.has("Dark"));
+            assert_eq!(club.renamed.lock().unwrap().len(), 4);
+        }
+
+        #[tokio::test]
+        async fn a_folder_rename_is_not_undone_over_another_folder_or_a_later_name() {
+            let club = club().await;
+            let folders = [club.folder("Schwarz")];
+            let answer = club.rename(&folders, "Schwarz", "Black").await;
+            std::fs::create_dir(club.fixture.directory.path().join("library/Schwarz")).unwrap();
+            let changed = [CoachUndoResult::Skipped(CoachUndoReason::ChangedSince)];
+            assert_eq!(club.undo(change(&answer)).await, changed);
+            assert!(club.has("Black") && club.has("Schwarz"));
+            // The player gives it a name of their own.
+            let state = &club.fixture.state;
+            let (workspace, folder) = (club.fixture.workspace.clone(), folders[0].folder.clone());
+            crate::file_workspace::rename_folder(state, workspace, folder, None, "Mine".into())
+                .await
+                .unwrap();
+            assert_eq!(club.undo(change(&answer)).await, changed);
+            assert!(club.has("Mine"));
+            // Another folder took its place: it keeps its name. Then nothing is there.
+            let place = club.fixture.directory.path().join("library/Mine");
+            std::fs::rename(&place, place.with_file_name("Away")).unwrap();
+            std::fs::create_dir(&place).unwrap();
+            let failed = [CoachUndoResult::Failed(CoachUndoFailure::RestoreFailed)];
+            assert_eq!(club.undo(change(&answer)).await, failed);
+            assert!(club.has("Mine") && club.has("Away"));
+            std::fs::remove_dir(&place).unwrap();
+            let gone = [CoachUndoResult::Skipped(CoachUndoReason::ItemGone)];
+            assert_eq!(club.undo(change(&answer)).await, gone);
         }
 
         #[tokio::test]

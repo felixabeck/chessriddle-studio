@@ -2,7 +2,7 @@
 id: library-and-files
 title: Bestanden en de Bibliotheek
 summary: Stel een werkmap in, maak en orden PGN-bestanden, open en bewaar partijen en beheer de prullenbak.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) brengt de PGN-bestanden uit je werkmap (partijen, repertoires, toernooien, puzzels en andere bestanden) en je partijdatabases samen.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Kies een werkmap voordat je bestanden maakt. Is er nog geen map ingesteld, klik dan op {{label:Files.ChooseFolder}} op [[page:library]], of stel [[setting:files-directory]] ({{label:Settings.Directories.Files}}) in onder [[settings-category:directories]].
 
 Op [[page:library]]:
-- Klik op {{label:Files.CreateFile}} om een nieuw PGN-bestand te maken, of op {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} om bestanden in submappen te ordenen.
+- Klik op {{label:Files.CreateFile}} om een nieuw PGN-bestand te maken, of op {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} om bestanden in submappen te ordenen. Hernoem een map met {{label:Library.Folders.Rename}} (het potlood in de rij); de bestanden behouden hun trainingsvoortgang. {{label:Library.Folders.OnlineGames}} houdt zijn naam en staat altijd als laatste.
 - Gebruik het veld {{label:Common.Search}} en de keuzelijst {{label:Files.FileType}} om te filteren op bestandstype of {{label:Library.GamesDatabase}}.
 - Selecteer een bestand om een voorvertoning van de partijen te zien (met de knop met het oog verberg je daarin de zetten, [[setting:hide-preview-moves]]), open het op het analysebord, of gebruik {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} en {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} in de voorvertoning van een bestand slaat een identieke kopie van het bestand op, bijvoorbeeld een repertoire met alle varianten, op een plaats die je kiest.

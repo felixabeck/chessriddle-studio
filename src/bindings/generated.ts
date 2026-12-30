@@ -1545,6 +1545,14 @@ async renameWorkspaceFile(workspace: FileWorkspaceHandle, entry: FileWorkspaceHa
     else return { status: "error", error: e  as any };
 }
 },
+async renameWorkspaceFolder(workspace: FileWorkspaceHandle, folder: FileWorkspaceHandle, name: string) : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("rename_workspace_folder", { workspace, folder, name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async writeWorkspaceFileMetadata(workspace: FileWorkspaceHandle, entry: FileWorkspaceHandle, metadata: WorkspaceMetadata) : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("write_workspace_file_metadata", { workspace, entry, metadata }) };
@@ -3751,6 +3759,7 @@ async notebookAddProposedTasks(tasks: AddProposedTaskInput[]) : Promise<Result<T
 export const events = __makeEvents__<{
 bestMovesPayload: BestMovesPayload,
 clockUpdateEvent: ClockUpdateEvent,
+coachFolderRenamed: CoachFolderRenamed,
 coachGameChanged: CoachGameChanged,
 completionChanged: CompletionChanged,
 convertProgress: ConvertProgress,
@@ -3773,6 +3782,7 @@ voiceInput: VoiceInput
 }>({
 bestMovesPayload: "best-moves-payload",
 clockUpdateEvent: "clock-update-event",
+coachFolderRenamed: "coach-folder-renamed",
 coachGameChanged: "coach-game-changed",
 completionChanged: "completion-changed",
 convertProgress: "convert-progress",
@@ -4311,7 +4321,11 @@ export type CoachChangeKind = "principle" | "lesson" | "note" | "coachNote" | "p
 /**
  * A repertoire move the player keeps on purpose (schema 25); `entry_id` is its key.
  */
-"keptMove"
+"keptMove" | 
+/**
+ * A Library folder the Coach renamed; `entry_id` names the folder by its handle.
+ */
+"folder"
 /**
  * One record from the Coach's change log (C2, C7).
  */
@@ -4503,6 +4517,10 @@ export type CoachError =
  * read, so the turn did not start (f-20261212-03).
  */
 "practiceSessionUnreadable"
+/**
+ * A folder of this workspace has another name: the Library lists it again.
+ */
+export type CoachFolderRenamed = { workspace: FileWorkspaceHandle }
 /**
  * A Coach write or restore changed a stored game: open views of it read it again. A plain
  * database's game names its database and id; a game of a PGN file names the file and its
@@ -5397,6 +5415,14 @@ export type LessonTrainingItem = { entry: NotebookEntry; review: LessonReview | 
 export type LessonTrainingItems = { items: LessonTrainingItem[]; groups: string[] }
 export type LexPgnGamesOutcome = { status: "games"; games: LexedPgnGame[] } | { status: "tooManyGames"; count: number }
 export type LexedPgnGame = { status: "ok"; tokens: Token[] } | { status: "failed"; message: string }
+/**
+ * A folder of the PGN workspace as the window lists it.
+ */
+export type LibraryFolder = { folder: FileWorkspaceHandle; 
+/**
+ * Its names on disk from the workspace down, joined with `/`.
+ */
+path: string }
 /**
  * Why the user's last choice for a conflict did not work.
  */
@@ -6408,6 +6434,11 @@ export type PersonalToolCall =
  */
 { kind: "confirmRepertoireMoves"; moves: RepertoireMove[] } | 
 /**
+ * The folders of the player's PGN workspace. Asked by `rename_folder` itself; answered with
+ * [`PersonalToolOutcome::LibraryFolders`].
+ */
+{ kind: "libraryFolders" } | 
+/**
  * Which stored games the Coach must not write now. Asked right before each write of a game,
  * never by the model; answered with [`PersonalToolOutcome::BusyGames`].
  */
@@ -6498,7 +6529,11 @@ export type PersonalToolOutcome = { kind: "ok"; text: string } |
  * The answer to [`PersonalToolCall::BusyGames`]; more than [`MAX_BUSY_GAMES`] are answered as
  * `unavailable`.
  */
-{ kind: "busyGames"; games: BusyGameInput[] } | { kind: "error"; code: PersonalToolErrorCode }
+{ kind: "busyGames"; games: BusyGameInput[] } | 
+/**
+ * The answer to [`PersonalToolCall::LibraryFolders`].
+ */
+{ kind: "libraryFolders"; workspace: FileWorkspaceHandle; folders: LibraryFolder[] } | { kind: "error"; code: PersonalToolErrorCode }
 /**
  * Emitted to the window that started the turn.
  */

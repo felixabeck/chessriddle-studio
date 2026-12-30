@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
+    folder_tools::CoachFolderRenamed,
     game_comment_edit::{edit_game, mainline_uci, CommentOperation, EditRefusal, MoveAnnotations},
     game_note_game::stored_line_key,
     game_note_tools::ReviewSourceInput,
@@ -50,7 +51,8 @@ use crate::{
         coach_repertoire::{append_chapter, read_chapters, FileChapters},
         linked_collections::CollectionEnd,
     },
-    error::Error,
+    error::{Error, WORKSPACE_FILE_NAME_TAKEN},
+    file_workspace::FolderRename,
     infra::path_authority::{DatabaseHandle, FileWorkspaceHandle},
     pgn::game_stamp,
     StudioState,
@@ -138,6 +140,16 @@ pub(crate) trait CoachGameStore: Send + Sync {
     ) -> Result<RestoreOutcome, Error>;
     /// Tells open views that the game changed.
     fn changed(&self, location: &GameLocation);
+    /// Renames a Library folder that is still called `from`.
+    async fn rename_folder(
+        &self,
+        workspace: &FileWorkspaceHandle,
+        folder: &FileWorkspaceHandle,
+        from: &str,
+        to: &str,
+    ) -> Result<FolderRename, Error>;
+    /// Tells the Library that a folder of `workspace` has another name.
+    fn folder_renamed(&self, workspace: &FileWorkspaceHandle);
 }
 
 /// The app's game stores, with the app to tell open views.
@@ -299,6 +311,33 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
             log::warn!("personal_coach: the game change could not be announced: {error}");
         }
     }
+
+    async fn rename_folder(
+        &self,
+        workspace: &FileWorkspaceHandle,
+        folder: &FileWorkspaceHandle,
+        from: &str,
+        to: &str,
+    ) -> Result<FolderRename, Error> {
+        crate::file_workspace::rename_folder(
+            &self.state,
+            workspace.clone(),
+            folder.clone(),
+            Some(from.to_owned()),
+            to.to_owned(),
+        )
+        .await
+    }
+
+    fn folder_renamed(&self, workspace: &FileWorkspaceHandle) {
+        use tauri_specta::Event as _;
+        let renamed = CoachFolderRenamed {
+            workspace: workspace.clone(),
+        };
+        if let Err(error) = renamed.emit(&self.app) {
+            log::warn!("personal_coach: the folder's new name could not be announced: {error}");
+        }
+    }
 }
 
 /// How a game change finds its game again and what its undo writes back, as recorded in
@@ -307,7 +346,7 @@ impl<R: tauri::Runtime> CoachGameStore for NativeCoachGames<R> {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PreviousGame {
     /// The game source's stable key (`collection:<uuid>` / `database:<fileName>`), or `file` for a
-    /// game of any other PGN file.
+    /// game of any other PGN file; a renamed folder's is `file:<handle id>`.
     pub source: String,
     #[serde(flatten)]
     pub game: KeptGame,
@@ -342,6 +381,12 @@ pub(crate) enum KeptGame {
     Chapter {
         file: FileWorkspaceHandle,
         ordinal: i32,
+    },
+    /// A Library folder the Coach renamed: the stamps are its names, and there is no content.
+    #[serde(rename_all = "camelCase")]
+    Folder {
+        workspace: FileWorkspaceHandle,
+        folder: FileWorkspaceHandle,
     },
 }
 
@@ -528,8 +573,9 @@ pub(super) const OPEN_GAMES_UNKNOWN: &str =
      Ask the player to save or close edited games, then try once more.";
 const NO_SOURCE: &str = "This database is not available for Coach writes right now.";
 
-const TURN_LIMIT: &str = "This answer has written as many games as one answer may; nothing more \
-                          was written.";
+pub(super) const TURN_LIMIT: &str =
+    "This answer has changed as many games and folders as one answer may; nothing more was \
+     changed.";
 const STALE: &str = "The game changed while it was being written; nothing was changed. Read it \
                      again.";
 const CHANGED_SINCE_READ: &str =
@@ -547,7 +593,7 @@ fn collection_source(collection: Uuid) -> String {
 }
 
 /// The entry source of a Library file's games.
-fn file_source(file: &FileWorkspaceHandle) -> String {
+pub(super) fn file_source(file: &FileWorkspaceHandle) -> String {
     format!("file:{}", file.path_ref().id)
 }
 
@@ -769,7 +815,7 @@ async fn complete_record(
 }
 
 /// Removes the record of a write that did not happen.
-async fn void_record(notebook: &Arc<NotebookStore>, change_id: String) {
+pub(super) async fn void_record(notebook: &Arc<NotebookStore>, change_id: String) {
     if let Err(error) = notebook.void_coach_game_change(change_id.clone()).await {
         log::warn!(
             "personal_coach: an unwritten game change's record stays (change={change_id}): {error:?}"
@@ -963,7 +1009,7 @@ pub(crate) async fn create_stored_game(
 }
 
 /// A write error raised before anything reached the database or the file.
-fn installed_nothing(error: &Error) -> bool {
+pub(super) fn installed_nothing(error: &Error) -> bool {
     matches!(
         error,
         Error::StaleGame
@@ -1001,6 +1047,9 @@ async fn undo_game_change(
             .map(|source| source.database.clone())
     };
     let target = match &previous.game {
+        KeptGame::Folder { workspace, folder } => {
+            return undo_folder_rename(notebook, store, change, &previous, workspace, folder).await
+        }
         KeptGame::Plain { game_id } => database().map(|database| RestoreTarget::Plain {
             database,
             game_id: *game_id,
@@ -1083,6 +1132,65 @@ async fn undo_game_change(
                 previous.source,
                 error.diagnostic()
             );
+            Ok(CoachUndoResult::Failed(CoachUndoFailure::RestoreFailed))
+        }
+    }
+}
+
+/// Gives a folder its old name back while it still has the one the Coach gave it.
+async fn undo_folder_rename(
+    notebook: &Arc<NotebookStore>,
+    store: Option<&dyn CoachGameStore>,
+    change: &PlannedCoachChange,
+    previous: &PreviousGame,
+    workspace: &FileWorkspaceHandle,
+    folder: &FileWorkspaceHandle,
+) -> Result<CoachUndoResult, NotebookError> {
+    let Some(store) = store else {
+        return Ok(CoachUndoResult::Failed(CoachUndoFailure::SourceUnavailable));
+    };
+    let renamed = store
+        .rename_folder(
+            workspace,
+            folder,
+            &previous.written_stamp,
+            &previous.previous_stamp,
+        )
+        .await;
+    match renamed {
+        // The folder has its old name on disk; only the sync to it is uncertain.
+        Ok(FolderRename::Renamed) | Err(Error::CommittedDurabilityUncertain(_)) => {
+            store.folder_renamed(workspace);
+            mark_undone(notebook, change).await;
+            Ok(CoachUndoResult::Undone)
+        }
+        Ok(FolderRename::Unchanged) => {
+            mark_undone(notebook, change).await;
+            Ok(CoachUndoResult::Undone)
+        }
+        Ok(FolderRename::ChangedSince) => {
+            let later = LaterGameChange::Of {
+                source: previous.source.clone(),
+                written_stamp: previous.written_stamp.clone(),
+            };
+            skipped_for_a_later_change(notebook, change, later).await
+        }
+        Err(Error::Cancellation) => Err(NotebookError::Cancelled),
+        Err(error) if error.is_missing_or_replaced_file() => {
+            Ok(CoachUndoResult::Skipped(CoachUndoReason::ItemGone))
+        }
+        // Something else has the old name by now.
+        Err(Error::Conflict(message)) if message == WORKSPACE_FILE_NAME_TAKEN => {
+            Ok(CoachUndoResult::Skipped(CoachUndoReason::ChangedSince))
+        }
+        Err(error) => {
+            log::warn!(
+                "personal_coach: a folder did not get its old name back (change={}): {}",
+                change.change_id,
+                error.diagnostic()
+            );
+            // Where it is now is only known by listing it again.
+            store.folder_renamed(workspace);
             Ok(CoachUndoResult::Failed(CoachUndoFailure::RestoreFailed))
         }
     }

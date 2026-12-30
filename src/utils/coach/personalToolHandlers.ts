@@ -1,15 +1,18 @@
 import { createEmptyCard, Rating } from "ts-fsrs";
 import type {
     FileWorkspaceHandle,
+    LibraryFolder,
     PersonalOverviewInput,
     PersonalRepertoireLink,
     PersonalToolCall,
     PersonalToolOutcome,
     RepertoireFileInput,
+    WorkspaceEntry,
 } from "@/bindings";
 import { exactPlayer } from "@/components/databases/opponentLookup";
 import { getCardStatus, getStats, inScopeCards } from "@/components/files/opening";
 import { normalizeError, warnSafely } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
 import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom, tabsAtom } from "@/state/atoms";
 import { coachToolHostAtom } from "@/state/coachToolHost";
 import { createFile } from "@/utils/files";
@@ -753,6 +756,19 @@ async function practiceResults(
     return ok(out.join("\n"));
 }
 
+/** The folders of the player's PGN files by their names on disk, for `rename_folder`. */
+async function libraryFolders(workspace: FileWorkspaceHandle | null): Promise<PersonalToolOutcome> {
+    if (workspace === null) return error("unavailable");
+    const { entries } = await tauri.listFileWorkspace(workspace);
+    const below = (children: readonly WorkspaceEntry[], parent: string): LibraryFolder[] =>
+        children.flatMap((entry) => {
+            if (entry.kind !== "directory") return [];
+            const path = `${parent}${entry.name}`;
+            return [{ folder: entry.handle, path }, ...below(entry.children, `${path}/`)];
+        });
+    return { kind: "libraryFolders", workspace, folders: below(entries, "") };
+}
+
 /**
  * Answers one renderer-served tool call of the Coach (step 18, G) within [`TOOL_DEADLINE_MS`]:
  * a handler still running then is aborted and the answer is `tooSlow`. `signal` aborts it at once
@@ -828,6 +844,8 @@ export async function answerPersonalTool(
                     );
                 case "repertoireMoveLosses":
                     return await repertoireMoveLosses(request);
+                case "libraryFolders":
+                    return await libraryFolders(workspace);
                 case "busyGames": {
                     // Loaded with the turn already, which reads the board's stored game with it.
                     const { busyGames } = await import("@/state/coachGameTabs");

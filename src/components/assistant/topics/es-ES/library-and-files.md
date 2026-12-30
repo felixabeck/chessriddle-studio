@@ -2,7 +2,7 @@
 id: library-and-files
 title: Archivos y la Biblioteca
 summary: Configura una carpeta de trabajo, crea y organiza archivos PGN, abre y guarda partidas y gestiona la papelera.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) reúne tus archivos PGN del espacio de trabajo (partidas, repertorios, torneos, puzles y otros archivos) junto con tus bases de datos de partidas.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Antes de crear archivos, elige una carpeta de trabajo. Si aún no hay ninguna configurada, haz clic en {{label:Files.ChooseFolder}} en [[page:library]], o configura [[setting:files-directory]] ({{label:Settings.Directories.Files}}) en [[settings-category:directories]].
 
 En [[page:library]]:
-- Haz clic en {{label:Files.CreateFile}} para crear un nuevo archivo PGN o en {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} para organizar los archivos en subcarpetas.
+- Haz clic en {{label:Files.CreateFile}} para crear un nuevo archivo PGN o en {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} para organizar los archivos en subcarpetas. Cambia el nombre de una carpeta con {{label:Library.Folders.Rename}} (el lápiz de su fila); sus archivos conservan el progreso de entrenamiento. {{label:Library.Folders.OnlineGames}} conserva su nombre y siempre aparece al final.
 - Usa el campo {{label:Common.Search}} y el desplegable {{label:Files.FileType}} para filtrar por tipo de archivo o por {{label:Library.GamesDatabase}}.
 - Selecciona un archivo para previsualizar sus partidas (la vista previa puede ocultar las jugadas con el botón del ojo, [[setting:hide-preview-moves]]), abrirlo en el tablero de análisis o usar {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} y {{label:Common.Delete}}.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} en la vista previa de un archivo guarda una copia idéntica del archivo, por ejemplo un repertorio con todas sus variantes, en el lugar que elijas.

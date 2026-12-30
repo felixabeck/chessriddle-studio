@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dosyalar ve Kütüphane
 summary: Çalışma alanı klasörü belirleme, PGN dosyaları oluşturup düzenleme, oyun açıp kaydetme ve çöp kutusunu yönetme.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) sayfası çalışma alanı PGN dosyalarınızı (oyunlar, repertuvarlar, turnuvalar, bulmacalar ve diğer dosyalar) ve oyun veritabanlarınızı bir araya getirir.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Dosya oluşturmadan önce bir çalışma alanı klasörü seçin. Henüz bir klasör ayarlanmadıysa [[page:library]] sayfasında {{label:Files.ChooseFolder}} düğmesine tıklayın veya [[settings-category:directories]] altında [[setting:files-directory]] ({{label:Settings.Directories.Files}}) ayarını yapılandırın.
 
 [[page:library]] sayfasında:
-- Yeni bir PGN dosyası oluşturmak için {{label:Files.CreateFile}} düğmesine, dosyaları alt klasörlerde düzenlemek için {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} düğmesine tıklayın.
+- Yeni bir PGN dosyası oluşturmak için {{label:Files.CreateFile}} düğmesine, dosyaları alt klasörlerde düzenlemek için {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} düğmesine tıklayın. Bir klasörü {{label:Library.Folders.Rename}} (satırındaki kalem) ile yeniden adlandırın; dosyaları antrenman ilerlemesini korur. {{label:Library.Folders.OnlineGames}} adını korur ve her zaman en sonda yer alır.
 - Dosya türüne veya {{label:Library.GamesDatabase}} seçeneğine göre filtrelemek için {{label:Common.Search}} kutusunu ve {{label:Files.FileType}} açılır listesini kullanın.
 - Oyunlarını önizlemek (önizleme, göz düğmesiyle hamleleri gizleyebilir, [[setting:hide-preview-moves]]), analiz tahtasında açmak veya {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} ve {{label:Common.Delete}} işlemlerini uygulamak için bir dosya seçin.
 - Bir dosyanın önizlemesindeki {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}}, dosyanın birebir aynı bir kopyasını (örneğin tüm varyantlarıyla bir repertuvarı) seçtiğiniz yere kaydeder.

@@ -5936,6 +5936,143 @@ fn folder_move_foreign_destination_sidecar_is_untouched() {
     }
 }
 
+fn rename_folder_for_test(
+    state: &AppState,
+    workspace: &FileWorkspaceHandle,
+    folder: &FileWorkspaceHandle,
+    expected: Option<&str>,
+    name: &str,
+) -> Result<FolderRename, Error> {
+    rename_workspace_folder_blocking(
+        workspace,
+        folder,
+        expected,
+        name,
+        &state.pgn_path_authority,
+        &state.workspace_mutation,
+        &CancellationToken::new(),
+    )
+}
+
+#[test]
+fn a_renamed_folder_keeps_the_handles_of_everything_in_it() {
+    let (_temporary, state, workspace) = workspace_state();
+    let root = workspace_root(&state.pgn_path_authority, &workspace).unwrap();
+    fs::create_dir_all(root.join("Schwarz/Tief")).unwrap();
+    fs::write(root.join("Schwarz/a.pgn"), b"1. e4 *").unwrap();
+    fs::write(root.join("Schwarz/Tief/b.pgn"), b"1. d4 *").unwrap();
+    // A sibling whose name only begins the same stays where it is.
+    fs::create_dir(root.join("Schwarz 2")).unwrap();
+    fs::write(root.join("Schwarz 2/c.pgn"), b"*").unwrap();
+    let before = listed_workspace(&state, &workspace);
+    let folder = listed_directory(&before, "Schwarz").clone();
+    let sibling = listed_directory(&before, "Schwarz 2").clone();
+
+    let renamed = rename_folder_for_test(&state, &workspace, &folder.handle, None, " Black ");
+    assert_eq!(renamed.unwrap(), FolderRename::Renamed);
+    assert_eq!(fs::read(root.join("Black/a.pgn")).unwrap(), b"1. e4 *");
+    assert_eq!(fs::read(root.join("Black/Tief/b.pgn")).unwrap(), b"1. d4 *");
+    assert!(!root.join("Schwarz").exists());
+
+    let after = listed_workspace(&state, &workspace);
+    let black = listed_directory(&after, "Black");
+    let handles = |entry: &WorkspaceEntry| {
+        fn collect(entry: &WorkspaceEntry, into: &mut Vec<FileWorkspaceHandle>) {
+            into.push(entry.handle.clone());
+            entry.children.iter().for_each(|child| collect(child, into));
+        }
+        let mut all = Vec::new();
+        collect(entry, &mut all);
+        all
+    };
+    assert_eq!(handles(&folder).len(), 4);
+    assert_eq!(handles(black), handles(&folder));
+    assert_eq!(
+        handles(listed_directory(&after, "Schwarz 2")),
+        handles(&sibling)
+    );
+}
+
+#[test]
+fn a_folder_rename_replaces_nothing_and_follows_the_expected_name() {
+    let (_temporary, state, workspace) = workspace_state();
+    let root = workspace_root(&state.pgn_path_authority, &workspace).unwrap();
+    for name in ["A", "B"] {
+        fs::create_dir(root.join(name)).unwrap();
+    }
+    fs::write(root.join("game.pgn"), b"*").unwrap();
+    let listing = listed_workspace(&state, &workspace);
+    let folder = listed_directory(&listing, "A").handle.clone();
+    let rename =
+        |expected, name| rename_folder_for_test(&state, &workspace, &folder, expected, name);
+    for taken in ["B", "game.pgn"] {
+        assert!(
+            matches!(rename(None, taken), Err(Error::Conflict(_))),
+            "{taken}"
+        );
+    }
+    for invalid in ["", "..", "a/b", TRASH_DIRECTORY] {
+        assert!(rename(None, invalid).is_err(), "{invalid}");
+    }
+    assert_eq!(rename(None, "A").unwrap(), FolderRename::Unchanged);
+    assert_eq!(rename(Some("C"), "D").unwrap(), FolderRename::ChangedSince);
+    assert_eq!(rename(Some("C"), "A").unwrap(), FolderRename::Unchanged);
+    assert!(root.join("A").is_dir() && root.join("B").is_dir());
+    // Only the letter case changes: one name on some drives.
+    assert_eq!(rename(Some("A"), "a").unwrap(), FolderRename::Renamed);
+    assert_workspace_entry_names(&root, &["B", "a", "game.pgn"]);
+}
+
+#[test]
+fn neither_a_file_nor_the_workspace_nor_online_games_is_renamed_as_a_folder() {
+    let (_temporary, state, workspace) = workspace_state();
+    let root = workspace_root(&state.pgn_path_authority, &workspace).unwrap();
+    fs::create_dir_all(root.join("Mine/Online games")).unwrap();
+    fs::create_dir(root.join("Online games")).unwrap();
+    fs::write(root.join("game.pgn"), b"*").unwrap();
+    let listing = listed_workspace(&state, &workspace);
+    let file = listing
+        .entries
+        .iter()
+        .find(|entry| entry.name == "game")
+        .unwrap();
+    let own = listed_directory(&listing, "Online games");
+    for refused in [&file.handle, &workspace, &own.handle] {
+        let result = rename_folder_for_test(&state, &workspace, refused, None, "New");
+        assert!(matches!(result, Err(Error::InvalidInput(_))), "{result:?}");
+    }
+    // No other folder of the top gets the name either: it could not be renamed back.
+    let mine = &listed_directory(&listing, "Mine").handle;
+    fs::remove_dir(root.join("Online games")).unwrap();
+    let result = rename_folder_for_test(&state, &workspace, mine, None, "Online games");
+    assert!(matches!(result, Err(Error::InvalidInput(_))), "{result:?}");
+    // The name is only special directly in the workspace.
+    let nested = &listed_directory(&listing, "Mine").children[0].handle;
+    let renamed = rename_folder_for_test(&state, &workspace, nested, None, "Club");
+    assert_eq!(renamed.unwrap(), FolderRename::Renamed);
+}
+
+#[test]
+fn a_folder_whose_new_place_cannot_be_stored_gets_its_name_back() {
+    let (_temporary, state, workspace) = workspace_state();
+    let root = workspace_root(&state.pgn_path_authority, &workspace).unwrap();
+    fs::create_dir(root.join("A")).unwrap();
+    fs::write(root.join("A/a.pgn"), b"*").unwrap();
+    let listing = listed_workspace(&state, &workspace);
+    let folder = listed_directory(&listing, "A").handle.clone();
+    WORKSPACE_REBIND_PRE_REGISTER_HOOK.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(|| {
+            Err(Error::Conflict("the registry cannot be written".into()))
+        }));
+    });
+    assert!(rename_folder_for_test(&state, &workspace, &folder, None, "B").is_err());
+    assert_workspace_entry_names(&root, &["A"]);
+    assert_eq!(
+        listed_directory(&listed_workspace(&state, &workspace), "A").handle,
+        folder
+    );
+}
+
 fn listed_workspace(state: &AppState, workspace: &FileWorkspaceHandle) -> WorkspaceListing {
     let (listing, _) = collect_tree_for_test(
         &state.pgn_path_authority,

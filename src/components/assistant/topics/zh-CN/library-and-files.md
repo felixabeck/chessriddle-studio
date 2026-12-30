@@ -2,7 +2,7 @@
 id: library-and-files
 title: 文件与资料库
 summary: 设置工作区文件夹、创建和整理 PGN 文件、打开和保存对局，以及管理回收站。
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) 将您的工作区 PGN 文件（对局、开局库、赛事、谜题和其他文件）以及棋局数据库集中在一起。
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 创建文件前请先选择一个工作区文件夹。如果尚未设置文件夹，请在 [[page:library]] 中点击 {{label:Files.ChooseFolder}}，或在 [[settings-category:directories]] 下配置 [[setting:files-directory]] ({{label:Settings.Directories.Files}})。
 
 在 [[page:library]] 中：
-- 点击 {{label:Files.CreateFile}} 创建新的 PGN 文件，或点击 {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} 使用子文件夹整理文件。
+- 点击 {{label:Files.CreateFile}} 创建新的 PGN 文件，或点击 {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} 使用子文件夹整理文件。使用 {{label:Library.Folders.Rename}}（所在行的铅笔图标）重命名文件夹；其中的文件会保留训练进度。{{label:Library.Folders.OnlineGames}} 保持原名，并始终排在最后。
 - 使用 {{label:Common.Search}} 输入框和 {{label:Files.FileType}} 下拉菜单按文件类型或 {{label:Library.GamesDatabase}} 进行筛选。
 - 选择一个文件以预览其中的对局（预览可用眼睛按钮隐藏着法，[[setting:hide-preview-moves]]）、在分析棋盘上打开，或使用 {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}、{{label:Files.Move}} 和 {{label:Common.Delete}} 操作。
 - 文件预览中的 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} 会将文件的完全相同的副本（例如包含所有变着的开局库）保存到您选择的位置。

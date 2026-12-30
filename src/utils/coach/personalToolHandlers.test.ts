@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     readPracticeDeckPositions: vi.fn(),
     readPracticeEpoch: vi.fn(),
     loadPracticeReviews: vi.fn(),
+    listFileWorkspace: vi.fn(),
     getPlayers: vi.fn(),
     runOpponentPreparation: vi.fn(),
     getDatabases: vi.fn(),
@@ -40,7 +41,9 @@ vi.mock("@/state/practiceStorage", async (importOriginal) => ({
     readPracticeEpoch: mocks.readPracticeEpoch,
     loadPracticeReviews: mocks.loadPracticeReviews,
 }));
-vi.mock("@/platform/tauri", () => ({ tauri: { getPlayers: mocks.getPlayers } }));
+vi.mock("@/platform/tauri", () => ({
+    tauri: { getPlayers: mocks.getPlayers, listFileWorkspace: mocks.listFileWorkspace },
+}));
 vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
     ...(await importOriginal<object>()),
     currentRepertoireDocument: mocks.document,
@@ -716,6 +719,37 @@ describe("answerPersonalTool", () => {
         return store;
     };
     const signal = () => new AbortController().signal;
+
+    test("names every folder of the workspace by its path on disk", async () => {
+        const handle = (id: string) => ({ id: { id }, kind: "fileWorkspace" as const });
+        const folder = (name: string, children: unknown[] = []) => ({
+            handle: handle(name),
+            kind: "directory",
+            name,
+            children,
+        });
+        const file = { handle: handle("f"), kind: "file", name: "Pirc", children: [] };
+        mocks.listFileWorkspace.mockResolvedValueOnce({
+            entries: [folder("Black", [file, folder("Old", [folder("Deep")])]), file],
+            unread: [],
+        });
+        const answer = await answerPersonalTool(atoms(), { kind: "libraryFolders" }, signal());
+        expect(answer).toEqual({
+            kind: "libraryFolders",
+            workspace,
+            folders: [
+                { folder: handle("Black"), path: "Black" },
+                { folder: handle("Old"), path: "Black/Old" },
+                { folder: handle("Deep"), path: "Black/Old/Deep" },
+            ],
+        });
+        const none = createStore();
+        none.set(fileWorkspaceAtom, null);
+        expect(await answerPersonalTool(none, { kind: "libraryFolders" }, signal())).toEqual({
+            kind: "error",
+            code: "unavailable",
+        });
+    });
 
     test("names the games open with unsaved changes as they are when asked", async () => {
         const store = atoms();

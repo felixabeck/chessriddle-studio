@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     backend::{ToolCall, ToolSpec},
     error::CoachError,
+    folder_tools::{self, RENAME_FOLDER},
     game_comment_edit::{
         Author, CommentOperation, MoveAnnotations, MoveRef, MAX_COMMENT_OPERATIONS, MAX_SYMBOLS,
         MAX_VARIATION_OPERATIONS, MAX_VARIATION_PLIES,
@@ -101,6 +102,7 @@ pub(crate) fn tool_specs(writes_game_comments: bool) -> Vec<ToolSpec> {
         specs.push(write_spec());
         specs.extend(game_detail_tools::tool_specs());
         specs.extend(repertoire_tools::write_specs());
+        specs.push(folder_tools::spec());
     }
     specs
 }
@@ -630,6 +632,7 @@ impl<'a> CommentWriteTools<'a> {
             WRITE_REPERTOIRE,
             CREATE_REPERTOIRE,
             TRAIN_ONE_MOVE,
+            RENAME_FOLDER,
         ]
         .contains(&name)
         {
@@ -654,6 +657,7 @@ impl<'a> CommentWriteTools<'a> {
             CREATE_GAME => self.create_game(&*store, arguments, on_activity).await,
             READ_REPERTOIRE => self.read_repertoire(&*store, arguments, on_activity).await,
             WRITE_REPERTOIRE => self.write_repertoire(&*store, arguments, on_activity).await,
+            RENAME_FOLDER => self.rename_folder(&*store, arguments, on_activity).await,
             TRAIN_ONE_MOVE => self.train_one_move(&*store, arguments, on_activity).await,
             _ => self.write_comments(&*store, arguments, on_activity).await,
         })

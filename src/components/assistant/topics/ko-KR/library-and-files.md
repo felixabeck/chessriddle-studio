@@ -2,7 +2,7 @@
 id: library-and-files
 title: 파일 및 라이브러리
 summary: 작업 폴더 설정, PGN 파일 생성 및 정리, 대국 열기와 저장, 휴지통 관리.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}})에는 작업 공간의 PGN 파일(대국, 레퍼토리, 토너먼트, 퍼즐 및 기타 파일)과 기보 데이터베이스가 함께 모여 있습니다.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 파일을 만들기 전에 먼저 작업 폴더를 선택하세요. 아직 폴더가 설정되지 않았다면 [[page:library]]에서 {{label:Files.ChooseFolder}}을(를) 클릭하거나 [[settings-category:directories]] 아래의 [[setting:files-directory]] ({{label:Settings.Directories.Files}})에서 지정하세요.
 
 [[page:library]]에서 할 수 있는 작업:
-- {{label:Files.CreateFile}}을(를) 클릭해 새 PGN 파일을 만들거나 {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}을(를) 클릭해 하위 폴더로 파일을 정리합니다.
+- {{label:Files.CreateFile}}을(를) 클릭해 새 PGN 파일을 만들거나 {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}을(를) 클릭해 하위 폴더로 파일을 정리합니다. 폴더 이름은 {{label:Library.Folders.Rename}}(해당 행의 연필)로 바꿉니다. 안에 있는 파일의 훈련 진행 상황은 그대로 유지됩니다. {{label:Library.Folders.OnlineGames}}은(는) 이름이 바뀌지 않으며 항상 마지막에 표시됩니다.
 - {{label:Common.Search}} 입력란과 {{label:Files.FileType}} 드롭다운을 사용해 파일 유형이나 {{label:Library.GamesDatabase}}별로 필터링합니다.
 - 파일을 선택하면 포함된 대국을 미리 보거나(미리보기는 눈 버튼으로 수를 숨길 수 있습니다, [[setting:hide-preview-moves]]), 분석 보드에서 열거나, {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}}, {{label:Common.Delete}} 작업을 실행할 수 있습니다.
 - 파일 미리보기의 {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}}은(는) 파일과 똑같은 사본(예: 모든 변화가 포함된 레퍼토리)을 원하는 위치에 저장합니다.

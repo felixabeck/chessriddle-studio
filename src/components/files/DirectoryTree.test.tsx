@@ -214,14 +214,14 @@ test("the top folder of own online games is shown and found by its German name, 
     return treeitems().map((row) => row.getAttribute("aria-label"));
   };
   expect(await shown("")).toEqual([
-    "Online-Partien",
-    "Online games",
     "Opponents",
-    // An unreadable folder below the top.
+    // An unreadable folder below the top, and a top file of that name.
     "Online games",
-    // A top folder that could not be read, and a file of that name.
+    "Online games",
+    // The app's own folder comes last, one that could not be read too.
     "Online-Partien",
     "Online games",
+    "Online-Partien",
   ]);
   expect(item("Online-Partien").textContent).toContain("Online-Partien");
   expect(item("Online-Partien").textContent).not.toContain("Online games");
@@ -1347,4 +1347,68 @@ test("a wheel click and Ctrl+click open a file in the background; one with a sea
   expect(mocks.openFile).toHaveBeenCalledTimes(2);
   expect(setSelectedFile).not.toHaveBeenCalled();
   expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+test("own folders come before Online games, which alone has no pencil", async () => {
+  const folder = (name: string, children: WorkspaceEntry[] = []): WorkspaceEntry => ({
+    handle: handle(name),
+    name,
+    kind: "directory",
+    metadata: null,
+    gameCount: null,
+    lastModified: 0n,
+    readError: null,
+    children,
+  });
+  const nested = { ...folder("Online games"), handle: handle("nested") };
+  const listing = {
+    entries: [folder("Black"), folder("Online games"), folder("White", [nested, folder("Z")])],
+    unread: [],
+  };
+  const files = workspaceListingToEntries(listing, handle("root"));
+  expect(files.map(({ name }) => name)).toEqual(["Black", "White", "Online games"]);
+  // Only the folder directly in the workspace is the app's own.
+  const white = files[1] as Extract<Entry, { type: "directory" }>;
+  expect(white.children.map(({ name }) => name)).toEqual(["Online games", "Z"]);
+
+  const onRenameFolder = vi.fn();
+  const setSelectedFile = vi.fn();
+  const store = createStore();
+  store.set(fileWorkspaceAtom, handle("order-root"));
+  store.set(expandedDirectoriesAtom, [fileWorkspaceKey(handle("White"))]);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const tree = createRoot(host);
+  try {
+    await act(async () =>
+      tree.render(
+        <Provider store={store}>
+          <DirectoryTree
+            files={files}
+            selectedFile={null}
+            setSelectedFile={setSelectedFile}
+            onRequestDelete={vi.fn()}
+            onRenameFolder={onRenameFolder}
+            search=""
+            filter=""
+          />
+        </Provider>,
+      ),
+    );
+    const pencils = [...host.querySelectorAll('[role="treeitem"]')].map(
+      (row) => row.querySelector('[aria-label="Library.Folders.Rename"]') !== null,
+    );
+    // Black, White, its nested Online games and Z, then the app's own Online games.
+    expect(pencils).toEqual([true, true, true, true, false]);
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Library.Folders.Rename"]')!.click(),
+    );
+    expect(onRenameFolder).toHaveBeenCalledExactlyOnceWith(files[0]);
+    // The click stays on the pencil: the row is neither opened nor selected.
+    expect(setSelectedFile).not.toHaveBeenCalled();
+    expect(store.get(expandedDirectoriesAtom)).toEqual([fileWorkspaceKey(handle("White"))]);
+  } finally {
+    await act(async () => tree.unmount());
+    host.remove();
+  }
 });

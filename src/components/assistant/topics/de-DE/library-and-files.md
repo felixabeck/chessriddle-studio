@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dateien und die Bibliothek
 summary: Workspace-Ordner einrichten, PGN-Dateien erstellen und ordnen, Partien öffnen und speichern sowie den Papierkorb verwalten.
-source: d38120f1a0951b9c
+source: efa943208a38f2b3
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) führt deine Workspace-PGN-Dateien (Partien, Repertoires, Turniere, Puzzles und sonstige Dateien) mit deinen Partiedatenbanken zusammen.
@@ -10,7 +10,7 @@ source: d38120f1a0951b9c
 Bevor du Dateien anlegst, wähle einen Workspace-Ordner aus. Wenn noch kein Ordner festgelegt ist, klicke in [[page:library]] auf {{label:Files.ChooseFolder}} oder richte [[setting:files-directory]] ({{label:Settings.Directories.Files}}) unter [[settings-category:directories]] ein.
 
 In [[page:library]]:
-- Klicke auf {{label:Files.CreateFile}}, um eine neue PGN-Datei anzulegen, oder auf {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, um Dateien in Unterordner zu gliedern.
+- Klicke auf {{label:Files.CreateFile}}, um eine neue PGN-Datei anzulegen, oder auf {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, um Dateien in Unterordner zu gliedern. Einen Ordner benennst du mit {{label:Library.Folders.Rename}} um (der Stift in seiner Zeile); seine Dateien behalten ihren Trainingsfortschritt. {{label:Library.Folders.OnlineGames}} behält seinen Namen und steht immer an letzter Stelle.
 - Nutze das Eingabefeld {{label:Common.Search}} und das Auswahlmenü {{label:Files.FileType}}, um nach Dateityp oder {{label:Library.GamesDatabase}} zu filtern.
 - Wähle eine Datei aus, um eine Vorschau ihrer Partien anzuzeigen (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]), sie auf dem Analysebrett zu öffnen oder {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} und {{label:Common.Delete}} zu verwenden.
 - {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} in der Vorschau einer Datei speichert eine identische Kopie der Datei, zum Beispiel ein Repertoire mit allen Varianten, an einem Ort deiner Wahl.

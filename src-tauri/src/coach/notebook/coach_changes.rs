@@ -125,10 +125,12 @@ pub(crate) enum CoachChangeKind {
     PuzzleNote,
     /// A repertoire move the player keeps on purpose (schema 25); `entry_id` is its key.
     KeptMove,
+    /// A Library folder the Coach renamed; `entry_id` names the folder by its handle.
+    Folder,
 }
 
 /// The kinds of [`CoachChangeKind::is_in_game_store`], as a condition on `CoachChanges`.
-const IN_GAME_STORE_SQL: &str = "EntryKind IN ('gameComment', 'game', 'repertoire')";
+const IN_GAME_STORE_SQL: &str = "EntryKind IN ('gameComment', 'game', 'repertoire', 'folder')";
 
 impl CoachChangeKind {
     pub(super) fn as_str(self) -> &'static str {
@@ -152,13 +154,17 @@ impl CoachChangeKind {
             Self::Repertoire => "repertoire",
             Self::PuzzleNote => "puzzleNote",
             Self::KeptMove => "keptMove",
+            Self::Folder => "folder",
         }
     }
 
-    /// Whether the change is in a game's own store, whose undo runs outside the notebook
+    /// Whether the change is in a game's own store or the Library's folders, whose undo runs outside the notebook
     /// (`game_comments::undo_everywhere`).
     pub(crate) fn is_in_game_store(self) -> bool {
-        matches!(self, Self::GameComment | Self::Game | Self::Repertoire)
+        matches!(
+            self,
+            Self::GameComment | Self::Game | Self::Repertoire | Self::Folder
+        )
     }
 
     pub(super) fn from_db(value: &str) -> Result<Self, rusqlite::Error> {
@@ -182,6 +188,7 @@ impl CoachChangeKind {
             "repertoire" => Ok(Self::Repertoire),
             "puzzleNote" => Ok(Self::PuzzleNote),
             "keptMove" => Ok(Self::KeptMove),
+            "folder" => Ok(Self::Folder),
             other => Err(rusqlite::Error::FromSqlConversionFailure(
                 5,
                 rusqlite::types::Type::Text,
@@ -1029,7 +1036,7 @@ impl NotebookStore {
                                AND (e.Writer = 'coach' OR e.CoachChangeId = c.Id)) \
                               OR (pp.Field IS NOT NULL AND pp.Writer = 'coach') \
                               OR (gn.AnalysisKey IS NOT NULL AND gn.CoachChangeId = c.Id) \
-                              OR (c.EntryKind IN ('gameComment', 'game', 'repertoire') \
+                              OR (c.{IN_GAME_STORE_SQL} \
                                   AND c.PreviousGame IS NOT NULL) \
                               OR c.EntryKind = 'mistakeKind' \
                               OR (c.Action = 'deleted' AND ( \
@@ -1045,7 +1052,7 @@ impl NotebookStore {
                                   AND NOT EXISTS ( \
                                       SELECT 1 FROM TrainingTasks t \
                                       WHERE t.MaterialId = m.Id))) \
-                         AND (c.EntryKind IN ('gameComment', 'game', 'repertoire') \
+                         AND (c.{IN_GAME_STORE_SQL} \
                               OR NOT EXISTS ( \
                              SELECT 1 FROM CoachChanges later \
                              WHERE later.EntryId = c.EntryId \
@@ -2337,10 +2344,17 @@ pub(super) fn undo_one_coach_change(
             coach_access::undo_mistake_kind_change(conn, &record, change_id)?;
             None
         }
-        // A game's restore writes another store first (`game_comments::undo_everywhere`); it is
+        // A game's or folder's restore writes another store first (`game_comments::undo_everywhere`); it is
         // never undone inside a notebook transaction.
-        CoachChangeKind::GameComment | CoachChangeKind::Game | CoachChangeKind::Repertoire => {
-            return Err(coach_training::corrupt(change_id, "a game undone in the notebook").into())
+        CoachChangeKind::GameComment
+        | CoachChangeKind::Game
+        | CoachChangeKind::Repertoire
+        | CoachChangeKind::Folder => {
+            return Err(coach_training::corrupt(
+                change_id,
+                "a game or folder undone in the notebook",
+            )
+            .into())
         }
         CoachChangeKind::Principle
         | CoachChangeKind::Lesson

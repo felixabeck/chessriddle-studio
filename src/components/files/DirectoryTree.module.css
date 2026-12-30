@@ -5,8 +5,8 @@
   /* Wider while the count carries its "Games" label. */
   --file-games-stacked: 5rem;
   --file-metadata: 13rem;
-  /* Two sm IconActions (delete, move) and their gap. */
-  --file-actions: 4.25rem;
+  /* Three sm IconActions (a folder's rename, delete, move) and their gaps. */
+  --file-actions: 6.5rem;
   container-type: inline-size;
   font-variant-numeric: tabular-nums;
 }

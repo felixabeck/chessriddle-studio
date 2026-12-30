@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   createWorkspaceFile: vi.fn(),
   createWorkspaceDirectory: vi.fn(),
   renameWorkspaceFile: vi.fn(),
+  renameWorkspaceFolder: vi.fn(),
   writeWorkspaceFileMetadata: vi.fn(),
   sharedColor: vi.fn(),
   setGamesOrientation: vi.fn(),
@@ -82,6 +83,7 @@ vi.mock("@/platform/tauri", async () => {
       createWorkspaceFile: mocks.createWorkspaceFile,
       createWorkspaceDirectory: mocks.createWorkspaceDirectory,
       renameWorkspaceFile: mocks.renameWorkspaceFile,
+      renameWorkspaceFolder: mocks.renameWorkspaceFolder,
       writeWorkspaceFileMetadata: mocks.writeWorkspaceFileMetadata,
       setGamesOrientation: mocks.setGamesOrientation,
       issueFileWorkspace: mocks.issueFileWorkspace,
@@ -417,7 +419,7 @@ import { FileWorkspaceDetail } from "./FileWorkspaceDetail";
 import { FileWorkspaceDialogs } from "./FileWorkspaceDialogs";
 import { FileWorkspaceCreation, FileWorkspaceStatus } from "./FileWorkspaceStatus";
 import DirectoryTree from "./DirectoryTree";
-import { workspaceListingToEntries, type Entry } from "./file";
+import { workspaceListingToEntries, type Directory, type Entry } from "./file";
 import { Input, Select } from "@mantine/core";
 import { SWRConfig, unstable_serialize, useSWRConfig } from "swr";
 import { workspaceListingKey, type WorkspaceListingCache } from "@/utils/workspaceListing";
@@ -3271,5 +3273,71 @@ describe("selection column", () => {
     mocks.data = undefined;
     await rerender();
     expect(card()?.textContent).toBe("sample.pgn");
+  });
+});
+
+describe("renaming a folder", () => {
+  const confirm = () => act(async () => dialogButton("Confirm").click());
+  const dialog = () => container.querySelector('[role="dialog"]');
+  const open = async () => {
+    mocks.data = [entry, destination];
+    await rerender();
+    await act(async () => controller.listProps.onRenameFolder(destination as Directory));
+  };
+
+  test("starts on its name and renames the folder with the trimmed new one", async () => {
+    mocks.renameWorkspaceFolder.mockReset().mockResolvedValue(null);
+    await open();
+    expect(dialog()?.getAttribute("aria-label")).toBe("Rename folder");
+    const input = dialog()!.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    expect(input.value).toBe(destination.name);
+    await setDialogName("  Black ");
+    await confirm();
+    expect(mocks.renameWorkspaceFolder).toHaveBeenCalledExactlyOnceWith(
+      workspace,
+      destination.handle,
+      "Black",
+    );
+    expect(mocks.renameWorkspaceFile).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+  });
+
+  test("an empty name stays open and the same name closes, both without a rename", async () => {
+    mocks.renameWorkspaceFolder.mockReset();
+    await open();
+    await setDialogName("  ");
+    await confirm();
+    expect(dialog()).not.toBeNull();
+    await setDialogName(` ${destination.name} `);
+    await confirm();
+    expect(dialog()).toBeNull();
+    expect(mocks.renameWorkspaceFolder).not.toHaveBeenCalled();
+  });
+
+  test("a refused name keeps the dialog and what was typed", async () => {
+    mocks.renameWorkspaceFolder
+      .mockReset()
+      .mockRejectedValueOnce(commandError("conflict", "private diagnostic"));
+    await open();
+    await setDialogName("Taken");
+    await confirm();
+    expect(dialog()!.querySelector<HTMLInputElement>('input[aria-label="Name"]')!.value).toBe(
+      "Taken",
+    );
+    expect(controller.actionError).not.toBe("");
+    expect(container.textContent).toContain(controller.actionError);
+    expect(container.textContent).not.toContain("private diagnostic");
+  });
+
+  test("a folder that is gone meanwhile is not renamed", async () => {
+    mocks.renameWorkspaceFolder.mockReset();
+    await open();
+    mocks.data = [entry];
+    await rerender();
+    await setDialogName("Black");
+    await confirm();
+    expect(mocks.renameWorkspaceFolder).not.toHaveBeenCalled();
+    expect(controller.actionError).not.toBe("");
+    expect(dialog()?.textContent).toContain(controller.actionError);
   });
 });
