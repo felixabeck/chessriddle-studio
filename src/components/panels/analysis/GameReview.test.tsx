@@ -122,6 +122,7 @@ vi.mock("@/platform/tauri", () => ({
 vi.mock("@/state/repertoireIndex", async (original) => ({
   ...(await original<typeof import("@/state/repertoireIndex")>()),
   refreshRepertoireIndex: mocks.refreshRepertoireIndex,
+  rereadRepertoireIndex: mocks.refreshRepertoireIndex,
   readRepertoireIndex: mocks.readRepertoireIndex,
 }));
 vi.mock("@/hooks/useProgress", () => ({

@@ -6,6 +6,7 @@ import {
     type AppError,
     warnSafely,
 } from "@/platform/errors";
+import { recordFileWrite } from "@/platform/fileWrites";
 import i18n from "i18next";
 import { getDefaultStore, useSetAtom, useStore } from "jotai";
 import type { StoreApi } from "zustand";
@@ -1628,7 +1629,11 @@ export async function appendStoreGame({
     let written;
     try {
         written = await writeFileGame(selected.handle, selected.numGames, pgn, { kind: "append" });
+        recordFileWrite(selected.handle);
     } catch (error) {
+        if (normalizeError(error).category === "applied-despite-error") {
+            recordFileWrite(selected.handle);
+        }
         if (!isCurrent()) return "superseded";
         if (!storeAttempt && normalizeError(error).backendCategory === "stale-game") {
             store.getState().setAppendAttempted(false);

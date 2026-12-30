@@ -7,7 +7,8 @@ import { notifyListenerError } from "@/components/files/notifyError";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
-import { tabsAtom } from "@/state/atoms";
+import { fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
+import { refreshWrittenFiles } from "@/utils/writtenFiles";
 
 /**
  * Brings open views to a game the Coach wrote or restored, whatever started it (a turn, Undo in
@@ -41,7 +42,12 @@ export function useCoachGameChanges() {
                     ),
                 ),
             ];
-            const { database } = payload;
+            const { database, file } = payload;
+            if (file) {
+                refreshes.push(
+                    refreshWrittenFiles(store.get(fileWorkspaceAtom), [file], { cache, mutate }),
+                );
+            }
             if (database) {
                 recordDatabaseWrite([database]);
                 refreshes.push(

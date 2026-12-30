@@ -187,6 +187,7 @@ vi.mock("jotai", async (importOriginal) => {
 });
 vi.mock("@/state/repertoireIndex", () => ({
   refreshRepertoireIndex: vi.fn().mockResolvedValue(undefined),
+  rereadRepertoireIndex: vi.fn().mockResolvedValue(undefined),
   readRepertoireIndex: vi.fn().mockReturnValue(null),
 }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {

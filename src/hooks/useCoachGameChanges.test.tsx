@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   refreshDatabaseGameQueriesOrNotify: vi.fn(async () => {}),
   refreshCoachGameTabs: vi.fn(async () => {}),
   notifyListenerError: vi.fn(),
+  reconcileWorkspaceListing: vi.fn(async () => {}),
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -40,11 +41,17 @@ vi.mock("@/components/databases/databaseMutation", () => ({
 }));
 vi.mock("@/state/coachGameTabs", () => ({ refreshCoachGameTabs: mocks.refreshCoachGameTabs }));
 
-import { tabsAtom } from "@/state/atoms";
+vi.mock("@/utils/workspaceListing", () => ({
+  reconcileWorkspaceListing: mocks.reconcileWorkspaceListing,
+}));
+
+import { fileWriteRevision } from "@/platform/fileWrites";
+import { fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
 import { useCoachGameChanges } from "./useCoachGameChanges";
 
 const database: DatabaseHandle = { id: { id: "games-db" }, kind: "database" };
 const file = { id: { id: "games-pgn" }, kind: "fileWorkspace" } as FileWorkspaceHandle;
+const workspace = { id: { id: "library" }, kind: "fileWorkspace" } as FileWorkspaceHandle;
 const tab: Tab = {
   value: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   name: "Game",
@@ -76,6 +83,7 @@ beforeEach(async () => {
   });
   store = createStore();
   store.set(tabsAtom, [tab], tab.value);
+  store.set(fileWorkspaceAtom, workspace);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -95,7 +103,10 @@ afterEach(async () => {
 
 test("a plain database's game refreshes its views and the open tabs", async () => {
   const payload = { database, gameId: 7, file: null, gameNumber: null };
+  const before = fileWriteRevision(file);
   await act(async () => handler?.({ payload }));
+  expect(mocks.reconcileWorkspaceListing).not.toHaveBeenCalled();
+  expect(fileWriteRevision(file)).toBe(before);
   expect(mocks.recordDatabaseWrite).toHaveBeenCalledWith([database]);
   expect(mocks.refreshDatabaseGameQueriesOrNotify).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -113,9 +124,12 @@ test("a plain database's game refreshes its views and the open tabs", async () =
   expect(store.get(tabsAtom)).toEqual([unsaved]);
 });
 
-test("a linked collection's game refreshes its game lists and asks its tabs to check the file", async () => {
+test("a linked collection's game refreshes its game lists, its file's views and its tabs", async () => {
   const payload = { database, gameId: null, file, gameNumber: 2 };
+  const before = fileWriteRevision(file);
   await act(async () => handler?.({ payload }));
+  expect(mocks.reconcileWorkspaceListing).toHaveBeenCalledWith(workspace, expect.anything());
+  expect(fileWriteRevision(file)).toBe(before + 1);
   expect(mocks.recordDatabaseWrite).toHaveBeenCalledWith([database]);
   expect(mocks.refreshDatabaseGameQueriesOrNotify).toHaveBeenCalledWith(
     expect.objectContaining({ file: database }),
@@ -123,12 +137,33 @@ test("a linked collection's game refreshes its game lists and asks its tabs to c
   expect(mocks.refreshCoachGameTabs).toHaveBeenCalledWith(expect.anything(), payload);
 });
 
-test("a repertoire chapter's change only asks its tabs to check the file", async () => {
+test("a repertoire chapter's change reads the listing, then the file's views, and asks its tabs to check", async () => {
   const payload = { database: null, gameId: null, file, gameNumber: 2 };
+  const before = fileWriteRevision(file);
+  const listing = Promise.withResolvers<void>();
+  mocks.reconcileWorkspaceListing.mockReturnValueOnce(listing.promise);
   await act(async () => handler?.({ payload }));
+  expect(mocks.reconcileWorkspaceListing).toHaveBeenCalledWith(workspace, expect.anything());
+  expect(fileWriteRevision(file)).toBe(before);
+  await act(async () => listing.resolve());
+  expect(fileWriteRevision(file)).toBe(before + 1);
   expect(mocks.recordDatabaseWrite).not.toHaveBeenCalled();
   expect(mocks.refreshDatabaseGameQueriesOrNotify).not.toHaveBeenCalled();
   expect(mocks.refreshCoachGameTabs).toHaveBeenCalledWith(expect.anything(), payload);
+});
+
+test("the file's views read it again also when the listing failed, or without a Library", async () => {
+  const payload = { database: null, gameId: null, file, gameNumber: 2 };
+  const before = fileWriteRevision(file);
+  mocks.reconcileWorkspaceListing.mockRejectedValueOnce(new Error("listing failed"));
+  await act(async () => handler?.({ payload }));
+  expect(fileWriteRevision(file)).toBe(before + 1);
+  expect(mocks.notifyListenerError).toHaveBeenCalledTimes(1);
+  mocks.reconcileWorkspaceListing.mockClear();
+  await act(async () => store.set(fileWorkspaceAtom, null));
+  await act(async () => handler?.({ payload }));
+  expect(mocks.reconcileWorkspaceListing).not.toHaveBeenCalled();
+  expect(fileWriteRevision(file)).toBe(before + 2);
 });
 
 test("a failed tab refresh reaches the listener's error notice", async () => {

@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle } from "@/bindings";
 import { useRepertoireNote } from "@/hooks/useRepertoireNote";
+import { recordFileWrite } from "@/platform/fileWrites";
 import { fileWorkspaceAtom, ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
 import { addOwnName, EMPTY_OWN_GAMES_IDENTITY } from "@/state/ownGamesIdentity";
 import type {
@@ -21,12 +22,14 @@ import { getBoardState } from "@/utils/treeReducer";
 
 const mocks = vi.hoisted(() => ({
   refreshRepertoireIndex: vi.fn(),
+  rereadRepertoireIndex: vi.fn(),
   readRepertoireIndex: vi.fn(),
 }));
 
 vi.mock("@/state/repertoireIndex", async (original) => ({
   ...(await original<typeof import("@/state/repertoireIndex")>()),
   refreshRepertoireIndex: mocks.refreshRepertoireIndex,
+  rereadRepertoireIndex: mocks.rereadRepertoireIndex,
   readRepertoireIndex: mocks.readRepertoireIndex,
 }));
 
@@ -152,6 +155,7 @@ beforeEach(() => {
   atoms.set(ownGamesIdentityAtom, EMPTY_OWN_GAMES_IDENTITY);
   latest = null;
   mocks.refreshRepertoireIndex.mockReset();
+  mocks.rereadRepertoireIndex.mockReset();
   mocks.readRepertoireIndex.mockReset();
 });
 
@@ -164,7 +168,7 @@ describe("useRepertoireNote", () => {
   test("hides the note while refreshing and hides stale note immediately when fingerprint changes", async () => {
     const first = deferred<void>();
     const second = deferred<void>();
-    mocks.refreshRepertoireIndex
+    mocks.rereadRepertoireIndex
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
     mocks.readRepertoireIndex.mockReturnValue(null);
@@ -201,7 +205,7 @@ describe("useRepertoireNote", () => {
   test("discards a result for a changed workspace", async () => {
     const first = deferred<void>();
     const second = deferred<void>();
-    mocks.refreshRepertoireIndex
+    mocks.rereadRepertoireIndex
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
     mocks.readRepertoireIndex.mockImplementation((ws: FileWorkspaceHandle | null) =>
@@ -236,7 +240,7 @@ describe("useRepertoireNote", () => {
   test("discards a result for a changed fingerprint", async () => {
     const first = deferred<void>();
     const second = deferred<void>();
-    mocks.refreshRepertoireIndex
+    mocks.rereadRepertoireIndex
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
     mocks.readRepertoireIndex.mockReturnValue(makeSnapshot(["e4", "e5", "Nf3"]));
@@ -267,7 +271,7 @@ describe("useRepertoireNote", () => {
 
   test("discards a result when the user's side changes (flipping orientation or updating accounts)", async () => {
     const refresh = deferred<void>();
-    mocks.refreshRepertoireIndex.mockReturnValue(refresh.promise);
+    mocks.rereadRepertoireIndex.mockReturnValue(refresh.promise);
     mocks.readRepertoireIndex.mockReturnValue(makeSnapshot(["e4", "e5", "Nf3"], "white"));
 
     atoms.set(fileWorkspaceAtom, ws1);
@@ -311,7 +315,7 @@ describe("useRepertoireNote", () => {
   test.each<RepertoirePartialReason>(["listing-failed", "read-failed", "bound-reached"])(
     "returns partial outcome for %s",
     async (reason) => {
-      mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
+      mocks.rereadRepertoireIndex.mockResolvedValue(undefined);
       mocks.readRepertoireIndex.mockReturnValue(makeSnapshot(["e4"], "white", true, reason));
 
       atoms.set(fileWorkspaceAtom, ws1);
@@ -325,7 +329,7 @@ describe("useRepertoireNote", () => {
 
   test("ignores a pending refresh that resolves after unmount", async () => {
     const refresh = deferred<void>();
-    mocks.refreshRepertoireIndex.mockReturnValue(refresh.promise);
+    mocks.rereadRepertoireIndex.mockReturnValue(refresh.promise);
     mocks.readRepertoireIndex.mockReturnValue(makeSnapshot(["e4", "e5", "Nf3"]));
 
     atoms.set(fileWorkspaceAtom, ws1);
@@ -347,7 +351,7 @@ describe("useRepertoireNote", () => {
 
   test("swallows a rejected refresh without settling a note", async () => {
     const refresh = deferred<void>();
-    mocks.refreshRepertoireIndex.mockReturnValue(refresh.promise);
+    mocks.rereadRepertoireIndex.mockReturnValue(refresh.promise);
     mocks.readRepertoireIndex.mockReturnValue(makeSnapshot(["e4", "e5", "Nf3"]));
 
     atoms.set(fileWorkspaceAtom, ws1);
@@ -364,6 +368,28 @@ describe("useRepertoireNote", () => {
     expect(latest).toBeNull();
   });
 
+  test("follows a write of any PGN file, keeping the present note until the new one is known", async () => {
+    mocks.rereadRepertoireIndex.mockResolvedValueOnce(undefined);
+    mocks.readRepertoireIndex.mockReturnValue(makeSnapshot(["e4", "e5", "Nf3"]));
+    atoms.set(fileWorkspaceAtom, ws1);
+    await renderHarness(makeGame(["e4", "e5", "Qh5"]));
+    await flushPromises();
+    expect(latest).toMatchObject({ kind: "deviation" });
+
+    const reread = deferred<void>();
+    mocks.rereadRepertoireIndex.mockReturnValueOnce(reread.promise);
+    mocks.readRepertoireIndex.mockReturnValue(makeSnapshot(["e4", "e5", "Qh5"]));
+    // A repertoire made since the last snapshot counts too.
+    await act(async () =>
+      recordFileWrite({ id: { id: "made-later" }, kind: "fileWorkspace" } as FileWorkspaceHandle),
+    );
+    expect(mocks.rereadRepertoireIndex).toHaveBeenCalledTimes(2);
+    expect(latest).toMatchObject({ kind: "deviation" });
+    await act(async () => reread.resolve());
+    await flushPromises();
+    expect(latest).toMatchObject({ kind: "followed" });
+  });
+
   test("refreshes with null and settles no snapshot when fileWorkspaceAtom is null", async () => {
     mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
     mocks.readRepertoireIndex.mockReturnValue(makeSnapshot(["e4", "e5", "Nf3"]));
@@ -375,6 +401,7 @@ describe("useRepertoireNote", () => {
 
     expect(mocks.refreshRepertoireIndex).toHaveBeenCalledTimes(1);
     expect(mocks.refreshRepertoireIndex).toHaveBeenCalledWith(null);
+    expect(mocks.rereadRepertoireIndex).not.toHaveBeenCalled();
     expect(mocks.readRepertoireIndex).not.toHaveBeenCalled();
     expect(latest).toBeNull();
   });

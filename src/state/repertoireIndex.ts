@@ -573,6 +573,22 @@ export function refreshRepertoireIndex(
     return target.refreshing;
 }
 
+/**
+ * As `refreshRepertoireIndex`, for a caller that must see a file written just now: a refresh that
+ * already runs may have read the file before the write, so it is waited for and one more follows.
+ * Settles once no refresh of the workspace runs, or once another workspace is indexed.
+ */
+export async function rereadRepertoireIndex(workspace: FileWorkspaceHandle): Promise<void> {
+    const key = fileWorkspaceKey(workspace);
+    const running = state?.workspace === key ? state : null;
+    if (running?.refreshing) {
+        await running.refreshing;
+        if (state !== running) return;
+    }
+    await refreshRepertoireIndex(workspace);
+    while (state?.workspace === key && state.refreshing) await state.refreshing;
+}
+
 /** How an indexed file is named. */
 function namesOf({ names }: IndexState, { handle, name }: IndexedFile): FileNames {
     return names.get(fileWorkspaceKey(handle)) ?? { label: name, path: name };

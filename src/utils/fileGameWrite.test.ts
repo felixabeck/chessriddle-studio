@@ -715,6 +715,34 @@ describe("appendFileGames (f-20261212-07)", () => {
         expect(mocks.applyFileBatch).toHaveBeenCalledOnce();
     });
 
+    test("the file's open views read it again once it may have changed, not after a refusal", async () => {
+        const revision = () => fileWriteRevision(handle);
+        const append = () => run(harness(fileOf([line(["e4"])])), [line(["d4"])]);
+        let before = revision();
+        expect(await append()).toMatchObject({ status: "added" });
+        expect(revision()).toBe(before + 1);
+
+        before = revision();
+        mocks.applyFileBatch.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "durability",
+            message: "fsync",
+        });
+        expect(await append()).toMatchObject({ status: "uncertain" });
+        expect(revision()).toBe(before + 1);
+
+        before = revision();
+        mocks.applyFileBatch.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "stale-game",
+            message: "changed",
+        });
+        expect(await append()).toEqual({ status: "stale" });
+        mocks.applyFileBatch.mockRejectedValueOnce(new Error("disk"));
+        await expect(append()).rejects.toThrow("disk");
+        expect(revision()).toBe(before);
+    });
+
     test("an unreadable file is unavailable", async () => {
         const error = { category: "io", message: "gone" } as never;
         expect(await run(harness({ status: "unavailable", error }), [line(["d4"])])).toEqual({

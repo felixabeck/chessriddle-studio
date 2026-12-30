@@ -335,6 +335,8 @@ export async function createFile({
         );
         if (!entry.metadata || entry.gameCount === null)
             return Result.err(Error("Native workspace returned incomplete file metadata"));
+        // A reader of every repertoire file does not know this one yet.
+        recordFileWrite(entry.handle);
         return Result.ok({
             type: "file",
             handle: entry.handle,

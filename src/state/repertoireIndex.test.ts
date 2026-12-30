@@ -24,6 +24,7 @@ const {
     onPausedLine,
     readRepertoireIndex,
     refreshRepertoireIndex,
+    rereadRepertoireIndex,
     repertoireContext,
     repertoireContextWith,
     resetRepertoireIndexForTests,
@@ -304,6 +305,57 @@ test("a question asked while the index is still being built says so", async () =
     release();
     await building;
     expect((await repertoireContext(AFTER_E4_E5)).partial).toBe(false);
+});
+
+test("a reread waits for a refresh that may have missed a write, then reads the file again", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    serve([file("Vienna", "repertoire", 1)]);
+    const before = games.Vienna[0];
+    mocks.readGame.mockImplementationOnce(async () => {
+        await held;
+        return { pgn: before, stamp: "stamp", revision: "r1", present: true };
+    });
+    const building = refreshRepertoireIndex(workspace);
+    await vi.waitFor(() => expect(mocks.readGame).toHaveBeenCalledOnce());
+    // The write lands while the running refresh holds the old text.
+    games.Vienna = ["1. e4 e5 2. f4 exf4 *"];
+    revisions = { Vienna: "r2" };
+    const rereading = rereadRepertoireIndex(workspace);
+    release();
+    await building;
+    await rereading;
+    const [vienna] = readRepertoireIndex(workspace)!.files;
+    expect(vienna.chapters[0].nodes.map(({ san }) => san)).toEqual([
+        null,
+        "e4",
+        "e5",
+        "f4",
+        "exf4",
+    ]);
+});
+
+test("a reread whose workspace was replaced meanwhile leaves the new index alone", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    serve([file("Open games", "repertoire", 2)]);
+    mocks.readGame.mockImplementationOnce(async () => {
+        await held;
+        return { pgn: games["Open games"][0], stamp: "stamp", revision: "r1", present: true };
+    });
+    void refreshRepertoireIndex(workspace);
+    const rereading = rereadRepertoireIndex(workspace);
+    await vi.waitFor(() => expect(mocks.readGame).toHaveBeenCalledOnce());
+    const other = { id: { id: "other" }, kind: "fileWorkspace" } as unknown as FileWorkspaceHandle;
+    serve([file("Vienna", "repertoire", 1)]);
+    await refreshRepertoireIndex(other);
+    release();
+    await rereading;
+    expect(readRepertoireIndex(other)?.files.map(({ label }) => label)).toEqual(["Vienna"]);
 });
 
 const SHORTENED =

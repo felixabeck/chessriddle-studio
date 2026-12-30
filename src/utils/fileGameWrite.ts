@@ -422,7 +422,8 @@ function longestLineBytes(text: string): number {
  * the tree are judged on the document the append produces. Refused, writing nothing, while the
  * file's tree tab or a tab of its last game (whose separating line breaks an append may complete)
  * holds unsaved work. `signal` is honoured until the write starts. A failure other than those
- * named in `AppendFileGamesOutcome` is thrown before anything was replaced.
+ * named in `AppendFileGamesOutcome` is thrown before anything was replaced. Open views of the file
+ * read it again once it may have changed.
  */
 export async function appendFileGames({
     handle,
@@ -492,8 +493,11 @@ export async function appendFileGames({
         });
         if (outcome !== "written") return { status: outcome === "busy" ? "busy" : "stale" };
     } catch (error) {
-        return batchWriteFailure(error);
+        const failure = batchWriteFailure(error);
+        if (failure.status === "uncertain") recordFileWrite(handle);
+        return failure;
     }
+    recordFileWrite(handle);
     return { status: "added", first, ...writtenGamesFacts(after, first) };
 }
 

@@ -5,6 +5,7 @@ import type { FileMetadata } from "@/components/files/file";
 import { tabsAtom, updateTabById } from "@/state/atoms";
 import { closeTreeStore, createTreeStore } from "@/state/store/tree";
 import { tabStorage } from "@/state/store/tabStorage";
+import { fileWriteRevision } from "@/platform/fileWrites";
 import { removeFileFreshness } from "@/state/fileFreshness";
 import { defaultTree } from "./treeReducer";
 import { saveToFile, saveToLibraryFile, type GameOrigin, type Tab } from "./tabs";
@@ -102,4 +103,33 @@ test("a tab closed while the games are counted writes nothing", async () => {
     answer(1);
     expect(await saving).toBe("superseded");
     expect(native.writeGame).not.toHaveBeenCalled();
+});
+
+test("a saved game has the file's open views read it again; a refused save does not", async () => {
+    const revision = () => fileWriteRevision(treeFile.handle);
+    const save = () => {
+        const f = fixture({ kind: "none" });
+        return saveToLibraryFile({ ...f.args(), file: treeFile });
+    };
+    let before = revision();
+    expect(await save()).toBe("saved");
+    expect(revision()).toBe(before + 1);
+
+    before = revision();
+    native.writeGame.mockRejectedValueOnce({
+        tag: "backend-error",
+        category: "durability",
+        message: "fsync",
+    });
+    await save();
+    expect(revision()).toBe(before + 1);
+
+    before = revision();
+    native.writeGame.mockRejectedValueOnce({
+        tag: "backend-error",
+        category: "stale-game",
+        message: "changed",
+    });
+    await save();
+    expect(revision()).toBe(before);
 });

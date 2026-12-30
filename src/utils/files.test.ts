@@ -453,6 +453,24 @@ describe("createFile content", () => {
         );
     });
 
+    test("a created file moves its write revision; a refused one moves none", async () => {
+        const before = fileWriteRevision(created.handle as FileWorkspaceHandle);
+        const create = () =>
+            createFile({
+                listingCache,
+                filename: "created",
+                filetype: "repertoire",
+                workspace,
+                parent: workspace,
+            });
+        mocks.createWorkspaceFile.mockResolvedValueOnce(created);
+        expect((await create()).isOk).toBe(true);
+        expect(fileWriteRevision(created.handle as FileWorkspaceHandle)).toBe(before + 1);
+        mocks.createWorkspaceFile.mockRejectedValueOnce(new Error("refused"));
+        expect((await create()).isErr).toBe(true);
+        expect(fileWriteRevision(created.handle as FileWorkspaceHandle)).toBe(before + 1);
+    });
+
     test("defaults to a text content from the default game", async () => {
         mocks.createWorkspaceFile.mockResolvedValueOnce(created);
 

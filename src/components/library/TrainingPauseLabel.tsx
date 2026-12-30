@@ -6,8 +6,8 @@ import { TrainingPauseText } from "./TrainingPauseText";
 
 /**
  * Whether a repertoire file's training is paused, read from its document and again after every
- * write of the file that `recordFileWrite` names (a pause, a colour change, a restored version). `unknown` until the document is read, or for a file
- * whose chapters could not all be read.
+ * write of the file that `recordFileWrite` names. `unknown` until the document is read, or for a
+ * file whose chapters could not all be read.
  */
 export function useFilePauseState(handle: FileWorkspaceHandle | undefined): FilePauseState {
   return filePauseState(useRepertoireDocument(handle, useFileWriteRevision(handle)));
