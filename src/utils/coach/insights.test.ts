@@ -199,6 +199,24 @@ describe("computeCoachInsights", () => {
         expect(result.current?.accuracy).toBeCloseTo(70, 5);
     });
 
+    test("counts only games that were compared with a repertoire as compared", () => {
+        const compared = (repertoires: ReviewedGameSummaryDocument["repertoire"][]) => {
+            const { current } = computeCoachInsights({
+                summaries: repertoires.map((repertoire) => makeSummary({ repertoire })),
+                filters: DEFAULT_INSIGHTS_FILTERS,
+                cut: false,
+            });
+            return [current?.repertoireComparedCount, current?.repertoireLeftFirstCount];
+        };
+        const none = { status: "none" } as const;
+        const unknown = { status: "unknown" } as const;
+        const followed = { status: "followed", lastPly: 12 } as const;
+
+        expect(compared([none, none, none, unknown, unknown])).toEqual([0, 0]);
+        expect(compared([followed, followed, followed, followed, followed])).toEqual([5, 0]);
+        expect(compared([followed, none, none, unknown, unknown])).toEqual([1, 0]);
+    });
+
     test("computes accuracy, mistakes by kind and phase, time trouble shares, and top 5 repertoire departures", () => {
         const departures = [
             { fileName: "e4.pgn", moveNumber: 6, played: "Be2", expected: ["Be3"] },
@@ -271,6 +289,7 @@ describe("computeCoachInsights", () => {
         // Clocked games mistakes: game 0 has 3 mistakes, games 1..5 have 2 each -> 13 total; 3 in time trouble.
         expect(cur.timeTroubleMistakesShare).toBeCloseTo(3 / 13, 5);
 
+        expect(cur.repertoireComparedCount).toBe(9);
         expect(cur.repertoireLeftFirstCount).toBe(9);
         expect(cur.topRepertoireDepartures).toHaveLength(MAX_TOP_REPERTOIRE_DEPARTURES);
         expect(cur.topRepertoireDepartures[0]).toMatchObject({

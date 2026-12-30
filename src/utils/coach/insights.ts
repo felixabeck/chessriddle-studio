@@ -101,7 +101,13 @@ export interface InsightsWindowMetrics {
     timeTroubleGamesShare: number | null;
     /** Share (0..1) of own mistakes in clocked games made in time trouble; null if no mistakes in clocked games. */
     timeTroubleMistakesShare: number | null;
-    /** Number of games in which the user left their repertoire first. */
+    /**
+     * Number of games that followed or left the repertoire. Games that reached none of its positions,
+     * and games reviewed while its snapshot was missing or could not be read in full, say nothing
+     * about leaving it.
+     */
+    repertoireComparedCount: number;
+    /** Number of compared games in which the user left their repertoire first. */
     repertoireLeftFirstCount: number;
     /** Up to five most frequent repertoire departure points. */
     topRepertoireDepartures: RepertoireDeparture[];
@@ -287,6 +293,7 @@ function aggregateWindow(rows: readonly InsightsRow[]): InsightsWindowMetrics {
     let timeTroubleGames = 0;
     let clockedMistakes = 0;
     let timeTroubleMistakes = 0;
+    let repertoireComparedCount = 0;
     let repertoireLeftFirstCount = 0;
     const departureMap = new Map<string, RepertoireDeparture>();
 
@@ -320,6 +327,9 @@ function aggregateWindow(rows: readonly InsightsRow[]): InsightsWindowMetrics {
             timeTroubleMistakes += summary.timeTroubleMistakes;
         }
 
+        if (summary.repertoire.status === "left" || summary.repertoire.status === "followed") {
+            repertoireComparedCount += 1;
+        }
         if (summary.repertoire.status === "left") {
             repertoireLeftFirstCount += 1;
             const rep = summary.repertoire;
@@ -397,6 +407,7 @@ function aggregateWindow(rows: readonly InsightsRow[]): InsightsWindowMetrics {
         timeTroubleGamesShare: clockedGames > 0 ? timeTroubleGames / clockedGames : null,
         timeTroubleMistakesShare:
             clockedMistakes > 0 ? timeTroubleMistakes / clockedMistakes : null,
+        repertoireComparedCount,
         repertoireLeftFirstCount,
         topRepertoireDepartures,
     };

@@ -65,6 +65,7 @@ function makeMetrics(overrides: Partial<InsightsWindowMetrics> = {}): InsightsWi
     clockedGamesShare: 8 / 30,
     timeTroubleGamesShare: 0.5,
     timeTroubleMistakesShare: 0.125,
+    repertoireComparedCount: 10,
     repertoireLeftFirstCount: 6,
     topRepertoireDepartures: [
       {
@@ -785,6 +786,17 @@ describe("InsightsCard", () => {
     const symbols = host.textContent ?? "";
     expect(symbols).toContain("♗g6");
     expect(symbols).toContain('Coach.Insights.RepertoireInsteadOf:{"expected":"♗d7, ♘h6"}');
+  });
+
+  test("says nothing about the repertoire when no game was compared with one", async () => {
+    const noDepartures = { repertoireLeftFirstCount: 0, topRepertoireDepartures: [] };
+    await renderCard(makeInsights(makeMetrics({ ...noDepartures, repertoireComparedCount: 0 })));
+    expect(host.textContent).not.toContain("Coach.Insights.Repertoire");
+
+    // One compared game that followed the repertoire is enough to say 0.
+    await renderCard(makeInsights(makeMetrics({ ...noDepartures, repertoireComparedCount: 1 })));
+    expect(host.textContent).toContain("Coach.Insights.RepertoireHeading");
+    expect(host.textContent).toContain('Coach.Insights.RepertoireLeftFirstCount:{"count":0}');
   });
 
   test("a departure with a move the repertoire only marks as a mistake names no other move", async () => {

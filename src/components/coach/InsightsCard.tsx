@@ -406,25 +406,27 @@ function InsightsMetrics({
         </section>
       </div>
 
-      <section className={marks.section}>
-        <SectionHeading>{t("Coach.Insights.RepertoireHeading")}</SectionHeading>
-        <Text size="sm" c="dimmed" className={classes.tabular}>
-          {t("Coach.Insights.RepertoireLeftFirstCount", {
-            count: current.repertoireLeftFirstCount,
-          })}
-        </Text>
-        {current.topRepertoireDepartures.length > 0 && (
-          <Paper component="ul" variant="inset" p="sm" radius="md" className={marks.departures}>
-            {current.topRepertoireDepartures.map((dep) => (
-              <RepertoireDepartureRow
-                key={`${dep.fileName}-${dep.moveNumber}-${dep.played}-${dep.expected.join(",")}`}
-                departure={dep}
-                {...departureActions}
-              />
-            ))}
-          </Paper>
-        )}
-      </section>
+      {current.repertoireComparedCount > 0 && (
+        <section className={marks.section}>
+          <SectionHeading>{t("Coach.Insights.RepertoireHeading")}</SectionHeading>
+          <Text size="sm" c="dimmed" className={classes.tabular}>
+            {t("Coach.Insights.RepertoireLeftFirstCount", {
+              count: current.repertoireLeftFirstCount,
+            })}
+          </Text>
+          {current.topRepertoireDepartures.length > 0 && (
+            <Paper component="ul" variant="inset" p="sm" radius="md" className={marks.departures}>
+              {current.topRepertoireDepartures.map((dep) => (
+                <RepertoireDepartureRow
+                  key={`${dep.fileName}-${dep.moveNumber}-${dep.played}-${dep.expected.join(",")}`}
+                  departure={dep}
+                  {...departureActions}
+                />
+              ))}
+            </Paper>
+          )}
+        </section>
+      )}
     </div>
   );
 }
