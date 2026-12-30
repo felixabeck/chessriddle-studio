@@ -497,9 +497,11 @@ agent-gate bash scripts/install-local.sh
   on 2026-11-16 (f-20261116-03). Exit 125 means `agent-gate` refused before anything started. This
   is how a pushed change reaches the application-menu entry Felix uses; nothing else updates it,
   and it is not a release or deployment. Report the installed short commit from
-  `~/.local/opt/chessriddle-studio/current/VERSION`. In a `build` run, only then release its run
-  lock (`bash ~/.claude/scripts/build-run-lock.sh release`) and remove the worktree it owns
-  (`kit worktree remove <path>`). If the build fails, the push stands and the failure is
+  `~/.local/opt/chessriddle-studio/current/VERSION`. When another session has already installed a
+  later commit that contains yours, the installer keeps it, says `nothing to install` and exits 0:
+  `VERSION` then names that later commit, and yours counts as installed. In a `build` run, only
+  then release its run lock (`bash ~/.claude/scripts/build-run-lock.sh release`) and remove the
+  worktree it owns (`kit worktree remove <path>`). If the build fails, the push stands and the failure is
   reported as its own blocker — the previous installed copy keeps running.
 - If **red**, read the failing tests from `gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs`
   (because `gh run view --log-failed` returned nothing for these runs on 2026-09-19) and run

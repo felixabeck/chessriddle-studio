@@ -886,3 +886,84 @@ test("refuses when a stub build unsets upstream", async (t) => {
   const result = run(f, undefined, []);
   await assertRefusedNothingInstalled(result, f.install, /has no configured upstream/u);
 });
+
+/** Installs a pushed commit, then returns the checkout to the pushed commit before it. */
+async function installLaterThenCheckOutOlder(t) {
+  const f = await fixture(t);
+  await writePnpmStub(f, `touch "${join(f.base, "build-started")}"`);
+  const older = git(f.repo, "rev-parse", "HEAD");
+  git(f.repo, "commit", "--allow-empty", "-m", "later");
+  git(f.repo, "push");
+  const later = git(f.repo, "rev-parse", "HEAD");
+  const first = run(f, undefined, []);
+  assert.equal(first.status, 0, first.stderr);
+  const installed = await readlink(join(f.install, "current"));
+  await rm(join(f.base, "build-started"));
+  git(f.repo, "reset", "--hard", older);
+  return { f, older, later, installed };
+}
+
+async function installedCommit(install) {
+  const text = await readFile(join(install, "current/VERSION"), "utf8");
+  return /^commit (.+)$/mu.exec(text)?.[1];
+}
+
+test("an older pushed commit leaves the installed later build in place without building", async (t) => {
+  const { f, installed } = await installLaterThenCheckOutOlder(t);
+  const result = run(f, undefined, []);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /nothing to install: the installed build [0-9a-f]{9} already contains/u,
+  );
+  assert.equal(await readlink(join(f.install, "current")), installed);
+  await assert.rejects(lstat(join(f.install, "previous")), { code: "ENOENT" });
+  await assert.rejects(lstat(join(f.base, "build-started")), { code: "ENOENT" });
+});
+
+test("a later pushed commit is installed over an older build", async (t) => {
+  const { f, later, installed } = await installLaterThenCheckOutOlder(t);
+  git(f.repo, "reset", "--hard", later);
+  git(f.repo, "commit", "--allow-empty", "-m", "newest");
+  git(f.repo, "push");
+  const result = run(f, undefined, []);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(await installedCommit(f.install), git(f.repo, "rev-parse", "HEAD"));
+  assert.equal(await readlink(join(f.install, "previous")), installed);
+});
+
+test("--force installs an older pushed commit over a later build", async (t) => {
+  const { f, older, installed } = await installLaterThenCheckOutOlder(t);
+  const result = run(f, undefined, ["--force"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(await installedCommit(f.install), older);
+  assert.equal(await readlink(join(f.install, "previous")), installed);
+});
+
+test("the installed commit itself is installed again", async (t) => {
+  const { f, later, installed } = await installLaterThenCheckOutOlder(t);
+  git(f.repo, "reset", "--hard", later);
+  const result = run(f, undefined, []);
+  assert.equal(result.status, 0, result.stderr);
+  assert.notEqual(await readlink(join(f.install, "current")), installed);
+  assert.equal(await installedCommit(f.install), later);
+});
+
+test("an older pushed commit replaces an unreviewed, unknown or unnamed installed build", async (t) => {
+  const cases = {
+    unreviewed: (text) =>
+      text.replace("provenance reviewed", "provenance UNREVIEWED (dirty tree, --force)"),
+    "unknown commit": (text) => text.replace(/^commit .+$/mu, `commit ${"a".repeat(40)}`),
+    "no VERSION": () => null,
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const { f, older, installed } = await installLaterThenCheckOutOlder(t);
+    const version = join(installed, "VERSION");
+    const changed = change(await readFile(version, "utf8"));
+    if (changed === null) await rm(version);
+    else await writeFile(version, changed);
+    const result = run(f, undefined, []);
+    assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    assert.equal(await installedCommit(f.install), older, name);
+  }
+});

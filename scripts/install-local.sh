@@ -6,7 +6,11 @@
 #   bash scripts/install-local.sh                 build from HEAD, then install
 #   bash scripts/install-local.sh --no-build --force
 #       install the build already in target/release as UNREVIEWED
-#   bash scripts/install-local.sh --force         permit a dirty tree, unpushed HEAD, or a tree/HEAD change during the build
+#   bash scripts/install-local.sh --force         permit a dirty tree, unpushed HEAD, a tree/HEAD change during the build,
+#                                                 or replacing an installed later commit with this older one
+#
+# Without --force, an installed reviewed build of a later commit that contains HEAD stays: the
+# installer says so and exits 0 without building.
 #
 # The desktop entry launches current/bin/chessriddle-studio directly, because a GTK window takes its
 # Wayland app id from argv[0] and Plasma matches a window to a launcher by that id. The entry is
@@ -101,6 +105,18 @@ refuse_if_upstream_unusable() {
   fi
 }
 
+# Prints the installed commit when it is a reviewed build of a later commit that contains HEAD.
+# Parallel sessions push and install in any order, so the last installer may hold the older commit.
+installed_later_commit() {
+  local version="$ROOT/current/VERSION" installed
+  [ -f "$version" ] && grep -qx 'provenance reviewed' "$version" || return 1
+  installed="$(sed -n 's/^commit \([0-9a-f]\{40\}\)$/\1/p' "$version")"
+  [ -n "$installed" ] && [ "$installed" != "$head" ] || return 1
+  # An installed commit this checkout does not know proves no order.
+  git -C "$REPO" merge-base --is-ancestor "$head" "$installed" 2>/dev/null || return 1
+  printf '%s\n' "$installed"
+}
+
 mkdir -p "$ROOT"
 lock_file="$ROOT/.install.lock"
 exec {lock_fd}>"$lock_file"
@@ -141,6 +157,10 @@ if [ "$build" -eq 0 ]; then
   fi
   provenance="UNREVIEWED (prebuilt binary, --force)"
 else
+  if [ "$force" -eq 0 ] && later_commit="$(installed_later_commit)"; then
+    echo "nothing to install: the installed build ${later_commit:0:9} already contains $short (--force replaces it)"
+    exit 0
+  fi
   echo "building release binary from $short …"
   (cd "$REPO" && pnpm build)
   evaluate_tree
