@@ -43991,7 +43991,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### On Windows some engines silently find no endgame tablebases, because Studio sends the folder in the `\\?\` form
 
-* **ID:** f-20261230-24 · **Status:** open · **Area:** engine-uci · **Root:** windows-verbatim-path-to-program · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-24 · **Status:** handled · **Area:** engine-uci · **Root:** windows-verbatim-path-to-program · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; found by the agent that checked the speech helper, then read again in the code by the orchestrator.
 * **Where:** `src-tauri/src/infra/path_authority/mod.rs:1536-1539` (`uci_value` on Windows), `:3145` (canonical path of the chosen folder), `:1262` (`native_shell_path`)
@@ -44001,6 +44001,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Proof:** in `windows_engine_resource_directory_lease_carries_its_target` (CI `rust-windows-test`), open `<value>/tablebase` with a forward slash: red today.
 * **Prior art:** f-20260914-12 made folder options work on Windows; its tests check only that the value is not empty and contains the folder name. No entry for the path form.
 * **Root evidence:** both entries hand another program a path in the Windows form `\\?\C:\...`, which comes from `fs::canonicalize` (`src-tauri/src/infra/path_authority/default_dirs.rs:385`) or the canonical binding in `src-tauri/src/infra/path_authority/mod.rs`; that program appends a name with `/`, which Windows does not treat as a separator in this form.
+* **Handled 2026-12-30 (Claude Code, Opus 5.6, drain session):** the Windows `EngineResourceLease::uci_value` returns `native_shell_path(&self.target)`, so engines get `D:\syzygy` instead of `\\?\D:\syzygy`; the lease keeps its canonical target. `windows_engine_resource_directory_lease_carries_its_target` now opens `<value>/tablebase` with a forward slash (runs in CI `rust-windows-test`).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c522146599c4e7f64b07dc08787ece1e29fffd954fa8bdf000f9efc8289f074f","header_sha256":"714c488f15737444f03b3fe75e8192c24a4588e9ebc53ee701bae51fafe9d912","header_status":"handled","input_sha256":"b995fd3979fb9602da310a6c583bfdbfe33b628a72ae9bf468cc1988a64e2384","kind":"mutation-receipt","operation":"faf5f9470ac215555c1e8235c7bbac35eaadfbb91e71966e252da40a3f2892e1","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-24"],"target":"f-20261230-24","v":1} -->
 
 ### When the sound output ends during a reading, "Stop" never finishes and later readings stay silent until Studio restarts
 
