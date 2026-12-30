@@ -65,6 +65,13 @@
   height: min(20rem, 60vh);
 }
 
+/* Without an engine there is no list to scroll: the hint and the install button set the height, so
+   large text cannot push them over the card's edge. */
+.page[data-compact] .listPanel[data-empty] {
+  height: auto;
+  min-height: min(20rem, 60vh);
+}
+
 .page[data-compact] .engineName :where(svg, img) {
   max-width: 100%;
 }

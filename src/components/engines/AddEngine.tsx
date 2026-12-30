@@ -20,6 +20,8 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { cancelDownloadJob, useDownloadJob } from "@/hooks/downloadJobs";
 import { enginesAtom } from "@/state/atoms";
 import AppModal from "../common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "../common/useDiscardGuard";
+import { wrappingButton } from "../common/wrappingButton";
 import {
   type LocalEngine,
   type DefaultEngine,
@@ -55,6 +57,8 @@ function AddEngine({
   const { defaultEngines, error, isLoading } = useDefaultEngines(os, opened);
   // The catalog page lists every way to add an engine; the file form replaces it until Back.
   const [view, setView] = useState<"catalog" | "file">("catalog");
+  // The id of the form whose save is running.
+  const [savingForm, setSavingForm] = useState<string | null>(null);
 
   const form = useForm<LocalEngine>({
     initialValues: {
@@ -72,127 +76,149 @@ function AddEngine({
   });
 
   // Leaving the file form unmounts it, which abandons its picked attachments, so its values and
-  // errors go too: the next visit starts from an empty form with a fresh id.
+  // errors go too: the next visit starts from an empty form with a fresh id, which
+  // also parts it from a save still running for the form left behind.
   const leaveFileForm = () => {
     form.reset();
     form.setFieldValue("id", crypto.randomUUID());
     setView("catalog");
   };
 
+  // Compared with the empty form this mounts with, which is also what `leaveFileForm` leaves. Not
+  // `form.isDirty()`: the fresh id alone would make an empty form count as changed.
+  const { name, filename, imageHandle, elo } = form.values;
+  const { changed } = useFilledDraft(JSON.stringify([name, filename, imageHandle, elo]));
+  const { requestClose, requestLeave, question } = useDiscardGuard({
+    opened,
+    // A running save holds the input and goes on without the form, so leaving discards nothing.
+    changed: changed && savingForm !== form.values.id,
+    onClose: leaveFileForm,
+    testId: "add-engine-discard",
+  });
+
   return (
-    <AppModal
-      opened={opened}
-      onClose={() => {
-        setOpened(false);
-        leaveFileForm();
-      }}
-      title={t("Engines.Add.Title")}
-      size="80%"
-    >
-      {view === "file" ? (
-        <Stack gap="xs">
-          <Group>
-            <Button
-              variant="subtle"
-              size="xs"
-              leftSection={<ArrowLeft size="1rem" />}
-              onClick={leaveFileForm}
-            >
-              {t("Common.Back")}
-            </Button>
-          </Group>
-          <EngineForm
-            submitLabel={t("Common.Add")}
-            form={form}
-            onSubmit={async (values: LocalEngine) => {
-              const receipt = await setEngines((prev) => [
-                ...prev,
-                {
-                  ...values,
-                  id: crypto.randomUUID(),
-                },
-              ]);
-              return receipt;
-            }}
-            onSaved={() => {
-              setOpened(false);
-              leaveFileForm();
-            }}
-          />
-        </Stack>
-      ) : (
-        <Stack gap="lg">
-          <AddEngineSection
-            title={t("Common.Download")}
-            description={t("Engines.Add.Download.Desc")}
-          >
-            {isLoading && (
-              <Center>
-                <Loader />
-              </Center>
-            )}
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
-              {defaultEngines?.map((engine) => {
-                const card = manifestEngineInstallCard(engines, engine);
-                return (
-                  <EngineCard
-                    engine={engine}
-                    key={card.progressId ?? engine.path}
-                    progressId={card.progressId}
-                    initInstalled={card.initInstalled}
-                  />
-                );
-              })}
-              {error && (
-                <Alert icon={<AlertCircle size="1rem" />} title={t("Common.Error")} color="danger">
-                  {t(
-                    error instanceof EngineCatalogVerificationError
-                      ? "Engines.Add.ErrorCatalog"
-                      : "Engines.Add.ErrorFetch",
-                  )}
-                </Alert>
-              )}
-            </SimpleGrid>
-          </AddEngineSection>
-          <AddEngineSection
-            title={t("Engines.Add.Cloud")}
-            description={t("Engines.Add.Cloud.Desc")}
-          >
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
-              <CloudCard
-                engine={{
-                  id: crypto.randomUUID(),
-                  name: "ChessDB",
-                  type: "chessdb",
-                  url: "https://chessdb.cn",
-                }}
-                note={t("Engines.Add.Cloud.ChessDB.Note")}
-              />
-              <CloudCard
-                engine={{
-                  id: crypto.randomUUID(),
-                  name: "Lichess Cloud",
-                  type: "lichess",
-                  url: "https://lichess.org",
-                }}
-                note={t("Engines.Add.Cloud.Lichess.Note")}
-              />
-            </SimpleGrid>
-          </AddEngineSection>
-          <AddEngineSection title={t("Engines.Add.Own")} description={t("Engines.Add.Own.Desc")}>
+    <>
+      <AppModal
+        opened={opened}
+        onClose={() => requestLeave(() => setOpened(false))}
+        title={t("Engines.Add.Title")}
+        size="80%"
+      >
+        {view === "file" ? (
+          <Stack gap="xs">
             <Group>
               <Button
-                variant="default"
-                leftSection={<FolderOpen size="1rem" />}
-                onClick={() => setView("file")}
+                variant="subtle"
+                size="xs"
+                leftSection={<ArrowLeft size="1rem" />}
+                onClick={requestClose}
               >
-                {t("Engines.Add.FromFile")}
+                {t("Common.Back")}
               </Button>
             </Group>
-          </AddEngineSection>
-        </Stack>
-      )}
-    </AppModal>
+            <EngineForm
+              submitLabel={t("Common.Add")}
+              form={form}
+              onSubmit={async (values: LocalEngine) => {
+                setSavingForm(values.id);
+                try {
+                  return await setEngines((prev) => [
+                    ...prev,
+                    {
+                      ...values,
+                      id: crypto.randomUUID(),
+                    },
+                  ]);
+                } finally {
+                  setSavingForm((current) => (current === values.id ? null : current));
+                }
+              }}
+              onSaved={() => {
+                setOpened(false);
+                leaveFileForm();
+              }}
+            />
+          </Stack>
+        ) : (
+          <Stack gap="lg">
+            <AddEngineSection
+              title={t("Common.Download")}
+              description={t("Engines.Add.Download.Desc")}
+            >
+              {isLoading && (
+                <Center>
+                  <Loader />
+                </Center>
+              )}
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
+                {defaultEngines?.map((engine) => {
+                  const card = manifestEngineInstallCard(engines, engine);
+                  return (
+                    <EngineCard
+                      engine={engine}
+                      key={card.progressId ?? engine.path}
+                      progressId={card.progressId}
+                      initInstalled={card.initInstalled}
+                    />
+                  );
+                })}
+                {error && (
+                  <Alert
+                    icon={<AlertCircle size="1rem" />}
+                    title={t("Common.Error")}
+                    color="danger"
+                  >
+                    {t(
+                      error instanceof EngineCatalogVerificationError
+                        ? "Engines.Add.ErrorCatalog"
+                        : "Engines.Add.ErrorFetch",
+                    )}
+                  </Alert>
+                )}
+              </SimpleGrid>
+            </AddEngineSection>
+            <AddEngineSection
+              title={t("Engines.Add.Cloud")}
+              description={t("Engines.Add.Cloud.Desc")}
+            >
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
+                <CloudCard
+                  engine={{
+                    id: crypto.randomUUID(),
+                    name: "ChessDB",
+                    type: "chessdb",
+                    url: "https://chessdb.cn",
+                  }}
+                  note={t("Engines.Add.Cloud.ChessDB.Note")}
+                />
+                <CloudCard
+                  engine={{
+                    id: crypto.randomUUID(),
+                    name: "Lichess Cloud",
+                    type: "lichess",
+                    url: "https://lichess.org",
+                  }}
+                  note={t("Engines.Add.Cloud.Lichess.Note")}
+                />
+              </SimpleGrid>
+            </AddEngineSection>
+            <AddEngineSection title={t("Engines.Add.Own")} description={t("Engines.Add.Own.Desc")}>
+              <Group>
+                <Button
+                  variant="default"
+                  leftSection={<FolderOpen size="1rem" />}
+                  onClick={() => setView("file")}
+                  styles={wrappingButton}
+                >
+                  {t("Engines.Add.FromFile")}
+                </Button>
+              </Group>
+            </AddEngineSection>
+          </Stack>
+        )}
+      </AppModal>
+      {question}
+    </>
   );
 }
 

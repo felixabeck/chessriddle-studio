@@ -106,6 +106,21 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
         },
         {
+            name: "feedback-screenshot",
+            testMatch: /feedback-screenshot\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+        },
+        {
+            // The desktop app renders in WebKitGTK, which draws the captured page in its own way.
+            name: "feedback-screenshot-webkit",
+            testMatch: /feedback-screenshot\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1440, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "chessriddle-account",
             testMatch: /chessriddle-account\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1440, height: 900 }, colorScheme: "dark" },

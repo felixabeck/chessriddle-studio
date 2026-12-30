@@ -25,6 +25,7 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { match, P } from "ts-pattern";
 import DraftNumberInput from "@/components/common/DraftNumberInput";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/notifyError";
 import { enginesAtom } from "@/state/atoms";
 import type { EngineOwnerSaveReceipt } from "@/state/engineOwnerStorage";
@@ -572,6 +573,7 @@ function JSONModal({
   const { t } = useTranslation();
 
   const [value, setValue] = useState(JSON.stringify(engine, null, 2));
+  const { changed, markFilled } = useFilledDraft(value);
   const [error, setError] = useState<string | null>(null);
   const submission = useRef({ active: true, busy: false, initialized: false });
   const [saving, setSaving] = useState(false);
@@ -587,56 +589,67 @@ function JSONModal({
     if (opened && !submission.current.initialized) {
       submission.current.initialized = true;
       setValue(JSON.stringify(engine, null, 2));
+      markFilled();
       setError(null);
     }
-  }, [opened, engine]);
+  }, [opened, engine, markFilled]);
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    // A running save holds the text and goes on without the dialog, so closing discards nothing.
+    changed: changed && !saving,
+    onClose: toggleOpened,
+    testId: "engine-json-discard",
+  });
   return (
-    <AppModal
-      opened={opened}
-      onClose={toggleOpened}
-      title={t("Engines.Settings.EditJSON")}
-      size="xl"
-    >
-      <JsonInput
-        autosize
-        disabled={saving}
-        value={value}
-        onChange={(e) => {
-          if (submission.current.busy) return;
-          setValue(e);
-          setError(null);
-        }}
-        error={error}
-      />
-      <Space h="md" />
-      <Button
-        disabled={saving}
-        onClick={async () => {
-          const owner = submission.current;
-          if (owner.busy) return;
-          const parseRes = parsePersistedEngineJson(value);
-          if (parseRes.success) {
-            owner.busy = true;
-            setSaving(true);
-            try {
-              const receipt = await setEngine(parseRes.data);
-              if (receipt.saved && owner.active) {
-                setError(null);
-                toggleOpened();
-              }
-            } catch (error) {
-              notifyUnlessCancelled(t("Common.Error"), error);
-            } finally {
-              owner.busy = false;
-              if (owner.active) setSaving(false);
-            }
-          } else {
-            setError(t("Engines.Settings.InvalidConfiguration"));
-          }
-        }}
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        title={t("Engines.Settings.EditJSON")}
+        size="xl"
       >
-        {t("Common.Save")}
-      </Button>
-    </AppModal>
+        <JsonInput
+          autosize
+          disabled={saving}
+          value={value}
+          onChange={(e) => {
+            if (submission.current.busy) return;
+            setValue(e);
+            setError(null);
+          }}
+          error={error}
+        />
+        <Space h="md" />
+        <Button
+          disabled={saving}
+          onClick={async () => {
+            const owner = submission.current;
+            if (owner.busy) return;
+            const parseRes = parsePersistedEngineJson(value);
+            if (parseRes.success) {
+              owner.busy = true;
+              setSaving(true);
+              try {
+                const receipt = await setEngine(parseRes.data);
+                if (receipt.saved && owner.active) {
+                  setError(null);
+                  toggleOpened();
+                }
+              } catch (error) {
+                notifyUnlessCancelled(t("Common.Error"), error);
+              } finally {
+                owner.busy = false;
+                if (owner.active) setSaving(false);
+              }
+            } else {
+              setError(t("Engines.Settings.InvalidConfiguration"));
+            }
+          }}
+        >
+          {t("Common.Save")}
+        </Button>
+      </AppModal>
+      {question}
+    </>
   );
 }

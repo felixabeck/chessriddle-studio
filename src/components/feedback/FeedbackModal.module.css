@@ -29,3 +29,17 @@
 .typeControl :global(.mantine-SegmentedControl-label) {
   white-space: normal;
 }
+
+.imagePreview {
+  display: block;
+  max-width: 100%;
+  cursor: zoom-in;
+}
+
+.imagePreview img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 6rem;
+  object-fit: contain;
+}

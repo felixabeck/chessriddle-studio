@@ -760,6 +760,11 @@ test.each(["valid", "invalid"] as const)(
         .querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t("Common.Close")}"]`)!
         .click(),
     );
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="engine-json-discard-confirm"]')!
+        .click(),
+    );
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     await act(async () => button("Edit JSON").click());
     const reopened = document.querySelector('[role="dialog"]')!;

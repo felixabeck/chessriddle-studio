@@ -52,7 +52,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
   Trans: () => null,
 }));
-vi.mock("../common/AppModal", () => ({ default: () => null }));
+vi.mock("../common/AppModal", () => ({ default: () => null, AppModal: () => null }));
 vi.mock("../common/ConfirmModal", () => ({ default: () => null }));
 vi.mock("../common/GoModeInput", () => ({ default: () => null }));
 vi.mock("../common/OpenFolderButton", () => ({ default: () => null }));

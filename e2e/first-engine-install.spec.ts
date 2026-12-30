@@ -12,6 +12,7 @@ import {
     goToEngines,
     goToBoards,
     preserveStorageForReload,
+    seedAnalysisEngines,
 } from "./fixtures";
 
 const stockfish = catalog.find(
@@ -226,4 +227,91 @@ test("an existing engines key leaves the profile untouched and offers the fallba
     const observations = await assertNoAutomaticInstall(page);
     expect(observations.every(({ marker }) => marker === null)).toBe(true);
     await expect(page.getByRole("status").filter({ hasText: "Stockfish" })).toHaveCount(0);
+});
+
+test.describe("without an engine, at 200% text on a small screen", () => {
+    test.use({ appLocale: "de-DE" });
+
+    for (const size of [
+        { width: 1366, height: 768 },
+        { width: 1280, height: 720 },
+        { width: 800, height: 600 },
+    ]) {
+        test(`the install button stays inside its card at ${size.width}x${size.height}`, async ({
+            page,
+        }, testInfo) => {
+            test.skip(
+                testInfo.project.name !== "first-engine-install-scaled",
+                "Only large text makes the hint higher than the card.",
+            );
+            await page.addInitScript(
+                (engines) => localStorage.setItem("engines", engines),
+                serializeStorageValue([]),
+            );
+            await page.setViewportSize(size);
+            await page.goto("/engines");
+            const button = page.getByRole("button", { name: "Stockfish installieren" });
+            await expect(button).toBeEnabled();
+            const card = page.locator("[data-empty]").filter({ has: button });
+            const [outer, inner] = [(await card.boundingBox())!, (await button.boundingBox())!];
+            expect(inner.y + inner.height).toBeLessThan(outer.y + outer.height);
+            await button.evaluate((element) => element.scrollIntoView({ block: "center" }));
+            await page.screenshot({ path: testInfo.outputPath("empty-engines.png") });
+            // Neither edge of the button lies under the card below.
+            expect(
+                await button.evaluate((element) => {
+                    const { x, y, width, height } = element.getBoundingClientRect();
+                    return [y + 3, y + height - 3].map((edge) =>
+                        element.contains(document.elementFromPoint(x + width / 2, edge)),
+                    );
+                }),
+            ).toEqual([true, true]);
+
+            await page.getByRole("button", { name: "Neu hinzufügen", exact: true }).click();
+            const fromFile = page.getByRole("button", { name: "Engine aus Datei hinzufügen…" });
+            await fromFile.scrollIntoViewIfNeeded();
+            await assertButtonGlyphsUnclipped(fromFile);
+            expect(
+                await fromFile
+                    .locator(".mantine-Button-label")
+                    .evaluate((label) => label.scrollWidth - label.clientWidth),
+            ).toBe(0);
+            await page.screenshot({ path: testInfo.outputPath("add-engine.png") });
+        });
+    }
+});
+
+test("in the narrow layout a long engine list scrolls inside its card", async ({
+    page,
+}, testInfo) => {
+    test.skip(
+        testInfo.project.name !== "first-engine-install-scaled",
+        "The layout with large text on a small screen.",
+    );
+    await seedAnalysisEngines(
+        page,
+        Array.from({ length: 8 }, (_, index) => ({
+            id: `engine-${index}`,
+            name: `Engine ${index}`,
+            handleId: `binary-${index}`,
+        })),
+    );
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto("/engines");
+    const list = page
+        .locator(".mantine-ScrollArea-viewport")
+        .filter({ hasText: "Engine 7" })
+        .first();
+    await expect(list).toBeVisible();
+    const sizes = await list.evaluate((viewport) => ({
+        shown: viewport.clientHeight,
+        content: viewport.scrollHeight,
+        card: viewport.closest(".mantine-Paper-root")!.getBoundingClientRect().height,
+        limit: Math.min(
+            20 * parseFloat(getComputedStyle(document.documentElement).fontSize),
+            0.6 * window.innerHeight,
+        ),
+    }));
+    expect(sizes.content).toBeGreaterThan(sizes.shown);
+    expect(Math.abs(sizes.card - sizes.limit)).toBeLessThanOrEqual(1);
 });

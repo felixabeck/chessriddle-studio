@@ -3,10 +3,9 @@ import { AppModal } from "@/components/common/AppModal";
 import classes from "./PictureThumbnail.module.css";
 
 /**
- * A picture shown small beside a board for comparison, which opens larger on click: a lesson's
- * picture in the lesson dialog and on its card, and a picture of an imported document on the
- * import's review (plan 5c), and the pictures of a Coach question. The picture is a
- * data URL held by the caller.
+ * A picture shown small, which opens larger on click: a lesson's picture in the lesson dialog and
+ * on its card, a picture of an imported document on the import's review, the pictures of a Coach
+ * question and the picture of a feedback message. The picture is a data URL held by the caller.
  */
 export function PictureThumbnail({
   src,

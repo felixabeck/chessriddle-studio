@@ -262,7 +262,7 @@ vi.mock("../common/ConfirmModal", () => ({
     ) : null;
   },
 }));
-vi.mock("../common/AppModal", () => ({ default: () => null }));
+vi.mock("../common/AppModal", () => ({ default: () => null, AppModal: () => null }));
 vi.mock("../common/GenericCard", () => ({ default: () => null }));
 vi.mock("../common/GoModeInput", () => ({
   default: ({ help }: { help?: React.ReactNode }) => <p data-testid="go-help">{help}</p>,

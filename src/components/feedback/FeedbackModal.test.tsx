@@ -29,27 +29,36 @@ vi.mock("react-i18next", () => ({
     </span>
   ),
 }));
-vi.mock("../common/AppModal", () => ({
-  default: ({
+vi.mock("../common/AppModal", () => {
+  const AppModal = ({
     children,
     opened,
     title,
     onClose,
+    pending,
+    "data-testid": testId = "dialog",
   }: {
     children: ReactNode;
     opened: boolean;
     title?: string;
     onClose?: () => void;
+    pending?: boolean;
+    "data-testid"?: string;
   }) =>
     opened ? (
-      <div data-testid="dialog" data-title={title}>
-        <button type="button" data-testid="dialog-close" onClick={onClose}>
+      <div data-testid={testId} data-title={title}>
+        <button
+          type="button"
+          data-testid={`${testId}-close`}
+          onClick={pending ? undefined : onClose}
+        >
           close
         </button>
         {children}
       </div>
-    ) : null,
-}));
+    ) : null;
+  return { default: AppModal, AppModal };
+});
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 vi.mock("html-to-image", () => ({
   toPng: mocks.toPng,
@@ -126,6 +135,9 @@ vi.mock("@mantine/core", () => ({
     </div>
   ),
   Stack: ({ children }: HTMLAttributes<HTMLDivElement>) => <div>{children}</div>,
+  UnstyledButton: (props: ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button type="button" {...props} />
+  ),
   Text: ({ children, ...props }: HTMLAttributes<HTMLParagraphElement>) => (
     <p {...props}>{children}</p>
   ),
@@ -647,11 +659,26 @@ test("capture success attaches and previews the image", async () => {
   expect(mocks.toPng.mock.calls[0]?.[1]).toMatchObject({
     pixelRatio: 2,
     cacheBust: true,
-    skipFonts: true,
   });
+  // Without the page's own fonts the text is wider than its boxes and gets cut off.
+  expect(mocks.toPng.mock.calls[0]?.[1]).not.toHaveProperty("skipFonts");
 });
 
-test("capture filter excludes dialog, presentation, and notifications", async () => {
+test("a click on the picture shows it large, and Remove takes it away", async () => {
+  await renderModal();
+  await takeScreenshot();
+  const large = () => container.querySelector("[data-testid='feedback-image-large']");
+  expect(large()).toBeNull();
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>("[data-testid='feedback-image']")?.click();
+  });
+  expect(large()?.getAttribute("src")).toBe(SMALL_PNG);
+  await removeAttachedImage();
+  await takeScreenshot();
+  expect(large()).toBeNull();
+});
+
+test("capture filter excludes only the feedback dialog and the notifications", async () => {
   await renderModal();
   await takeScreenshot();
   const filter = mocks.toPng.mock.calls[0]?.[1]?.filter as
@@ -659,14 +686,15 @@ test("capture filter excludes dialog, presentation, and notifications", async ()
     | undefined;
   expect(typeof filter).toBe("function");
   const dialog = document.createElement("div");
-  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("data-feedback-dialog", "true");
   const presentation = document.createElement("div");
   presentation.setAttribute("role", "presentation");
   const notificationsRoot = document.createElement("div");
   notificationsRoot.className = "mantine-Notifications-root";
   const ordinary = document.createElement("div");
   expect(filter!(dialog)).toBe(false);
-  expect(filter!(presentation)).toBe(false);
+  // Board tabs, Library sections and folder rows carry this role.
+  expect(filter!(presentation)).toBe(true);
   expect(filter!(notificationsRoot)).toBe(false);
   expect(filter!(ordinary)).toBe(true);
 });

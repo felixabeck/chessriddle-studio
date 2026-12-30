@@ -98,7 +98,12 @@ export default function EnginesPage() {
         px={compact ? "xs" : "md"}
         pb="md"
       >
-        <Paper withBorder style={{ borderWidth: 2 }} className={classes.listPanel}>
+        <Paper
+          withBorder
+          style={{ borderWidth: 2 }}
+          className={classes.listPanel}
+          data-empty={!hasEngines || undefined}
+        >
           <Stack gap={0} h="100%" mih={0}>
             <Group p="xs" gap="xs">
               <Input

@@ -154,6 +154,9 @@ vi.mock("../common/AppModal", () => ({
       {children}
     </div>
   ),
+  // The discard question.
+  AppModal: ({ opened, children }: { opened: boolean; children: React.ReactNode }) =>
+    opened ? <div>{children}</div> : null,
 }));
 vi.mock("../common/ProgressButton", async (original) => {
   const { mockProgressButton } = await import("@/tests/progressButtonTestHarness");
@@ -231,6 +234,8 @@ function buttonByText(text: string): HTMLButtonElement {
   if (!button) throw new Error(`no button ${text}`);
   return button;
 }
+
+const DISCARD = "Coach.Notebook.GameNote.Discard";
 
 async function openFileForm() {
   await act(async () => buttonByText("Engines.Add.FromFile").click());
@@ -355,6 +360,7 @@ test("the file form replaces the sections until Back, and closing returns to the
   await act(async () => mocks.form!.setFieldError("name", "stale"));
 
   await act(async () => buttonByText("Common.Back").click());
+  await act(async () => buttonByText(DISCARD).click());
   expect(host.querySelector("form")).toBeNull();
   expect(host.querySelectorAll("h4")).toHaveLength(3);
 
@@ -366,6 +372,8 @@ test("the file form replaces the sections until Back, and closing returns to the
 
   await act(async () => mocks.form!.setValues({ name: "Typed again" }));
   await act(async () => buttonByText("Common.Close").click());
+  expect(setOpened).not.toHaveBeenCalled();
+  await act(async () => buttonByText(DISCARD).click());
   expect(setOpened).toHaveBeenCalledWith(false);
   expect(host.querySelector("form")).toBeNull();
   await openFileForm();

@@ -18,6 +18,8 @@ import { EmojiLabel } from "@/components/common/Emoji";
 import ExternalLink from "@/components/common/ExternalLink";
 import { emojiOf } from "@/components/common/iconCatalog";
 import { IconAction } from "@/components/common/IconAction";
+import { PictureThumbnail } from "@/components/coach/PictureThumbnail";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { wrappingButton } from "@/components/common/wrappingButton";
 import classes from "./FeedbackModal.module.css";
 import { FEEDBACK_MAX_MESSAGE, FEEDBACK_MIN_MESSAGE } from "./openFeedbackContext";
@@ -125,10 +127,13 @@ function estimatedDataUrlBytes(dataUrl: string): number {
   return (payload.length * 3) / 4 - padding;
 }
 
+// Marks the root of this dialog, which holds its backdrop too, so a screenshot shows the page
+// without both.
+const FEEDBACK_DIALOG_ATTRIBUTE = "data-feedback-dialog";
+
 function captureFilter(node: HTMLElement): boolean {
   if (!(node instanceof Element)) return true;
-  const role = node.getAttribute("role");
-  if (role === "dialog" || role === "presentation") return false;
+  if (node.hasAttribute(FEEDBACK_DIALOG_ATTRIBUTE)) return false;
   if (node.classList.contains("mantine-Notifications-root")) return false;
   return true;
 }
@@ -144,6 +149,7 @@ export default function FeedbackModal({
   const [message, setMessage] = useState(initialMessage ?? "");
   const [email, setEmail] = useState("");
   const [image, setImage] = useState<string | null>(null);
+  const [imageEnlarged, setImageEnlarged] = useState(false);
   const [attachmentId, setAttachmentId] = useState(0);
   const [pending, setPending] = useState(false);
   const [attaching, setAttaching] = useState(false);
@@ -173,6 +179,19 @@ export default function FeedbackModal({
     messageLength <= FEEDBACK_MAX_MESSAGE &&
     emailError === "";
 
+  const { changed, markFilled } = useFilledDraft(
+    JSON.stringify([feedbackType, message, email, image !== null]),
+  );
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed,
+    onClose: () => {
+      resetForm();
+      onClose();
+    },
+    testId: "feedback-discard",
+  });
+
   function resetForm() {
     attachmentGeneration.current += 1;
     keyRef.current = null;
@@ -181,16 +200,12 @@ export default function FeedbackModal({
     setMessage("");
     setEmail("");
     setImage(null);
+    setImageEnlarged(false);
     setAttachmentId(0);
     setPending(false);
     setAttaching(false);
     setError("");
-  }
-
-  function handleClose() {
-    if (pending) return;
-    resetForm();
-    onClose();
+    markFilled();
   }
 
   function setAttachment(nextImage: string | null) {
@@ -202,6 +217,7 @@ export default function FeedbackModal({
   function removeImage() {
     attachmentGeneration.current += 1;
     setAttaching(false);
+    setImageEnlarged(false);
     setAttachment(null);
   }
 
@@ -209,7 +225,6 @@ export default function FeedbackModal({
     return {
       pixelRatio,
       cacheBust: true,
-      skipFonts: true,
       filter: captureFilter,
     };
   }
@@ -331,180 +346,188 @@ export default function FeedbackModal({
   }
 
   return (
-    <AppModal
-      opened={opened}
-      onClose={handleClose}
-      pending={pending}
-      title={t("Feedback.Title")}
-      classNames={{ title: classes.title }}
-    >
-      <form
-        className={classes.form}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        pending={pending}
+        title={t("Feedback.Title")}
+        classNames={{ title: classes.title }}
+        {...{ [FEEDBACK_DIALOG_ATTRIBUTE]: true }}
       >
-        <Stack>
-          <div>
-            <Text size="sm" fw={500} mb={4}>
-              {t("Feedback.Type")}
-            </Text>
-            <SegmentedControl
-              fullWidth
-              className={classes.typeControl}
-              value={feedbackType}
-              onChange={(value) => setFeedbackType(value as FeedbackType)}
-              data={[
-                {
-                  value: "bug",
-                  label: <EmojiLabel glyph={emojiOf("bug")} label={t("Feedback.Type.Bug")} />,
-                },
-                {
-                  value: "suggestion",
-                  label: (
-                    <EmojiLabel
-                      glyph={emojiOf("suggestion")}
-                      label={t("Feedback.Type.Suggestion")}
-                    />
-                  ),
-                },
-                {
-                  value: "praise",
-                  label: <EmojiLabel glyph={emojiOf("praise")} label={t("Feedback.Type.Praise")} />,
-                },
-                {
-                  value: "other",
-                  label: (
-                    <EmojiLabel glyph={emojiOf("otherFeedback")} label={t("Feedback.Type.Other")} />
-                  ),
-                },
-              ]}
-              disabled={pending}
-            />
-          </div>
-          <Textarea
-            label={t("Feedback.Message")}
-            description={t("Feedback.MessageHint", {
-              length: messageLength,
-              max: FEEDBACK_MAX_MESSAGE,
-              min: FEEDBACK_MIN_MESSAGE,
-            })}
-            autosize
-            minRows={4}
-            value={message}
-            onChange={(event) => setMessage(event.currentTarget.value)}
-            disabled={pending}
-            data-autofocus
-          />
-          <TextInput
-            label={t("Feedback.Email")}
-            description={t("Feedback.EmailNote")}
-            value={email}
-            onChange={(event) => setEmail(event.currentTarget.value)}
-            error={emailError || undefined}
-            disabled={pending}
-            autoComplete="email"
-            inputMode="email"
-          />
-          <div>
-            <Text size="sm" fw={500} mb={4}>
-              {t("Feedback.Image")}
-            </Text>
-            <Group>
-              <Button
-                type="button"
-                variant="default"
-                leftSection={<Camera size="1rem" />}
-                onClick={() => void captureScreenshot()}
+        <form
+          className={classes.form}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
+          <Stack>
+            <div>
+              <Text size="sm" fw={500} mb={4}>
+                {t("Feedback.Type")}
+              </Text>
+              <SegmentedControl
+                fullWidth
+                className={classes.typeControl}
+                value={feedbackType}
+                onChange={(value) => setFeedbackType(value as FeedbackType)}
+                data={[
+                  {
+                    value: "bug",
+                    label: <EmojiLabel glyph={emojiOf("bug")} label={t("Feedback.Type.Bug")} />,
+                  },
+                  {
+                    value: "suggestion",
+                    label: (
+                      <EmojiLabel
+                        glyph={emojiOf("suggestion")}
+                        label={t("Feedback.Type.Suggestion")}
+                      />
+                    ),
+                  },
+                  {
+                    value: "praise",
+                    label: (
+                      <EmojiLabel glyph={emojiOf("praise")} label={t("Feedback.Type.Praise")} />
+                    ),
+                  },
+                  {
+                    value: "other",
+                    label: (
+                      <EmojiLabel
+                        glyph={emojiOf("otherFeedback")}
+                        label={t("Feedback.Type.Other")}
+                      />
+                    ),
+                  },
+                ]}
                 disabled={pending}
+              />
+            </div>
+            <Textarea
+              label={t("Feedback.Message")}
+              description={t("Feedback.MessageHint", {
+                length: messageLength,
+                max: FEEDBACK_MAX_MESSAGE,
+                min: FEEDBACK_MIN_MESSAGE,
+              })}
+              autosize
+              minRows={4}
+              value={message}
+              onChange={(event) => setMessage(event.currentTarget.value)}
+              disabled={pending}
+              data-autofocus
+            />
+            <TextInput
+              label={t("Feedback.Email")}
+              description={t("Feedback.EmailNote")}
+              value={email}
+              onChange={(event) => setEmail(event.currentTarget.value)}
+              error={emailError || undefined}
+              disabled={pending}
+              autoComplete="email"
+              inputMode="email"
+            />
+            <div>
+              <Text size="sm" fw={500} mb={4}>
+                {t("Feedback.Image")}
+              </Text>
+              <Group>
+                <Button
+                  type="button"
+                  variant="default"
+                  leftSection={<Camera size="1rem" />}
+                  onClick={() => void captureScreenshot()}
+                  disabled={pending}
+                  styles={wrappingButton}
+                >
+                  {t("Feedback.TakeScreenshot")}
+                </Button>
+                <FileButton
+                  onChange={(file) => {
+                    if (file) acceptImageFile(file);
+                  }}
+                  accept={ACCEPTED_IMAGE_TYPES.join(",")}
+                  disabled={pending}
+                >
+                  {(props) => (
+                    <Button
+                      type="button"
+                      variant="default"
+                      leftSection={<ImagePlus size="1rem" />}
+                      disabled={pending}
+                      styles={wrappingButton}
+                      {...props}
+                    >
+                      {t("Feedback.ChooseImage")}
+                    </Button>
+                  )}
+                </FileButton>
+              </Group>
+              {image && (
+                <div
+                  style={{
+                    position: "relative",
+                    display: "inline-block",
+                    maxWidth: "100%",
+                    marginTop: 8,
+                  }}
+                >
+                  <PictureThumbnail
+                    src={image}
+                    alt={t("Feedback.ImagePreview")}
+                    showLargerLabel={t("Coach.Notebook.Picture.ShowLarger")}
+                    open={imageEnlarged}
+                    onOpenChange={setImageEnlarged}
+                    thumbnailTestId="feedback-image"
+                    largeTestId="feedback-image-large"
+                    className={classes.imagePreview}
+                  />
+                  <IconAction
+                    label={t("Feedback.RemoveImage")}
+                    color="danger"
+                    variant="filled"
+                    size="sm"
+                    disabled={pending}
+                    onClick={removeImage}
+                    style={{ position: "absolute", top: -8, right: -8 }}
+                  >
+                    <X size="1rem" />
+                  </IconAction>
+                </div>
+              )}
+            </div>
+            <Text size="sm" c="dimmed">
+              {t("Feedback.MetadataNote")}
+            </Text>
+            <Text size="sm">
+              <Trans
+                i18nKey="Feedback.Privacy"
+                components={{
+                  privacy: <ExternalLink href={PRIVACY_URL} />,
+                }}
+              />
+            </Text>
+            {error && (
+              <Text c="danger" role="alert">
+                {error}
+              </Text>
+            )}
+            <Group justify="right">
+              <Button
+                type="submit"
+                loading={pending}
+                disabled={!canSubmit || attaching}
                 styles={wrappingButton}
               >
-                {t("Feedback.TakeScreenshot")}
+                {t("Feedback.Submit")}
               </Button>
-              <FileButton
-                onChange={(file) => {
-                  if (file) acceptImageFile(file);
-                }}
-                accept={ACCEPTED_IMAGE_TYPES.join(",")}
-                disabled={pending}
-              >
-                {(props) => (
-                  <Button
-                    type="button"
-                    variant="default"
-                    leftSection={<ImagePlus size="1rem" />}
-                    disabled={pending}
-                    styles={wrappingButton}
-                    {...props}
-                  >
-                    {t("Feedback.ChooseImage")}
-                  </Button>
-                )}
-              </FileButton>
             </Group>
-            {image && (
-              <div
-                style={{
-                  position: "relative",
-                  display: "inline-block",
-                  maxWidth: "100%",
-                  marginTop: 8,
-                }}
-              >
-                <img
-                  src={image}
-                  alt={t("Feedback.ImagePreview")}
-                  style={{
-                    height: "6rem",
-                    width: "auto",
-                    maxWidth: "100%",
-                    objectFit: "contain",
-                    display: "block",
-                  }}
-                />
-                <IconAction
-                  label={t("Feedback.RemoveImage")}
-                  color="danger"
-                  variant="filled"
-                  size="sm"
-                  disabled={pending}
-                  onClick={removeImage}
-                  style={{ position: "absolute", top: -8, right: -8 }}
-                >
-                  <X size="1rem" />
-                </IconAction>
-              </div>
-            )}
-          </div>
-          <Text size="sm" c="dimmed">
-            {t("Feedback.MetadataNote")}
-          </Text>
-          <Text size="sm">
-            <Trans
-              i18nKey="Feedback.Privacy"
-              components={{
-                privacy: <ExternalLink href={PRIVACY_URL} />,
-              }}
-            />
-          </Text>
-          {error && (
-            <Text c="danger" role="alert">
-              {error}
-            </Text>
-          )}
-          <Group justify="right">
-            <Button
-              type="submit"
-              loading={pending}
-              disabled={!canSubmit || attaching}
-              styles={wrappingButton}
-            >
-              {t("Feedback.Submit")}
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </AppModal>
+          </Stack>
+        </form>
+      </AppModal>
+      {question}
+    </>
   );
 }

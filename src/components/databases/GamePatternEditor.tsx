@@ -21,6 +21,7 @@ import type {
   SideMaterial,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
+import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import {
   completeGamePattern,
   type CompleteGamePattern,
@@ -215,9 +216,18 @@ export function GamePatternEditor({
     value ? completeGamePattern(value) : emptyGamePattern(),
   );
   const [brush, setBrush] = useState<Brush>("whitePawn");
+  const { changed, markFilled } = useFilledDraft(JSON.stringify(pattern));
   useEffect(() => {
-    if (opened) setPattern(value ? completeGamePattern(value) : emptyGamePattern());
-  }, [opened, value]);
+    if (!opened) return;
+    setPattern(value ? completeGamePattern(value) : emptyGamePattern());
+    markFilled();
+  }, [opened, value, markFilled]);
+  const { requestClose, question } = useDiscardGuard({
+    opened,
+    changed,
+    onClose,
+    testId: "pattern-discard",
+  });
 
   const loadable = (presets.data ?? []).filter((preset) => preset.pattern != null);
   const countChoices = (limit: number) => [
@@ -228,162 +238,170 @@ export function GamePatternEditor({
   const pawnCounts = countChoices(MAX_PAWN_COUNT);
 
   return (
-    <AppModal opened={opened} onClose={onClose} title={t("Databases.Patterns.Custom")} size="lg">
-      <Stack gap="md">
-        <Select
-          label={t("Databases.Patterns.StartFromPreset")}
-          placeholder={t("Common.PickValue")}
-          error={presets.error ? t("Databases.Patterns.LoadFailed") : undefined}
-          data={loadable.map((preset) => ({
-            value: preset.id,
-            label: presetLabel(t, preset.id),
-          }))}
-          value={null}
-          onChange={(id) => {
-            const preset = loadable.find((entry) => entry.id === (id as GamePatternPreset));
-            if (preset?.pattern) setPattern(completeGamePattern(preset.pattern));
-          }}
-        />
-        <Stack gap={6}>
-          <Text size="sm" fw={500}>
-            {t("Databases.Patterns.Pawns")}
-          </Text>
-          <SegmentedControl
-            size="xs"
-            value={brush}
-            onChange={(next) => setBrush(next as Brush)}
-            data={[
-              { value: "whitePawn", label: t("Databases.Patterns.Brush.WhitePawn") },
-              { value: "blackPawn", label: t("Databases.Patterns.Brush.BlackPawn") },
-              { value: "noWhitePawn", label: t("Databases.Patterns.Brush.NoWhitePawn") },
-              { value: "noBlackPawn", label: t("Databases.Patterns.Brush.NoBlackPawn") },
-              { value: "noPawn", label: t("Databases.Patterns.Brush.NoPawn") },
-              { value: "clear", label: t("Databases.Patterns.Brush.Clear") },
-            ]}
-            className={classes.brushes}
+    <>
+      <AppModal
+        opened={opened}
+        onClose={requestClose}
+        title={t("Databases.Patterns.Custom")}
+        size="lg"
+      >
+        <Stack gap="md">
+          <Select
+            label={t("Databases.Patterns.StartFromPreset")}
+            placeholder={t("Common.PickValue")}
+            error={presets.error ? t("Databases.Patterns.LoadFailed") : undefined}
+            data={loadable.map((preset) => ({
+              value: preset.id,
+              label: presetLabel(t, preset.id),
+            }))}
+            value={null}
+            onChange={(id) => {
+              const preset = loadable.find((entry) => entry.id === (id as GamePatternPreset));
+              if (preset?.pattern) setPattern(completeGamePattern(preset.pattern));
+            }}
           />
-          <div className={classes.board} role="group" aria-label={t("Databases.Patterns.Pawns")}>
-            {RANKS.flatMap((rank) =>
-              FILES.map((file) => {
-                const square = `${file}${rank}`;
-                return (
-                  <SquareButton
-                    key={square}
-                    square={square}
-                    marks={marksOf(pattern, square)}
-                    onPaint={() => setPattern((current) => paintSquare(current, square, brush))}
-                  />
-                );
-              }),
-            )}
-          </div>
-        </Stack>
-        <Table withRowBorders={false} verticalSpacing={4} className={classes.material}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>{t("Databases.Patterns.Material")}</Table.Th>
-              {MATERIAL_ROLES.map((role) => (
-                <Table.Th key={role} className={classes.glyphHeader}>
-                  {ROLE_GLYPHS[role].white}
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {(["white", "black"] as const).map((side) => (
-              <Table.Tr key={side}>
-                <Table.Td>{side === "white" ? t("Fen.White") : t("Fen.Black")}</Table.Td>
-                {MATERIAL_ROLES.map((role) => (
-                  <Table.Td key={role}>
-                    <Select
-                      size="xs"
-                      w="4.5rem"
-                      aria-label={`${side === "white" ? t("Fen.White") : t("Fen.Black")} ${ROLE_GLYPHS[role][side]}`}
-                      allowDeselect={false}
-                      value={countValue(pattern[side][role])}
-                      data={(role === "pawns" ? pawnCounts : counts).map((count) => ({
-                        value: count,
-                        label: count === "any" ? t("Databases.Patterns.AnyCount") : count,
-                      }))}
-                      onChange={(next) =>
-                        setPattern((current) => ({
-                          ...current,
-                          [side]: withCount(current[side], role, next),
-                        }))
-                      }
+          <Stack gap={6}>
+            <Text size="sm" fw={500}>
+              {t("Databases.Patterns.Pawns")}
+            </Text>
+            <SegmentedControl
+              size="xs"
+              value={brush}
+              onChange={(next) => setBrush(next as Brush)}
+              data={[
+                { value: "whitePawn", label: t("Databases.Patterns.Brush.WhitePawn") },
+                { value: "blackPawn", label: t("Databases.Patterns.Brush.BlackPawn") },
+                { value: "noWhitePawn", label: t("Databases.Patterns.Brush.NoWhitePawn") },
+                { value: "noBlackPawn", label: t("Databases.Patterns.Brush.NoBlackPawn") },
+                { value: "noPawn", label: t("Databases.Patterns.Brush.NoPawn") },
+                { value: "clear", label: t("Databases.Patterns.Brush.Clear") },
+              ]}
+              className={classes.brushes}
+            />
+            <div className={classes.board} role="group" aria-label={t("Databases.Patterns.Pawns")}>
+              {RANKS.flatMap((rank) =>
+                FILES.map((file) => {
+                  const square = `${file}${rank}`;
+                  return (
+                    <SquareButton
+                      key={square}
+                      square={square}
+                      marks={marksOf(pattern, square)}
+                      onPaint={() => setPattern((current) => paintSquare(current, square, brush))}
                     />
-                  </Table.Td>
+                  );
+                }),
+              )}
+            </div>
+          </Stack>
+          <Table withRowBorders={false} verticalSpacing={4} className={classes.material}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t("Databases.Patterns.Material")}</Table.Th>
+                {MATERIAL_ROLES.map((role) => (
+                  <Table.Th key={role} className={classes.glyphHeader}>
+                    {ROLE_GLYPHS[role].white}
+                  </Table.Th>
                 ))}
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-        <SimpleGrid cols={2} spacing="md">
-          <Select
-            label={t("Databases.Patterns.Bishops")}
-            allowDeselect={false}
-            value={pattern.bishops ?? "any"}
-            data={[
-              { value: "any", label: t("Databases.Patterns.AnyCount") },
-              { value: "oppositeColoured", label: t("Databases.Patterns.OppositeColoured") },
-              { value: "sameColoured", label: t("Databases.Patterns.SameColoured") },
-            ]}
-            onChange={(next) =>
+            </Table.Thead>
+            <Table.Tbody>
+              {(["white", "black"] as const).map((side) => (
+                <Table.Tr key={side}>
+                  <Table.Td>{side === "white" ? t("Fen.White") : t("Fen.Black")}</Table.Td>
+                  {MATERIAL_ROLES.map((role) => (
+                    <Table.Td key={role}>
+                      <Select
+                        size="xs"
+                        w="4.5rem"
+                        aria-label={`${side === "white" ? t("Fen.White") : t("Fen.Black")} ${ROLE_GLYPHS[role][side]}`}
+                        allowDeselect={false}
+                        value={countValue(pattern[side][role])}
+                        data={(role === "pawns" ? pawnCounts : counts).map((count) => ({
+                          value: count,
+                          label: count === "any" ? t("Databases.Patterns.AnyCount") : count,
+                        }))}
+                        onChange={(next) =>
+                          setPattern((current) => ({
+                            ...current,
+                            [side]: withCount(current[side], role, next),
+                          }))
+                        }
+                      />
+                    </Table.Td>
+                  ))}
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+          <SimpleGrid cols={2} spacing="md">
+            <Select
+              label={t("Databases.Patterns.Bishops")}
+              allowDeselect={false}
+              value={pattern.bishops ?? "any"}
+              data={[
+                { value: "any", label: t("Databases.Patterns.AnyCount") },
+                { value: "oppositeColoured", label: t("Databases.Patterns.OppositeColoured") },
+                { value: "sameColoured", label: t("Databases.Patterns.SameColoured") },
+              ]}
+              onChange={(next) =>
+                setPattern((current) => ({
+                  ...current,
+                  bishops: next === "any" || next === null ? null : (next as BishopRelation),
+                }))
+              }
+            />
+            <NumberInput
+              label={t("Databases.Patterns.MinMoves")}
+              min={1}
+              max={MAX_PATTERN_MOVES}
+              value={pliesToMoves(pattern.minPlies)}
+              onChange={(next) =>
+                setPattern((current) => ({
+                  ...current,
+                  minPlies: movesToPlies(typeof next === "number" ? next : 1),
+                }))
+              }
+            />
+          </SimpleGrid>
+          <Checkbox
+            label={t("Databases.Patterns.BothWings")}
+            checked={pattern.pawnsOnBothWings}
+            onChange={(event) =>
               setPattern((current) => ({
                 ...current,
-                bishops: next === "any" || next === null ? null : (next as BishopRelation),
+                pawnsOnBothWings: event.currentTarget.checked,
               }))
             }
           />
-          <NumberInput
-            label={t("Databases.Patterns.MinMoves")}
-            min={1}
-            max={MAX_PATTERN_MOVES}
-            value={pliesToMoves(pattern.minPlies)}
-            onChange={(next) =>
-              setPattern((current) => ({
-                ...current,
-                minPlies: movesToPlies(typeof next === "number" ? next : 1),
-              }))
-            }
-          />
-        </SimpleGrid>
-        <Checkbox
-          label={t("Databases.Patterns.BothWings")}
-          checked={pattern.pawnsOnBothWings}
-          onChange={(event) =>
-            setPattern((current) => ({
-              ...current,
-              pawnsOnBothWings: event.currentTarget.checked,
-            }))
-          }
-        />
-        <Group justify="space-between">
-          <Button
-            variant="subtle"
-            onClick={() => {
-              onClear();
-              onClose();
-            }}
-          >
-            {t("Databases.Patterns.Remove", { pattern: t("Databases.Patterns.Custom") })}
-          </Button>
-          <Group gap="xs">
-            <Button variant="default" onClick={onClose}>
-              {t("Common.Cancel")}
-            </Button>
+          <Group justify="space-between">
             <Button
-              disabled={!hasPatternCondition(pattern)}
+              variant="subtle"
               onClick={() => {
-                onApply(pattern);
+                onClear();
                 onClose();
               }}
             >
-              {t("Databases.Patterns.Apply")}
+              {t("Databases.Patterns.Remove", { pattern: t("Databases.Patterns.Custom") })}
             </Button>
+            <Group gap="xs">
+              <Button variant="default" onClick={requestClose}>
+                {t("Common.Cancel")}
+              </Button>
+              <Button
+                disabled={!hasPatternCondition(pattern)}
+                onClick={() => {
+                  onApply(pattern);
+                  onClose();
+                }}
+              >
+                {t("Databases.Patterns.Apply")}
+              </Button>
+            </Group>
           </Group>
-        </Group>
-      </Stack>
-    </AppModal>
+        </Stack>
+      </AppModal>
+      {question}
+    </>
   );
 }
