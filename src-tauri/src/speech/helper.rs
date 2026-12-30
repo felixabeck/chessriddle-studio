@@ -53,14 +53,19 @@ impl Default for Deadlines {
     }
 }
 
-/// Where the installed helper is and which version it must report.
+/// Where the installed helper is, which directory it starts in and which version it must report.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HelperLaunch {
     pub(crate) executable: PathBuf,
+    /// The speech directory: the helper's working directory, which every model path is relative to.
+    pub(crate) directory: PathBuf,
     pub(crate) version: String,
 }
 
-/// A voice's files: espeak-ng's data, or a lexicon with its text rules.
+/// A voice's files: espeak-ng's data, or a lexicon with its text rules. Like the recognizer's
+/// files they are relative to [`HelperLaunch::directory`], never absolute: the helper's C++
+/// libraries append names with `/`, which Windows does not accept behind the `\\?\` of a canonical
+/// path, and an absolute path can hold a user name that is not ASCII.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VoiceFiles {
     pub(crate) model: PathBuf,
@@ -77,6 +82,7 @@ pub(crate) enum Pronunciation {
     },
 }
 
+/// The recognizer's files, relative to [`HelperLaunch::directory`] as a voice's are.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RecognizerFiles {
     pub(crate) encoder: PathBuf,
@@ -307,6 +313,7 @@ pub(crate) type Spawner = Box<dyn FnMut(&HelperLaunch) -> std::io::Result<Proces
 fn spawn_process(launch: &HelperLaunch) -> std::io::Result<Process> {
     let mut command = std::process::Command::new(&launch.executable);
     command
+        .current_dir(&launch.directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -736,7 +743,7 @@ fn path_text(path: &std::path::Path) -> Result<String, HelperFailure> {
         .ok_or_else(|| HelperFailure::Unavailable(format!("{} is not valid text", path.display())))
 }
 
-fn load_voice(id: u64, voice: &VoiceFiles) -> Result<Request, HelperFailure> {
+pub(super) fn load_voice(id: u64, voice: &VoiceFiles) -> Result<Request, HelperFailure> {
     let (data_dir, lexicon, rule_fsts) = match &voice.pronunciation {
         Pronunciation::Espeak(data) => (Some(path_text(data)?), None, Vec::new()),
         Pronunciation::Lexicon { lexicon, rules } => (
@@ -758,7 +765,10 @@ fn load_voice(id: u64, voice: &VoiceFiles) -> Result<Request, HelperFailure> {
     })
 }
 
-fn load_recognizer(id: u64, recognizer: &RecognizerFiles) -> Result<Request, HelperFailure> {
+pub(super) fn load_recognizer(
+    id: u64,
+    recognizer: &RecognizerFiles,
+) -> Result<Request, HelperFailure> {
     Ok(Request::LoadRecognizer {
         id,
         encoder: path_text(&recognizer.encoder)?,
@@ -866,15 +876,16 @@ mod tests {
     fn launch() -> HelperLaunch {
         HelperLaunch {
             executable: PathBuf::from("/fake/chessriddle-speech"),
+            directory: PathBuf::from("/fake"),
             version: "1.0.0".into(),
         }
     }
 
     fn voice() -> VoiceFiles {
         VoiceFiles {
-            model: "/fake/model.onnx".into(),
-            tokens: "/fake/tokens.txt".into(),
-            pronunciation: Pronunciation::Espeak("/fake/espeak-ng-data".into()),
+            model: "fake/model.onnx".into(),
+            tokens: "fake/tokens.txt".into(),
+            pronunciation: Pronunciation::Espeak("fake/espeak-ng-data".into()),
         }
     }
 
@@ -1065,10 +1076,27 @@ mod tests {
 
     fn recognizer() -> RecognizerFiles {
         RecognizerFiles {
-            encoder: "/fake/encoder.onnx".into(),
-            decoder: "/fake/decoder.onnx".into(),
-            tokens: "/fake/tokens.txt".into(),
+            encoder: "fake/encoder.onnx".into(),
+            decoder: "fake/decoder.onnx".into(),
+            tokens: "fake/tokens.txt".into(),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_helper_starts_in_the_speech_directory() {
+        let directory = tempfile::tempdir().unwrap();
+        let directory = std::fs::canonicalize(directory.path()).unwrap();
+        let mut process = spawn_process(&HelperLaunch {
+            executable: "/bin/pwd".into(),
+            directory: directory.clone(),
+            version: String::new(),
+        })
+        .unwrap();
+        let mut printed = String::new();
+        process.output.read_to_string(&mut printed).unwrap();
+        process.child.unwrap().wait().unwrap();
+        assert_eq!(printed.trim_end(), directory.to_str().unwrap());
     }
 
     #[tokio::test]

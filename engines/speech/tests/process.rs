@@ -14,13 +14,14 @@ mod protocol;
 
 use protocol::{read_response, ErrorCode, Response, MAX_PAYLOAD_BYTES};
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The helper under test: `SPEECH_HELPER` names a packed (for example signed) build, else the one
 /// Cargo built, which Cargo names for integration tests or which lies beside the test's own
 /// directory (`target/<profile>/deps/..`).
-fn helper_path() -> std::path::PathBuf {
+fn helper_path() -> PathBuf {
     if let Some(path) = std::env::var_os("SPEECH_HELPER") {
         return path.into();
     }
@@ -46,7 +47,13 @@ struct Helper {
 
 impl Helper {
     fn start() -> Self {
+        Self::start_in(Path::new("."))
+    }
+
+    /// Starts the helper as Studio does, in the directory its model paths are relative to.
+    fn start_in(directory: &Path) -> Self {
         let mut child = Command::new(helper_path())
+            .current_dir(directory)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -322,6 +329,109 @@ fn read_wav(path: &str) -> (u32, Vec<f32>) {
     panic!("no data chunk")
 }
 
+/// Copies of the smoke models below a folder of their own, removed when the test ends.
+struct Models {
+    root: PathBuf,
+    /// The folder the models lie in, canonicalized as Studio's speech folder is.
+    directory: PathBuf,
+}
+
+impl Models {
+    /// Copies each `(name, source)` to `<own temporary folder>/<folder>/<name>`.
+    fn place(folder: &str, models: &[(&str, &str)]) -> Self {
+        let root = std::env::temp_dir().join(format!("speech-{}-{folder}", std::process::id()));
+        let directory = root.join(folder);
+        for (name, source) in models {
+            copy_tree(Path::new(source), &directory.join(name));
+        }
+        let directory = std::fs::canonicalize(&directory).unwrap();
+        Self { root, directory }
+    }
+}
+
+impl Drop for Models {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// `<tree>/<file>`, joined with the system's separator as Studio joins it.
+fn file_in(tree: &Path, file: &str) -> String {
+    tree.join(file).to_str().unwrap().to_owned()
+}
+
+fn load_espeak_voice(id: u64, tree: &Path) -> serde_json::Value {
+    serde_json::json!({"type": "load_voice", "id": id, "model": file_in(tree, "model.onnx"), "tokens": file_in(tree, "tokens.txt"), "data_dir": file_in(tree, "espeak-ng-data")})
+}
+
+fn load_lexicon_voice(id: u64, tree: &Path) -> serde_json::Value {
+    let rules = ["phone.fst", "date.fst", "number.fst"].map(|rule| file_in(tree, rule));
+    serde_json::json!({"type": "load_voice", "id": id, "model": file_in(tree, "model.onnx"), "tokens": file_in(tree, "tokens.txt"), "lexicon": file_in(tree, "lexicon.txt"), "rule_fsts": rules})
+}
+
+fn load_recognizer(id: u64, tree: &Path) -> serde_json::Value {
+    serde_json::json!({"type": "load_recognizer", "id": id, "encoder": file_in(tree, "encoder.onnx"), "decoder": file_in(tree, "decoder.onnx"), "tokens": file_in(tree, "tokens.txt")})
+}
+
+/// Why Studio sends relative paths: behind the `\\?\` of a canonical path Windows takes no `/`, and
+/// sherpa-onnx appends the names of espeak-ng's files with one. What the other loads and a folder
+/// that is not ASCII do with absolute paths is written to the log, not asserted.
+#[cfg(windows)]
+#[test]
+fn an_absolute_canonical_path_to_espeak_data_is_refused_on_windows() {
+    let (Ok(voice), Ok(recognizer), Ok(lexicon_voice)) = (
+        std::env::var("SPEECH_SMOKE_VOICE"),
+        std::env::var("SPEECH_SMOKE_RECOGNIZER"),
+        std::env::var("SPEECH_SMOKE_LEXICON_VOICE"),
+    ) else {
+        assert!(
+            std::env::var_os("SPEECH_SMOKE_REQUIRED").is_none(),
+            "SPEECH_SMOKE_REQUIRED is set, but SPEECH_SMOKE_* are not"
+        );
+        return;
+    };
+    for folder in ["absolute", "absolute-Jürgen"] {
+        let models = Models::place(
+            folder,
+            &[
+                ("voice", &voice),
+                ("recognizer", &recognizer),
+                ("lexicon-voice", &lexicon_voice),
+            ],
+        );
+        let loads = [
+            load_espeak_voice(1, &models.directory.join("voice")),
+            load_lexicon_voice(1, &models.directory.join("lexicon-voice")),
+            load_recognizer(1, &models.directory.join("recognizer")),
+        ];
+        let loaded = loads.map(|load| {
+            // A library that gives up may end the helper, so each load gets its own.
+            let mut helper = Helper::start();
+            helper.send(load.clone(), &[]);
+            let answer = read_response(&mut helper.stdout, MAX_PAYLOAD_BYTES);
+            // Not `eprintln!`: the harness hides that when the test passes.
+            let _ = writeln!(std::io::stderr(), "{load} -> {answer:?}");
+            drop(helper.stdin.take());
+            let _ = helper.child.wait();
+            matches!(answer, Ok((Response::Ready { .. }, _)))
+        });
+        assert!(!loaded[0], "espeak-ng's data loaded from {folder}");
+    }
+}
+
 #[test]
 fn smoke_speaks_listens_and_cancels() {
     let (Ok(voice), Ok(recognizer), Ok(wav), Ok(expect)) = (
@@ -338,11 +448,13 @@ fn smoke_speaks_listens_and_cancels() {
         eprintln!("smoke skipped: SPEECH_SMOKE_* not set");
         return;
     };
-    let mut helper = Helper::start();
-    helper.send(
-        serde_json::json!({"type": "load_voice", "id": 1, "model": format!("{voice}/model.onnx"), "tokens": format!("{voice}/tokens.txt"), "data_dir": format!("{voice}/espeak-ng-data")}),
-        &[],
-    );
+    let lexicon_voice = std::env::var("SPEECH_SMOKE_LEXICON_VOICE").ok();
+    let mut sources = vec![("voice", voice.as_str()), ("recognizer", &recognizer)];
+    sources.extend(lexicon_voice.as_deref().map(|tree| ("lexicon-voice", tree)));
+    // Below a folder that is not ASCII, as a user name can be; the paths sent stay ASCII.
+    let models = Models::place("Jürgen", &sources);
+    let mut helper = Helper::start_in(&models.directory);
+    helper.send(load_espeak_voice(1, Path::new("voice")), &[]);
     assert!(matches!(helper.receive().0, Response::Ready { id: 1 }));
     helper.send(
         serde_json::json!({"type": "synthesize", "id": 2, "text": "Nach dreißig, Turm c2, hast du f3 gespielt.", "speed": 1.0}),
@@ -431,10 +543,7 @@ fn smoke_speaks_listens_and_cancels() {
         other => panic!("expected audio for 6, got {:?}", other.0),
     }
 
-    helper.send(
-        serde_json::json!({"type": "load_recognizer", "id": 4, "encoder": format!("{recognizer}/encoder.onnx"), "decoder": format!("{recognizer}/decoder.onnx"), "tokens": format!("{recognizer}/tokens.txt")}),
-        &[],
-    );
+    helper.send(load_recognizer(4, Path::new("recognizer")), &[]);
     assert!(matches!(helper.receive().0, Response::Ready { id: 4 }));
     let (rate, samples) = read_wav(&wav);
     helper.send(
@@ -451,15 +560,8 @@ fn smoke_speaks_listens_and_cancels() {
         other => panic!("expected text, got {other:?}"),
     }
     // A voice with a lexicon (Chinese) speaks too, when the smoke models include one.
-    if let Ok(chinese) = std::env::var("SPEECH_SMOKE_LEXICON_VOICE") {
-        let rules: Vec<String> = ["phone", "date", "number"]
-            .iter()
-            .map(|rule| format!("{chinese}/{rule}.fst"))
-            .collect();
-        helper.send(
-            serde_json::json!({"type": "load_voice", "id": 40, "model": format!("{chinese}/model.onnx"), "tokens": format!("{chinese}/tokens.txt"), "lexicon": format!("{chinese}/lexicon.txt"), "rule_fsts": rules}),
-            &[],
-        );
+    if lexicon_voice.is_some() {
+        helper.send(load_lexicon_voice(40, Path::new("lexicon-voice")), &[]);
         assert!(matches!(helper.receive().0, Response::Ready { id: 40 }));
         helper.send(
             serde_json::json!({"type": "synthesize", "id": 41, "text": "白方三步将死。", "speed": 1.0}),

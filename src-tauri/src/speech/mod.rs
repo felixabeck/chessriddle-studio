@@ -170,7 +170,7 @@ impl SpeechService {
 }
 
 /// The installed helper as a launch: its program resolved through the speech root's execute
-/// grant, and the version its catalog entry names.
+/// grant, the speech directory it starts in, and the version its catalog entry names.
 fn helper_launch(
     state: &crate::AppState,
     directory: &AuthorizedDir,
@@ -199,6 +199,7 @@ fn helper_launch(
         .to_path_buf();
     Ok(helper::HelperLaunch {
         executable,
+        directory: directory.path().to_path_buf(),
         version,
     })
 }
@@ -208,16 +209,17 @@ const LEXICON_FILE: &str = "lexicon.txt";
 /// The text rules (phone numbers, dates, numbers) that come with such a lexicon.
 const LEXICON_RULES: [&str; 3] = ["phone.fst", "date.fst", "number.fst"];
 
-/// A voice's files inside its installed tree; espeak-ng's data comes with the helper.
+/// A voice's files inside its installed tree, relative to the speech directory; espeak-ng's data
+/// comes with the helper.
 fn voice_files(
     directory: &AuthorizedDir,
     helper: &SpeechArtefact,
     voice: &SpeechArtefact,
 ) -> helper::VoiceFiles {
-    let tree = directory.path().join(voice.directory_name());
+    let tree = std::path::PathBuf::from(voice.directory_name());
     // A voice that reads a lexicon ships one; the rest are phonemized by espeak-ng.
     let has_lexicon = directory
-        .open_regular_relative(&std::path::Path::new(&voice.directory_name()).join(LEXICON_FILE))
+        .open_regular_relative(&tree.join(LEXICON_FILE))
         .is_ok();
     let pronunciation = if has_lexicon {
         helper::Pronunciation::Lexicon {
@@ -226,10 +228,7 @@ fn voice_files(
         }
     } else {
         helper::Pronunciation::Espeak(
-            directory
-                .path()
-                .join(helper.directory_name())
-                .join("espeak-ng-data"),
+            std::path::PathBuf::from(helper.directory_name()).join("espeak-ng-data"),
         )
     };
     helper::VoiceFiles {
@@ -407,16 +406,16 @@ pub fn speech_playback_control(
     Ok(state.speech.playback.control(&job_id, control))
 }
 
-/// The recognizer's files inside its installed tree; `None` when it is not installed.
+/// The recognizer's files inside its installed tree, relative to the speech directory; `None` when
+/// it is not installed.
 fn recognizer_files(
     directory: &AuthorizedDir,
     recognizer: &SpeechArtefact,
 ) -> Option<helper::RecognizerFiles> {
-    let tree = std::path::Path::new(&recognizer.directory_name()).to_path_buf();
+    let tree = std::path::PathBuf::from(recognizer.directory_name());
     let present = ["encoder.onnx", "decoder.onnx", "tokens.txt"]
         .iter()
         .all(|file| directory.open_regular_relative(&tree.join(file)).is_ok());
-    let tree = directory.path().join(tree);
     present.then(|| helper::RecognizerFiles {
         encoder: tree.join("encoder.onnx"),
         decoder: tree.join("decoder.onnx"),
@@ -639,6 +638,7 @@ mod tests {
             std::fs::canonicalize(&launch.executable).unwrap(),
             std::fs::canonicalize(tree.join(HELPER_EXECUTABLE)).unwrap()
         );
+        assert_eq!(launch.directory, directory.path());
         assert_eq!(launch.version, "1.0.0");
 
         // Another version of the helper is another tree.
@@ -660,5 +660,69 @@ mod tests {
         std::os::unix::fs::symlink(&outside, tree.join(HELPER_EXECUTABLE)).unwrap();
 
         assert!(helper_launch(&state, &directory, &helper, "1.0.0".into()).is_err());
+    }
+
+    /// Every path in the frames that load models, by the field that carries it.
+    fn frame_paths(request: &protocol::Request) -> Vec<String> {
+        let frame = serde_json::to_value(request).unwrap();
+        frame
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(field, _)| !matches!(field.as_str(), "type" | "id"))
+            .flat_map(|(_, value)| match value {
+                serde_json::Value::Array(paths) => paths.clone(),
+                serde_json::Value::Null => Vec::new(),
+                path => vec![path.clone()],
+            })
+            .map(|path| path.as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn models_are_named_relative_to_the_directory_the_helper_starts_in() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = speech_dir(&root.path().join("Jürgen"));
+        let helper = SpeechArtefact::validated("helper-linux-x64", DIGEST).unwrap();
+        let voice = SpeechArtefact::validated("voice-de", DIGEST).unwrap();
+        let lexicon_voice = SpeechArtefact::validated("voice-zh", DIGEST).unwrap();
+        let recognizer = SpeechArtefact::validated("recognizer-small", DIGEST).unwrap();
+        let install = |artefact: &SpeechArtefact, files: &[&str]| {
+            let tree = directory.path().join(artefact.directory_name());
+            std::fs::create_dir(&tree).unwrap();
+            for file in files {
+                std::fs::write(tree.join(file), b"x").unwrap();
+            }
+        };
+        install(&helper, &[HELPER_EXECUTABLE, "espeak-ng-data"]);
+        install(&voice, &["model.onnx", "tokens.txt"]);
+        install(
+            &lexicon_voice,
+            &[
+                "model.onnx",
+                "tokens.txt",
+                LEXICON_FILE,
+                "phone.fst",
+                "date.fst",
+                "number.fst",
+            ],
+        );
+        install(&recognizer, &["encoder.onnx", "decoder.onnx", "tokens.txt"]);
+
+        let frames = [
+            helper::load_voice(1, &voice_files(&directory, &helper, &voice)).unwrap(),
+            helper::load_voice(2, &voice_files(&directory, &helper, &lexicon_voice)).unwrap(),
+            helper::load_recognizer(3, &recognizer_files(&directory, &recognizer).unwrap())
+                .unwrap(),
+        ];
+        for (frame, count) in frames.iter().zip([3, 6, 3]) {
+            let paths = frame_paths(frame);
+            assert_eq!(paths.len(), count, "{paths:?}");
+            for path in paths {
+                assert!(path.is_ascii(), "{path}");
+                assert!(std::path::Path::new(&path).is_relative(), "{path}");
+                assert!(directory.path().join(&path).exists(), "{path}");
+            }
+        }
     }
 }

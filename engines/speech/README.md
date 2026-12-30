@@ -6,7 +6,9 @@ release when the Coach's voice is first used, starts it, and talks to it over st
 
 The archive holds the program, espeak-ng's pronunciation data (`espeak-ng-data`, shared by every
 voice, passed as `data_dir`), this README and the licence. It opens only the model files Studio names, uses no network and no audio device (Studio plays and
-records), and writes nothing but protocol frames to stdout.
+records), and writes nothing but protocol frames to stdout. Studio starts it in the folder that holds
+the models and names them relative to it: on Windows the libraries cannot read espeak-ng's data
+through an absolute path in the `\\?\` form.
 
 ## Protocol (version 1)
 
