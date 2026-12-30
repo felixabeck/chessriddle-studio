@@ -44197,3 +44197,17 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** accept both counts there, and pin the exact count in `a_running_answer_links_its_marks_while_the_model_still_writes`, where the model waits for the linker.
 * **Proof:** the exact count in that test fails when either reader reads the game more than once.
 * **Prior art:** none.
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### In a narrow window a Studio link of the Coach opens behind the Coach
+* **ID:** f-20261230-32 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Impact class:** ux
+* **Found by:** Claude Code (Opus 5.6), 2026-12-30, while building the one-Coach change (d-20261230-06)
+* **Where:** `src/components/assistant/CoachDock.tsx` (`NARROW_OVERLAY_WIDTH_EM`), `src/components/assistant/HelpTargetLink.tsx`; the narrow project of `e2e/coach-help.spec.ts` closes the dock by hand before it looks at the setting.
+* **Defect:** below 56em the Coach's dock covers the content area. A `[[studio:…]]` link to a setting or page navigates there, but the dock stays open on top, so the click seems to do nothing.
+* **Failure scenario:** narrow window, ask where the font size is, click the link: the setting is opened and highlighted behind the Coach and shows only after "Close Coach". The removed Assistant did the same.
+* **Direction:** close the covering dock when a link leads to a page or setting (not for the feedback form, which opens above it). The conversation stays, so nothing is lost.
