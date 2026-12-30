@@ -43972,7 +43972,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Three texts are shown in English in every language: the engine JSON error, the "storage is full" notice and nine language names
 
-* **ID:** f-20261230-19 · **Status:** open · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-19 · **Status:** handled · **Area:** i18n · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `src/components/engines/EngineSettings.tsx:634`; `src/state/storageWriteError.ts:3,19` (shown through `notifyListenerError`, `src/components/files/notifyError.ts`); `src/components/settings/SettingsPage.tsx:481-495`; `docs/localization.md` (paragraph on `pnpm i18n:jsx`)
@@ -43981,6 +43981,9 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** (1) `t()` with a new key. (2) A translated key with the same advice in `storageWriteError.ts`, using the fallback to the English catalogue that `src/state/puzzleSession.ts:106` uses before i18n is ready. (3) Own names: Беларуская, 简体中文, 繁體中文, Polski, Português, Русский, Español, Italiano, Українська. In the same change correct the sentence "Its only exemptions are" in `docs/localization.md`: plain words in `PiecesSelect.tsx`, `SoundSelect.tsx` and `SettingsPage.tsx` are exempt as well. Leave the checker as it is.
 * **Proof:** With the interface in German, invalid JSON and a refused storage write show German text. `EnginesPage.publication.test.tsx`, the storage tests and `e2e/workspace-tabs.spec.ts` pin the English texts and need the English catalogue value. The language list shows every language under its own name.
 * **Prior art:** d-20261015-29 (a storage limit the app controls is translated; native and technical diagnostics are not, and there is no global translation layer for errors). f-20260901-21 noted the narrow scan of the checker and did not change it.
+* **Closed 2026-12-30** (9dd27740c): the engine JSON error, both storage notices and the nine language names, as described. In the same change the tree-limit messages and "no longer fits tab storage" in `src/state/store/tabStorage.ts`, which were English for the same reason. The fallback to the English catalogue before i18n is ready is now one helper, `src/utils/translateOrEnglish.ts`, also used by `workspace.ts` and `puzzleSession.ts`. `docs/localization.md` names the three files where the checker accepts plain words. Proof: German assertions for every message, the whole language list, English before initialization; `workspace-tabs` and `settings-responsive` e2e green without a moved snapshot.
+* **Rejected:** translating technical diagnostics such as "Cannot persist an invalid game tree." (d-20261015-29).
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"99ebbc8a20cf5500b1966b566e8ace7abcf77b653acc9328684dd86b4d706d1d","header_sha256":"5f4ef8f99115ac96a09a5a691ee926afe5995d33848bd71db57480582c458291","header_status":"handled","input_sha256":"0e5f5e07b63632077dbce296c1f518138b6c84acbd187e1553ce92407e1e6cd1","kind":"mutation-receipt","operation":"c12ce4e11a8c41565e0ee26ab6b946fbe530eda28301ae2809ebd4fbefb0a557","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-19"],"target":"f-20261230-19","v":1} -->
 
 ### Three installed packages and one package script have no use
 
