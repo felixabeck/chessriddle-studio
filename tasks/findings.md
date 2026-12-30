@@ -44055,7 +44055,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### When the sound output ends during a reading, "Stop" never finishes and later readings stay silent until Studio restarts
 
-* **ID:** f-20261230-25 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261230-25 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `src-tauri/src/speech/audio.rs:22-41` (`Device`), `:65` (`open_default_sink`), `:138-145` (`clear`); `src-tauri/src/speech/playback.rs:264-268`, `:297`, `:337`, `:341`
@@ -44064,6 +44064,12 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** (1) `clear` replaces the job's `Player` by a new one on the same mixer and carries over volume and pause, instead of calling rodio's `clear`. This removes the unlimited wait and the pause workaround. (2) Open the sink with an error callback that sets a "lost" flag for `DeviceNotAvailable` and `StreamInvalidated`; the job then ends as failed, and `Device::open` opens a new sink instead of sharing a lost one. `Device::close` must then count per sink, so that the old job's drop does not close the new sink.
 * **Proof:** a `RodioOutput` on a mixer whose source is dropped with two chunks queued: `clear` returns at once (blocks today). A `Device` test: a lost sink still held by a job is replaced, and that job's close leaves the new one open. A `run_job` test: a lost output ends the job as failed.
 * **Prior art:** none (searched rodio, cpal, headset, unplug, audio device, `audio.rs`, `playback.rs`; f-20261229-01 to -52 hold only f-20261229-32, another mechanism).
+* **Handled 2026-12-30 (Claude Code, Opus 5.6, drain session, commit "fix(speech): end a reading whose sound output is gone"):** `RodioOutput::clear` changes to a new player on the same mixer, with the old volume and pause, and never waits. `run_job` ends a reading as failed when its unpaused queue has not moved for 100 looks (three seconds). The job then drops its output, so `Device` closes the dead stream and the next reading opens a new one.
+* **Rejected:** the "lost" flag from cpal's error callback (fix direction 2). cpal 0.18.2 on Windows sends `StreamInvalidated` for every change of the default device, also while the stream goes on (`host/wasapi/stream.rs:729-783`), so plugging in a headset would end a working reading; and streams also end with other kinds. A count per sink is not needed once every job ends.
+* **Known limit:** a reading that replaces another within those three seconds still shares the dead output, fails by itself after three seconds and releases it. No real device was unplugged.
+* **Proof:** `clearing_returns_when_the_device_is_gone` and `an_output_that_stops_playing_ends_the_job_as_failed` fail without the fix; `a_pause_and_a_wait_for_speech_are_no_stall` and `clearing_ends_what_was_queued_and_keeps_volume_and_pause` guard healthy readings.
+* **Review:** correctness, root-cause, tests, error-handling, code-quality and minimalism (Grok) approved; five smaller points were repaired and closed.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"7a600a4ddb356e5cf2aac84744c83ef6de19bc3e8a9f5e9968c7ea32b9548775","header_sha256":"028a8d3258ac8345473fa2c04e0bb0744ef9e116ee9993474f51d75ad36c4001","header_status":"handled","input_sha256":"37f133578475557f106c3aad6348944c81c95ffb6366d4ca6515454aefa1fcda","kind":"mutation-receipt","operation":"4a05ba1a6de864ff6cb3bee5300c758d69b131ec134776e3590fcbf8f146fe6f","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-25"],"target":"f-20261230-25","v":1} -->
 
 ### A long dictation can end in "[no audio]" or "[BLANK", and a microphone that goes away throws the whole dictation away
 
