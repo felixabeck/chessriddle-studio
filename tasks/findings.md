@@ -43636,7 +43636,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### CI job rust-windows-test red: the test of a new folder with a database in use finds no stored entry for the synced database
 
-* **ID:** f-20261229-56 · **Status:** open · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-56 · **Status:** handled · **Area:** native-fs · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 7453bd2e-f04b-496e-988a-53598e43e74d
 * **Impact class:** tooling
 * **Found by:** Claude Code drain session 7453bd2e-f04b-496e-988a-53598e43e74d, 2026-12-29, `pnpm ci:remote:check` before the push of f-20261229-13
@@ -43648,6 +43648,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Failure scenario:** CI log: "panicked at src\library_sync\worker.rs:10497:9: assertion failed: SyncState::load(&b.state_dir).entries.contains_key(&id)". 5423 passed, 1 failed. It refuses every push until a later run is green.
 * **Proof:** the cause reproduced locally, the test green with the fix, and the next `rust-windows-test` green.
 * **Prior art:** f-20261229-55 (another test of the same file, a race with the scan).
+* **Handled 2026-12-30:** repaired in `263a4d0d2` (session 7453bd2e); this session (6b840726-d22d-4940-ad59-6c90b6a19d7a) checked it and changed no code.
+* **Cause:** the test read the stored state while the worker replaced the file. Windows refuses a reader then, and `SyncState::load` answers a refused read with "sync off", which has no entries. The worker tests now read through `stored_state`, which repeats a refused read; `the_stored_state_is_read_again_while_the_file_refuses_readers` reproduces the refusal on Unix and Windows.
+* **Product:** not affected. The only `SyncState::load` outside tests runs at startup in `initialize`, before the worker exists.
+* **Proof:** `rust-windows-test` is green in all 18 completed `Test` runs since, from 52562016870 (`be6645f61`, the first with the fix) to 52651970331. The logs of these two runs name this test as passed.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"d9b82eb754c5128ce6949a10d7d08ec18e6d81807c57028400ab92339ca74cd3","header_sha256":"c807e0bec69b7cd73d61201424c5a99b9d5ff50dbc14e27a8c748c9b34eec951","header_status":"handled","input_sha256":"baa6d2f4b0590198d9f27379b185c4f495df975eda95eb156e939ab57346160c","kind":"mutation-receipt","operation":"1f80f214fc0da89f469824ad9a2047e24617c7d3bac5b3a2c5b61c2c7e0bc31b","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-56"],"target":"f-20261229-56","v":1} -->
 
 ---
 
