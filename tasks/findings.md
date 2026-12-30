@@ -43487,7 +43487,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The side to move chosen while a picture is being read is silently replaced by the reading's side
 
-* **ID:** f-20261229-49 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-49 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: a probe outside the app, and reading. Not reproduced in the running app.
 * **Where:** `src/components/coach/PicturePositionDialog.tsx:213-231`, `:236-241`; `src/components/coach/usePictureRead.ts:37-62`; `src/components/coach/LessonPicture.tsx:391-403`; `src/components/coach/NotebookEntryDialog.tsx:368-373`, `:519`
@@ -43496,6 +43496,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** keep the player's choice: remember the side sent, and when the player has chosen another one since, put it on the answer (turn field, en-passant square dropped, as `chooseTurn` does; `swapMove` in the lesson dialog). The existing position check then names an impossible result. This needs no locked controls and throws away no paid call. Holding only `SideToMoveControl` during a reading (it has a `disabled` prop; `CastlingRightsControl` too, `FreeBoardEditor` has none) is the smaller alternative, but makes the player wait.
 * **Proof:** `ChatPicturePosition.test.tsx` and `LessonPicture.test.tsx`: start a reading, choose Black, resolve with a White FEN: Black stays (red today). Controls: "its turn chooses one" (`BookDiagramDialog.test.tsx:259`); a side chosen BEFORE the reading; the en-passant test (`ChatPicturePosition.test.tsx:218`).
 * **Prior art:** d-20261130-23 and d-20261203-04 decide the control and the model's answer, not a choice made meanwhile. No finding.
+* **Handled:** 2026-12-30, `f79bfe1d0`. `usePictureRead` compares the player's choice of the side (`SideChoice`, a new object per choice) with the one at the reading's start; one made meanwhile goes onto the answer through the new `withSideToMove` (`src/utils/chessops.ts`, also used by `SideToMoveControl`), which drops the en-passant square when the side changes. The book, chat and lesson dialogs share it. A side chosen before the reading is only sent. Clearing the lesson's position field is no choice.
+* **Proof:** three tests in `ChatPicturePosition.test.tsx` and `LessonPicture.test.tsx` failed with the application removed and pass with it; the book dialog, the side chosen before, the cleared field and the helper have tests too. Not run in the real app.
+* **Rejected:** comparing only the side shown (clearing a Black FEN in the lesson dialog shows White, which nobody chose); holding the control during a reading (makes the player wait); routing `chooseTurn` through the helper (chessops rewrites castling rights without a rook, `KQkq` to `HAha`, on a half-edited board).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"5bb8e2ffa034abcb88c0323c93bf0483069bfdd9b7108f9461cedededff6a25f","header_sha256":"8dd17d6158512de5785cd9fdff36b6a03661b856cccb79c7600da44b6582d9fa","header_status":"handled","input_sha256":"c0d26bc01c697c02d3aa520fbcbf922d8edd00f7156e45c6527c36a7999ba879","kind":"mutation-receipt","operation":"f013fdceaa647e055db86ff26e77858ad21c09a144f0d3d3764c7f00cbc6223c","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-49"],"target":"f-20261229-49","v":1} -->
 
 ### The Guide's Coach pages describe an older Training page, call "Open game" a bare copy, and say less is sent to the AI provider than is sent
 
