@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   refreshDatabaseGameQueriesOrNotify: vi.fn(async () => {}),
   refreshCoachGameTabs: vi.fn(async () => {}),
   notifyListenerError: vi.fn(),
-  reconcileWorkspaceListing: vi.fn(async () => {}),
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -40,10 +39,6 @@ vi.mock("@/components/databases/databaseMutation", () => ({
   refreshDatabaseGameQueriesOrNotify: mocks.refreshDatabaseGameQueriesOrNotify,
 }));
 vi.mock("@/state/coachGameTabs", () => ({ refreshCoachGameTabs: mocks.refreshCoachGameTabs }));
-
-vi.mock("@/utils/workspaceListing", () => ({
-  reconcileWorkspaceListing: mocks.reconcileWorkspaceListing,
-}));
 
 import { fileWriteRevision } from "@/platform/fileWrites";
 import { fileWorkspaceAtom, tabsAtom } from "@/state/atoms";

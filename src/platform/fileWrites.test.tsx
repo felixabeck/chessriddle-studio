@@ -48,6 +48,7 @@ const SYNC: Row = { silent: "what sync writes is announced by librarySyncChanged
 const WRITERS: Record<FileCommand | FileEvent, Row> = {
   // Changes made by native code on its own.
   coachGameChanged: { raises: "useCoachGameChanges" },
+  coachFolderRenamed: FILES,
   librarySyncChanged: { raises: "useLibrarySyncWrites" },
   nativeDatabaseSelected: READS,
   personalToolRequest: { silent: "the Coach's own file changes come as coachGameChanged" },
@@ -95,6 +96,7 @@ const WRITERS: Record<FileCommand | FileEvent, Row> = {
   createWorkspaceDirectory: FILES,
   moveWorkspaceEntry: FILES,
   renameWorkspaceFile: FILES,
+  renameWorkspaceFolder: FILES,
   writeWorkspaceFileMetadata: FILES,
   trashWorkspaceEntry: FILES,
   restoreWorkspaceTrashItem: FILES,
