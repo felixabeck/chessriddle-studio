@@ -121,7 +121,7 @@ test("ask the Coach how Studio works, follow a setting link, and open prefilled 
     await expect(panel).toContainText("Reading help topics…");
 
     const shown = panel.getByTestId("personal-coach-answer");
-    const links = shown.getByTestId("assistant-link");
+    const links = shown.getByTestId("help-target-link");
     await expect(links).toHaveCount(2);
     await expect(links.nth(0)).toHaveText("Font Size");
     await expect(links.nth(1)).toHaveText("Send feedback");

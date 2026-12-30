@@ -18704,7 +18704,7 @@ async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
       session.execute(
         `const answer = [...document.querySelectorAll('[data-testid="personal-coach-answer"]')].at(-1);
          if (!answer?.textContent.includes(arguments[0])) return false;
-         return { text: answer.textContent, links: [...answer.querySelectorAll('[data-testid="assistant-link"]')].map((link) => link.textContent.trim()) };`,
+         return { text: answer.textContent, links: [...answer.querySelectorAll('[data-testid="help-target-link"]')].map((link) => link.textContent.trim()) };`,
         [text],
       ),
     );
@@ -18712,7 +18712,7 @@ async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
     const link = await reachableStableCoordinates(
       session,
       `the link ${label}`,
-      `[...document.querySelectorAll('[data-testid="assistant-link"]')].filter((link) => link.textContent.trim() === arguments[0]).at(-1)`,
+      `[...document.querySelectorAll('[data-testid="help-target-link"]')].filter((link) => link.textContent.trim() === arguments[0]).at(-1)`,
       [label],
     );
     await clickAt(session, link.x, link.y);

@@ -3,7 +3,7 @@ import { atom, createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { buildAssistantTargets } from "@/components/assistant/targets";
+import { buildHelpTargets } from "@/components/assistant/targets";
 import {
   HELP_TOPIC_GROUPS,
   HELP_TOPIC_ORDER,
@@ -235,7 +235,7 @@ test.each([true, false])(
     mocks.coachEnabled = coachEnabled;
     await renderGuide();
 
-    const fullRegistry = buildAssistantTargets(mocks.t, {
+    const fullRegistry = buildHelpTargets(mocks.t, {
       platform: import.meta.env.VITE_PLATFORM as string | undefined,
       coachEnabled: true,
     });
@@ -278,7 +278,7 @@ test("unavailable target renders as plain label text and duplicate parenthetical
   const panel = host.querySelector<HTMLElement>(
     '[role="tabpanel"][data-topic-panel="ai-connections"]',
   )!;
-  const links = [...panel.querySelectorAll<HTMLButtonElement>('[data-testid="assistant-link"]')];
+  const links = [...panel.querySelectorAll<HTMLButtonElement>('[data-testid="help-target-link"]')];
   const linkTargets = links.map((link) => link.dataset.targetId);
 
   expect(linkTargets).not.toContain("settings-category:coach");
@@ -311,19 +311,19 @@ test("clicking links runs through the shared target actions hook and reports lin
     '[role="tabpanel"][data-topic-panel="tabs-and-new-tab"]',
   )!;
   const newTabLink = tabsPanel.querySelector<HTMLButtonElement>(
-    '[data-testid="assistant-link"][data-target-id="page:new-tab"]',
+    '[data-testid="help-target-link"][data-target-id="page:new-tab"]',
   )!;
   const libraryLink = tabsPanel.querySelector<HTMLButtonElement>(
-    '[data-testid="assistant-link"][data-target-id="page:library"]',
+    '[data-testid="help-target-link"][data-target-id="page:library"]',
   )!;
   const accountsLink = tabsPanel.querySelector<HTMLButtonElement>(
-    '[data-testid="assistant-link"][data-target-id="page:accounts"]',
+    '[data-testid="help-target-link"][data-target-id="page:accounts"]',
   )!;
   const enginesLink = tabsPanel.querySelector<HTMLButtonElement>(
-    '[data-testid="assistant-link"][data-target-id="page:engines"]',
+    '[data-testid="help-target-link"][data-target-id="page:engines"]',
   )!;
   const settingsLink = tabsPanel.querySelector<HTMLButtonElement>(
-    '[data-testid="assistant-link"][data-target-id="page:settings"]',
+    '[data-testid="help-target-link"][data-target-id="page:settings"]',
   )!;
 
   await act(async () => {
@@ -351,7 +351,7 @@ test("clicking links runs through the shared target actions hook and reports lin
     '[role="tabpanel"][data-topic-panel="coach-notebook"]',
   )!;
   const notebookLink = notebookPanel.querySelector<HTMLButtonElement>(
-    '[data-testid="assistant-link"][data-target-id="page:coach-notebook"]',
+    '[data-testid="help-target-link"][data-target-id="page:coach-notebook"]',
   )!;
   await act(async () => {
     notebookLink.click();
@@ -372,7 +372,7 @@ test("clicking links runs through the shared target actions hook and reports lin
     '[role="tabpanel"][data-topic-panel="coach-training"]',
   )!;
   const trainingLink = trainingPanel.querySelector<HTMLButtonElement>(
-    '[data-testid="assistant-link"][data-target-id="page:coach-training"]',
+    '[data-testid="help-target-link"][data-target-id="page:coach-training"]',
   )!;
   await act(async () => {
     trainingLink.click();
@@ -393,7 +393,7 @@ test("clicking links runs through the shared target actions hook and reports lin
     '[role="tabpanel"][data-topic-panel="ai-connections"]',
   )!;
   const coachEngineLink = aiPanel.querySelector<HTMLButtonElement>(
-    '[data-testid="assistant-link"][data-target-id="setting:coach-engine"]',
+    '[data-testid="help-target-link"][data-target-id="setting:coach-engine"]',
   )!;
   await act(async () => {
     coachEngineLink.click();

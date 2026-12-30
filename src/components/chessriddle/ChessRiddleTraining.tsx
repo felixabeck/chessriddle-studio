@@ -24,7 +24,7 @@ import {
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { askPuzzleNoteAtom, tabsAtom } from "@/state/atoms";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { keyMapAtom } from "@/state/keybinds";
 import { requiresChessRiddleConnection } from "@/platform/chessriddle";
@@ -126,7 +126,7 @@ export default function ChessRiddleTraining({
   const website = useWebsitePage();
   const setTabs = useSetAtom(tabsAtom);
   const atoms = useAtomStore();
-  const coachUsable = useAtomValue(assistantAvailableAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
   const askPuzzleNote = useAtomValue(askPuzzleNoteAtom);
   const keys = useAtomValue(keyMapAtom);
   const { puzzle, phase, verdict, treeStore, atStart, entrancePending, hint, game, opening } =

@@ -3,19 +3,19 @@ import { useTranslation } from "react-i18next";
 import type { PersonalFeedbackDraft } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import classes from "./AnswerLink.module.css";
-import type { AssistantTargetActions, AssistantTargetEntry } from "./targets";
+import type { HelpTargetActions, HelpTargetEntry } from "./targets";
 
 /**
  * Navigation button for a closed-registry target of the Guide or of a Coach answer.
  * Synchronous throws and rejected `open` promises are reported through `notifyUnlessCancelled`.
  */
-export function AssistantTargetLink({
+export function HelpTargetLink({
   entry,
   actions,
   feedbackDraft,
 }: {
-  entry: AssistantTargetEntry;
-  actions: AssistantTargetActions;
+  entry: HelpTargetEntry;
+  actions: HelpTargetActions;
   feedbackDraft?: PersonalFeedbackDraft | null;
 }) {
   const { t } = useTranslation();
@@ -34,7 +34,7 @@ export function AssistantTargetLink({
     <button
       type="button"
       className={classes.link}
-      data-testid="assistant-link"
+      data-testid="help-target-link"
       data-target-id={entry.id}
       onClick={handleClick}
     >

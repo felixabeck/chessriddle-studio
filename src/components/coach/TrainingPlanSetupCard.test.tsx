@@ -26,11 +26,11 @@ vi.mock("@tanstack/react-router", () => ({
 
 vi.mock("@/state/coachAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/coachAvailability")>()),
-  assistantAvailableAtom: personalCoachOnTestAtom,
+  coachUsableAtom: personalCoachOnTestAtom,
 }));
 
 const { TrainingPlanSetupCard } = await import("./TrainingPlanSetupCard");
-const { assistantPanelOpenAtom } = await import("@/state/coachAvailability");
+const { coachDockOpenAtom } = await import("@/state/coachAvailability");
 const { personalDraftAtom, personalRunningTurnAtom, personalStartRequestAtom } =
   await import("@/state/personalCoach");
 
@@ -97,7 +97,7 @@ describe("TrainingPlanSetupCard", () => {
 
     await act(async () => byTestId("training-setup-plan-with-coach")!.click());
 
-    expect(store.get(assistantPanelOpenAtom)).toBe(true);
+    expect(store.get(coachDockOpenAtom)).toBe(true);
     // The start procedure in the dock takes the request: it asks before it replaces a
     // conversation, and it fills only an empty composer when the Coach cannot send yet.
     expect(store.get(personalStartRequestAtom)).toMatchObject({

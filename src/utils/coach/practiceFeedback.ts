@@ -1,6 +1,6 @@
 import type { createStore } from "jotai";
 import { coachExplainRequestFamily, practiceCoachFeedbackAlwaysAtom } from "@/state/atoms";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { selectStripTab } from "@/state/stripTab";
 import {
     type PracticeSessionRecorder,
@@ -64,7 +64,7 @@ export async function autoBoardPracticeFeedback(
     board: () => BoardAt | null,
     recorder: PracticeSessionRecorder = practiceSessionRecorder,
 ): Promise<boolean> {
-    if (!alwaysAsk(atoms) || !atoms.get(assistantAvailableAtom)) return false;
+    if (!alwaysAsk(atoms) || !atoms.get(coachUsableAtom)) return false;
     const outcome = await recorder.settled(session);
     const at = board();
     if (!outcome || outcome.stored === 0 || outcome.failed || at === null) return false;

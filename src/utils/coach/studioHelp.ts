@@ -1,5 +1,5 @@
 import type { PersonalToolCall, PersonalToolOutcome } from "@/bindings";
-import { buildAssistantTargets } from "@/components/assistant/targets";
+import { buildHelpTargets } from "@/components/assistant/targets";
 import { loadHelpTopics, TARGET_REF_PATTERN } from "@/components/assistant/topics";
 import {
     describeSettings,
@@ -89,7 +89,7 @@ function settingsParts(facts: SettingsBuildFacts): HelpPart[] {
             const description = setting.description ? `: ${setting.description}` : "";
             return `- ${studioMark(`setting:${setting.id}`)} ${category} → ${setting.title}${description}`;
         });
-    const places = [...buildAssistantTargets(translate, facts).values()]
+    const places = [...buildHelpTargets(translate, facts).values()]
         .filter((entry) => !entry.id.startsWith("setting:"))
         .map((entry) => `- ${studioMark(entry.id)} ${entry.label}`);
     return [
@@ -126,7 +126,7 @@ export async function studioHelp(
 
 /** What the Studio targets of an answer are called; an unknown one is left out. */
 export function studioLinks(atoms: Atoms, targets: readonly string[]): PersonalToolOutcome {
-    const registry = buildAssistantTargets(translate, buildFacts(atoms));
+    const registry = buildHelpTargets(translate, buildFacts(atoms));
     const links = targets.flatMap((target) => {
         const entry = registry.get(target);
         return entry ? [{ target, label: entry.label }] : [];

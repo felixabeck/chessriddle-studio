@@ -34,7 +34,7 @@ const coachConnectionHandlesRequestAtom = atom(0);
  * Re-checks which AI connection handles exist in the credential registry (no keyring read).
  * Runs only when the Coach is available; unknown or failed answers keep entries hidden.
  */
-export const refreshAssistantAvailabilityAtom = atom(null, async (get, set) => {
+export const refreshCoachUsableAtom = atom(null, async (get, set) => {
     const request = get(coachConnectionHandlesRequestAtom) + 1;
     set(coachConnectionHandlesRequestAtom, request);
     if (!get(coachEnabledAtom)) {
@@ -63,9 +63,9 @@ export const refreshAssistantAvailabilityAtom = atom(null, async (get, set) => {
  * `true` only when the Coach is available and at least one connection has been confirmed: the
  * Coach can be used. A connection still asks its notice before its first question.
  */
-export const assistantAvailableAtom = atom(
+export const coachUsableAtom = atom(
     (get) => get(coachEnabledAtom) && (get(coachConnectionHandlesAtom)?.length ?? 0) > 0,
 );
 
 /** Whether the Coach's dock is open in this window (in memory only). */
-export const assistantPanelOpenAtom = atom(false);
+export const coachDockOpenAtom = atom(false);

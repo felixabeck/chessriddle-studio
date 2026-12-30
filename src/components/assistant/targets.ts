@@ -8,10 +8,10 @@ import {
     type SettingsBuildFacts,
     type SettingsTranslator,
 } from "@/components/settings/settingsDescription";
-import { assistantPanelOpenAtom, assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachDockOpenAtom, coachUsableAtom } from "@/state/coachAvailability";
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
 
-export type AssistantTargetActions = {
+export type HelpTargetActions = {
     createNewTab: () => void | Promise<unknown>;
     openLibrary: () => void | Promise<unknown>;
     openCoach: () => void | Promise<unknown>;
@@ -24,11 +24,11 @@ export type AssistantTargetActions = {
     store: ReturnType<typeof createStore>;
 };
 
-export type AssistantTargetEntry = {
+export type HelpTargetEntry = {
     readonly id: string;
     readonly label: string;
     readonly open: (
-        actions: AssistantTargetActions,
+        actions: HelpTargetActions,
         draft?: PersonalFeedbackDraft | null,
     ) => void | Promise<unknown>;
 };
@@ -37,12 +37,12 @@ export type AssistantTargetEntry = {
  * Closed registry of every navigation target the Guide and the Coach may link to in this build.
  * Labels always come from the app's translations, never from the model.
  */
-export function buildAssistantTargets(
+export function buildHelpTargets(
     t: SettingsTranslator,
     facts: SettingsBuildFacts,
-): ReadonlyMap<string, AssistantTargetEntry> {
-    const targets = new Map<string, AssistantTargetEntry>();
-    const add = (entry: AssistantTargetEntry) => {
+): ReadonlyMap<string, HelpTargetEntry> {
+    const targets = new Map<string, HelpTargetEntry>();
+    const add = (entry: HelpTargetEntry) => {
         targets.set(entry.id, entry);
     };
 
@@ -66,8 +66,8 @@ export function buildAssistantTargets(
             id: "page:personal-coach",
             label: t("PersonalCoach.Intro.Title"),
             open: (actions) => {
-                if (actions.store.get(assistantAvailableAtom)) {
-                    actions.store.set(assistantPanelOpenAtom, true);
+                if (actions.store.get(coachUsableAtom)) {
+                    actions.store.set(coachDockOpenAtom, true);
                 }
                 return actions.openCoach();
             },

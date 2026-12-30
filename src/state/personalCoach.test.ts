@@ -83,12 +83,8 @@ const {
     planProposalReviewRequestAtom,
     resetPlanProposalRequestTimerForTests,
 } = await import("@/components/coach/coachPageState");
-const {
-    coachConnectionHandlesAtom,
-    coachEnabledAtom,
-    assistantAvailableAtom,
-    refreshAssistantAvailabilityAtom,
-} = await import("./coachAvailability");
+const { coachConnectionHandlesAtom, coachEnabledAtom, coachUsableAtom, refreshCoachUsableAtom } =
+    await import("./coachAvailability");
 const { PERSONAL_COACH_INTRO_DISMISSED_KEY, personalCoachIntroDismissedAtom } =
     await import("./personalCoachIntro");
 const { clearPageContextRegistryForTests, registerPageContextProvider } =
@@ -144,14 +140,14 @@ describe("personalCoach availability & persistence", () => {
         store.sub(coachEnabledAtom, () => {});
         await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
 
-        await store.set(refreshAssistantAvailabilityAtom);
+        await store.set(refreshCoachUsableAtom);
         expect(store.get(coachConnectionHandlesAtom)).toEqual(["conn-1"]);
         // No notice accepted yet: the Coach is usable all the same.
-        expect(store.get(assistantAvailableAtom)).toBe(true);
+        expect(store.get(coachUsableAtom)).toBe(true);
 
         mocks.coachConnectionHandles.mockResolvedValueOnce([]);
-        await store.set(refreshAssistantAvailabilityAtom);
-        expect(store.get(assistantAvailableAtom)).toBe(false);
+        await store.set(refreshCoachUsableAtom);
+        expect(store.get(coachUsableAtom)).toBe(false);
     });
 
     test("personalCoachIntroDismissedAtom validates storage and treats absent/invalid as false", () => {

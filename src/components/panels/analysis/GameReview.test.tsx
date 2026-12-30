@@ -31,9 +31,9 @@ import {
   showKeyMomentInaccuraciesAtom,
 } from "@/state/atoms";
 import {
-  assistantAvailableAtom,
+  coachUsableAtom,
   coachEnabledAtom,
-  refreshAssistantAvailabilityAtom,
+  refreshCoachUsableAtom,
 } from "@/state/coachAvailability";
 import type { RepertoireSnapshot } from "@/state/repertoireIndex";
 import { ANNOTATION_INFO, type MomentAnnotation } from "@/utils/annotation";
@@ -1425,16 +1425,16 @@ test("O7 Explain action is hidden without a connection, and when available focus
     };
   });
 
-  // Without a connection (`assistantAvailableAtom` false): no Explain button anywhere.
+  // Without a connection (`coachUsableAtom` false): no Explain button anywhere.
   await renderReport();
-  expect(atoms.get(assistantAvailableAtom)).toBe(false);
+  expect(atoms.get(coachUsableAtom)).toBe(false);
   const explainButtons = () =>
     [...host.querySelectorAll<HTMLButtonElement>("button")].filter(
       (b) => b.textContent === "Board.Analysis.Report.Explain",
     );
   expect(explainButtons()).toHaveLength(0);
 
-  // Enable Coach + connection so `assistantAvailableAtom` becomes true.
+  // Enable Coach + connection so `coachUsableAtom` becomes true.
   mocks.coachAvailable.mockResolvedValue(true);
   mocks.coachConnectionHandles.mockResolvedValue(["conn-1"]);
   // Fresh atom store so `coachAvailableAtom` reads the mocked true value.
@@ -1448,9 +1448,9 @@ test("O7 Explain action is hidden without a connection, and when available focus
     await Promise.resolve();
   });
   await act(async () => {
-    await atoms.set(refreshAssistantAvailabilityAtom);
+    await atoms.set(refreshCoachUsableAtom);
   });
-  expect(atoms.get(assistantAvailableAtom)).toBe(true);
+  expect(atoms.get(coachUsableAtom)).toBe(true);
 
   await renderReport();
 
@@ -1679,7 +1679,7 @@ async function enableCoachConnection() {
     await Promise.resolve();
   });
   await act(async () => {
-    await atoms.set(refreshAssistantAvailabilityAtom);
+    await atoms.set(refreshCoachUsableAtom);
   });
 }
 

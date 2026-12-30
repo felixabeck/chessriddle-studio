@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { CoachText } from "@/components/panels/coach/CoachText";
-import { AssistantTargetLink } from "../AssistantTargetLink";
-import type { AssistantTargetActions, AssistantTargetEntry } from "../targets";
+import { HelpTargetLink } from "../HelpTargetLink";
+import type { HelpTargetActions, HelpTargetEntry } from "../targets";
 import { parseGuideBlocks, parseGuideInline, parseInlineCode } from "./guideBody";
 import classes from "./GuidePage.module.css";
 
@@ -78,9 +78,9 @@ function InlineContent({
   targetActions,
 }: {
   text: string;
-  targets: ReadonlyMap<string, AssistantTargetEntry>;
-  fallbackTargets: ReadonlyMap<string, AssistantTargetEntry>;
-  targetActions: AssistantTargetActions;
+  targets: ReadonlyMap<string, HelpTargetEntry>;
+  fallbackTargets: ReadonlyMap<string, HelpTargetEntry>;
+  targetActions: HelpTargetActions;
 }) {
   const segments = parseGuideInline(text, targets, fallbackTargets);
   return (
@@ -88,9 +88,7 @@ function InlineContent({
       {segments.map((segment, index) => {
         switch (segment.kind) {
           case "link":
-            return (
-              <AssistantTargetLink key={index} entry={segment.entry} actions={targetActions} />
-            );
+            return <HelpTargetLink key={index} entry={segment.entry} actions={targetActions} />;
           case "plain":
             return <span key={index}>{segment.text}</span>;
           case "code":
@@ -109,7 +107,7 @@ function InlineContent({
 
 /**
  * Text-only renderer for a resolved help topic body. Renders paragraphs, unordered lists,
- * ordered lists, inline code, emphasis via `CoachText`, and links via `AssistantTargetLink`.
+ * ordered lists, inline code, emphasis via `CoachText`, and links via `HelpTargetLink`.
  */
 export function GuideTopicBody({
   body,
@@ -118,9 +116,9 @@ export function GuideTopicBody({
   targetActions,
 }: {
   body: string;
-  targets: ReadonlyMap<string, AssistantTargetEntry>;
-  fallbackTargets: ReadonlyMap<string, AssistantTargetEntry>;
-  targetActions: AssistantTargetActions;
+  targets: ReadonlyMap<string, HelpTargetEntry>;
+  fallbackTargets: ReadonlyMap<string, HelpTargetEntry>;
+  targetActions: HelpTargetActions;
 }) {
   return (
     <StructuredTextBlocks

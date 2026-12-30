@@ -45,7 +45,7 @@ vi.mock("@/state/coachAvailability", async (original) => {
   const { atom } = await import("jotai");
   return {
     ...(await original<typeof import("@/state/coachAvailability")>()),
-    assistantAvailableAtom: atom(() => mocks.coachUsable),
+    coachUsableAtom: atom(() => mocks.coachUsable),
   };
 });
 vi.mock("@/components/tabs/TabCommands", () => ({

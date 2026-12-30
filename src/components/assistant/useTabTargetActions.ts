@@ -3,16 +3,16 @@ import { useStore as useAtomStore } from "jotai";
 import { useMemo } from "react";
 import { useOpenFeedback } from "@/components/feedback/openFeedbackContext";
 import { useTabCommands } from "@/components/tabs/TabCommands";
-import type { AssistantTargetActions } from "./targets";
+import type { HelpTargetActions } from "./targets";
 
 /** What a link target of the Guide or of a Coach answer opens: its pages open as the application's tabs. */
-export function useTabTargetActions(): AssistantTargetActions {
+export function useTabTargetActions(): HelpTargetActions {
     const { newTab, showPageTab } = useTabCommands();
     const navigate = useNavigate();
     const store = useAtomStore();
     const openFeedback = useOpenFeedback();
 
-    return useMemo<AssistantTargetActions>(
+    return useMemo<HelpTargetActions>(
         () => ({
             createNewTab: newTab,
             openLibrary: () => navigate({ to: "/library" }),

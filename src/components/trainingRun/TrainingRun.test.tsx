@@ -73,7 +73,7 @@ const coachOn = vi.hoisted(() => ({ atom: null as unknown, started: vi.fn() }));
 vi.mock("@/state/coachAvailability", async (original) => {
   const { atom } = await import("jotai");
   coachOn.atom = atom(false);
-  return { ...(await original<object>()), assistantAvailableAtom: coachOn.atom };
+  return { ...(await original<object>()), coachUsableAtom: coachOn.atom };
 });
 vi.mock("@/state/dockMode", async (original) => ({
   ...(await original<object>()),

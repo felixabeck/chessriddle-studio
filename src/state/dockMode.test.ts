@@ -4,10 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { activeTabAtom, tabFamily, tabsAtom } from "./atoms";
 import {
-    assistantPanelOpenAtom,
+    coachDockOpenAtom,
     coachConnectionHandlesAtom,
     coachEnabledAtom,
-    assistantAvailableAtom,
+    coachUsableAtom,
 } from "./coachAvailability";
 import {
     openPersonalCoachDock,
@@ -50,7 +50,7 @@ async function makeReadyStore() {
     await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
     store.set(coachConnectionHandlesAtom, ["conn-1"]);
     store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-    expect(store.get(assistantAvailableAtom)).toBe(true);
+    expect(store.get(coachUsableAtom)).toBe(true);
     return store;
 }
 
@@ -75,40 +75,40 @@ describe("where the Coach opens", () => {
         showPersonalCoach(store, atBoard);
         openPersonalCoachDock(store);
         expect(mocks.focusSecondWindow).toHaveBeenCalledTimes(3);
-        expect(store.get(assistantPanelOpenAtom)).toBe(false);
+        expect(store.get(coachDockOpenAtom)).toBe(false);
         expect(store.get(tabFamily("tab-analysis-1"))).not.toBe("coach");
     });
 
     test("a dock left open does not keep the header button from the Coach's second window", async () => {
         const store = await makeReadyStore();
-        store.set(assistantPanelOpenAtom, true);
+        store.set(coachDockOpenAtom, true);
         showSecondWindowWithCoach(store);
         togglePersonalCoachDock(store, offAnalysis);
         expect(mocks.focusSecondWindow).toHaveBeenCalledTimes(1);
-        expect(store.get(assistantPanelOpenAtom)).toBe(true);
+        expect(store.get(coachDockOpenAtom)).toBe(true);
     });
 
     test("off the board the header button opens and closes the dock, and Help keeps it open", async () => {
         const store = await makeReadyStore();
         togglePersonalCoachDock(store, offAnalysis);
-        expect(store.get(assistantPanelOpenAtom)).toBe(true);
+        expect(store.get(coachDockOpenAtom)).toBe(true);
         togglePersonalCoachDock(store, offAnalysis);
-        expect(store.get(assistantPanelOpenAtom)).toBe(false);
+        expect(store.get(coachDockOpenAtom)).toBe(false);
 
         showPersonalCoach(store, offAnalysis);
         showPersonalCoach(store, offAnalysis);
-        expect(store.get(assistantPanelOpenAtom)).toBe(true);
+        expect(store.get(coachDockOpenAtom)).toBe(true);
     });
 
     test("on an analysis tab both select the board's Coach panel and leave the dock as it was", async () => {
         const store = await makeReadyStore();
         for (const dockOpen of [false, true]) {
             for (const open of [togglePersonalCoachDock, showPersonalCoach]) {
-                store.set(assistantPanelOpenAtom, dockOpen);
+                store.set(coachDockOpenAtom, dockOpen);
                 store.set(tabFamily("tab-analysis-1"), "analysis");
                 open(store, atBoard);
                 expect(store.get(tabFamily("tab-analysis-1"))).toBe("coach");
-                expect(store.get(assistantPanelOpenAtom)).toBe(dockOpen);
+                expect(store.get(coachDockOpenAtom)).toBe(dockOpen);
             }
         }
     });
@@ -121,7 +121,7 @@ describe("where the Coach opens", () => {
             question: "How do I start?",
             id: expect.any(String),
         });
-        expect(store.get(assistantPanelOpenAtom)).toBe(true);
+        expect(store.get(coachDockOpenAtom)).toBe(true);
     });
 });
 
@@ -169,7 +169,7 @@ describe("useShellCoachDock", () => {
 
     test("the open dock hides only at an analysis board and while the Coach is in the second window", async () => {
         const store = await makeReadyStore();
-        store.set(assistantPanelOpenAtom, true);
+        store.set(coachDockOpenAtom, true);
         const tabs = (["new", "play", "puzzles", "analysis"] as const).map((type) =>
             makeTab(`tab-${type}`, type),
         );
@@ -200,6 +200,6 @@ describe("useShellCoachDock", () => {
         expect(latest.current.dockVisible).toBe(false);
         await act(async () => latest.current.togglePersonalCoach());
         await act(async () => latest.current.closeDock());
-        expect(store.get(assistantPanelOpenAtom)).toBe(false);
+        expect(store.get(coachDockOpenAtom)).toBe(false);
     });
 });

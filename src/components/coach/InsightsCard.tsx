@@ -5,7 +5,7 @@ import { AlertCircle } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { AiChatIcon } from "@/components/common/iconCatalog";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import SettingsMultiSelect from "@/components/settings/SettingsMultiSelect";
 import SettingsSelect from "@/components/settings/SettingsSelect";
@@ -466,7 +466,7 @@ export function InsightsCard({
   // A pattern review over what the section shows (step 4, K5), only once the personal coach is
   // on and the section shows numbers.
   const atoms = useStore();
-  const coachUsable = useAtomValue(assistantAvailableAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
   const showsNumbers = !error && Boolean(insights?.hasEnoughGames && insights.current);
   const askCoach = () => {
     const window = windowOptions.find((option) => option.value === filters.window)?.label ?? "";

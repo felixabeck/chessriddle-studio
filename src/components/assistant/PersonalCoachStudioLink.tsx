@@ -4,8 +4,8 @@ import { useTranslation } from "react-i18next";
 import type { PersonalStudioLink } from "@/bindings";
 import { settingsBuildFacts } from "@/components/settings/settingsDescription";
 import { coachEnabledAtom } from "@/state/coachAvailability";
-import { AssistantTargetLink } from "./AssistantTargetLink";
-import { buildAssistantTargets } from "./targets";
+import { HelpTargetLink } from "./HelpTargetLink";
+import { buildHelpTargets } from "./targets";
 import { useTabTargetActions } from "./useTabTargetActions";
 
 /**
@@ -18,9 +18,9 @@ export function PersonalCoachStudioLink({ link }: { link: PersonalStudioLink }) 
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const actions = useTabTargetActions();
   const entry = useMemo(
-    () => buildAssistantTargets(t, settingsBuildFacts(coachEnabled)).get(link.target),
+    () => buildHelpTargets(t, settingsBuildFacts(coachEnabled)).get(link.target),
     [coachEnabled, link.target, t],
   );
   if (!entry) return <span>{link.label}</span>;
-  return <AssistantTargetLink entry={entry} actions={actions} feedbackDraft={link.draft} />;
+  return <HelpTargetLink entry={entry} actions={actions} feedbackDraft={link.draft} />;
 }

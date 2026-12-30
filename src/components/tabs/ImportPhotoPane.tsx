@@ -22,9 +22,9 @@ import { tabsAtom } from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
 import { withNoticeAccepted } from "@/state/coach";
 import {
-  assistantAvailableAtom,
+  coachUsableAtom,
   coachEnabledAtom,
-  refreshAssistantAvailabilityAtom,
+  refreshCoachUsableAtom,
 } from "@/state/coachAvailability";
 import {
   cacheStoredScoresheetPhotos,
@@ -74,8 +74,8 @@ function ImportPhotoPane({
   const { showPageTab } = useTabCommands();
   const store = useStore();
   const coachEnabled = useAtomValue(coachEnabledAtom);
-  const hasConnection = useAtomValue(assistantAvailableAtom);
-  const refreshAvailability = useSetAtom(refreshAssistantAvailabilityAtom);
+  const hasConnection = useAtomValue(coachUsableAtom);
+  const refreshAvailability = useSetAtom(refreshCoachUsableAtom);
   const errorMessages = useScoresheetErrorMessages();
   const modelSelection = useAiModelSelection();
   const { chosen } = modelSelection;

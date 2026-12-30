@@ -1,5 +1,5 @@
 import { TARGET_REF_PATTERN } from "../topics/format";
-import type { AssistantTargetEntry } from "../targets";
+import type { HelpTargetEntry } from "../targets";
 
 export type GuideBlock =
     | { kind: "paragraph"; text: string }
@@ -10,7 +10,7 @@ export type PlainInlineSegment = { kind: "text"; text: string } | { kind: "code"
 
 export type GuideInlineSegment =
     | PlainInlineSegment
-    | { kind: "link"; entry: AssistantTargetEntry }
+    | { kind: "link"; entry: HelpTargetEntry }
     | { kind: "plain"; text: string };
 
 const UNORDERED_ITEM = /^- (.*)$/;
@@ -120,8 +120,8 @@ export function parseInlineCode(text: string): PlainInlineSegment[] {
  */
 export function parseGuideInline(
     text: string,
-    targets: ReadonlyMap<string, AssistantTargetEntry>,
-    fallbackTargets: ReadonlyMap<string, AssistantTargetEntry>,
+    targets: ReadonlyMap<string, HelpTargetEntry>,
+    fallbackTargets: ReadonlyMap<string, HelpTargetEntry>,
 ): GuideInlineSegment[] {
     const tokens = tokenizeTargets(text);
     const segments: GuideInlineSegment[] = [];

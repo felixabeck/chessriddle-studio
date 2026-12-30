@@ -7,7 +7,7 @@ import { warnSafely } from "@/platform/errors";
 import { warn } from "@/platform/native";
 import { tauri } from "@/platform/tauri";
 import type { Engine, LocalEngine } from "@/utils/engines";
-import { coachEnabledAtom, refreshAssistantAvailabilityAtom } from "./coachAvailability";
+import { coachEnabledAtom, refreshCoachUsableAtom } from "./coachAvailability";
 import {
     createNoticeAcceptedAtom,
     createZodStorage,
@@ -69,7 +69,7 @@ export const coachConnectionsAtom = atom(
             const next = await readConnections();
             const retry = delay !== null && keyringDidNotAnswer(next);
             if (isNewest()) set(connectionsStateAtom, retry ? { ...next, retrying: true } : next);
-            if (get(coachEnabledAtom)) void set(refreshAssistantAvailabilityAtom);
+            if (get(coachEnabledAtom)) void set(refreshCoachUsableAtom);
             if (!retry || !isNewest()) return;
             await pause(delay);
             if (!isNewest()) return;

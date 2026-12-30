@@ -44,9 +44,9 @@ import { focusModeAtom } from "@/state/focusMode";
 import { anyImportOpenAtom } from "@/state/importDialogs";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
 import {
-  assistantAvailableAtom,
+  coachUsableAtom,
   coachEnabledAtom,
-  refreshAssistantAvailabilityAtom,
+  refreshCoachUsableAtom,
 } from "@/state/coachAvailability";
 import { useShellCoachDock } from "@/state/dockMode";
 import { useMoveToSecondWindow } from "@/secondWindow/useMoveToSecondWindow";
@@ -160,8 +160,8 @@ function RootShell() {
   const isNative = useAtomValue(nativeBarAtom);
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const importOpen = useAtomValue(anyImportOpenAtom);
-  const assistantAvailable = useAtomValue(assistantAvailableAtom);
-  const refreshAssistantAvailability = useSetAtom(refreshAssistantAvailabilityAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
+  const refreshCoachUsable = useSetAtom(refreshCoachUsableAtom);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const {
@@ -174,8 +174,8 @@ function RootShell() {
   const showBoardTabsItem = useAtomValue(currentBoardTabsHiddenAtom);
 
   useEffect(() => {
-    if (coachEnabled) void refreshAssistantAvailability();
-  }, [coachEnabled, refreshAssistantAvailability]);
+    if (coachEnabled) void refreshCoachUsable();
+  }, [coachEnabled, refreshCoachUsable]);
   const jotaiStore = useJotaiStore();
   const moveToSecondWindow = useMoveToSecondWindow();
   const openPhotoGameDialog = useSetAtom(openPhotoGameDialogAtom);
@@ -469,7 +469,7 @@ function RootShell() {
         ? buildAppMenuTree({
             t,
             isMacOS,
-            showCoach: assistantAvailable,
+            showCoach: coachUsable,
             showPhotoGame: coachEnabled,
             showBoardLayouts,
             showBoardTabsItem,
@@ -484,7 +484,7 @@ function RootShell() {
           })
         : [],
     [
-      assistantAvailable,
+      coachUsable,
       coachEnabled,
       focusModeMenu,
       isMacOS,
@@ -505,7 +505,7 @@ function RootShell() {
       buildInAppMenuItems({
         t,
         isMacOS,
-        showCoach: assistantAvailable,
+        showCoach: coachUsable,
         showPhotoGame: coachEnabled,
         showBoardLayouts,
         showBoardTabsItem,
@@ -519,7 +519,7 @@ function RootShell() {
         callbacks: menuCallbacks,
       }),
     [
-      assistantAvailable,
+      coachUsable,
       coachEnabled,
       focusModeMenu,
       isMacOS,
@@ -639,7 +639,7 @@ function RootShell() {
         <FolderSwitchDialogHost />
         <Suspense fallback={null}>
           <SecondWindowHost
-            coachWithoutBoard={assistantAvailable && !showBoardLayouts}
+            coachWithoutBoard={coachUsable && !showBoardLayouts}
             openSettings={openSettings}
           />
         </Suspense>
@@ -649,7 +649,7 @@ function RootShell() {
             menuActions={inAppMenuActions}
             showWindowControls={showWindowControls}
             onSendFeedback={menuCallbacks.sendFeedback}
-            showPersonalCoach={assistantAvailable}
+            showPersonalCoach={coachUsable}
             personalCoachOpened={dockVisible}
             onTogglePersonalCoach={togglePersonalCoach}
           />

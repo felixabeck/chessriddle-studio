@@ -6,7 +6,7 @@ import {
 import { supportedLocales, type SupportedLocale } from "@/i18n";
 import deDE from "@/translation/de-DE.json";
 import enUS from "@/translation/en-US.json";
-import { buildAssistantTargets } from "./targets";
+import { buildHelpTargets } from "./targets";
 import {
     HELP_TOPIC_GROUPS,
     HELP_TOPIC_ORDER,
@@ -119,7 +119,7 @@ describe("help topics", () => {
     test("every [[target]] exists in the registry on every platform when Coach is available", () => {
         const registries = PLATFORMS.map((platform) => {
             const facts: SettingsBuildFacts = { platform, coachEnabled: true };
-            return { platform, targets: buildAssistantTargets(enTranslator, facts) };
+            return { platform, targets: buildHelpTargets(enTranslator, facts) };
         });
 
         const unknownTargets: string[] = [];

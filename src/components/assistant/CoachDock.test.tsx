@@ -4,7 +4,7 @@ import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ASSISTANT_DOCK_WIDTH_KEY } from "@/state/assistantWidth";
+import { COACH_DOCK_WIDTH_KEY } from "@/state/coachDockWidth";
 import { press } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { withKeyboardOwnership } from "@/utils/keyboardOwnership";
@@ -106,7 +106,7 @@ async function renderHost({
 }
 
 test("the stored width keeps the key it had before, so a width set earlier still applies", () => {
-  expect(ASSISTANT_DOCK_WIDTH_KEY).toBe("assistant-dock-width");
+  expect(COACH_DOCK_WIDTH_KEY).toBe("assistant-dock-width");
 });
 
 test("a closed dock loads nothing and an open one shows the Coach under its name", async () => {
@@ -141,26 +141,26 @@ test("absent and invalid stored widths fall back to 24rem", async () => {
   expect(first.panel.style.width).toBe("24rem");
   expect(first.handle?.getAttribute("aria-label")).toBe("PersonalCoach.Resize");
   expect(first.handle?.getAttribute("aria-valuenow")).toBe("24");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBeNull();
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBeNull();
 
-  localStorage.setItem(ASSISTANT_DOCK_WIDTH_KEY, '"not-a-number"');
+  localStorage.setItem(COACH_DOCK_WIDTH_KEY, '"not-a-number"');
   const second = await renderHost();
   expect(second.panel.style.width).toBe("24rem");
 });
 
 test("stored values below 20rem or above 42vw are clamped when used and left as stored", async () => {
-  localStorage.setItem(ASSISTANT_DOCK_WIDTH_KEY, "12");
+  localStorage.setItem(COACH_DOCK_WIDTH_KEY, "12");
   const narrowStored = await renderHost();
   expect(narrowStored.panel.style.width).toBe("20rem");
   expect(narrowStored.handle?.getAttribute("aria-valuenow")).toBe("20");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("12");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("12");
 
   // 1440px * 0.42 / 16px = 37.8rem
-  localStorage.setItem(ASSISTANT_DOCK_WIDTH_KEY, "80");
+  localStorage.setItem(COACH_DOCK_WIDTH_KEY, "80");
   const wideStored = await renderHost();
   expect(wideStored.panel.style.width).toBe("37.8rem");
   expect(wideStored.handle?.getAttribute("aria-valuenow")).toBe("37.8");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("80");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("80");
 });
 
 test("pointer drag updates live and writes to storage once at the end", async () => {
@@ -204,7 +204,7 @@ test("pointer drag updates live and writes to storage once at the end", async ()
   });
   expect(releaseCapture).toHaveBeenCalledWith(1);
   expect(setItemSpy).toHaveBeenCalledTimes(1);
-  expect(setItemSpy).toHaveBeenCalledWith(ASSISTANT_DOCK_WIDTH_KEY, "32");
+  expect(setItemSpy).toHaveBeenCalledWith(COACH_DOCK_WIDTH_KEY, "32");
   expect(panel.style.width).toBe("32rem");
 });
 
@@ -229,19 +229,19 @@ test("arrow keys resize the dock and do not trigger board move hotkeys", async (
     press("ArrowLeft", { target: handle! });
   });
   expect(panel.style.width).toBe("25.5rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("25.5");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("25.5");
 
   await act(async () => {
     press("ArrowRight", { target: handle! });
   });
   expect(panel.style.width).toBe("24rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("24");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("24");
   expect(movePrev).not.toHaveBeenCalled();
   expect(moveNext).not.toHaveBeenCalled();
 });
 
 test("double-click resets the dock width to 24rem", async () => {
-  localStorage.setItem(ASSISTANT_DOCK_WIDTH_KEY, "33");
+  localStorage.setItem(COACH_DOCK_WIDTH_KEY, "33");
   const { panel, handle } = await renderHost();
   expect(panel.style.width).toBe("33rem");
 
@@ -249,22 +249,22 @@ test("double-click resets the dock width to 24rem", async () => {
     handle!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   });
   expect(panel.style.width).toBe("24rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("24");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("24");
 });
 
 test("overlay form omits the handle and neither applies nor changes the stored width", async () => {
-  localStorage.setItem(ASSISTANT_DOCK_WIDTH_KEY, "34");
+  localStorage.setItem(COACH_DOCK_WIDTH_KEY, "34");
   installMatchMediaStub({ matches: () => true });
 
   const { panel, handle } = await renderHost();
   expect(panel.getAttribute("data-overlay")).toBe("true");
   expect(handle).toBeNull();
   expect(panel.style.width).toBe("");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("34");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("34");
 });
 
 test("changing the root font size after mount updates the dock clamp and keyboard resize math", async () => {
-  localStorage.setItem(ASSISTANT_DOCK_WIDTH_KEY, "36");
+  localStorage.setItem(COACH_DOCK_WIDTH_KEY, "36");
   const { panel, handle } = await renderHost();
   // At 16px root font on 1440px viewport: 42vw = 37.8rem, so 36rem is unclamped.
   expect(handle?.getAttribute("aria-valuemax")).toBe("37.8");
@@ -284,7 +284,7 @@ test("changing the root font size after mount updates the dock clamp and keyboar
     press("ArrowRight", { target: handle! });
   });
   expect(panel.style.width).toBe("28.74rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("28.74");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("28.74");
 });
 
 test("pointerup back at startX after moving away stores the release position, not stale lastWidthRem", async () => {
@@ -303,7 +303,7 @@ test("pointerup back at startX after moving away stores the release position, no
     dispatchPointer(handle!, "pointerup", { clientX: 1000 });
   });
   expect(panel.style.width).toBe("24rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("24");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("24");
 });
 
 test("pointercancel and lostpointercapture during an active drag commit lastWidthRem and clear drag state", async () => {
@@ -327,7 +327,7 @@ test("pointercancel and lostpointercapture during an active drag commit lastWidt
   expect(handle!.getAttribute("data-dragging")).toBeNull();
   expect(releaseCapture).toHaveBeenCalledWith(1);
   expect(panel.style.width).toBe("29rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("29");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("29");
 
   // lostpointercapture without a preceding pointerup
   await act(async () => {
@@ -342,7 +342,7 @@ test("pointercancel and lostpointercapture during an active drag commit lastWidt
   });
   expect(handle!.getAttribute("data-dragging")).toBeNull();
   expect(panel.style.width).toBe("31rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("31");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("31");
 });
 
 test("throwing setPointerCapture fails closed and throwing releasePointerCapture still commits and clears drag", async () => {
@@ -358,7 +358,7 @@ test("throwing setPointerCapture fails closed and throwing releasePointerCapture
   });
   expect(handle!.getAttribute("data-dragging")).toBeNull();
   expect(panel.style.width).toBe("24rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBeNull();
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBeNull();
 
   // Failing releasePointerCapture still commits width and clears drag state.
   handle!.setPointerCapture = vi.fn();
@@ -373,7 +373,7 @@ test("throwing setPointerCapture fails closed and throwing releasePointerCapture
   });
   expect(handle!.getAttribute("data-dragging")).toBeNull();
   expect(panel.style.width).toBe("29rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("29");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("29");
 
   // Subsequent keyboard resize is not shadowed by stale dragWidthRem.
   act(() => handle!.focus());
@@ -381,7 +381,7 @@ test("throwing setPointerCapture fails closed and throwing releasePointerCapture
     press("ArrowRight", { target: handle! });
   });
   expect(panel.style.width).toBe("27.5rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("27.5");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("27.5");
 });
 
 test("stored width is clamped at both limits during pointer drag and arrow-key resize", async () => {
@@ -395,7 +395,7 @@ test("stored width is clamped at both limits during pointer drag and arrow-key r
     dispatchPointer(handle!, "pointermove", { clientX: 100 });
     dispatchPointer(handle!, "pointerup", { clientX: 100 });
   });
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("37.8");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("37.8");
   expect(panel.style.width).toBe("37.8rem");
 
   // ArrowLeft at the cap stays clamped to 37.8 in storage.
@@ -403,7 +403,7 @@ test("stored width is clamped at both limits during pointer drag and arrow-key r
   await act(async () => {
     press("ArrowLeft", { target: handle! });
   });
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("37.8");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("37.8");
 
   // Drag far right past 20rem floor.
   await act(async () => {
@@ -411,14 +411,14 @@ test("stored width is clamped at both limits during pointer drag and arrow-key r
     dispatchPointer(handle!, "pointermove", { clientX: 1400 });
     dispatchPointer(handle!, "pointerup", { clientX: 1400 });
   });
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("20");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("20");
   expect(panel.style.width).toBe("20rem");
 
   // ArrowRight at the floor stays clamped to 20 in storage.
   await act(async () => {
     press("ArrowRight", { target: handle! });
   });
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("20");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("20");
 });
 
 test("window resize updates max clamp and narrowing mid-drag clears drag state", async () => {
@@ -444,7 +444,7 @@ test("window resize updates max clamp and narrowing mid-drag clears drag state",
     }),
   });
 
-  localStorage.setItem(ASSISTANT_DOCK_WIDTH_KEY, "35");
+  localStorage.setItem(COACH_DOCK_WIDTH_KEY, "35");
   const { panel, handle } = await renderHost();
   expect(handle?.getAttribute("aria-valuemax")).toBe("37.8");
   expect(panel.style.width).toBe("35rem");
@@ -507,7 +507,7 @@ test("right-click does not start a drag and mismatched pointerId events are igno
   });
   expect(handle!.getAttribute("data-dragging")).toBe("true");
   expect(panel.style.width).toBe("24rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBeNull();
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBeNull();
 
   await act(async () => {
     dispatchPointer(handle!, "pointermove", { pointerId: 1, clientX: 936 });
@@ -515,5 +515,5 @@ test("right-click does not start a drag and mismatched pointerId events are igno
   });
   expect(handle!.getAttribute("data-dragging")).toBeNull();
   expect(panel.style.width).toBe("28rem");
-  expect(localStorage.getItem(ASSISTANT_DOCK_WIDTH_KEY)).toBe("28");
+  expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("28");
 });

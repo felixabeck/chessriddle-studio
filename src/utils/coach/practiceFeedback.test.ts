@@ -6,7 +6,7 @@ import type { PracticeSessionOutcome, PracticeSessionRecorder } from "./practice
 const coach = vi.hoisted(() => ({ on: true }));
 vi.mock("@/state/coachAvailability", async () => {
     const { atom } = await import("jotai");
-    return { assistantAvailableAtom: atom(() => coach.on) };
+    return { coachUsableAtom: atom(() => coach.on) };
 });
 const strip = vi.hoisted(() => ({ select: vi.fn() }));
 vi.mock("@/state/stripTab", () => ({ selectStripTab: strip.select }));

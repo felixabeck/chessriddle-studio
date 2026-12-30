@@ -4,7 +4,7 @@ import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { practiceCoachFeedbackAlwaysAtom } from "@/state/atoms";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { useOwnerTab } from "@/state/tabScope";
 import { requestBoardPracticeFeedback } from "@/utils/coach/practiceFeedback";
 
@@ -18,7 +18,7 @@ export function PracticeFeedbackOffer({ sessionId }: { sessionId: string }) {
   const atoms = useAtomStore();
   const store = useContext(TreeStateContext)!;
   const [tab] = useOwnerTab();
-  const coachUsable = useAtomValue(assistantAvailableAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
   const [always, setAlways] = useAtom(practiceCoachFeedbackAlwaysAtom);
   if (!coachUsable || !tab) return null;
   return (

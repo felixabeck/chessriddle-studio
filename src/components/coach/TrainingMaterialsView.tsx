@@ -22,7 +22,7 @@ import type {
 } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { countByStatus, groupMaterials, MATERIAL_STATUSES } from "@/utils/coach/materialGroups";
 import classes from "./CoachPage.module.css";
 import {
@@ -118,7 +118,7 @@ export function TrainingMaterialsView({
     () => new Map((loaded?.areas ?? []).map((area) => [area.id, area.name])),
     [loaded],
   );
-  const coachUsable = useAtomValue(assistantAvailableAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
   const showFileHelper =
     materials.length > 0 && !filesUnavailable && (coachUsable || fileByMaterial.size > 0);
   const reloadList = useCallback(() => setLocalReload((n) => n + 1), []);

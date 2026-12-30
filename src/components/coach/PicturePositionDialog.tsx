@@ -18,9 +18,9 @@ import { AiModelButton, aiSelectionHint } from "@/components/panels/coach/AiMode
 import { AiNoticeModal } from "@/components/panels/coach/AiNoticeModal";
 import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
 import {
-  assistantAvailableAtom,
+  coachUsableAtom,
   coachEnabledAtom,
-  refreshAssistantAvailabilityAtom,
+  refreshCoachUsableAtom,
 } from "@/state/coachAvailability";
 import {
   dialogFen,
@@ -147,8 +147,8 @@ export function PicturePositionDialog({
   });
 
   const coachEnabled = useAtomValue(coachEnabledAtom);
-  const hasConnection = useAtomValue(assistantAvailableAtom);
-  const refreshAvailability = useSetAtom(refreshAssistantAvailabilityAtom);
+  const hasConnection = useAtomValue(coachUsableAtom);
+  const refreshAvailability = useSetAtom(refreshCoachUsableAtom);
   useEffect(() => {
     if (coachEnabled) void refreshAvailability();
   }, [coachEnabled, refreshAvailability]);

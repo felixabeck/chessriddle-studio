@@ -37,7 +37,7 @@ const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {
   const { atom } = await import("jotai");
   coachOn.atom = atom(false);
-  return { ...(await importOriginal<object>()), assistantAvailableAtom: coachOn.atom };
+  return { ...(await importOriginal<object>()), coachUsableAtom: coachOn.atom };
 });
 vi.mock("@/state/chessRiddleTraining", async (importOriginal) => ({
   trainingFetchMode: (await importOriginal<typeof import("@/state/chessRiddleTraining")>())

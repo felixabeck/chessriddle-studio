@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import { isBoardsPath } from "@/components/tabs/boardTabDom";
 import { revealInSecondWindow } from "@/secondWindow/reveal";
 import { currentTabAtom } from "./atoms";
-import { assistantPanelOpenAtom } from "./coachAvailability";
+import { coachDockOpenAtom } from "./coachAvailability";
 import { type PersonalStartRequestInput, personalStartRequestAtom } from "./personalCoach";
 import { secondWindowAreasAtom } from "./secondWindow";
 import { selectStripTab } from "./stripTab";
@@ -16,7 +16,7 @@ type DockContext = { onAnalysisTab: boolean; activeTabId: string | null };
 /** Shows the Coach: in the second window when it is there, otherwise in the dock (step 4, K5). */
 export function openPersonalCoachDock(store: Atoms): void {
     if (revealInSecondWindow(store, "coach")) return;
-    store.set(assistantPanelOpenAtom, true);
+    store.set(coachDockOpenAtom, true);
 }
 
 /**
@@ -39,13 +39,13 @@ export function startPersonalCoachWork(store: Atoms, request: PersonalStartReque
 export function showPersonalCoach(store: Atoms, { onAnalysisTab, activeTabId }: DockContext): void {
     if (revealInSecondWindow(store, "coach")) return;
     if (onAnalysisTab && activeTabId) selectStripTab(store, activeTabId, "coach");
-    else store.set(assistantPanelOpenAtom, true);
+    else store.set(coachDockOpenAtom, true);
 }
 
 /** The header button: as {@link showPersonalCoach}, except that it closes the dock when that is open. */
 export function togglePersonalCoachDock(store: Atoms, context: DockContext): void {
     const inDock = !context.onAnalysisTab && !store.get(secondWindowAreasAtom).has("coach");
-    if (inDock && store.get(assistantPanelOpenAtom)) store.set(assistantPanelOpenAtom, false);
+    if (inDock && store.get(coachDockOpenAtom)) store.set(coachDockOpenAtom, false);
     else showPersonalCoach(store, context);
 }
 
@@ -61,7 +61,7 @@ export type ShellCoachDock = {
 /** Shell-level wiring of the Coach's dock for the page at `pathname`. */
 export function useShellCoachDock(pathname: string): ShellCoachDock {
     const store = useStore();
-    const [opened, setOpened] = useAtom(assistantPanelOpenAtom);
+    const [opened, setOpened] = useAtom(coachDockOpenAtom);
     const currentTab = useAtomValue(currentTabAtom);
     const coachInWindow = useAtomValue(secondWindowAreasAtom).has("coach");
     const onAnalysisTab = isBoardsPath(pathname) && currentTab?.type === "analysis";

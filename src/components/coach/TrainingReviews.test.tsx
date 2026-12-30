@@ -52,7 +52,7 @@ const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {
   const { atom } = await import("jotai");
   coachOn.atom = atom(false);
-  return { ...(await importOriginal<object>()), assistantAvailableAtom: coachOn.atom };
+  return { ...(await importOriginal<object>()), coachUsableAtom: coachOn.atom };
 });
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },
@@ -1843,7 +1843,7 @@ describe("Discuss with the Coach (step 4, K5)", () => {
       (host.querySelectorAll('[data-testid="training-review-discuss"]')[0] as HTMLElement).click(),
     );
     const { personalStartRequestAtom } = await import("@/state/personalCoach");
-    const { assistantPanelOpenAtom } = await import("@/state/coachAvailability");
+    const { coachDockOpenAtom } = await import("@/state/coachAvailability");
     const request = getDefaultStore().get(personalStartRequestAtom);
     expect(request?.kind).toBe("reviewTalk");
     expect(request?.question).toBe(
@@ -1851,7 +1851,7 @@ describe("Discuss with the Coach (step 4, K5)", () => {
         period: formatCalendarDateRange("2026-11-23", "2026-11-29", undefined),
       })}`,
     );
-    expect(getDefaultStore().get(assistantPanelOpenAtom)).toBe(true);
+    expect(getDefaultStore().get(coachDockOpenAtom)).toBe(true);
   });
 
   test("the newest monthly review starts with its monthly first message", async () => {

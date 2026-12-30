@@ -22,9 +22,9 @@ import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { pictureNoticeAcceptedAtom } from "@/state/coach";
 import {
-  assistantAvailableAtom,
+  coachUsableAtom,
   coachConnectionHandlesAtom,
-  refreshAssistantAvailabilityAtom,
+  refreshCoachUsableAtom,
 } from "@/state/coachAvailability";
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
 import { isPictureShortcut } from "@/utils/textField";
@@ -114,9 +114,9 @@ export function LessonPicture({
 }) {
   const { t } = useTranslation();
   const errorMessages = usePictureErrorMessages();
-  const hasConnection = useAtomValue(assistantAvailableAtom);
+  const hasConnection = useAtomValue(coachUsableAtom);
   const handles = useAtomValue(coachConnectionHandlesAtom);
-  const refreshAvailability = useSetAtom(refreshAssistantAvailabilityAtom);
+  const refreshAvailability = useSetAtom(refreshCoachUsableAtom);
   const canRead = coachEnabled && hasConnection;
 
   useEffect(() => {

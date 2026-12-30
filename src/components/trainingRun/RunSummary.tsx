@@ -18,7 +18,7 @@ import { useWebsitePage } from "@/components/chessriddle/useWebsitePage";
 import ChoiceRow from "@/components/common/ChoiceRow";
 import { EmojiLabel } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { trainingRuns as runs, type TrainingRunTab } from "@/state/trainingRun";
 import { formatClockInput } from "@/utils/clock";
@@ -50,7 +50,7 @@ export default function RunSummary({
   const { t, i18n } = useTranslation();
   const website = useWebsitePage();
   const atoms = useStore();
-  const coachUsable = useAtomValue(assistantAvailableAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
   const { origin } = run;
   const tallies = phaseTallies(run);
   const sum = (of: (tally: (typeof tallies)[number]) => number) =>

@@ -15,12 +15,12 @@ import {
     type SettingsBuildFacts,
 } from "@/components/settings/settingsDescription";
 import {
-    assistantPanelOpenAtom,
+    coachDockOpenAtom,
     coachConnectionHandlesAtom,
     coachEnabledAtom,
 } from "@/state/coachAvailability";
 import { settingsNavigationRequestAtom } from "@/state/settingsNavigation";
-import { buildAssistantTargets, type AssistantTargetActions } from "./targets";
+import { buildHelpTargets, type HelpTargetActions } from "./targets";
 import { useTabTargetActions } from "./useTabTargetActions";
 
 const targetActionMocks = vi.hoisted(() => ({
@@ -52,7 +52,7 @@ function createActions(store = createStore()) {
         openEngines: vi.fn<() => void>(),
         openAccounts: vi.fn<() => void>(),
         openSettings: vi.fn<() => void>(),
-        openFeedback: vi.fn<AssistantTargetActions["openFeedback"]>(),
+        openFeedback: vi.fn<HelpTargetActions["openFeedback"]>(),
         store,
     };
 }
@@ -61,11 +61,11 @@ vi.mock("@/components/tabs/TabCommands", () => ({
     useTabCommands: () => ({ newTab: vi.fn(), showPageTab: vi.fn() }),
 }));
 
-describe("assistant target registry", () => {
+describe("help target registry", () => {
     const facts: SettingsBuildFacts = { platform: "linux", coachEnabled: true };
 
     test("every target opens what it names", () => {
-        const targets = buildAssistantTargets(t, facts);
+        const targets = buildHelpTargets(t, facts);
         const actions = createActions();
 
         targets.get("page:new-tab")!.open(actions);
@@ -130,7 +130,7 @@ describe("assistant target registry", () => {
     });
 
     test("feedback target opens prefilled when a draft is provided and empty otherwise", () => {
-        const targets = buildAssistantTargets(t, facts);
+        const targets = buildHelpTargets(t, facts);
         const actions = createActions();
         const feedback = targets.get("feedback")!;
 
@@ -149,7 +149,7 @@ describe("assistant target registry", () => {
 
     test("omits Coach category, personal-coach target, and Coach settings when Coach is disabled", () => {
         const disabledFacts: SettingsBuildFacts = { platform: "darwin", coachEnabled: false };
-        const targets = buildAssistantTargets(t, disabledFacts);
+        const targets = buildHelpTargets(t, disabledFacts);
         expect(targets.has("page:personal-coach")).toBe(false);
         expect(targets.has("settings-category:coach")).toBe(false);
         expect(targets.has("setting:coach-engine")).toBe(false);
@@ -162,12 +162,12 @@ describe("assistant target registry", () => {
         store.sub(coachEnabledAtom, () => {});
         await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
         store.set(coachConnectionHandlesAtom, []);
-        store.set(assistantPanelOpenAtom, false);
+        store.set(coachDockOpenAtom, false);
 
-        const targets = buildAssistantTargets(t, facts);
+        const targets = buildHelpTargets(t, facts);
         const personalCoach = targets.get("page:personal-coach")!;
 
-        let captured: AssistantTargetActions | null = null;
+        let captured: HelpTargetActions | null = null;
         const rootRoute = createRootRoute({
             component: () => {
                 captured = useTabTargetActions();
@@ -198,7 +198,7 @@ describe("assistant target registry", () => {
                 await personalCoach.open(captured!);
             });
             expect(router.state.location.pathname).toBe("/coach");
-            expect(store.get(assistantPanelOpenAtom)).toBe(false);
+            expect(store.get(coachDockOpenAtom)).toBe(false);
 
             // Navigate back to /guide, add a connection, and open the target again: no notice
             // acceptance is needed to open the dock.
@@ -210,7 +210,7 @@ describe("assistant target registry", () => {
                 await personalCoach.open(captured!);
             });
             expect(router.state.location.pathname).toBe("/coach");
-            expect(store.get(assistantPanelOpenAtom)).toBe(true);
+            expect(store.get(coachDockOpenAtom)).toBe(true);
         } finally {
             await act(async () => root.unmount());
         }

@@ -5,7 +5,7 @@ import { AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError } from "@/bindings";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { personalRunningTurnAtom } from "@/state/personalCoach";
 import {
@@ -62,7 +62,7 @@ export function TrainingPlanSetupCard({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const coachUsable = useAtomValue(assistantAvailableAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
   const [step, setStep] = useState<"choice" | "hours">("choice");
   const [hoursText, setHoursText] = useState("5");
   const [hoursError, setHoursError] = useState<string | null>(null);

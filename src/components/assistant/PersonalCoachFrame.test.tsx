@@ -30,8 +30,8 @@ import { photoDropConsumer } from "@/components/coach/photoDropRouting";
 import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
 import { coachConnectionsAtom, coachSelectionAtom, selectCoachConnection } from "@/state/coach";
 import {
-  assistantAvailableAtom,
-  assistantPanelOpenAtom,
+  coachUsableAtom,
+  coachDockOpenAtom,
   coachConnectionHandlesAtom,
   coachEnabledAtom,
 } from "@/state/coachAvailability";
@@ -1045,7 +1045,7 @@ describe("CoachIntroCard (C6)", () => {
     await click(acceptBtn ?? null);
 
     await vi.waitFor(() => expect(el.querySelector('[data-testid="coach-intro-card"]')).toBeNull());
-    expect(store.get(assistantPanelOpenAtom)).toBe(true);
+    expect(store.get(coachDockOpenAtom)).toBe(true);
   });
 
   test("Dismiss persists put-away mark", async () => {
@@ -1156,7 +1156,7 @@ describe("CoachIntroCard after a notice change (step 8b)", () => {
     await click(button(document.querySelector('[role="dialog"]')!, /^accept$/i));
     await vi.waitFor(() => expect(card(el)).toBeNull());
     expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
-    expect(store.get(assistantPanelOpenAtom)).toBe(true);
+    expect(store.get(coachDockOpenAtom)).toBe(true);
     expect(localStorage.getItem(V8_KEY)).toBe(JSON.stringify(["conn-1"]));
   });
 
@@ -1419,7 +1419,7 @@ describe("Gating, switching, error states, and shell wiring (C1, C6, C10)", () =
 
     // Before handles settle (null), availability atoms are false.
     expect(store.get(coachConnectionHandlesAtom)).toBeNull();
-    expect(store.get(assistantAvailableAtom)).toBe(false);
+    expect(store.get(coachUsableAtom)).toBe(false);
 
     // CoachIntroCard renders nothing and performs zero keyring/model calls.
     const el = await mount(<CoachIntroCard />, store);
@@ -1451,7 +1451,7 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
     await store.set(coachConnectionsAtom);
     store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
     store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-    store.set(assistantPanelOpenAtom, true);
+    store.set(coachDockOpenAtom, true);
 
     const written = makeChange({
       id: "chg-written",
@@ -1607,7 +1607,7 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       to: "/coach",
       search: { section: "notebook", kind: "note", view: undefined },
     });
-    expect(store.get(assistantPanelOpenAtom)).toBe(true);
+    expect(store.get(coachDockOpenAtom)).toBe(true);
   });
 
   test.each([

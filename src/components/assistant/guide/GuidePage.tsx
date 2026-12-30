@@ -16,7 +16,7 @@ import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import { resolveSupportedLocale } from "@/i18n";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { coachEnabledAtom } from "@/state/coach";
-import { buildAssistantTargets } from "../targets";
+import { buildHelpTargets } from "../targets";
 import {
   HELP_TOPIC_GROUPS,
   type HelpTopic,
@@ -117,10 +117,10 @@ export default function GuidePage() {
   }, [resolvedLocale, retryCount]);
 
   const targets = useMemo(
-    () => buildAssistantTargets(t, settingsBuildFacts(coachEnabled)),
+    () => buildHelpTargets(t, settingsBuildFacts(coachEnabled)),
     [coachEnabled, t],
   );
-  const fallbackTargets = useMemo(() => buildAssistantTargets(t, settingsBuildFacts(true)), [t]);
+  const fallbackTargets = useMemo(() => buildHelpTargets(t, settingsBuildFacts(true)), [t]);
   const targetActions = useTabTargetActions();
 
   const topics = useMemo(

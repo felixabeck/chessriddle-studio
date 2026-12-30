@@ -91,7 +91,7 @@ test("Help menu opens the Guide without an AI connection, switches topics, and f
     await expect(panel).toContainText("Manage your connections in AI.");
 
     const enginesLink = panel.locator(
-        '[data-testid="assistant-link"][data-target-id="page:engines"]',
+        '[data-testid="help-target-link"][data-target-id="page:engines"]',
     );
     await expect(enginesLink).toHaveText("Engines");
 

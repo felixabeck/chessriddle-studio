@@ -21,7 +21,7 @@ const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {
   const { atom } = await import("jotai");
   coachOn.atom = atom(false);
-  return { ...(await importOriginal<object>()), assistantAvailableAtom: coachOn.atom };
+  return { ...(await importOriginal<object>()), coachUsableAtom: coachOn.atom };
 });
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -953,12 +953,12 @@ describe("Ask the Coach about these games (step 4, K5)", () => {
     await renderCard(makeInsights(makeMetrics()), filters);
     await act(async () => byTestId("coach-insights-ask-coach").click());
     const { personalStartRequestAtom } = await import("@/state/personalCoach");
-    const { assistantPanelOpenAtom } = await import("@/state/coachAvailability");
+    const { coachDockOpenAtom } = await import("@/state/coachAvailability");
     const request = getDefaultStore().get(personalStartRequestAtom);
     expect(request).toMatchObject({ kind: "patternReview", filters });
     expect(request?.question).toBe(
       'PersonalCoach.PatternReview.FirstMessage:{"window":"Coach.Filters.Window.Last100","timeControl":"Coach.Filters.TimeClass.Rapid, Coach.Filters.TimeClass.Blitz","color":"Coach.Filters.Side.Black"}',
     );
-    expect(getDefaultStore().get(assistantPanelOpenAtom)).toBe(true);
+    expect(getDefaultStore().get(coachDockOpenAtom)).toBe(true);
   });
 });

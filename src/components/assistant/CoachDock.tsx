@@ -9,12 +9,12 @@ import { useDragResize } from "@/hooks/useDragResize";
 import { useRootFontPx } from "@/hooks/useRootFontPx";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import {
-  assistantDockWidthAtom,
-  clampAssistantDockWidthRem,
-  DEFAULT_ASSISTANT_DOCK_WIDTH_REM,
-  maxAssistantDockWidthRem,
-  MIN_ASSISTANT_DOCK_WIDTH_REM,
-} from "@/state/assistantWidth";
+  coachDockWidthAtom,
+  clampCoachDockWidthRem,
+  DEFAULT_COACH_DOCK_WIDTH_REM,
+  maxCoachDockWidthRem,
+  MIN_COACH_DOCK_WIDTH_REM,
+} from "@/state/coachDockWidth";
 import { roundRem } from "@/state/remPreference";
 import classes from "./CoachDock.module.css";
 import type { PersonalCoachPanelProps } from "./PersonalCoachPanel";
@@ -46,7 +46,7 @@ function DockedCoach({
   const { t } = useTranslation();
   const narrow = useScaledMaxWidth(NARROW_OVERLAY_WIDTH_EM);
   const rootFont = useRootFontPx();
-  const [storedWidthRem, setStoredWidthRem] = useAtom(assistantDockWidthAtom);
+  const [storedWidthRem, setStoredWidthRem] = useAtom(coachDockWidthAtom);
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === "undefined" ? 0 : window.innerWidth,
   );
@@ -58,9 +58,9 @@ function DockedCoach({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const maxWidthRem = maxAssistantDockWidthRem(viewportWidth, rootFont);
+  const maxWidthRem = maxCoachDockWidthRem(viewportWidth, rootFont);
   const normalize = (widthRem: number) =>
-    roundRem(clampAssistantDockWidthRem(widthRem, viewportWidth, rootFont));
+    roundRem(clampCoachDockWidthRem(widthRem, viewportWidth, rootFont));
   const resize = useDragResize({
     measuredSizePx: () => {
       const measured = dockRef.current?.getBoundingClientRect().width ?? 0;
@@ -71,10 +71,10 @@ function DockedCoach({
     growDirection: -1,
     keyStepRem: KEY_STEP_REM,
     setStoredRem: setStoredWidthRem,
-    defaultRem: DEFAULT_ASSISTANT_DOCK_WIDTH_REM,
+    defaultRem: DEFAULT_COACH_DOCK_WIDTH_REM,
   });
   const dragWidthRem = resize.dragRem;
-  const effectiveWidthRem = clampAssistantDockWidthRem(
+  const effectiveWidthRem = clampCoachDockWidthRem(
     dragWidthRem ?? storedWidthRem,
     viewportWidth,
     rootFont,
@@ -106,7 +106,7 @@ function DockedCoach({
           role="separator"
           aria-orientation="vertical"
           aria-label={t("PersonalCoach.Resize")}
-          aria-valuemin={MIN_ASSISTANT_DOCK_WIDTH_REM}
+          aria-valuemin={MIN_COACH_DOCK_WIDTH_REM}
           aria-valuemax={roundRem(maxWidthRem)}
           aria-valuenow={roundRem(effectiveWidthRem)}
           tabIndex={0}

@@ -3,7 +3,7 @@ import { createStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { buildAssistantTargets, type AssistantTargetActions } from "../targets";
+import { buildHelpTargets, type HelpTargetActions } from "../targets";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { parseGuideBlocks, parseGuideInline, parseInlineCode } from "./guideBody";
 import { GuideTopicBody, PlainMarkupBody } from "./GuideTopicBody";
@@ -20,8 +20,8 @@ installMatchMediaStub();
 let host: HTMLDivElement;
 let root: Root;
 
-const targets = buildAssistantTargets((key) => key, { platform: "linux", coachEnabled: true });
-const actions: AssistantTargetActions = {
+const targets = buildHelpTargets((key) => key, { platform: "linux", coachEnabled: true });
+const actions: HelpTargetActions = {
   createNewTab: vi.fn(),
   openLibrary: vi.fn(),
   openCoach: vi.fn(),

@@ -12,7 +12,7 @@ import {
   POSITIONAL_PERCENTAGE,
   trainingSettings as settings,
 } from "@/state/chessRiddleTrainingSettings";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { difficultyOptions } from "./trainingLabels";
 import MotifPicker from "./MotifPicker";
 import TrainingError from "./TrainingError";
@@ -30,7 +30,7 @@ export default function TrainingSettings({
   const { t, i18n } = useTranslation();
   const state = useSyncExternalStore(settings.subscribe, settings.get);
   const training = useTrainingSession(id);
-  const coachUsable = useAtomValue(assistantAvailableAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
   const [askNote, setAskNote] = useAtom(askPuzzleNoteAtom);
   // The controls follow the fetch's mode: the motif for Tactics, the share for Mixed. Mistakes
   // keep the controls they had before the modes existed (the tactics filters, no share).

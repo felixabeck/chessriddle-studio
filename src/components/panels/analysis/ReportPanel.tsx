@@ -27,7 +27,7 @@ import {
   reportModalOpenFamily,
   reviewFocusFamily,
 } from "@/state/atoms";
-import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { coachUsableAtom } from "@/state/coachAvailability";
 import { matchUserSide } from "@/state/ownGamesIdentity";
 import { selectStripTab } from "@/state/stripTab";
 import type { BasicAnnotation, MomentAnnotation } from "@/utils/annotation";
@@ -76,7 +76,7 @@ function ReportPanel() {
   const ownerTabId = useOwnerTabId();
   const atomStore = useAtomStore();
   // The debrief belongs to the Coach: offered once an AI connection exists (D13).
-  const assistantAvailable = useAtomValue(assistantAvailableAtom);
+  const coachUsable = useAtomValue(coachUsableAtom);
   const ownNames = useAtomValue(effectiveOwnNamesAtom);
 
   const store = useContext(TreeStateContext)!;
@@ -451,7 +451,7 @@ function ReportPanel() {
                   userSide={userSide}
                   onStart={practiceMistakes}
                 />
-                {assistantAvailable && judgements.summaryCurrent && (
+                {coachUsable && judgements.summaryCurrent && (
                   <Button
                     variant="default"
                     size="xs"
@@ -595,7 +595,7 @@ function ReportPanel() {
             showJudgementLabels={judgements.hasPlayerMarks && judgements.hasCurrentJudgement}
             focusedBeforePath={activeReviewFocus?.path ?? null}
             chartHoveredPath={chartHoveredPath}
-            canExplain={assistantAvailable}
+            canExplain={coachUsable}
             tabType={currentTab?.type}
             onSelectMoment={focusMoment}
             onSelectBetterLine={goToMove}

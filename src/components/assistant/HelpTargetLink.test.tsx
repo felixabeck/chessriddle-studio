@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { buildAssistantTargets, type AssistantTargetActions } from "./targets";
+import { buildHelpTargets, type HelpTargetActions } from "./targets";
 
 const mocks = vi.hoisted(() => ({
   notificationsShow: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-const { AssistantTargetLink } = await import("./AssistantTargetLink");
+const { HelpTargetLink } = await import("./HelpTargetLink");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -29,7 +29,7 @@ installMatchMediaStub();
 let host: HTMLDivElement;
 let root: Root;
 
-function createActions(overrides: Partial<AssistantTargetActions> = {}): AssistantTargetActions {
+function createActions(overrides: Partial<HelpTargetActions> = {}): HelpTargetActions {
   return {
     createNewTab: vi.fn(),
     openLibrary: vi.fn(),
@@ -57,7 +57,7 @@ afterEach(async () => {
   host.remove();
 });
 
-test("AssistantTargetLink reports rejected open via notifyUnlessCancelled with no unhandled rejection", async () => {
+test("HelpTargetLink reports rejected open via notifyUnlessCancelled with no unhandled rejection", async () => {
   const unhandled: unknown[] = [];
   const onUnhandled = (event: PromiseRejectionEvent) => {
     unhandled.push(event.reason);
@@ -65,7 +65,7 @@ test("AssistantTargetLink reports rejected open via notifyUnlessCancelled with n
   window.addEventListener("unhandledrejection", onUnhandled);
 
   try {
-    const targets = buildAssistantTargets(mocks.t, { platform: "linux", coachEnabled: true });
+    const targets = buildHelpTargets(mocks.t, { platform: "linux", coachEnabled: true });
     const entry = targets.get("page:settings")!;
     const actions = createActions({
       openSettings: vi.fn().mockRejectedValue(new Error("navigation failed")),
@@ -74,13 +74,13 @@ test("AssistantTargetLink reports rejected open via notifyUnlessCancelled with n
     await act(async () =>
       root.render(
         <MantineProvider env="test">
-          <AssistantTargetLink entry={entry} actions={actions} />
+          <HelpTargetLink entry={entry} actions={actions} />
         </MantineProvider>,
       ),
     );
 
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="assistant-link"]')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="help-target-link"]')!.click();
     });
     await act(async () => {});
 
@@ -105,7 +105,7 @@ test("a link ignores Cancellation and reports non-cancellation rejection", async
   window.addEventListener("unhandledrejection", onUnhandled);
 
   try {
-    const targets = buildAssistantTargets(mocks.t, { platform: "linux", coachEnabled: true });
+    const targets = buildHelpTargets(mocks.t, { platform: "linux", coachEnabled: true });
     const openEngines = vi
       .fn()
       .mockRejectedValueOnce(new Error("Cancellation"))
@@ -115,12 +115,12 @@ test("a link ignores Cancellation and reports non-cancellation rejection", async
     await act(async () =>
       root.render(
         <MantineProvider env="test">
-          <AssistantTargetLink entry={targets.get("page:engines")!} actions={actions} />
+          <HelpTargetLink entry={targets.get("page:engines")!} actions={actions} />
         </MantineProvider>,
       ),
     );
 
-    const button = host.querySelector<HTMLButtonElement>('[data-testid="assistant-link"]')!;
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="help-target-link"]')!;
     await act(async () => {
       button.click();
     });
@@ -144,8 +144,8 @@ test("a link ignores Cancellation and reports non-cancellation rejection", async
   }
 });
 
-test("AssistantTargetLink reports synchronous throws from open via notifyUnlessCancelled", async () => {
-  const targets = buildAssistantTargets(mocks.t, { platform: "linux", coachEnabled: true });
+test("HelpTargetLink reports synchronous throws from open via notifyUnlessCancelled", async () => {
+  const targets = buildHelpTargets(mocks.t, { platform: "linux", coachEnabled: true });
   const entry = targets.get("page:settings")!;
   const actions = createActions({
     openSettings: vi.fn(() => {
@@ -156,13 +156,13 @@ test("AssistantTargetLink reports synchronous throws from open via notifyUnlessC
   await act(async () =>
     root.render(
       <MantineProvider env="test">
-        <AssistantTargetLink entry={entry} actions={actions} />
+        <HelpTargetLink entry={entry} actions={actions} />
       </MantineProvider>,
     ),
   );
 
   await act(async () => {
-    host.querySelector<HTMLButtonElement>('[data-testid="assistant-link"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="help-target-link"]')!.click();
   });
 
   expect(mocks.notificationsShow).toHaveBeenCalledWith(
