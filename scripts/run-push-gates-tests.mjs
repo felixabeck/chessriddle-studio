@@ -24,6 +24,8 @@ import {
   PUSH_GATE_SCHEDULE,
   RUST_SIZING_MODE_FLAG,
   buildRelatedTestCommands,
+  SOURCE_SCAN_RUST_FILTERS,
+  TEXT_READING_VITEST_FILES,
   discoverChangedPaths,
   heavyGateCommand,
   parsePushGateArguments,
@@ -327,6 +329,12 @@ function laneForCommand(command) {
 
 function wrappedHeavyCommand(command) {
   return wrapHeavyGateCommand(command).display;
+}
+
+/** The lane's filtered Cargo command: the filters of the changed modules plus the source scans. */
+function relatedCargoTest(...filters) {
+  const selected = [...filters, ...SOURCE_SCAN_RUST_FILTERS].sort();
+  return `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- ${selected.join(" ")}`;
 }
 
 /** The related-tests Vitest command as it starts: directly under `agent-gate`, no sizing mode. */
@@ -1634,8 +1642,7 @@ test("buildRelatedTestCommands returns exact vitest and cargo commands for chang
         heavyGateSlot: true,
       },
       {
-        display:
-          "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- db:: lexer::",
+        display: relatedCargoTest("db::", "lexer::"),
         heavyGateSlot: true,
       },
     ],
@@ -1715,7 +1722,13 @@ test("buildRelatedTestCommands runs the parent module's tests for a Rust file wi
     buildRelatedTestCommands(
       paths.map((path) => `src-tauri/src/${path}`),
       { root },
-    ).map(({ display }) => display.split(" -- ")[1]);
+    ).map(({ display }) =>
+      display
+        .split(" -- ")[1]
+        ?.split(" ")
+        .filter((filter) => !SOURCE_SCAN_RUST_FILTERS.includes(filter))
+        .join(" "),
+    );
 
   assert.deepEqual(filters("fs/archive.rs"), ["fs::"]);
   assert.deepEqual(filters("fs/tests.rs"), ["fs::tests::"]);
@@ -1776,6 +1789,29 @@ test("buildRelatedTestCommands runs the topic tests for a changed Guide topic (f
   assert.deepEqual(displays(...otherMarkdown), []);
 });
 
+test("related-tests always selects the tests that read other files as text (f-20261230-22)", () => {
+  // A missing path is dropped silently, so a renamed test would leave the selection.
+  for (const path of TEXT_READING_VITEST_FILES) {
+    assert.ok(existsSync(join(repositoryRoot, path)), `${path} must exist`);
+  }
+  const displays = (...paths) =>
+    buildRelatedTestCommands(paths, { root: repositoryRoot }).map(({ display }) => display);
+  const textReaders = `pnpm exec vitest related --run --passWithNoTests ${TEXT_READING_VITEST_FILES.join(" ")}`;
+
+  assert.deepEqual(displays("src-tauri/src/pgn.rs"), [textReaders, relatedCargoTest("pgn::")]);
+  // Named here, so that an emptied list fails: these two hold the scans that were red in CI.
+  for (const filter of ["blocking_offload_scans::", "infra::platform_support::tests::"]) {
+    assert.ok(displays("src-tauri/src/pgn.rs")[1].split(" ").includes(filter), filter);
+  }
+  assert.deepEqual(displays("CHANGELOG.md", "package.json", "src-tauri/Cargo.toml"), [
+    textReaders,
+    "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins",
+  ]);
+  const frontendOnly = displays("src/utils/chess.ts");
+  assert.equal(frontendOnly.length, 1, "a push without Rust changes starts no Cargo command");
+  assert.match(frontendOnly[0], / src\/utils\/chess\.ts /u);
+});
+
 test("related-tests runs Cargo through agent-gate with sizing mode and Vitest through agent-gate without it (f-20261125-07)", async (t) => {
   const cwd = await temporarySchedulerRoot(t);
   for (const path of ["src/utils/annotation.ts", "src-tauri/src/lexer.rs"]) {
@@ -1792,9 +1828,7 @@ test("related-tests runs Cargo through agent-gate with sizing mode and Vitest th
     spawnProcess: makeMockSpawner({ events }),
   });
   assert.equal(result.exitCode, 0);
-  const expectedCargo = wrappedHeavyCommand(
-    "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- lexer::",
-  );
+  const expectedCargo = wrappedHeavyCommand(relatedCargoTest("lexer::"));
   const cargoStart = cliCommandStart(events, expectedCargo);
   const vitestStart = cliCommandStart(events, slotVitestRelated("src/utils/annotation.ts"));
   assert.ok(cargoStart, "related-tests cargo command must run through agent-gate");
@@ -2560,7 +2594,7 @@ test("per-command heavy-gate placement wraps only Rust-compiling commands and ne
         [
           "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
           "cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked -- -D warnings",
-          "cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- lexer::",
+          relatedCargoTest("lexer::"),
           "pnpm bindings:check",
           "pnpm rust:windows:check",
         ],

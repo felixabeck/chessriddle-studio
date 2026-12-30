@@ -2106,68 +2106,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn native_picker_conversions_use_the_shared_redacting_helper() {
-        // rustfmt puts map_err near into_path(), so cap the scan before following code if the "})" split misses.
-        const CONVERSION_WINDOW_LINES: usize = 6;
-        let needle = [".into", "_path()"].concat();
-        let mut sites = 0;
-        for (name, source) in [
-            ("main.rs", include_str!("main.rs")),
-            (
-                "workspace_commands.rs",
-                include_str!("workspace_commands.rs"),
-            ),
-            ("native_databases.rs", include_str!("native_databases.rs")),
-            ("puzzle.rs", include_str!("puzzle.rs")),
-            (
-                "file_workspace.rs",
-                crate::infra::blocking::source_scan::file_workspace_source(),
-            ),
-        ] {
-            for (offset, _) in source.match_indices(&needle) {
-                sites += 1;
-                let conversion = source[offset..].split("})").next().unwrap();
-                let conversion = conversion
-                    .lines()
-                    .take(CONVERSION_WINDOW_LINES)
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                assert!(
-                    conversion.contains("Error::native_selection("),
-                    "{name}:{offset}: picker conversion must use Error::native_selection"
-                );
-                assert!(
-                    !conversion.contains("Error::InvalidInput"),
-                    "{name}:{offset}"
-                );
-                assert!(!conversion.contains("{error}"), "{name}:{offset}");
-            }
-        }
-        assert_eq!(
-            sites, 13,
-            "Route any new picker through Error::native_selection and update the site count"
-        );
-        assert!(
-            include_str!("puzzle.rs")
-                .contains("Error::native_selection(\"invalid puzzle folder selection\""),
-            "f-20261111-60: puzzle folder selection must not be mislabeled as file selection"
-        );
-    }
-
-    #[test]
-    fn create_workspace_file_publishes_through_exclusive_create() {
-        use crate::infra::blocking::source_scan::{body_at_indent, file_workspace_source};
-
-        let body = body_at_indent(
-            file_workspace_source(),
-            "fn create_owned_workspace_file_blocking(",
-        );
-        assert!(body.contains("atomic_create_at_identified_with_precommit("));
-        assert!(body.contains("atomic_create_at_identified("));
-        assert!(!body.contains("atomic_replace_at_identified"));
-    }
-
-    #[test]
     fn native_log_targets_never_include_the_webview() {
         use crate::infra::blocking::source_scan::body_at_indent;
 
@@ -6399,6 +6337,63 @@ mod blocking_offload_scans {
                 "stale entry in non_migrating_allowlist: {entry}"
             );
         }
+    }
+
+    #[test]
+    fn native_picker_conversions_use_the_shared_redacting_helper() {
+        // rustfmt puts map_err near into_path(), so cap the scan before following code if the "})" split misses.
+        const CONVERSION_WINDOW_LINES: usize = 6;
+        let needle = [".into", "_path()"].concat();
+        let mut sites = 0;
+        for (name, source) in [
+            ("main.rs", include_str!("main.rs")),
+            (
+                "workspace_commands.rs",
+                include_str!("workspace_commands.rs"),
+            ),
+            ("native_databases.rs", include_str!("native_databases.rs")),
+            ("puzzle.rs", include_str!("puzzle.rs")),
+            ("file_workspace.rs", file_workspace_source()),
+        ] {
+            for (offset, _) in source.match_indices(&needle) {
+                sites += 1;
+                let conversion = source[offset..].split("})").next().unwrap();
+                let conversion = conversion
+                    .lines()
+                    .take(CONVERSION_WINDOW_LINES)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                assert!(
+                    conversion.contains("Error::native_selection("),
+                    "{name}:{offset}: picker conversion must use Error::native_selection"
+                );
+                assert!(
+                    !conversion.contains("Error::InvalidInput"),
+                    "{name}:{offset}"
+                );
+                assert!(!conversion.contains("{error}"), "{name}:{offset}");
+            }
+        }
+        assert_eq!(
+            sites, 13,
+            "Route any new picker through Error::native_selection and update the site count"
+        );
+        assert!(
+            include_str!("puzzle.rs")
+                .contains("Error::native_selection(\"invalid puzzle folder selection\""),
+            "f-20261111-60: puzzle folder selection must not be mislabeled as file selection"
+        );
+    }
+
+    #[test]
+    fn create_workspace_file_publishes_through_exclusive_create() {
+        let body = body_at_indent(
+            file_workspace_source(),
+            "fn create_owned_workspace_file_blocking(",
+        );
+        assert!(body.contains("atomic_create_at_identified_with_precommit("));
+        assert!(body.contains("atomic_create_at_identified("));
+        assert!(!body.contains("atomic_replace_at_identified"));
     }
 }
 

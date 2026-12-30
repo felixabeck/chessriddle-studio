@@ -243,6 +243,8 @@ The lane, every pre-commit check (git skill) and build phase proofs (agent-kit b
 - A changed or deleted Guide topic (`src/components/assistant/topics/**/*.md`): the same Vitest command with `src/components/assistant/topics/bundle.ts`, which every test of the topics reaches, in place of the topic, because `vitest related` finds no test for a topic itself (10 test files, 5 s).
 - `src-tauri/src/**/*.rs`: one `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib --bins -- <module>:: ...` command with one filter per changed module (`src-tauri/src/a/b.rs` → `a::b::`, `mod.rs` → its directory module, a file without tests of its own → its parent module), under the shared Rust allocator. A changed `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`, `src-tauri/build.rs`, `Cargo.toml` or `Cargo.lock` runs the whole `--lib --bins` suite without filters. If `cargo` is missing, prefix with `PATH="$HOME/.cargo/bin:$PATH"`.
 
+Both commands also carry the tests that read other files as text, which neither selection finds: the Vitest command always runs, with every file of `TEXT_READING_VITEST_FILES`, and a filtered `cargo test` gets every filter of `SOURCE_SCAN_RUST_FILTERS` (both in `scripts/run-push-gates.mjs`). A change without Rust files starts no `cargo test` (`f-20261230-22`).
+
 Pre-commit checks and build phase proofs additionally run, for a changed `scripts/<name>.mjs`, `node --test` on every matching `scripts/*-tests.mjs` file (`git grep -l <name> -- 'scripts/*-tests.mjs'`) plus changed `*-tests.mjs` files themselves; at push the contract lane covers these.
 
 Verified forms (2026-11-02): Vitest related ran 4171 tests for `src/utils/annotation.ts`. The cargo filter `lexer::` ran 12 tests.

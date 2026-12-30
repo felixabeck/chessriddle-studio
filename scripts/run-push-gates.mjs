@@ -412,6 +412,35 @@ function isVitestCoveredPath(path) {
 const GUIDE_TOPIC_PATTERN = /^src\/components\/assistant\/topics\/.+\.md$/u;
 const GUIDE_TOPIC_MODULE = "src/components/assistant/topics/bundle.ts";
 
+// These tests read other files as text (`?raw`, `readFileSync`, `include_str!`, a walk over the
+// sources), so neither the import graph nor the module of a changed file selects them. The lane
+// always runs the renderer tests, and adds the Rust ones to every filtered Cargo command
+// (f-20261230-22). A test that is missing here is found in CI.
+export const TEXT_READING_VITEST_FILES = [
+  "src/components/assistant/topics.test.ts",
+  "src/components/tabs/FileFreshnessPublication.test.tsx",
+  "src/i18n.test.ts",
+  "src/platform/fork-updater.test.ts",
+  "src/platform/http.test.ts",
+  "src/routes/-appMenu.window.test.ts",
+  "src/state/quitGate.test.ts",
+  "src/styles/theme.test.ts",
+  "src/utils/coach/gameSheet.test.ts",
+  "src/utils/coach/gamesDigest.test.ts",
+  "src/utils/moveSpeech.test.ts",
+  "src/utils/pgnDate.test.ts",
+  "src/utils/product.test.ts",
+];
+export const SOURCE_SCAN_RUST_FILTERS = [
+  "blocking_offload_scans::",
+  "infra::path_authority::section_tests::",
+  "infra::platform_support::tests::",
+  "infra::system_open::",
+  "infra::test_executable::tests::",
+  "native_window_operation_wiring_tests::",
+  "studio_state::tests::",
+];
+
 /**
  * The test filter for a changed Rust file. A file without tests of its own, such as one split out of
  * a larger module, is covered by the tests of its parent module: its own filter would run nothing.
@@ -435,7 +464,7 @@ export function buildRelatedTestCommands(changedPaths, { root = process.cwd() } 
   const mappedPaths = changedPaths.map((path) =>
     GUIDE_TOPIC_PATTERN.test(path) ? GUIDE_TOPIC_MODULE : path,
   );
-  const existingPaths = [...new Set(mappedPaths)]
+  const existingPaths = [...new Set([...mappedPaths, ...TEXT_READING_VITEST_FILES])]
     .filter((path) => existsSync(resolve(root, path)))
     .sort();
   const commands = [];
@@ -487,7 +516,7 @@ export function buildRelatedTestCommands(changedPaths, { root = process.cwd() } 
           "--lib",
           "--bins",
           "--",
-          ...[...rustFilters].sort(),
+          ...[...new Set([...rustFilters, ...SOURCE_SCAN_RUST_FILTERS])].sort(),
         ],
         { heavyGateSlot: true },
       ),
