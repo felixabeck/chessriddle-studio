@@ -2,7 +2,7 @@
 id: feedback
 title: Tilbakemelding, logger, fjerne lagrede data og oppdateringer
 summary: Send tilbakemelding, åpne programlogger, last inn på nytt eller fjern lagrede data, sjekk appversjon og installer oppdateringer.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Bruk [[feedback]] ({{label:Menu.Help.SendFeedback}}) til å melde fra om feil, foreslå funksjoner, sende ros eller dele andre tilbakemeldinger direkte med utvikleren.
@@ -16,7 +16,7 @@ Når noe i Studio ikke fungerer eller mangler, kan Coach forberede en melding ti
 Feilsøkingsverktøy ligger under [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Logger**: åpne [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) for å åpne mappen som inneholder programmets loggfiler.
 - **Last inn på nytt**: åpne [[setting:reload]] ({{label:Menu.View.Reload}}) for å laste programvinduet på nytt.
-- **Fjern lagrede data**: åpne [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) for å tilbakestille lagrede innstillinger og øktdata etter bekreftelse. Dette sletter ikke PGN-filene eller databasene i arbeidsområdet ditt, og blokkeres dersom treningsdata ikke kan overføres trygt.
+- **Fjern lagrede data**: åpne [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) for å slette innstillingene, listene over kontoer og sjakkmotorer, brettoppsett, forberedelser mot motstandere og åpne faner etter bekreftelse. Partier med ulagrede endringer går tapt; spørsmålet sier hvor mange det er. PGN-filer, databaser og treningsfremgang beholdes.
 
 **Appversjon og oppdateringer**:
 - Kontroller installert versjon, Tauri-versjon og operativsystem via {{label:Menu.Help}} -> {{label:Menu.Help.About}} (på macOS under programmenyen), eller nederst på [[page:settings]].

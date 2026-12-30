@@ -2,7 +2,7 @@
 id: feedback
 title: Retours, journaux, effacement des données et mises à jour
 summary: Envoyez un retour, ouvrez les journaux de l’application, rechargez ou effacez les données enregistrées, consultez la version et installez les mises à jour.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Utilisez [[feedback]] ({{label:Menu.Help.SendFeedback}}) pour signaler un bug, proposer une fonctionnalité, envoyer un compliment ou transmettre tout autre retour directement au développeur.
@@ -16,7 +16,7 @@ Quand quelque chose ne va pas ou manque dans Studio, le Coach peut préparer un 
 Les outils de dépannage se trouvent dans [[settings-category:advanced]] ({{label:Settings.Advanced}}) :
 - **Journaux** : ouvrez [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) pour ouvrir le dossier contenant les fichiers journaux de l’application.
 - **Recharger** : ouvrez [[setting:reload]] ({{label:Menu.View.Reload}}) pour recharger la fenêtre de l’application.
-- **Effacer les données enregistrées** : ouvrez [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) pour réinitialiser les paramètres et données de session enregistrés après confirmation. Cela ne supprime pas vos fichiers PGN ni vos bases de données de l’espace de travail, et l’action est bloquée si les données d’entraînement ne peuvent pas être migrées en toute sécurité.
+- **Effacer les données enregistrées** : ouvrez [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) pour supprimer, après confirmation, vos paramètres, les listes de comptes et de moteurs, les dispositions de l’échiquier, les préparations contre des adversaires et les onglets ouverts. Les parties avec des modifications non enregistrées sont perdues ; la question en indique le nombre. Les fichiers PGN, les bases de données et la progression d’entraînement sont conservés.
 
 **Version de l’application et mises à jour** :
 - Consultez la version installée, la version de Tauri et le système d’exploitation via {{label:Menu.Help}} -> {{label:Menu.Help.About}} (sur macOS, dans le menu de l’application) ou tout en bas de [[page:settings]].

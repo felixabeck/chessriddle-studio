@@ -2,7 +2,7 @@
 id: feedback
 title: Comentarios, registros, borrar datos guardados y actualizaciones
 summary: Envía comentarios, abre los registros de la aplicación, recarga o borra los datos guardados, consulta la versión e instala actualizaciones.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Usa [[feedback]] ({{label:Menu.Help.SendFeedback}}) para informar de un error, sugerir una función, enviar un elogio o compartir otros comentarios directamente con el desarrollador.
@@ -16,7 +16,7 @@ Cuando algo en Studio falla o falta, el Coach puede preparar un mensaje para Fel
 Las herramientas de diagnóstico están en [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Registros**: abre [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) para abrir la carpeta que contiene los archivos de registro de la aplicación.
 - **Recargar**: abre [[setting:reload]] ({{label:Menu.View.Reload}}) para recargar la ventana de la aplicación.
-- **Borrar datos guardados**: abre [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) para restablecer la configuración y los datos de sesión guardados tras confirmarlo. Esto no elimina tus archivos PGN ni bases de datos del espacio de trabajo, y queda bloqueado si los datos de práctica no pueden migrarse de forma segura.
+- **Borrar datos guardados**: abre [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) para eliminar, tras confirmarlo, tu configuración, las listas de cuentas y motores, los diseños del tablero, las preparaciones contra rivales y las pestañas abiertas. Las partidas con cambios sin guardar se pierden; la pregunta indica cuántas son. Los archivos PGN, las bases de datos y el progreso de práctica se conservan.
 
 **Versión de la aplicación y actualizaciones**:
 - Consulta la versión instalada, la versión de Tauri y el sistema operativo mediante {{label:Menu.Help}} -> {{label:Menu.Help.About}} (en macOS, bajo el menú de la aplicación), o al final de [[page:settings]].

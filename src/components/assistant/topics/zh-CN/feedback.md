@@ -2,7 +2,7 @@
 id: feedback
 title: 反馈、日志、清除已保存的数据与更新
 summary: 发送反馈、打开应用日志、重新加载或清除已保存的数据、查看应用版本信息以及安装更新。
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 使用 [[feedback]] ({{label:Menu.Help.SendFeedback}}) 向开发者直接报告缺陷、提出功能建议、发送表扬或分享其他反馈。
@@ -16,7 +16,7 @@ source: 4fad6f791901a283
 故障排除工具位于 [[settings-category:advanced]] ({{label:Settings.Advanced}}) 中：
 - **日志**：打开 [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) 以打开存放应用日志文件的文件夹。
 - **重新加载**：打开 [[setting:reload]] ({{label:Menu.View.Reload}}) 以重新加载应用窗口。
-- **清除已保存的数据**：打开 [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}})，确认后即可重置已保存的设置和会话数据。这不会删除您的工作区 PGN 文件或数据库，如果练习数据无法安全迁移，此操作将被阻止。
+- **清除已保存的数据**：打开 [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}})，确认后即可删除设置、账户和引擎列表、棋盘布局、对手备战以及打开的标签页。包含未保存更改的对局将会丢失，确认提示会显示其数量。PGN 文件、数据库和练习进度会保留。
 
 **应用版本与更新**：
 - 通过 {{label:Menu.Help}} -> {{label:Menu.Help.About}}（在 macOS 上位于应用程序菜单下）或在 [[page:settings]] 最底部查看已安装版本、Tauri 版本和操作系统。

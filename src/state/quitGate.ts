@@ -160,7 +160,7 @@ function inspectBlockingTabs(
             uninspectable = true;
             const warn = inspection.warn ?? warnSafely;
             warn(
-                `Quit gate could not inspect tab ${tab.value}: ${
+                `Could not inspect tab ${tab.value} for unsaved changes: ${
                     error instanceof Error ? error.message : String(error)
                 }`,
             );
@@ -203,6 +203,18 @@ export function scanBlockingTabs(
     inspection: TabInspection = defaultInspection,
 ): BlockingTab[] {
     return inspectBlockingTabs(tabs, inspection).map(toBlockingTab);
+}
+
+/**
+ * Open games a wipe of the workspace would lose: tabs with unsaved changes, and tabs that could
+ * not be inspected and may hold some. A tab whose file only changed on disk loses nothing.
+ */
+export function countUnsavedGames(tabs: readonly Tab[]): { unsaved: number; unchecked: number } {
+    const verdicts = inspectBlockingTabs(tabs);
+    return {
+        unsaved: verdicts.filter(({ dirty }) => dirty).length,
+        unchecked: verdicts.filter(({ uninspectable }) => uninspectable).length,
+    };
 }
 
 /**

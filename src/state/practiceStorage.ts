@@ -212,8 +212,8 @@ export function ensurePracticeInventory(): Promise<PracticeDeckInventory | null>
 }
 
 /**
- * Takes the current inventory again (Retry, Repair, before saved data is cleared), once one still
- * in flight has settled, so its older records cannot replace the newer ones.
+ * Takes the current inventory again (Retry, Repair), once one still in flight has settled, so its
+ * older records cannot replace the newer ones.
  */
 export function refreshPracticeInventory(): Promise<PracticeDeckInventory | null> {
     const settled = practiceInventoryPromise ?? Promise.resolve(null);

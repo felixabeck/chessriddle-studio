@@ -2,7 +2,7 @@
 id: feedback
 title: Comentários, registos, limpeza de dados guardados e atualizações
 summary: Envie comentários, abra os registos da aplicação, recarregue ou limpe os dados guardados, consulte a versão da aplicação e instale atualizações.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Utilize [[feedback]] ({{label:Menu.Help.SendFeedback}}) para comunicar um erro, sugerir uma funcionalidade, enviar um elogio ou partilhar outras observações diretamente com o programador.
@@ -16,7 +16,7 @@ Quando algo no Studio falha ou falta, o Coach pode preparar uma mensagem para o 
 As ferramentas de resolução de problemas encontram-se em [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Registos**: abra [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) para abrir a pasta que contém os ficheiros de registo da aplicação.
 - **Recarregar**: abra [[setting:reload]] ({{label:Menu.View.Reload}}) para recarregar a janela da aplicação.
-- **Limpar dados guardados**: abra [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) para repor as definições e os dados de sessão guardados após confirmação. Isto não elimina os seus ficheiros PGN nem bases de dados da área de trabalho, e é bloqueado caso os dados de treino não possam ser migrados em segurança.
+- **Limpar dados guardados**: abra [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) para eliminar, após confirmação, as definições, as listas de contas e motores, os esquemas do tabuleiro, as preparações contra adversários e os separadores abertos. As partidas com alterações não guardadas perdem-se; a pergunta indica quantas são. Os ficheiros PGN, as bases de dados e o progresso de treino mantêm-se.
 
 **Versão da aplicação e atualizações**:
 - Consulte a versão instalada, a versão do Tauri e o sistema operativo em {{label:Menu.Help}} -> {{label:Menu.Help.About}} (no macOS, no menu da aplicação), ou no fundo de [[page:settings]].

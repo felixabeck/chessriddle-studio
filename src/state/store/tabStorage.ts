@@ -1528,6 +1528,18 @@ export class TabStorageRepository {
         return true;
     }
 
+    /**
+     * Forgets every tree not written yet. A wipe of the storage calls it before its reload, or the
+     * flush on `beforeunload` would write those trees back into the empty storage.
+     */
+    discardPending() {
+        if (this.flushTimeout) {
+            clearTimeout(this.flushTimeout);
+            this.flushTimeout = null;
+        }
+        this.pending.clear();
+    }
+
     pendingCount() {
         return this.pending.size;
     }

@@ -2,7 +2,7 @@
 id: feedback
 title: Geri bildirim, kayıtlar, kaydedilmiş veriyi silme ve güncellemeler
 summary: Geri bildirim gönderme, uygulama kayıtlarını açma, kaydedilmiş veriyi yeniden yükleme veya silme, uygulama sürüm bilgisini kontrol etme ve güncellemeleri yükleme.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Bir hata bildirmek, özellik önermek, övgü göndermek veya diğer geri bildirimleri doğrudan geliştiriciyle paylaşmak için [[feedback]] ({{label:Menu.Help.SendFeedback}}) kullanın.
@@ -16,7 +16,7 @@ Studio'da bir şey çalışmadığında veya eksik olduğunda Coach, Studio'yu g
 Sorun giderme araçları [[settings-category:advanced]] ({{label:Settings.Advanced}}) bölümünde yer alır:
 - **Kayıtlar**: uygulama kayıt dosyalarını içeren klasörü açmak için [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) öğesini açın.
 - **Yenile**: uygulama penceresini yeniden yüklemek için [[setting:reload]] ({{label:Menu.View.Reload}}) öğesini açın.
-- **Kaydedilmiş veriyi sil**: onayladıktan sonra kayıtlı ayarları ve oturum verilerini sıfırlamak için [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) öğesini açın. Bu işlem çalışma alanı PGN dosyalarınızı veya veritabanlarınızı silmez ve çalışma verileri güvenli bir şekilde taşınamıyorsa engellenir.
+- **Kaydedilmiş veriyi sil**: onayladıktan sonra ayarlarınızı, hesap ve motor listelerini, tahta düzenlerini, rakip hazırlıklarını ve açık sekmeleri silmek için [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) öğesini açın. Kaydedilmemiş değişiklikleri olan oyunlar kaybolur; soru bunların sayısını belirtir. PGN dosyaları, veritabanları ve antrenman ilerlemesi korunur.
 
 **Uygulama sürümü ve güncellemeler**:
 - Yüklü sürümü, Tauri sürümünü ve işletim sistemini {{label:Menu.Help}} -> {{label:Menu.Help.About}} (macOS'ta uygulama menüsü altında) üzerinden veya [[page:settings]] sayfasının en altında kontrol edin.

@@ -3,8 +3,8 @@ import { errorCategoryOf } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import i18n from "@/i18n";
 import { initializePathOwners } from "@/state/pathOwners";
-import type { PracticeDeckInventory } from "@/bindings";
-import { refreshPracticeInventory } from "@/state/practiceStorage";
+import { countUnsavedGames } from "@/state/quitGate";
+import { tabStorage } from "@/state/store/tabStorage";
 import { nativeUnsavedGames } from "@/state/unsavedGames";
 import {
     getWorkspaceSessionMirror,
@@ -13,6 +13,7 @@ import {
     type WorkspaceSessionMirror,
     type WorkspaceSessionNative,
 } from "@/state/workspaceSession";
+import type { Tab } from "@/state/workspaceTypes";
 
 async function clearNativeStoreOrResume(
     clear: () => Promise<string[]>,
@@ -79,35 +80,6 @@ export async function clearWorkspaceAndUnsavedBeforeWipe(deps: {
     }
 }
 
-export type ClearSavedDataAfterConfirmationDeps = {
-    blockedMessage: (decks: string[]) => string;
-    clear: () => void | Promise<void>;
-};
-
-function affectedPracticeDecks(inventory: PracticeDeckInventory | null): string[] {
-    if (!inventory) return [i18n.t("Board.Practice.Data")];
-    const affected = new Set(
-        inventory.anomalies.map((anomaly) =>
-            anomaly.fileId !== null && anomaly.game !== null
-                ? `${anomaly.fileId} (${anomaly.game})`
-                : anomaly.leaf,
-        ),
-    );
-    return [...affected].sort();
-}
-
-export async function clearSavedDataAfterConfirmation(
-    deps: ClearSavedDataAfterConfirmationDeps,
-): Promise<void> {
-    // Startup still reads the storage this clears; its failure does not keep the data.
-    await initializePathOwners().catch(() => undefined);
-    const affected = affectedPracticeDecks(await refreshPracticeInventory());
-    if (affected.length > 0) {
-        throw new Error(deps.blockedMessage(affected));
-    }
-    await deps.clear();
-}
-
 export function reloadApp(): void {
     location.reload();
 }
@@ -118,41 +90,47 @@ export async function openAppLogs(): Promise<void> {
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
+/** What is lost and what stays, with the open games whose unsaved changes go too. */
+function clearSavedDataQuestion(tabs: readonly Tab[], t: Translate): string {
+    const { unsaved, unchecked } = countUnsavedGames(tabs);
+    const parts: string[] = [];
+    if (unsaved > 0) parts.push(t("Menu.Help.ClearSavedData.UnsavedGames", { count: unsaved }));
+    if (unchecked > 0) parts.push(t("Menu.Help.ClearSavedData.UnsavedUnknown"));
+    parts.push(t("Menu.Help.ClearSavedData.Confirm"));
+    return parts.join("\n\n");
+}
+
 /** Confirms, then clears saved data through the window's workspace session mirror. */
-export async function clearSavedData(options?: {
+export async function clearSavedData(options: {
+    tabs: readonly Tab[];
     mirror?: Pick<WorkspaceSessionMirror, "pause" | "resume" | "drain">;
     t?: Translate;
 }): Promise<void> {
     const mirror =
-        options?.mirror ??
+        options.mirror ??
         getWorkspaceSessionMirror(() => {
             throw new Error("Workspace session mirror was not started");
         });
-    const t = options?.t ?? ((key, vars) => i18n.t(key, vars));
+    const t = options.t ?? ((key, vars) => i18n.t(key, vars));
     if (
-        !(await ask(t("Menu.Help.ClearSavedData.Confirm"), {
+        !(await ask(clearSavedDataQuestion(options.tabs, t), {
             title: t("Menu.Help.ClearSavedData.Title"),
             kind: "warning",
         }))
     ) {
         return;
     }
-    await clearSavedDataAfterConfirmation({
-        blockedMessage: (decks) =>
-            t("Menu.Help.ClearSavedData.PracticeBlocked", {
-                decks: decks.join(", "),
-                practiceData: t("Board.Practice.Data"),
-            }),
-        clear: () =>
-            clearWorkspaceAndUnsavedBeforeWipe({
-                mirror,
-                sessionNative: nativeWorkspaceSession,
-                legacyNative: nativeUnsavedGames,
-                wipe: () => {
-                    localStorage.clear();
-                    sessionStorage.clear();
-                    location.reload();
-                },
-            }),
+    // Startup still reads the storage this clears; its failure does not keep the data.
+    await initializePathOwners().catch(() => undefined);
+    await clearWorkspaceAndUnsavedBeforeWipe({
+        mirror,
+        sessionNative: nativeWorkspaceSession,
+        legacyNative: nativeUnsavedGames,
+        wipe: () => {
+            localStorage.clear();
+            sessionStorage.clear();
+            tabStorage.discardPending();
+            location.reload();
+        },
     });
 }

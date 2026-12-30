@@ -9,6 +9,7 @@ import { defaultTree } from "@/utils/treeReducer";
 import { serializeStorageValue } from "@/state/store/debouncedStorage";
 import {
     cancelQuitGate,
+    countUnsavedGames,
     createCloseRequestedHandler,
     isQuitGateInProgress,
     quitWithoutSaving,
@@ -221,6 +222,21 @@ test("a clean repertoire tree tab in conflict blocks like a file tab (f-20261212
     ).toEqual([{ value: id, name: id, uninspectable: false }]);
 });
 
+test("counts unsaved and unchecked games, not a file that only changed on disk", () => {
+    const dirtyId = uuid();
+    const conflictId = uuid();
+    const uncheckedId = uuid();
+    seedStoredTree(dirtyId, true);
+    seedStoredTree(conflictId, false);
+    setFileFreshness(conflictId, "conflict");
+    sessionStorage.setItem(uncheckedId, "{");
+    const tabs = [dirtyId, conflictId, uncheckedId].map((value) =>
+        tab({ value, type: "analysis", gameOrigin: fileOrigin() }),
+    );
+    expect(scanBlockingTabs(tabs)).toHaveLength(3);
+    expect(countUnsavedGames(tabs)).toEqual({ unsaved: 1, unchecked: 1 });
+});
+
 test("cached unreadable storage blocks even when the store is clean", () => {
     const id = uuid();
     sessionStorage.setItem(id, "not a tree");
@@ -312,7 +328,7 @@ test("a per-tab inspection throw logs that tab's id", () => {
     ]);
     expect(warn).toHaveBeenCalledOnce();
     expect(String(warn.mock.calls[0]![0])).toBe(
-        `Quit gate could not inspect tab ${id}: inspect failed`,
+        `Could not inspect tab ${id} for unsaved changes: inspect failed`,
     );
 });
 

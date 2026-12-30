@@ -2,7 +2,7 @@
 id: feedback
 title: Feedback, registri, cancellazione dei dati salvati e aggiornamenti
 summary: Invia feedback, apri i registri dell’applicazione, ricarica o cancella i dati salvati, controlla la versione dell’app e installa gli aggiornamenti.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Usa [[feedback]] ({{label:Menu.Help.SendFeedback}}) per segnalare un errore, proporre una funzione, inviare un complimento o condividere altri commenti direttamente con lo sviluppatore.
@@ -16,7 +16,7 @@ Quando qualcosa in Studio non funziona o manca, il Coach può preparare un messa
 Gli strumenti di risoluzione dei problemi si trovano in [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Registri**: apri [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) per aprire la cartella contenente i file di registro dell’applicazione.
 - **Ricarica**: apri [[setting:reload]] ({{label:Menu.View.Reload}}) per ricaricare la finestra dell’applicazione.
-- **Cancella dati salvati**: apri [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) per ripristinare le impostazioni e i dati di sessione salvati previa conferma. Questa operazione non elimina i file PGN o i database dello spazio di lavoro, ed è bloccata se i dati di pratica non possono essere migrati in sicurezza.
+- **Cancella dati salvati**: apri [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) per eliminare, dopo la conferma, le impostazioni, gli elenchi di account e motori, i layout della scacchiera, le preparazioni contro gli avversari e le schede aperte. Le partite con modifiche non salvate vanno perse; la domanda ne indica il numero. I file PGN, i database e i progressi di allenamento restano.
 
 **Versione dell’app e aggiornamenti**:
 - Controlla la versione installata, la versione di Tauri e il sistema operativo tramite {{label:Menu.Help}} -> {{label:Menu.Help.About}} (su macOS, nel menu dell’applicazione) oppure in fondo a [[page:settings]].

@@ -1,12 +1,11 @@
 import { beforeAll, beforeEach, expect, test, vi } from "vitest";
 import i18n from "i18next";
 import enUSCatalogue from "@/translation/en-US.json";
-import {
-    clearSavedData,
-    clearSavedDataAfterConfirmation,
-    openAppLogs,
-    reloadApp,
-} from "./advancedActions";
+import { tabStorage, TREE_STORAGE_VERSION } from "@/state/store/tabStorage";
+import { serializeStorageValue } from "@/state/store/debouncedStorage";
+import type { Tab } from "@/state/workspaceTypes";
+import { defaultTree } from "@/utils/treeReducer";
+import { clearSavedData, openAppLogs, reloadApp } from "./advancedActions";
 
 const mocks = vi.hoisted(() => ({
     initializePathOwners: vi.fn(),
@@ -20,22 +19,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/state/pathOwners", () => ({
     initializePathOwners: mocks.initializePathOwners,
 }));
-vi.mock("@/state/practiceStorage", () => ({
+vi.mock("@/state/practiceStorage", async (original) => ({
+    ...(await original<typeof import("@/state/practiceStorage")>()),
     refreshPracticeInventory: mocks.refreshInventory,
-    isFileDeckKey: (identity: object) => "deck" in identity,
-    sameDeckIdentity: (
-        left: { file: string; game?: number; deck?: string },
-        right: { file: string; game?: number; deck?: string },
-    ) => left.file === right.file && left.game === right.game && left.deck === right.deck,
 }));
 vi.mock("@/i18n", () => ({
     default: {
         t: (key: string, options?: Record<string, unknown>) =>
-            typeof options?.decks === "string"
-                ? `${key} ${options.decks}`
-                : i18n.isInitialized
-                  ? i18n.t(key, options)
-                  : key,
+            i18n.isInitialized ? i18n.t(key, options) : key,
     },
 }));
 vi.mock("@/platform/native", () => ({
@@ -107,63 +98,6 @@ beforeEach(() => {
     sessionStorage.clear();
 });
 
-function clearThroughProductionPath(clear: () => void | Promise<void>): Promise<void> {
-    return clearSavedDataAfterConfirmation({
-        blockedMessage: (decks) => `blocked: ${decks.join(", ")}`,
-        clear,
-    });
-}
-
-test("the production clear path refuses when the inventory failed", async () => {
-    const clear = vi.fn();
-    mocks.refreshInventory.mockResolvedValueOnce(null);
-    await expect(clearThroughProductionPath(clear)).rejects.toThrow(
-        `blocked: ${enUSCatalogue.translation["Board.Practice.Data"]}`,
-    );
-    expect(clear).not.toHaveBeenCalled();
-});
-
-test("the production clear path refuses when inventory reports a damaged deck", async () => {
-    const clear = vi.fn();
-    mocks.refreshInventory.mockResolvedValueOnce(DAMAGED);
-    await expect(clearThroughProductionPath(clear)).rejects.toThrow("blocked: damaged (2)");
-    expect(clear).not.toHaveBeenCalled();
-});
-
-test("the production clear path waits for path owners before its fresh inventory", async () => {
-    const initialization = deferred<void>();
-    const clear = vi.fn();
-    mocks.initializePathOwners.mockReturnValueOnce(initialization.promise);
-
-    const clearing = clearThroughProductionPath(clear);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(mocks.initializePathOwners).toHaveBeenCalledOnce();
-    expect(mocks.refreshInventory).not.toHaveBeenCalled();
-    expect(clear).not.toHaveBeenCalled();
-
-    initialization.resolve();
-    await clearing;
-    expect(mocks.refreshInventory).toHaveBeenCalledOnce();
-    expect(clear).toHaveBeenCalledOnce();
-});
-
-test.each([
-    { name: "still refuses damage", inventory: DAMAGED, clears: false },
-    { name: "clears a clean store", inventory: CLEAN, clears: true },
-])("the production clear path $name when path owners reject", async ({ inventory, clears }) => {
-    const clear = vi.fn();
-    mocks.initializePathOwners.mockRejectedValueOnce(new Error("path owners failed"));
-    mocks.refreshInventory.mockResolvedValueOnce(inventory);
-
-    const outcome = await clearThroughProductionPath(clear).then(
-        () => "cleared",
-        (error: Error) => error.message,
-    );
-
-    expect(outcome).toBe(clears ? "cleared" : "blocked: damaged (2)");
-    expect(clear).toHaveBeenCalledTimes(clears ? 1 : 0);
-});
-
 test("reloadApp reloads the window", () => {
     const reload = vi.fn();
     vi.stubGlobal("location", { reload });
@@ -193,68 +127,167 @@ function fakeMirror(drain: () => Promise<{ finished: boolean }>) {
     };
 }
 
-test("clearSavedData asks first and clears nothing when declined", async () => {
-    const mirror = fakeMirror(async () => ({ finished: true }));
-    mocks.ask.mockResolvedValueOnce(false);
-    await clearSavedData({ mirror });
-    expect(mocks.ask).toHaveBeenCalledOnce();
-    expect(mocks.refreshInventory).not.toHaveBeenCalled();
-    expect(mirror.pause).not.toHaveBeenCalled();
-    expect(mocks.nativeClear).not.toHaveBeenCalled();
-});
-
-test("clearSavedData clears through the supplied unsaved-games mirror after confirmation", async () => {
+async function withReload(run: (reload: () => void) => Promise<void>): Promise<void> {
     const reload = vi.fn();
     vi.stubGlobal("location", { reload });
-    localStorage.setItem("keep", "no");
-    sessionStorage.setItem("keep", "no");
-    const mirror = fakeMirror(async () => ({ finished: true }));
-    mocks.ask.mockResolvedValueOnce(true);
     try {
-        await clearSavedData({ mirror });
+        await run(reload);
+    } finally {
+        vi.unstubAllGlobals();
+    }
+}
+
+/** An analysis tab whose stored tree is dirty, clean or unreadable. */
+function openTab(tree: "dirty" | "clean" | "unreadable"): Tab {
+    const value = crypto.randomUUID();
+    sessionStorage.setItem(
+        value,
+        tree === "unreadable"
+            ? "{"
+            : serializeStorageValue({
+                  version: TREE_STORAGE_VERSION,
+                  state: { ...defaultTree(), dirty: tree === "dirty" },
+              }),
+    );
+    return { value, name: value, type: "analysis", gameOrigin: { kind: "none" } };
+}
+
+const text = enUSCatalogue.translation;
+const CONFIRM = text["Menu.Help.ClearSavedData.Confirm"];
+const UNCHECKED = text["Menu.Help.ClearSavedData.UnsavedUnknown"];
+
+test.each([
+    { name: "no tab", trees: [], question: CONFIRM },
+    { name: "a clean tab", trees: ["clean"], question: CONFIRM },
+    {
+        name: "one unsaved game",
+        trees: ["dirty", "clean"],
+        question: `1 game has unsaved changes and will be lost.\n\n${CONFIRM}`,
+    },
+    {
+        name: "two unsaved games",
+        trees: ["dirty", "dirty"],
+        question: `2 games have unsaved changes and will be lost.\n\n${CONFIRM}`,
+    },
+    {
+        name: "a tab that cannot be inspected",
+        trees: ["unreadable"],
+        question: `${UNCHECKED}\n\n${CONFIRM}`,
+    },
+    {
+        name: "an unsaved game beside a tab that cannot be inspected",
+        trees: ["unreadable", "dirty"],
+        question: `1 game has unsaved changes and will be lost.\n\n${UNCHECKED}\n\n${CONFIRM}`,
+    },
+] as const)("the question names what is lost with $name", async ({ trees, question }) => {
+    mocks.ask.mockResolvedValueOnce(false);
+    await clearSavedData({
+        tabs: trees.map(openTab),
+        mirror: fakeMirror(async () => ({ finished: true })),
+    });
+    expect(mocks.ask).toHaveBeenCalledExactlyOnceWith(question, {
+        title: text["Menu.Help.ClearSavedData.Title"],
+        kind: "warning",
+    });
+});
+
+test("clearSavedData clears nothing when declined", async () => {
+    const mirror = fakeMirror(async () => ({ finished: true }));
+    localStorage.setItem("keep", "yes");
+    mocks.ask.mockResolvedValueOnce(false);
+    await clearSavedData({ tabs: [], mirror });
+    expect(mocks.ask).toHaveBeenCalledOnce();
+    expect(mirror.pause).not.toHaveBeenCalled();
+    expect(mocks.sessionClear).not.toHaveBeenCalled();
+    expect(mocks.nativeClear).not.toHaveBeenCalled();
+    expect(localStorage.getItem("keep")).toBe("yes");
+});
+
+test("clearSavedData clears through the supplied unsaved-games mirror after confirmation", () =>
+    withReload(async (reload) => {
+        localStorage.setItem("keep", "no");
+        sessionStorage.setItem("keep", "no");
+        const mirror = fakeMirror(async () => ({ finished: true }));
+        mocks.ask.mockResolvedValueOnce(true);
+        await clearSavedData({ tabs: [], mirror });
         expect(mirror.pause).toHaveBeenCalledOnce();
         expect(mocks.sessionClear).toHaveBeenCalledOnce();
         expect(mocks.nativeClear).toHaveBeenCalledOnce();
         expect(localStorage.getItem("keep")).toBeNull();
         expect(sessionStorage.getItem("keep")).toBeNull();
         expect(reload).toHaveBeenCalledOnce();
-    } finally {
-        vi.unstubAllGlobals();
-    }
-});
+    }));
 
-test("clearSavedData shows the practice refusal and clears nothing", async () => {
-    const reload = vi.fn();
-    vi.stubGlobal("location", { reload });
-    localStorage.setItem("keep", "yes");
-    const mirror = fakeMirror(async () => ({ finished: true }));
-    mocks.ask.mockResolvedValueOnce(true);
-    mocks.refreshInventory.mockResolvedValueOnce(DAMAGED);
-    try {
-        await expect(clearSavedData({ mirror })).rejects.toThrow(/damaged \(2\)/);
-        expect(mocks.nativeClear).not.toHaveBeenCalled();
-        expect(localStorage.getItem("keep")).toBe("yes");
-        expect(reload).not.toHaveBeenCalled();
-    } finally {
-        vi.unstubAllGlobals();
-    }
-});
+test.each([
+    { name: "a damaged practice deck", inventory: DAMAGED },
+    { name: "a failed practice inventory", inventory: null },
+])("$name does not stop the wipe", ({ inventory }) =>
+    withReload(async (reload) => {
+        mocks.refreshInventory.mockResolvedValue(inventory);
+        mocks.ask.mockResolvedValueOnce(true);
+        await clearSavedData({
+            tabs: [],
+            mirror: fakeMirror(async () => ({ finished: true })),
+        });
+        expect(mocks.refreshInventory).not.toHaveBeenCalled();
+        expect(mocks.nativeClear).toHaveBeenCalledOnce();
+        expect(reload).toHaveBeenCalledOnce();
+    }),
+);
 
-test("clearSavedData shows the unsaved-games refusal and clears nothing", async () => {
-    const reload = vi.fn();
-    vi.stubGlobal("location", { reload });
-    localStorage.setItem("keep", "yes");
-    const mirror = fakeMirror(async () => ({ finished: false }));
-    mocks.ask.mockResolvedValueOnce(true);
-    try {
-        await expect(clearSavedData({ mirror })).rejects.toThrow(
-            enUSCatalogue.translation["Menu.Help.ClearSavedData.UnsavedPending"],
+test("a tree still waiting to be stored does not come back when the page unloads", () =>
+    withReload(async (reload) => {
+        const id = crypto.randomUUID();
+        tabStorage.write(id, { version: TREE_STORAGE_VERSION, state: defaultTree() });
+        expect(tabStorage.pendingCount()).toBe(1);
+        mocks.ask.mockResolvedValueOnce(true);
+        await clearSavedData({
+            tabs: [],
+            mirror: fakeMirror(async () => ({ finished: true })),
+        });
+        expect(reload).toHaveBeenCalledOnce();
+        window.dispatchEvent(new Event("beforeunload"));
+        expect(sessionStorage).toHaveLength(0);
+    }));
+
+test("clearSavedData waits for path owners before it clears", () =>
+    withReload(async (reload) => {
+        const initialization = deferred<void>();
+        const mirror = fakeMirror(async () => ({ finished: true }));
+        mocks.initializePathOwners.mockReturnValueOnce(initialization.promise);
+        mocks.ask.mockResolvedValueOnce(true);
+
+        const clearing = clearSavedData({ tabs: [], mirror });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(mocks.initializePathOwners).toHaveBeenCalledOnce();
+        expect(mirror.pause).not.toHaveBeenCalled();
+
+        initialization.resolve();
+        await clearing;
+        expect(reload).toHaveBeenCalledOnce();
+    }));
+
+test("clearSavedData still clears when path owners reject", () =>
+    withReload(async (reload) => {
+        mocks.initializePathOwners.mockRejectedValueOnce(new Error("path owners failed"));
+        mocks.ask.mockResolvedValueOnce(true);
+        await clearSavedData({
+            tabs: [],
+            mirror: fakeMirror(async () => ({ finished: true })),
+        });
+        expect(reload).toHaveBeenCalledOnce();
+    }));
+
+test("clearSavedData shows the unsaved-games refusal and clears nothing", () =>
+    withReload(async (reload) => {
+        localStorage.setItem("keep", "yes");
+        const mirror = fakeMirror(async () => ({ finished: false }));
+        mocks.ask.mockResolvedValueOnce(true);
+        await expect(clearSavedData({ tabs: [], mirror })).rejects.toThrow(
+            text["Menu.Help.ClearSavedData.UnsavedPending"],
         );
         expect(mirror.resume).toHaveBeenCalledOnce();
         expect(mocks.nativeClear).not.toHaveBeenCalled();
         expect(localStorage.getItem("keep")).toBe("yes");
         expect(reload).not.toHaveBeenCalled();
-    } finally {
-        vi.unstubAllGlobals();
-    }
-});
+    }));

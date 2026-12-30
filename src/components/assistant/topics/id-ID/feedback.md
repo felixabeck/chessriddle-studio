@@ -2,7 +2,7 @@
 id: feedback
 title: Masukan, log, menghapus data tersimpan, dan pembaruan
 summary: Kirim masukan, buka log aplikasi, muat ulang atau hapus data tersimpan, periksa versi aplikasi, dan pasang pembaruan.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Gunakan [[feedback]] ({{label:Menu.Help.SendFeedback}}) untuk melaporkan masalah, menyarankan fitur, mengirim pujian, atau menyampaikan masukan lain langsung kepada pengembang.
@@ -16,7 +16,7 @@ Jika ada yang tidak berfungsi atau kurang di Studio, Coach dapat menyiapkan pesa
 Alat untuk mengatasi masalah ada di [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Log**: buka [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) untuk membuka folder yang berisi berkas log aplikasi.
 - **Muat ulang**: buka [[setting:reload]] ({{label:Menu.View.Reload}}) untuk memuat ulang jendela aplikasi.
-- **Hapus data tersimpan**: buka [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) untuk mengatur ulang pengaturan dan data sesi yang tersimpan setelah konfirmasi. Ini tidak menghapus berkas PGN di ruang kerja atau basis data Anda, dan ditolak jika data latihan tidak dapat dipindahkan dengan aman.
+- **Hapus data tersimpan**: buka [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) untuk menghapus, setelah konfirmasi, pengaturan, daftar akun dan mesin, tata letak papan, persiapan lawan, dan tab yang terbuka. Partai dengan perubahan yang belum disimpan akan hilang; jumlahnya disebutkan dalam pertanyaan konfirmasi. Berkas PGN, basis data, dan kemajuan latihan tetap ada.
 
 **Versi aplikasi dan pembaruan**:
 - Periksa versi terpasang, versi Tauri, dan sistem operasi lewat {{label:Menu.Help}} -> {{label:Menu.Help.About}} (di macOS, di menu aplikasi), atau di bagian bawah [[page:settings]].

@@ -2,7 +2,7 @@
 id: feedback
 title: Opinie, dzienniki, czyszczenie zapisanych danych i aktualizacje
 summary: Wyślij opinię, otwórz dzienniki aplikacji, przeładuj lub wyczyść zapisane dane, sprawdź wersję aplikacji i zainstaluj aktualizacje.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Użyj [[feedback]] ({{label:Menu.Help.SendFeedback}}), aby zgłosić błąd, zasugerować funkcję, przesłać pochwałę lub podzielić się inną uwagą bezpośrednio z twórcą aplikacji.
@@ -16,7 +16,7 @@ Gdy coś w Studio nie działa lub czegoś brakuje, Coach może przygotować wiad
 Narzędzia diagnostyczne znajdują się w [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Dzienniki**: otwórz [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}), aby otworzyć folder z plikami dzienników aplikacji.
 - **Przeładuj**: otwórz [[setting:reload]] ({{label:Menu.View.Reload}}), aby przeładować okno aplikacji.
-- **Wyczyść zapisane dane**: otwórz [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}), aby po potwierdzeniu zresetować zapisane ustawienia i dane sesji. Nie usuwa to plików PGN ani baz danych z obszaru roboczego i jest blokowane, jeśli danych ćwiczeń nie można bezpiecznie zmigrować.
+- **Wyczyść zapisane dane**: otwórz [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}), aby po potwierdzeniu usunąć ustawienia, listy kont i silników, układy szachownicy, przygotowania do przeciwników i otwarte karty. Partie z niezapisanymi zmianami zostaną utracone; pytanie podaje ich liczbę. Pliki PGN, bazy danych i postępy treningu pozostaną.
 
 **Wersja aplikacji i aktualizacje**:
 - Sprawdź zainstalowaną wersję, wersję Tauri i system operacyjny przez {{label:Menu.Help}} -> {{label:Menu.Help.About}} (w systemie macOS w menu aplikacji) albo na samym dole [[page:settings]].

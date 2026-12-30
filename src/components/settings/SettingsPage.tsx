@@ -16,7 +16,7 @@ import {
 import { notifications } from "@mantine/notifications";
 import { RotateCcw, Search } from "lucide-react";
 import { useLoaderData, useNavigate } from "@tanstack/react-router";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { RESET } from "jotai/utils";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -73,6 +73,7 @@ import {
   showVariationArrowsAtom,
   snapArrowsAtom,
   spellCheckAtom,
+  tabsAtom,
   fileWorkspaceAtom,
   fileWorkspaceDisplayNameAtom,
   boardBorderAtom,
@@ -331,6 +332,7 @@ export default function Page() {
   );
   const effectiveCategory = categories.includes(activeCategory) ? activeCategory : categories[0];
   const { os } = usePlatform();
+  const store = useStore();
 
   const settings = useMemo(
     () =>
@@ -718,7 +720,7 @@ export default function Page() {
       "clear-saved-data": () => (
         <AdvancedActionButton
           label={t("Menu.Help.ClearSavedData")}
-          action={() => clearSavedData({ t })}
+          action={() => clearSavedData({ tabs: store.get(tabsAtom), t })}
         />
       ),
       "open-logs": () => (
@@ -764,6 +766,7 @@ export default function Page() {
       showDirectoryError,
       mutateCache,
       os,
+      store,
     ],
   );
 

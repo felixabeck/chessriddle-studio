@@ -2,7 +2,7 @@
 id: feedback
 title: Feedback, logboek, opgeslagen gegevens wissen en updates
 summary: Verstuur feedback, open het logboek van de app, laad de app opnieuw of wis opgeslagen gegevens, bekijk de appversie en installeer updates.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Gebruik [[feedback]] ({{label:Menu.Help.SendFeedback}}) om rechtstreeks aan de ontwikkelaar een fout te melden, een functie voor te stellen, een compliment te sturen of andere feedback te geven.
@@ -16,7 +16,7 @@ Als er in Studio iets misgaat of ontbreekt, kan de Coach een bericht voorbereide
 Hulpmiddelen bij problemen staan in [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Logboek**: open [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) om de map met de logbestanden van de app te openen.
 - **Opnieuw laden**: open [[setting:reload]] ({{label:Menu.View.Reload}}) om het venster van de app opnieuw te laden.
-- **Opgeslagen gegevens wissen**: open [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) om opgeslagen instellingen en sessiegegevens na een bevestiging te resetten. De PGN-bestanden en databases in je werkmap worden hierbij niet verwijderd, en de actie wordt geblokkeerd als oefengegevens niet veilig kunnen worden overgezet.
+- **Opgeslagen gegevens wissen**: open [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) om na een bevestiging je instellingen, de lijsten met accounts en engines, bordindelingen, voorbereidingen op tegenstanders en open tabbladen te verwijderen. Partijen met niet-opgeslagen wijzigingen gaan verloren; de vraag noemt hun aantal. PGN-bestanden, databases en oefenvoortgang blijven bewaard.
 
 **Appversie en updates**:
 - Bekijk de geïnstalleerde versie, de Tauri-versie en het besturingssysteem via {{label:Menu.Help}} -> {{label:Menu.Help.About}} (op macOS in het applicatiemenu), of onderaan [[page:settings]].

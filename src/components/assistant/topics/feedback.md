@@ -15,7 +15,7 @@ When something in Studio falls short, the Coach can prepare a message to Felix, 
 Troubleshooting tools live in [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Logs**: open [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) to open the folder containing the application log files.
 - **Reload**: open [[setting:reload]] ({{label:Menu.View.Reload}}) to reload the application window.
-- **Clear saved data**: open [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) to reset saved settings and session data after confirmation. This does not delete your workspace PGN files or databases, and is blocked if practice data cannot be safely migrated.
+- **Clear saved data**: open [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}) to delete your settings, the lists of accounts and engines, board layouts, opponent preparations and open tabs after confirmation. Games with unsaved changes are lost; the question says how many there are. PGN files, databases and practice progress are kept.
 
 **App version and updates**:
 - Check the installed version, Tauri version, and operating system via {{label:Menu.Help}} -> {{label:Menu.Help.About}} (on macOS, under the application menu), or at the bottom of [[page:settings]].

@@ -2,7 +2,7 @@
 id: feedback
 title: Feedback, Protokolle, gespeicherte Daten löschen und Updates
 summary: Feedback senden, Anwendungsprotokolle öffnen, App neu laden oder gespeicherte Daten löschen, App-Version prüfen und Updates installieren.
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 Nutze [[feedback]] ({{label:Menu.Help.SendFeedback}}), um Fehler zu melden, Funktionen vorzuschlagen, Lob auszusprechen oder sonstiges Feedback direkt an den Entwickler zu senden.
@@ -16,7 +16,7 @@ Wenn in Studio etwas nicht klappt oder fehlt, kann der Coach eine Nachricht an F
 Werkzeuge zur Fehlerbehebung findest du unter [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Protokolle**: Öffne [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}), um den Ordner mit den Anwendungsprotokollen zu öffnen.
 - **Neu laden**: Öffne [[setting:reload]] ({{label:Menu.View.Reload}}), um das Anwendungsfenster neu zu laden.
-- **Gespeicherte Daten löschen**: Öffne [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}), um gespeicherte Einstellungen und Sitzungsdaten nach Bestätigung zurückzusetzen. Deine Workspace-PGN-Dateien und Datenbanken bleiben erhalten; die Aktion wird blockiert, falls Übungsdaten nicht sicher migriert werden können.
+- **Gespeicherte Daten löschen**: Öffne [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}}), um nach einer Bestätigung deine Einstellungen, die Listen der Konten und Engines, Brett-Layouts, Gegnervorbereitungen und offene Tabs zu löschen. Partien mit ungespeicherten Änderungen gehen verloren; die Rückfrage nennt ihre Anzahl. PGN-Dateien, Datenbanken und Trainingsfortschritt bleiben erhalten.
 
 **App-Version und Updates**:
 - Prüfe die installierte Version, die Tauri-Version und das Betriebssystem über {{label:Menu.Help}} -> {{label:Menu.Help.About}} (unter macOS im Anwendungsmenü) oder ganz unten unter [[page:settings]].

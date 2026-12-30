@@ -2,7 +2,7 @@
 id: feedback
 title: 意見回饋、日誌、清除已儲存資料與更新
 summary: 傳送回饋、開啟應用程式日誌、重新載入或清除已儲存資料、檢查應用程式版本資訊與安裝更新。
-source: 4fad6f791901a283
+source: 0a13a812fb843c7e
 ---
 
 使用 [[feedback]] ({{label:Menu.Help.SendFeedback}}) 直接向開發者回報問題、提出功能建議、給予讚賞或分享其他回饋。
@@ -16,7 +16,7 @@ source: 4fad6f791901a283
 疑難排解工具位於 [[settings-category:advanced]] ({{label:Settings.Advanced}})：
 - **日誌**：開啟 [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) 以開啟存放應用程式日誌檔案的資料夾。
 - **重新載入**：開啟 [[setting:reload]] ({{label:Menu.View.Reload}}) 以重新載入應用程式視窗。
-- **清除已儲存資料**：開啟 [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}})，確認後即可重設已儲存的設定與工作階段資料。這不會刪除您的工作區 PGN 檔案或資料庫，若練習資料無法安全遷移則會遭到阻擋。
+- **清除已儲存資料**：開啟 [[setting:clear-saved-data]] ({{label:Menu.Help.ClearSavedData}})，確認後即可刪除設定、帳戶和引擎清單、棋盤版面配置、對手備戰以及開啟的分頁。包含未儲存變更的對局將會遺失，確認提示會顯示其數量。PGN 檔案、資料庫和練習進度會保留。
 
 **應用程式版本與更新**：
 - 透過 {{label:Menu.Help}} -> {{label:Menu.Help.About}}（在 macOS 上位於應用程式選單下），或在 [[page:settings]] 最底部查看已安裝版本、Tauri 版本與作業系統。

@@ -23,6 +23,7 @@ import {
   practiceNewPerSessionAtom,
   puzzleWorkspaceGenerationAtom,
   restoreOpenTabsAtom,
+  tabsAtom,
 } from "@/state/atoms";
 import { readRestoreOpenTabsPreference, RESTORE_OPEN_TABS_KEY } from "@/state/restoreOpenTabs";
 import {
@@ -683,11 +684,20 @@ test("Reload reloads and is disabled while pending", async () => {
 test("Clear saved data asks through the shared action and is disabled while pending", async () => {
   const pending = deferred<void>();
   actionMocks.clearSavedData.mockImplementation(() => pending.promise);
-  const { host } = await renderSettingsPage();
+  const { atoms, host } = await renderSettingsPage();
   await openAdvanced(host);
+  const tab = {
+    value: crypto.randomUUID(),
+    name: "Open game",
+    type: "analysis" as const,
+    gameOrigin: { kind: "none" as const },
+  };
+  await act(async () => void atoms.set(tabsAtom, [tab]));
   const button = actionButton(host, "Menu.Help.ClearSavedData");
   await act(async () => button.click());
-  expect(actionMocks.clearSavedData).toHaveBeenCalledOnce();
+  expect(actionMocks.clearSavedData).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ tabs: [expect.objectContaining(tab)] }),
+  );
   expect(button.disabled).toBe(true);
   await act(async () => pending.resolve());
   expect(button.disabled).toBe(false);
