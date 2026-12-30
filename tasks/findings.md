@@ -43699,7 +43699,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The flows of `verify:app` are listed by hand in four places that disagree, so an agent cannot find nine of them
 
-* **ID:** f-20261230-02 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-02 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `scripts/verify-app.mjs:265-335` (constants and `EXCLUSIVE_FLOW_FLAGS`), `:337-345` (`assertExclusiveFlowModes`), `:19756-19877` (branches in `main`), `scripts/app-driver-tests.mjs:263-300`, `.claude/skills/verify-ui/SKILL.md:56-190`
@@ -43708,6 +43708,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** One exported table in `scripts/verify-app.mjs` with flag, one-line summary (area covered; needs such as network, keyring, PipeWire), optional environment function and run function. Derive the exclusivity check, the choice in `main` and a `--list` output from it, and delete the constants, the hand-written list and the branches. `--list` must answer before prerequisites are checked or anything starts. Give every flow that takes a picture directory `flowScreenshotDirectory`, which also repairs the lost pictures of `--timed-run` and `--practice-session`. In the skill, delete the paragraphs per flow, point to `pnpm verify:app --list`, keep the limits, the prerequisites and what only Felix can check, and add one sentence: after renaming a data attribute, test id or visible text, search `scripts/verify-app.mjs` and run the flow that uses it. Do not split the file.
 * **Proof:** `pnpm verify:app --list` prints 24 flows without starting a compositor. The exclusivity test covers `--book-reader`. The default run, `--timed-run`, `--coach-voice` (own environment) and `--game-report` (shares its start with two other flows) behave as before.
 * **Prior art:** No entry on the structure or the skill's list. d-20261130-92 prefers extending a flow over adding a flag; the table does not touch that.
+* **Resolution (2026-12-30, 5f7ac2e1f):** `FLOWS` in `scripts/verify-app.mjs` holds flag, summary, needs, environment and run function of the 24 flows. The exclusivity check, the choice in `main` and `--list` read it; the constants, the hand-written list and the branches are gone. Every flow with pictures gets its directory from `flowScreenshotDirectory`. The verify-ui skill points to `--list` and says to search the script after renaming an attribute, test id or text.
+* **Proof:** `--list` prints 24 flows with no command on `PATH`, so it checks and starts nothing. The exclusivity test covers every pair, `--book-reader` included. On a release build the default run and all 24 single flows passed. `gnome-keyring` is not installed on tuxedo-atlas; the three flows that need it ran with the unpacked Ubuntu package on `PATH`.
+* **Rejected:** a test for a flow count of 24 or for each flow's options: both would only repeat the table.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"2203f4cbf884c43ca9928c43080306b8cdff8557645b9993c2d79766f909245a","header_sha256":"27165d11deacffc8a7a89130c2213de05f28fc67b02305be484d3caae4d6879c","header_status":"handled","input_sha256":"da3e92fcbeebd157ffc851cd10d5138cd02d7505fb87744657e7ccc953b3aecd","kind":"mutation-receipt","operation":"19188beb42bd9af4b69ccd8301f5196a7cbd4b4cd1afbba631960383bd68f19e","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-02"],"target":"f-20261230-02","v":1} -->
 
 ### Three single-flow runs of `verify:app` are out of step with the product: two can no longer pass, one reports ok for something that is not true
 
