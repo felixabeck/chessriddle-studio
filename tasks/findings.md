@@ -43766,7 +43766,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Every release saves Rust build caches that no later release can read, in a cache store that was already over its limit
 
-* **ID:** f-20261230-06 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-06 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `.github/workflows/release.yml:108-111` (step `Rust cache` in job `release`); `scripts/check-workflow-permissions.mjs:16` (allowlist entry `swatinem/rust-cache`)
@@ -43775,6 +43775,8 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** delete the `Rust cache` step from `release.yml` and `swatinem/rust-cache` from `WRITE_JOB_ALLOWED_ACTIONS`. Leave the caches of the other workflows alone. This also removes one third-party action from the job that holds the signing keys. Cost: a release soon after a rehearsal on `master` loses a possible warm start.
 * **Proof:** before the change, `gh cache list` shows entries with ref `refs/tags/v*`, and the log of the last tag run says "No cache found."; if either is not so, stop and annotate. Afterwards `pnpm workflows:check` and the parity check pass, and the next release adds no Rust cache under its tag.
 * **Prior art:** f-20261227-04 raised the macOS job's limit to 150 minutes and did not look at what fills the store; f-20261117-01 (a failed cache download). No decision chose a cache for the release job: the step came from upstream (8d7ce7991, 2023) and ddadc2af1 only pinned it.
+* **Handled 2026-12-30** (14af99f0d): the `Rust cache` step is gone from `release.yml`, and `swatinem/rust-cache` from `WRITE_JOB_ALLOWED_ACTIONS`. Proof before the change: `gh cache list` showed three `v0-rust-release-*` entries under `refs/tags/v1.21.0` (762, 796 and 819 MB, together 2.4 GB), and the Linux leg of run 52569106481 logged "No cache found.". `pnpm workflows:check` and the parity tests pass. Still to be seen at the next release: no new Rust cache under its tag.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"26396ce3deddb7c8ff021192ba3db146649221245c3ac0b5828bf77946956f58","header_sha256":"6441fb1b2488a91c2cc2525ea3fc8f353b428124333d5dd82440b0cc7b444c1d","header_status":"handled","input_sha256":"48f8bea57796cede40f9952e059729875310b4cd5df4e70a6e6d04aae5775249","kind":"mutation-receipt","operation":"0d3d08dc69c8902b2a509b33df88315b912eed7e84bf0a9563f441b539b8c22a","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-06"],"target":"f-20261230-06","v":1} -->
 
 ### The Linux AppImage ships WebKitGTK 2.44.0 from April 2024, while Studio is checked only on 2.52, and no record says why
 
