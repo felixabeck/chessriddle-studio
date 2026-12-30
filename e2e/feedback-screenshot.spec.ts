@@ -89,9 +89,12 @@ test("a screenshot shows the Library as it is: bright, with the open tabs and th
     await page.screenshot({ path: testInfo.outputPath("feedback-discard-question.png") });
     await page.getByTestId("feedback-discard-keep").click();
     await expect(thumbnail).toBeVisible();
+    // Else "Discard" below is found in this question while it still fades out.
+    await expect(page.getByTestId("feedback-discard-keep")).toHaveCount(0);
 
-    // A click beside the dialog asks as well.
-    await page.mouse.click(5, 450);
+    // A click beside the dialog asks as well. The outermost pixels belong to the window's resize
+    // handles, so it lands well inside.
+    await page.mouse.click(200, 450);
     await page.getByTestId("feedback-discard-confirm").click();
     await expect(dialog).toHaveCount(0);
 });
