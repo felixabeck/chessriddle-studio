@@ -43894,7 +43894,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The release-surface checker carries about 155 lines for an exemption that has been empty since 2026-10-08, and the recorded reason for keeping them is wrong
 
-* **ID:** f-20261230-14 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-14 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `scripts/check-rust-release-surface.mjs:58-59`, `:600-614`, `:628-631`, `:648`, `:667-668`, `:704`, `:711-713`, `:728-734`, `:754`, `:759-796`, `:842-923`; `scripts/check-rust-release-surface-core.test.mjs`, the counted-expect tests from the `malformedStatements` table before line 718 to 849; `customExpectBaseline` in `scripts/rust-release-surface-fixture.mjs:161-174`
@@ -43903,6 +43903,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** Delete the counted-expect branch, its two lists, `isCountedPathExpect`, `hasDirectMethodCall`, the count comparison and its tests. Keep `methodTokens`, `hasMacroInvocation`, `normaliseRustText` and `validateShrinkOnlyBaseline`, which the pinned gate regions use. Keep the command-line test that adds an `expect` to `main.rs`, with the general message "can suppress disallowed Path methods". Record a decision that supersedes d-20261008-17; a justified pin later would bring the code back from history. Leave the empty R1 and R3 allowlists alone: they are the live ceiling of their rules.
 * **Proof:** The checker passes on the unchanged tree, and the kept test is red when the general suppression rule is removed.
 * **Prior art:** d-20261008-17 (f-20260927-07) emptied both lists and kept the code. The probe below is the new evidence against its reason.
+* **Done (2026-12-30):** the counted-expect branch in `scripts/check-rust-release-surface.mjs`, its two empty lists, its helpers and its synthetic tests are deleted, with the function records in `scripts/rust-test-only.mjs` that only this branch read. The general rule refuses the same attribute. d-20261230-11 supersedes d-20261008-17.
+* **Proof:** the checker passes on the unchanged tree. With the general suppression rule switched off, 9 of the 75 core tests are red, among them the kept command-line test.
+* **Also repaired:** the test for an outer `allow` in the main file never inserted its attribute, because it searched for `fn main() {` and `main` returns a `Result`. It now inserts it and expects the refusal.
+* **Review:** same round as f-20261230-13.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"14367fd8d2268531c9995ddcafcf1f1612919e73a41e05463a2903af23a5ca26","header_sha256":"280501a87ccebde139e04a5f8698e5fbac76527d94f686f4a779bb72fdc7325c","header_status":"handled","input_sha256":"19f9fb29265b000d4653cd52cf973696ba563bd6668b8d64c52afe3bcff00b07","kind":"mutation-receipt","operation":"77ecc495ad04a2c8fea3f99eac0f4b834985d83b21bc36defad0adb90d921de3","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-14"],"target":"f-20261230-14","v":1} -->
 
 ### An own game played as Black opens from White's side when it opens as an unsaved tab
 
