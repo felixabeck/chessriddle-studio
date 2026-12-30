@@ -44885,7 +44885,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### With 200% text on a small screen the empty Engines list lets "Install Stockfish" stick out of its card
 
-* **ID:** f-20261230-84 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-84 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** `src/components/engines/EnginesPage.module.css:64-66`; the empty state outside the scroll area: `src/components/engines/EnginesPage.tsx:155-176`; the button that does not wrap: `src/components/engines/AddEngine.tsx:182-192`
@@ -44894,6 +44894,8 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** While the list is empty, give the card `height: auto` with `min-height: min(20rem, 60vh)`, for example through a data attribute on the card. Keep the fixed height when engines are listed: with an automatic height the scroll area would grow with the list and push the editor down. Give the button in the Add dialog the existing `wrappingButton` styles from `src/components/common/wrappingButton.ts`.
 * **Proof:** At 1366x768 and 800x600 with 200% text and no engine the install button ends inside its card and takes the click at its upper and lower part; red before the change. With several engines the list still scrolls inside its card. In the Add dialog no label is wider than its button at 800x600 with 200%.
 * **Prior art:** The fixed height came with b7f4511de (f-20261015-06, d-20261015-07: the list stacks above the editor and everything stays reachable); that work looked at installed engines. The e2e project `first-engine-install-scaled` covers 1440x900 only, where it fits. Run: WebKit probe on the built interface with a mocked backend, 14 combinations of window and text size, with and without the CSS for the empty card: with it the button ends 17 to 22 px inside the card in every case that failed. Pictures were looked at. The clicks at 800x600 were tested in the first review; the button styles in the Add dialog were not tried.
+* **Handled 2026-12-30, co-located with f-20261230-34.** The empty list card has `height: auto` with the old height as minimum (`data-empty`); the Add dialog's file button uses `wrappingButton`. Proof: `e2e/first-engine-install.spec.ts` in `first-engine-install-scaled`, German, at 1366x768, 1280x720 and 800x600 (all red before), and a list of eight engines still scrolls inside its fixed card. Commit "fix(dialogs): ask before feedback, pattern and engine forms drop input".
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c35f2c10a9d05640a7cfcb199101e5838f6875d18f8a43c545baea1cbc634d39","header_sha256":"b0c428984be0bdb28eb814fa28517e9333cb77ba3735d2aca75f674674b5c1bd","header_status":"handled","input_sha256":"4268c705856e791316fe4583d9c0f7e392c9ab673a291d52f419733465bf8298","kind":"mutation-receipt","operation":"27b53291674e9bf148f391e0bee9fe51d81d5f1354ba8c42e6600b49907ddf77","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-84"],"target":"f-20261230-84","v":1} -->
 
 ### A games file deleted outside Studio leaves a warning in the Library that cannot be removed, and it blocks further downloads if it was an account's file
 
