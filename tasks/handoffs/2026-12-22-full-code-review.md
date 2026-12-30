@@ -1,6 +1,6 @@
 # Full code review, area by area: handoff
 
-Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, Training and practice, Library sync and accounts, Coach UI, and Scripts are finished. Continue with the next open area.
+Started 2026-12-22. Files and workspace (the pilot), Database and PGN, Engines and analysis, Game tree and notation, Coach backend, Training and practice, Library sync and accounts, Coach UI, Scripts, and Remaining UI are finished. Continue with the next open area.
 
 ## One area per session
 
@@ -32,8 +32,8 @@ Felix, 2026-12-22, after the pilot: "I think it's also sensible to continue, sin
 | Coach UI | Done at 4e635b25e: f-20261229-01 to f-20261229-52; included the note, game and tracking-sheet imports' state, the conversation store and menu, the Assistant panel and the pages' "save to notebook" and game note dialogs |
 | Training and practice | Done at cc962da09: f-20261225-02 to f-20261225-41; included opponent preparation |
 | Library sync and accounts | Done at ee767b8ab: f-20261228-05 to f-20261228-39; included the LibrarySync files left out of the pilot and the FIDE rating actions |
-| App state and tabs | Open; includes the shared backend helpers in `src-tauri/src/infra/` that the pilot left out (operations, blocking, net, locks, game links) |
-| Remaining UI | Next, because the open findings touch it least (counted 2026-12-30: 3 entries, against 7 for App state and tabs) |
+| App state and tabs | Next, the last open area before the pass across all areas; includes the shared backend helpers in `src-tauri/src/infra/` that the pilot left out (operations, blocking, net, locks, game links) |
+| Remaining UI | Done at 51cbabf75: f-20261230-33 to f-20261230-122; included all CSS modules of `src/`, all 20 language catalogues, the application menu and page frame, the native side of feedback, the second window, system appearance and dropped PGN files, and the truth of all 25 Guide topics |
 | Scripts | Done at f867987a6: f-20261230-01 to f-20261230-26; included the configuration files the gates read, the build-only parts of `src-tauri/`, the application's side of the speech and engine helpers, and the receiving side of game links |
 | Pass across all areas | Last: duplicated logic, wrong-way dependencies and inconsistent patterns between areas |
 
@@ -52,6 +52,8 @@ The Library sync and accounts area read the production code of Library sync, the
 The Coach UI area read the production code of the Coach page, chat, notebook, training pages, imports, background reviewer, voice and connections completely, 258 files, with files the start list did not name (`src/state/savedConversations.ts`, `src/state/aiTurnController.ts`, `src/state/assistant.ts`, `src/state/assistantTurns.ts`, `src/state/gameNoteImport.ts`, `src/state/trackingSheetImport.ts`, `src/state/personalToolOwner.ts`, `src/components/boards/SavePositionToNotebookModal.tsx`, `src/components/chessriddle/TrainingNote.tsx` and others). It did not open the CSS modules, most test files, the e2e specs, and most translated Guide topics (two English and German ones were compared with the code statement by statement, the other 17 languages by label count). Read only where a path led there: `src-tauri/src/coach/`, `src-tauri/src/speech/`, `src/state/store/tree.ts`, `src/components/tabs/fileGateShared.tsx`, `src/components/tabs/useIncomingGameLinks.ts`, `src/routes/-appMenu.ts`, `src/routes/__root.tsx`, `src/state/scoresheetPhotos.ts` not at all. `docs/coach.md` was not checked statement by statement, and the search for tests that cannot fail was only a text search. Nothing was run in the real app, with a real provider, voice or microphone; the native side was read, not run.
 
 The Scripts area read the production code of `scripts/`, the workflows and actions, the browser extension, both helper programs, `src-tauri/src/speech/`, the installer and `scripts/verify-app.mjs` (all but about 50 lines), with the root configuration files, `src-tauri/build.rs`, `src-tauri/windows/`, `src-tauri/linux/` and `src-tauri/src/infra/game_link.rs`. It did not open most of the scripts' test files, most e2e specs and most of `e2e/fixtures.ts`, about 2,500 lines of the source scans in `src-tauri/src/main.rs` (most of the migration-gate allowlist), and the vendored crates. The helpers' native install code, `src-tauri/src/infra/appimage_handler.rs` and `src/components/tabs/` were read only where a path led there. `scripts/findings.py` was out of scope and nobody looked for defects in it. Nothing was installed, released or run as a full gate, no `verify:app` flow was run, and no network was used, so these stay unchecked: the present results of the workflows, how GitHub lists runs of forks, the size of the release caches, how today's Chess.com pages look, and everything that depends on Windows (the findings on voices and tablebases rest on reading).
+
+The Remaining UI area read the production code of Settings (without the Coach's connections), the player statistics card, the Library page, the shared components without the notation, the feedback form, the page frame and start, the second window, the Guide with its 25 English topics, the styles, the languages and the shared hooks, with files the start list did not name (`src/routes/-appMenu.ts`, `src/routes/__root.tsx`, `src-tauri/src/feedback.rs`, `src-tauri/src/second_window.rs`, `src-tauri/src/system_appearance.rs`, `src-tauri/src/pgn_drop.rs`, `src/utils/hotkeys.ts` and others). It scanned all CSS modules by script and read the larger ones. It did not open most test files, about 16 dialogs that were only found by search (`BookContents`, `MotifPicker`, `OpeningPicker` and the explorer filters among them), most callers of the layout and formatting hooks, the commit, rollback and recovery code of the folder switch, and `src/components/tabs/QuitConfirmModal.tsx`. The long Coach, Training, Databases and Repertoire texts of the catalogues were checked by script only; German was compared for 18 of the 25 Guide topics (two of them in part), French for part of one, the other languages by script. Read only where a path led there: `src/state/`, `src/components/tabs/`, `src-tauri/src/shutdown.rs` (function list), `src-tauri/src/version_history/`, `src-tauri/src/db/linked_collections/`. Nothing was run in the real app, on Windows or macOS, with a real screen reader or in forced colours; browser results come from Playwright's WebKit and Chromium on a mocked backend, one of them also from the installed WebKitGTK. Open for a later check and not filed: whether logging out of the system with both windows open makes Studio forget the second window's layout, and unplugging a screen while Studio runs.
 
 ## Method that worked
 
@@ -166,6 +168,19 @@ Reviewers and verifiers change no project code, run no builds or tests, start no
 - Small candidates in one script or document belong in one entry. Seven of the 26 entries were built that way.
 - Entries were built by a script that takes the fields from the verdicts; it also searched for leftover candidate ids and checked that every cited path and line exists.
 - Use: about 6.4 million subagent tokens, 3.6 for finding and 2.9 for checking.
+
+## Lessons from the Remaining UI area
+
+- Seventeen reviewers (thirteen parts, and passes on the effect of every setting, on layouts, on keyboard and dialogs, and on structure), 107 candidates, 90 findings: 23 merged (eleven defects were found by two or three reviewers), 1 dropped, none refuted. The checkers added 5, each with a second check of its own, and 2 candidates were split. Three entries wait for an answer from Felix.
+- Build the frozen copy once in the scratchpad, serve it, and give the reviewers a small runner for browser and jsdom probes with a limit on how many run at once and a time limit for each. Most entries of this area rest on a measurement instead of reading. A production build (`vite build`) and `e2e/fixtures.ts` are enough.
+- Compare the installed packages of the checkout with its lockfile before that build. The main checkout had an older patch of the board library, because nobody installs there after a drain.
+- Test the storage keys a brief names. A wrong key for the theme made the first dark-mode probes run in light mode.
+- Synthetic key events hide real defects. Escape on an open list closes the dialog around it only with a real key press, because Mantine removes its marker while the event travels; the existing jsdom test is green.
+- When several entries change one shared component (here the dialog and Mantine's focus code), read their repairs side by side before filing and write into each what the others do.
+- Ask of every question for Felix whether the same screen or an earlier decision already answers it. Five of eight proposed questions had an answer.
+- Text entries (Guide, catalogues) need the replacement written out and checked for all three systems. Three proposed sentences would have been false on Windows or macOS.
+- Ledger ids go on after 99 (`f-20261230-100`). The date is no reason to merge entries any more.
+- Use: about 10.9 million subagent tokens, 5.9 for finding and 5.0 for checking.
 
 ## Report to Felix after each area
 
