@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! PUZZLE_CSV_ZST=/abs/lichess_db_puzzle.csv.zst PUZZLE_DB=/abs/out.db3 \
-//! cargo test --bins puzzle_catalog_conversion -- --ignored --nocapture
+//! cargo test --lib puzzle_catalog_conversion -- --ignored --nocapture
 //! ```
 //!
 //! The schema is the one the catalog's earlier file had, which `puzzle.rs` reads.

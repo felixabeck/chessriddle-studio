@@ -26,8 +26,8 @@ filling one copy's gaps from the others. When the copies name their tournament
 differently, the games end up under one name (`same_game/pass/tournaments.rs`): the fuller event's, or
 the base database's when it holds at least three quarters of the tournament; groups whose players meet
 only each other stay apart. The conversion prints the counts as one
-`CATALOG_CLEANUP {…}` JSON line; the script checks the database against it and lists the counts in
-the release notes. The same rule runs when Studio builds Lumbra + Lichess on the user's computer,
+`CATALOG_CLEANUP {…}` JSON line, with the games the import left out as `skipped`; the script checks
+the database against it and lists the counts in the release notes. The same rule runs when Studio builds Lumbra + Lichess on the user's computer,
 and behind "Remove Duplicates".
 
 The credit says so: `"cleaned": true` in the entry's `credit` shows "converted and cleaned by …
@@ -67,7 +67,8 @@ the repository (e.g. `~/.cache/lumbra-catalog/$R`), `$W` the checkout.
    "OTB Complete" (one 7z with one PGN). The site requires ticking its CC BY-NC 4.0 consent and runs
    a bot check, so this step is done in a browser, never scripted. Note the version date and confirm
    the licence the page states; if it changed, stop and tell Felix.
-2. **Extract.** `7z x "$D/src/LumbrasGigabase_OTB_Complete.7z" -o"$D/pgn"`.
+2. **Extract.** `7z x -y "$D/src/LumbrasGigabase_OTB_Complete.7z" -o"$D/pgn"`, on every run: a
+   stopped extraction leaves a partly written PGN that looks finished.
 3. **Convert** with Studio's own importer (the ignored test `catalog_conversion` in
    `src-tauri/src/db/catalog_conversion.rs`). Build it optimised through `agent-gate` (a release
    build is OOM-killed in a session scope):
@@ -88,7 +89,10 @@ the repository (e.g. `~/.cache/lumbra-catalog/$R`), `$W` the checkout.
    (Studio switches every connection to WAL itself). Then check: `SELECT * FROM Info;` (Title,
    Description and `CatalogRelease`), `SELECT COUNT(*) FROM Games;` (equal to the
    cleanup report's `games_after`; its `games_before`, the games imported, is at most the PGN's
-   `[Event ` count, `LC_ALL=C grep -c '^\[Event ' …`, less the games the importer skipped),
+   number of header blocks with an `[Event ` line (`count_games` in the script; `LC_ALL=C grep -c
+   '^\[Event ' …` is higher where a game repeats its Event tag), and falls short of it by at most the
+   report's `skipped`, or by nothing when only selected events are kept (TCEC), because `skipped`
+   counts the whole file; any other difference stops the refresh for investigation),
    `SELECT COUNT(*) FROM Players;`,
    `PRAGMA integrity_check;` (must print `ok`), and no `-wal` or `-journal` file left.
 5. **Compress** and gate the size: `zstd -19 --long=27 -T0 "$D/LumbrasGigabase-$R.db3" -o
@@ -161,14 +165,15 @@ so refresh after each Superfinal; `$R` is the month the GitHub release was publi
 2026-06).
 
 1. **Download** (the script): `TCEC-everything-compact.zip` of the latest release through the
-   GitHub API; only `TCEC-everything-compet-traditional.pgn` is used (bonus/test, FRC and DFRC
+   GitHub API, saved as `TCEC-everything-compact-<release tag>.zip` because every season's file has
+   the same name; only `TCEC-everything-compet-traditional.pgn` is used (bonus/test, FRC and DFRC
    files are left out).
 2. **Convert** the whole file, with `CATALOG_KEEP_EVENTS` = `Superfinal` and `Division P` (one per
    line): after the import the converter keeps the games whose event name contains one of them and
    that start from the standard position, removes the rest with their unused players, events and
    sites, refreshes the counts and vacuums.
-3. **Check:** the kept count equals the count of matching `Event` lines in the file (S29-final:
-   6,681). Then as Lumbra's step 4.
+3. **Check** as Lumbra's step 4, with its rule for selected events; only header blocks with a
+   matching `Event` line count (S29-final: 6,681).
 4. **Compress, host, sign and test** as Lumbra's steps 5–9, tag `data-tcec-$R`, asset
    `TCECEngineGames-$R.db3.zst`, credit `TCEC (Top Chess Engine Championship)`,
    `https://tcec-chess.com`, CC BY-SA 3.0 (`https://creativecommons.org/licenses/by-sa/3.0/`).

@@ -6,7 +6,7 @@
 //! ```text
 //! CATALOG_PGN=/abs/source.pgn CATALOG_DB=/abs/out.db3 CATALOG_TITLE="Lumbra's Gigabase" \
 //! CATALOG_RELEASE=YYYY-MM CATALOG_DESCRIPTION="…" \
-//! cargo test --bins catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
+//! cargo test --lib catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
 //! ```
 //!
 //! `CATALOG_PGN` may name several files, one absolute path per line (`.pgn`, `.pgn.zst` or
@@ -200,6 +200,15 @@ pub(crate) fn finish_catalog_database(
     Ok(report)
 }
 
+/// The line `scripts/refresh-catalog-database.sh` reads: the games the import left out, then the
+/// cleanup's counts.
+#[derive(serde::Serialize)]
+struct ConversionReport {
+    skipped: usize,
+    #[serde(flatten)]
+    cleanup: super::same_game::CleanupReport,
+}
+
 #[test]
 #[ignore = "catalog refresh tool; run by name, see docs/catalog-databases.md"]
 fn catalog_conversion() {
@@ -249,11 +258,12 @@ fn catalog_conversion() {
                 vec![PathOperation::ReadPgn],
             )
         })
+        .map(ImportSource::Workspace)
         .collect();
     let start = std::time::Instant::now();
-    {
+    let skipped = {
         let state = app.state::<AppState>();
-        convert_pgn_blocking(
+        convert_sources_blocking(
             &state.pgn_path_authority,
             &state.database_repository,
             &state.search_cache,
@@ -265,9 +275,12 @@ fn catalog_conversion() {
             description,
             "catalog-conversion".into(),
             &CancellationToken::new(),
+            |_| Ok(()),
         )
-        .expect("conversion");
-    }
+        .expect("conversion")
+        .expect("CATALOG_PGN names at least one file")
+        .skipped
+    };
     // Release the app and its repository connections before reopening the file.
     drop(app);
     // The Add database card compares this row with the catalog entry's build id (`catalogBuildId`).
@@ -278,17 +291,16 @@ fn catalog_conversion() {
         .bind::<diesel::sql_types::Text, _>(&release)
         .execute(&mut connection)
         .expect("record the catalog release");
-    let report = finish_catalog_database(
+    let cleanup = finish_catalog_database(
         &mut connection,
         &keep_events,
         strip_commands,
         &CancellationToken::new(),
     )
     .expect("finish the catalog database");
-    // One line the refresh script reads (`scripts/refresh-catalog-database.sh`).
     println!(
         "CATALOG_CLEANUP {}",
-        serde_json::to_string(&report).expect("report as JSON")
+        serde_json::to_string(&ConversionReport { skipped, cleanup }).expect("report as JSON")
     );
     drop(connection);
     eprintln!(

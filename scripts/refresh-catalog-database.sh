@@ -97,7 +97,8 @@ case "$SOURCE" in
     command -v 7z >/dev/null || die "7z is required"
     archive="$WORK/src/LumbrasGigabase_OTB_Complete.7z"
     [ -s "$archive" ] || die "download $archive in a browser first (docs/catalog-databases.md)"
-    [ -n "$(ls -A "$WORK/pgn")" ] || 7z x -y "$archive" -o"$WORK/pgn" >/dev/null
+    # Always again: a stopped 7z leaves a partly written PGN that looks like a finished one.
+    7z x -y "$archive" -o"$WORK/pgn" >/dev/null
     mapfile -t PGNS < <(find "$WORK/pgn" -maxdepth 1 -type f -name '*.pgn' | LC_ALL=C sort)
     ;;
   lichess)
@@ -136,8 +137,10 @@ case "$SOURCE" in
     [ "$published" = "$MONTH" ] || die "latest TCEC release $tcec_tag was published in $published, not $MONTH"
     url="$(jq -r '.assets[] | select(.name == "TCEC-everything-compact.zip") | .browser_download_url' <<<"$meta")"
     [ -n "$url" ] || die "TCEC-everything-compact.zip is missing from release $tcec_tag"
-    fetch "$url" "$WORK/src/TCEC-everything-compact.zip"
-    unzip -o -q "$WORK/src/TCEC-everything-compact.zip" TCEC-everything-compet-traditional.pgn -d "$WORK/pgn"
+    # Named after the release: every season's asset has the same name, and fetch keeps a file it has.
+    zip="$WORK/src/TCEC-everything-compact-$tcec_tag.zip"
+    fetch "$url" "$zip"
+    unzip -o -q "$zip" TCEC-everything-compet-traditional.pgn -d "$WORK/pgn"
     PGNS=("$WORK/pgn/TCEC-everything-compet-traditional.pgn")
     KEEP_EVENTS=$'Superfinal\nDivision P'
     DESCRIPTION="TCEC Superfinal and Premier Division games, standard chess, release $tcec_tag (github.com/TCEC-Chess/tcecgames), licensed CC BY-SA 3.0. Converted and cleaned by ChessRiddle Studio (duplicates and unusable games removed)."
@@ -180,7 +183,7 @@ export CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3
     CATALOG_RELEASE="$RELEASE" CATALOG_DESCRIPTION="$DESCRIPTION" CATALOG_KEEP_EVENTS="$KEEP_EVENTS" CATALOG_STRIP_COMMANDS="$STRIP_COMMANDS" \
     agent-gate cargo test --lib catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
 ) | tee "$WORK/conversion.log"
-# What the same-game cleanup removed (one JSON line printed by the conversion).
+# What the import skipped and the same-game cleanup removed (one JSON line printed by the conversion).
 CLEANUP="$(sed -n 's/^CATALOG_CLEANUP //p' "$WORK/conversion.log" | tail -n 1)"
 [ -n "$CLEANUP" ] || die "the conversion printed no CATALOG_CLEANUP report"
 
@@ -194,8 +197,9 @@ done
 games="$(sqlite3 "$DB" 'SELECT COUNT(*) FROM Games;')"
 players="$(sqlite3 "$DB" 'SELECT COUNT(*) FROM Players;')"
 # Counting header blocks that hold an `[Event ` line is a cross-check of the importer's game
-# boundaries, not a proof (pgn-scanning.md); a difference stops the run for investigation. A
-# block counts once even when it repeats its Event tag (seen in the Lichess archive).
+# boundaries, not a proof (pgn-scanning.md); a difference the importer's skipped games do not
+# explain stops the run for investigation. A block counts once even when it repeats its Event tag
+# (seen in the Lichess archive).
 count_games() {
   LC_ALL=C awk -v pattern="$1" '
     NR == 1 { sub(/^\357\273\277/, "") }
@@ -217,12 +221,18 @@ for pgn in "${PGNS[@]}"; do
   esac
   expected=$((expected + n))
 done
-# The importer skips games it cannot store (variants Studio cannot replay, unreadable games); the
-# cleanup then removes copies and unusable games. Its report must account for the final count.
+# The importer skips games it cannot store (variants Studio cannot replay, unreadable start
+# positions) and counts them, so only that many may be missing. That count covers the whole file, so
+# with an event selection it cannot explain a missing selected game: none may be missing. The cleanup
+# then removes copies and unusable games. Its report must account for the final count.
 imported="$(jq -r .games_before <<<"$CLEANUP")"
+skipped="$(jq -r .skipped <<<"$CLEANUP")"
+may_miss="$skipped"
+[ -z "$KEEP_EVENTS" ] || may_miss=0
 [ "$imported" -le "$expected" ] || die "the importer kept $imported games, the PGN cross-check counts only $expected"
+[ "$((expected - imported))" -le "$may_miss" ] || die "the importer kept $imported of $expected PGN games; at most $may_miss may be missing"
 [ "$games" = "$(jq -r .games_after <<<"$CLEANUP")" ] || die "the database has $games games, the cleanup report says $(jq -r .games_after <<<"$CLEANUP")"
-echo "imported $imported of $expected PGN games; the cleanup kept $games"
+echo "imported $imported of $expected PGN games ($skipped skipped); the cleanup kept $games"
 jq . <<<"$CLEANUP"
 sqlite3 "$DB" 'SELECT Name, Value FROM Info;'
 storage="$(stat -c %s "$DB")"
@@ -251,7 +261,7 @@ $DESCRIPTION
 Asset: $ASSET, sha256 $sha. Data release for ChessRiddle Studio's Add database → Web card
 "$TITLE"; not an app release.
 
-Cleanup (same-game rule; counts of games):
+Games skipped by the import, then the cleanup (same-game rule; counts of games):
 
 $(jq -r 'to_entries[] | "- \(.key): \(.value)"' <<<"$CLEANUP")
 EOF

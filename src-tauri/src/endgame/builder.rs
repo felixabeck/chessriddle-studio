@@ -4,9 +4,9 @@
 //!
 //! ```text
 //! ENDGAME_SET_SOURCE=<dir of .rtbw/.rtbz> ENDGAME_SET_NAMES=max4|<a,b,...> ENDGAME_SET_OUT=<file> \
-//!   cargo test --bins -- --ignored --exact endgame::builder::endgame_build_table_set
+//!   cargo test --lib -- --ignored --exact endgame::builder::endgame_build_table_set
 //! ENDGAME_POOL_OUT=<dir> [ENDGAME_POOL_TECHNIQUES=<ids>] [ENDGAME_POOL_REPORT=<dir>] \
-//!   cargo test --release --bins -- --ignored --exact endgame::builder::endgame_build_pools
+//!   cargo test --release --lib -- --ignored --exact endgame::builder::endgame_build_pools
 //! ```
 
 use std::collections::HashSet;
