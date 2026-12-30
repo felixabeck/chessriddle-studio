@@ -43508,7 +43508,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The Guide's Coach pages describe an older Training page, call "Open game" a bare copy, and say less is sent to the AI provider than is sent
 
-* **ID:** f-20261229-50 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261229-50 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-29, full review "Coach UI" at 4e635b25e; one agent found it, a second tried to disprove it. How it was checked: read from source. Not reproduced in the running app.
 * **Where:** `src/components/assistant/topics/coach-training.md:7,10,17-19,23,27`; `src/components/assistant/topics/coach-notebook.md:7,63,68`; `src/components/assistant/topics/coach.md:7`; the same passages in the 18 translated folders (`src/components/assistant/topics/<language>/`)
@@ -43532,6 +43532,10 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
   * Watch: every translated topic carries the hash of its English source (`source:`), which `topics.test.ts` compares; labels and links must match per language. `topics/bundle.ts` loads the pages; a changed topic runs the topic tests in the push gates. `bundle-budgets.json` may be touched by longer text.
 * **Proof:** `src/components/assistant/topics.test.ts` stays green, with the hashes renewed. Text search in all 19 languages: no `Coach.Training.Tab.Week`, no `notebook-before-v2`. No new permanent check.
 * **Prior art:** f-20261224-88, f-20261224-90 (other sentences of the Guide); `d-20261212-01`.
+* **Handled (2026-12-30, Claude Code Opus 5.6, drain):** commit `4a6bcf8b8`. All six points of the fix direction are done in the 19 Guide languages, plus the German "laufendes Material". The Calendar paragraph is now part of the Calendar view; tasks, repeats, dates, leaving out a week, `.ics` and Google Calendar are described. `coach.md`, `coach-training.md` and `coach-notebook.md` no longer list what is sent and point to `ai-connections`. The review found that the `.ics` export holds only dates and that short sessions are put together per activity; `docs/coach.md` said otherwise and was corrected too.
+  * **Rejected:** keeping a short list of what is sent on the Training page: a second list is how these pages went wrong.
+  * **Proof:** `src/components/assistant` tests green with renewed hashes; no `Coach.Training.Tab.Week` and no `notebook-before-v2` in the topics; Guide browser tests green in three sizes. The total bundle ceiling rose under `d-20261230-02`.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"e478b49d432445ff2f04153e6edffd5f19e63c3ad0b38d05c0c3995ec7133216","header_sha256":"0df8cd8441c43b49cb5dfbeca92b62b273d6dc7e107312654ead6746a91df435","header_status":"handled","input_sha256":"607e895859ad355765e4606f8c78a2747dfb44fb2edf508ee75508492acb334d","kind":"mutation-receipt","operation":"ad5212076579cf090ff86d3b5e5b1642233645dc2063a5d3ebea64f3b58d6be6","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-50"],"target":"f-20261229-50","v":1} -->
 
 ### The training calendar heads the figures of every week with "This week"
 
