@@ -40,7 +40,7 @@
     {
       "id": "app-infrastructure",
       "source": "backend",
-      "minimumCoverage": { "lines": 81, "functions": 66, "branches": 47 },
+      "minimumCoverage": { "lines": 83, "functions": 66, "branches": 78 },
       "paths": [
         "src-tauri/src/main.rs",
         "src-tauri/src/app_state.rs",
@@ -65,7 +65,7 @@
     {
       "id": "filesystem-native-boundaries",
       "source": "backend",
-      "minimumCoverage": { "lines": 81, "functions": 53, "branches": 45 },
+      "minimumCoverage": { "lines": 84, "functions": 64, "branches": 80 },
       "paths": [
         "src-tauri/src/cancellable_read.rs",
         "src-tauri/src/clipboard_game.rs",
@@ -83,7 +83,7 @@
     {
       "id": "oauth-credentials",
       "source": "backend",
-      "minimumCoverage": { "lines": 64, "functions": 58, "branches": 59 },
+      "minimumCoverage": { "lines": 88, "functions": 84, "branches": 82 },
       "paths": [
         "src-tauri/src/credentials.rs",
         "src-tauri/src/chesscom.rs",
@@ -100,19 +100,19 @@
     {
       "id": "database-search",
       "source": "backend",
-      "minimumCoverage": { "lines": 86, "functions": 71, "branches": 71 },
+      "minimumCoverage": { "lines": 87, "functions": 74, "branches": 80 },
       "paths": ["src-tauri/src/db/**"]
     },
     {
       "id": "engine-game-chess",
       "source": "backend",
-      "minimumCoverage": { "lines": 78, "functions": 78, "branches": 62 },
+      "minimumCoverage": { "lines": 88, "functions": 78, "branches": 78 },
       "paths": ["src-tauri/src/chess.rs", "src-tauri/src/game.rs", "src-tauri/src/engine/**"]
     },
     {
       "id": "auxiliary-domain-services",
       "source": "backend",
-      "minimumCoverage": { "lines": 75, "functions": 58, "branches": 90 },
+      "minimumCoverage": { "lines": 81, "functions": 63, "branches": 90 },
       "paths": [
         "src-tauri/src/book/**",
         "src-tauri/src/endgame/**",

@@ -61,13 +61,6 @@ written from a broken run reports a ratio regression. So refreshing a baseline f
 measurement is the trap to avoid above all — afterwards the repair itself looks like the
 regression, and the cheapest green is to keep the instrument broken.
 
-Both gates are enforced by one script, and its own failure surface is recorded rather than
-assumed: the complete failure matrix — every path it can fail on, how each was staged, and the
-message and exit status each was seen to produce — is the header comment of
-`scripts/coverage-report.mjs`. It lives there rather than here because that is the artefact, and
-this is documentation adjacent to it. Cite that script's green result as evidence only alongside
-what the matrix says it does not cover.
-
 The blank-measurement check now enforces this class mechanically: a measured file with zero line,
 function, and branch records fails unless it is declared under `statementFree`. The residual hole
 is deliberate and narrow: condition 3 cannot tell that a declared file gained statements if it is
@@ -86,31 +79,36 @@ hand. Leave `areas` untouched and prove the edit is scope-only by comparing the 
 baseline with the parsed working-tree baseline; the hand-edit procedure is also the route for a
 changed declaration.
 
-Every area has a permanent, behavior-derived floor calibrated below its verified baseline; the
-floor prevents broad test-suite collapse while the exact-count baseline catches smaller
-regressions. Settings (2% lines, 3% functions, 1% branches) is backed by directory-workspace
-success, failure, and duplicate-submit controller tests. Puzzles/Engines (5% lines, 6%
-functions, 1.5% branches) is backed by workspace/download mutation success and failure tests
-plus engine lifecycle/analysis IPC controller tests. Raise floors when additional central flows
-are covered; never lower them to accept a regression.
+Every area has a permanent floor, `minimumCoverage`, in `coverage-areas.json` or
+`backend-coverage-areas.json`. The config is the only place that lists the values. One rule sets
+them for the frontend and the backend (`d-20261230-09`): the measured percentage of a recent green
+CI `Test` run minus three points, rounded down. A value is never lowered to pass a check, so a floor
+that already stood higher stays, and a metric with fewer than 200 records keeps its earlier floor,
+because one function there is half a point or more. The values were last raised on 2026-12-30 from
+CI run 52803751238.
 
-The backend uses the same two-layer policy, measured on production code only: every item, statement
-and module file compiled only under `test` leaves the measurement (`excludeTestOnlyItems`,
-`d-20260927-24`), so a test's own code can neither raise nor lower an area. Each floor is
-`floor(covered/total × 100)` of the CI measurement it was re-derived from (2026-09-28, CI run
-36355498319): app infrastructure 81/73/47%, filesystem boundaries 81/53/45%, OAuth and credentials
-64/58/59%, database and search 86/71/71%, engine, game, and chess 78/78/62%, and auxiliary domain
-services 75/58/90% (lines/functions/branches). Before that re-derivation the backend measured its
-own `#[cfg(test)]` code, which inflated most areas by 15 to 30 points (`f-20260829-04`). The
-exact-count baseline catches changes above those floors; new security or IPC surfaces require
-focused tests before the baseline is refreshed.
+The floor is the limit that notices lost tests or a large untested feature. The recorded counts
+of the baseline do not take that part once an area has grown: its covered count is then far above
+the recorded one, and only the recorded ratio still binds. Before the floors were raised, 56 % of
+the covered lines in `boards-game-analysis` and 86 % in `settings` could have disappeared without
+a red check. Three points are far more than the few records that differ between two runs of the
+same tree, and they leave room for ordinary new code.
+
+To raise the floors again, take the `frontend-coverage` and `backend-coverage` LCOV of a green
+run, apply the rule, and check the result against a second green run. Do not refresh a baseline
+instead: exact counts make the current ratio binding, and every feature slightly below its area's
+average then turns CI red. Never lower a floor to accept a regression.
+
+The backend is measured on production code only: every item, statement and module file compiled
+only under `test` leaves the measurement (`excludeTestOnlyItems`, `d-20260927-24`), so a test's own
+code can neither raise nor lower an area. New security or IPC surfaces require focused tests.
 
 On 2026-11-27, `d-20261127-03` moved the coverage toolchain from `nightly-2025-06-01` to
 `nightly-2025-10-15` (LLVM 21) because hayro needs rustc 1.92 (`f-20261127-03`). That llvm-cov
 exports one `FN` record per generic instantiation and fewer `BRDA` records, so `d-20261127-03`
 re-derived the app-infrastructure function floor, 73 → 66 %. Only that metric fails the earlier
 baseline under the new nightly, so `d-20261127-04` changed that one entry to the measured
-5000/7493; every other baseline entry and floor is unchanged. A full rewrite to current counts was
+5000/7493; it left every other baseline entry and floor as it was. A full rewrite to current counts was
 tried first and went red in CI on two lines of run-to-run variance (`f-20261127-04`). The
 backend suite's line and branch counts vary by a few records between runs of the same tree, and the
 baseline writer (`pnpm coverage:baseline:backend`) rewrites every entry from the one LCOV it is
@@ -127,8 +125,9 @@ executables. The library is in both, compiled separately, and llvm-cov lists its
 compile under different crate hashes. `mergeLibraryBuilds` in `scripts/rust-branch-coverage.mjs`
 records such a function once, with the calls of both; lines and branches arrive merged already.
 
-After adding coverage, deliberately refresh the frontend baseline so the new gains become
-binding. First require a green full coverage run against the existing baseline. Obtain the
+New coverage gains become binding by raising the floors, as described above. A refresh of the
+frontend baseline counts is the exception and needs its own recorded decision. For such a refresh,
+first require a green full coverage run against the existing baseline. Obtain the
 `frontend-coverage` LCOV artifact from a successful `Test` run in `felixabeck/chessriddle-studio`,
 verify that its frontend source, dependencies, test configuration and coverage scope match
 the candidate tree, and compare its area metrics with a fresh local `pnpm test:coverage`.

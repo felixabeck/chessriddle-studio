@@ -52,7 +52,7 @@
     {
       "id": "application-bootstrap",
       "source": "frontend",
-      "minimumCoverage": { "lines": 25, "functions": 20, "branches": 15 },
+      "minimumCoverage": { "lines": 94, "functions": 20, "branches": 15 },
       "paths": [
         "src/App.tsx",
         "src/bootstrap.tsx",
@@ -67,7 +67,7 @@
     {
       "id": "boards-game-analysis",
       "source": "frontend",
-      "minimumCoverage": { "lines": 5, "functions": 7, "branches": 3 },
+      "minimumCoverage": { "lines": 94, "functions": 92, "branches": 85 },
       "paths": [
         "src/components/boards/**",
         "src/components/coach/**",
@@ -163,7 +163,7 @@
     {
       "id": "databases-files",
       "source": "frontend",
-      "minimumCoverage": { "lines": 10, "functions": 15, "branches": 7 },
+      "minimumCoverage": { "lines": 94, "functions": 92, "branches": 85 },
       "paths": [
         "src/components/common/EloRangeSlider.tsx",
         "src/components/common/FideInfo.tsx",
@@ -214,7 +214,7 @@
     {
       "id": "accounts-remote",
       "source": "frontend",
-      "minimumCoverage": { "lines": 15, "functions": 12, "branches": 10 },
+      "minimumCoverage": { "lines": 92, "functions": 90, "branches": 82 },
       "paths": [
         "src/components/home/**",
         "src/utils/chess.com/**",
@@ -227,7 +227,7 @@
     {
       "id": "puzzles-engines",
       "source": "frontend",
-      "minimumCoverage": { "lines": 5, "functions": 6, "branches": 1.5 },
+      "minimumCoverage": { "lines": 90, "functions": 84, "branches": 78 },
       "paths": [
         "src/components/common/ChallengeHistory.tsx",
         "src/components/common/EngineLogsView.tsx",
@@ -260,13 +260,13 @@
     {
       "id": "settings",
       "source": "frontend",
-      "minimumCoverage": { "lines": 2, "functions": 3, "branches": 1 },
+      "minimumCoverage": { "lines": 92, "functions": 89, "branches": 76 },
       "paths": ["src/components/settings/**", "src/utils/formatKeymap.ts", "src/styles/**"]
     },
     {
       "id": "shared-shell-ui",
       "source": "frontend",
-      "minimumCoverage": { "lines": 10, "functions": 7, "branches": 7 },
+      "minimumCoverage": { "lines": 93, "functions": 91, "branches": 80 },
       "paths": [
         "src/components/About.tsx",
         "src/components/ErrorComponent.tsx",
@@ -315,13 +315,13 @@
     {
       "id": "state-persistence",
       "source": "frontend",
-      "minimumCoverage": { "lines": 70, "functions": 60, "branches": 50 },
+      "minimumCoverage": { "lines": 95, "functions": 95, "branches": 89 },
       "paths": ["src/hooks/**", "src/state/**"]
     },
     {
       "id": "tabs-routing",
       "source": "frontend",
-      "minimumCoverage": { "lines": 10, "functions": 4, "branches": 10 },
+      "minimumCoverage": { "lines": 92, "functions": 86, "branches": 83 },
       "paths": [
         "src/components/panels/info/**",
         "src/components/tabs/**",
@@ -335,7 +335,7 @@
     {
       "id": "tauri-ipc-platform",
       "source": "frontend",
-      "minimumCoverage": { "lines": 70, "functions": 60, "branches": 60 },
+      "minimumCoverage": { "lines": 96, "functions": 60, "branches": 91 },
       "paths": [
         "src/bindings/index.ts",
         "src/chessground/**",
