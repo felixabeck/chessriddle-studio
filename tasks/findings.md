@@ -45335,7 +45335,7 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 
 ### PGN text typed in the Info panel is lost without a word when the panel is left before "Update"
 
-* **ID:** f-20261230-120 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-120 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Remaining UI" at 51cbabf75; one agent found it, a second tried to disprove it.
 * **Where:** src/components/panels/info/PgnInput.tsx:95 (the draft is component state), :107-111; remounted by src/components/boards/BoardAnalysis.tsx:943 (`keepMounted={false}`) and :1066 (another key in the second window)
@@ -45344,6 +45344,13 @@ Fixed in `fb033bc9a` (`test(e2e): record the header and Help menu without the As
 * **Fix direction:** Keep the draft with the document: a `WeakMap<TreeStore, EditorDraft>` beside `pendingPgnEdits` (src/components/panels/info/PgnInput.tsx:25), written with every change of the editor state and read as the initial state when its `base` equals the present PGN. A draft with another `base` is dropped, as the effect at :107-111 does today, so a move played meanwhile, another game or a changed filter still shows the present game. Delete the entry when text and base are equal or the Update was accepted. One repair covers all ways to leave the panel, because the tree store outlives them. Do not solve it with `keepMounted`: the editor would serialize the game at every move while hidden, and the second window would still remount it.
 * **Proof:** src/components/panels/info/PgnInput.test.tsx: type, unmount, mount again with the same store: text and "Update" are there and Update installs it; play a move in between: the present PGN stands there; another store never shows the draft. One e2e step with another panel tab. Run for this entry in Playwright WebKit and Chromium: text typed in Info, tab Annotate, back to Info: the old PGN. The reviewer ran the closing of the second window in both engines with the same result.
 * **Prior art:** f-20261021-03 (tasks/findings.md:18400-18424, handled) settles that an accepted Update outlives the panel; f-20261224-11 (handled) keeps a refused text while the panel is mounted. Neither covers the unconfirmed text.
+* **Handled:** 2026-12-31 by Claude Code (Opus 5.6), drain 05f971e7, in the commit "fix(info): keep typed PGN text when the Info panel is left before Update".
+  * The draft lives in a `WeakMap` keyed by the tree store, as a small zustand store that every mounted editor of the document reads. It is shown only while `documentId`, the serialized PGN and Edit mode match what it was typed over, and is deleted when the text equals the game or its Update was accepted.
+  * **Deviation from the fix direction:** a draft with another base is hidden, not dropped, with the panel open or closed. Undo back to the same game brings the text back. Dropping it needed an effect that ran only while the panel was mounted, so the result depended on whether Info was open. `documentId` keeps it out of another game with the same PGN in the same tab.
+  * Read shows the game itself and keeps the draft for Edit. An Update overtaken by Read used to end silently; it now says so in a notice and beside the text in Edit.
+  * **Proof:** `src/components/panels/info/PgnInput.test.tsx` 83/83; the first version of the tests was red in four places with the old source. `board-pgn-copy-paste` and its narrow project pass with the Annotate step (6/6, container, Chromium). The second window was not driven: it unmounts the editor in the same way.
+  * **Rejected:** `keepMounted`, for the reasons in the entry.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"e1ff3d44fa29b4dfe5adcc24ec8b8598ad5e36eca493b48da6181a5f24bea0de","header_sha256":"90fd76b30741e62aa56c85435a60b63e79e74f43547f826be4d61995ea312340","header_status":"handled","input_sha256":"20f40da26a7ba6258d5341bd6d71b05ab4a7bcb6bc6e971a37d8e1db4ab0599a","kind":"mutation-receipt","operation":"a7e1b9e9f5451f2e1dce5dedff73668139cfd1e590c3671f684477ff4edf4e0c","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-120"],"target":"f-20261230-120","v":1} -->
 
 ### The package `mantine-contextmenu` wraps the whole app and is styled, but nothing uses it
 
