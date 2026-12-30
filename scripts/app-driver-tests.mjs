@@ -1056,7 +1056,7 @@ test("successful cleanup is shared and idempotent", async () => {
 });
 
 // Revert proof (2026-10-08): only the helper body used the old try/finally + Promise.all form.
-// pnpm app:driver:test exited 1 on this test at assert.ok(error instanceof AggregateError).
+// node --test scripts/app-driver-tests.mjs exited 1 on this test at assert.ok(error instanceof AggregateError).
 // The helper was restored byte-for-byte, then all five tests passed.
 test("cleanup aggregates the original failure and profile removal failures after attempting every profile", async () => {
   const cleanupError = new Error("injected child cleanup failure");

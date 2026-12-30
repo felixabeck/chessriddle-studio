@@ -30,7 +30,7 @@ const temporaryRoot = testTempRoots(after);
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CONTRACT_CHAIN =
-  "pnpm mutation:guard:check && pnpm lint:ci && pnpm tauri:boundary:check && pnpm rust:surface:check && pnpm ui:boundary:check && pnpm gates:routing:check && pnpm gates:routing:test && pnpm ci:remote:test && pnpm tools:parity:check && pnpm tools:parity:test && pnpm workflows:check && pnpm workflows:permissions:test && pnpm ui:boundary:report:test && pnpm coverage:report:test && pnpm bundle:report:test && pnpm mutation:runner:test && pnpm rust:target:evict:test && pnpm gates:logs:test && pnpm gates:parallelism:test && pnpm gates:push:test && pnpm gates:child-supervisor:test && pnpm gates:imports:test && pnpm rust:windows:test && pnpm entrypoint:test && pnpm e2e:launchers:test && pnpm install:local:test && pnpm app:driver:test && ./scripts/findings.py check && pnpm ipc:consumers:check && pnpm extension:test";
+  "pnpm mutation:guard:check && pnpm lint:ci && pnpm tauri:boundary:check && pnpm rust:surface:check && pnpm ui:boundary:check && pnpm gates:routing:check && pnpm tools:parity:check && pnpm workflows:check && pnpm gates:scripts:test && ./scripts/findings.py check && pnpm ipc:consumers:check && pnpm extension:test";
 
 async function write(root, relativePath, contents) {
   const path = join(root, relativePath);
@@ -1071,7 +1071,7 @@ test("detects missing scripts used by both executable schedules", async (t) => {
 
 const depsManifestName = "linux-desktop-deps-manifest.txt";
 
-// Keep these contracts in gates:routing:test, which gates:contract:check already runs.
+// Keep these contracts in gates:scripts:test, which gates:contract:check already runs.
 function ciWorkflowContracts(texts) {
   const jobs = (source) => new Map(workflowJobs(source).map((job) => [job.name, job.body]));
   const testJobs = jobs(texts.test);
