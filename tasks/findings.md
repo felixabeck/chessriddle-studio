@@ -43897,7 +43897,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### An own game played as Black opens from White's side when it opens as an unsaved tab
 
-* **ID:** f-20261230-15 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-15 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `src/components/tabs/useIncomingGameLinks.ts:74-90`; `src/components/tabs/ImportModal.tsx:338-348`; existing helper `src/state/ownGamesIdentity.ts:309-317` (`matchUserSide`) with `src/state/atoms/ownGamesIdentity.ts:25` (`effectiveOwnNamesAtom`); side of stored games `src/utils/databaseGameTree.ts:10-30`, `src-tauri/src/db/queries.rs:1935-2005`; the default `src/components/boards/BoardAnalysis.tsx:231`
@@ -43906,6 +43906,14 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** before the unsaved tab is created, when the tree has no `orientation` and `matchUserSide(white, black, effectiveOwnNamesAtom)` says black, set `tree.headers.orientation = "black"`. Put this in one small function and call it from both places. Leave the link grammar, the database inference and White games alone. Saving such a tab writes `[Orientation "black"]`, which is what a flip by hand does today.
 * **Proof:** hook test for a link with the user as Black, once for a game that is not stored and once for one that could not be added: the created tree has orientation black (red today). One case for Import → Link. Controls: user as White, a foreign game, both players the user's, an `Orientation` tag already present: unchanged. `useIncomingGameLinks.test.tsx` mocks `@/state/atoms` with two atoms only, so the mock needs the names.
 * **Prior art:** PRODUCT-DECISIONS 2026-11-05 "Games reopen from the remembered side" and d-20261105-13; PRODUCT-DECISIONS 2026-12-19 and d-20261219-06 (own linked games; the side is not mentioned). No ledger entry.
+
+**Handled (2026-12-30, drain session b3840870-282e-49b3-a036-227ef749d48c):** the commit "fix(import): open the user's own Black games from Black's side".
+
+* `seedOwnOrientation` in `src/state/ownGamesIdentity.ts` sets `orientation = "black"` when exactly the Black player carries one of the user's names and the game has no side yet. The browser link route and Import → Link call it before the unsaved tab is created.
+* The scoresheet photo reader had the same gap and calls it too, so an own Black game read from a photo opens from Black's side.
+* **Proof:** with the three calls removed, 5 of the 177 tests in the four test files failed; with them all passed. Covered: links of a game that is not stored and of one that could not be added, Import → Link, the photo reader, and as controls the user as White, a foreign game, both players the user's, and a side already set. The container e2e of both photo entries passed (14); a temporary browser probe showed an own Black photo game from Black's side.
+* **Not observed:** the link routes in the real app against the live sites.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"e8633d541124849506d95c4475b112d91feb30c92172f1a47708a525657849ab","header_sha256":"940283e92d1ddd4d0ee0e77b26c189bd33fc6ebdb811e97718ecc9df43ae97a4","header_status":"handled","input_sha256":"be60b016e914ea427ba1c4c918033a2cca3d9bfa0f8831a0ac68290320436f63","kind":"mutation-receipt","operation":"1a9823174a0f6481a423f1e8c9fbaf56c6e5edcb5e85d81cd506443436b24b1e","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-15"],"target":"f-20261230-15","v":1} -->
 
 ### The browser extension shows no button on a finished Chess.com game under the short address `/game/<number>`
 
