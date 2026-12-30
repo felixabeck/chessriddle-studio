@@ -43715,7 +43715,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### Three single-flow runs of `verify:app` are out of step with the product: two can no longer pass, one reports ok for something that is not true
 
-* **ID:** f-20261230-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-03 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `scripts/verify-app.mjs:14009` (used at `:14398`, `:14421`, `:14459`); `scripts/verify-app.mjs:12395`, `:12403`, `:12707`; `scripts/verify-app.mjs:14911-14960`; `scripts/verify-app.mjs:15016-15020`. Product side: `src/components/panels/practice/SeveralRepliesList.tsx:297-305`, `src-tauri/src/coach/notebook/schema.rs:24-73`, `src/components/panels/practice/RepertoireInfo.tsx:1680-1687`
@@ -43728,6 +43728,11 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** (1) Use `input[data-replies-show-settled]` and rename the field `confirmedSwitch`. (2) Delete the version comparison and "at schema 20" from label and comment. Do not update or derive the number: the three queries after it already fail on a notebook older than 20. (3) Delete RC7; RL5 covers the present list and RC2 checks that combining marks nothing. (4) Delete the picker guard in RC8 and "with no game to pick" from its label; the check of the written file proves the point. Add no checker.
 * **Proof:** On a release build, `pnpm verify:app --repertoire-lists`, `--practice-session` and `--repertoire-combine` all end with "all checks passed", with RL5, RL6, TR9 and RC8 in the output and RC7 gone.
 * **Prior art:** f-20261221-04 (handled by ecb5335ee) repaired the same kind of drift in the default run. 11972bd9c, 26c583d1c, a93fe2737 and d4161868a repaired further cases. Nothing is filed for RL5, TR9, RC7 or the RC8 guard; findings.md records RL1-RL5 and RC1-RC10 green in December, before the rename.
+* **Resolution (2026-12-30, 5f7ac2e1f and the follow-up commit "let three more single flows follow the product again"):** the four places were repaired as described. Running every flow showed that the list was not complete; four more were behind the product and are repaired:
+  1. `--repertoire-lists` RL5, `--library-drag` LD1 and `--database-selection` DS1 used a file or database id from before a restart. A start drops registry entries nothing refers to (d-20261222-03), and the listing then gives the file another id. The flows now read the id from the open tab or from the listing.
+  2. `--coach-review` CR8 turned the review cache back to version 2 but left the column of version 9 (b7bc9ebe2, 2026-12-30), so the migration failed and the cache was started over. The downgrade drops it.
+* **Proof:** on a release build `--repertoire-lists` (RL1-RL6), `--practice-session` (with TR9), `--repertoire-combine` (with RC8, without RC7), `--library-drag`, `--database-selection` and `--coach-review` end with "all checks passed".
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"dc32f8d336f6f679733bcd4c463e2f8cfca6f6e5e2acde158a51ccf0fcd8949f","header_sha256":"1099965c04ff24d264b0e4a8c1b1a6d5768f16b3cba495aeda0387de92d74d97","header_status":"handled","input_sha256":"4a51d44a33f69c52fb4b85772f4b326b3eed761ab72f3417b2fbd67bf77a4dab","kind":"mutation-receipt","operation":"038a4fcbf4a1ae78316d300f06ef0312f16331b215bd89c577a5d553f46d9010","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-03"],"target":"f-20261230-03","v":1} -->
 
 ### A red weekly `Catalog engines` run is reported by nothing, and the remote CI check can take an outside pull request for our own `master`
 
