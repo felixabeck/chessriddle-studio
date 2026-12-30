@@ -43909,7 +43909,7 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 
 ### The browser extension shows no button on a finished Chess.com game under the short address `/game/<number>`
 
-* **ID:** f-20261230-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-16 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code (Opus 5.6), 2026-12-30, full review "Scripts" at f867987a6; one agent found it, a second tried to disprove it.
 * **Where:** `browser-extension/src/core.js:36-46` (address forms), `:156-161` (`historicalGame`); `browser-extension/link-contract.json` (`accepted`); `browser-extension/README.md` (table under "Behavior"); accepting side `src/utils/chess.com/api.tsx:209-213`, test `src/utils/chess.com/api.test.ts:252`
@@ -43918,6 +43918,14 @@ Fixed in `e664112cfa` (`test(repertoire): give each merge limit its own test and
 * **Fix direction:** accept `/game/<number>` in `canonicalGameUrl` and emit the `live` address, as the import does; make `live|daily` optional in `historicalGame` too. Add the form to `link-contract.json` under `accepted` and to the README table. The emitted link stays `/game/live/<number>`, so the desktop app and the list `refused`, which rightly holds the short form as an emitted link, do not change. In the same change remove leftover buttons (`[data-chessriddle-studio="analyze"]`) when the script starts, so that the update cannot leave a second button in an open Firefox tab. Raise the version in `manifest.json`. Users get it only with the next store submission, which waits for Felix's order; for Safari with the next Studio release.
 * **Proof:** the contract line and a page test for `/game/123`, finished: a button to the live link (red today); running: no button. Before the submission, one look at a just finished live game on the site and the address it stands under.
 * **Prior art:** f-20261228-35 (import only; kept `/game/ID` as live), d-20261122-13, d-20261122-16, d-20261219-06 (Chess.com's archive links end in a UUID).
+
+**Handled (2026-12-30, drain session 3199276c-375d-46e0-82fd-29037f5473d0):** commit c0170bd1f, extension version 1.0.1.
+
+* `/game/<number>`, and by the same grammar `/analysis/game/<number>`, is read as a live game and emitted as `/game/live/<number>`. The short form stays in `refused` as an emitted link; the desktop app is unchanged.
+* `content.js` removes leftover buttons once, when a new script starts.
+* **Proof:** the contract line, the page test (finished: button to the live link; running: none), the analysis-page test and the leftover-button test were red without their part of the fix. `pnpm extension:test` 99 passed; the 10 native `infra::game_link` tests passed against the changed contract.
+* **Not observed:** the live site, i.e. the address of a just finished live game. It is now step 2 of the README's store checklist. Users get the change with the next store submission (follow-up finding on the Firefox store copy) and, for Safari, with the next Studio release.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"9b04b78d1f774405c7cc748305fcfc4f94b7e6dbcb94be8419cdd8d57fae8f02","header_sha256":"d0a4ca59af4cb2a26a13fa78de8ff455cda0cd489be32c786c0974fbe9dc1178","header_status":"handled","input_sha256":"510ba05fde15a10ec453552e15abc3f2c4121fd9b238bdbd5d0c14232a379410","kind":"mutation-receipt","operation":"67d07c5b7397d7139304e28a3600dac173343c28adcbf3e427a2c8ac38599681","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-16"],"target":"f-20261230-16","v":1} -->
 
 ### The extension's README and privacy policy do not say that a click can add games to the user's downloaded games
 
