@@ -2,10 +2,10 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
+開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。使用 AI 連線時，筆記本的部分內容會傳送給你的 AI 供應商，例如隨你向個人 Coach 提出的問題一起傳送。主題「Coach 與 AI 連線」列出了傳送的內容。
 
 筆記本有四個帶計數的分頁：
 - {{label:Coach.Notebook.Tab.Principles}}：你在對局中想遵循的規則與習慣。用靶心按鈕最多可將五條原則設為重點：重點原則的卡片上會顯示實心靶心與 {{label:Coach.Notebook.Badge.InFocus}}，卡片保持原位。載入清單時，重點原則排在前面。Studio 建議維持約三條；封存原則會將其移出重點。原則會依最近十份為其評分的對局筆記，顯示「在 M 局已評分對局中做到 N 局」。
@@ -61,10 +61,10 @@ source: beafd5e3b5723bb0
 
 使用 {{label:Coach.Notebook.Tab.GameNotes}} 分頁檢視筆記並找出規律：
 - 依棋手姓名、結論與心得文字搜尋，編輯或刪除筆記，或在小棋盤上顯示心得的局面。
-- 點擊 {{label:Common.OpenGame}} 可在新的分析分頁中開啟已儲存著法的複本（而非你自己的附註對局）。點擊心得上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，即可在該著法處開啟這份複本。
+- 點擊 {{label:Common.OpenGame}} 可開啟你儲存的對局，並附有你的評註。只有在無法確定找到該對局時，Studio 才會開啟已儲存著法的複本。點擊心得上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，即可在該著法處開啟這盤對局。
 - {{label:Coach.Notebook.Tally.Title}} 會在 {{label:Coach.Notebook.Tally.WindowLast10}}、{{label:Coach.Notebook.Tally.WindowLast30}} 或 {{label:Coach.Notebook.Tally.WindowAll}} 份對局筆記內依類別統計心得數量，並在數字旁繪製長條。當筆記包含不同用時的對局時，旁邊的按鈕可只統計所選用時。此選擇也適用於原則評分和訓練回顧。
 
 開啟 {{label:Coach.Notebook.Menu.Label}} 選單以匯出或查看備份：
 - 選擇 {{label:Coach.Notebook.Menu.Export}} 可將所有使用中條目、已封存條目附錄與你的對局筆記儲存為單一 Markdown 文件。文件也包含你的個人資料（含西洋棋經歷）、訓練計畫和訓練紀錄，以及你的題目備註。
-- Studio 會在每天首次變更前自動建立每日備份，並保留最新的七份。在為對局筆記升級筆記本格式前，Studio 也會在備份資料夾另存一份備份（`notebook-before-v2.db3`）。選單中會顯示最新備份的日期。
+- Studio 會在每天首次變更前自動建立每日備份，並保留最新的七份。在升級筆記本格式前，Studio 也會在備份資料夾另存一份備份。選單中會顯示最新備份的日期。
 - 若筆記本檔案受損，Studio 會保持原檔不動，並提供兩項復原動作：還原最新的有效備份，或選擇 {{label:Coach.Notebook.Recovery.StartEmpty}}。兩項動作都會將受損檔案保留為獨立複本。

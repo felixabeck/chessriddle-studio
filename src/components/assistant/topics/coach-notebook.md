@@ -4,7 +4,7 @@ title: Coach: your notebook
 summary: Keep your own chess principles, position lessons, study notes, and game notes with a mistake tally in Studio, with daily backups and Markdown export.
 ---
 
-Open [[page:coach]] ({{label:SideBar.Coach}}) and switch to [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) to keep your own chess principles, position lessons, study notes, and game notes in one place. The notebook starts empty, stays on this computer, and works without an AI connection.
+Open [[page:coach]] ({{label:SideBar.Coach}}) and switch to [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) to keep your own chess principles, position lessons, study notes, and game notes in one place. The notebook starts empty, stays on this computer, and works without an AI connection. When you use an AI connection, parts of it go to your AI provider, for example with questions to your personal Coach. The topic “Coach and AI connections” lists what is sent.
 
 The notebook has four tabs with counts:
 - {{label:Coach.Notebook.Tab.Principles}}: rules and habits you want to play by. Put up to five principles in focus with the target button: a principle in focus shows a filled target and {{label:Coach.Notebook.Badge.InFocus}} on its card, and the card stays where it is. When the list is loaded, principles in focus come first. Studio recommends around three; archiving a principle removes it from focus. A principle shows "kept in N of M rated games" across the newest ten game notes that rate it.
@@ -60,10 +60,10 @@ With an AI connection, a separate record of your games, such as a tracking sheet
 
 Use the {{label:Coach.Notebook.Tab.GameNotes}} tab to review notes and spot patterns:
 - Search by player names, conclusion, and takeaway text, edit or delete notes, or show a takeaway's position on a small board.
-- Click {{label:Common.OpenGame}} to open a copy of the stored moves in a new analysis tab (not your own annotated game). Click {{label:Coach.Notebook.Action.OpenInAnalysis}} on a takeaway to open that copy at its move.
+- Click {{label:Common.OpenGame}} to open your stored game with your comments. Studio opens a copy of the stored moves only when it cannot find that game for certain. Click {{label:Coach.Notebook.Action.OpenInAnalysis}} on a takeaway to open the game at its move.
 - {{label:Coach.Notebook.Tally.Title}} counts takeaways by category across {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, or {{label:Coach.Notebook.Tally.WindowAll}} game notes and draws bars beside the numbers. Once your notes cover games of different time controls, the buttons beside it count only the ones you choose. The choice also applies to the principle ratings and to training reviews.
 
 Open the {{label:Coach.Notebook.Menu.Label}} menu to export or check backups:
 - Choose {{label:Coach.Notebook.Menu.Export}} to save one Markdown document with all active entries, an appendix of archived entries, and your game notes. It also contains your profile with your chess background, your training plan and training records, and your notes on puzzles.
-- Studio saves a daily backup before your first change each day and keeps the seven newest backups. Before upgrading the notebook format for game notes, Studio also saves a separate backup (`notebook-before-v2.db3`) in the backups folder. The menu shows the date of the latest backup.
+- Studio saves a daily backup before your first change each day and keeps the seven newest backups. Before Studio upgrades the notebook's format, it also saves a separate backup in the backups folder. The menu shows the date of the latest backup.
 - If the notebook file is ever damaged, Studio leaves it untouched and offers two recovery actions: restore the newest valid backup, or choose {{label:Coach.Notebook.Recovery.StartEmpty}}. Both actions keep the damaged file as a separate copy.

@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
+Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI. Quando usi una connessione IA, parti del taccuino vanno al tuo fornitore di IA, per esempio con le domande al tuo Coach personale. L'argomento «Coach e connessioni IA» elenca ciò che viene inviato.
 
 Il taccuino ha quattro schede con contatori:
 - {{label:Coach.Notebook.Tab.Principles}}: regole e abitudini con cui vuoi giocare. Metti in evidenza fino a cinque principi con il pulsante del bersaglio: un principio in evidenza mostra sulla sua scheda un bersaglio pieno e {{label:Coach.Notebook.Badge.InFocus}}, e la scheda resta al suo posto. Al caricamento dell'elenco i principi in evidenza vengono per primi. Studio ne consiglia circa tre; archiviare un principio lo toglie dall'evidenza. Un principio mostra «rispettato in N di M partite valutate» sulle dieci note di partita più recenti che lo valutano.
@@ -61,10 +61,10 @@ Con una connessione IA, anche un registro separato delle tue partite, per esempi
 
 Usa la scheda {{label:Coach.Notebook.Tab.GameNotes}} per rivedere le note e individuare schemi ricorrenti:
 - Cerca per nomi dei giocatori, conclusione e testo degli spunti, modifica o elimina note, oppure mostra la posizione di uno spunto su una piccola scacchiera.
-- Fai clic su {{label:Common.OpenGame}} per aprire una copia delle mosse salvate in una nuova scheda di analisi (non la tua partita annotata). Fai clic su {{label:Coach.Notebook.Action.OpenInAnalysis}} su uno spunto per aprire quella copia alla sua mossa.
+- Fai clic su {{label:Common.OpenGame}} per aprire la tua partita salvata con i tuoi commenti. Studio apre una copia delle mosse salvate solo quando non riesce a trovare quella partita con certezza. Fai clic su {{label:Coach.Notebook.Action.OpenInAnalysis}} su uno spunto per aprire la partita alla sua mossa.
 - {{label:Coach.Notebook.Tally.Title}} conta gli spunti per categoria sulle note di {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} o {{label:Coach.Notebook.Tally.WindowAll}} partite e mostra barre accanto ai numeri. Quando le note riguardano partite di cadenze diverse, i pulsanti accanto contano solo quelle che scegli. La scelta vale anche per le valutazioni dei principi e per le revisioni dell’allenamento.
 
 Apri il menu {{label:Coach.Notebook.Menu.Label}} per esportare o controllare i backup:
 - Scegli {{label:Coach.Notebook.Menu.Export}} per salvare un documento Markdown con tutte le voci attive, un'appendice delle voci archiviate e le tue note di partita. Contiene anche il tuo profilo con il tuo percorso scacchistico, il piano e i dati del tuo allenamento e le tue note sui problemi.
-- Studio salva automaticamente un backup giornaliero prima della prima modifica di ogni giorno e conserva i sette backup più recenti. Prima di aggiornare il formato del taccuino per le note di partita, Studio salva anche un backup separato (`notebook-before-v2.db3`) nella cartella dei backup. Il menu mostra la data del backup più recente.
+- Studio salva automaticamente un backup giornaliero prima della prima modifica di ogni giorno e conserva i sette backup più recenti. Prima di aggiornare il formato del taccuino, Studio salva anche un backup separato nella cartella dei backup. Il menu mostra la data del backup più recente.
 - Se il file del taccuino è danneggiato, Studio lo lascia intatto e offre due azioni di ripristino: ripristinare il backup valido più recente oppure scegliere {{label:Coach.Notebook.Recovery.StartEmpty}}. Entrambe le azioni conservano il file danneggiato come copia separata.

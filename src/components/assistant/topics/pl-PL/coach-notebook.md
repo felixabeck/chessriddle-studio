@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
+Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI. Gdy używasz połączenia AI, części notatnika trafiają do Twojego dostawcy AI, na przykład z pytaniami do osobistego Trenera. Temat „Coach i połączenia AI” podaje, co jest wysyłane.
 
 Notatnik ma cztery karty z licznikami:
 - {{label:Coach.Notebook.Tab.Principles}}: reguły i nawyki, którymi chcesz się kierować. Wyróżnij do pięciu zasad w priorytecie przyciskiem z tarczą: zasada w priorytecie pokazuje na karcie wypełnioną tarczę i {{label:Coach.Notebook.Badge.InFocus}}, a karta zostaje na swoim miejscu. Przy wczytaniu listy zasady w priorytecie są pierwsze. Studio zaleca około trzech; zarchiwizowanie zasady usuwa ją z priorytetu. Zasada pokazuje „zachowano w N z M ocenionych partii” w dziesięciu najnowszych notatkach z partii, które ją oceniają.
@@ -61,10 +61,10 @@ Z połączeniem AI również osobne zestawienie twoich partii, na przykład tabe
 
 Korzystaj z karty {{label:Coach.Notebook.Tab.GameNotes}}, aby przeglądać notatki i wyłapywać powtarzające się błędy:
 - Szukaj po nazwiskach graczy, podsumowaniu i treści wniosków, edytuj lub usuwaj notatki albo pokaż pozycję wniosku na małej szachownicy.
-- Kliknij {{label:Common.OpenGame}}, aby otworzyć kopię zapisanych posunięć w nowej karcie analizy (nie własną partię z komentarzami). Kliknij {{label:Coach.Notebook.Action.OpenInAnalysis}} przy wniosku, aby otworzyć tę kopię dokładnie przy jego posunięciu.
+- Kliknij {{label:Common.OpenGame}}, aby otworzyć zapisaną partię ze swoimi komentarzami. Studio otwiera kopię zapisanych posunięć tylko wtedy, gdy nie może znaleźć tej partii z całą pewnością. Kliknij {{label:Coach.Notebook.Action.OpenInAnalysis}} przy wniosku, aby otworzyć partię dokładnie przy jego posunięciu.
 - {{label:Coach.Notebook.Tally.Title}} zlicza wnioski według kategorii dla {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} lub {{label:Coach.Notebook.Tally.WindowAll}} notatek z partii i rysuje paski obok liczb. Gdy notatki obejmują partie o różnym tempie gry, przyciski obok liczą tylko wybrane. Wybór dotyczy też ocen zasad i podsumowań treningu.
 
 Otwórz menu {{label:Coach.Notebook.Menu.Label}}, aby eksportować lub sprawdzić kopie zapasowe:
 - Wybierz {{label:Coach.Notebook.Menu.Export}}, aby zapisać jeden plik Markdown ze wszystkimi aktywnymi wpisami, dodatkiem ze wpisami zarchiwizowanymi oraz notatkami z partii. Plik zawiera też Twój profil z Twoją historią szachową, plan i zapisy treningów oraz Twoje notatki do zagadek.
-- Studio automatycznie tworzy codzienną kopię zapasową przed pierwszą zmianą danego dnia i zachowuje siedem najnowszych kopii. Przed uaktualnieniem formatu notatnika pod notatki z partii Studio zapisuje też osobną kopię (`notebook-before-v2.db3`) w folderze kopii zapasowych. Menu pokazuje datę najnowszej kopii.
+- Studio automatycznie tworzy codzienną kopię zapasową przed pierwszą zmianą danego dnia i zachowuje siedem najnowszych kopii. Przed uaktualnieniem formatu notatnika Studio zapisuje też osobną kopię w folderze kopii zapasowych. Menu pokazuje datę najnowszej kopii.
 - Jeśli plik notatnika zostanie uszkodzony, Studio pozostawia go nietkniętym i oferuje dwie akcje odzyskiwania: przywrócenie najnowszej poprawnej kopii zapasowej albo {{label:Coach.Notebook.Recovery.StartEmpty}}. Obie akcje zachowują uszkodzony plik jako osobną kopię.

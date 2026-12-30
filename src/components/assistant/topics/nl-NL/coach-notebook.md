@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Coach: je notitieboek
 summary: Bewaar je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities met een foutenoverzicht in Studio, met dagelijkse back-ups en export als Markdown.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Open [[page:coach]] ({{label:SideBar.Coach}}) en ga naar [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) om je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities op één plek te bewaren. Het notitieboek begint leeg, blijft op deze computer en werkt zonder AI-verbinding.
+Open [[page:coach]] ({{label:SideBar.Coach}}) en ga naar [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) om je eigen schaakprincipes, lessen uit stellingen, studienotities en partijnotities op één plek te bewaren. Het notitieboek begint leeg, blijft op deze computer en werkt zonder AI-verbinding. Als je een AI-verbinding gebruikt, gaan delen ervan naar je AI-aanbieder, bijvoorbeeld bij vragen aan je persoonlijke Coach. Het onderwerp “Coach en AI-verbindingen” vermeldt wat er wordt verstuurd.
 
 Het notitieboek heeft vier tabs met aantallen:
 - {{label:Coach.Notebook.Tab.Principles}}: regels en gewoonten waarnaar je wilt spelen. Zet maximaal vijf principes in focus met de knop met de schietschijf: een principe in focus toont een gevulde schietschijf en {{label:Coach.Notebook.Badge.InFocus}} op de kaart, en de kaart blijft op haar plaats. Als de lijst wordt geladen, staan principes in focus vooraan. Studio raadt er een stuk of drie aan; een principe dat je archiveert, gaat uit focus. Een principe toont "nageleefd in N van M beoordeelde partijen" over de nieuwste tien partijnotities die het beoordelen.
@@ -61,10 +61,10 @@ Met een AI-verbinding kan ook een apart overzicht van je partijen, zoals een bij
 
 Gebruik de tab {{label:Coach.Notebook.Tab.GameNotes}} om notities te bekijken en patronen te ontdekken:
 - Zoek op spelersnamen, conclusie en tekst van leerpunten, bewerk of verwijder notities, of toon de stelling van een leerpunt op een klein bord.
-- Klik op {{label:Common.OpenGame}} om een kopie van de opgeslagen zetten in een nieuw analysetabblad te openen (niet je eigen geannoteerde partij). Klik op {{label:Coach.Notebook.Action.OpenInAnalysis}} bij een leerpunt om die kopie bij de zet ervan te openen.
+- Klik op {{label:Common.OpenGame}} om je opgeslagen partij met je commentaar te openen. Studio opent alleen een kopie van de opgeslagen zetten als het die partij niet met zekerheid kan vinden. Klik op {{label:Coach.Notebook.Action.OpenInAnalysis}} bij een leerpunt om de partij bij de zet ervan te openen.
 - {{label:Coach.Notebook.Tally.Title}} telt leerpunten per categorie over {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} of {{label:Coach.Notebook.Tally.WindowAll}} partijnotities en tekent balken naast de getallen. Zodra je notities partijen met verschillende speeltempo's bevatten, tellen de knoppen ernaast alleen de tempo's die je kiest. De keuze geldt ook voor de beoordelingen van principes en voor terugblikken op je training.
 
 Open het menu {{label:Coach.Notebook.Menu.Label}} om te exporteren of back-ups te controleren:
 - Kies {{label:Coach.Notebook.Menu.Export}} om één Markdown-document op te slaan met alle actieve items, een bijlage met gearchiveerde items en je partijnotities. Het bevat ook je profiel met je schaakachtergrond, je trainingsplan en trainingsgegevens, en je notities bij puzzels.
-- Studio maakt elke dag vóór je eerste wijziging een back-up en bewaart de zeven nieuwste. Voordat het formaat van het notitieboek voor partijnotities wordt bijgewerkt, bewaart Studio ook een aparte back-up (`notebook-before-v2.db3`) in de back-upmap. Het menu toont de datum van de laatste back-up.
+- Studio maakt elke dag vóór je eerste wijziging een back-up en bewaart de zeven nieuwste. Voordat Studio het formaat van het notitieboek bijwerkt, bewaart het ook een aparte back-up in de back-upmap. Het menu toont de datum van de laatste back-up.
 - Raakt het notitieboekbestand ooit beschadigd, dan laat Studio het onaangeroerd en biedt het twee manieren om te herstellen: de nieuwste geldige back-up terugzetten, of {{label:Coach.Notebook.Recovery.StartEmpty}}. In beide gevallen blijft het beschadigde bestand als aparte kopie bewaard.

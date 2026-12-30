@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
+Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung. Wenn du eine KI-Verbindung nutzt, gehen Teile davon an deinen KI-Anbieter, zum Beispiel mit Fragen an deinen persönlichen Coach. Das Thema „Coach und KI-Verbindungen“ listet auf, was gesendet wird.
 
 Das Notizbuch hat vier Tabs mit Zählern:
 - {{label:Coach.Notebook.Tab.Principles}}: Regeln und Gewohnheiten, nach denen du spielen möchtest. Setze mit dem Zielscheiben-Knopf bis zu fünf Prinzipien in den Fokus: Ein Prinzip im Fokus zeigt auf seiner Karte eine gefüllte Zielscheibe und {{label:Coach.Notebook.Badge.InFocus}}, und die Karte bleibt an ihrem Platz. Beim Laden der Liste stehen Prinzipien im Fokus oben. Studio empfiehlt etwa drei; beim Archivieren verlässt ein Prinzip den Fokus. Ein Prinzip zeigt über die zehn neuesten bewertenden Partienotizen hinweg, in wie vielen von M bewerteten Partien es eingehalten wurde („in N von M bewerteten Partien eingehalten“).
@@ -61,10 +61,10 @@ Mit einer KI-Verbindung wird auch eine eigene Übersicht deiner Partien, etwa ei
 
 Nutze den Tab {{label:Coach.Notebook.Tab.GameNotes}}, um Notizen durchzusehen und Muster zu erkennen:
 - Suche nach Spielernamen, Fazit und Erkenntnistexten, bearbeite oder lösche Notizen oder zeige die Stellung einer Erkenntnis auf einem kleinen Brett.
-- Klicke auf {{label:Common.OpenGame}}, um eine Kopie der gespeicherten Züge in einem neuen Analyse-Tab zu öffnen (nicht deine eigene kommentierte Partie). Klicke bei einer Erkenntnis auf {{label:Coach.Notebook.Action.OpenInAnalysis}}, um diese Kopie direkt an ihrem Zug zu öffnen.
+- Klicke auf {{label:Common.OpenGame}}, um deine gespeicherte Partie mit deinen Kommentaren zu öffnen. Eine Kopie der gespeicherten Züge öffnet Studio nur, wenn es diese Partie nicht sicher findet. Klicke bei einer Erkenntnis auf {{label:Coach.Notebook.Action.OpenInAnalysis}}, um die Partie direkt an ihrem Zug zu öffnen.
 - {{label:Coach.Notebook.Tally.Title}} zählt Erkenntnisse je Kategorie über {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} oder {{label:Coach.Notebook.Tally.WindowAll}} Partienotizen hinweg und zeichnet Balken neben den Zahlen. Haben deine Notizen Partien mit verschiedenen Bedenkzeiten, beschränken die Schaltflächen daneben die Zählung auf eine oder mehrere davon. Die Auswahl gilt auch für die Bewertung der Prinzipien und für Trainingsrückblicke.
 
 Öffne das Menü {{label:Coach.Notebook.Menu.Label}} zum Exportieren oder Prüfen der Sicherungen:
 - Wähle {{label:Coach.Notebook.Menu.Export}}, um eine Markdown-Datei mit allen aktiven Einträgen, einem Anhang der archivierten Einträge und deinen Partienotizen zu speichern. Sie enthält auch dein Profil mit deinem Schach-Hintergrund, deinen Trainingsplan, deine Trainingsaufzeichnungen und deine Notizen zu Aufgaben.
-- Studio legt vor der ersten Änderung eines Tages automatisch eine tägliche Sicherung an und behält die sieben neuesten Sicherungen. Vor der Umstellung des Notizbuchformats für Partienotizen legt Studio zusätzlich eine eigene Sicherung (`notebook-before-v2.db3`) im Sicherungsordner ab. Das Menü zeigt das Datum der letzten Sicherung.
+- Studio legt vor der ersten Änderung eines Tages automatisch eine tägliche Sicherung an und behält die sieben neuesten Sicherungen. Bevor Studio das Format des Notizbuchs umstellt, legt es zusätzlich eine eigene Sicherung im Sicherungsordner ab. Das Menü zeigt das Datum der letzten Sicherung.
 - Ist die Notizbuchdatei beschädigt, lässt Studio sie unverändert und bietet zwei Wiederherstellungsaktionen: die neueste gültige Sicherung wiederherstellen oder {{label:Coach.Notebook.Recovery.StartEmpty}} wählen. Beide Aktionen bewahren die beschädigte Datei als eigene Kopie auf.

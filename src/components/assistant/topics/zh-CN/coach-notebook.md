@@ -2,10 +2,10 @@
 id: coach-notebook
 title: 教练：你的笔记本
 summary: 在 Studio 中记录你自己的国际象棋原则、局面课程、学习笔记和带有错误统计的对局笔记，支持每日自动备份与 Markdown 导出。
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。
+打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。使用 AI 连接时，笔记本的部分内容会发送给你的 AI 提供商，例如随你向个人 Coach 提出的问题一起发送。主题“Coach 与 AI 连接”列出了发送的内容。
 
 笔记本有四个带计数的标签页：
 - {{label:Coach.Notebook.Tab.Principles}}：你在对局中希望遵循的规则与习惯。用靶心按钮最多可将五条原则设为重点：重点原则的卡片上会显示实心靶心和 {{label:Coach.Notebook.Badge.InFocus}}，卡片保持原位。加载列表时，重点原则排在前面。Studio 建议保留约三条；归档原则会将其移出重点。原则会按最新十条对其评分的对局笔记，显示“在 M 局已评分对局中做到 N 局”。
@@ -61,10 +61,10 @@ source: beafd5e3b5723bb0
 
 使用 {{label:Coach.Notebook.Tab.GameNotes}} 标签页复盘笔记并发现规律：
 - 按棋手姓名、总结和心得文本搜索，编辑或删除笔记，或在迷你棋盘上显示某条心得的局面。
-- 点击 {{label:Common.OpenGame}} 可在新的分析标签页中打开已保存着法的副本（不是你自己的带注释原对局）。点击心得上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，可在对应着法处打开该副本。
+- 点击 {{label:Common.OpenGame}} 可打开你保存的对局，并带有你的评注。只有在无法确定找到该对局时，Studio 才会打开已保存着法的副本。点击心得上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，可在对应着法处打开该对局。
 - {{label:Coach.Notebook.Tally.Title}} 会在 {{label:Coach.Notebook.Tally.WindowLast10}}、{{label:Coach.Notebook.Tally.WindowLast30}} 或 {{label:Coach.Notebook.Tally.WindowAll}} 局对局笔记范围内按类别统计心得数量，并在数字旁绘制柱条。当笔记包含不同用时的对局时，旁边的按钮可只统计所选用时。该选择也适用于原则评分和训练回顾。
 
 打开 {{label:Coach.Notebook.Menu.Label}} 菜单进行导出或查看备份：
 - 选择 {{label:Coach.Notebook.Menu.Export}} 可将所有活跃条目、已归档条目附录以及你的对局笔记保存为单个 Markdown 文档。文档还包含你的个人资料（含国际象棋经历）、训练计划和训练记录，以及你的题目备注。
-- Studio 会在每天首次修改前自动保存每日备份，并保留最新的七份。在为对局笔记升级笔记本格式前，Studio 还会在备份文件夹中单独保存一份备份（`notebook-before-v2.db3`）。菜单中会显示最新备份的日期。
+- Studio 会在每天首次修改前自动保存每日备份，并保留最新的七份。在升级笔记本格式前，Studio 还会在备份文件夹中单独保存一份备份。菜单中会显示最新备份的日期。
 - 如果笔记本文件损坏，Studio 会保持原文件不动，并提供两项恢复操作：恢复最新的有效备份，或选择 {{label:Coach.Notebook.Recovery.StartEmpty}}。两项操作都会将损坏的文件保留为单独副本。

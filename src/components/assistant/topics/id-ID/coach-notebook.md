@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Pelatih: buku catatan Anda
 summary: Simpan prinsip catur, pelajaran posisi, catatan belajar, dan catatan partai Anda sendiri beserta rekap kesalahan di Studio, dengan cadangan harian dan ekspor Markdown.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Buka [[page:coach]] ({{label:SideBar.Coach}}) dan beralih ke [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) untuk menyimpan prinsip catur, pelajaran posisi, catatan belajar, dan catatan partai Anda sendiri di satu tempat. Buku catatan awalnya kosong, tetap di komputer ini, dan berfungsi tanpa koneksi AI.
+Buka [[page:coach]] ({{label:SideBar.Coach}}) dan beralih ke [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) untuk menyimpan prinsip catur, pelajaran posisi, catatan belajar, dan catatan partai Anda sendiri di satu tempat. Buku catatan awalnya kosong, tetap di komputer ini, dan berfungsi tanpa koneksi AI. Saat Anda memakai koneksi AI, sebagian isinya dikirim ke penyedia AI Anda, misalnya bersama pertanyaan kepada Pelatih pribadi Anda. Topik “Pelatih dan koneksi AI” mencantumkan apa yang dikirim.
 
 Buku catatan memiliki empat tab dengan jumlah isinya:
 - {{label:Coach.Notebook.Tab.Principles}}: aturan dan kebiasaan yang ingin Anda pegang saat bermain. Jadikan sampai lima prinsip sebagai fokus dengan tombol target: prinsip dalam fokus menampilkan target terisi dan {{label:Coach.Notebook.Badge.InFocus}} pada kartunya, dan kartu itu tetap di tempatnya. Ketika daftar dimuat, prinsip dalam fokus ditampilkan lebih dahulu. Studio menyarankan sekitar tiga; mengarsipkan prinsip mengeluarkannya dari fokus. Sebuah prinsip menampilkan "dipatuhi dalam N dari M partai yang dinilai" untuk sepuluh catatan partai terbaru yang menilainya.
@@ -61,10 +61,10 @@ Dengan koneksi AI, catatan terpisah tentang partai Anda, misalnya lembar rekap d
 
 Gunakan tab {{label:Coach.Notebook.Tab.GameNotes}} untuk meninjau catatan dan menemukan pola:
 - Cari menurut nama pemain, kesimpulan, dan teks pelajaran penting, edit atau hapus catatan, atau tampilkan posisi sebuah pelajaran penting di papan kecil.
-- Klik {{label:Common.OpenGame}} untuk membuka salinan langkah yang tersimpan di tab analisis baru (bukan partai beranotasi Anda sendiri). Klik {{label:Coach.Notebook.Action.OpenInAnalysis}} pada sebuah pelajaran penting untuk membuka salinan itu di langkahnya.
+- Klik {{label:Common.OpenGame}} untuk membuka partai Anda yang tersimpan beserta komentar Anda. Studio membuka salinan langkah yang tersimpan hanya jika tidak dapat menemukan partai itu dengan pasti. Klik {{label:Coach.Notebook.Action.OpenInAnalysis}} pada sebuah pelajaran penting untuk membuka partai di langkahnya.
 - {{label:Coach.Notebook.Tally.Title}} menghitung pelajaran penting menurut kategori dalam catatan partai {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, atau {{label:Coach.Notebook.Tally.WindowAll}} dan menggambar batang di samping angkanya. Jika catatan Anda mencakup partai dengan kontrol waktu yang berbeda, tombol di sampingnya hanya menghitung yang Anda pilih. Pilihan itu juga berlaku untuk penilaian prinsip dan tinjauan latihan.
 
 Buka menu {{label:Coach.Notebook.Menu.Label}} untuk mengekspor atau memeriksa cadangan:
 - Pilih {{label:Coach.Notebook.Menu.Export}} untuk menyimpan satu dokumen Markdown dengan semua entri aktif, lampiran entri yang diarsipkan, dan catatan partai Anda. Dokumen ini juga berisi profil Anda beserta latar belakang catur Anda, rencana dan catatan latihan Anda, serta catatan teka-teki Anda.
-- Studio menyimpan cadangan harian sebelum perubahan pertama Anda setiap hari dan mempertahankan tujuh cadangan terbaru. Sebelum meningkatkan format buku catatan untuk catatan partai, Studio juga menyimpan cadangan terpisah (`notebook-before-v2.db3`) di folder cadangan. Menu menunjukkan tanggal cadangan terbaru.
+- Studio menyimpan cadangan harian sebelum perubahan pertama Anda setiap hari dan mempertahankan tujuh cadangan terbaru. Sebelum meningkatkan format buku catatan, Studio juga menyimpan cadangan terpisah di folder cadangan. Menu menunjukkan tanggal cadangan terbaru.
 - Jika berkas buku catatan suatu saat rusak, Studio tidak mengubahnya dan menawarkan dua tindakan pemulihan: pulihkan cadangan sah terbaru, atau pilih {{label:Coach.Notebook.Recovery.StartEmpty}}. Kedua tindakan menyimpan berkas yang rusak sebagai salinan terpisah.

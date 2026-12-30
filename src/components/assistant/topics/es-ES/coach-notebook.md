@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
+Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA. Cuando usas una conexión de IA, partes del cuaderno van a tu proveedor de IA, por ejemplo con las preguntas a tu Coach personal. El tema «Coach y conexiones de IA» indica qué se envía.
 
 El cuaderno tiene cuatro pestañas con contadores:
 - {{label:Coach.Notebook.Tab.Principles}}: reglas y hábitos con los que quieres jugar. Pon hasta cinco principios en foco con el botón de la diana: un principio en foco muestra en su tarjeta una diana rellena y {{label:Coach.Notebook.Badge.InFocus}}, y la tarjeta se queda donde está. Al cargar la lista, los principios en foco van primero. Studio recomienda unos tres; al archivar un principio sale de foco. Un principio muestra «cumplido en N de M partidas valoradas» sobre las diez notas de partida más recientes que lo valoran.
@@ -61,10 +61,10 @@ Con una conexión de IA, un registro aparte de tus partidas, por ejemplo una tab
 
 Usa la pestaña {{label:Coach.Notebook.Tab.GameNotes}} para revisar tus notas y detectar patrones:
 - Busca por nombres de jugadores, conclusión y texto de los aprendizajes, edita o borra notas, o muestra la posición de un aprendizaje en un tablero pequeño.
-- Pulsa {{label:Common.OpenGame}} para abrir una copia de las jugadas guardadas en una nueva pestaña de análisis (no tu propia partida anotada). Pulsa {{label:Coach.Notebook.Action.OpenInAnalysis}} en un aprendizaje para abrir esa copia en su jugada.
+- Pulsa {{label:Common.OpenGame}} para abrir tu partida guardada con tus comentarios. Studio abre una copia de las jugadas guardadas solo cuando no puede encontrar esa partida con certeza. Pulsa {{label:Coach.Notebook.Action.OpenInAnalysis}} en un aprendizaje para abrir la partida en su jugada.
 - {{label:Coach.Notebook.Tally.Title}} cuenta los aprendizajes por categoría en {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} o {{label:Coach.Notebook.Tally.WindowAll}} notas de partida y dibuja barras junto a los números. Cuando tus notas incluyen partidas con distintos controles de tiempo, los botones de al lado cuentan solo los que elijas. La elección también se aplica a la valoración de los principios y a las revisiones de entrenamiento.
 
 Abre el menú {{label:Coach.Notebook.Menu.Label}} para exportar o consultar las copias de seguridad:
 - Elige {{label:Coach.Notebook.Menu.Export}} para guardar un documento Markdown con todas las entradas activas, un apéndice con las archivadas y tus notas de partida. También contiene tu perfil con tu trayectoria en el ajedrez, tu plan y tus registros de entrenamiento y tus notas de problemas.
-- Studio guarda automáticamente una copia de seguridad diaria antes del primer cambio de cada día y conserva las siete más recientes. Antes de actualizar el formato del cuaderno para las notas de partida, Studio también guarda una copia aparte (`notebook-before-v2.db3`) en la carpeta de copias de seguridad. El menú muestra la fecha de la última copia.
+- Studio guarda automáticamente una copia de seguridad diaria antes del primer cambio de cada día y conserva las siete más recientes. Antes de actualizar el formato del cuaderno, Studio también guarda una copia aparte en la carpeta de copias de seguridad. El menú muestra la fecha de la última copia.
 - Si el archivo del cuaderno está dañado, Studio lo deja intacto y ofrece dos acciones de recuperación: restaurar la copia de seguridad válida más reciente o elegir {{label:Coach.Notebook.Recovery.StartEmpty}}. Ambas conservan el archivo dañado como una copia aparte.

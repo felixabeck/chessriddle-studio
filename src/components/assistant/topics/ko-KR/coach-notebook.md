@@ -2,10 +2,10 @@
 id: coach-notebook
 title: 코치: 내 노트북
 summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-[[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
+[[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다. AI 연결을 사용하면 개인 Coach에게 하는 질문 등과 함께 노트북의 일부가 AI 제공업체로 전송됩니다. 전송되는 내용은 “Coach 및 AI 연결” 주제에 정리되어 있습니다.
 
 노트북에는 개수가 표시되는 네 개의 탭이 있습니다:
 - {{label:Coach.Notebook.Tab.Principles}}: 대국에서 지키고 싶은 규칙과 습관입니다. 과녁 버튼으로 최대 다섯 개의 원칙을 집중 항목으로 지정하세요. 집중 원칙의 카드에는 채워진 과녁과 {{label:Coach.Notebook.Badge.InFocus}}가 표시되고, 카드는 제자리에 그대로 있습니다. 목록을 불러올 때는 집중 원칙이 먼저 표시됩니다. Studio는 세 개 안팎을 권장하며, 원칙을 보관하면 집중에서 해제됩니다. 원칙에는 이를 평가한 최근 대국 노트 최대 10건을 기준으로 «M판 중 N판 지킴»이 표시됩니다.
@@ -61,10 +61,10 @@ AI 연결이 있으면 대국마다 한 줄씩 적은 기록표처럼 따로 관
 
 {{label:Coach.Notebook.Tab.GameNotes}} 탭에서 노트를 복기하고 패턴을 확인하세요:
 - 대국자 이름, 결론, 교훈 내용으로 검색하고 노트를 수정·삭제하거나 작은 보드에서 교훈의 포지션을 펼쳐 볼 수 있습니다.
-- {{label:Common.OpenGame}}을 클릭하면 저장된 수순의 사본이 새 분석 탭에서 열립니다(사용자의 주석이 달린 원본 대국이 아닙니다). 교훈에서 {{label:Coach.Notebook.Action.OpenInAnalysis}}을 클릭하면 그 사본을 해당 수 위치에서 엽니다.
+- {{label:Common.OpenGame}}을 클릭하면 저장된 내 대국이 내 코멘트와 함께 열립니다. Studio는 그 대국을 확실히 찾을 수 없을 때만 저장된 수순의 사본을 엽니다. 교훈에서 {{label:Coach.Notebook.Action.OpenInAnalysis}}을 클릭하면 대국이 해당 수 위치에서 열립니다.
 - {{label:Coach.Notebook.Tally.Title}}는 {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, {{label:Coach.Notebook.Tally.WindowAll}} 대국 노트를 기준으로 범주별 교훈 수를 집계하고 숫자 옆에 막대를 그립니다. 노트에 시간 제한이 서로 다른 대국이 있으면 옆의 버튼으로 선택한 시간 제한만 집계합니다. 이 선택은 원칙 평가와 훈련 리뷰에도 적용됩니다.
 
 내보내기나 백업 확인은 {{label:Coach.Notebook.Menu.Label}} 메뉴를 여세요:
 - {{label:Coach.Notebook.Menu.Export}}를 선택하면 모든 활성 항목, 보관된 항목 부록, 대국 노트가 담긴 하나의 Markdown 문서로 저장됩니다. 체스 이력이 담긴 프로필, 훈련 계획과 훈련 기록, 퍼즐 메모도 함께 담깁니다.
-- Studio는 매일 첫 변경 전에 자동으로 일일 백업을 저장하고 최신 일곱 개를 유지합니다. 대국 노트를 위해 노트북 형식을 업그레이드하기 전에는 백업 폴더에 별도 백업(`notebook-before-v2.db3`)도 저장합니다. 메뉴에 최신 백업 날짜가 표시됩니다.
+- Studio는 매일 첫 변경 전에 자동으로 일일 백업을 저장하고 최신 일곱 개를 유지합니다. 노트북 형식을 업그레이드하기 전에는 백업 폴더에 별도 백업도 저장합니다. 메뉴에 최신 백업 날짜가 표시됩니다.
 - 노트북 파일이 손상된 경우 Studio는 파일을 건드리지 않고, 가장 최근의 정상 백업을 복원하거나 {{label:Coach.Notebook.Recovery.StartEmpty}}를 선택하는 두 가지 복구 작업을 제공합니다. 두 작업 모두 손상된 파일을 별도 사본으로 보존합니다.

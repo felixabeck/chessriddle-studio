@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
+Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA. Quand vous utilisez une connexion IA, des parties du carnet sont transmises à votre fournisseur d'IA, par exemple avec les questions à votre Coach personnel. Le sujet « Coach et connexions IA » indique ce qui est envoyé.
 
 Le carnet comporte quatre onglets avec compteurs :
 - {{label:Coach.Notebook.Tab.Principles}} : les règles et habitudes que vous souhaitez appliquer. Mettez jusqu'à cinq principes en priorité avec le bouton cible : un principe en priorité affiche sur sa carte une cible pleine et {{label:Coach.Notebook.Badge.InFocus}}, et la carte reste à sa place. Au chargement de la liste, les principes en priorité viennent en premier. Studio en recommande environ trois ; archiver un principe le retire de la priorité. Un principe indique « respecté dans N sur M parties évaluées » sur les dix dernières notes de partie qui l'évaluent.
@@ -61,10 +61,10 @@ Avec une connexion IA, un suivi séparé de tes parties, par exemple un tableau 
 
 Utilisez l'onglet {{label:Coach.Notebook.Tab.GameNotes}} pour relire vos notes et repérer des tendances :
 - Recherchez par noms de joueurs, conclusion et texte des enseignements, modifiez ou supprimez des notes, ou affichez la position d'un enseignement sur un petit échiquier.
-- Cliquez sur {{label:Common.OpenGame}} pour ouvrir une copie des coups enregistrés dans un nouvel onglet d'analyse (et non votre propre partie annotée). Cliquez sur {{label:Coach.Notebook.Action.OpenInAnalysis}} sur un enseignement pour ouvrir cette copie directement à son coup.
+- Cliquez sur {{label:Common.OpenGame}} pour ouvrir votre partie enregistrée avec vos commentaires. Studio n'ouvre une copie des coups enregistrés que s'il ne trouve pas cette partie avec certitude. Cliquez sur {{label:Coach.Notebook.Action.OpenInAnalysis}} sur un enseignement pour ouvrir la partie directement à son coup.
 - {{label:Coach.Notebook.Tally.Title}} compte les enseignements par catégorie sur {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} ou {{label:Coach.Notebook.Tally.WindowAll}} notes de partie et trace des barres à côté des nombres. Quand tes notes portent sur des parties de cadences différentes, les boutons à côté ne comptent que celles que tu choisis. Ce choix vaut aussi pour l’évaluation des principes et les bilans d’entraînement.
 
 Ouvrez le menu {{label:Coach.Notebook.Menu.Label}} pour exporter ou vérifier les sauvegardes :
 - Choisissez {{label:Coach.Notebook.Menu.Export}} pour enregistrer un document Markdown contenant toutes les entrées actives, une annexe des entrées archivées et vos notes de partie. Il contient aussi votre profil avec votre parcours aux échecs, votre plan et vos données d’entraînement, ainsi que vos notes sur les puzzles.
-- Studio crée automatiquement une sauvegarde quotidienne avant votre première modification du jour et conserve les sept plus récentes. Avant la mise à niveau du format du carnet pour les notes de partie, Studio conserve également une sauvegarde séparée (`notebook-before-v2.db3`) dans le dossier des sauvegardes. Le menu indique la date de la dernière sauvegarde.
+- Studio crée automatiquement une sauvegarde quotidienne avant votre première modification du jour et conserve les sept plus récentes. Avant de mettre à niveau le format du carnet, Studio enregistre également une sauvegarde séparée dans le dossier des sauvegardes. Le menu indique la date de la dernière sauvegarde.
 - Si le fichier du carnet est endommagé, Studio le laisse intact et propose deux actions de récupération : restaurer la sauvegarde valide la plus récente ou choisir {{label:Coach.Notebook.Recovery.StartEmpty}}. Les deux actions conservent le fichier endommagé dans une copie séparée.

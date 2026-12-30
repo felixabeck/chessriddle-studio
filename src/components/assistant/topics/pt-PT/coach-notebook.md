@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
+Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA. Quando usa uma ligação de IA, partes do caderno vão para o seu fornecedor de IA, por exemplo com as perguntas ao seu Coach pessoal. O tópico «Coach e ligações de IA» indica o que é enviado.
 
 O caderno tem quatro separadores com contadores:
 - {{label:Coach.Notebook.Tab.Principles}}: regras e hábitos pelos quais quer jogar. Coloque até cinco princípios em foco com o botão do alvo: um princípio em foco mostra no seu cartão um alvo preenchido e {{label:Coach.Notebook.Badge.InFocus}}, e o cartão fica onde está. Ao carregar a lista, os princípios em foco aparecem primeiro. O Studio recomenda cerca de três; arquivar um princípio retira-o do foco. Um princípio mostra «mantido em N de M partidas avaliadas» nas dez notas de partida mais recentes que o avaliam.
@@ -61,10 +61,10 @@ Com uma ligação de IA, um registo à parte das tuas partidas, por exemplo uma 
 
 Use o separador {{label:Coach.Notebook.Tab.GameNotes}} para rever notas e identificar padrões:
 - Pesquise por nomes dos jogadores, conclusão e texto das lições, edite ou apague notas, ou mostre a posição de uma lição num pequeno tabuleiro.
-- Clique em {{label:Common.OpenGame}} para abrir uma cópia dos lances guardados num novo separador de análise (não a sua própria partida anotada). Clique em {{label:Coach.Notebook.Action.OpenInAnalysis}} numa lição para abrir essa cópia no respetivo lance.
+- Clique em {{label:Common.OpenGame}} para abrir a sua partida guardada com os seus comentários. O Studio só abre uma cópia dos lances guardados quando não consegue encontrar essa partida com certeza. Clique em {{label:Coach.Notebook.Action.OpenInAnalysis}} numa lição para abrir a partida no respetivo lance.
 - {{label:Coach.Notebook.Tally.Title}} conta lições por categoria em {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} ou {{label:Coach.Notebook.Tally.WindowAll}} notas de partida e desenha barras junto aos números. Quando as notas incluem partidas com ritmos de jogo diferentes, os botões ao lado contam apenas os que escolheres. A escolha também se aplica às avaliações dos princípios e às revisões de treino.
 
 Abra o menu {{label:Coach.Notebook.Menu.Label}} para exportar ou verificar as cópias de segurança:
 - Escolha {{label:Coach.Notebook.Menu.Export}} para guardar um documento Markdown com todas as entradas ativas, um apêndice das entradas arquivadas e as suas notas de partida. Contém também o seu perfil com o seu percurso no xadrez, o seu plano e os seus registos de treino, e as suas notas sobre problemas.
-- O Studio guarda automaticamente uma cópia de segurança diária antes da primeira alteração de cada dia e mantém as sete mais recentes. Antes de atualizar o formato do caderno para as notas de partida, o Studio guarda também uma cópia separada (`notebook-before-v2.db3`) na pasta de cópias de segurança. O menu mostra a data da cópia mais recente.
+- O Studio guarda automaticamente uma cópia de segurança diária antes da primeira alteração de cada dia e mantém as sete mais recentes. Antes de atualizar o formato do caderno, o Studio guarda também uma cópia separada na pasta de cópias de segurança. O menu mostra a data da cópia mais recente.
 - Se o ficheiro do caderno ficar danificado, o Studio deixa-o intacto e oferece duas ações de recuperação: restaurar a cópia de segurança válida mais recente ou escolher {{label:Coach.Notebook.Recovery.StartEmpty}}. Ambas as ações mantêm o ficheiro danificado como cópia separada.

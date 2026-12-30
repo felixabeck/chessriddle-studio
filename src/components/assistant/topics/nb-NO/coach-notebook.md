@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
+Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling. Når du bruker en KI-tilkobling, går deler av den til KI-leverandøren din, for eksempel med spørsmål til din personlige Coach. Emnet «Coach og KI-tilkoblinger» viser hva som sendes.
 
 Notatboken har fire faner med tellere:
 - {{label:Coach.Notebook.Tab.Principles}}: regler og vaner du vil spille etter. Sett opptil fem prinsipper i fokus med blinkknappen: et prinsipp i fokus viser en fylt blink og {{label:Coach.Notebook.Badge.InFocus}} på kortet, og kortet blir stående der det er. Når listen lastes, kommer prinsipper i fokus først. Studio anbefaler rundt tre; arkivering fjerner et prinsipp fra fokus. Et prinsipp viser «fulgt i N av M vurderte partier» over de ti nyeste partinotatene som vurderer det.
@@ -61,10 +61,10 @@ Med en KI-tilkobling kan også en egen oversikt over partiene dine, for eksempel
 
 Bruk fanen {{label:Coach.Notebook.Tab.GameNotes}} til å gå gjennom notater og se mønstre:
 - Søk etter spillernavn, konklusjon og tekst i lærdommer, rediger eller slett notater, eller vis stillingen for en lærdom på et lite brett.
-- Klikk {{label:Common.OpenGame}} for å åpne en kopi av de lagrede trekkene i en ny analysefane (ikke ditt eget kommenterte parti). Klikk {{label:Coach.Notebook.Action.OpenInAnalysis}} på en lærdom for å åpne kopien ved det aktuelle trekket.
+- Klikk {{label:Common.OpenGame}} for å åpne det lagrede partiet ditt med kommentarene dine. Studio åpner en kopi av de lagrede trekkene bare når det ikke finner partiet med sikkerhet. Klikk {{label:Coach.Notebook.Action.OpenInAnalysis}} på en lærdom for å åpne partiet ved det aktuelle trekket.
 - {{label:Coach.Notebook.Tally.Title}} teller lærdommer per kategori over {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} eller {{label:Coach.Notebook.Tally.WindowAll}} partinotater og tegner stolper ved siden av tallene. Når notatene dekker partier med ulik betenkningstid, teller knappene ved siden av bare dem du velger. Valget gjelder også for vurderingen av prinsipper og for treningsgjennomganger.
 
 Åpne menyen {{label:Coach.Notebook.Menu.Label}} for eksport og sikkerhetskopier:
 - Velg {{label:Coach.Notebook.Menu.Export}} for å lagre én Markdown-fil med alle aktive innlegg, et tillegg for arkiverte innlegg og partinotatene dine. Den inneholder også profilen din med sjakkbakgrunnen din, treningsplanen og treningsdataene dine og notatene dine til oppgaver.
-- Studio lagrer automatisk en daglig sikkerhetskopi før dagens første endring og beholder de sju nyeste kopiene. Før notatbokformatet oppgraderes for partinotater, lagrer Studio også en egen kopi (`notebook-before-v2.db3`) i sikkerhetskopimappen. Menyen viser datoen for nyeste kopi.
+- Studio lagrer automatisk en daglig sikkerhetskopi før dagens første endring og beholder de sju nyeste kopiene. Før Studio oppgraderer notatbokens format, lagrer det også en egen kopi i sikkerhetskopimappen. Menyen viser datoen for nyeste kopi.
 - Hvis notatbokfilen blir skadet, lar Studio den være urørt og tilbyr to gjenopprettingsvalg: gjenopprett nyeste gyldige sikkerhetskopi, eller velg {{label:Coach.Notebook.Recovery.StartEmpty}}. Begge valgene tar vare på den skadede filen som en egen kopi.

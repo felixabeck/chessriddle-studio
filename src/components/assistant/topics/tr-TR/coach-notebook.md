@@ -2,10 +2,10 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: beafd5e3b5723bb0
+source: f44b097d5d4167ff
 ---
 
-Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
+Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır. Bir yapay zekâ bağlantısı kullandığınızda defterin bazı bölümleri, örneğin kişisel Coach'unuza sorduğunuz sorularla birlikte, yapay zekâ sağlayıcınıza gider. “Coach ve yapay zekâ bağlantıları” konusu nelerin gönderildiğini listeler.
 
 Defterde sayaçlı dört sekme vardır:
 - {{label:Coach.Notebook.Tab.Principles}}: uygulamak istediğiniz kurallar ve alışkanlıklar. Hedef düğmesiyle en fazla beş ilkeyi odağa alın: odaktaki bir ilkenin kartında dolu bir hedef ve {{label:Coach.Notebook.Badge.InFocus}} görünür, kart da yerinde kalır. Liste yüklendiğinde odaktaki ilkeler önce gelir. Studio yaklaşık üç ilke önerir; bir ilkeyi arşivlemek onu odaktan çıkarır. Bir ilke, kendisini puanlayan en yeni on oyun notu üzerinden «değerlendirilen M oyunun N tanesinde uyuldu» bilgisini gösterir.
@@ -61,10 +61,10 @@ Bir yapay zekâ bağlantısıyla, oyunlarının ayrı bir kaydı, örneğin oyun
 
 Notları gözden geçirmek ve örüntüleri görmek için {{label:Coach.Notebook.Tab.GameNotes}} sekmesini kullanın:
 - Oyuncu adları, sonuç ve çıkarım metnine göre arayın, notları düzenleyin veya silin ya da bir çıkarımın konumunu küçük bir tahtada gösterin.
-- Kaydedilen hamlelerin bir kopyasını (kendi açıklamalı oyununuzu değil) yeni bir analiz sekmesinde açmak için {{label:Common.OpenGame}} düğmesine tıklayın. Bu kopyayı doğrudan ilgili hamlede açmak için çıkarımdaki {{label:Coach.Notebook.Action.OpenInAnalysis}} düğmesine tıklayın.
+- Kayıtlı oyununuzu yorumlarınızla birlikte açmak için {{label:Common.OpenGame}} düğmesine tıklayın. Studio, yalnızca o oyunu kesin olarak bulamadığında kaydedilen hamlelerin bir kopyasını açar. Oyunu doğrudan ilgili hamlede açmak için çıkarımdaki {{label:Coach.Notebook.Action.OpenInAnalysis}} düğmesine tıklayın.
 - {{label:Coach.Notebook.Tally.Title}}, {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} veya {{label:Coach.Notebook.Tally.WindowAll}} oyun notu genelinde kategoriye göre çıkarımları sayar ve sayıların yanında çubuklar çizer. Notların farklı zaman kontrollerindeki oyunları kapsıyorsa yanındaki düğmeler yalnızca seçtiklerini sayar. Seçim, ilke değerlendirmeleri ve antrenman incelemeleri için de geçerlidir.
 
 Dışa aktarmak veya yedekleri görmek için {{label:Coach.Notebook.Menu.Label}} menüsünü açın:
 - Tüm etkin kayıtları, arşivlenen kayıtların bulunduğu bir eki ve oyun notlarınızı tek bir Markdown belgesine kaydetmek için {{label:Coach.Notebook.Menu.Export}} seçeneğini seçin. Belge ayrıca satranç geçmişinizle birlikte profilinizi, antrenman planınızı ve antrenman kayıtlarınızı ve bulmaca notlarınızı içerir.
-- Studio her gün ilk değişiklikten önce otomatik olarak günlük yedek alır ve en yeni yedi yedeği saklar. Oyun notları için defter biçimini yükseltmeden önce yedekler klasöründe ayrı bir yedek (`notebook-before-v2.db3`) de tutar. Menüde son yedeğin tarihi görünür.
+- Studio her gün ilk değişiklikten önce otomatik olarak günlük yedek alır ve en yeni yedi yedeği saklar. Defterin biçimini yükseltmeden önce yedekler klasörüne ayrı bir yedek de kaydeder. Menüde son yedeğin tarihi görünür.
 - Defter dosyası zarar görürse Studio dosyaya dokunmaz ve iki kurtarma seçeneği sunar: en yeni geçerli yedeği geri yüklemek veya {{label:Coach.Notebook.Recovery.StartEmpty}} seçmek. Her iki işlem de hasarlı dosyayı ayrı bir kopya olarak saklar.
