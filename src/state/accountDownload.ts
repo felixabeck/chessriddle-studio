@@ -13,6 +13,7 @@ import { runWithAppliedRecovery, safeFailureContext, warnSafely } from "@/platfo
 import { tauri } from "@/platform/tauri";
 import type { DatabaseList, ManagedDatabaseInfo, SuccessDatabaseInfo } from "@/utils/db";
 import { ensureFileWorkspace } from "@/utils/files";
+import { inTurn, type Turns } from "@/utils/inTurn";
 import type { AccountSite, Session } from "@/utils/session";
 import {
     accountCompletionKey,
@@ -54,21 +55,14 @@ export function accountKey({
     return accountCompletionKey({ provider, account: username });
 }
 
-/** The last piece of work of each account. The next one starts only once it has settled. */
-const accountWork = new Map<string, Promise<unknown>>();
+const accountWork: Turns = new Map();
 
 /**
  * Runs `work` after every earlier work of the same account. Downloads and single added games
  * share it, so "is the game there, else add it" never overlaps another addition by Studio.
  */
 export function runForAccount<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const result = (accountWork.get(key) ?? Promise.resolve()).then(work, work);
-    accountWork.set(key, result);
-    const forget = () => {
-        if (accountWork.get(key) === result) accountWork.delete(key);
-    };
-    void result.then(forget, forget);
-    return result;
+    return inTurn(accountWork, key, work);
 }
 
 function isPathRef(value: unknown): value is PathRef {

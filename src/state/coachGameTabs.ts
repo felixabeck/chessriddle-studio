@@ -21,6 +21,7 @@ import { playersIdentity } from "@/utils/coach/gameIdentity";
 import { computeAnalysisKeyFromRoot, computeReviewDateKey } from "@/utils/coach/reviewDocuments";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { databaseHandleKey } from "@/utils/db";
+import { inTurn, type Turns } from "@/utils/inTurn";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { isTabOfFileGame, isTreeTab } from "@/utils/tabs";
 import { currentTabTreeState } from "@/utils/tabTree";
@@ -262,27 +263,11 @@ function showConflictOfEditedTab(
     setFileFreshness(tab.value, "conflict", { conflictReason: "changed" });
 }
 
-/** The running reloads of each database's tabs, by its handle; an entry leaves with its last one. */
-const databaseReloads = new Map<string, Promise<void>>();
-
 /**
- * Runs one reload of a database's tabs at a time: of two overlapping ones, the later would take
- * the version the earlier installs for a save by the player and drop the newer one.
+ * The reloads of each database's tabs, by its handle, one at a time: of two overlapping ones, the
+ * later would take the version the earlier installs for a save by the player and drop the newer one.
  */
-async function afterRunningReloads(
-    database: DatabaseHandle,
-    reload: () => Promise<void>,
-): Promise<void> {
-    const key = databaseHandleKey(database);
-    const running = databaseReloads.get(key);
-    const next = running ? running.then(reload, reload) : reload();
-    databaseReloads.set(key, next);
-    try {
-        await next;
-    } finally {
-        if (databaseReloads.get(key) === next) databaseReloads.delete(key);
-    }
-}
+const databaseReloads: Turns = new Map();
 
 type DatabaseTab = Tab & { gameOrigin: Extract<Tab["gameOrigin"], { kind: "database" }> };
 
@@ -311,7 +296,7 @@ export async function refreshCoachGameTabs(
 ): Promise<void> {
     const { database, gameId } = event;
     if (database && gameId !== null) {
-        await afterRunningReloads(database, async () => {
+        await inTurn(databaseReloads, databaseHandleKey(database), async () => {
             const showing = tabsOfDatabase(host, database).filter(
                 ({ gameOrigin }) => gameOrigin.gameId === gameId,
             );
@@ -414,7 +399,7 @@ export function refreshReplacedDatabaseTabs(
     host: CoachGameTabsHost,
     database: DatabaseHandle,
 ): Promise<void> {
-    return afterRunningReloads(database, async () => {
+    return inTurn(databaseReloads, databaseHandleKey(database), async () => {
         const key = databaseHandleKey(database);
         host.setTabs((tabs) =>
             tabs.map((tab) =>

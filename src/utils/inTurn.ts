@@ -1,24 +1,21 @@
-/** The task of each key that runs now; the promises never reject. */
-export type Turns = Map<string, Promise<unknown>>;
+/** The last turn of each key, running or waiting; the promises never reject. */
+export type Turns = Map<string, Promise<void>>;
 
 /**
- * Runs `task` once no other task of `key` runs. `task` starts right after that check, so what it
- * reads before its first `await` still holds when its own turn is claimed.
+ * Runs `task` after every earlier task of `key`, in the order of the calls, whether those succeed
+ * or fail. With none before it, `task` starts within the call. The turn is taken before `task`
+ * starts, so a call for the same key from inside `task` waits; `task` must not await that call.
  */
 export async function inTurn<T>(turns: Turns, key: string, task: () => Promise<T>): Promise<T> {
-    // Another task may have started while one was waited for.
-    for (let other = turns.get(key); other; other = turns.get(key)) await other;
-    const run = task();
-    turns.set(
-        key,
-        run.then(
-            () => undefined,
-            () => undefined,
-        ),
-    );
+    const before = turns.get(key);
+    let end!: () => void;
+    const turn = new Promise<void>((resolve) => (end = resolve));
+    turns.set(key, turn);
     try {
-        return await run;
+        if (before) await before;
+        return await task();
     } finally {
-        turns.delete(key);
+        if (turns.get(key) === turn) turns.delete(key);
+        end();
     }
 }

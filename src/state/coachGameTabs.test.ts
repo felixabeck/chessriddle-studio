@@ -740,6 +740,24 @@ describe("overlapping reloads of one database", () => {
         await after;
         expect(store.getState().sourceStamp).toBe(newStamp);
     });
+
+    test("a replaced database's refresh waits for a running reload of its tabs", async () => {
+        const tab = databaseTab();
+        const store = loaded(tab, game(oldStamp));
+        let finish!: (tree: TreeState) => void;
+        const written = refreshCoachGameTabs(
+            hostOf(tab, () => new Promise((resolve) => (finish = resolve))),
+            event(),
+        );
+        const syncedStamp = "c".repeat(64);
+        const readSynced = vi.fn(async () => game(syncedStamp, "Synced"));
+        const synced = refreshReplacedDatabaseTabs(hostOf(tab, readSynced), database);
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(readSynced).not.toHaveBeenCalled();
+        finish(game(newStamp));
+        await Promise.all([written, synced]);
+        expect(store.getState().sourceStamp).toBe(syncedStamp);
+    });
 });
 
 describe("open boards after a sync download or a restored version", () => {
