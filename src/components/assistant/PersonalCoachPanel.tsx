@@ -86,7 +86,7 @@ import { useFormatSan } from "@/hooks/useFormatSan";
 import { savedConversationSaveErrorAtom } from "@/state/savedConversations";
 import { SavedConversationsMenu } from "./SavedConversationsMenu";
 import { usePersonalCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
-import { coachRouteSearch } from "@/routes/coach";
+import { coachRouteSearch, type CoachSearch } from "@/routes/coach";
 import {
   type PersonalAnswerMessage,
   type PersonalMessage,
@@ -141,6 +141,8 @@ import {
 
 export type PersonalCoachPanelProps = {
   openSettings: () => void | Promise<unknown>;
+  /** Called when a click in the Coach has led to a page, which the Coach may be covering. */
+  onPageOpened?: () => void;
   /** Present when the body is shown in a board panel of an analysis tab (step 4, K1). */
   board?: PersonalCoachBoardContext;
   /** Opens the engines page; shown at the board when no engine is usable. */
@@ -670,10 +672,22 @@ function PersonalTranscript({
  * wraps it; the composer's draft and its pictures live in window state
  * (`personalDraftAtom`, `personalAttachmentsAtom`).
  */
-function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachPanelProps) {
+function PersonalCoachPanel({
+  openSettings,
+  onPageOpened,
+  board,
+  openEngines,
+}: PersonalCoachPanelProps) {
   const { t } = useTranslation();
   const errors = usePersonalCoachErrorMessages();
   const navigate = useNavigate();
+  const openCoachPage = useCallback(
+    (options: { to: "/coach"; search: CoachSearch }) => {
+      void navigate(options);
+      onPageOpened?.();
+    },
+    [navigate, onPageOpened],
+  );
   const { open: openGame, openLinkedRepertoire, openingKey } = useOpenReviewedGame();
   const { open: openPuzzle, openingKey: openingPuzzle } = useOpenRecordedPuzzle();
   const renderLink = useCallback<RenderLink>(
@@ -698,7 +712,9 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             />
           );
         case "studio":
-          return <PersonalCoachStudioLink key={key} link={target.link} />;
+          return (
+            <PersonalCoachStudioLink key={key} link={target.link} onPageOpened={onPageOpened} />
+          );
         case "game":
           return (
             <PersonalCoachGameLink
@@ -710,7 +726,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
           );
       }
     },
-    [openGame, openLinkedRepertoire, openingKey, openPuzzle, openingPuzzle],
+    [onPageOpened, openGame, openLinkedRepertoire, openingKey, openPuzzle, openingPuzzle],
   );
   const boardTab = board?.tab;
   const games = useAnswerGames(boardTab, openGame);
@@ -781,11 +797,11 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
           atoms.set(coachNotebookShowArchivedAtom, true);
         }
         atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
-        void navigate({ to: "/coach", search: coachRouteSearch("profile") });
+        openCoachPage({ to: "/coach", search: coachRouteSearch("profile") });
         return;
       }
       // The training side (area 3) opens its tab or the Calendar on the item's day.
-      if (openTrainingChange(atoms, navigate, change)) return;
+      if (openTrainingChange(atoms, openCoachPage, change)) return;
       // The kinds of mistake belong to the game notes' tab.
       const kind = change.entryKind === "mistakeKind" ? "gameNote" : change.entryKind;
       // A change in a game, a puzzle's note or a kept move has no page of its own (no Open on its line); the
@@ -813,12 +829,12 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         atoms.set(coachNotebookShowArchivedAtom, true);
       }
       atoms.set(coachNotebookRevisionAtom, (n) => n + 1);
-      void navigate({
+      openCoachPage({
         to: "/coach",
         search: coachRouteSearch("notebook", kind),
       });
     },
-    [atoms, navigate],
+    [atoms, openCoachPage],
   );
 
   const handleChangeUndone = useCallback(() => refreshAfterCoachUndo(atoms), [atoms]);
@@ -832,13 +848,13 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
 
   const handleReviewProposal = useCallback(
     (proposal: PersonalPlanProposal, loadedPlan: TrainingPlan | null) =>
-      openPlanProposalReview(atoms, navigate, proposal, loadedPlan),
-    [atoms, navigate],
+      openPlanProposalReview(atoms, openCoachPage, proposal, loadedPlan),
+    [atoms, openCoachPage],
   );
 
   const handleShowCalendar = useCallback(
-    (day: string) => openTrainingCalendarDay(atoms, navigate, day),
-    [atoms, navigate],
+    (day: string) => openTrainingCalendarDay(atoms, openCoachPage, day),
+    [atoms, openCoachPage],
   );
 
   // Without an engine the Coach does not see the board: a question goes out as from any page.
@@ -1051,7 +1067,10 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
       errors={errors}
       noConnectionText={t("PersonalCoach.NoConnection")}
       onReload={() => void reloadConnections()}
-      onOpenSettings={() => void openSettings()}
+      onOpenSettings={() => {
+        void openSettings();
+        onPageOpened?.();
+      }}
     >
       <ChatDropArea attachments={attachments}>
         <div

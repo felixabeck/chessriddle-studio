@@ -25,11 +25,11 @@ const { PersonalCoachStudioLink } = await import("./PersonalCoachStudioLink");
 let host: HTMLDivElement;
 let root: Root;
 
-async function mount(link: PersonalStudioLink) {
+async function mount(link: PersonalStudioLink, onPageOpened?: () => void) {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
-        <PersonalCoachStudioLink link={link} />
+        <PersonalCoachStudioLink link={link} onPageOpened={onPageOpened} />
       </MantineProvider>,
     ),
   );
@@ -54,6 +54,28 @@ test("a link is named as the app names its target now and opens it", async () =>
   expect(button!.textContent).toBe("SideBar.Engines");
   await act(async () => button!.click());
   expect(mocks.showPageTab).toHaveBeenCalledWith("engines");
+});
+
+test.each([
+  ["setting:font-size", 1],
+  // The form opens above the Coach.
+  ["feedback", 0],
+])("following %s reports %i opened pages", async (target, times) => {
+  const onPageOpened = vi.fn();
+  const button = await mount({ target, label: "" }, onPageOpened);
+  await act(async () => button!.click());
+  expect(onPageOpened).toHaveBeenCalledTimes(times);
+});
+
+test("a link that could not be followed reports no opened page", async () => {
+  mocks.newTab.mockImplementationOnce(() => {
+    throw new Error("no tab");
+  });
+  const onPageOpened = vi.fn();
+  const button = await mount({ target: "page:new-tab", label: "" }, onPageOpened);
+  await act(async () => button!.click());
+  expect(mocks.newTab).toHaveBeenCalledOnce();
+  expect(onPageOpened).not.toHaveBeenCalled();
 });
 
 test("a target this build no longer has stays the word it was", async () => {

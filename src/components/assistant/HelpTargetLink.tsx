@@ -13,10 +13,13 @@ export function HelpTargetLink({
   entry,
   actions,
   feedbackDraft,
+  onPageOpened,
 }: {
   entry: HelpTargetEntry;
   actions: HelpTargetActions;
   feedbackDraft?: PersonalFeedbackDraft | null;
+  /** Called when the link has led to a page that a covering Coach would hide. */
+  onPageOpened?: () => void;
 }) {
   const { t } = useTranslation();
 
@@ -25,6 +28,7 @@ export function HelpTargetLink({
       void Promise.resolve(entry.open(actions, feedbackDraft)).catch((error: unknown) => {
         notifyUnlessCancelled(t("Common.Error"), error);
       });
+      if (!entry.keepsCoachOpen) onPageOpened?.();
     } catch (error: unknown) {
       notifyUnlessCancelled(t("Common.Error"), error);
     }

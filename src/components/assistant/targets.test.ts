@@ -147,6 +147,13 @@ describe("help target registry", () => {
         expect(actions.openFeedback).toHaveBeenLastCalledWith(undefined);
     });
 
+    test("only the feedback form and the Coach itself leave a covering Coach open", () => {
+        const kept = [...buildHelpTargets(t, facts).values()].filter(
+            ({ keepsCoachOpen }) => keepsCoachOpen,
+        );
+        expect(kept.map(({ id }) => id)).toEqual(["page:personal-coach", "feedback"]);
+    });
+
     test("omits Coach category, personal-coach target, and Coach settings when Coach is disabled", () => {
         const disabledFacts: SettingsBuildFacts = { platform: "darwin", coachEnabled: false };
         const targets = buildHelpTargets(t, disabledFacts);

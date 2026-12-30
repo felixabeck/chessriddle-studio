@@ -575,7 +575,11 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       async (status, text) => {
         mocks.coachConnections.mockResolvedValue([{ ...CONN_1, status }]);
         const openSettings = vi.fn();
-        const el = await mount(<PersonalCoachPanel openSettings={openSettings} />, createStore());
+        const onPageOpened = vi.fn();
+        const el = await mount(
+          <PersonalCoachPanel openSettings={openSettings} onPageOpened={onPageOpened} />,
+          createStore(),
+        );
         expect(el.querySelector('[role="alert"]')?.textContent).toBe(translations[text]);
         expect(el.textContent).not.toContain(translations["PersonalCoach.NoConnection"]);
         const settings = [...el.querySelectorAll("button")].find(
@@ -583,6 +587,7 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
         );
         await click(settings ?? null);
         expect(openSettings).toHaveBeenCalledOnce();
+        expect(onPageOpened).toHaveBeenCalledOnce();
       },
     );
   });
@@ -1717,10 +1722,16 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
           },
         ],
       });
-      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      const onPageOpened = vi.fn();
+      const el = await mount(
+        <PersonalCoachPanel openSettings={vi.fn()} onPageOpened={onPageOpened} />,
+        store,
+      );
+      expect(onPageOpened).not.toHaveBeenCalled();
       await click(el.querySelector('[data-testid="coach-change-open-chg-routed"]'));
       expect(store.get(coachSectionAtom)).toBe(section);
       expect(mocks.navigate).toHaveBeenCalledWith({ to: "/coach", search });
+      expect(onPageOpened).toHaveBeenCalledOnce();
       expect(store.get(coachProfileViewAtom)).toBe(profileView);
       expect(store.get(coachTrainingViewAtom)).toBe(view);
       expect(store.get(coachNotebookShowArchivedAtom)).toBe(showArchived);
@@ -1755,12 +1766,17 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
         },
       ],
     });
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    const onPageOpened = vi.fn();
+    const el = await mount(
+      <PersonalCoachPanel openSettings={vi.fn()} onPageOpened={onPageOpened} />,
+      store,
+    );
     expect(el.querySelector('[data-testid="coach-changes-undo-all-button"]')).not.toBeNull();
     await click(el.querySelector('[data-testid="coach-change-open-chg-note"]'));
     expect(store.get(coachSectionAtom)).toBe("notebook");
     expect(store.get(coachNotebookKindAtom)).toBe("gameNote");
     expect(store.get(coachGameNoteOpenRequestAtom)).toBe(key);
+    expect(onPageOpened).toHaveBeenCalledOnce();
     expect(mocks.navigate).toHaveBeenCalledWith({
       to: "/coach",
       search: { section: "notebook", kind: "gameNote", view: undefined },
@@ -2049,10 +2065,14 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
         },
       ],
     });
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    const onPageOpened = vi.fn();
+    const el = await mount(
+      <PersonalCoachPanel openSettings={vi.fn()} onPageOpened={onPageOpened} />,
+      store,
+    );
     const card = el.querySelector('[data-testid="personal-coach-plan-proposal"]');
     expect(card).not.toBeNull();
-    return { store, el, card: card! };
+    return { store, el, card: card!, onPageOpened };
   }
 
   test("proposed tasks show under the answer, and Show in calendar opens Training at their first day", async () => {
@@ -2095,12 +2115,17 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
         },
       ],
     });
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    const onPageOpened = vi.fn();
+    const el = await mount(
+      <PersonalCoachPanel openSettings={vi.fn()} onPageOpened={onPageOpened} />,
+      store,
+    );
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid="personal-coach-tasks-proposal-show"]')).not.toBeNull(),
     );
     await click(el.querySelector('[data-testid="personal-coach-tasks-proposal-show"]'));
     expect(store.get(coachTrainingCalendarDayRequestAtom)).toBe("2026-12-10");
+    expect(onPageOpened).toHaveBeenCalledOnce();
     expect(store.get(coachSectionAtom)).toBe("training");
     expect(store.get(coachTrainingViewAtom)).toBe("week");
     expect(mocks.navigate).toHaveBeenCalledWith({
@@ -2177,7 +2202,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
   });
 
   test("proposal card loads current plan, places request and navigates to Training, and shows retry on failure without placing anything", async () => {
-    const { store, el, card } = await mountProposalCard(sampleProposal);
+    const { store, el, card, onPageOpened } = await mountProposalCard(sampleProposal);
 
     expect(card.textContent).toContain("Tactics");
     expect(card.textContent).toContain("120 min / week");
@@ -2196,6 +2221,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
     );
     expect(store.get(planProposalReviewRequestAtom)).toBeNull();
     expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(onPageOpened).not.toHaveBeenCalled();
 
     // Retry succeeds -> places window request with proposal + loaded plan and navigates to Training.
     mocks.notebookGetTrainingPlan.mockResolvedValueOnce({
@@ -2214,6 +2240,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
       to: "/coach",
       search: { section: "training", kind: undefined, view: "plan" },
     });
+    expect(onPageOpened).toHaveBeenCalledOnce();
   });
 
   test("setup offer is shown only when Coach has no non-archived notes and a question can be sent, and sends the fixed message", async () => {

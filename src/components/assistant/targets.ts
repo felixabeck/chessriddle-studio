@@ -27,6 +27,8 @@ export type HelpTargetActions = {
 export type HelpTargetEntry = {
     readonly id: string;
     readonly label: string;
+    /** Opens nothing behind the Coach: a form above it, or the Coach itself. */
+    readonly keepsCoachOpen?: true;
     readonly open: (
         actions: HelpTargetActions,
         draft?: PersonalFeedbackDraft | null,
@@ -65,6 +67,7 @@ export function buildHelpTargets(
         add({
             id: "page:personal-coach",
             label: t("PersonalCoach.Intro.Title"),
+            keepsCoachOpen: true,
             open: (actions) => {
                 if (actions.store.get(coachUsableAtom)) {
                     actions.store.set(coachDockOpenAtom, true);
@@ -101,6 +104,7 @@ export function buildHelpTargets(
     add({
         id: "feedback",
         label: t("Menu.Help.SendFeedback"),
+        keepsCoachOpen: true,
         open: (actions, draft) =>
             actions.openFeedback(
                 draft ? { type: draft.feedbackType, message: draft.message } : undefined,

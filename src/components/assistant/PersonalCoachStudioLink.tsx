@@ -13,7 +13,13 @@ import { useTabTargetActions } from "./useTabTargetActions";
  * draft in it. It is named as the app names its target now; a target this build no longer has
  * stays the word it was.
  */
-export function PersonalCoachStudioLink({ link }: { link: PersonalStudioLink }) {
+export function PersonalCoachStudioLink({
+  link,
+  onPageOpened,
+}: {
+  link: PersonalStudioLink;
+  onPageOpened?: () => void;
+}) {
   const { t } = useTranslation();
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const actions = useTabTargetActions();
@@ -22,5 +28,12 @@ export function PersonalCoachStudioLink({ link }: { link: PersonalStudioLink }) 
     [coachEnabled, link.target, t],
   );
   if (!entry) return <span>{link.label}</span>;
-  return <HelpTargetLink entry={entry} actions={actions} feedbackDraft={link.draft} />;
+  return (
+    <HelpTargetLink
+      entry={entry}
+      actions={actions}
+      feedbackDraft={link.draft}
+      onPageOpened={onPageOpened}
+    />
+  );
 }

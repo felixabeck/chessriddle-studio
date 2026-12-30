@@ -132,7 +132,11 @@ function DockedCoach({
       <div className={classes.body}>
         <RetryableLazyPanel
           load={loadPanel}
-          panelProps={{ openSettings }}
+          panelProps={{
+            openSettings,
+            // Covering the content area, the dock would hide the page a click in it opened.
+            onPageOpened: narrow ? onClose : undefined,
+          }}
           operation="personal-coach-panel-load"
           logLabel="Personal Coach panel failed to load"
           className={classes.fallback}

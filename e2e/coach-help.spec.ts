@@ -130,16 +130,23 @@ test("ask the Coach how Studio works, follow a setting link, and open prefilled 
     await assertAccessible();
     await expect(page).toHaveScreenshot("coach-help-answer.png");
 
-    // Clicking the setting link opens Settings on General with Font Size marked.
+    // Clicking the setting link opens Settings on General with Font Size marked. A dock that covers
+    // the page makes way for it.
     await links.nth(0).click();
-    if (isNarrow) {
-        await panel.getByRole("button", { name: "Close Coach" }).click();
-        await expect(panel).toHaveCount(0);
-    }
+    if (isNarrow) await expect(panel).toHaveCount(0);
     const markedRow = page.locator('[data-setting-id="font-size"]');
     await expect(markedRow).toBeVisible();
     await expect(markedRow).toHaveAttribute("data-highlighted", "true");
-    if (isNarrow) return;
+    if (isNarrow) {
+        await expect(markedRow).toBeInViewport();
+        // The conversation is still there when the Coach is opened again; the form opens above it.
+        await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+        await expect(links).toHaveCount(2);
+        await links.nth(1).click();
+        await expect(page.getByRole("dialog", { name: "Send feedback" })).toBeVisible();
+        await expect(panel).toHaveCount(1);
+        return;
+    }
 
     await expect(panel).toBeVisible();
     await waitForTransitionsSettled(page);

@@ -77,10 +77,12 @@ async function renderHost({
   extra,
   opened = true,
   loadPanel = stubPanelLoader,
+  onClose = () => undefined,
 }: {
   extra?: React.ReactNode;
   opened?: boolean;
   loadPanel?: PersonalCoachPanelLoader;
+  onClose?: () => void;
 } = {}) {
   const store = createStore();
   await act(async () =>
@@ -90,7 +92,7 @@ async function renderHost({
           {extra}
           <CoachDock
             opened={opened}
-            onClose={() => undefined}
+            onClose={onClose}
             openSettings={() => undefined}
             loadPanel={loadPanel}
           />
@@ -262,6 +264,29 @@ test("overlay form omits the handle and neither applies nor changes the stored w
   expect(panel.style.width).toBe("");
   expect(localStorage.getItem(COACH_DOCK_WIDTH_KEY)).toBe("34");
 });
+
+test.each([
+  { narrow: true, closes: 1 },
+  { narrow: false, closes: 0 },
+])(
+  "a page opened from the Coach closes the dock only where it covers the page (narrow: $narrow)",
+  async ({ narrow, closes }) => {
+    installMatchMediaStub({ matches: () => narrow });
+    const onClose = vi.fn();
+    const { panel } = await renderHost({
+      onClose,
+      loadPanel: async () => ({
+        default: ({ onPageOpened }) => (
+          <button type="button" data-testid="open-page" onClick={() => onPageOpened?.()} />
+        ),
+      }),
+    });
+    await act(async () =>
+      panel.querySelector<HTMLButtonElement>('[data-testid="open-page"]')!.click(),
+    );
+    expect(onClose).toHaveBeenCalledTimes(closes);
+  },
+);
 
 test("changing the root font size after mount updates the dock clamp and keyboard resize math", async () => {
   localStorage.setItem(COACH_DOCK_WIDTH_KEY, "36");
