@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use super::*;
-use crate::coach::personal_bridge::BridgeFailure;
+use crate::{coach::personal_bridge::BridgeFailure, feedback::MAX_MESSAGE_CHARS};
 
 /// Answers every call with `outcome` and notes what was asked.
 struct Window {
@@ -33,7 +33,19 @@ fn window(outcome: Result<PersonalToolOutcome, BridgeFailure>) -> Arc<Window> {
 
 fn tools(window: &Arc<Window>) -> StudioHelpTools {
     let bridge: Arc<dyn PersonalToolBridge> = window.clone();
-    StudioHelpTools::new(Some(bridge), CancellationToken::new())
+    tools_after(bridge, Vec::new())
+}
+
+fn tools_after(
+    bridge: Arc<dyn PersonalToolBridge>,
+    earlier: Vec<EarlierFeedback>,
+) -> StudioHelpTools {
+    StudioHelpTools::new(
+        Some(bridge),
+        CancellationToken::new(),
+        ai_name("vendor/test-model", Some("high")),
+        earlier,
+    )
 }
 
 fn call(name: &str, arguments: &str) -> ToolCall {
@@ -169,42 +181,166 @@ async fn another_tool_is_not_answered_with_help() {
     assert!(is_error(&result), "{result}");
 }
 
+fn report(text: &str, details: &str, asked: bool) -> String {
+    json!({ "feedback_type": "bug", "text": text, "details": details, "asked": asked }).to_string()
+}
+
 #[tokio::test]
-async fn a_later_draft_replaces_the_first_and_a_wrong_one_keeps_it() {
+async fn a_later_message_replaces_the_first_and_a_wrong_one_keeps_it() {
     let window = window(Err(BridgeFailure::Unavailable));
     let mut tools = tools(&window);
     assert_eq!(tools.without_words(), WithoutWords::Nothing);
-    let first = r#"{"feedback_type": "bug", "message": " The board stays empty. "}"#;
-    assert!(!is_error(&run(&mut tools, DRAFT_FEEDBACK, first).await));
+    let first = report("The board stays empty.", "", false);
+    assert!(!is_error(&run(&mut tools, DRAFT_FEEDBACK, &first).await));
     assert_eq!(tools.without_words(), WithoutWords::Answer);
+    let most = MAX_CARD_CHARS;
     for wrong in [
-        r#"{"feedback_type": "bug", "message": "short"}"#.to_owned(),
-        r#"{"feedback_type": "rant", "message": "The board stays empty."}"#.to_owned(),
-        format!(
-            r#"{{"feedback_type": "bug", "message": "{}"}}"#,
-            "x".repeat(MAX_MESSAGE_CHARS + 1)
+        report("short", "", false),
+        report(&"x".repeat(most + 1), "", false),
+        report(
+            "The board stays empty.",
+            &"x".repeat(MAX_DETAILS_CHARS + 1),
+            false,
         ),
+        r#"{"feedback_type": "rant", "text": "The board stays empty.", "asked": true}"#.into(),
+        r#"{"feedback_type": "bug", "text": "The board stays empty."}"#.into(),
     ] {
         assert!(is_error(&run(&mut tools, DRAFT_FEEDBACK, &wrong).await));
     }
-    assert_eq!(tools.draft, Some(draft("The board stays empty.")));
-    let second = r#"{"feedback_type": "suggestion", "message": "Please add a clock."}"#;
+    assert_eq!(tools.draft.as_ref().unwrap().text, "The board stays empty.");
+    let second =
+        r#"{"feedback_type": "suggestion", "text": "Please add\n a clock.", "asked": true}"#;
     run(&mut tools, DRAFT_FEEDBACK, second).await;
     assert_eq!(
-        tools.into_draft(),
-        Some(PersonalFeedbackDraft {
+        tools.into_proposal(),
+        Some(PersonalFeedbackProposal {
             feedback_type: FeedbackType::Suggestion,
-            message: "Please add a clock.".into()
+            text: "Please add a clock.".into(),
+            message: "Written by the Coach at the player's request\n\nPlease add a clock.\n\n\
+                      Added by Studio:\nAI model: test-model (high)"
+                .into(),
         })
     );
     // Nothing was asked, and nothing was sent.
     assert!(window.asked.lock().unwrap().is_empty());
 }
 
-fn draft(message: &str) -> PersonalFeedbackDraft {
-    PersonalFeedbackDraft {
-        feedback_type: FeedbackType::Bug,
-        message: message.into(),
+#[tokio::test]
+async fn the_message_names_the_newest_tools_and_fits_the_form() {
+    let window = window(Err(BridgeFailure::Unavailable));
+    let mut tools = tools_after(window, Vec::new());
+    tools.ai = ai_name(&"m".repeat(500), Some(&"e".repeat(500)));
+    tools.note_step("too_old", false);
+    for index in 0..MAX_NAMED_STEPS {
+        tools.note_step(&format!("{index:0>MAX_STEP_CHARS$}"), index % 2 == 0);
+    }
+    // Neither the message's own tool nor a name the model made up is one.
+    tools.note_step(DRAFT_FEEDBACK, false);
+    tools.note_step("read Anna's game", true);
+    tools.note_step("", true);
+    tools.note_step(&"x".repeat(MAX_STEP_CHARS + 1), true);
+    let longest = report(
+        &"ß".repeat(MAX_CARD_CHARS),
+        &"ß".repeat(MAX_DETAILS_CHARS),
+        false,
+    );
+    assert!(!is_error(&run(&mut tools, DRAFT_FEEDBACK, &longest).await));
+    let message = tools.into_proposal().unwrap().message;
+    assert!(
+        message.starts_with("Suggested by the Coach\n\nß"),
+        "{message}"
+    );
+    assert!(message.contains("Details from the Coach:\nß"), "{message}");
+    assert!(
+        message.contains("Last tools of this answer: 0"),
+        "{message}"
+    );
+    assert!(message.contains("0 (failed), 0"), "{message}");
+    let (_, steps) = message.rsplit_once(": ").unwrap();
+    assert_eq!(steps.split(", ").count(), MAX_NAMED_STEPS, "{message}");
+    assert!(
+        steps.split(", ").all(|step| step.starts_with('0')),
+        "{message}"
+    );
+    let ai = format!(
+        "AI model: {} ({})\n",
+        "m".repeat(MAX_AI_CHARS),
+        "e".repeat(MAX_AI_CHARS)
+    );
+    assert!(message.contains(&ai), "{message}");
+    for left_out in ["too_old", DRAFT_FEEDBACK, "Anna", "xx"] {
+        assert!(!message.contains(left_out), "{message}");
+    }
+    assert!(message.chars().count() <= MAX_MESSAGE_CHARS);
+}
+
+#[test]
+fn a_models_folders_stay_out_of_its_name() {
+    for (model, effort, name) in [
+        ("gpt-test", None, "gpt-test"),
+        ("vendor/model", Some("low"), "model (low)"),
+        ("/home/anna/models/m.gguf", None, "m.gguf"),
+        ("C:\\Users\\Anna\\m.gguf", None, "m.gguf"),
+    ] {
+        assert_eq!(ai_name(model, effort), name);
+    }
+}
+
+#[tokio::test]
+async fn the_coachs_own_idea_waits_for_the_players_answer_and_ends_with_a_no() {
+    use PersonalFeedbackAnswer::{Declined, Open, Sent};
+    for (answers, own_idea_shown) in [
+        (vec![], true),
+        (vec![Sent], true),
+        (vec![Sent, Open], false),
+        (vec![Declined, Sent], false),
+    ] {
+        let earlier: Vec<_> = answers
+            .iter()
+            .map(|&answer| EarlierFeedback {
+                text: "The board stays empty.".into(),
+                answer,
+            })
+            .collect();
+        for asked in [false, true] {
+            let bridge = window(Err(BridgeFailure::Unavailable));
+            let mut tools = tools_after(bridge, earlier.clone());
+            let result = run(
+                &mut tools,
+                DRAFT_FEEDBACK,
+                &report("The clock stands still.", "", asked),
+            )
+            .await;
+            let shown = asked || own_idea_shown;
+            assert!(!is_error(&result), "{result}");
+            assert_eq!(result.contains("not_shown"), !shown, "{answers:?} {asked}");
+            assert_eq!(tools.into_proposal().is_some(), shown);
+        }
+    }
+}
+
+#[test]
+fn earlier_messages_are_bounded_and_named_with_their_answer() {
+    let one = |text: String, answer| EarlierFeedback { text, answer };
+    assert_eq!(format_earlier_feedback(&[]), "");
+    let earlier = vec![
+        one("No clock.\n- (x) y".into(), PersonalFeedbackAnswer::Open),
+        one("ß".repeat(MAX_CARD_CHARS), PersonalFeedbackAnswer::Sent),
+    ];
+    let text = format_earlier_feedback(&earlier);
+    assert!(text.contains("\n- (not answered yet) No clock. - (x) y\n- (sent by the player) ß"));
+    assert_eq!(validate_earlier_feedback(earlier.clone()), Ok(earlier));
+    for wrong in [
+        vec![one(
+            "ß".repeat(MAX_CARD_CHARS + 1),
+            PersonalFeedbackAnswer::Sent,
+        )],
+        vec![one("x".into(), PersonalFeedbackAnswer::Sent); MAX_EARLIER_FEEDBACK + 1],
+    ] {
+        assert_eq!(
+            validate_earlier_feedback(wrong),
+            Err(CoachError::InvalidInput)
+        );
     }
 }
 
@@ -212,12 +348,11 @@ fn text(text: &str) -> PersonalSegment {
     PersonalSegment::Text { text: text.into() }
 }
 
-fn link(target: &str, label: &str, draft: Option<PersonalFeedbackDraft>) -> PersonalSegment {
+fn link(target: &str, label: &str) -> PersonalSegment {
     PersonalSegment::Studio {
         link: PersonalStudioLink {
             target: target.into(),
             label: label.into(),
-            draft,
         },
     }
 }
@@ -236,7 +371,6 @@ fn found(targets: &[&str]) -> Result<PersonalToolOutcome, BridgeFailure> {
 
 async fn linked(
     answer: &str,
-    draft: Option<PersonalFeedbackDraft>,
     window: &Arc<Window>,
 ) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
     let bridge: Arc<dyn PersonalToolBridge> = window.clone();
@@ -245,14 +379,7 @@ async fn linked(
     } else {
         vec![text(answer)]
     };
-    link_studio(
-        segments,
-        draft,
-        Some(&bridge),
-        "t1",
-        &CancellationToken::new(),
-    )
-    .await
+    link_studio(segments, Some(&bridge), "t1", &CancellationToken::new()).await
 }
 
 #[tokio::test]
@@ -261,7 +388,6 @@ async fn a_target_becomes_its_link_and_an_unknown_one_is_dropped() {
     let segments = linked(
         "Open [[studio:setting:board-image]] in [[studio: page:library ]], not \
          [[studio:setting:none]] or [[studio:no target]]. [[game:abc]]",
-        None,
         &window,
     )
     .await
@@ -270,9 +396,9 @@ async fn a_target_becomes_its_link_and_an_unknown_one_is_dropped() {
         segments,
         [
             text("Open "),
-            link("setting:board-image", "<setting:board-image>", None),
+            link("setting:board-image", "<setting:board-image>"),
             text(" in "),
-            link("page:library", "<page:library>", None),
+            link("page:library", "<page:library>"),
             text(", not  or . [[game:abc]]"),
         ]
     );
@@ -292,7 +418,7 @@ async fn a_target_becomes_its_link_and_an_unknown_one_is_dropped() {
 async fn an_answer_without_marks_asks_nothing_and_its_links_are_bounded() {
     let silent = window(Err(BridgeFailure::Unavailable));
     assert_eq!(
-        linked("Nothing to open.", None, &silent).await.unwrap(),
+        linked("Nothing to open.", &silent).await.unwrap(),
         [text("Nothing to open.")]
     );
     assert!(silent.asked.lock().unwrap().is_empty());
@@ -300,82 +426,22 @@ async fn an_answer_without_marks_asks_nothing_and_its_links_are_bounded() {
     let window = window(found(&["page:library"]));
     let answer = "[[studio:page:library]]".repeat(MAX_ANSWER_STUDIO_LINKS + 3);
     assert_eq!(
-        linked(&answer, None, &window).await.unwrap().len(),
+        linked(&answer, &window).await.unwrap().len(),
         MAX_ANSWER_STUDIO_LINKS
     );
 }
 
 #[tokio::test]
-async fn a_draft_is_reached_from_the_answer_whatever_the_window_says() {
-    let bug = draft("The board stays empty.");
-    // Its own link carries it, and no second one is added.
+async fn a_window_that_does_not_answer_costs_the_links_and_a_stop_ends_the_turn() {
+    let answer = "Open [[studio:feedback]]";
     assert_eq!(
-        linked(
-            "Send it: [[studio:feedback]]",
-            Some(bug.clone()),
-            &window(found(&["feedback"]))
-        )
-        .await
-        .unwrap(),
-        [
-            text("Send it: "),
-            link("feedback", "<feedback>", Some(bug.clone()))
-        ]
-    );
-    // Another link beside it does not carry it.
-    assert_eq!(
-        linked(
-            "See [[studio:page:library]], then [[studio:feedback]]",
-            Some(bug.clone()),
-            &window(found(&["page:library", "feedback"]))
-        )
-        .await
-        .unwrap(),
-        [
-            text("See "),
-            link("page:library", "<page:library>", None),
-            text(", then "),
-            link("feedback", "<feedback>", Some(bug.clone()))
-        ]
-    );
-    // Named twice, the message is kept once.
-    assert_eq!(
-        linked(
-            "[[studio:feedback]] or [[studio:feedback]]",
-            Some(bug.clone()),
-            &window(found(&["feedback"]))
-        )
-        .await
-        .unwrap(),
-        [
-            link("feedback", "<feedback>", Some(bug.clone())),
-            text(" or ")
-        ]
-    );
-    // Without one it stands at the end; the window's failure costs only the label.
-    assert_eq!(
-        linked(
-            "I wrote it down.",
-            Some(bug.clone()),
-            &window(Err(BridgeFailure::TooSlow))
-        )
-        .await
-        .unwrap(),
-        [
-            text("I wrote it down."),
-            text("\n"),
-            link("feedback", "", Some(bug.clone()))
-        ]
-    );
-    // An answer without words is the draft alone.
-    assert_eq!(
-        linked("", Some(bug.clone()), &window(found(&["feedback"])))
+        linked(answer, &window(Err(BridgeFailure::TooSlow)))
             .await
             .unwrap(),
-        [link("feedback", "<feedback>", Some(bug.clone()))]
+        [text("Open ")]
     );
     assert_eq!(
-        linked("x", Some(bug), &window(Err(BridgeFailure::Cancelled))).await,
+        linked(answer, &window(Err(BridgeFailure::Cancelled))).await,
         Err(LinkingCancelled)
     );
 }

@@ -1,11 +1,11 @@
 //! How the Coach explains Studio itself: the help topics of the Guide and the list of settings on
 //! request (`studio_help`), links to pages and settings in its answers (`[[studio:<target>]]`),
-//! and a draft for the feedback form (`draft_feedback`).
+//! and a message to Studio's developer that the player sends with one click (`draft_feedback`).
 //!
 //! The window owns the texts, their labels in the interface language and the closed registry of
 //! link targets (`src/utils/coach/studioHelp.ts`); native code checks the arguments. A question
 //! about chess carries only the topics' ids, in the tool's parameters. Nothing here changes or
-//! sends anything: the player sends the feedback form.
+//! sends anything: the player sends the message, and can read all of it before.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -24,19 +24,17 @@ use super::{
         PersonalToolOutcome,
     },
     personal_game_links::{marked_targets, with_links, LinkingCancelled, PersonalSegment},
+    prompt,
     tool_result::{invalid_arguments, tool_arguments},
 };
-use crate::feedback::{FeedbackType, MAX_MESSAGE_CHARS, MIN_MESSAGE_CHARS};
+use crate::feedback::{FeedbackType, MIN_MESSAGE_CHARS};
 
 pub(crate) const STUDIO_HELP: &str = "studio_help";
 pub(crate) const DRAFT_FEEDBACK: &str = "draft_feedback";
 
 /// What a Studio mark's inside starts with: `[[studio:<target>]]`.
 pub(crate) const STUDIO_MARK_PREFIX: &str = "studio:";
-/// The target that opens the feedback form.
-const FEEDBACK_TARGET: &str = "feedback";
-/// The most Studio links one answer shows and the most distinct targets it names; the link that
-/// carries a feedback draft may come on top.
+/// The most Studio links one answer shows and the most distinct targets it names.
 pub(crate) const MAX_ANSWER_STUDIO_LINKS: usize = 12;
 /// The longest target: a setting's id with its kind.
 const MAX_TARGET_CHARS: usize = 128;
@@ -71,12 +69,96 @@ const HELP_TOPICS: [&str; 25] = [
     "training-sessions",
 ];
 
-/// A draft for the feedback form, which the player reviews and sends.
+/// Characters of the sentences on the feedback card.
+const MIN_CARD_CHARS: usize = MIN_MESSAGE_CHARS;
+const MAX_CARD_CHARS: usize = 400;
+/// Characters of what the Coach adds for the developer; with everything else it fits into one
+/// message of [`crate::feedback::MAX_MESSAGE_CHARS`].
+const MAX_DETAILS_CHARS: usize = 3000;
+/// The newest tools of the answer that the message names.
+const MAX_NAMED_STEPS: usize = 12;
+/// A longer tool name is one the model made up and is not named.
+const MAX_STEP_CHARS: usize = 40;
+/// Characters of the AI model's name and of its effort in the message.
+const MAX_AI_CHARS: usize = 80;
+/// The most earlier messages of the conversation a question carries.
+const MAX_EARLIER_FEEDBACK: usize = 20;
+
+/// A message to Studio's developer the Coach prepared, shown as a card under its answer. Stored
+/// nowhere natively; the player sends it, changes it in the feedback form or declines it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PersonalFeedbackDraft {
+pub(crate) struct PersonalFeedbackProposal {
     pub feedback_type: FeedbackType,
+    /// What the card says, in the language of the conversation.
+    pub text: String,
+    /// All of what is sent, with `text` in it; only the app version and the system are added.
     pub message: String,
+}
+
+/// What the player did with a prepared message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum PersonalFeedbackAnswer {
+    Open,
+    Sent,
+    Declined,
+}
+
+/// A message the Coach prepared earlier in the conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct EarlierFeedback {
+    pub text: String,
+    pub answer: PersonalFeedbackAnswer,
+}
+
+/// The conversation's earlier messages within their bounds.
+pub(crate) fn validate_earlier_feedback(
+    earlier: Vec<EarlierFeedback>,
+) -> Result<Vec<EarlierFeedback>, CoachError> {
+    let fits = earlier.len() <= MAX_EARLIER_FEEDBACK
+        && earlier
+            .iter()
+            .all(|one| one.text.chars().count() <= MAX_CARD_CHARS);
+    fits.then_some(earlier).ok_or(CoachError::InvalidInput)
+}
+
+/// What the Coach knows of the conversation's earlier messages; empty without one.
+pub(crate) fn format_earlier_feedback(earlier: &[EarlierFeedback]) -> String {
+    if earlier.is_empty() {
+        return String::new();
+    }
+    let lines: Vec<String> = earlier
+        .iter()
+        .map(|one| {
+            let answer = match one.answer {
+                PersonalFeedbackAnswer::Open => "not answered yet",
+                PersonalFeedbackAnswer::Sent => "sent by the player",
+                PersonalFeedbackAnswer::Declined => "declined by the player",
+            };
+            format!("- ({answer}) {}", on_one_line(&one.text))
+        })
+        .collect();
+    format!(
+        "Messages to Studio's developer you already prepared in this conversation:\n{}",
+        prompt::fenced("earlier_feedback", &lines.join("\n"))
+    )
+}
+
+fn on_one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The AI model as the message names it. A server on the player's computer may name a model by
+/// its file, whose folders stay out.
+pub(crate) fn ai_name(model: &str, effort: Option<&str>) -> String {
+    let short = |text: &str| -> String { text.chars().take(MAX_AI_CHARS).collect() };
+    let name = short(model.rsplit(['/', '\\']).next().unwrap_or_default());
+    match effort {
+        Some(effort) => format!("{name} ({})", short(effort)),
+        None => name,
+    }
 }
 
 /// A page, a setting or the feedback form an answer links to.
@@ -84,12 +166,8 @@ pub(crate) struct PersonalFeedbackDraft {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PersonalStudioLink {
     pub target: String,
-    /// The target's name when the answer was given; empty when the window could not say it.
+    /// The target's name when the answer was given.
     pub label: String,
-    /// What the feedback form opens with; only for the feedback form.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[specta(optional)]
-    pub draft: Option<PersonalFeedbackDraft>,
 }
 
 /// What one target is called in the window that started the turn.
@@ -129,10 +207,12 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: DRAFT_FEEDBACK,
-            description: "Prepare a message to Studio's developers when something is broken or \
-                          missing in Studio, or the player wants to tell them something. It is \
-                          sent nowhere: your answer gets a button that opens the feedback form \
-                          with this text, and the player sends it. A later call replaces it.",
+            description: "Prepare a message to Felix, who makes Studio, about something in Studio \
+                          that does not work as it should or is missing, or that the player wants \
+                          to tell him. It is sent nowhere: the player sees `text` on a card below \
+                          your answer and sends it with one click, changes it or declines. Call \
+                          it last, before your final answer. A later call in the same answer \
+                          replaces it.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -140,13 +220,28 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "type": "string",
                         "enum": ["bug", "suggestion", "praise", "other"]
                     },
-                    "message": {
+                    "text": {
                         "type": "string",
-                        "minLength": MIN_MESSAGE_CHARS,
-                        "maxLength": MAX_MESSAGE_CHARS
+                        "minLength": MIN_CARD_CHARS,
+                        "maxLength": MAX_CARD_CHARS,
+                        "description": "The problem or wish in one or two short sentences, in \
+                                        the language of the conversation, in words the player \
+                                        understands."
+                    },
+                    "details": {
+                        "type": "string",
+                        "maxLength": MAX_DETAILS_CHARS,
+                        "description": "For Felix, in English: what kind of task it was, what you \
+                                        tried, what happened instead and what you think is the \
+                                        cause."
+                    },
+                    "asked": {
+                        "type": "boolean",
+                        "description": "true only when the player asked you to report or tell \
+                                        this; false when it is your own idea."
                     }
                 },
-                "required": ["feedback_type", "message"],
+                "required": ["feedback_type", "text", "asked"],
                 "additionalProperties": false
             }),
         },
@@ -166,24 +261,37 @@ struct HelpArgs {
 #[serde(deny_unknown_fields)]
 struct DraftArgs {
     feedback_type: FeedbackType,
-    message: String,
+    text: String,
+    #[serde(default)]
+    details: String,
+    asked: bool,
 }
 
-/// The executor of both tools for one personal turn; it holds the answer's draft.
+/// The executor of both tools for one personal turn; it holds the answer's prepared message.
 pub(crate) struct StudioHelpTools {
     bridge: Option<Arc<dyn PersonalToolBridge>>,
     cancellation: CancellationToken,
-    draft: Option<PersonalFeedbackDraft>,
+    /// The AI model as the message names it ([`ai_name`]).
+    ai: String,
+    earlier: Vec<EarlierFeedback>,
+    /// The tools the turn called, with whether each failed.
+    steps: Vec<(String, bool)>,
+    draft: Option<DraftArgs>,
 }
 
 impl StudioHelpTools {
     pub(crate) fn new(
         bridge: Option<Arc<dyn PersonalToolBridge>>,
         cancellation: CancellationToken,
+        ai: String,
+        earlier: Vec<EarlierFeedback>,
     ) -> Self {
         Self {
             bridge,
             cancellation,
+            ai,
+            earlier,
+            steps: Vec::new(),
             draft: None,
         }
     }
@@ -251,34 +359,69 @@ impl StudioHelpTools {
     }
 
     fn draft(&mut self, arguments: &str) -> String {
-        let args: DraftArgs = match tool_arguments(
+        let mut args: DraftArgs = match tool_arguments(
             arguments,
-            "expected { feedback_type: bug, suggestion, praise or other, message }.",
+            "expected { feedback_type: bug, suggestion, praise or other, text, details?, asked }.",
         ) {
             Ok(args) => args,
             Err(refusal) => return refusal,
         };
-        let message = args.message.trim();
-        let chars = message.chars().count();
-        if !(MIN_MESSAGE_CHARS..=MAX_MESSAGE_CHARS).contains(&chars) {
+        args.text = on_one_line(&args.text);
+        args.details = args.details.trim().to_owned();
+        let chars = args.text.chars().count();
+        if !(MIN_CARD_CHARS..=MAX_CARD_CHARS).contains(&chars) {
             return invalid_arguments(&format!(
-                "message must have {MIN_MESSAGE_CHARS} to {MAX_MESSAGE_CHARS} characters, it has \
-                 {chars}."
+                "text must have {MIN_CARD_CHARS} to {MAX_CARD_CHARS} characters, it has {chars}."
             ));
         }
-        self.draft = Some(PersonalFeedbackDraft {
-            feedback_type: args.feedback_type,
-            message: message.to_owned(),
-        });
+        let chars = args.details.chars().count();
+        if chars > MAX_DETAILS_CHARS {
+            return invalid_arguments(&format!(
+                "details may have at most {MAX_DETAILS_CHARS} characters, it has {chars}."
+            ));
+        }
+        if !args.asked {
+            let answered = |answer| self.earlier.iter().any(|one| one.answer == answer);
+            let refused = if answered(PersonalFeedbackAnswer::Declined) {
+                Some("the player declined a message in this conversation")
+            } else if answered(PersonalFeedbackAnswer::Open) {
+                Some("an earlier message still waits for the player's answer")
+            } else {
+                None
+            };
+            if let Some(reason) = refused {
+                return json!({
+                    "status": "not_shown",
+                    "note": format!(
+                        "Nothing was prepared: {reason}. Do not bring it up; answer the player's \
+                         question."
+                    ),
+                })
+                .to_string();
+            }
+        }
+        self.draft = Some(args);
         json!({
             "status": "drafted",
-            "note": "Nothing was sent. Your answer gets a button that opens the feedback form \
-                     with this text; tell the player to check it and send it.",
+            "note": "Nothing was sent. The player sees the text on a card below your answer and \
+                     sends it, changes it or declines. Finish your answer now; never say that \
+                     something was reported.",
         })
         .to_string()
     }
 
-    /// An answer without words is one when it shows a draft.
+    /// Notes a tool the turn called, for the message.
+    pub(crate) fn note_step(&mut self, name: &str, failed: bool) {
+        let is_name = (1..=MAX_STEP_CHARS).contains(&name.len())
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        if is_name && name != DRAFT_FEEDBACK {
+            self.steps.push((name.to_owned(), failed));
+        }
+    }
+
+    /// An answer without words is one when it shows a prepared message.
     pub(crate) fn without_words(&self) -> WithoutWords {
         if self.draft.is_some() {
             WithoutWords::Answer
@@ -287,8 +430,42 @@ impl StudioHelpTools {
         }
     }
 
-    pub(crate) fn into_draft(self) -> Option<PersonalFeedbackDraft> {
-        self.draft
+    /// The prepared message with what Studio itself knows of the answer.
+    pub(crate) fn into_proposal(self) -> Option<PersonalFeedbackProposal> {
+        let DraftArgs {
+            feedback_type,
+            text,
+            details,
+            asked,
+        } = self.draft?;
+        let mut parts = vec![
+            if asked {
+                "Written by the Coach at the player's request"
+            } else {
+                "Suggested by the Coach"
+            }
+            .to_owned(),
+            text.clone(),
+        ];
+        if !details.is_empty() {
+            parts.push(format!("Details from the Coach:\n{details}"));
+        }
+        let mut facts = format!("Added by Studio:\nAI model: {}", self.ai);
+        let newest = &self.steps[self.steps.len().saturating_sub(MAX_NAMED_STEPS)..];
+        if !newest.is_empty() {
+            let steps: Vec<String> = newest
+                .iter()
+                .map(|(name, failed)| format!("{name}{}", if *failed { " (failed)" } else { "" }))
+                .collect();
+            facts.push_str("\nLast tools of this answer: ");
+            facts.push_str(&steps.join(", "));
+        }
+        parts.push(facts);
+        Some(PersonalFeedbackProposal {
+            feedback_type,
+            text,
+            message: parts.join("\n\n"),
+        })
     }
 }
 
@@ -304,26 +481,15 @@ fn marked_target(written: &str) -> Option<String> {
     is_target.then(|| target.to_owned())
 }
 
-/// Whether a mark, as written between its brackets, links the feedback form.
-pub(crate) fn is_feedback_mark(written: &str) -> bool {
-    marked_target(written).as_deref() == Some(FEEDBACK_TARGET)
-}
-
 /// Resolves the Studio marks of an answer's `segments` in the window that started the turn. A
-/// target the window does not know is dropped. With a `draft`, the first link to the feedback
-/// form carries it and is the only one, so a long message is kept once; an answer without one gets
-/// the link at its end, also when the window could not answer. Only a cancellation ends the turn.
+/// target the window does not know is dropped. Only a cancellation ends the turn.
 pub(crate) async fn link_studio(
     segments: Vec<PersonalSegment>,
-    draft: Option<PersonalFeedbackDraft>,
     bridge: Option<&Arc<dyn PersonalToolBridge>>,
     turn_id: &str,
     cancellation: &CancellationToken,
 ) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
-    let mut asked = marked_targets(&segments, MAX_ANSWER_STUDIO_LINKS, marked_target);
-    if draft.is_some() && !asked.iter().any(|target| target == FEEDBACK_TARGET) {
-        asked.push(FEEDBACK_TARGET.to_owned());
-    }
+    let asked = marked_targets(&segments, MAX_ANSWER_STUDIO_LINKS, marked_target);
     if asked.is_empty() {
         return Ok(with_studio_links(segments, &HashMap::new()));
     }
@@ -339,44 +505,14 @@ pub(crate) async fn link_studio(
         cancellation,
     )
     .await?;
-    let mut links: HashMap<String, PersonalStudioLink> = found
+    let links: HashMap<String, PersonalStudioLink> = found
         .into_iter()
         .map(|link| {
             let ResolvedStudioLink { target, label } = link;
-            (
-                target.clone(),
-                PersonalStudioLink {
-                    target,
-                    label,
-                    draft: None,
-                },
-            )
+            (target.clone(), PersonalStudioLink { target, label })
         })
         .collect();
-    if draft.is_none() {
-        return Ok(with_studio_links(segments, &links));
-    }
-    let feedback = links
-        .entry(FEEDBACK_TARGET.to_owned())
-        .or_insert_with(|| PersonalStudioLink {
-            target: FEEDBACK_TARGET.to_owned(),
-            label: String::new(),
-            draft: None,
-        });
-    feedback.draft = draft;
-    let drafted = PersonalSegment::Studio {
-        link: feedback.clone(),
-    };
-    let mut segments = with_studio_links(segments, &links);
-    let mut shown = false;
-    segments.retain(|segment| *segment != drafted || !std::mem::replace(&mut shown, true));
-    if !shown {
-        if !segments.is_empty() {
-            segments.push(PersonalSegment::Text { text: "\n".into() });
-        }
-        segments.push(drafted);
-    }
-    Ok(segments)
+    Ok(with_studio_links(segments, &links))
 }
 
 fn with_studio_links(

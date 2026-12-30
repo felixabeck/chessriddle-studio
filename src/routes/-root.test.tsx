@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     opened: boolean;
     initialType?: FeedbackType;
     initialMessage?: string;
+    onSent?: () => void;
   } | null,
   outlet: (() => null) as () => ReactNode,
   createTab: vi.fn(),
@@ -111,13 +112,15 @@ vi.mock("@/components/feedback/LazyFeedbackModal", () => ({
     onClose,
     initialType,
     initialMessage,
+    onSent,
   }: {
     opened: boolean;
     onClose: () => void;
     initialType?: FeedbackType;
     initialMessage?: string;
+    onSent?: () => void;
   }) => {
-    mocks.lastFeedbackProps = { opened, initialType, initialMessage };
+    mocks.lastFeedbackProps = { opened, initialType, initialMessage, onSent };
     return opened ? (
       <div data-testid="feedback-modal">
         <button type="button" data-testid="feedback-modal-close" onClick={onClose}>
@@ -563,6 +566,7 @@ test("the Help-menu feedback action opens the dialog", async () => {
 });
 
 test("useOpenFeedback opens the dialog prefilled and reopening without a draft opens it empty", async () => {
+  const onSent = vi.fn();
   function FeedbackTrigger() {
     const openFeedback = useOpenFeedback();
     return (
@@ -571,7 +575,11 @@ test("useOpenFeedback opens the dialog prefilled and reopening without a draft o
           type="button"
           data-testid="open-prefilled-feedback"
           onClick={() =>
-            openFeedback({ type: "suggestion", message: "Please link directly to Settings." })
+            openFeedback({
+              type: "suggestion",
+              message: "Please link directly to Settings.",
+              onSent,
+            })
           }
         >
           prefilled
@@ -600,6 +608,7 @@ test("useOpenFeedback opens the dialog prefilled and reopening without a draft o
       opened: true,
       initialType: "suggestion",
       initialMessage: "Please link directly to Settings.",
+      onSent,
     });
 
     await act(async () => {

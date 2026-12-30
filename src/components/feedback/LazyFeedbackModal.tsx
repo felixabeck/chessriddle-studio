@@ -8,6 +8,7 @@ export default function LazyFeedbackModal({
   onClose,
   initialType,
   initialMessage,
+  onSent,
 }: FeedbackModalProps) {
   if (!opened) return null;
   return (
@@ -17,6 +18,7 @@ export default function LazyFeedbackModal({
         onClose={onClose}
         initialType={initialType}
         initialMessage={initialMessage}
+        onSent={onSent}
       />
     </Suspense>
   );

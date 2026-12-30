@@ -18605,7 +18605,7 @@ async function virtualMicrophoneRecorders() {
   return outputs.split("\n").filter((line) => line.split("\t")[1] === source[0]).length;
 }
 
-/** The message the test model drafts for the feedback form. */
+/** What the test model writes on the card with a message to the developer. */
 const COACH_HELP_DRAFT = "Please add a shortcut that opens the Coach.";
 
 /**
@@ -18638,8 +18638,12 @@ async function startCoachHelpModel() {
     }
     if (question.includes("shortcut")) {
       return results.length === 0
-        ? call("draft_feedback", { feedback_type: "suggestion", message: COACH_HELP_DRAFT })
-        : { content: "I prepared the message. Read it and send it yourself." };
+        ? call("draft_feedback", {
+            feedback_type: "suggestion",
+            text: COACH_HELP_DRAFT,
+            asked: true,
+          })
+        : { content: "I prepared the message." };
     }
     if (question.includes("font size")) {
       return results.length === 0
@@ -18772,15 +18776,18 @@ async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
     });
 
     await assertion(
-      "CH3 a feedback draft fills the form, although the answer named no link, and does not send itself",
+      "CH3 the message to the developer stands on a card, fills the form and does not send itself",
       async () => {
         if (!linked) throw new Error("CH1 failed");
+        // In the flow's narrow window the covering dock made way for the setting.
+        await openHelpEntry(session, "Ask the Coach");
         await ask("Please tell the developer I want a shortcut for the Coach");
         const answer = await lastAnswer("I prepared the message");
-        if (answer.links.join("|") !== "Send feedback") {
-          throw new Error(`the answer links ${JSON.stringify(answer.links)}`);
+        if (!answer.text.includes(COACH_HELP_DRAFT) || answer.links.length > 0) {
+          throw new Error(`the answer shows ${JSON.stringify(answer)}`);
         }
-        await clickLastLink("Send feedback");
+        await screenshot("coach-help-feedback-card");
+        await clickButton(session, "Change");
         await waitForDialogShown(session, "the feedback form");
         const readForm = () =>
           session.execute(
@@ -18791,7 +18798,8 @@ async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
           );
         const form = await readForm();
         if (
-          form.message !== COACH_HELP_DRAFT ||
+          !form.message?.includes(COACH_HELP_DRAFT) ||
+          !form.message.endsWith("AI model: verify-model") ||
           form.type !== "suggestion" ||
           !form.send ||
           form.alert
@@ -18807,6 +18815,9 @@ async function verifyCoachHelp(appEnvironment, screenshotDirectory) {
         }
         await screenshot("coach-help-feedback");
         await clickButton(session, "Close dialog", true);
+        // "Send to Felix" would reach the real server: e2e/coach-help.spec.ts clicks it.
+        await clickButton(session, "No");
+        await lastAnswer("Not sent to Felix.");
       },
     );
 
@@ -19905,7 +19916,7 @@ export const FLOWS = [
   {
     flag: "--coach-help",
     summary:
-      "the Coach explains Studio with a test model on this computer: help read, a link to the setting, a feedback draft, a board without an engine",
+      "the Coach explains Studio with a test model on this computer: help read, a link to the setting, a message to the developer, a board without an engine",
     needs: "private keyring",
     environment: ({ profileDirectory, env }) => startPrivateSecretService(profileDirectory, env),
     takesPictures: true,

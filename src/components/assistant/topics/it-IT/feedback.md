@@ -2,7 +2,7 @@
 id: feedback
 title: Feedback, registri, cancellazione dei dati salvati e aggiornamenti
 summary: Invia feedback, apri i registri dell’applicazione, ricarica o cancella i dati salvati, controlla la versione dell’app e installa gli aggiornamenti.
-source: 6407c5ac04a8511e
+source: 4fad6f791901a283
 ---
 
 Usa [[feedback]] ({{label:Menu.Help.SendFeedback}}) per segnalare un errore, proporre una funzione, inviare un complimento o condividere altri commenti direttamente con lo sviluppatore.
@@ -11,7 +11,7 @@ Puoi aprire il modulo di feedback in qualsiasi momento dal pulsante {{label:Navi
 
 Nel modulo di feedback puoi scegliere una tipologia ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} o {{label:Feedback.Type.Other}}), scrivere un messaggio (da 10 a 5.000 caratteri), inserire facoltativamente un indirizzo e-mail per ricevere risposta e allegare facoltativamente uno screenshot ({{label:Feedback.TakeScreenshot}}) o un’immagine ({{label:Feedback.ChooseImage}}). La versione dell’app e il sistema operativo vengono inviati insieme al messaggio.
 
-Quando il Coach prepara una bozza di feedback per te, facendo clic su [[feedback]] si apre il modulo precompilato con quella bozza. Nulla viene inviato finché non controlli il testo e fai clic su {{label:Feedback.Submit}}.
+Quando qualcosa in Studio non funziona o manca, il Coach può preparare un messaggio per Felix, che sviluppa Studio. Appare in una scheda sotto la risposta: invialo con {{label:PersonalCoach.Feedback.Send}}, modificalo nel modulo di feedback con {{label:PersonalCoach.Feedback.Edit}} o rifiutalo con {{label:PersonalCoach.Feedback.Decline}}. Puoi leggere il messaggio completo nella scheda e nulla viene inviato senza il tuo clic.
 
 Gli strumenti di risoluzione dei problemi si trovano in [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Registri**: apri [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) per aprire la cartella contenente i file di registro dell’applicazione.

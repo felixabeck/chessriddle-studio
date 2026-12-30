@@ -5,6 +5,7 @@ import type {
     NotebookError,
     PersonalAnswerGame,
     PersonalActivitySource,
+    PersonalFeedbackProposal,
     PersonalTasksProposal,
     PersonalHistoryMessage,
     PersonalPlanProposal,
@@ -232,7 +233,7 @@ export type PersonalBoardAnswerFields = {
 /**
  * The most segments an answer keeps; one with more keeps its words only. Room for all the native
  * side marks in one answer (80 lines, 80 moves of the game, 60 game links, 12 puzzle links, 12
- * repertoire links, 12 links to Studio and one to the feedback form) with prose around each.
+ * repertoire links, 12 links to Studio) with prose around each.
  */
 export const MAX_PERSONAL_SEGMENTS = 520;
 
@@ -263,6 +264,13 @@ export type PersonalAnswerMessage = {
     board?: PersonalBoardAnswerFields;
     /** Tasks for coming days the Coach proposed (step 20, D). Lives and ends with this message. */
     tasksProposal?: PersonalTasksProposalMessage;
+    /** A message to Studio's developer the Coach prepared. */
+    feedback?: PersonalFeedbackMessage;
+};
+
+export type PersonalFeedbackMessage = PersonalFeedbackProposal & {
+    /** What the player did with it; absent while the card waits. */
+    answer?: "sent" | "declined";
 };
 
 export type PersonalTasksProposalMessage = PersonalTasksProposal & {

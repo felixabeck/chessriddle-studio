@@ -69,12 +69,14 @@ const answerGameSchema = z
     .nullable()
     .optional();
 
-const feedbackDraftSchema = z.object({
+const feedbackSchema = z.object({
     feedbackType: z.enum(["bug", "suggestion", "praise", "other"]),
+    text: z.string(),
     message: z.string().refine((message) => {
         const chars = charCount(message);
         return chars >= FEEDBACK_MIN_MESSAGE && chars <= FEEDBACK_MAX_MESSAGE;
     }),
+    answer: z.enum(["sent", "declined"]).optional(),
 });
 
 const segmentSchema = z.discriminatedUnion("type", [
@@ -113,12 +115,7 @@ const segmentSchema = z.discriminatedUnion("type", [
     }),
     z.object({
         type: z.literal("studio"),
-        // The label is empty where the window could not name the target.
-        link: z.object({
-            target: z.string(),
-            label: z.string(),
-            draft: feedbackDraftSchema.nullable().optional(),
-        }),
+        link: z.object({ target: z.string(), label: z.string() }),
     }),
     z.object({
         type: z.literal("gameMove"),
@@ -199,6 +196,7 @@ const answerSchema = z.object({
         })
         .optional(),
     tasksProposal: tasksProposalSchema.optional(),
+    feedback: feedbackSchema.optional(),
 });
 
 const storedSchema = z.object({

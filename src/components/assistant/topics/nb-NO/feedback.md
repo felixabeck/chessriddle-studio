@@ -2,7 +2,7 @@
 id: feedback
 title: Tilbakemelding, logger, fjerne lagrede data og oppdateringer
 summary: Send tilbakemelding, åpne programlogger, last inn på nytt eller fjern lagrede data, sjekk appversjon og installer oppdateringer.
-source: 6407c5ac04a8511e
+source: 4fad6f791901a283
 ---
 
 Bruk [[feedback]] ({{label:Menu.Help.SendFeedback}}) til å melde fra om feil, foreslå funksjoner, sende ros eller dele andre tilbakemeldinger direkte med utvikleren.
@@ -11,7 +11,7 @@ Du kan åpne tilbakemeldingsskjemaet når som helst fra knappen {{label:Navigati
 
 I tilbakemeldingsskjemaet kan du velge kategori ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} eller {{label:Feedback.Type.Other}}), skrive en melding (10 til 5 000 tegn), eventuelt oppgi en e-postadresse for svar og eventuelt legge ved et skjermbilde ({{label:Feedback.TakeScreenshot}}) eller et bilde ({{label:Feedback.ChooseImage}}). Appversjonen og operativsystemet ditt sendes sammen med meldingen.
 
-Når Coach forbereder et utkast til tilbakemelding for deg, vil klikk på [[feedback]] åpne skjemaet ferdig utfylt med dette utkastet. Ingenting sendes før du har sett over teksten og klikket {{label:Feedback.Submit}}.
+Når noe i Studio ikke fungerer eller mangler, kan Coach forberede en melding til Felix, som lager Studio. Den står på et kort under svaret: send den med {{label:PersonalCoach.Feedback.Send}}, endre den i tilbakemeldingsskjemaet med {{label:PersonalCoach.Feedback.Edit}}, eller avslå den med {{label:PersonalCoach.Feedback.Decline}}. Du kan lese hele meldingen på kortet, og ingenting sendes uten at du klikker.
 
 Feilsøkingsverktøy ligger under [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Logger**: åpne [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) for å åpne mappen som inneholder programmets loggfiler.

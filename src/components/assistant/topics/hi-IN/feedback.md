@@ -2,7 +2,7 @@
 id: feedback
 title: प्रतिक्रिया, लॉग, सहेजा गया डेटा मिटाना और अपडेट
 summary: प्रतिक्रिया भेजें, ऐप के लॉग खोलें, फिर से लोड करें या सहेजा गया डेटा मिटाएँ, ऐप का संस्करण देखें और अपडेट इंस्टॉल करें।
-source: 6407c5ac04a8511e
+source: 4fad6f791901a283
 ---
 
 गड़बड़ी बताने, नई सुविधा सुझाने, प्रशंसा भेजने या कोई और प्रतिक्रिया सीधे डेवलपर तक पहुँचाने के लिए [[feedback]] ({{label:Menu.Help.SendFeedback}}) का उपयोग करें।
@@ -11,7 +11,7 @@ source: 6407c5ac04a8511e
 
 फ़ॉर्म में आप प्रकार ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} या {{label:Feedback.Type.Other}}) चुन सकते हैं और संदेश (10 से 5,000 अक्षर) लिख सकते हैं। चाहें तो जवाब के लिए ईमेल पता डालें और स्क्रीनशॉट ({{label:Feedback.TakeScreenshot}}) या चित्र ({{label:Feedback.ChooseImage}}) लगाएँ। संदेश के साथ आपके ऐप का संस्करण और ऑपरेटिंग सिस्टम भी जाता है।
 
-जब कोच आपके लिए प्रतिक्रिया का मसौदा तैयार करता है, तो [[feedback]] पर क्लिक करने से फ़ॉर्म उसी मसौदे से भरा हुआ खुलता है। जब तक आप पाठ जाँचकर {{label:Feedback.Submit}} पर क्लिक नहीं करते, कुछ नहीं भेजा जाता।
+जब Studio में कुछ ठीक से काम न करे या कमी हो, तो Coach Studio बनाने वाले Felix के लिए संदेश तैयार कर सकता है। यह उत्तर के नीचे एक कार्ड पर दिखता है: इसे {{label:PersonalCoach.Feedback.Send}} से भेजें, {{label:PersonalCoach.Feedback.Edit}} से प्रतिक्रिया फ़ॉर्म में बदलें या {{label:PersonalCoach.Feedback.Decline}} से मना करें। पूरा संदेश कार्ड पर पढ़ा जा सकता है, और आपके क्लिक के बिना कुछ नहीं भेजा जाता।
 
 समस्या सुलझाने के साधन [[settings-category:advanced]] ({{label:Settings.Advanced}}) में हैं:
 - **लॉग**: ऐप की लॉग फ़ाइलों वाला फ़ोल्डर खोलने के लिए [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) खोलें।

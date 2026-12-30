@@ -621,6 +621,7 @@ function RootShell() {
           opened={feedbackState.opened}
           initialType={feedbackState.draft?.type}
           initialMessage={feedbackState.draft?.message}
+          onSent={feedbackState.draft?.onSent}
           onClose={closeFeedback}
         />
         <QuitConfirmModal

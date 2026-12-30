@@ -21,7 +21,7 @@ test("a Studio mark shows nothing until it is resolved, also in a stopped answer
     ]);
     const library: PersonalSegment = {
         type: "studio",
-        link: { target: "page:library", label: "Library", draft: null },
+        link: { target: "page:library", label: "Library" },
     };
     const marks = new Map([["studio:page:library", library]]);
     const shown = [{ type: "text", text: "Open " }, library, { type: "text", text: ", then" }];

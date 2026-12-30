@@ -2,7 +2,7 @@
 id: feedback
 title: Retours, journaux, effacement des données et mises à jour
 summary: Envoyez un retour, ouvrez les journaux de l’application, rechargez ou effacez les données enregistrées, consultez la version et installez les mises à jour.
-source: 6407c5ac04a8511e
+source: 4fad6f791901a283
 ---
 
 Utilisez [[feedback]] ({{label:Menu.Help.SendFeedback}}) pour signaler un bug, proposer une fonctionnalité, envoyer un compliment ou transmettre tout autre retour directement au développeur.
@@ -11,7 +11,7 @@ Vous pouvez ouvrir le formulaire de retour à tout moment depuis le bouton {{lab
 
 Dans le formulaire, vous pouvez choisir une catégorie ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} ou {{label:Feedback.Type.Other}}), rédiger un message (de 10 à 5 000 caractères), saisir éventuellement une adresse e-mail pour recevoir une réponse et joindre en option une capture d’écran ({{label:Feedback.TakeScreenshot}}) ou une image ({{label:Feedback.ChooseImage}}). La version de l’application et votre système d’exploitation sont transmis avec le message.
 
-Lorsque le Coach prépare un brouillon de retour pour vous, cliquer sur [[feedback]] ouvre le formulaire prérempli avec ce brouillon. Rien n’est envoyé tant que vous n’avez pas relu le texte et cliqué sur {{label:Feedback.Submit}}.
+Quand quelque chose ne va pas ou manque dans Studio, le Coach peut préparer un message pour Felix, qui développe Studio. Il figure sur une carte sous la réponse : envoyez-le avec {{label:PersonalCoach.Feedback.Send}}, modifiez-le dans le formulaire avec {{label:PersonalCoach.Feedback.Edit}} ou refusez-le avec {{label:PersonalCoach.Feedback.Decline}}. Vous pouvez lire le message entier sur la carte, et rien n’est envoyé sans votre clic.
 
 Les outils de dépannage se trouvent dans [[settings-category:advanced]] ({{label:Settings.Advanced}}) :
 - **Journaux** : ouvrez [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) pour ouvrir le dossier contenant les fichiers journaux de l’application.

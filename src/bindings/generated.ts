@@ -4804,6 +4804,10 @@ export type DrawReason = "stalemate" | "insufficientMaterial" | "threefoldRepeti
  */
 export type DropWindow = "main" | "second"
 export type DurabilityStage = "ArchiveCommitMarker" | "ArchiveReservationJournal" | "DatabasePgnReplacement" | "DirectoryInstall" | "DownloadTargetReplacement" | "NativeExport" | "PgnEdit" | "PgnCacheInvalidation" | "CollectionIndexRefresh" | "PgnCapabilityRebind" | "RegistryReplacement" | "SearchIndexReplacement" | "WorkspaceDirectoryCreation" | "WorkspacePgnCreation" | "WorkspaceRemoval" | "WorkspaceRename" | "WorkspaceSidecarCreation" | "WorkspaceSidecarReplacement" | "PracticePositions" | "PracticeReviewShard" | "PracticeState" | "UnsavedGame" | "WorkspaceSession"
+/**
+ * A message the Coach prepared earlier in the conversation.
+ */
+export type EarlierFeedback = { text: string; answer: PersonalFeedbackAnswer }
 export type EarlierMonthlyRatings = { startDate: string; endDate: string; ratings: TrainingReviewRatingLine[] }
 /**
  * What a player's editor loaded before it saves (f-20261211-05). A player's save replaces the
@@ -6113,9 +6117,22 @@ noteGame?: BoardNoteGameInput | null;
 storedGame?: BoardStoredGameInput | null }
 export type PersonalColor = "white" | "black"
 /**
- * A draft for the feedback form, which the player reviews and sends.
+ * What the player did with a prepared message.
  */
-export type PersonalFeedbackDraft = { feedbackType: FeedbackType; message: string }
+export type PersonalFeedbackAnswer = "open" | "sent" | "declined"
+/**
+ * A message to Studio's developer the Coach prepared, shown as a card under its answer. Stored
+ * nowhere natively; the player sends it, changes it in the feedback form or declines it.
+ */
+export type PersonalFeedbackProposal = { feedbackType: FeedbackType; 
+/**
+ * What the card says, in the language of the conversation.
+ */
+text: string; 
+/**
+ * All of what is sent, with `text` in it; only the app version and the system are added.
+ */
+message: string }
 /**
  * A game an answer links to (step 9): a reviewed game of the player's own source, or a game this
  * turn listed or read in a look-up database. Nothing is formatted here: the renderer labels it
@@ -6289,13 +6306,9 @@ export type PersonalSegment = { type: "text"; text: string } |
  */
 export type PersonalStudioLink = { target: string; 
 /**
- * The target's name when the answer was given; empty when the window could not say it.
+ * The target's name when the answer was given.
  */
-label: string; 
-/**
- * What the feedback form opens with; only for the feedback form.
- */
-draft?: PersonalFeedbackDraft | null }
+label: string }
 /**
  * Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
  * [`PersonalTurnUpdate::Completed`], where the player adds the tasks they keep from a card.
@@ -6575,7 +6588,12 @@ repertoireFiles?: RepertoireFileInput[] | null;
  * The stored practice session a feedback turn is about (f-20261212-03): present exactly when
  * the work is `practiceFeedback`.
  */
-practiceSession?: string | null }
+practiceSession?: string | null; 
+/**
+ * The messages to Studio's developer the Coach prepared earlier in the conversation, with
+ * what the player did with each.
+ */
+feedback?: EarlierFeedback[] | null }
 /**
  * What a running personal Coach turn tells the renderer.
  */
@@ -6598,7 +6616,7 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  * The Coach is looking up or noting something in the notebook, or asks the engine or the
  * reference database at the board.
  */
-{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null; startHalfMoves?: number | null; beforeMove?: string | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; tasksProposal?: PersonalTasksProposal | null; board?: PersonalBoardAnswer | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
+{ type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null; startHalfMoves?: number | null; beforeMove?: string | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; tasksProposal?: PersonalTasksProposal | null; feedback?: PersonalFeedbackProposal | null; board?: PersonalBoardAnswer | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
  * A piece of work a turn begins with its fixed first message (step 4, K5), away from the board,
  * or at the board for feedback on a practice session. The debrief is the board part's own flag.

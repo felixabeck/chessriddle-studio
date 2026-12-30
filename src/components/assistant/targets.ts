@@ -1,6 +1,4 @@
 import type { createStore } from "jotai";
-import type { PersonalFeedbackDraft } from "@/bindings";
-import type { FeedbackDraft } from "@/components/feedback/openFeedbackContext";
 import {
     describeSettings,
     settingCategoryTitle,
@@ -20,7 +18,7 @@ export type HelpTargetActions = {
     openEngines: () => void | Promise<unknown>;
     openAccounts: () => void | Promise<unknown>;
     openSettings: () => void | Promise<unknown>;
-    openFeedback: (draft?: FeedbackDraft) => void;
+    openFeedback: () => void;
     store: ReturnType<typeof createStore>;
 };
 
@@ -29,10 +27,7 @@ export type HelpTargetEntry = {
     readonly label: string;
     /** Opens nothing behind the Coach: a form above it, or the Coach itself. */
     readonly keepsCoachOpen?: true;
-    readonly open: (
-        actions: HelpTargetActions,
-        draft?: PersonalFeedbackDraft | null,
-    ) => void | Promise<unknown>;
+    readonly open: (actions: HelpTargetActions) => void | Promise<unknown>;
 };
 
 /**
@@ -105,10 +100,7 @@ export function buildHelpTargets(
         id: "feedback",
         label: t("Menu.Help.SendFeedback"),
         keepsCoachOpen: true,
-        open: (actions, draft) =>
-            actions.openFeedback(
-                draft ? { type: draft.feedbackType, message: draft.message } : undefined,
-            ),
+        open: (actions) => actions.openFeedback(),
     });
 
     for (const category of visibleSettingCategories(facts)) {

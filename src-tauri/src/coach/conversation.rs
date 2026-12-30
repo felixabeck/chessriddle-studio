@@ -109,6 +109,8 @@ pub(crate) enum Block {
     Databases,
     /// The player's repertoire files, by alias (`d-20261220-20`).
     Repertoire,
+    /// The messages to Studio's developer prepared earlier in the conversation.
+    Feedback,
     /// The briefing's daily part: date and counts, recent training, the newest reviews (step 18).
     Activity,
     /// The games digest, or a pattern review's packet.
@@ -137,6 +139,7 @@ impl Block {
             Self::Overview => "overview",
             Self::Databases => "databases",
             Self::Repertoire => "repertoire files",
+            Self::Feedback => "messages to the developer",
             Self::Activity => "activity",
             Self::Games => "games",
             Self::OpenPage => "open page",

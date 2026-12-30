@@ -453,7 +453,7 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
 
     test("an answer with every mark the native side allows keeps its parts", () => {
         // 80 lines, 80 moves of the game, 60 game, 12 puzzle and 12 repertoire links, 12
-        // links to Studio and the feedback form, with prose before, between and after.
+        // links to Studio, with prose before, between and after.
         const marks: PersonalSegment[] = [
             ...Array<PersonalSegment>(80).fill({
                 type: "line",
@@ -474,7 +474,7 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
                 puzzle: { session: "s", attempt: 1, puzzleId: 1 },
             }),
             ...Array<PersonalSegment>(12).fill(repertoire),
-            ...Array<PersonalSegment>(13).fill(studio),
+            ...Array<PersonalSegment>(12).fill(studio),
         ];
         const prose: PersonalSegment = { type: "text", text: " " };
         const segments = [prose, ...marks.flatMap((mark) => [mark, prose])];
@@ -656,6 +656,38 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
         });
         const answer = store.get(personalConversationAtom).messages[1];
         expect(answer.role === "assistant" && answer.tasksProposal).toEqual(tasksProposal);
+    });
+
+    test("an answer keeps its message to the developer, and the next question carries it", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const feedback = {
+            feedbackType: "bug",
+            text: "No clock.",
+            message: "Suggested: No clock.",
+        };
+        mocks.personalTurn.mockResolvedValue({
+            type: "completed",
+            text: "Here.",
+            segments: [{ type: "text", text: "Here." }],
+            feedback,
+        });
+        const ask = () =>
+            sendPersonalCoachMessage(store, {
+                question: "Where is the clock?",
+                connection: "conn-1",
+                model: "gpt-test",
+                effort: null,
+                language: "en-US",
+                page: "coach",
+            });
+        await ask();
+        const answer = store.get(personalConversationAtom).messages[1];
+        expect(answer.role === "assistant" && answer.feedback).toEqual(feedback);
+        await ask();
+        const [first, second] = mocks.personalTurn.mock.calls.map((call) => call[2]);
+        expect(first).not.toHaveProperty("feedback");
+        expect(second.feedback).toEqual([{ text: "No clock.", answer: "open" }]);
     });
 
     test("the turn carries the conversation's id, and a new conversation sends a new one", async () => {

@@ -12,7 +12,7 @@ import { notifications } from "@mantine/notifications";
 import { Camera, ImagePlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import type { FeedbackOutcome, FeedbackType } from "@/bindings";
+import type { FeedbackType } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
 import { EmojiLabel } from "@/components/common/Emoji";
 import ExternalLink from "@/components/common/ExternalLink";
@@ -21,9 +21,9 @@ import { IconAction } from "@/components/common/IconAction";
 import { PictureThumbnail } from "@/components/coach/PictureThumbnail";
 import { useDiscardGuard, useFilledDraft } from "@/components/common/useDiscardGuard";
 import { wrappingButton } from "@/components/common/wrappingButton";
+import { outcomeMessage, transportMessage } from "./feedbackErrors";
 import classes from "./FeedbackModal.module.css";
 import { FEEDBACK_MAX_MESSAGE, FEEDBACK_MIN_MESSAGE } from "./openFeedbackContext";
-import { normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { charCount } from "@/utils/coach/charCount";
 
@@ -45,6 +45,8 @@ export type FeedbackModalProps = {
   onClose: () => void;
   initialType?: FeedbackType;
   initialMessage?: string;
+  /** The message has arrived. */
+  onSent?: () => void;
 };
 
 function trimLikeNative(value: string): string {
@@ -90,36 +92,6 @@ function isPlausibleEmail(email: string): boolean {
   return true;
 }
 
-function outcomeMessage(
-  outcome: Exclude<FeedbackOutcome, "sent">,
-  t: (key: string) => string,
-): string {
-  switch (outcome) {
-    case "inProgress":
-      return t("Feedback.Error.InProgress");
-    case "keyMismatch":
-      return t("Feedback.Error.KeyMismatch");
-    case "invalidInput":
-      return t("Feedback.Error.InvalidInput");
-    case "invalidImage":
-      return t("Feedback.Error.InvalidImage");
-    case "rateLimited":
-      return t("Feedback.Error.RateLimited");
-    case "deliveryFailed":
-      return t("Feedback.Error.DeliveryFailed");
-    case "serviceUnavailable":
-      return t("Feedback.Error.ServiceUnavailable");
-  }
-}
-
-function transportMessage(error: unknown, t: (key: string) => string): string {
-  const normalized = normalizeError(error);
-  if (normalized.category === "cancelled") return "";
-  if (normalized.category === "validation") return t("Feedback.Error.InvalidInput");
-  if (normalized.category === "network") return t("Feedback.Error.Network");
-  return t("Feedback.Error.DeliveryFailed");
-}
-
 function estimatedDataUrlBytes(dataUrl: string): number {
   const comma = dataUrl.indexOf(",");
   const payload = comma === -1 ? "" : dataUrl.slice(comma + 1);
@@ -143,6 +115,7 @@ export default function FeedbackModal({
   onClose,
   initialType,
   initialMessage,
+  onSent,
 }: FeedbackModalProps) {
   const { t } = useTranslation();
   const [feedbackType, setFeedbackType] = useState<FeedbackType>(initialType ?? "bug");
@@ -328,6 +301,7 @@ export default function FeedbackModal({
       if (!mounted.current || generation !== submitGeneration.current) return;
       if (outcome === "sent") {
         notifications.show({ color: "success", message: t("Feedback.Success") });
+        onSent?.();
         resetForm();
         onClose();
         return;

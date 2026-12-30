@@ -1,6 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { PersonalFeedbackDraft } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import classes from "./AnswerLink.module.css";
 import type { HelpTargetActions, HelpTargetEntry } from "./targets";
@@ -12,12 +11,10 @@ import type { HelpTargetActions, HelpTargetEntry } from "./targets";
 export function HelpTargetLink({
   entry,
   actions,
-  feedbackDraft,
   onPageOpened,
 }: {
   entry: HelpTargetEntry;
   actions: HelpTargetActions;
-  feedbackDraft?: PersonalFeedbackDraft | null;
   /** Called when the link has led to a page that a covering Coach would hide. */
   onPageOpened?: () => void;
 }) {
@@ -25,7 +22,7 @@ export function HelpTargetLink({
 
   const handleClick = () => {
     try {
-      void Promise.resolve(entry.open(actions, feedbackDraft)).catch((error: unknown) => {
+      void Promise.resolve(entry.open(actions)).catch((error: unknown) => {
         notifyUnlessCancelled(t("Common.Error"), error);
       });
       if (!entry.keepsCoachOpen) onPageOpened?.();

@@ -61,6 +61,7 @@ import {
     personalSetupCheckAtom,
     personalWaitingQuestionAtom,
 } from "./personalCoach";
+import { earlierFeedback } from "./personalFeedback";
 
 type TerminalUpdate = Extract<PersonalTurnUpdate, { type: "completed" | "cancelled" | "failed" }>;
 
@@ -160,6 +161,7 @@ function answerOf(
             ...(update.planProposal ? { planProposal: update.planProposal } : {}),
             ...(board ? { board } : {}),
             ...(update.tasksProposal ? { tasksProposal: update.tasksProposal } : {}),
+            ...(update.feedback ? { feedback: update.feedback } : {}),
         };
     }
     if (update.type === "cancelled") {
@@ -447,6 +449,7 @@ const controller = createAiTurnController<
                 ? { kind: "unavailable" as const }
                 : prepared.digest;
         const conversation = atoms.get(personalConversationAtom);
+        const feedback = earlierFeedback(conversation);
         const input: PersonalTurnInput = {
             connection: request.connection,
             // The native side keys the conversation's transcript and cache key by this id (step 7).
@@ -478,6 +481,7 @@ const controller = createAiTurnController<
                 ? { repertoireFiles: prepared.repertoireFiles }
                 : {}),
             ...(prepared.reviewSources?.length ? { reviewSources: prepared.reviewSources } : {}),
+            ...(feedback.length > 0 ? { feedback } : {}),
         };
         // The window serves the repertoire, preparation and practice tools of this turn; the
         // subscription starts before the turn and ends with it, whatever ends it (step 18, G).

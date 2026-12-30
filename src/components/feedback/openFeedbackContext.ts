@@ -8,6 +8,8 @@ export const FEEDBACK_MAX_MESSAGE = 5000;
 export type FeedbackDraft = {
     type?: FeedbackType;
     message?: string;
+    /** Called when the message has arrived. */
+    onSent?: () => void;
 };
 
 export const OpenFeedbackContext = createContext<((draft?: FeedbackDraft) => void) | null>(null);

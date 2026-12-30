@@ -83,16 +83,9 @@ test("a target this build no longer has stays the word it was", async () => {
   expect(host.querySelector("span")!.textContent).toBe("Old setting");
 });
 
-test("the feedback form opens with the answer's draft, and empty without one", async () => {
-  const draft = { feedbackType: "bug" as const, message: "The board stays empty." };
-  const drafted = await mount({ target: "feedback", label: "", draft });
-  expect(drafted!.textContent).toBe("Menu.Help.SendFeedback");
-  await act(async () => drafted!.click());
-  expect(mocks.openFeedback).toHaveBeenLastCalledWith({
-    type: "bug",
-    message: "The board stays empty.",
-  });
-  const empty = await mount({ target: "feedback", label: "Feedback" });
-  await act(async () => empty!.click());
-  expect(mocks.openFeedback).toHaveBeenLastCalledWith(undefined);
+test("the feedback form opens empty from its link", async () => {
+  const button = await mount({ target: "feedback", label: "" });
+  expect(button!.textContent).toBe("Menu.Help.SendFeedback");
+  await act(async () => button!.click());
+  expect(mocks.openFeedback).toHaveBeenCalledExactlyOnceWith();
 });

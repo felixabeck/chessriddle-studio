@@ -2720,6 +2720,7 @@ mod tests {
             writes_training: None,
             repertoire_files: None,
             practice_session: None,
+            feedback: None,
             review_sources: None,
         }
     }
@@ -2975,6 +2976,7 @@ mod tests {
             writes_training: None,
             repertoire_files: None,
             practice_session: None,
+            feedback: None,
             review_sources: None,
         };
 
@@ -3179,6 +3181,7 @@ mod tests {
             writes_training: None,
             repertoire_files: None,
             practice_session: None,
+            feedback: None,
             review_sources: None,
         };
 
@@ -3311,6 +3314,7 @@ mod tests {
                     }],
                     plan_proposal: None,
                     tasks_proposal: None,
+                    feedback: None,
                 })
             );
         }

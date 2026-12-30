@@ -248,16 +248,6 @@ describe("the stored projection", () => {
                     type: "studio",
                     link: { target: "setting:board-image", label: "Board" },
                 },
-                // The window could not name it, and its message is at the bound in characters,
-                // which are two UTF-16 units each.
-                {
-                    type: "studio",
-                    link: {
-                        target: "feedback",
-                        label: "",
-                        draft: { feedbackType: "bug", message: "😀".repeat(5000) },
-                    },
-                },
                 {
                     type: "gameMove",
                     halfMoves: 45,
@@ -307,6 +297,13 @@ describe("the stored projection", () => {
                 unticked: [0],
                 added: { count: 1, firstDay: "2026-12-16" },
             },
+            // Its message is at the bound in characters, which are two UTF-16 units each.
+            feedback: {
+                feedbackType: "bug",
+                text: "The board stays empty.",
+                message: "😀".repeat(5000),
+                answer: "sent",
+            },
         };
         const full: PersonalConversation = {
             id: ID,
@@ -327,8 +324,8 @@ describe("the stored projection", () => {
         expect(readStoredConversation(storedBody(full) as string)).toEqual(full);
     });
 
-    test("a feedback draft outside the form's bounds is not read back", () => {
-        const stored = (draft: { feedbackType: string; message: string }) =>
+    test("a message to the developer outside the form's bounds is not read back", () => {
+        const stored = (feedback: { feedbackType: string; message: string; answer?: string }) =>
             JSON.stringify({
                 version: 1,
                 id: ID,
@@ -338,9 +335,7 @@ describe("the stored projection", () => {
                         role: "assistant",
                         text: "x",
                         state: "completed",
-                        segments: [
-                            { type: "studio", link: { target: "feedback", label: "F", draft } },
-                        ],
+                        feedback: { text: "x", ...feedback },
                     },
                 ],
             });
@@ -350,6 +345,7 @@ describe("the stored projection", () => {
             { feedbackType: "bug", message: message.slice(1) },
             { feedbackType: "bug", message: "😀".repeat(5001) },
             { feedbackType: "rant", message },
+            { feedbackType: "bug", message, answer: "open" },
         ]) {
             expect(readStoredConversation(stored(wrong))).toBeNull();
         }

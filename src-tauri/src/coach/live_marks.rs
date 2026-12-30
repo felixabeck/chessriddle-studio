@@ -43,7 +43,7 @@ use super::{
     puzzle_records::{self, MAX_ANSWER_PUZZLE_LINKS, PUZZLE_MARK_PREFIX},
     repertoire_links::{self, MAX_ANSWER_REPERTOIRE_LINKS, REPERTOIRE_MARK_PREFIX},
     review_cache::ReviewCache,
-    studio_help::{self, PersonalFeedbackDraft, MAX_ANSWER_STUDIO_LINKS, STUDIO_MARK_PREFIX},
+    studio_help::{self, MAX_ANSWER_STUDIO_LINKS, STUDIO_MARK_PREFIX},
 };
 
 /// A mark of the running answer and what it becomes.
@@ -103,12 +103,10 @@ pub(crate) struct AnswerLinks<'a> {
 }
 
 impl AnswerLinks<'_> {
-    /// `segments` with their game, puzzle, repertoire and Studio marks as links. A finished answer
-    /// carries the `draft` its turn prepared.
+    /// `segments` with their game, puzzle, repertoire and Studio marks as links.
     pub(crate) async fn link(
         &self,
         segments: Vec<PersonalSegment>,
-        draft: Option<PersonalFeedbackDraft>,
     ) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
         let turn_games = personal_game_links::snapshot_resolved_games(self.resolved_games);
         let segments = personal_game_links::link_games(
@@ -135,14 +133,7 @@ impl AnswerLinks<'_> {
             self.cancellation,
         )
         .await?;
-        studio_help::link_studio(
-            segments,
-            draft,
-            self.bridge,
-            self.turn_id,
-            self.cancellation,
-        )
-        .await
+        studio_help::link_studio(segments, self.bridge, self.turn_id, self.cancellation).await
     }
 }
 
@@ -317,16 +308,11 @@ impl LiveLinker<'_> {
 
     /// `None` also when the turn was cancelled: the turn itself ends for that.
     async fn look_up(&mut self, written: &str) -> Option<PersonalSegment> {
-        // Only the finished answer knows whether this link carries a draft: without it the form
-        // would open empty.
-        if studio_help::is_feedback_mark(written) {
-            return None;
-        }
         let text = alone(written);
         self.games.load(&text).await.ok()?;
         let answer = Answer::parse(&text, self.board, &self.games);
         let segments = checked_segments(answer, self.board, &self.games);
-        resolved(self.links.link(segments, None).await.ok()?)
+        resolved(self.links.link(segments).await.ok()?)
     }
 
     async fn board_game(&mut self) -> Option<PersonalAnswerGame> {

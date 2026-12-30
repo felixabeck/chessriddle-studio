@@ -32,7 +32,8 @@ const commands: NonNullable<MockScenario["commands"]> = {
 };
 
 const COMPOSER = "Ask your Coach about your training, games or plan";
-const DRAFT_MESSAGE = "Please add a keyboard shortcut to open the Coach.";
+const CARD_TEXT = "Please add a keyboard shortcut to open the Coach.";
+const FEEDBACK_MESSAGE = `Suggested by the Coach\n\n${CARD_TEXT}\n\nAdded by Studio:\nAI model: help-model`;
 
 /** What the turn command answers. */
 const answer: PersonalTurnUpdate = {
@@ -42,16 +43,10 @@ const answer: PersonalTurnUpdate = {
         { type: "text", text: "You can adjust text scaling under " },
         { type: "studio", link: { target: "setting:font-size", label: "Font Size" } },
         { type: "text", text: ".\n\nIf something is missing, open " },
-        {
-            type: "studio",
-            link: {
-                target: "feedback",
-                label: "Send feedback",
-                draft: { feedbackType: "suggestion", message: DRAFT_MESSAGE },
-            },
-        },
+        { type: "studio", link: { target: "feedback", label: "Send feedback" } },
         { type: "text", text: " to send a note." },
     ],
+    feedback: { feedbackType: "suggestion", text: CARD_TEXT, message: FEEDBACK_MESSAGE },
 };
 
 /** A Coach set up before: its notice accepted, its connection and model chosen. */
@@ -83,7 +78,7 @@ async function sentTurn(page: Page): Promise<SentTurn> {
     return sent!;
 }
 
-test("ask the Coach how Studio works, follow a setting link, and open prefilled feedback", async ({
+test("ask the Coach how Studio works, follow a setting link, and send the message it prepared", async ({
     page,
     mockScenario,
     emitTauriEvent,
@@ -92,7 +87,11 @@ test("ask the Coach how Studio works, follow a setting link, and open prefilled 
     const isNarrow = testInfo.project.name === "coach-help-narrow";
     await rememberCoach(page);
     await mockScenario({
-        commands: { ...commands, personal_turn: { result: answer, delay: 1500 } },
+        commands: {
+            ...commands,
+            personal_turn: { result: answer, delay: 1500 },
+            submit_feedback: { result: "sent" },
+        },
     });
     await page.goto("/");
 
@@ -120,6 +119,10 @@ test("ask the Coach how Studio works, follow a setting link, and open prefilled 
     });
     await expect(panel).toContainText("Reading help topics…");
 
+    const sentMessages = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__.invocations().filter(({ command }) => /feedback/i.test(command)),
+        );
     const shown = panel.getByTestId("personal-coach-answer");
     const links = shown.getByTestId("help-target-link");
     await expect(links).toHaveCount(2);
@@ -143,8 +146,18 @@ test("ask the Coach how Studio works, follow a setting link, and open prefilled 
         await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
         await expect(links).toHaveCount(2);
         await links.nth(1).click();
-        await expect(page.getByRole("dialog", { name: "Send feedback" })).toBeVisible();
+        const emptyForm = page.getByRole("dialog", { name: "Send feedback" });
+        await expect(emptyForm.getByRole("textbox", { name: "Message" })).toHaveValue("");
         await expect(panel).toHaveCount(1);
+        await emptyForm.getByRole("button", { name: "Close dialog" }).click();
+        await expect(emptyForm).toHaveCount(0);
+        // A no leaves one line and sends nothing.
+        await shown.getByRole("button", { name: "No", exact: true }).click();
+        await expect(shown.getByTestId("personal-coach-feedback")).toHaveCount(0);
+        await expect(shown.getByRole("status")).toHaveText("Not sent to Felix.");
+        expect(await sentMessages()).toEqual([]);
+        await waitForTransitionsSettled(page);
+        await assertAccessible();
         return;
     }
 
@@ -153,20 +166,40 @@ test("ask the Coach how Studio works, follow a setting link, and open prefilled 
     await assertAccessible();
     await expect(page).toHaveScreenshot("coach-help-settings-link.png");
 
-    // Clicking the feedback link opens the form with the draft; nothing is sent by itself.
-    await links.nth(1).click();
+    // "Change" opens the form with the message; nothing is sent by itself.
+    const card = shown.getByTestId("personal-coach-feedback");
+    await card.getByRole("button", { name: "Change", exact: true }).click();
     const feedbackDialog = page.getByRole("dialog", { name: "Send feedback" });
     await expect(feedbackDialog.getByRole("radio", { name: "Suggestion" })).toBeChecked();
     await expect(feedbackDialog.getByRole("textbox", { name: "Message" })).toHaveValue(
-        DRAFT_MESSAGE,
+        FEEDBACK_MESSAGE,
     );
     await waitForTransitionsSettled(page);
     await assertAccessible();
     await expect(feedbackDialog).toHaveScreenshot("coach-help-feedback-prefilled.png");
-    const sentCommands = await page.evaluate(() =>
-        window.__E2E_TAURI__.invocations().map(({ command }) => command),
-    );
-    expect(sentCommands.filter((command) => /feedback/i.test(command))).toEqual([]);
+    expect(await sentMessages()).toEqual([]);
+    await feedbackDialog.getByRole("button", { name: "Close dialog" }).click();
+    await expect(feedbackDialog).toHaveCount(0);
+
+    // The card shows all of the message, and one click sends exactly that.
+    await card.getByRole("button", { name: "Show the whole message" }).click();
+    await expect(card).toContainText("AI model: help-model");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(card).toHaveScreenshot("coach-help-feedback-card.png");
+    await card.getByRole("button", { name: "Send to Felix" }).click();
+    await expect(shown.getByRole("status")).toHaveText("Thank you, your feedback was sent.");
+    await expect(card).toHaveCount(0);
+    const messages = await sentMessages();
+    expect(messages).toHaveLength(1);
+    expect(messages[0].args).toMatchObject({
+        feedbackType: "suggestion",
+        message: FEEDBACK_MESSAGE,
+        contactEmail: null,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+        image: null,
+    });
 });
 
 test("Help → Ask the Coach at an analysis board shows the board's Coach panel, and stays", async ({

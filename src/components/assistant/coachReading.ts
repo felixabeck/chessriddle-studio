@@ -256,8 +256,7 @@ function linkLabel(
             // English SAN: the reading turns it into the answer language's move words.
             return repertoireLinkParts(segment.link, (san) => san).join(", ");
         case "studio":
-            // Unnamed only when the feedback form's name could not be asked.
-            return segment.link.label || t("Menu.Help.SendFeedback");
+            return segment.link.label;
     }
 }
 

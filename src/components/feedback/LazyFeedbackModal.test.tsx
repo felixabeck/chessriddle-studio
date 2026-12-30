@@ -89,14 +89,16 @@ test("when opened, lazily renders FeedbackModal with opened=true and forwards on
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-test("forwards initialType and initialMessage when opened and clears them when reopened empty", async () => {
+test("forwards initialType, initialMessage and onSent when opened and clears them when reopened empty", async () => {
   const onClose = vi.fn();
+  const onSent = vi.fn();
   await act(async () => {
     root.render(
       <LazyFeedbackModal
         opened
         initialType="suggestion"
         initialMessage="Add a shortcut for this view."
+        onSent={onSent}
         onClose={onClose}
       />,
     );
@@ -107,6 +109,7 @@ test("forwards initialType and initialMessage when opened and clears them when r
     onClose,
     initialType: "suggestion",
     initialMessage: "Add a shortcut for this view.",
+    onSent,
   });
 
   await act(async () => {

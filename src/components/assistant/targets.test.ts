@@ -129,22 +129,10 @@ describe("help target registry", () => {
         }
     });
 
-    test("feedback target opens prefilled when a draft is provided and empty otherwise", () => {
-        const targets = buildHelpTargets(t, facts);
+    test("feedback target opens the empty form", () => {
         const actions = createActions();
-        const feedback = targets.get("feedback")!;
-
-        feedback.open(actions, { feedbackType: "bug", message: "Board froze after promotion." });
-        expect(actions.openFeedback).toHaveBeenLastCalledWith({
-            type: "bug",
-            message: "Board froze after promotion.",
-        });
-
-        feedback.open(actions, null);
-        expect(actions.openFeedback).toHaveBeenLastCalledWith(undefined);
-
-        feedback.open(actions);
-        expect(actions.openFeedback).toHaveBeenLastCalledWith(undefined);
+        buildHelpTargets(t, facts).get("feedback")!.open(actions);
+        expect(actions.openFeedback).toHaveBeenCalledExactlyOnceWith();
     });
 
     test("only the feedback form and the Coach itself leave a covering Coach open", () => {

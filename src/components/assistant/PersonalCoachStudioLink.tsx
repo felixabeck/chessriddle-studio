@@ -9,9 +9,8 @@ import { buildHelpTargets } from "./targets";
 import { useTabTargetActions } from "./useTabTargetActions";
 
 /**
- * A button in a Coach answer that opens a page, a setting or the feedback form, with the answer's
- * draft in it. It is named as the app names its target now; a target this build no longer has
- * stays the word it was.
+ * A button in a Coach answer that opens a page, a setting or the feedback form. It is named as the
+ * app names its target now; a target this build no longer has stays the word it was.
  */
 export function PersonalCoachStudioLink({
   link,
@@ -28,12 +27,5 @@ export function PersonalCoachStudioLink({
     [coachEnabled, link.target, t],
   );
   if (!entry) return <span>{link.label}</span>;
-  return (
-    <HelpTargetLink
-      entry={entry}
-      actions={actions}
-      feedbackDraft={link.draft}
-      onPageOpened={onPageOpened}
-    />
-  );
+  return <HelpTargetLink entry={entry} actions={actions} onPageOpened={onPageOpened} />;
 }

@@ -2,7 +2,7 @@
 id: feedback
 title: Feedback, Protokolle, gespeicherte Daten löschen und Updates
 summary: Feedback senden, Anwendungsprotokolle öffnen, App neu laden oder gespeicherte Daten löschen, App-Version prüfen und Updates installieren.
-source: 6407c5ac04a8511e
+source: 4fad6f791901a283
 ---
 
 Nutze [[feedback]] ({{label:Menu.Help.SendFeedback}}), um Fehler zu melden, Funktionen vorzuschlagen, Lob auszusprechen oder sonstiges Feedback direkt an den Entwickler zu senden.
@@ -11,7 +11,7 @@ Du kannst das Feedback-Formular jederzeit über die Schaltfläche {{label:Naviga
 
 Im Feedback-Formular kannst du eine Kategorie wählen ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} oder {{label:Feedback.Type.Other}}), eine Nachricht schreiben (10 bis 5.000 Zeichen), optional eine E-Mail-Adresse für eine Antwort angeben und optional ein Bildschirmfoto ({{label:Feedback.TakeScreenshot}}) oder ein Bild ({{label:Feedback.ChooseImage}}) anhängen. Deine App-Version und dein Betriebssystem werden mit der Nachricht gesendet.
 
-Wenn der Coach einen Feedback-Entwurf für dich vorbereitet, öffnet ein Klick auf [[feedback]] das Formular mit diesem vorausgefüllten Entwurf. Es wird erst etwas gesendet, wenn du den Text geprüft und auf {{label:Feedback.Submit}} geklickt hast.
+Wenn in Studio etwas nicht klappt oder fehlt, kann der Coach eine Nachricht an Felix vorbereiten, der Studio entwickelt. Sie steht auf einer Karte unter der Antwort: Sende sie mit {{label:PersonalCoach.Feedback.Send}}, ändere sie mit {{label:PersonalCoach.Feedback.Edit}} im Feedback-Formular oder lehne sie mit {{label:PersonalCoach.Feedback.Decline}} ab. Du kannst die ganze Nachricht auf der Karte lesen, und ohne deinen Klick wird nichts gesendet.
 
 Werkzeuge zur Fehlerbehebung findest du unter [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Protokolle**: Öffne [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}), um den Ordner mit den Anwendungsprotokollen zu öffnen.

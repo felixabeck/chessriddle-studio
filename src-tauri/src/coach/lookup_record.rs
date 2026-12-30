@@ -119,7 +119,7 @@ fn not_kept_line(bytes: usize) -> String {
 
 /// Whether a tool result is the error the loop hands back to the model (invalid arguments, an
 /// unknown tool, a store that could not be read).
-fn is_error_result(result: &str) -> bool {
+pub(super) fn is_error_result(result: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(result)
         .is_ok_and(|value| value.get("error").is_some())
 }

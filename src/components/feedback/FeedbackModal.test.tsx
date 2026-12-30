@@ -210,7 +210,12 @@ afterEach(async () => {
 });
 
 async function renderModal(
-  props: { opened?: boolean; initialType?: FeedbackType; initialMessage?: string } = {},
+  props: {
+    opened?: boolean;
+    initialType?: FeedbackType;
+    initialMessage?: string;
+    onSent?: () => void;
+  } = {},
 ) {
   await act(async () => {
     root.render(
@@ -218,6 +223,7 @@ async function renderModal(
         opened={props.opened ?? true}
         initialType={props.initialType}
         initialMessage={props.initialMessage}
+        onSent={props.onSent}
         onClose={onClose}
       />,
     );
@@ -386,6 +392,16 @@ test("success closes the dialog and notifies without exposing a server body", as
     message: "Feedback.Success",
   });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("tells who opened it only that the message has arrived", async () => {
+  const onSent = vi.fn();
+  mocks.submitFeedback.mockResolvedValueOnce("rateLimited");
+  await renderModal({ initialMessage: "The board stays empty.", onSent });
+  await submitForm();
+  expect(onSent).not.toHaveBeenCalled();
+  await submitForm();
+  expect(onSent).toHaveBeenCalledOnce();
 });
 
 test("an unchanged retry reuses the idempotency key", async () => {

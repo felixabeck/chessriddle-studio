@@ -2,7 +2,7 @@
 id: feedback
 title: Comentarios, registros, borrar datos guardados y actualizaciones
 summary: Envía comentarios, abre los registros de la aplicación, recarga o borra los datos guardados, consulta la versión e instala actualizaciones.
-source: 6407c5ac04a8511e
+source: 4fad6f791901a283
 ---
 
 Usa [[feedback]] ({{label:Menu.Help.SendFeedback}}) para informar de un error, sugerir una función, enviar un elogio o compartir otros comentarios directamente con el desarrollador.
@@ -11,7 +11,7 @@ Puedes abrir el formulario de comentarios en cualquier momento desde el botón {
 
 En el formulario de comentarios puedes elegir un tipo ({{label:Feedback.Type.Bug}}, {{label:Feedback.Type.Suggestion}}, {{label:Feedback.Type.Praise}} o {{label:Feedback.Type.Other}}), escribir un mensaje (de 10 a 5.000 caracteres), indicar opcionalmente una dirección de correo electrónico para recibir respuesta y adjuntar de forma opcional una captura de pantalla ({{label:Feedback.TakeScreenshot}}) o una imagen ({{label:Feedback.ChooseImage}}). La versión de la aplicación y el sistema operativo se envían junto con el mensaje.
 
-Cuando el Coach prepara un borrador de comentario para ti, al hacer clic en [[feedback]] se abre el formulario rellenado con ese borrador. No se envía nada hasta que revises el texto y hagas clic en {{label:Feedback.Submit}}.
+Cuando algo en Studio falla o falta, el Coach puede preparar un mensaje para Felix, que desarrolla Studio. Aparece en una tarjeta debajo de la respuesta: envíalo con {{label:PersonalCoach.Feedback.Send}}, cámbialo en el formulario de comentarios con {{label:PersonalCoach.Feedback.Edit}} o recházalo con {{label:PersonalCoach.Feedback.Decline}}. Puedes leer el mensaje completo en la tarjeta y no se envía nada sin tu clic.
 
 Las herramientas de diagnóstico están en [[settings-category:advanced]] ({{label:Settings.Advanced}}):
 - **Registros**: abre [[setting:open-logs]] ({{label:Menu.Help.OpenLogs}}) para abrir la carpeta que contiene los archivos de registro de la aplicación.

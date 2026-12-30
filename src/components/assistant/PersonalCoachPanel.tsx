@@ -39,6 +39,7 @@ import {
 } from "@/components/coach/coachPageState";
 import { PersonalCoachNoticeModal } from "@/components/coach/PersonalCoachNoticeModal";
 import { PersonalPlanProposalCard } from "@/components/coach/PersonalPlanProposalCard";
+import { PersonalFeedbackCard } from "@/components/coach/PersonalFeedbackCard";
 import { PersonalTasksProposalCard } from "@/components/coach/PersonalTasksProposalCard";
 import { RepertoireCheckLine } from "@/components/coach/RepertoireCheckLine";
 import { repertoireLinkKey } from "@/components/coach/openRepertoireLink";
@@ -398,6 +399,13 @@ const Answer = memo(function Answer({
           conversationId={conversationId}
           messageId={message.id}
           onShowCalendar={onShowCalendar}
+        />
+      )}
+      {message.feedback && (
+        <PersonalFeedbackCard
+          feedback={message.feedback}
+          conversationId={conversationId}
+          messageId={message.id}
         />
       )}
     </div>
