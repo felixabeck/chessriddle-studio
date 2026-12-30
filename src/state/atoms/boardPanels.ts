@@ -312,6 +312,13 @@ export const notationFocusFamily = tabAtomFamily((_tab: string) =>
 );
 
 /**
+ * Whether the tab's repertoire notation shows its focus in Read. It does only while an opponent
+ * preparation decides what is shown; otherwise Read shows the line to the current move. Written by
+ * the mounted notation (`usePublishFocusShownInRead`), in memory only.
+ */
+export const focusShownInReadFamily = tabAtomFamily((_tab: string) => atom(false));
+
+/**
  * One-shot request to open a tab's board at a position with the focus there. Kept for the tab and
  * consumed when its board mounts, so it also lands on a tab that was not mounted when asked.
  */

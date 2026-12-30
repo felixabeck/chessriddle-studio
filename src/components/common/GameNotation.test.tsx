@@ -36,6 +36,7 @@ const atoms = vi.hoisted(() => ({
   currentCommentOnly: Symbol("current-comment-only"),
   keyMap: Symbol("key-map"),
   focus: Symbol("notation-focus"),
+  focusShownInRead: Symbol("focus-shown-in-read"),
 }));
 const focusState = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -166,6 +167,7 @@ vi.mock("@/state/atoms", () => ({
   showEngineMarksAtom: atoms.engineMarks,
   readCurrentCommentOnlyAtom: atoms.currentCommentOnly,
   notationFocusFamily: () => atoms.focus,
+  focusShownInReadFamily: () => atoms.focusShownInRead,
 }));
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: atoms.keyMap }));
 // No owner tab unless a test names one: a preparation's missing chapter colour is then looked up
@@ -193,7 +195,11 @@ vi.mock("@/components/files/repertoireColor", async (original) => ({
 }));
 vi.mock("jotai", async () => {
   const { useSyncExternalStore } = await import("react");
+  const ignoreWrite = () => undefined;
   return {
+    // Only the "focus shown in Read" flag is written this way; GameNotation.focusInRead.test.tsx
+    // covers it with the real atoms.
+    useSetAtom: () => ignoreWrite,
     useAtom: (atom: symbol) => {
       const prepView = useSyncExternalStore(prepState.subscribe, () => prepState.view);
       const tableView = useSyncExternalStore(

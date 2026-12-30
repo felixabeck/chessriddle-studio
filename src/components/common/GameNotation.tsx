@@ -78,6 +78,7 @@ import {
   RepertoireNotationContext,
   type RepertoireNotationActions,
   useNotationFocus,
+  usePublishFocusShownInRead,
 } from "@/components/boards/useNotationFocus";
 import { classifyTreeNodes, preparationViewForSource } from "@/utils/preparationNotation";
 import {
@@ -256,6 +257,7 @@ function GameNotation({
   // lines), the tree tab shows that view in Read too; edits stay refused there.
   const readMode = useStore(store, (s) => s.editMode === "read");
   const showReadLine = readMode && repertoireView === true && !preparationInChapter;
+  usePublishFocusShownInRead(readMode && repertoireView === true && preparationInChapter);
   const focusControl = useNotationFocus();
   const focusPath = repertoireView && !showReadLine ? focusControl.path : EMPTY_PATH;
   const focusNode = useMemo(

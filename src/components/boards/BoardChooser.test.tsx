@@ -22,6 +22,7 @@ import {
   showVariationArrowsAtom,
   invisibleFamily,
   enableBoardScrollAtom,
+  focusShownInReadFamily,
   notationFocusFamily,
 } from "@/state/atoms";
 import { focusTokens } from "@/components/common/notationRows";
@@ -437,6 +438,13 @@ test("above the notation's focus the board shows no arrows for hidden moves and 
     });
   });
   expect(arrows()).toEqual([]);
+
+  // Read shows its own line and every arrow, unless its notation shows the focus there too.
+  act(() => void tree.getState().setEditMode("read"));
+  expect(arrows()).toHaveLength(3);
+  act(() => atoms.set(focusShownInReadFamily("chooser-test"), true));
+  expect(arrows()).toEqual([]);
+  act(() => void tree.getState().setEditMode("edit"));
 
   act(() => {
     host

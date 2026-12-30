@@ -1,11 +1,11 @@
-import { getDefaultStore, useAtom, useAtomValue } from "jotai";
-import { createContext, useCallback, useContext, useMemo } from "react";
+import { getDefaultStore, useAtom, useAtomValue, useSetAtom } from "jotai";
+import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { formatNumberedLine, MOVE_NUMBER_NO_BREAK } from "@/utils/format";
 import { getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import { isPrefix } from "@/utils/misc";
 import { useStore } from "zustand";
-import { notationFocusFamily, type NotationFocus } from "@/state/atoms";
+import { focusShownInReadFamily, notationFocusFamily, type NotationFocus } from "@/state/atoms";
 import {
     registerStoredGameReloadCleanup,
     type TreeStore,
@@ -90,14 +90,28 @@ export function useNotationFocus(
 }
 
 /**
- * The focus that moving forward keeps to; empty when it follows its own line instead: the most
- * played move in Read, which shows no focus, and the drill line in practice.
+ * Tells the owner tab's forward steps whether its repertoire notation shows the focus in Read. The
+ * flag is taken back when `shown` ends or the notation unmounts.
+ */
+export function usePublishFocusShownInRead(shown: boolean): void {
+    const setShown = useSetAtom(useTabAtom(focusShownInReadFamily));
+    useEffect(() => {
+        if (!shown) return;
+        setShown(true);
+        return () => setShown(false);
+    }, [setShown, shown]);
+}
+
+/**
+ * The focus that moving forward keeps to. Empty where moving forward follows another line: the drill
+ * line in practice, and the most played move in Read while the notation shows no focus there.
  */
 function steppingFocus(
     state: Pick<TreeStoreState, "root" | "documentId" | "editMode" | "practicePath">,
     focus: NotationFocus | null,
+    shownInRead: boolean,
 ): number[] {
-    if (state.editMode === "read" || state.practicePath !== null) return [];
+    if (state.practicePath !== null || (state.editMode === "read" && !shownInRead)) return [];
     return pathOfFocus(state.root, state.documentId, focus);
 }
 
@@ -109,7 +123,8 @@ function isOnLeadIn(position: number[], focusPath: number[]): boolean {
 export type FocusedNavigation = {
     /**
      * The index of the one continuation the notation shows while the cursor stands above the
-     * focus; null when every continuation is shown.
+     * focus; null when every continuation is shown, and on a trial line in Read, where the store
+     * steps along the tried moves.
      */
     onlyShownContinuation: () => number | null;
     goToNext: () => void;
@@ -124,10 +139,12 @@ export type FocusedNavigation = {
  */
 export function useFocusedNavigation(store: TreeStore): FocusedNavigation {
     const focus = useAtomValue(useTabAtom(notationFocusFamily));
+    const shownInRead = useAtomValue(useTabAtom(focusShownInReadFamily));
     return useMemo(() => {
         const onlyShownContinuation = () => {
             const state = store.getState();
-            const focusPath = steppingFocus(state, focus);
+            if (state.readLine !== null) return null;
+            const focusPath = steppingFocus(state, focus, shownInRead);
             return isOnLeadIn(state.position, focusPath) ? focusPath[state.position.length] : null;
         };
         const goToFocusedEnd = (focusPath: number[]) => {
@@ -149,19 +166,19 @@ export function useFocusedNavigation(store: TreeStore): FocusedNavigation {
             },
             goToEnd: () => {
                 const state = store.getState();
-                const focusPath = steppingFocus(state, focus);
+                const focusPath = steppingFocus(state, focus, shownInRead);
                 if (focusPath.length > 0) goToFocusedEnd(focusPath);
                 else state.goToEnd();
             },
             goToBranchEndOrNextLine: () => {
                 const state = store.getState();
-                const focusPath = steppingFocus(state, focus);
+                const focusPath = steppingFocus(state, focus, shownInRead);
                 if (isOnLeadIn(state.position, focusPath)) goToFocusedEnd(focusPath);
                 else state.goToBranchEndOrNextLine();
             },
             nextBranching: () => {
                 const state = store.getState();
-                const focusPath = steppingFocus(state, focus);
+                const focusPath = steppingFocus(state, focus, shownInRead);
                 if (!isOnLeadIn(state.position, focusPath)) {
                     state.nextBranching();
                     return;
@@ -176,13 +193,16 @@ export function useFocusedNavigation(store: TreeStore): FocusedNavigation {
                 state.goToMove(target);
             },
         };
-    }, [focus, store]);
+    }, [focus, shownInRead, store]);
 }
 
 /** Whether the notation shows one continuation of the current move because of the focus. */
 export function useOnFocusLeadIn(store: TreeStore): boolean {
     const focus = useAtomValue(useTabAtom(notationFocusFamily));
-    return useStore(store, (state) => isOnLeadIn(state.position, steppingFocus(state, focus)));
+    const shownInRead = useAtomValue(useTabAtom(focusShownInReadFamily));
+    return useStore(store, (state) =>
+        isOnLeadIn(state.position, steppingFocus(state, focus, shownInRead)),
+    );
 }
 
 /** How a part of the tree is named on screen. */
